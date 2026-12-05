@@ -1,14 +1,14 @@
 ## Branch cleanup
 
-Branch cleanup ([design](../design/05-architecture/08-merge.md#branch-cleanup), plan task T30, #24) deletes the branches Intakt no longer needs. So far the forge side exists (the `ForgeBranches` contract, its local implementation and its GitHub implementation), the cleanup rules (a pure rule chain that decides on facts it is given), the archive of deleted branch heads, and the restore of a branch by pushing its archived commit back to the forge.
+Branch cleanup ([design](../design/05-architecture/08-merge.md#branch-cleanup), plan task T30, #24) deletes the branches Intakt no longer needs. So far the forge side exists (the `ForgeBranches` contract, its local implementation and its GitHub implementation), the cleanup rules (a pure rule chain that decides on facts it is given), the archive of deleted branch heads, and the restore of a branch by pushing its archived commit back to the forge, with the command `intakt:branches:restore <project> <branch>`.
 
-No command, job or rule calls the forge or the archive yet, and nothing in the container builds a forge implementation; the restore command and its use case, and the weekly run that applies the verdicts, come in later parts of #24.
+The restore command is the only caller of the forge and the archive so far; no job or rule calls them yet, and the weekly run that archives, deletes and applies the verdicts comes in a later part of #24.
 
 ### In short
 
 `ForgeBranches` lists a repository's branches, reads each branch's pull request, tells whether a person committed to it, and deletes it only at the head it was listed with. A read that fails throws, so a failure never reads as "no pull request" or "no commit by a person". The local forge runs git and deletes with `update-ref` at the expected head while holding every worktree's locks.
 
-The GitHub forge reads every page of the REST answers and checks each field; GitHub's delete takes no expected head, so it reads the branch right before deleting and refuses one that moved, accepting the short window between the two. A restore on either forge git-pushes the archived commit, never makes a ref from a commit id, and refuses a branch that exists.
+The GitHub forge reads every page of the REST answers and checks each field; GitHub's delete takes no expected head, so it reads the branch right before deleting and refuses one that moved, accepting the short window between the two. A restore on either forge git-pushes the archived commit, never makes a ref from a commit id, and refuses a branch that exists. `intakt:branches:restore` restores the newest archive of a branch.
 
 The GitHub restore reads `GET /branches/<name>` first and sends the credential to git as an `http.extraHeader` entry.
 
@@ -109,7 +109,7 @@ A branch whose `isDeletable()` is false is refused before any call. Then the for
 
 ### Archive
 
-`Core/Git/Contract/BranchArchive` keeps a branch head; `UseCase/ArchiveBranch/MirrorBranchArchive` implements it. Each project has a bare repository at `var/data/branch-archive/<project>.git` (container parameter `intakt.git.branch_archive_directory`, `GitServices::BRANCH_ARCHIVE_DIRECTORY`), under `var/data` because that is where the image keeps its volume. It is not in `var/mirrors/`: the mirror is a cache that is cloned again when lost, so archive refs there would vanish at a container replacement. The project name follows the mirror's folder rule (`Domain/Mirrors`), so a name that would leave the directory is refused.
+`Core/Git/Contract/BranchArchive` keeps a branch head and finds the newest archive of a branch; `UseCase/ArchiveBranch/MirrorBranchArchive` implements it. Each project has a bare repository at `var/data/branch-archive/<project>.git` (container parameter `intakt.git.branch_archive_directory`, `GitServices::BRANCH_ARCHIVE_DIRECTORY`), under `var/data` because that is where the image keeps its volume. It is not in `var/mirrors/`: the mirror is a cache that is cloned again when lost, so archive refs there would vanish at a container replacement. The project name follows the mirror's folder rule (`Domain/Mirrors`), so a name that would leave the directory is refused.
 
 `archive(MirroredHead)` takes the project, the branch and its head commit, under the lock `git-branch-archive-<project>`:
 
@@ -122,11 +122,17 @@ Before the write, the id must name a commit in the archive (`<id>^{commit}`), so
 
 Any failure (no mirror, a commit the mirror lacks, an id that is not a commit, a mirror `HardenedGit` refuses because of its `info/attributes`, a git error) is a `BranchNotArchived`.
 
+`newestOf(project, branch)` finds the newest archive of a branch. It writes nothing and takes no lock. It lists `refs/intakt/archive/` with `for-each-ref` and keeps the refs of the shape `archive()` writes whose part after the moment is exactly the branch name, so `topic` never picks up an archive of `topic/child`. The newest is the latest moment, then the highest count (no count is 1, and `-10` is newer than `-9`). It returns an `ArchivedBranch` with that ref, its commit and the moment. A refused project name, a project without an archive repository (`the project "<project>" has no branch archive`), a failed listing and a branch without an archive (`the project "<project>" has no archive of the branch "<branch>"`) are a `BranchNotArchived`.
+
 The archive belongs to Intakt alone: it is never cloned or fetched from a remote and its archive refs are never pushed (a [restore](#restore) pushes one archived commit to a branch, never a `refs/intakt/archive/*` ref), so a remote ref shaped like `refs/intakt/archive/*` is never an archive. `DeleteBranchAfterArchive` is the delete path: it archives, and only after that returns does it call `ForgeBranches::delete()`; when archiving fails, the forge is not called.
 
 ### Restore
 
 A restore pushes the archived commit and its objects to the forge branch with git (owner decision 3 of 2026-11-24 on #24). It never makes a ref from a commit id, neither with `update-ref` nor with GitHub's ref API, because the forge may already have collected a commit that nothing referenced. It never overwrites a branch that exists.
+
+**The command.** `bin/console intakt:branches:restore <project> <branch>` (`Core/BranchCleanup/UseCase/RestoreBranch`) runs `RestoreBranch::restore(project, branch)`. It reads the newest archive of the branch (`BranchArchive::newestOf()`, see [Archive](#archive)), finds the project's forge and calls `ForgeBranches::restore()` with a `BranchRestore` of the project, the branch and the archived commit. On success it prints `restored <branch> at <commit> from <archive ref>` and exits with 0. A `BranchNotArchived`, `ForgeReadFailed`, `ForgeWriteFailed` or `ForgeRateLimited` is printed as an error and exits with 1.
+
+The forge comes from `Plugin/Forge/Contract/ProjectForgeBranches::of(project)`, which each forge plugin implements from the project's watch section (`intakt.watcher.projects`), and `RestoreBranch` takes the first that answers. `GitHubProjectBranches` answers for a project with a `github` key, with a `GitHubForgeBranches` for that repository. `LocalProjectBranches` answers for a project without one, with a `LocalForgeBranches` for its `repository` and `base` (a missing repository is a `ForgeReadFailed`), because the `repository` of a GitHub project is only a local checkout. A project neither answers for is a `ForgeReadFailed` (`The project "<project>" has no watch section that names its forge.`).
 
 **The push.** `Core/Git/Contract/ArchivedHeadPush::push(ArchivedHead, remote, ?RemoteCredential)` is implemented by `UseCase/PushBranch/PushArchivedHead`. It runs every git call through `BranchGit`, as the [branch push](branch-push.md) does, but signs nothing, merges nothing and opens no pull request. In order:
 
@@ -178,7 +184,9 @@ The two listings are not one atomic read with the push, so a ref another writer 
 
 ### Tests
 
-The archive tests are in `tests/Core/Git/UseCase/ArchiveBranch/MirrorBranchArchiveTest.php`, against temporary repositories.
+The archive tests are in `tests/Core/Git/UseCase/ArchiveBranch/MirrorBranchArchiveTest.php`, against temporary repositories, the newest archive among older moments and counted clashes and a branch nested below another name included.
+
+The restore command is tested in `tests/Core/BranchCleanup/UseCase/RestoreBranch/RestoreBranchCommandTest.php`, against temporary repositories with the real archive, local forge and push (owner decision 4 of 2026-11-24): the newest archive of a deleted, collected branch is restored; a branch with no archive reports `BranchNotArchived`; a branch that exists is refused and stays at its head; a project without a watch section is refused. The forge lookups are tested in `tests/Plugin/LocalGitForge/Infrastructure/LocalProjectBranchesTest.php` and `tests/Plugin/GitHubForge/GitHubProjectBranchesTest.php`.
 
 The restore push is tested in `tests/Core/Git/UseCase/PushBranch/PushArchivedHeadTest.php`, against temporary repositories where git has collected the deleted branch's commit:
 
