@@ -9,6 +9,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 
 // Counted from the accepted decisions alone, because a refusal starts no run; every row carries the request's key as subject, so a count reads only this pull request's rows, and the decoded fields still decide.
@@ -56,7 +57,7 @@ final readonly class ReworkRuns
      */
     public function recordNeedsPersonOnce(ReworkRequest $request, OpenChange $change, int $runs): void
     {
-        if (null !== $this->ledger->newestOfKindAbout(LedgerEventKind::TaskNeedsPerson, $request->key())) {
+        if ($this->ledger->newestOfKindAbout(LedgerEventKind::TaskNeedsPerson, $request->key()) instanceof RecordedEvent) {
             return;
         }
 
