@@ -77,12 +77,12 @@ final readonly class FillBuildSlotHandler
         }
     }
 
-    // An outranked claim means another slot committed a start after this walk read the order, so one walk per slot is enough: past that, every other slot has started since, and only a release frees one again, which queues its own fill.
+    // An outranked claim means another slot committed a start after this walk read the order, or the week turned and its standing started again from nothing. One walk per slot covers every other slot starting since (only a release frees one again, which queues its own fill), and one more covers the week turning during the fill.
     private function fill(FillBuildSlot $command): void
     {
         $contenders = $this->projectsWithAShare();
 
-        for ($walks = 0; $walks < $this->slotCount && [] !== $contenders; ++$walks) {
+        for ($walks = 0; $walks <= $this->slotCount && [] !== $contenders; ++$walks) {
             $contenders = $this->contendersLeftAfterAWalk($command->slot, $contenders);
         }
     }
@@ -169,17 +169,17 @@ final readonly class FillBuildSlotHandler
         return $claim;
     }
 
-    // The slot is written before the task is read: SQLite has no row lock, so only its write lock, taken by the transaction's first statement, keeps another slot's commit from landing between the read of the task and the claim. The admission lock comes next, before any plain read, so the standing is read after the claim before it committed. Anything but Taken rolls the slot's claim back.
+    // The admission lock comes first, so a claim never holds a branch's unique index entry while it waits for the admission row: otherwise slot 1, whose own row is the admission row, could wait on that entry while its holder waits on slot 1, a deadlock. On SQLite the lock writes nothing, so the claim is still the first statement and takes the write lock that keeps another slot's commit from landing between the read of the task and the claim. Both come before any plain read, so the standing is read after the claim before it committed. Anything but Taken rolls the slot's claim back.
     /**
      * @param list<string> $contenders
      */
     private function startHoldingTheSlot(FillBuildSlot $fill, Task $task, array $contenders): Claim
     {
+        $this->slots->lockAdmission();
         if (!$this->slots->claim($fill->slot, Branch::of($fill->project, $task->number, $task->reworkBranch), $task->number)) {
             return Claim::Lost;
         }
 
-        $this->slots->lockAdmission();
         $laneTask = $this->tasks->locked($fill->project, $task->number);
 
         if (!$laneTask instanceof LaneTask || !$this->laneTask->can($laneTask, LaneTaskTransition::Start->value)) {

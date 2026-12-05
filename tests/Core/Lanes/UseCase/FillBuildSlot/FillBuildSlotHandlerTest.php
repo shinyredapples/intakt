@@ -362,6 +362,27 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         ]);
     }
 
+    // Forced order: with one slot, the order is read on Sunday, when alpha's start puts beta first, and the clock turns to Monday while beta is asked, so beta's claim is outranked by the new week, not by another slot.
+    public function testTheOnlySlotTakesTheTaskOfTheNewWeeksLeaderWhenTheWeekTurnsDuringThePick(): void
+    {
+        $clock = new MockClock($this->utc('2026-12-06 23:59:59'));
+        $this->starts()->record('alpha', $clock->now());
+        $byProject = ['alpha' => $this->tasksNumbered(7), 'beta' => $this->tasksNumbered(8)];
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static function (string $project) use ($byProject, $clock): WorkPick {
+            if ('beta' === $project) {
+                $clock->sleep(1);
+            }
+
+            return WorkPick::picked($byProject[$project][0]);
+        });
+
+        $this->handler($source, ['alpha' => 50, 'beta' => 50], $clock, 1)(new FillBuildSlot('demo', 1));
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame(1, $this->starts()->thisWeek($clock->now())->of('alpha'));
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
@@ -510,7 +531,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     /**
      * @param array<int|string, int> $shares
      */
-    private function handler(WorkSource $source, array $shares, ClockInterface $clock): FillBuildSlotHandler
+    private function handler(WorkSource $source, array $shares, ClockInterface $clock, int $slotCount = 2): FillBuildSlotHandler
     {
         return new FillBuildSlotHandler(
             $source,
@@ -519,7 +540,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             $this->starts(),
             $this->manager(),
             self::getContainer()->get('state_machine.lane_task'),
-            2,
+            $slotCount,
             $shares,
             $clock,
         );

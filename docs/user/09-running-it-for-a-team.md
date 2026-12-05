@@ -10,7 +10,7 @@ Your team saw the Trends page and wants Intakt on its own repository, with its o
 
 The demo's sample project was set up for you. Your own project lives in the project file: the file `INTAKT_CONFIG` names, or `config/intakt.yaml` when that variable is not set. Under `docker compose`, `INTAKT_CONFIG` names `/app/var/data/intakt.yaml` on the data volume, so editing `config/intakt.yaml` in your clone changes nothing there.
 
-The dashboard's **Add a project** (on the Projects page, or "add" in the search) walks through the same steps by mouse or keyboard: it checks the repository address, shows which watched projects fail to boot, and checks a weekly share and an issue label. It keeps nothing yet, so a project and its `weekly_share` ([not used yet](../reference/user-manual.md#the-weekly-share)) go in the project file below.
+The dashboard's **Add a project** (on the Projects page, or "add" in the search) walks through the same steps by mouse or keyboard: it checks the repository address, shows which watched projects fail to boot, and checks a weekly share and an issue label. It keeps nothing yet, so a project and its `weekly_share` ([which decides which project a free build slot goes to](../reference/user-manual.md#the-weekly-share); 0 keeps the project out of build slots) go in the project file below.
 
 This chapter's commands run on an install started from a clone with PHP, not in the demo container: the container sees only its data volume, never a repository on your machine, and Intakt must be able to read the repository it reviews.
 

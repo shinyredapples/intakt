@@ -10,6 +10,7 @@ use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\RetryableException;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
@@ -64,6 +65,20 @@ final class BuildSlotsAdmissionLockTest extends KernelTestCase
         self::assertEquals([8], $this->heldBySlots());
     }
 
+    // Slot 1's own row is the admission row, so its claim of a branch another slot's open admission holds waits for that admission, and loses the branch to the unique index once it commits.
+    public function testAClaimOnTheAdmissionSlotWaitsForAnOpenAdmissionOfTheSameBranchAndThenLosesIt(): void
+    {
+        $this->first()->beginTransaction();
+        $this->admit(new BuildSlots($this->first()), 2, 7);
+
+        $refusedWhileOpen = $this->refused(fn () => $this->admitOnTheSecondConnection(BuildSlots::ADMISSION_SLOT, 7));
+        $this->first()->commit();
+        $lostOnceCommitted = $this->lost(fn () => $this->admitOnTheSecondConnection(BuildSlots::ADMISSION_SLOT, 7));
+
+        self::assertSame([true, true], [$refusedWhileOpen, $lostOnceCommitted]);
+        self::assertEquals([7], $this->heldBySlots());
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
@@ -98,11 +113,22 @@ final class BuildSlotsAdmissionLockTest extends KernelTestCase
         return $this->manager()->getConnection();
     }
 
-    // The claim comes first, as in the fill, so on SQLite it takes the write lock before the admission is locked.
+    // The admission lock comes first, as in the fill, so no claim holds a branch while it waits for the admission row; on SQLite the lock writes nothing and the claim takes the write lock.
     private function admit(BuildSlots $slots, int $slot, int $task): void
     {
-        $slots->claim($slot, Branch::of('demo', $task, null), $task);
         $slots->lockAdmission();
+        $slots->claim($slot, Branch::of('demo', $task, null), $task);
+    }
+
+    private function lost(Closure $admission): bool
+    {
+        try {
+            $admission();
+        } catch (UniqueConstraintViolationException) {
+            return true;
+        }
+
+        return false;
     }
 
     private function admitOnTheSecondConnection(int $slot, int $task): void
