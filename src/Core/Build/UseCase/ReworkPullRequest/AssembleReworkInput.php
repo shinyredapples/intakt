@@ -37,12 +37,12 @@ final readonly class AssembleReworkInput
      * @throws ForgeRateLimited
      * @throws ReworkInputNotAssembled
      */
-    public function assemble(ReworkRequest $request, OpenChange $change, int $run): BuildBrief
+    public function assemble(ReworkRequest $request, OpenChange $change): BuildBrief
     {
         $rework = $this->reworkOf($request, $change);
         $brief = new BuildBrief($this->tasks->textOf($request, $change), new Decisions(), $rework);
 
-        $this->record($request, $change, $run, $rework);
+        $this->record($request, $change, $rework);
 
         return $brief;
     }
@@ -68,14 +68,13 @@ final readonly class AssembleReworkInput
     /**
      * @throws ReworkInputNotAssembled
      */
-    private function record(ReworkRequest $request, OpenChange $change, int $run, Rework $rework): void
+    private function record(ReworkRequest $request, OpenChange $change, Rework $rework): void
     {
         $payload = json_encode([
             'project' => $request->project,
             'number' => (string) $request->number,
             'change' => $change->id->value,
             'head' => $change->head->hash,
-            'run' => (string) $run,
             'act_list' => (string) count($rework->actList),
             'other_reviews' => (string) count($rework->otherReviews),
             'failed_checks' => (string) count($rework->failedChecks),

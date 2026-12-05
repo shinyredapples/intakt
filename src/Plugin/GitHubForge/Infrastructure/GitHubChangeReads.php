@@ -73,7 +73,7 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
             $written = [...$written, ...array_filter(array_map(fn (mixed $review): ?HeadReview => $this->reviewOn($review, $head), $reviews))];
 
             if (count($reviews) < self::PAGE_SIZE) {
-                return array_values($written);
+                return $written;
             }
         }
 
@@ -88,7 +88,8 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
 
         $body = $review['body'] ?? null;
         $commit = $review['commit_id'] ?? null;
-        $author = $review['user']['login'] ?? null;
+        $user = $review['user'] ?? null;
+        $author = is_array($user) ? ($user['login'] ?? null) : null;
 
         // Because a deleted account has no user and a review without a text has an empty or null body, and neither says anything to act on.
         if (!is_string($body) || '' === trim($body) || !is_string($commit) || !is_string($author)) {

@@ -107,7 +107,7 @@ final class GitHubChangeReadsTest extends TestCase
         $this->pages = array_fill(0, 10, $full);
 
         $this->expectException(ForgeReadFailed::class);
-        $this->expectExceptionMessage('more reviews');
+        $this->expectExceptionMessageMatches('/more reviews/');
         $this->reads()->writtenOn('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD));
     }
 
@@ -161,7 +161,7 @@ final class GitHubChangeReadsTest extends TestCase
         $this->status = 502;
 
         $this->expectException(ForgeReadFailed::class);
-        $this->expectExceptionMessage('502');
+        $this->expectExceptionMessageMatches('/502/');
         $this->reads()->publishedOf('alpha', new ChangeId(self::PULL));
     }
 

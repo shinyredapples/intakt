@@ -50,14 +50,19 @@ final readonly class ReworkPullRequestCommand
 
         $io->writeln(sprintf('rework accepted: run %d of %d', $decision->run, DecideRework::MAX_RUNS));
 
-        return $decision->change instanceof OpenChange ? $this->assembled($io, $request, $decision->change, $decision->run) : Command::SUCCESS;
+        return $this->assembled($io, $request, $decision);
     }
 
     // After the accepted line, which keeps its text, so a failure here leaves the decision recorded and says only that no input exists.
-    private function assembled(SymfonyStyle $io, ReworkRequest $request, OpenChange $change, int $run): int
+    private function assembled(SymfonyStyle $io, ReworkRequest $request, ReworkDecision $decision): int
     {
+        // An accepted decision always names its pull request; a decision without one has nothing to assemble.
+        if (!$decision->change instanceof OpenChange) {
+            return Command::SUCCESS;
+        }
+
         try {
-            $brief = $this->input->assemble($request, $change, $run);
+            $brief = $this->input->assemble($request, $decision->change);
         } catch (ForgeReadFailed|ForgeRateLimited|ChangeNotFound|ReworkInputNotAssembled $failure) {
             $io->writeln('rework input not assembled: '.$failure->getMessage());
 
@@ -75,6 +80,10 @@ final readonly class ReworkPullRequestCommand
 
     private function summaryOf(?Rework $rework): string
     {
-        return sprintf('rework input assembled: %d findings in the act list, %d other reviews, %d failed checks', count($rework?->actList ?? []), count($rework?->otherReviews ?? []), count($rework?->failedChecks ?? []));
+        if (!$rework instanceof Rework) {
+            return 'rework input assembled: nothing to rework';
+        }
+
+        return sprintf('rework input assembled: %d findings in the act list, %d other reviews, %d failed checks', count($rework->actList), count($rework->otherReviews), count($rework->failedChecks));
     }
 }
