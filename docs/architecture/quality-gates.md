@@ -221,7 +221,7 @@ Tests of the rule, in `tests/Gates/RouteNamesFollowUseCasesTest.php`:
 - allowed: a declared function named like an Intakt service, under that service class's use case name;
 - skipped: a declared class or function outside `Intakt\`, also one named through an alias outside `Intakt\`, unless the route has a numeric name, refused also without a controller.
 
-Tests of the console listings, in `tests/Gates/BootedConsoleTest.php`: the parameter listing (read, and a console printing no JSON, named with its error line) and the route listing (a JSON list read as routes named by their offsets, a list with an element that is no route refused, valid JSON that is no array refused without an error line, a route named `0` in a JSON object read, `[]` read as no routes).
+Tests of the console listings, in `tests/Gates/BootedConsoleTest.php`: the parameter listing (read, and a console printing no JSON, named with its error line) and the route listing (a JSON list read as routes named by their offsets, a list with an element that is no route refused, valid JSON that is no array refused without an error line, a route named `0` in a JSON object read, `[]` read as no routes, a `null` host refused, a string host kept).
 
 Tests of the gate, in `tests/Gates/RouteNamesGateTest.php`, with the fixture `tests/Gates/Fixtures/routes-misnamed/` (a small kernel with one route that borrows this repository's `vendor/autoload.php`):
 
