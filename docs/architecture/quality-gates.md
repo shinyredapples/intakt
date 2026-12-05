@@ -111,7 +111,7 @@ The `tests` gate also guards the [parity record](parity.md): `tests/Application/
 
 A paragraph (`MarkdownParagraph`) carries its word count, the line it starts on and a key, the first 16 hex characters of the SHA-256 hash of its text with whitespace runs made one space. A word is a token between whitespace that holds a letter or a digit. Code, fenced or indented, has no words, also inside a list item.
 
-A list marker right after a paragraph line, also after a quoted one, continues that paragraph unless CommonMark lets it start an item there. A marker that continues a paragraph opens no item and no fence. `MarkdownListIndents::startsItem` holds this rule for the fences (`MarkdownCodeBlocks`) and for the lines (`MarkdownLineKinds`).
+A list marker right after a paragraph line, also after a quoted one, continues that paragraph unless CommonMark lets it start an item there. A marker that continues a paragraph opens no item and no fence. `MarkdownListIndents::startsItem` holds this rule for the fences (`MarkdownCodeBlocks`) and for the lines (`MarkdownLineKinds`). A marker on an indented code line (four columns past the open item's content, not continuing a paragraph) opens no item, so a `<!--` after it opens no comment. A fence indented less than an item's content ends that item.
 
 A list inside a block quote ends where the quote ends, while a list around the quote stays open past it when the quote's `>` is indented to the item's content; a quote indented less ends that item. Lists are kept per quote depth, so a quote reads none of the items open outside it.
 
