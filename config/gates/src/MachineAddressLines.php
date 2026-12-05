@@ -11,7 +11,7 @@ final readonly class MachineAddressLines
     // Written without the leading slash so the gate's own code is no match: the home, service, add-on software and root-user directories of a Linux host.
     private const array REFUSED_PATH_ROOTS = ['home/', 'srv/', 'opt/', 'root'];
 
-    // Exact container-internal paths of the project's own CI image (its WORKDIR, the CI user's home), never a whole home or service prefix.
+    // Because only real container paths may pass, each entry is an exact path of the project's own CI image (its WORKDIR, the CI user's home), never a whole home or service prefix.
     private const array CONTAINER_PATHS = ['home/ci'];
 
     private const string PATH_STARTS = " \t\"'`=:";
@@ -89,7 +89,7 @@ final readonly class MachineAddressLines
         return '~/(?:'.implode('|', $roots).')[\w./-]*~';
     }
 
-    // A quote after PHP's concatenation operator closes a suffix of a longer path, such as $root.'/home', not an absolute path.
+    // Because a quote after PHP's concatenation operator opens a suffix of a longer path, such as $root.'/home', it starts no absolute path.
     private function startsAPath(string $line, int $offset): bool
     {
         if (0 === $offset) {

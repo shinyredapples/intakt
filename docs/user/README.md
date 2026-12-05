@@ -63,7 +63,7 @@ Before a build's pull request goes out, you can check its text yourself: `intakt
 
 Intakt can start a change in a scratch copy to see that it boots. A change that takes too long to install or to start counts as a failed boot, not as a fault of Intakt, so when main boots, the change can be sent back. [Details](../reference/user-manual.md)
 
-The helper-order check does not recognize a call from a property hook, a `[$this, 'helper']` callable array or a `$this::helper()` call, so a private helper reached only that way is never reported ([the method-order rules](../reference/user-manual.md#when-bincheck-reports-the-order-of-methods)).
+The helper-order check does not recognize a call from a property hook, a `[$this, 'helper']` callable array or a `$this::helper()` call, so such a helper is never reported ([the method-order rules](../reference/user-manual.md#when-bincheck-reports-the-order-of-methods)).
 
 `bin/check` refuses a catch in `src/` that takes any failure instead of naming the ones it expects ([generic catches](../reference/user-manual.md#when-bincheck-reports-a-generic-catch)).
 
@@ -79,17 +79,17 @@ Routes whose controller is another vendor's class are skipped, but a numeric nam
 
 With a pass of the same tree recorded today, `bin/check --reuse` runs only the audit, otherwise every gate ([details](../reference/user-manual.md#running-bincheck-again-on-an-unchanged-tree)).
 
-The `architecture` check refuses an event subscriber in `src/`; declare listeners with `#[AsEventListener]` ([event subscribers](../reference/user-manual.md#when-bincheck-reports-an-event-subscriber)). The `ai-pins` check wants each Symfony AI package at one exact version in `composer.json` ([Symfony AI pins](../reference/user-manual.md#when-bincheck-reports-a-symfony-ai-version-that-is-not-pinned)).
+The `architecture` check refuses an event subscriber in `src/`; declare listeners with `#[AsEventListener]` ([event subscribers](../reference/user-manual.md#when-bincheck-reports-an-event-subscriber)). The `ai-pins` check wants each Symfony AI package at one exact version in `composer.json` ([pins](../reference/user-manual.md#when-bincheck-reports-a-symfony-ai-version-that-is-not-pinned)).
 
 A reviewer's role prompt must come from the owner's panel configuration or the sample project's fixed roles, so the `phpstan` gate limits where the objects that carry it are built: `new ReviewerRole` only in `ConfiguredPanels` and `SampleProject`, `new RoundReviewer` only in `ReviewRound` (`intakt.reviewerRole`), and `new ReviewerConversation` only in `ReviewWithReviewerHandler` and `SymfonyAiVendor` (`intakt.reviewerConversation`). Code under `tests/` is not checked ([details](../reference/user-manual.md#when-the-phpstan-gate-reports-a-prompt-message-finding)).
 
-Modules hand each other typed objects: the `phpstan` gate refuses plain arrays in a public `Contract/` signature; a list of objects passes ([arrays in a contract](../reference/user-manual.md#when-bincheck-reports-an-array-in-a-contract)).
+Modules hand each other typed objects: the `phpstan` gate refuses plain arrays in a public `Contract/` signature; a list of objects passes ([details](../reference/user-manual.md#when-bincheck-reports-an-array-in-a-contract)).
 
-The `addresses` check refuses a private network address or a path into a machine's home or service folders in any tracked file. Use `localhost`, a documentation address such as `192.0.2.10`, or a relative path ([details](../reference/user-manual.md#when-bincheck-reports-a-machine-address)).
+The `addresses` check refuses private network addresses and host paths ([fixes](../reference/user-manual.md#when-bincheck-reports-a-machine-address)).
 
 Every setting, option and rule is in the [complete reference](../reference/user-manual.md).
 
-The `left-undone` check of `bin/check` refuses a new TODO, FIXME or XXX comment in the PHP, Twig, JavaScript, shell and YAML lines a change adds.
+The `left-undone` check refuses a new TODO, FIXME or XXX comment in the PHP, Twig, JavaScript, shell and YAML lines a change adds.
 
 Text that is not a comment does not count: a string, a line indented under a YAML `run: |`, or a shell here-document body (from `cat <<EOF` up to the `EOF` line). A comment after such a body still counts.
 

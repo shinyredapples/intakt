@@ -10,7 +10,7 @@ final readonly class MachineAddressesGate implements Gate
 
     private const string HOW_TO_COMPLY = 'use localhost, loopback, a documentation range such as 192.0.2.0/24 or 2001:db8::/32, or a relative path (rule: no addresses of real networks and no machine paths in the repository)';
 
-    // The gate's own tests plant the addresses it refuses.
+    // Because the gate's own tests must plant the addresses it refuses, they are exempt.
     private const array OWN_FIXTURES = ['tests/Gates/MachineAddressLinesTest.php', 'tests/Gates/MachineAddressesGateTest.php'];
 
     public function name(): string
