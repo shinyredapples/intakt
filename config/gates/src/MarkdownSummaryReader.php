@@ -6,9 +6,9 @@ namespace Intakt\Gates;
 
 final readonly class MarkdownSummaryReader
 {
-    // Because in CommonMark a closing run of hashes counts only after a space, "In short###" is another heading.
     private const string QUOTE_MARKER = '/^ {0,3}>[ \t]?/';
 
+    // Because in CommonMark a closing run of hashes counts only after a space, "In short###" is another heading.
     private const string SUMMARY_HEADING = '/^ {0,3}#{1,6}[ \t]+In short(?:[ \t]+#*)?[ \t]*$/i';
 
     /**
