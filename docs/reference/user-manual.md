@@ -1390,7 +1390,9 @@ The job gets a read-only copy of the login of the Claude Code account it runs on
 
 Reviews use review jobs only when you set `INTAKT_CONTAINER_ENGINE=docker` (in `.env.local`, for the Docker Engine at `/var/run/docker.sock`). Each Claude Code reviewer then gets a fresh clone of exactly the commit under review, holding no other commit, mounted read-only into its job. The job's answer is read and checked like any reviewer's answer, and the clone is deleted when the job ends.
 
-With a container engine set, a Claude Code reviewer of a project without an image, or whose job fails, is recorded as failed. This includes a job that an outage, a rate limit or a quota of the AI company ended: waiting for the network or for a cooled-down account applies only to reviewers inside Intakt for now. Left empty, as on the `docker compose` demo, reviews run inside Intakt as before, with the read-only review tools and without probes. Any other value is refused when a review starts, and the reviewer is recorded as failed.
+With a container engine set, a Claude Code reviewer of a project without an image, or whose job fails, is recorded as failed. This includes a job that an outage, a rate limit or a quota of the AI company ended: waiting for the network or for a cooled-down account applies only to reviewers inside Intakt for now.
+
+With `INTAKT_CONTAINER_ENGINE` left empty, as on the `docker compose` demo, reviews run inside Intakt as before, with the read-only review tools and without probes. Any other value is refused when a review starts, and the reviewer is recorded as failed.
 
 The script a review job runs is `docker/job/review.sh`. Before it starts the reviewer's tool (Claude Code with file reads only, or Codex with its shell and other tools switched off), it checks that the reviewer gets exactly the commit under review and cannot change it:
 
