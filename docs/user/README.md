@@ -89,7 +89,7 @@ Every setting, option and rule is in the [complete reference](../reference/user-
 
 The `left-undone` check of `bin/check` refuses a new TODO, FIXME or XXX comment in the PHP, Twig, JavaScript, shell and YAML lines a change adds.
 
-Text that is not a comment does not count: a string, a line indented under a YAML `run: |`, or a shell here-document body (from `cat <<EOF` up to the `EOF` line). A comment after such a body still counts.
+Strings, YAML `run: |` bodies and shell here-documents are not comments; a comment after one still counts.
 
 A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([examples and exceptions](../reference/user-manual.md#when-the-left-undone-gate-reports-a-todo-comment-a-skipped-test-or-a-not-implemented-throw)).
 
@@ -97,7 +97,7 @@ A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([ex
 
 A second run for an issue with an open Intakt pull request, on any branch, stops at the task step.
 
-`intakt:build:rework <project> <pull request number>` decides whether a pull request may be reworked. It says yes only for an open pull request this Intakt install opened whose current head has a red CI run or a published review asking for changes. It counts the yeses per pull request: after three, it refuses and records once that the task needs you. It prints the reason for every no. It does not build yet ([details](../reference/user-manual.md#deciding-a-rework)).
+`intakt:build:rework <project> <number>` says whether a sent-back pull request this install opened may be reworked, three times at most, and why not ([details](../reference/user-manual.md#deciding-a-rework)).
 
 Intakt config routes and commands unlike their attributes fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 
