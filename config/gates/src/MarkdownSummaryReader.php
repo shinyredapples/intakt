@@ -91,10 +91,18 @@ final readonly class MarkdownSummaryReader
             return new MarkdownWords()->in($text);
         }
 
-        $text = preg_replace(MarkdownLineKinds::LIST_ITEM, '', $text) ?? $text;
+        $text = $this->withoutListMarkers($text);
 
         // A heading right after a list marker is a heading too, so it holds no summary words.
         return 1 === preg_match(MarkdownLineKinds::HEADING, $text) ? 0 : new MarkdownWords()->in($text);
+    }
+
+    // Because "- - ### Detail" opens an item inside an item, every marker at the start of the line goes.
+    private function withoutListMarkers(string $text): string
+    {
+        $content = preg_replace(MarkdownLineKinds::LIST_ITEM, '', $text) ?? $text;
+
+        return $content === $text ? $text : $this->withoutListMarkers($content);
     }
 
     // Because a reader sees nothing of a blank or comment-only line but sees a code block even when it is blanked here, only code stays in the way.

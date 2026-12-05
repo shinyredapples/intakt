@@ -74,17 +74,17 @@ final readonly class MarkdownCodeBlocks
     private function startsAListItem(string $line, MarkdownFencePosition $before, array $open): bool
     {
         return 0 === preg_match(MarkdownLineKinds::THEMATIC_BREAK, $line)
-            && !$this->startsIndentedCode($line, $before, $open)
+            && !$this->startsIndentedCode($line, $open)
             && $this->indents->startsItem($line, $before->kind, $before->lists);
     }
 
     /**
      * @param list<int> $open
      */
-    private function startsIndentedCode(string $line, MarkdownFencePosition $before, array $open): bool
+    private function startsIndentedCode(string $line, array $open): bool
     {
-        // CommonMark reads a line four columns past the content of the item it stays in as indented code unless it continues a paragraph, so its marker starts no item.
-        return $this->indents->indent($line) >= $this->indents->innermost($open) + 4 && !$before->kind->isText();
+        // CommonMark reads a line four columns past the content of the item it stays in as indented code, or as lazy text when it continues a paragraph, so its marker starts no item.
+        return $this->indents->indent($line) >= $this->indents->innermost($open) + 4;
     }
 
     /**
