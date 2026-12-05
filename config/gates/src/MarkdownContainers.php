@@ -6,9 +6,9 @@ namespace Intakt\Gates;
 
 final readonly class MarkdownContainers
 {
-    // Because a line goes on in a quote only after its ">" and in an item only at its content column, each container a line opens is matched again on the lines after it.
+    // Because a line goes on in a quote only after its ">" and in an item only at its content column, each quote (null) or item content column a line opens is matched again on the lines after it, outermost first.
     /**
-     * @param list<int|null> $open the quotes (null) and item content columns opened inside an item, outermost first
+     * @param list<int|null> $open
      *
      * @return array{list<int|null>, string}
      */

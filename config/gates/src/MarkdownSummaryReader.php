@@ -80,9 +80,9 @@ final readonly class MarkdownSummaryReader
         return 1 === preg_match(MarkdownLineKinds::HEADING, $this->contents[$index], $marks) ? strlen($marks[1]) : 0;
     }
 
-    // Because summary text is what a reader sees, headings, code and comments hold none of its words.
+    // Because summary text is what a reader sees, headings, code and comments hold none of its words; the quotes and items opened inside an item carry over to the next line.
     /**
-     * @param list<int|null> $open the quotes and items opened inside the line's item on the lines before it
+     * @param list<int|null> $open
      *
      * @return array{int, list<int|null>}
      */
