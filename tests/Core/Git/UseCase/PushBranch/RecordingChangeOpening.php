@@ -20,6 +20,7 @@ final class RecordingChangeOpening implements ChangeOpening
     public int $calls = 0;
     public ?Closure $during = null;
     public ?ChangeText $text = null;
+    public ?string $base = null;
     public ?Closure $checking = null;
 
     /** @var array<string, ChangeId> */
@@ -44,6 +45,7 @@ final class RecordingChangeOpening implements ChangeOpening
 
         // After the hook, so a forge the hook takes down holds the text it held before.
         $this->text = $change->text;
+        $this->base = $change->base;
         $key = json_encode([$change->project, $change->branch], JSON_THROW_ON_ERROR);
 
         if (isset($this->pulls[$key])) {

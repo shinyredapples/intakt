@@ -13,6 +13,7 @@ final readonly class BootedConsole
 {
     // Because the shipped routes and services are the ones a user reaches; the dev and test environments only add other vendors' tools.
     private const string ENVIRONMENT = 'prod';
+    private const string ANY_HOST = 'ANY';
 
     // Because Symfony serves a controller from the class PHP has loaded, which the kernel may load while it boots under any spelling, only the booted console knows the declared one; functions are read before any class is loaded, since loading one may declare a function that shadows a later route's service; classes are read only after every name was autoloaded, since loading a later route's class may declare an earlier route's under another spelling.
     private const string REFLECT_AT_SHUTDOWN = <<<'PHP'
@@ -70,22 +71,17 @@ final readonly class BootedConsole
     /**
      * @return list<array<mixed>>|string
      */
+    public function commandListings(): array|string
+    {
+        return $this->withHidden(['debug:container', '--tag=console.command'], 'command list', 'the commands');
+    }
+
+    /**
+     * @return list<array<mixed>>|string
+     */
     public function containerListing(): array|string
     {
-        $listings = [];
-
-        // Because Symfony serves a route from a hidden service (an ID starting with a dot) too, and --show-hidden lists only those.
-        foreach ([['debug:container'], ['debug:container', '--show-hidden']] as $arguments) {
-            $listed = $this->listing($arguments, 'service list', 'the services');
-
-            if (is_string($listed)) {
-                return $listed;
-            }
-
-            $listings[] = $listed;
-        }
-
-        return $listings;
+        return $this->withHidden(['debug:container'], 'service list', 'the services');
     }
 
     /**
@@ -159,6 +155,29 @@ final readonly class BootedConsole
     }
 
     /**
+     * @param list<string> $arguments
+     *
+     * @return list<array<mixed>>|string
+     */
+    private function withHidden(array $arguments, string $listed, string $subject): array|string
+    {
+        $listings = [];
+
+        // Because Symfony serves a route and registers a command from a hidden service (an ID starting with a dot) too, and --show-hidden lists only those.
+        foreach ([[], ['--show-hidden']] as $hidden) {
+            $listing = $this->listing([...$arguments, ...$hidden], $listed, $subject);
+
+            if (is_string($listing)) {
+                return $listing;
+            }
+
+            $listings[] = $listing;
+        }
+
+        return $listings;
+    }
+
+    /**
      * @return array<string, string|false>
      */
     private function environment(): array
@@ -197,10 +216,32 @@ final readonly class BootedConsole
                 return null;
             }
 
-            $routes->add((string) $name, new Route($route['path'], $route['defaults']));
+            $host = $this->hostOf($route);
+
+            if (null === $host) {
+                return null;
+            }
+
+            $routes->add((string) $name, new Route($route['path'], $route['defaults'], host: $host));
         }
 
         return $routes;
+    }
+
+    /**
+     * @param array<mixed> $route
+     */
+    private function hostOf(array $route): ?string
+    {
+        // Because the descriptor never prints a null host, a present key that holds no string fails closed instead of reading as absent.
+        $host = array_key_exists('host', $route) ? $route['host'] : self::ANY_HOST;
+
+        if (!is_string($host)) {
+            return null;
+        }
+
+        // Because JsonDescriptor lists a route without a host as ANY, and the matcher merges a host's variables over the defaults just like the path's.
+        return self::ANY_HOST === $host ? '' : $host;
     }
 
     /**

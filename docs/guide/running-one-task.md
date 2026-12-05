@@ -38,8 +38,12 @@ flowchart LR
 3. **Clone:** it makes a fresh copy for the work in `<folder>`.
 4. **Build job:** the Developer works on the issue in a container of its own and hands back its commits and the pull request text.
 5. **Hand-back check:** Intakt checks what came back: only new commits on the task's branch, nothing that rewrites history, no secrets.
-6. **Pre-push check:** it runs the project's checks on the work once more, in a fresh container, merged with the latest main. For a `bug` task, once those checks pass and only when the work adds, changes or renames a test, it then also tries to run those tests twice, once on the code as it was before the fix and once on the fixed code, and records how both runs ended (a run that cannot start has no result): a real regression test fails before the fix and passes after it. If the work adds no test, or its new test already passes before the fix, the test proves nothing: the step fails with that reason and nothing is pushed, the same as when a check is red.
-7. **Push:** it signs the commits with its own key and pushes the branch.
+6. **Pre-push check:** it runs the project's checks on the work once more, in a fresh container, merged with the latest main.
+
+   For a `bug` task, once those checks pass and only when the work adds, changes or renames a test, it then also tries to run those tests twice, once on the code as it was before the fix and once on the fixed code, and records how both runs ended: a real regression test fails before the fix and passes after it.
+
+   If the work adds no test, or its new test already passes before the fix, the test proves nothing: the step fails and nothing is pushed.
+7. **Push:** it signs the commits with its own key and pushes the branch. It stops, with nothing pushed, when the remote's default branch is no longer the main checked; run the command again to follow it.
 8. **Pull request:** it opens the branch's pull request as Intakt's GitHub App, or updates the one it opened before. When another run of the task wrote it, or tried to, after this run's push, this run stops here. A fresh run of the task can try again, and may reuse a matching result that is already recorded. It also stops when the project's main branch became another one after the push.
 
 ## Where it stops

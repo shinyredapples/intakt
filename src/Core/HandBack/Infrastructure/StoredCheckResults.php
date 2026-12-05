@@ -6,6 +6,7 @@ namespace Intakt\Core\HandBack\Infrastructure;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Types\Types;
 use Intakt\Core\HandBack\Contract\CheckResults;
 use Intakt\Core\HandBack\Contract\CheckVerdict;
@@ -28,7 +29,7 @@ final readonly class StoredCheckResults implements CheckResults
     public function record(string $head, HeadCheckResult $result): void
     {
         try {
-            $this->connection->transactional(fn () => $this->replace($head, $result));
+            $this->replace($head, $result);
         } catch (Exception $notRecorded) {
             $this->logger->warning('The check result of a head was not recorded.', ['head' => $head, 'exception' => $notRecorded]);
         }
@@ -47,20 +48,58 @@ final readonly class StoredCheckResults implements CheckResults
         }
     }
 
+    // Logged and not thrown, because a result that is not carried only leaves the review without it and the push must go on.
+    #[Override]
+    public function carryToSigned(string $checked, string $signed): void
+    {
+        if ($checked === $signed) {
+            return;
+        }
+
+        try {
+            $this->carry($checked, $signed);
+        } catch (Exception $notCarried) {
+            $this->logger->warning('The check result of a head was not carried to its signed commit.', ['head' => $checked, 'signed' => $signed, 'exception' => $notCarried]);
+        }
+    }
+
+    // One statement and never a delete, because a check recorded for the signed head itself says more than a copy from the commit before signing, also when it commits while the carry runs: the copy then fails on the key and that check stays.
+    /**
+     * @throws Exception
+     */
+    private function carry(string $checked, string $signed): void
+    {
+        $this->connection->executeStatement(
+            'INSERT INTO '.self::TABLE.' (head, verdict, duration_ms, passed_gates, test_count)'
+            .' SELECT ?, verdict, duration_ms, passed_gates, test_count FROM '.self::TABLE.' WHERE head = ?'
+            .' AND NOT EXISTS (SELECT 1 FROM '.self::TABLE.' WHERE head = ?)',
+            [$signed, $checked, $signed],
+        );
+    }
+
+    // Update, insert, and update again when the insert meets the key, each statement on its own and never a delete, because a carry that copies the commit before signing may claim the row between any two of them and the direct check must still be what stays. Plain statements, because MySQL and MariaDB refuse an upsert written as ON CONFLICT.
+    /**
+     * @throws Exception
+     */
     private function replace(string $head, HeadCheckResult $result): void
     {
-        $this->connection->delete(self::TABLE, ['head' => $head]);
-        $this->connection->insert(
-            self::TABLE,
-            [
-                'head' => $head,
-                'verdict' => $result->verdict->value,
-                'duration_ms' => $result->milliseconds,
-                'passed_gates' => $result->passedGates instanceof PassedGates ? iterator_to_array($result->passedGates, false) : null,
-                'test_count' => $result->testCount,
-            ],
-            ['passed_gates' => Types::JSON, 'duration_ms' => Types::INTEGER, 'test_count' => Types::INTEGER],
-        );
+        $values = [
+            'verdict' => $result->verdict->value,
+            'duration_ms' => $result->milliseconds,
+            'passed_gates' => $result->passedGates instanceof PassedGates ? iterator_to_array($result->passedGates, false) : null,
+            'test_count' => $result->testCount,
+        ];
+        $types = ['passed_gates' => Types::JSON, 'duration_ms' => Types::INTEGER, 'test_count' => Types::INTEGER];
+
+        if (0 < (int) $this->connection->update(self::TABLE, $values, ['head' => $head], $types)) {
+            return;
+        }
+
+        try {
+            $this->connection->insert(self::TABLE, ['head' => $head] + $values, $types);
+        } catch (UniqueConstraintViolationException) {
+            $this->connection->update(self::TABLE, $values, ['head' => $head], $types);
+        }
     }
 
     /**

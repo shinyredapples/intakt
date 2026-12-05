@@ -7,6 +7,9 @@ namespace Intakt\Tests\Gates;
 use Intakt\Gates\BootedConsole;
 use Intakt\Gates\ConsoleErrors;
 use Intakt\Gates\Mode;
+use Intakt\Gates\Registration\CommandDefinitions;
+use Intakt\Gates\Registration\CommandsRegisteredByAttribute;
+use Intakt\Gates\Registration\CommandsUseTheirAttribute;
 use Intakt\Gates\RegistrationGate;
 use Intakt\Gates\Routing\RoutesUseTheirAttributes;
 use Intakt\Gates\ScratchDirectory;
@@ -14,9 +17,13 @@ use Intakt\Gates\Workspace;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\HttpFoundation\Response;
 
 #[CoversClass(RegistrationGate::class)]
 #[CoversClass(RoutesUseTheirAttributes::class)]
+#[CoversClass(CommandsRegisteredByAttribute::class)]
+#[CoversClass(CommandDefinitions::class)]
+#[CoversClass(CommandsUseTheirAttribute::class)]
 #[UsesClass(BootedConsole::class)]
 #[UsesClass(ConsoleErrors::class)]
 #[UsesClass(ScratchDirectory::class)]
@@ -455,6 +462,87 @@ final class RegistrationGateTest extends SandboxTestCase
         yield 'a class name' => [self::CONTROLLER, '', 'is served by a closure, an object of an anonymous class, one set at run time'];
         yield 'a service ID' => ['probe.unlisted', '', 'is served by a closure, an object of an anonymous class, one set at run time'];
         yield 'the name of a function of the console' => ['console_only', "function console_only(): void\n{\n}\n", 'names a controller that is both a function and a service or class'];
+    }
+
+    #[DataProvider('idsOfServicesTheListingHides')]
+    public function testAConfigRouteNamingAServiceTheListingHidesAndBootLeavesUnbuiltFailsTheGate(string $id): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', '$container->extension', "\$container->services()->set('".$id."', '".self::CONTROLLER."')->tag('container.excluded')->public();\n        \$container->extension");
+        $sandbox->write('config/routes/probe.yaml', "probe_hidden:\n    path: /hidden\n    controller: '".$id."::raw'\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertCount(1, $result->findings, implode("\n", $result->findings));
+        self::assertStringStartsWith('Route "probe_hidden" of '.self::CONTROLLER.' could not be verified as an attribute route', $result->findings[0]);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function idsOfServicesTheListingHides(): iterable
+    {
+        yield 'a service ID' => ['probe.hidden'];
+        yield 'the name of a PHP class' => ['ArrayObject'];
+        yield 'the name of a vendor class' => [Response::class];
+    }
+
+    public function testAConfigRouteNamingAServiceTheListingHidesThatBuildsAVendorControllerPassesTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->addService($sandbox, "set('probe.hidden', \\stdClass::class)->tag('container.excluded')->factory([self::class, 'makeController'])", 'return new \\ArrayObject();');
+        $sandbox->write('config/routes/probe.yaml', "probe_hidden:\n    path: /hidden\n    controller: probe.hidden::count\n");
+
+        self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testAConfigRouteNamingAServiceTheListingHidesWhoseFactoryThrowsFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->addService($sandbox, "set('probe.hidden', \\stdClass::class)->tag('container.excluded')->factory([self::class, 'makeController'])", "throw new \\RuntimeException('password=fixture-sensitive-value');");
+        $sandbox->write('config/routes/probe.yaml', "probe_hidden:\n    path: /hidden\n    controller: probe.hidden::raw\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('a controller service a route names cannot be built: RuntimeException', $run->findingsOf('registration'));
+        self::assertStringNotContainsString('fixture-sensitive-value', $run->output());
+    }
+
+    #[DataProvider('routesWhosePathHoldsTheController')]
+    public function testARouteWhosePathHoldsTheControllerVariableFailsTheGate(string $route): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('config/routes/probe.yaml', "probe_by_path:\n".$route);
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame(['Route "probe_by_path" takes its controller from the path or host, so what serves it cannot be told: put #[Route] on a named controller class and remove the route from config.'], $result->findings);
+    }
+
+    public function testARouteWhosePathHoldsTheControllerVariableIsNamedWhenItsDefaultServiceCannotBeBuilt(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->addService($sandbox, "set('probe.hidden', \\stdClass::class)->tag('container.excluded')->factory([self::class, 'makeController'])", "throw new \\RuntimeException('unused default');");
+        $sandbox->write('config/routes/probe.yaml', "probe_by_path:\n    path: '/{_controller}/tail'\n    controller: probe.hidden::count\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame(['Route "probe_by_path" takes its controller from the path or host, so what serves it cannot be told: put #[Route] on a named controller class and remove the route from config.'], $result->findings);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function routesWhosePathHoldsTheController(): iterable
+    {
+        yield 'a requirement and no default' => ["    path: /{_controller}\n    requirements: {_controller: 'probe\\.show::raw'}\n"];
+        yield 'an inline requirement' => ["    path: '/{_controller<probe\\.show::raw>}'\n"];
+        yield 'an important variable' => ["    path: /{!_controller}\n    requirements: {_controller: 'probe\\.show::raw'}\n"];
+        yield 'a default of a vendor controller' => ["    path: /{_controller}\n    controller: ArrayObject\n    requirements: {_controller: 'probe\\.show::raw'}\n"];
+        yield 'a default of a function' => ["    path: /x/{_controller}\n    controller: strlen\n"];
+        yield 'a host and no default' => ["    path: /h\n    host: '{_controller}'\n    requirements: {_controller: 'probe\\.show'}\n"];
+        yield 'a host and a default of a vendor controller' => ["    path: /h\n    host: '{_controller}.localhost'\n    controller: ArrayObject\n"];
     }
 
     public function testAFactoryThatReplacesTheServiceOfAnotherRouteDoesNotHideIt(): void
@@ -944,6 +1032,157 @@ final class RegistrationGateTest extends SandboxTestCase
 
         self::assertTrue($run->failed('registration'), $run->output());
         self::assertStringContainsString('bin/console not found', $run->findingsOf('registration'));
+    }
+
+    public function testAnApplicationCommandTaggedInConfigWithoutTheAttributeFailsTheGate(): void
+    {
+        $sandbox = $this->commandSandbox("final class ProbeCommand extends \\Symfony\\Component\\Console\\Command\\Command\n{\n    protected function configure(): void\n    {\n        \$this->setName('probe:run');\n    }\n}", "->tag('console.command', ['command' => 'probe:run'])");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame(['Command service "probe.command" of Intakt\Core\Probe\ProbeCommand could not be verified as an attribute command: it carries no #[AsCommand]. If config tags this service console.command, remove that registration and declare #[AsCommand(name: \'<name>\')] on the class; Symfony then tags it itself.'], $result->findings);
+    }
+
+    public function testAnApplicationCommandWhoseConfigTagNamesAnotherCommandFailsTheGate(): void
+    {
+        $sandbox = $this->commandSandbox($this->attributeCommand(), "->tag('console.command', ['command' => 'probe:other'])");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame(['Command service "probe.command" of Intakt\Core\Probe\ProbeCommand is tagged console.command with the command "probe:other", which its #[AsCommand] does not declare as its name or an alias. If config sets that name, remove it there and change #[AsCommand(name: ...)] or its aliases instead.'], $result->findings);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function numericCommandTags(): iterable
+    {
+        yield 'an integer' => ['123', 'int'];
+        yield 'a float' => ['1.5', 'float'];
+        yield 'the integer zero' => ['0', 'int'];
+        yield 'a whole float the listing prints as an integer' => ['100000000000000.0', 'int'];
+    }
+
+    #[DataProvider('numericCommandTags')]
+    public function testAnApplicationCommandWhoseConfigTagNamesANumberFailsTheGateEvenWhenItsAttributeDeclaresThatAlias(string $number, string $type): void
+    {
+        $sandbox = $this->commandSandbox("#[\\Symfony\\Component\\Console\\Attribute\\AsCommand(name: 'probe:run', aliases: ['".$number."'])]\nfinal class ProbeCommand extends \\Symfony\\Component\\Console\\Command\\Command\n{\n}", "->tag('console.command', ['command' => ".$number.'])');
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame(['Command service "probe.command" of Intakt\Core\Probe\ProbeCommand is tagged console.command with a command name that is not a string ('.$type.'). Declare the name in #[AsCommand(name: ...)] or its aliases, and remove it from config or write it there as a string that matches.'], $result->findings);
+    }
+
+    public function testAnApplicationCommandWhoseConfigTagNamesItsAliasAsAStringPassesTheGate(): void
+    {
+        $sandbox = $this->commandSandbox("#[\\Symfony\\Component\\Console\\Attribute\\AsCommand(name: 'probe:run', aliases: ['123'])]\nfinal class ProbeCommand extends \\Symfony\\Component\\Console\\Command\\Command\n{\n}", "->tag('console.command', ['command' => '123'])");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame([], $result->findings);
+    }
+
+    public function testApplicationCommandsRegisteredWithTheAttributePassTheGate(): void
+    {
+        $sandbox = $this->commandSandbox($this->attributeCommand(), '->autoconfigure()');
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->passed('registration'), $run->output());
+    }
+
+    public function testACommandTaggedInConfigWithAnAliasOfItsAttributePassesTheGate(): void
+    {
+        $sandbox = $this->commandSandbox($this->attributeCommand(), "->tag('console.command', ['command' => 'probe'])");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->passed('registration'), $run->output());
+    }
+
+    public function testAVendorCommandTaggedInConfigIsNoFinding(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "->public();\n", "->public();\n        \$container->services()->set('vendor.command', \\Symfony\\Component\\Console\\Command\\HelpCommand::class)->tag('console.command', ['command' => 'vendor:help']);\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->passed('registration'), $run->output());
+    }
+
+    public function testAVendorCommandTaggedInConfigWithACommandThatIsNoStringIsNoFinding(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "->public();\n", "->public();\n        \$container->services()->set('vendor.command', \\Symfony\\Component\\Console\\Command\\HelpCommand::class)->tag('console.command', ['command' => true]);\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertTrue($result->isPassing(), $result->toJson());
+    }
+
+    public function testAHiddenApplicationCommandTaggedInConfigWithoutTheAttributeFailsTheGate(): void
+    {
+        $sandbox = $this->commandSandbox("final class ProbeCommand extends \\Symfony\\Component\\Console\\Command\\Command\n{\n}", "->tag('console.command', ['command' => 'probe:run'])", '.probe.command');
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame(['Command service ".probe.command" of Intakt\Core\Probe\ProbeCommand could not be verified as an attribute command: it carries no #[AsCommand]. If config tags this service console.command, remove that registration and declare #[AsCommand(name: \'<name>\')] on the class; Symfony then tags it itself.'], $result->findings);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function malformedCommandListings(): iterable
+    {
+        yield 'no definitions' => ['{"definitions":null}'];
+        yield 'a definition without a class' => ['{"definitions":{"probe.command":{"tags":[]}}}'];
+        yield 'a definition without tags' => ['{"definitions":{"probe.command":{"class":"Intakt\\\\Core\\\\Probe\\\\ProbeCommand"}}}'];
+        yield 'a command tag holding a list' => ['{"definitions":{"probe.command":{"class":"Intakt\\\\Core\\\\Probe\\\\ProbeCommand","tags":[{"name":"console.command","parameters":{"command":["probe:run"]}}]}}}'];
+        yield 'a command tag holding a bool' => ['{"definitions":{"probe.command":{"class":"Intakt\\\\Core\\\\Probe\\\\ProbeCommand","tags":[{"name":"console.command","parameters":{"command":true}}]}}}'];
+    }
+
+    #[DataProvider('malformedCommandListings')]
+    public function testACommandListingWithoutReadableDefinitionsFailsTheGate(string $listing): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $console = (string) file_get_contents($sandbox->root.'/bin/console');
+        $sandbox->write('bin/console', str_replace('$input = new ArgvInput();', "if (in_array('--tag=console.command', \$argv, true)) {\n    echo ".var_export($listing, true).";\n    exit(0);\n}\n\$input = new ArgvInput();", $console));
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('debug:container printed no command definitions with a class and tags each, so the commands cannot be read', $run->findingsOf('registration'));
+    }
+
+    public function testACommandListingThatThrowsFailsTheGateWithItsExitCodeAlone(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $console = (string) file_get_contents($sandbox->root.'/bin/console');
+        $sandbox->write('src/ListingFailure.php', "<?php return new \\RuntimeException('configuration value: fixture-sensitive-value');\n");
+        $failure = "if (in_array('--tag=console.command', \$argv, true)) {\n    new \\Symfony\\Component\\Console\\Application()->renderThrowable(require dirname(__DIR__).'/src/ListingFailure.php', new \\Symfony\\Component\\Console\\Output\\ConsoleOutput()->getErrorOutput());\n    exit(1);\n}\n\$input = new ArgvInput();";
+        $sandbox->write('bin/console', str_replace('$input = new ArgvInput();', $failure, $console));
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('debug:container exited with 1', $run->findingsOf('registration'));
+        self::assertStringNotContainsString('ListingFailure.php', $run->findingsOf('registration'));
+        self::assertStringNotContainsString('fixture-sensitive-value', $run->findingsOf('registration'));
+    }
+
+    private function attributeCommand(): string
+    {
+        return "#[\\Symfony\\Component\\Console\\Attribute\\AsCommand(name: 'probe:run', aliases: ['probe'])]\nfinal class ProbeCommand extends \\Symfony\\Component\\Console\\Command\\Command\n{\n}";
+    }
+
+    private function commandSandbox(string $class, string $registration, string $id = 'probe.command'): Sandbox
+    {
+        $sandbox = $this->attributeSandbox();
+        file_put_contents($sandbox->root.'/src/ProbeCommand.php', "<?php\n\nnamespace Intakt\\Core\\Probe;\n\n".$class."\n");
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', 'final class Kernel', "require_once __DIR__.'/ProbeCommand.php';\n\nfinal class Kernel");
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "->public();\n", "->public();\n        \$container->services()->set(".var_export($id, true).", 'Intakt\\Core\\Probe\\ProbeCommand')".$registration.";\n");
+
+        return $sandbox;
     }
 
     private function attributeSandbox(): Sandbox

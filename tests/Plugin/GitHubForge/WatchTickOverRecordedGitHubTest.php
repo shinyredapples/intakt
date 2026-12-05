@@ -15,6 +15,7 @@ use Intakt\Core\Git\Contract\BranchPushRequest;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\ProtectedChanges;
 use Intakt\Core\Git\Contract\ProtectedHeads;
+use Intakt\Core\Git\Contract\PushedBranch;
 use Intakt\Core\Git\UseCase\PushBranch\PushRecords;
 use Intakt\Core\HandBack\Contract\AcceptedHandBack;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -278,9 +279,9 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $github = new ScriptedGitHub();
         $github->createdNumber = 7;
         $opener = $github->opener('alpha', 'Acme/Widgets');
-        $records->open($this->pushOf('feature/7', '1'), str_repeat('1', 40), $opener->openOrUpdate(new ProposedChange('alpha', 'feature/7', 'main', new ChangeText('Seven', 'E1'))));
+        $records->open($this->pushOf('feature/7', '1'), $this->pushedOnMain(str_repeat('1', 40)), $opener->openOrUpdate(new ProposedChange('alpha', 'feature/7', 'main', new ChangeText('Seven', 'E1'))));
         // Seeded as an older line, because the opener now refuses the loop's #8 instead of updating it, and the ledger still holds such lines from before.
-        $records->open($this->pushOf('feature/8', '2'), self::GREEN, new OpenedChange(new ChangeId('https://github.com/Acme/Widgets/pull/8'), Opening::Updated));
+        $records->open($this->pushOf('feature/8', '2'), $this->pushedOnMain(self::GREEN), new OpenedChange(new ChangeId('https://github.com/Acme/Widgets/pull/8'), Opening::Updated));
 
         $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
 
@@ -297,7 +298,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertInstanceOf(Ledger::class, $ledger);
         $github = new ScriptedGitHub();
         $github->createdNumber = 7;
-        new PushRecords($ledger)->open($this->pushOf('feature/7', '1'), str_repeat('1', 40), $github->opener('alpha', 'acme/widgets')->openOrUpdate(new ProposedChange('alpha', 'feature/7', 'main', new ChangeText('Seven', 'E1'))));
+        new PushRecords($ledger)->open($this->pushOf('feature/7', '1'), $this->pushedOnMain(str_repeat('1', 40)), $github->opener('alpha', 'acme/widgets')->openOrUpdate(new ProposedChange('alpha', 'feature/7', 'main', new ChangeText('Seven', 'E1'))));
 
         $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
 
@@ -323,7 +324,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $opener->openOrUpdate($proposal);
         $github->openPulls = [['number' => 7, 'head' => ['ref' => 'feature/7'], 'base' => ['ref' => 'main'], 'user' => ['login' => 'intakt[bot]', 'type' => 'Bot']]];
         $records->intendChange($push, str_repeat('1', 40));
-        $records->open($push, str_repeat('1', 40), $opener->openOrUpdate($proposal));
+        $records->open($push, $this->pushedOnMain(str_repeat('1', 40)), $opener->openOrUpdate($proposal));
 
         $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
 
@@ -358,6 +359,11 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     private function pushOf(string $branch, string $head): BranchPushRequest
     {
         return new BranchPushRequest('alpha', 'repo', 'origin', $branch, new AcceptedHandBack(null, str_repeat($head, 40), 0), new ChangeText('Title', 'E1'));
+    }
+
+    private function pushedOnMain(string $head): PushedBranch
+    {
+        return new PushedBranch($head, 'refs/heads/main', 0);
     }
 
     private function handler(RecordingCommandBus $commands): WatchPullRequestsHandler
