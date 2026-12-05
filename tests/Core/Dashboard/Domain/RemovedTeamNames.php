@@ -17,13 +17,16 @@ trait RemovedTeamNames
         self::assertDoesNotMatchRegularExpression('/\b(judges?|judged|judging|builders?|planners?|attackers?|gatekeepers?|sizers?|triage|panel|maintainer agent)\b/i', $withoutFormerly, $text);
     }
 
-    // Each text node and each attribute value is its own string, so a "(formerly ...)" in one never hides a name in another.
+    // Each text node and each attribute value a user sees (title, aria-label, alt, placeholder) is its own string, so a "(formerly ...)" in one never hides a name in another.
     private static function assertPageNamesNoRemovedTeamName(Crawler $page): void
     {
         $document = $page->getNode(0)?->ownerDocument;
         self::assertNotNull($document);
 
-        foreach ((new DOMXPath($document))->query('//text()[not(parent::script) and not(parent::style)] | //@*') ?: [] as $node) {
+        $seen = (new DOMXPath($document))->query("//text()[not(parent::script) and not(parent::style)] | //@*[name()='title' or name()='aria-label' or name()='alt' or name()='placeholder' or name()='aria-description']");
+        self::assertNotFalse($seen);
+
+        foreach ($seen as $node) {
             self::assertNamesNoRemovedTeamName($node->nodeValue ?? '');
         }
     }

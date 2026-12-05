@@ -227,7 +227,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
         $updated = $this->replaced($page, $this->stream('round_judged', ['round' => 'round-1', 'progress' => new RoundProgress(2, 2, true)]));
 
         self::assertSame('Now: Review pass 1? checked?', $this->stateBlockTitleOf($updated));
-        self::assertStringStartsWith('The judge has judged this round.', $updated->filter('#round-round-1-now-judge')->text());
+        self::assertStringStartsWith("The Code reviewers' verdict step has finished this round.", $updated->filter('#round-round-1-now-judge')->text());
     }
 
     public function testAJudgedRoundPushedToThePageShowsTheRoundHeadAsJudged(): void
@@ -694,7 +694,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
         $updated = $this->replaced($page, $this->stream('round_judged', ['round' => 'round-1', 'progress' => new RoundProgress(2, 2, true), 'reviewed' => null]));
 
         self::assertSame('The judge has not judged this round yet.', $updated->filter('#round-round-1-judged')->text());
-        self::assertSame('The judge has judged this round. Reload the page to see its call and the findings to fix.', $updated->filter('#round-round-1-now-judge')->text());
+        self::assertSame("The Code reviewers' verdict step has finished this round. Reload the page to see its call and the findings to fix.", $updated->filter('#round-round-1-now-judge')->text());
         self::assertCount(0, $updated->filter('#round-round-1-outcome'));
     }
 
@@ -1107,7 +1107,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
         $updated = $this->replaced($page, $this->stream('round_judged', ['round' => 'round-1', 'progress' => new RoundProgress(2, 2, true)]));
 
         self::assertCount(2, $updated->filter('#round-round-1-now-judge')->ancestors()->first()->filter('img[src*="judge-"][width="48"]'));
-        self::assertStringStartsWith('The judge has judged this round.', $updated->filter('#round-round-1-now-judge')->text());
+        self::assertStringStartsWith("The Code reviewers' verdict step has finished this round.", $updated->filter('#round-round-1-now-judge')->text());
     }
 
     public function testALiveLogBlockPlacedByAStreamShowsExactlyOneCodeReviewerHeadOf24Pixels(): void

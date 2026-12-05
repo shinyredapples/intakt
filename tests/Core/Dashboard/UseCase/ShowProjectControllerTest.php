@@ -53,7 +53,7 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
 
         self::assertResponseIsSuccessful();
         self::assertSame('1', $page->filter('.psum dl.kv dt:contains("Running") + dd')->text());
-        self::assertSame('1', $page->filter('.psum dl.kv dt:contains("Judged") + dd')->text());
+        self::assertSame('1', $page->filter('.psum dl.kv dt:contains("Checked") + dd')->text());
     }
 
     public function testAnUnknownProjectAnswersNotFound(): void

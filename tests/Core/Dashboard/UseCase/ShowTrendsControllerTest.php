@@ -112,7 +112,7 @@ final class ShowTrendsControllerTest extends DashboardPageTestCase
 
         $headline = $this->browser->request('GET', '/trends')->filter('.bench-headline');
 
-        self::assertSame(sprintf('The review panel found %d of %d planted defects', $bench->found, $bench->planted), $headline->filter('.bench-result')->text());
+        self::assertSame(sprintf('The Code reviewers found %d of %d planted defects', $bench->found, $bench->planted), $headline->filter('.bench-result')->text());
         self::assertStringContainsString($bench->falseAlarms.(1 === $bench->falseAlarms ? ' false alarm' : ' false alarms').' in all', $headline->filter('.bench-meta')->text());
         if (null !== $bench->runs) {
             self::assertStringContainsString(' '.$bench->runs.(1 === $bench->runs ? ' run' : ' runs'), $headline->filter('.bench-meta')->text());

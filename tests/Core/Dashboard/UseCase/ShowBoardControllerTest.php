@@ -1036,13 +1036,13 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('Pull request 7 of alpha failed. 1 failure in a row, next try at 12:08 UTC: RuntimeException: commit a not fetched', $banner->filter('p')->text());
     }
 
-    public function testAHandedOverHeadsBannerSaysTheMaintainerAgentHasIt(): void
+    public function testAHandedOverHeadsBannerSaysTheMaintainerHasIt(): void
     {
         $this->ledger->handOverHead('alpha', '7', 'c');
 
         $text = $this->browser->request('GET', '/')->filter('.banner p')->text();
 
-        self::assertSame('Pull request 7 of alpha failed. Handed over to the maintainer agent after 4 failures: RuntimeException: commit c not fetched', $text);
+        self::assertSame('Pull request 7 of alpha failed. Handed over to the Maintainer after 4 failures: RuntimeException: commit c not fetched', $text);
     }
 
     public function testABannerLinksToTheFailedPullRequestsOnTheReviewList(): void
