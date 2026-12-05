@@ -43,10 +43,15 @@ final readonly class SampleProjectData
         return $this->text('second_lab');
     }
 
-    // Null when the file lists none, because an AI lab's own model has no router provider to swap.
+    // Null when the file lists none, because an AI lab's own model has no router provider to swap; a malformed entry fails, because a silent null would leave the demo on one rate-limited router provider.
     public function fallbackOf(string $model): ?string
     {
-        return null === $this->value('fallbacks', $model) ? null : $this->text('fallbacks', $model);
+        $fallbacks = $this->value('fallbacks') ?? [];
+        if (!is_array($fallbacks)) {
+            throw $this->broken('fallbacks');
+        }
+
+        return array_key_exists($model, $fallbacks) ? $this->text('fallbacks', $model) : null;
     }
 
     public function price(string $model): ModelPrice

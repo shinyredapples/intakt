@@ -66,6 +66,20 @@ final class SampleProjectDataTest extends TestCase
         $this->dataOf(['fallbacks' => ['made-up-strong' => '']] + $this->valid())->fallbackOf('made-up-strong');
     }
 
+    public function testAListedFallbackWithoutAValueIsRefused(): void
+    {
+        $this->expectExceptionObject($this->broken('fallbacks.made-up-strong'));
+
+        $this->dataOf(['fallbacks' => ['made-up-strong' => null]] + $this->valid())->fallbackOf('made-up-strong');
+    }
+
+    public function testFallbacksThatAreNoMappingAreRefused(): void
+    {
+        $this->expectExceptionObject($this->broken('fallbacks'));
+
+        $this->dataOf(['fallbacks' => 'typo'] + $this->valid())->fallbackOf('made-up-strong');
+    }
+
     public function testTheShippedRouterUrlHasNoVersionPathBecauseTheBridgeAppendsIt(): void
     {
         self::assertSame('', new SampleProjectData()->routerUrl()->getPath());
