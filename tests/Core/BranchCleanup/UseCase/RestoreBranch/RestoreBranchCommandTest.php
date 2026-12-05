@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\BranchCleanup\UseCase\RestoreBranch;
 
-use DateTimeImmutable;
-use DateTimeZone;
 use Intakt\Core\BranchCleanup\UseCase\RestoreBranch\RestoreBranch;
 use Intakt\Core\BranchCleanup\UseCase\RestoreBranch\RestoreBranchCommand;
 use Intakt\Core\Disk\Contract\DiskSpace;
@@ -157,11 +155,11 @@ final class RestoreBranchCommandTest extends TestCase
     {
         $mirrors = new Mirrors($this->repository->path.'-mirrors');
         new UpdateMirror(new HardenedGit(), new NetworkGit(new RecordingClock(), new NullLogger()), new Filesystem(), $this->locks, $mirrors, self::createStub(DiskSpace::class))->update('alpha', $this->repository->path);
-        $clock = new MockClock(new DateTimeImmutable($moment, new DateTimeZone('UTC')));
-        $this->archiver($clock)->archive(new MirroredHead('alpha', new BranchHead($branch, $head)));
+        $this->archiver(new MockClock($moment, 'UTC'))->archive(new MirroredHead('alpha', new BranchHead($branch, $head)));
     }
 
-    private function archiver(MockClock $clock = new MockClock()): MirrorBranchArchive
+    // A restore reads no clock, so the default moment only stands in for one.
+    private function archiver(MockClock $clock = new MockClock('2026-11-24 10:00:00', 'UTC')): MirrorBranchArchive
     {
         return new MirrorBranchArchive(new HardenedGit(), new Filesystem(), $this->locks, $clock, new Mirrors($this->repository->path.'-mirrors'), new Mirrors($this->repository->path.'-archive'));
     }

@@ -207,29 +207,37 @@ final readonly class MirrorBranchArchive implements BranchArchive
 
     private function newestIn(string $listing, string $branch): ?ArchivedBranch
     {
-        $newest = null;
-
-        foreach (explode("\n", trim($listing)) as $line) {
-            [$ref, $commit] = [...explode("\0", $line, 2), ''];
-
-            if (1 !== preg_match(self::ARCHIVE_REF, $ref, $parts) || $parts['branch'] !== $branch) {
-                continue;
-            }
-
-            // No count is the first archive of its second, and the count is compared as a number, so `-10` is newer than `-9`.
-            $found = ['ref' => $ref, 'commit' => $commit, 'moment' => $parts['moment'], 'count' => '' === $parts['count'] ? 1 : (int) $parts['count']];
-
-            if (null === $newest || 0 < (($found['moment'] <=> $newest['moment']) ?: ($found['count'] <=> $newest['count']))) {
-                $newest = $found;
-            }
-        }
+        $archives = array_values(array_filter(array_map(fn (string $line): ?array => $this->archiveOf($line, $branch), explode("\n", trim($listing)))));
+        // The moment first, then the count as a number, so `-10` is newer than `-9`.
+        usort($archives, static fn (array $one, array $other): int => [$other['moment'], $other['count']] <=> [$one['moment'], $one['count']]);
+        $newest = array_first($archives);
 
         return null === $newest ? null : new ArchivedBranch($newest['ref'], new BranchHead($branch, $newest['commit']), $this->momentOf($newest['moment']));
     }
 
+    /**
+     * @return array{ref: string, commit: string, moment: string, count: int}|null
+     */
+    private function archiveOf(string $line, string $branch): ?array
+    {
+        [$ref, $commit] = [...explode("\0", $line, 2), ''];
+
+        if (1 !== preg_match(self::ARCHIVE_REF, $ref, $parts) || $parts['branch'] !== $branch) {
+            return null;
+        }
+
+        // A count of 1 when there is none, because `freeRef()` writes no count for the first archive of a second.
+        return ['ref' => $ref, 'commit' => $commit, 'moment' => $parts['moment'], 'count' => '' === $parts['count'] ? 1 : (int) $parts['count']];
+    }
+
     private function momentOf(string $moment): DateTimeImmutable
     {
-        return DateTimeImmutable::createFromFormat('!Ymd\THis\Z', $moment, new DateTimeZone('UTC'))
-            ?: throw BranchNotArchived::because(sprintf('the archive moment %s cannot be read', $moment));
+        $parsed = DateTimeImmutable::createFromFormat('!Ymd\THis\Z', $moment, new DateTimeZone('UTC'));
+
+        if (false === $parsed) {
+            throw BranchNotArchived::because(sprintf('the archive moment %s cannot be read', $moment));
+        }
+
+        return $parsed;
     }
 }

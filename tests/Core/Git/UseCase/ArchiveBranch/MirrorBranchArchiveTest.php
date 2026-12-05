@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Git\UseCase\ArchiveBranch;
 
-use DateTimeImmutable;
-use DateTimeZone;
 use Intakt\Core\Disk\Contract\DiskSpace;
 use Intakt\Core\Git\Contract\ArchivedBranch;
 use Intakt\Core\Git\Contract\BranchHead;
@@ -277,18 +275,22 @@ final class MirrorBranchArchiveTest extends TestCase
         $this->mirror();
         $this->archiver()->archive($this->head('topic', $this->topicHead));
 
-        $this->expectException(BranchNotArchived::class);
-        $this->expectExceptionMessage('The branch was not archived: the project "alpha" has no archive of the branch "top"');
-
-        $this->archiver()->newestOf('alpha', 'top');
+        try {
+            $this->archiver()->newestOf('alpha', 'top');
+            self::fail('The branch "top" was never archived.');
+        } catch (BranchNotArchived $notArchived) {
+            self::assertSame('The branch was not archived: the project "alpha" has no archive of the branch "top"', $notArchived->getMessage());
+        }
     }
 
     public function testAProjectWithNoArchiveRepositoryIsReportedAsNotArchived(): void
     {
-        $this->expectException(BranchNotArchived::class);
-        $this->expectExceptionMessage('the project "alpha" has no branch archive');
-
-        $this->archiver()->newestOf('alpha', 'topic');
+        try {
+            $this->archiver()->newestOf('alpha', 'topic');
+            self::fail('The project has no archive repository.');
+        } catch (BranchNotArchived $notArchived) {
+            self::assertSame('The branch was not archived: the project "alpha" has no branch archive', $notArchived->getMessage());
+        }
     }
 
     public function testAProjectNameThatLeavesTheArchiveDirectoryFindsNoArchive(): void
@@ -327,7 +329,7 @@ final class MirrorBranchArchiveTest extends TestCase
 
     private function archiverAt(string $moment): MirrorBranchArchive
     {
-        $clock = new MockClock(new DateTimeImmutable($moment, new DateTimeZone('UTC')));
+        $clock = new MockClock($moment, 'UTC');
 
         return new MirrorBranchArchive(new HardenedGit(), new Filesystem(), new LockFactory(new InMemoryStore()), $clock, new Mirrors($this->root.'/mirrors'), new Mirrors($this->root.'/archive'));
     }
