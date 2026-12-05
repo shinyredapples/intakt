@@ -16,6 +16,7 @@ use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection as QueueCon
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
+use Symfony\Component\Messenger\Transport\Serialization\Serializer;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 use UnexpectedValueException;
 
@@ -126,6 +127,29 @@ final class InstanceDatabaseTest extends KernelTestCase
         $this->records()->queued(stdClass::class);
     }
 
+    public function testARedeliveryStampHeaderKeyCountsAsRetriedWhateverItsValue(): void
+    {
+        $this->headerQueue()->send(new Envelope(new stdClass(), [new RedeliveryStamp(1)]));
+        $this->connection->executeStatement('UPDATE messenger_messages SET headers = ?', [json_encode(['type' => stdClass::class, 'X-Message-Stamp-'.RedeliveryStamp::class => '[]'], JSON_THROW_ON_ERROR)]);
+
+        self::assertSame([1, 1], [$this->records()->queued(stdClass::class), $this->records()->retried(stdClass::class)]);
+    }
+
+    public function testATypeHeaderOfASubclassIsNotQueuedAsItsParent(): void
+    {
+        $this->headerQueue()->send(new Envelope(new RecursiveArrayIterator()));
+
+        self::assertSame([0, 1], [$this->records()->queued(ArrayIterator::class), $this->records()->queued(RecursiveArrayIterator::class)]);
+    }
+
+    public function testABodyThatOnlyMentionsTheStampHeaderIsNotRetried(): void
+    {
+        $this->headerQueue()->send(new Envelope(new stdClass()));
+        $this->connection->executeStatement('UPDATE messenger_messages SET body = ?', [json_encode(['X-Message-Stamp-'.RedeliveryStamp::class => '[]', 'type' => ArrayObject::class], JSON_THROW_ON_ERROR)]);
+
+        self::assertSame([1, 0, 0], [$this->records()->queued(stdClass::class), $this->records()->retried(stdClass::class), $this->records()->queued(ArrayObject::class)]);
+    }
+
     protected function setUp(): void
     {
         $this->serializer = self::getContainer()->get('messenger.default_serializer');
@@ -137,6 +161,11 @@ final class InstanceDatabaseTest extends KernelTestCase
     private function records(): InstanceDatabase
     {
         return new InstanceDatabase($this->connection, $this->serializer);
+    }
+
+    private function headerQueue(): DoctrineTransport
+    {
+        return new DoctrineTransport(new QueueConnection([], $this->connection), Serializer::create());
     }
 
     private function insertWithHeaders(string $headers): void
