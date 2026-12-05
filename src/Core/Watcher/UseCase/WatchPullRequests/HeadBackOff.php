@@ -61,6 +61,13 @@ final readonly class HeadBackOff
         $this->waitForTheReset($project, $head, $paused);
     }
 
+    // Nothing stored and logged as info, because an outage is a wait: it counts no failure, grows no back-off and reaches no install-wide record, so the head stays due as it was.
+    private function waitForTheNetwork(string $project, OpenChange $head, Throwable $failure): void
+    {
+        $this->logger->info('A head\'s step failed while the network is offline; it waits for the network.', ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash, 'exception' => $failure]);
+        $this->reopenEntityManager();
+    }
+
     // No failure, because the forge refused the read before any request and named when it answers again; counted as one, a pause of a few ticks handed a healthy head over.
     private function waitForTheReset(string $project, OpenChange $head, ForgeRateLimited $paused): void
     {
@@ -84,13 +91,6 @@ final readonly class HeadBackOff
         }
 
         $this->failed->isHeldByTheDisk($failure) ? $this->waitForRoom($project, $head, $failure) : $this->backOffAlone($project, $head, $failure);
-    }
-
-    // Nothing stored and logged as info, because an outage is a wait: it counts no failure, grows no back-off and reaches no install-wide record, so the head stays due as it was.
-    private function waitForTheNetwork(string $project, OpenChange $head, Throwable $failure): void
-    {
-        $this->logger->info('A head\'s step failed while the network is offline; it waits for the network.', ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash, 'exception' => $failure]);
-        $this->reopenEntityManager();
     }
 
     // Not logged as a failure, because a disk hold is a wait; contained like the rate-limit wait, because a row that rejects the wait must not end the tick for the heads after it.

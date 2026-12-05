@@ -36,7 +36,7 @@ final class HeadBackOffOfflineRateLimitTest extends KernelTestCase
         $boundary->tryAlone('alpha', $head, static function () use ($network): never {
             $network->answer = Reachability::Offline;
 
-            throw new ForgeRateLimited(new DateTimeImmutable('+1 day'));
+            throw new ForgeRateLimited(new DateTimeImmutable('2030-01-01T00:00:00Z'));
         });
 
         self::assertContainsEquals($head, $pending->dueFor('alpha'));
