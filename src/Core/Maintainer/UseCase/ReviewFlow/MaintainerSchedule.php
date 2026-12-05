@@ -37,7 +37,7 @@ final readonly class MaintainerSchedule implements ScheduleProviderInterface
         $schedule = new Schedule()->stateful($this->state)->processOnlyLastMissedRun(true);
 
         foreach (array_keys($this->projects) as $project) {
-            $schedule->add(RecurringMessage::every(self::INTERVAL, new ReviewFlow((string) $project), self::FIRST_RUN));
+            $schedule->add(RecurringMessage::every(self::INTERVAL, new ReviewFlow($project), self::FIRST_RUN));
         }
 
         return $schedule;

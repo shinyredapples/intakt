@@ -23,16 +23,13 @@ final class MaintainerScheduleTest extends TestCase
     {
         $clock = new MockClock('2026-12-01 10:00:00 UTC');
         $consumer = $this->consumer(new ArrayAdapter(), $clock);
-        self::assertSame([], $this->projectsReviewed($consumer));
 
-        $clock->modify('2026-12-07 05:59:00 UTC');
-        self::assertSame([], $this->projectsReviewed($consumer));
-
-        $clock->modify('2026-12-07 06:00:00 UTC');
-        self::assertSame(['alpha', 'beta'], $this->projectsReviewed($consumer));
-
-        $clock->modify('2026-12-13 23:00:00 UTC');
-        self::assertSame([], $this->projectsReviewed($consumer));
+        self::assertSame([
+            '2026-12-01 10:00' => [],
+            '2026-12-07 05:59' => [],
+            '2026-12-07 06:00' => ['alpha', 'beta'],
+            '2026-12-13 23:00' => [],
+        ], $this->projectsReviewedAt($consumer, $clock, '2026-12-01 10:00', '2026-12-07 05:59', '2026-12-07 06:00', '2026-12-13 23:00'));
     }
 
     public function testAConsumerThatRestartsEveryHourStillReachesTheWeeklyRun(): void
@@ -63,6 +60,20 @@ final class MaintainerScheduleTest extends TestCase
     private function consumer(ArrayAdapter $state, MockClock $clock): MessageGenerator
     {
         return new MessageGenerator(new MaintainerSchedule(self::PROJECTS, $state), 'maintainer', $clock);
+    }
+
+    /**
+     * @return array<string, list<string>>
+     */
+    private function projectsReviewedAt(MessageGenerator $consumer, MockClock $clock, string ...$times): array
+    {
+        $reviewed = [];
+        foreach ($times as $time) {
+            $clock->modify($time.' UTC');
+            $reviewed[$time] = $this->projectsReviewed($consumer);
+        }
+
+        return $reviewed;
     }
 
     /**
