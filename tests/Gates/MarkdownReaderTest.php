@@ -310,6 +310,34 @@ final class MarkdownReaderTest extends TestCase
         self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
     }
 
+    public function testACommentAfterNestedMarkersIsABlockCommentSoItHidesItsLinesFromTheSummary(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/nested.md', "## In short\n\n- - <!--\n\n    Hidden words.\n    -->\n\n## Details\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/nested.md'])[0];
+
+        self::assertSame(0, $page->summary()?->words);
+    }
+
+    public function testACommentAfterNestedMarkersEndsWithTheInnerItemSoTheTextAfterItCountsAsSummaryWords(): void
+    {
+        $words = trim(str_repeat('word ', 60));
+        new Filesystem()->dumpFile($this->root.'/docs/nested.md', "## In short\n\nBrief.\n\n- - <!--\n    hidden\n  {$words}\n  -->\n\n{$words}\n\n## Details\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/nested.md'])[0];
+
+        self::assertSame(121, $page->summary()?->words);
+    }
+
+    public function testAHeadingIndentedToTheInnerItemOfNestedMarkersHoldsNoSummaryWords(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/nested.md', "## In short\n\n- - ### Heading\n      ### Another heading\n\n## Details\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/nested.md'])[0];
+
+        self::assertSame(0, $page->summary()?->words);
+    }
+
     public function testAMarkerFourColumnsDeepRightAfterAWideItemsTextHidesNoSummaryParagraphs(): void
     {
         new Filesystem()->dumpFile($this->root.'/docs/lazy.md', "## In short\n\n12345. Brief.\n    - <!--\n\n".trim(str_repeat('word ', 60))."\n\n".trim(str_repeat('word ', 60))."\n\n## Details\n");
