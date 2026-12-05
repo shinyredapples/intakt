@@ -5,6 +5,8 @@ parameters:
     env(BUILD_JOB_OUTPUT): ''
     # Empty unless a run of intakt:build:rework names a recording of pull requests.
     env(REWORK_RECORDING): ''
+    # Empty unless a run of intakt:build:rework names a recording of a pull request's text and reviews.
+    env(REWORK_THREAD): ''
 
 services:
     Intakt\Tests\Core\Build\RecordedIssues:
@@ -28,6 +30,10 @@ services:
             $changes: '@Intakt\Tests\Core\Build\LocalOpenChanges'
     Intakt\Tests\Core\Build\RecordedCiRuns:
         autowire: true
+    Intakt\Tests\Core\Build\RecordedChangeThread:
+        autowire: true
+    Intakt\Plugin\Forge\Contract\HeadReviews: '@Intakt\Tests\Core\Build\RecordedChangeThread'
+    Intakt\Plugin\Forge\Contract\ChangeTexts: '@Intakt\Tests\Core\Build\RecordedChangeThread'
     Intakt\Core\Build\UseCase\ReworkPullRequest\SentBackHead:
         autowire: true
         arguments:

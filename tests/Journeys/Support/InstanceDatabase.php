@@ -1,0 +1,116 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Journeys\Support;
+
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
+use JsonException;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
+use Symfony\Component\Messenger\Stamp\MessageDecodingFailedStamp;
+use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
+use Symfony\Component\Messenger\Stamp\StampInterface;
+use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
+use UnexpectedValueException;
+
+final readonly class InstanceDatabase
+{
+    private const string QUEUE = 'default';
+
+    public function __construct(private Connection $connection, private SerializerInterface $serializer)
+    {
+    }
+
+    public static function at(string $sqlitePath, SerializerInterface $serializer): self
+    {
+        return new self(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $sqlitePath]), $serializer);
+    }
+
+    /**
+     * @param class-string $message
+     */
+    public function queued(string $message): int
+    {
+        return count(array_filter($this->queuedRows(), static fn (array $row): bool => $row['type'] === $message));
+    }
+
+    /**
+     * @param class-string $message
+     */
+    public function retried(string $message): int
+    {
+        return count(array_filter($this->queuedRows(), static fn (array $row): bool => $row['type'] === $message && $row['redelivered']));
+    }
+
+    // A serializer that writes a `type` header (Messenger's Serializer) is read from its header keys alone, so a redelivery stamp counts by its key whatever its value; PhpSerializer writes no headers and keeps the class and the stamps in the body, so its rows are decoded by the transport's own serializer. Neither path searches text, so a message that only mentions a name counts as neither.
+    /**
+     * @return list<array{type: string, redelivered: bool}>
+     */
+    private function queuedRows(): array
+    {
+        $rows = [];
+
+        foreach ($this->connection->fetchAllAssociative('SELECT body, headers FROM messenger_messages WHERE queue_name = ?', [self::QUEUE]) as $row) {
+            $headers = $this->headers($row['headers']);
+
+            if (array_key_exists('type', $headers)) {
+                $rows[] = ['type' => $headers['type'], 'redelivered' => array_key_exists('X-Message-Stamp-'.RedeliveryStamp::class, $headers)];
+
+                continue;
+            }
+
+            $envelope = $this->decoded(is_string($row['body']) ? $row['body'] : throw new UnexpectedValueException('A queued message has a body that is not text.'), $headers);
+            $rows[] = ['type' => $envelope->getMessage()::class, 'redelivered' => $envelope->last(RedeliveryStamp::class) instanceof StampInterface];
+        }
+
+        return $rows;
+    }
+
+    // An empty JSON list passes because json_encode() writes an empty map as one, which is what the Doctrine transport stores for PhpSerializer.
+    /**
+     * @return array<string, string>
+     */
+    private function headers(mixed $json): array
+    {
+        try {
+            $headers = is_string($json) ? json_decode($json, true, 512, JSON_THROW_ON_ERROR) : null;
+        } catch (JsonException $exception) {
+            throw new UnexpectedValueException('A queued message has headers that are not JSON: '.$exception->getMessage(), 0, $exception);
+        }
+
+        $strings = [];
+
+        foreach (is_array($headers) ? $headers : throw new UnexpectedValueException('A queued message has headers that are not a JSON object.') as $name => $value) {
+            if (!is_string($name) || !is_string($value)) {
+                throw new UnexpectedValueException('A queued message has headers that are not a JSON object of strings.');
+            }
+
+            $strings[$name] = $value;
+        }
+
+        return $strings;
+    }
+
+    /**
+     * @param array<string, string> $headers
+     */
+    private function decoded(string $body, array $headers): Envelope
+    {
+        try {
+            $envelope = $this->serializer->decode(['body' => $body, 'headers' => $headers]);
+        } catch (MessageDecodingFailedException $exception) {
+            throw new UnexpectedValueException('A queued message cannot be decoded: '.$exception->getMessage(), 0, $exception);
+        }
+
+        $failure = $envelope->getMessage();
+
+        // PhpSerializer reports a body it cannot decode through MessageDecodingFailedException::wrap(): an envelope whose message is the exception, not a throw.
+        if ($failure instanceof MessageDecodingFailedException) {
+            throw new UnexpectedValueException('A queued message cannot be decoded: '.$failure->getMessage(), 0, $failure);
+        }
+
+        return $envelope->last(MessageDecodingFailedStamp::class) instanceof StampInterface ? throw new UnexpectedValueException('A queued message names a class that does not exist.') : $envelope;
+    }
+}

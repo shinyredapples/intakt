@@ -52,6 +52,7 @@ use Intakt\Core\Watcher\Contract\FailingMain;
 use Intakt\Core\Watcher\Contract\FailingMains;
 use Intakt\Plugin\GitHubForge\Contract\ForgeConnection;
 use Intakt\Plugin\GitHubForge\Contract\ForgeConnectionVerdict;
+use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
 use Intakt\Tests\Core\Server\RecordedAdminApi;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -99,6 +100,8 @@ use Symfony\Component\HttpFoundation\Response;
 #[UsesClass(RememberedForgeVerdict::class)]
 final class ShowBoardControllerTest extends DashboardPageTestCase
 {
+    use RemovedTeamNames;
+
     /**
      * @var list<OutageNotice>
      */
@@ -146,11 +149,13 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
 
     public function testAFreshInstallsBoardGivesTheThreeStepsToItsFirstTask(): void
     {
-        $panel = $this->browser->request('GET', '/')->filter('#board-octopus');
+        $page = $this->browser->request('GET', '/');
+        $panel = $page->filter('#board-octopus');
 
         self::assertSame('Give Intakt its first task', $panel->filter('h2')->text());
         self::assertSame('board-octopus-h', $panel->attr('aria-labelledby'));
         self::assertCount(3, $panel->filter('ol > li'));
+        self::assertPageNamesNoRemovedTeamName($page);
     }
 
     public function testAFreshInstallsBoardKeepsSetUpIntaktAsItsOnePrimaryHeadAction(): void
@@ -375,6 +380,16 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/');
 
         self::assertSame('Nothing is running.', $page->filter('.page-head .lead')->text());
+    }
+
+    public function testTheBoardShowsNoRemovedTeamNameOutsideFormerly(): void
+    {
+        $this->ledger->startRoundOf('42', 'round-1', 1);
+        $this->ledger->judgeRound('round-1');
+
+        $page = $this->browser->request('GET', '/');
+
+        self::assertPageNamesNoRemovedTeamName($page);
     }
 
     public function testMarkupInAProjectNameIsShownAsTextInTheHeadline(): void
@@ -1023,13 +1038,13 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('Pull request 7 of alpha failed. 1 failure in a row, next try at 12:08 UTC: RuntimeException: commit a not fetched', $banner->filter('p')->text());
     }
 
-    public function testAHandedOverHeadsBannerSaysTheMaintainerAgentHasIt(): void
+    public function testAHandedOverHeadsBannerSaysTheMaintainerHasIt(): void
     {
         $this->ledger->handOverHead('alpha', '7', 'c');
 
         $text = $this->browser->request('GET', '/')->filter('.banner p')->text();
 
-        self::assertSame('Pull request 7 of alpha failed. Handed over to the maintainer agent after 4 failures: RuntimeException: commit c not fetched', $text);
+        self::assertSame('Pull request 7 of alpha failed. Handed over to the Maintainer after 4 failures: RuntimeException: commit c not fetched', $text);
     }
 
     public function testABannerLinksToTheFailedPullRequestsOnTheReviewList(): void
