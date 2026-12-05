@@ -16,7 +16,7 @@ final readonly class MarkdownComments
     /** @var array<int, string> */
     private array $visible;
 
-    /** @var array<int, true> */
+    /** @var array<int, bool> */
     private array $hidden;
 
     /**
@@ -24,37 +24,20 @@ final readonly class MarkdownComments
      * @param array<int, MarkdownLineKind> $kinds
      * @param list<int>                    $depths
      */
-    public function __construct(array $contents, array $kinds, array $depths)
-    {
+    public function __construct(
+        private array $contents,
+        private array $kinds,
+        private array $depths,
+    ) {
         $visible = [];
         $hidden = [];
-        $open = false;
-        $inline = false;
-        $depth = 0;
+        $comment = [false, false, 0];
 
         foreach ($contents as $index => $text) {
-            // An HTML block inside a quote takes no lazy continuation, so it ends where the quote ends; an inline comment stays in its paragraph.
-            if ($open && ($inline || $depths[$index] >= $depth)) {
-                $hidden[$index] = true;
-                $text = $this->afterEnd($text);
-            } else {
-                $inline = false;
-                $text = MarkdownLineKind::Code === $kinds[$index] ? '' : $text;
-            }
-
-            if (null === $text) {
-                $visible[$index] = '';
-
-                continue;
-            }
-
-            // The rest after "-->" is read like any line outside a comment, so a second comment opened on the closing line is tracked too.
-            $text = $this->withoutClosed($text);
-            $before = $this->beforeStart($text);
-            $inline = $inline || '' !== trim($this->withoutMarker($before, $kinds[$index]));
-            $open = $before !== $text && (!$inline || $this->endsInParagraph($contents, $index));
-            $visible[$index] = $open ? $before : $text;
-            $depth = $depths[$index];
+            $inside = $this->continues($comment, $index);
+            $rest = $inside ? $this->afterEnd($text) : $this->shown($index);
+            [$visible[$index], $comment] = null === $rest ? ['', $comment] : $this->outside($rest, $index, $comment);
+            $hidden[$index] = $inside;
         }
 
         $this->visible = $visible;
@@ -68,7 +51,18 @@ final readonly class MarkdownComments
 
     public function hides(int $index): bool
     {
-        return isset($this->hidden[$index]);
+        return $this->hidden[$index] ?? false;
+    }
+
+    // An HTML block inside a quote takes no lazy continuation, so it ends where the quote ends; a comment that opened after text stays in its paragraph.
+    /**
+     * @param array{bool, bool, int} $comment
+     */
+    private function continues(array $comment, int $index): bool
+    {
+        [$open, $inline, $depth] = $comment;
+
+        return $open && ($inline || $this->depths[$index] >= $depth);
     }
 
     private function afterEnd(string $text): ?string
@@ -76,6 +70,27 @@ final readonly class MarkdownComments
         $end = strpos($text, self::END);
 
         return false === $end ? null : substr($text, $end + strlen(self::END));
+    }
+
+    private function shown(int $index): string
+    {
+        return MarkdownLineKind::Code === $this->kinds[$index] ? '' : $this->contents[$index];
+    }
+
+    // The rest after "-->" is read like any line outside a comment, so a second comment opened on the closing line is tracked too.
+    /**
+     * @param array{bool, bool, int} $closed
+     *
+     * @return array{string, array{bool, bool, int}}
+     */
+    private function outside(string $text, int $index, array $closed): array
+    {
+        $text = $this->withoutClosed($text);
+        $before = $this->beforeStart($text);
+        $inline = ($this->continues($closed, $index) && $closed[1]) || '' !== trim($this->withoutMarker($before, $this->kinds[$index]));
+        $open = $before !== $text && (!$inline || $this->endsInParagraph($index));
+
+        return [$open ? $before : $text, [$open, $inline, $this->depths[$index]]];
     }
 
     private function withoutClosed(string $text): string
@@ -96,14 +111,10 @@ final readonly class MarkdownComments
         return MarkdownLineKind::ListItem === $kind ? (preg_replace(MarkdownLineKinds::LIST_ITEM, '', $before) ?? $before) : $before;
     }
 
-    /**
-     * Because an inline comment cannot cross a paragraph break, a "<!--" after text with a blank line before any "-->" is plain text and hides nothing.
-     *
-     * @param list<string> $contents
-     */
-    private function endsInParagraph(array $contents, int $opener): bool
+    // Because an inline comment cannot cross a paragraph break, a "<!--" after text with a blank line before any "-->" is plain text and hides nothing.
+    private function endsInParagraph(int $opener): bool
     {
-        foreach (array_slice($contents, $opener + 1) as $text) {
+        foreach (array_slice($this->contents, $opener + 1) as $text) {
             if ('' === trim($text)) {
                 return false;
             }
