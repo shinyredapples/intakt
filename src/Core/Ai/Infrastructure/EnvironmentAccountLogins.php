@@ -154,10 +154,7 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
     {
         $now = $this->clock->now();
         $leftOut = array_map(static fn (LoginReading $reading): ?LeftOutAccount => $reading->leftOutBesideACooldown($now), array_values($readings));
-        $read = new AccountWaits(
-            array_map(static fn (LoginReading $reading): int => $reading->secondsCooling($now), $readings),
-            array_map(static fn (LoginReading $reading): DateTimeImmutable => $reading->freeAt ?? $now, $readings),
-        );
+        $read = new AccountWaits(array_filter(array_map(static fn (LoginReading $reading): ?DateTimeImmutable => 0 < $reading->secondsCooling($now) ? $reading->freeAt : null, $readings)));
 
         return new CoolingAccounts(Provider::ClaudeCode, $this->ranking)->pickOf(new RankedAccounts($this->openOf($readings, $now), array_values(array_filter($leftOut))), $read);
     }

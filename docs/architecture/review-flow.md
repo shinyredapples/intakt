@@ -7,6 +7,7 @@ A review starts from one of three doors: the `intakt:review` command, the MCP `s
 Worth knowing:
 
 - A round is refused before it opens when a tier it needs is not mapped.
+- While the network is offline, the start gate refuses a new round with the cause `offline`, and a queued reviewer waits in the queue instead of starting; a reviewer already running goes on ([Network outages](network-outages.md#starts-wait-while-offline)).
 - A finding that quotes code is dropped before judging when none of its quoted code fragments is in the change (the quote check). A finding without a checkable quote, or with at least one quote that is in the change, is kept.
 - `Domain\ReviewersAgree` tells when the Code reviewers' verdict step needs no model call: the same decision, P1 and P2 findings, each passing the quote check. Findings are the same when severity, file and text match; case counts; white space collapses only before the first backtick and after the last. A text with a fence or an indented line is compared exactly. A P3, follow-up, failed review, empty round or changes without findings prevents it.
 - `ReviewersAgree::sharedBlocking()` returns the P1 and P2 findings every reviewer raised under one decision. It returns none when a reviewer failed or requests changes without a finding.
@@ -29,10 +30,14 @@ flowchart TD
     mcp["MCP start_review"] --> start
     btn["Dashboard button"] --> start
     start{"Every tier the round needs mapped?"} -->|no| refused["RoundTierNotMapped: refused, no round opened"]
-    start -->|yes| run["RunReviewRound on command.bus"] --> open["Open the round: ReviewRound, one RoundReviewer per panel member, review_started in the ledger"]
+    start -->|yes| run["RunReviewRound on command.bus"] --> gate{"Start gate: decideRound()"}
+    gate -->|offline| refusedOffline["StartRefused: refused, no round opened"]
+    gate -->|start| open["Open the round: ReviewRound, one RoundReviewer per panel member, review_started in the ledger"]
     open --> queue[("async queue: one ReviewWithReviewer per reviewer")]
-    queue --> w1["Worker: reviewer 1 reads the snapshot with the read-only tools"]
-    queue --> w2["Worker: reviewer 2"]
+    queue --> askAgain{"Start gate, before the lease"}
+    askAgain -->|"offline: queued again after 60 s"| queue
+    askAgain -->|start| w1["Worker: reviewer 1 reads the snapshot with the read-only tools"]
+    askAgain -->|start| w2["Worker: reviewer 2"]
     w1 --> verdicts["Verdicts: approve or changes with findings (a reviewer's blocked with findings is recorded as changes, an answer naming a reserved failure id is unreadable), or blocked from Intakt"]
     w2 --> verdicts
     verdicts --> complete{"Every reviewer in?"}

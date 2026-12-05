@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use Intakt\Core\Budget\Contract\StartGuard;
+use Intakt\Core\Budget\Contract\StartRefused;
 use Intakt\Core\Review\Contract\QueuedRound;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
@@ -19,13 +21,24 @@ final readonly class RoundStarts
         private StartedRounds $rounds,
         private WatcherLedger $ledger,
         private ChangeLabels $labels,
+        private StartGuard $guard,
     ) {
     }
 
-    // Queues the round before the ledger line, so a ledger that is down cannot cost a round; the stored round owes its line until the ledger takes it.
+    // Queues the round before the ledger line, so a ledger that is down cannot cost a round; the stored round owes its line until the ledger takes it. A refused start returns with nothing stored, so the head stays due and the next tick asks again.
     public function startFor(WatchedProject $project, HeadDecision $decision): void
     {
-        $this->rounds->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queue($project, $decision->change));
+        if (!$this->guard->decideRound()->admits()) {
+            return;
+        }
+
+        // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn between this tick's question and the round's own.
+        try {
+            $this->rounds->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queue($project, $decision->change));
+        } catch (StartRefused) {
+            return;
+        }
+
         $this->recordQueued($project->name);
     }
 

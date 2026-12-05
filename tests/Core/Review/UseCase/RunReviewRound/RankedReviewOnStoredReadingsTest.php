@@ -257,7 +257,7 @@ final class RankedReviewOnStoredReadingsTest extends KernelTestCase
         $servers->method('forRound')->willReturn(new ReviewServerAccess('intakt-review', 'http://localhost:7780/mcp/review', 'round-credential', new ReviewTools('read_file')));
         $vendor = new SymfonyAiVendor($tiers, $resolver, $reviewer, new JudgeAgent(new JudgePrompt(new Fence())), new UsageLedger($this->fixture->ledger(), $clock, new NullLogger(), StoredSerializerFactory::create()), $limit, $clock, $servers);
 
-        return new AccountLimitedVendor($vendor, $resolver, $cooldowns);
+        return new AccountLimitedVendor($vendor, $resolver, $tiers);
     }
 
     private function answering(string $name): PlatformInterface
