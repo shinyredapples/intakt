@@ -36,9 +36,6 @@ final readonly class BootedConsole
 
     private const string NO_ROUTE_LIST = 'debug:router printed no route list in JSON, so the routes cannot be read';
 
-    // Because Symfony's console heads a thrown error with the base name of the PHP file and the line it came from, only a line of exactly that shape is repeated, so a message or a configuration value in other error output is not.
-    private const string ERROR_LOCATION = '/^In (?:[\w.-]+\.php|n\/a) line (?:\d+|n\/a):\z/';
-
     private const array OPTIONS = ['--format=json', '--env='.self::ENVIRONMENT, '--no-ansi', '--no-interaction'];
 
     public function __construct(private Workspace $workspace, private ScratchDirectory $cache, private ConsoleErrors $errors = ConsoleErrors::Repeated)
@@ -153,16 +150,8 @@ final readonly class BootedConsole
         }
 
         $failure = $arguments[0].' exited with '.$result->exitCode;
-        $line = $this->errorLineOf($result);
 
-        return '' === $line ? $failure : $failure.': '.$line;
-    }
-
-    private function errorLineOf(ProcessResult $result): string
-    {
-        $line = $result->firstErrorLine();
-
-        return ConsoleErrors::Repeated === $this->errors || 1 === preg_match(self::ERROR_LOCATION, $line) ? $line : '';
+        return ConsoleErrors::Repeated === $this->errors ? $failure.': '.$result->firstErrorLine() : $failure;
     }
 
     /**
@@ -208,7 +197,7 @@ final readonly class BootedConsole
 
     private function unreadable(string $failure, ProcessResult $result): string
     {
-        $line = $this->errorLineOf($result);
+        $line = ConsoleErrors::Repeated === $this->errors ? $result->firstErrorLine() : '';
 
         // Because the first error line falls back to the output, valid JSON in the wrong shape would be reported as its own error line.
         return '' === $line || json_validate($result->output) ? $failure : $failure.': '.$line;

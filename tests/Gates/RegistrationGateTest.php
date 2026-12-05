@@ -17,7 +17,6 @@ use Intakt\Gates\Workspace;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
-use ReflectionClassConstant;
 use Symfony\Component\HttpFoundation\Response;
 
 #[CoversClass(RegistrationGate::class)]
@@ -1155,7 +1154,7 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertStringContainsString('debug:container printed no command definitions with a class and tags each, so the commands cannot be read', $run->findingsOf('registration'));
     }
 
-    public function testACommandListingThatThrowsFailsTheGateWithWhereItFailedButNotItsMessage(): void
+    public function testACommandListingThatThrowsFailsTheGateWithItsExitCodeAlone(): void
     {
         $sandbox = $this->attributeSandbox();
         $console = (string) file_get_contents($sandbox->root.'/bin/console');
@@ -1166,27 +1165,9 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('debug:container exited with 1: In ListingFailure.php line 1:', $run->findingsOf('registration'));
-        self::assertStringNotContainsString('fixture-sensitive-value', $run->findingsOf('registration'));
-    }
-
-    public function testAHeadingShapedErrorLineWhoseFileIsNoPhpFileIsNotRepeated(): void
-    {
-        $sandbox = $this->attributeSandbox();
-        $console = (string) file_get_contents($sandbox->root.'/bin/console');
-        $failure = "if (in_array('--tag=console.command', \$argv, true)) {\n    fwrite(STDERR, \"In fixture-sensitive-value line 1:\\n\");\n    exit(1);\n}\n\$input = new ArgvInput();";
-        $sandbox->write('bin/console', str_replace('$input = new ArgvInput();', $failure, $console));
-
-        $run = $sandbox->check('--only=registration');
-
-        self::assertTrue($run->failed('registration'), $run->output());
         self::assertStringContainsString('debug:container exited with 1', $run->findingsOf('registration'));
+        self::assertStringNotContainsString('ListingFailure.php', $run->findingsOf('registration'));
         self::assertStringNotContainsString('fixture-sensitive-value', $run->findingsOf('registration'));
-        // Because the console's error lines are split on line breaks before they reach the pattern, only the pattern itself can show that a trailing newline is no heading.
-        $heading = new ReflectionClassConstant(BootedConsole::class, 'ERROR_LOCATION')->getValue();
-        self::assertIsString($heading);
-        self::assertSame(0, preg_match($heading, "In ListingFailure.php line 1:\n"));
-        self::assertSame(1, preg_match($heading, 'In ListingFailure.php line 1:'));
     }
 
     private function attributeCommand(): string

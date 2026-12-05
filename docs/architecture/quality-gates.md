@@ -288,8 +288,8 @@ A config route that repeats the name, path and method of an imported attribute r
 These fail the gate:
 
 - a tree without `bin/console`, or a temporary folder that cannot be created;
-- a console that does not boot, named by its exit code and, only when the first error line is exactly Symfony's `In <file>.php line <n>:` heading of a thrown error (a PHP file base name, or `n/a`, and a line number), that line (`BootedConsole::errorLineOf()`); a line of any other shape is not repeated, so a message or a configuration value in other error output is not;
-- output that is no JSON route or service list, named the same way (unlike `routes`, `registration` repeats no error line of the change's console but that PHP location heading);
+- a console that does not boot, named by its exit code alone;
+- output that is no JSON route, service or command list, named without anything the console printed (unlike `routes`, `registration` repeats no error line of the change's console);
 - a service run that fails, such as a factory that throws, named by the error's class alone: never by a message, which may hold a password, and never by the service ID, which the console resolved from the route's controller, or answers no class for each service, or a service list without a `kernel` class while a route names a class or service;
 - an attribute run that fails, named by its exit code alone (nothing the console printed in that run is repeated, as the change's code may write a configuration value to the error output) or names no kernel class, or one that writes no `classes` list or no `routes` object;
 - a route name or controller that is no UTF-8, because the console prints no JSON then;
@@ -308,7 +308,7 @@ Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fix
 - passing: attribute routes only, a numeric attribute route name `123`, an attribute path with a parameter or `%%`, a vendor controller in config, also from an unlisted `container.excluded` service, and one that the factory of a service declared with an application class returns;
 - passing: attributes imported by service, class, folder, symlink, PSR-4, config file and environment, and a vendor controller from the factory of a service declared with an abstract application class;
 - passing: a function that shares no name, and a PHP route file that declares a function or a class, also imported for one environment;
-- failing: no console, a console that does not boot, one that prints no JSON, a failed route listing or one with no JSON service list, one whose attributes cannot be read, and one whose attribute run fails, each without the console's error output beyond the PHP location heading above, and a route service whose factory throws, also an unlisted one.
+- failing: no console, a console that does not boot, one that prints no JSON, a failed route listing or one with no JSON service list, one whose attributes cannot be read, and one whose attribute run fails, each without the console's error output, and a route service whose factory throws, also an unlisted one.
 
 ### Commands use their attribute
 
@@ -330,12 +330,12 @@ Command service "x" of <Class> is tagged console.command with the command "n", w
 Command service "x" of <Class> is tagged console.command with a command name that is not a string (int). Declare the name in #[AsCommand(name: ...)] or its aliases, and remove it from config or write it there as a string that matches.
 ```
 
-A console that does not boot or prints no JSON fails the gate, named as for routes: by its nonzero exit code and at most Symfony's `In <file>.php line <n>:` heading. A run reading the attributes that exits nonzero fails it too, named by that exit code alone, and one that writes no answer or no attribute names fails it with a fixed message.
+A console that does not boot or prints no JSON fails the gate, named as for routes: by its nonzero exit code alone. A run reading the attributes that exits nonzero fails it too, named by that exit code alone, and one that writes no answer or no attribute names fails it with a fixed message.
 
 Tests in `tests/Gates/RegistrationGateTest.php`:
 
 - rejected: a command tagged in config without the attribute (also under a hidden service ID) and one tagged with another command than its attribute, and an integer or float `command`, each with a matching string alias on the attribute;
-- failing: a command listing without readable definitions (also a `command` holding a list or a bool), and one that throws, named by where it failed but not its message, while a heading-shaped line whose file part is no PHP file name, or that ends in a line break, is not repeated;
+- failing: a command listing without readable definitions (also a `command` holding a list or a bool), and one that throws, named by its exit code alone, without the file, line or message of the thrown error;
 - passing: commands registered by `#[AsCommand]` (also tagged with an alias, and with a numeric alias written as a string) and a vendor command tagged in config (also with a `command` that is a bool).
 
 ## The test time budget (planned)
