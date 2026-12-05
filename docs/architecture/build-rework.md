@@ -21,7 +21,7 @@ Issue #4394, part 1 of #1817. `intakt:build:rework <project> <number>` decides w
 
    Two limits:
 
-   - A push that stopped after `POST /pulls` and before its `change_opened` row leaves no `created` row, and its retry records `updated_own`, so that pull request is refused here.
+   - A push that stopped after `POST /pulls` and before its `change_opened` row leaves no `created` row, and its retry records `updated_own`, so that pull request is refused here. The operator can rework that pull request by hand, or close it so the next build of the task opens a new one.
    - A release before `updated_own` recorded `created` for such a `PATCH` too. A `created` row of that time stays ambiguous: on an install that shared its App with another one then, it can name a pull request the other install opened.
 3. **Sent back on this head:** `SentBackHead::isSentBack()` asks `HeadChecks::ciStateOf(<project>, <head>)` for the CI of the listed head; an answer about another head fails with `ForgeReadFailed`. Without red CI it asks the Review contract `ChangeRequests::areAskedOn(<project>, <change>, <head>)`. Neither: `nothing_to_rework`.
 
@@ -61,7 +61,7 @@ Each decision is one row, so a ledger that refuses it leaves no part of it. Each
 
 That double serves the file `REWORK_RECORDING` names: a map from head to its CI runs, each with `name`, `change` (the pull request of a `pull_request` run, or null for a `push` run), `state` and `created_at`. The opening check reads the install's own ledger in every environment.
 
-Tests, all three in the `persistence` group:
+Tests, the first two in the `persistence` group:
 
 - `tests/Core/Build/UseCase/ReworkPullRequest/ReworkPullRequestCommandTest.php`: each refusal with its reason; an opening that is missing, `updated`, `updated_own` or of another project, and a `created` one followed by `updated_own` accepted; red CI and a review asking for changes accepted; a passed rerun; a failed run of another pull request on the same commit; the fourth run refused with one `task_needs_person`, a fifth with no second.
 - The same file: a failed pull request run that names no pull request (no red CI) beside a failed push run or unlinked suite (red CI), and a passed rerun of a failure listed under another spelling.
