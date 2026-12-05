@@ -7,6 +7,8 @@ namespace Intakt\Gates;
 final readonly class MarkdownSummaryReader
 {
     // Because in CommonMark a closing run of hashes counts only after a space, "In short###" is another heading.
+    private const string QUOTE_MARKER = '/^ {0,3}>[ \t]?/';
+
     private const string SUMMARY_HEADING = '/^ {0,3}#{1,6}[ \t]+In short(?:[ \t]+#*)?[ \t]*$/i';
 
     /**
@@ -91,10 +93,22 @@ final readonly class MarkdownSummaryReader
             return new MarkdownWords()->in($text);
         }
 
-        // Because "- - ### Detail" opens an item inside an item, every marker at the start of the line goes; a heading right after them is a heading too.
-        $text = new MarkdownListIndents()->afterMarkers($text);
+        $text = $this->withoutContainerMarkers(new MarkdownListIndents()->afterMarkers($text));
 
         return 1 === preg_match(MarkdownLineKinds::HEADING, $text) ? 0 : new MarkdownWords()->in($text);
+    }
+
+    // Because "- > - ### Detail" holds a heading inside items and quotes in any nesting, every list and quote marker at the start of the line goes before the heading check.
+    private function withoutContainerMarkers(string $text): string
+    {
+        if (1 !== preg_match(self::QUOTE_MARKER, $text, $marker)) {
+            return $text;
+        }
+
+        $rest = substr($text, strlen($marker[0]));
+        $atMarker = (string) preg_replace('/^ {0,3}/', '', $rest);
+
+        return $this->withoutContainerMarkers(new MarkdownListIndents()->startsANestedItem($atMarker) ? new MarkdownListIndents()->afterMarkers($atMarker) : $rest);
     }
 
     // Because a reader sees nothing of a blank or comment-only line but sees a code block even when it is blanked here, only code stays in the way.

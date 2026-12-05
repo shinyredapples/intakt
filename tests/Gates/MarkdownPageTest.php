@@ -179,6 +179,16 @@ final class MarkdownPageTest extends TestCase
         self::assertEquals(new MarkdownSummary(2, true), $summary);
     }
 
+    public function testTextInAQuoteInsideAListItemCountsAsSummaryWords(): void
+    {
+        self::assertEquals(new MarkdownSummary(2, true), $this->page('# Title', '## In short', '- > Real text.', '## Body')->summary());
+    }
+
+    public function testAHeadingInAQuoteInsideAListItemHoldsNoSummaryWords(): void
+    {
+        self::assertEquals(new MarkdownSummary(0, true), $this->page('# Title', '## In short', '- > ### Detail', '## Body')->summary());
+    }
+
     public function testACommentOnItsOwnLineAboveTheInShortHeadingLeavesItOpeningThePage(): void
     {
         self::assertEquals(new MarkdownSummary(1, true), $this->page('# Title', '', '<!-- note -->', '', '## In short', 'Text.')->summary());

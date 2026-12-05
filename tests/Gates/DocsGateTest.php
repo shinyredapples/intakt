@@ -231,6 +231,9 @@ final class DocsGateTest extends SandboxTestCase
             'a heading inside a list item' => ["## In short\n\n- ### Detail"],
             'a heading indented under a bare list marker' => ["## In short\n\n-\n    ### Detail"],
             'a heading indented into a list item after a blank line' => ["## In short\n\n- \n\n    ### Detail"],
+            'a heading in a quote inside a list item' => ["## In short\n\n- > ### Detail"],
+            'a heading in a list item inside a quote' => ["## In short\n\n> - ### Detail"],
+            'a heading in a list item in a quote inside a list item' => ["## In short\n\n- > - ### Detail"],
         ];
     }
 
