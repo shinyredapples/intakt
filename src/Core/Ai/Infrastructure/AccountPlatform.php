@@ -169,7 +169,7 @@ final readonly class AccountPlatform implements PlatformInterface
             $failure instanceof RateLimitExceededException => fn () => $this->coolDownLimited($failure->getRetryAfter() ?? $this->retryAfterHeaderOf($answer)),
             // A revoked or wrong key will not work on the next call either, so the account is out like a limited one and the call goes elsewhere; remembered as a rejection so no call waits for it.
             $failure instanceof AuthenticationException => fn () => $this->cooldowns->coolDownRejected($this->account),
-            $failure instanceof RetryableExceptionInterface => fn () => $this->cooldowns->coolDown($this->account, null),
+            $failure instanceof RetryableExceptionInterface => fn () => $this->cooldowns->coolDownAfterAFailure($this->account),
             default => null,
         };
     }

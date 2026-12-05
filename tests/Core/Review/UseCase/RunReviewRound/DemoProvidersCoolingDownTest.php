@@ -19,6 +19,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\AI\Platform\Exception\RateLimitExceededException;
+use Symfony\AI\Platform\Exception\ServerException;
 
 #[Group('persistence')]
 #[CoversClass(ReviewWithReviewerHandler::class)]
@@ -40,18 +41,45 @@ final class DemoProvidersCoolingDownTest extends KernelTestCase
         self::assertSame(DemoProviderBusy::class, $reviewer->failure(), $reviewer->state()->value);
     }
 
-    public function testADemoReviewerWithAProviderThatIsDisabledStaysBlockedWithTheOutage(): void
+    public function testADemoReviewerWhoseProviderAndSubstituteBothFailTransientlyIsNotCalledRateLimited(): void
     {
-        $fixture = new RoundFixture(self::getContainer());
-        $fixture->startOfProject(SampleChange::PROJECT, 1);
-        $message = $fixture->bus->messages[0];
+        $script = new ScriptedRound(new RoundFixture(self::getContainer()), self::getContainer());
+        $script->fixture->startOfProject(SampleChange::PROJECT, 1);
+        $failing = new FailingWhenRead(new ServerException(503));
+
+        $script->consume($script->vendorOf(SampleChange::PROJECT, $failing, $failing));
+
+        $reviewer = $script->fixture->reviewer($script->fixture->bus->messages[0]->reviewerId);
+        self::assertSame(ReviewerState::Blocked, $reviewer->state());
+        self::assertNotSame(DemoProviderBusy::class, $reviewer->failure());
+    }
+
+    public function testADemoReviewerWhoseLimitedProviderHasOnlyADisabledSubstituteIsRecordedAsProviderBusy(): void
+    {
         $out = new EveryProviderOut([ProviderOutage::coolingDown(Provider::Anthropic, 300), ProviderOutage::disabled(Provider::OpenAi)]);
 
-        $fixture->deliver($message, new VerdictPerRole(failure: new NoProviderLeft($out->getMessage(), $out)));
+        self::assertSame(DemoProviderBusy::class, $this->failureOfADemoReviewerAfter($out));
+    }
 
-        $reviewer = $fixture->reviewer($message->reviewerId);
-        self::assertSame(ReviewerState::Blocked, $reviewer->state());
-        self::assertSame($out->getMessage(), $reviewer->failure());
+    public function testADemoReviewerWhoseLimitedProviderHasASubstituteWithRejectedKeysIsRecordedAsProviderBusy(): void
+    {
+        $out = new EveryProviderOut([ProviderOutage::coolingDown(Provider::Anthropic, 300), ProviderOutage::keysRejected(Provider::OpenAi)]);
+
+        self::assertSame(DemoProviderBusy::class, $this->failureOfADemoReviewerAfter($out));
+    }
+
+    public function testADemoReviewerWhoseLimitedProviderHasAFailingSubstituteStaysBlockedWithTheOutage(): void
+    {
+        $out = new EveryProviderOut([ProviderOutage::coolingDown(Provider::Anthropic, 300), ProviderOutage::coolingDownAfterFailures(Provider::OpenAi, 60)]);
+
+        self::assertSame($out->getMessage(), $this->failureOfADemoReviewerAfter($out));
+    }
+
+    public function testADemoReviewerWhoseProvidersAreOnlyDisabledStaysBlockedWithTheOutage(): void
+    {
+        $out = new EveryProviderOut([ProviderOutage::disabled(Provider::Anthropic), ProviderOutage::disabled(Provider::OpenAi)]);
+
+        self::assertSame($out->getMessage(), $this->failureOfADemoReviewerAfter($out));
     }
 
     public function testAReviewerOfAnotherProjectWhoseProvidersAreAllLimitedStaysBlockedWithTheOutage(): void
@@ -64,5 +92,16 @@ final class DemoProvidersCoolingDownTest extends KernelTestCase
         $fixture->deliver($message, new VerdictPerRole(failure: new NoProviderLeft($out->getMessage(), $out)));
 
         self::assertSame(ReviewerState::Blocked, $fixture->reviewer($message->reviewerId)->state());
+    }
+
+    private function failureOfADemoReviewerAfter(EveryProviderOut $out): ?string
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $fixture->startOfProject(SampleChange::PROJECT, 1);
+        $message = $fixture->bus->messages[0];
+
+        $fixture->deliver($message, new VerdictPerRole(failure: new NoProviderLeft($out->getMessage(), $out)));
+
+        return $fixture->reviewer($message->reviewerId)->failure();
     }
 }

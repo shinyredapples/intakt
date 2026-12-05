@@ -57,12 +57,38 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
 
     public function coolDown(Account $account, ?int $resetInSeconds): void
     {
-        $this->coolDownFor($account, $resetInSeconds ?? self::SECONDS_WITHOUT_RESET);
+        $this->coolDownLimited($account, $resetInSeconds ?? self::SECONDS_WITHOUT_RESET);
     }
 
     public function coolDownUntilPlanResets(Account $account): void
     {
-        $this->coolDownFor($account, $this->secondsUntilSpentWindowResets($account) ?? self::SECONDS_WITHOUT_RESET);
+        $this->coolDownLimited($account, $this->secondsUntilSpentWindowResets($account) ?? self::SECONDS_WITHOUT_RESET);
+    }
+
+    // The marker ends with the window it was saved for, so a later limit on the account is never read as a failure; one refused beside a running window marks nothing, because that window keeps its own cause.
+    public function coolDownAfterAFailure(Account $account): void
+    {
+        $until = $this->coolDownFor($account, self::SECONDS_WITHOUT_RESET);
+        if (!$until instanceof DateTimeImmutable) {
+            return;
+        }
+
+        try {
+            $this->pool->save($this->pool->getItem($this->failureKey($account))->set(true)->expiresAt($until));
+            // Boundary: logs the unsaved marker, because the provider's own error must still reach the caller; the account then reads as limited, which only a caller that cannot wait treats apart.
+        } catch (Throwable $unsaved) {
+            $this->logger->warning('The cause of the cooldown of account {account} could not be saved.', ['account' => $account->key(), 'exception' => $unsaved]);
+        }
+    }
+
+    public function isCoolingDownOnlyAfterFailures(Provider $provider): bool
+    {
+        $cooling = array_values(array_filter(
+            array_map(static fn (string $name): Account => new Account($provider, $name), $this->accounts[$provider->value] ?? []),
+            fn (Account $account): bool => $this->isCoolingDown($account) && !$this->isRejected($account),
+        ));
+
+        return [] !== $cooling && array_all($cooling, fn (Account $account): bool => $this->pool->getItem($this->failureKey($account))->isHit());
     }
 
     // The marker ends with the window that runs, the rejection's minute or a limit set before it, so the account is retried when its cooldown ends like any other.
@@ -143,11 +169,20 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         return 0 < $longest ? $longest : null;
     }
 
-    private function coolDownFor(Account $account, int $resetInSeconds): void
+    // A failure marker left from a window that ended at this instant is dropped, so the new window is read as the limit it is.
+    private function coolDownLimited(Account $account, int $resetInSeconds): void
+    {
+        if ($this->coolDownFor($account, $resetInSeconds) instanceof DateTimeImmutable) {
+            $this->pool->deleteItem($this->failureKey($account));
+        }
+    }
+
+    // The end of the window only when this call saved a new one, so a caller marks the cause of its own window and never of one that already ran.
+    private function coolDownFor(Account $account, int $resetInSeconds): ?DateTimeImmutable
     {
         $seconds = min(self::LONGEST_SECONDS, $resetInSeconds);
         if ($seconds <= 0) {
-            return;
+            return null;
         }
 
         // Up to the next whole second, because the limiter closes its window at a whole one, which must not end before the limit it was saved for (issue #2861); capped after the rounding.
@@ -159,17 +194,19 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
 
         // Refused while a cooldown already runs, which is kept as it is, because only a call already in flight can still be limited then.
         if (!$consumed->isAccepted()) {
-            return;
+            return null;
         }
 
         // A cache that refuses the save still accepts the token, so the account would read free while its event said it cooled: the cache's own result decides, under the limiter's lock, so another worker's window is never taken for this one.
         if (!$pool->isSaved()) {
             $this->logger->warning('The cooldown of account {account} could not be saved.', ['account' => $account->key()]);
 
-            return;
+            return null;
         }
 
         $this->record($account, $until);
+
+        return $until;
     }
 
     // Anchored at the end so the fixed window closes at the vendor's reset; one month because it is the shortest interval the RateLimiter anchors.
@@ -184,6 +221,12 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
     private function rejectionKey(Account $account): string
     {
         return self::LIMITER.'-rejected-'.$account->key();
+    }
+
+    // Named apart from the rejection, because a rejected key cools down too but is no transient failure.
+    private function failureKey(Account $account): string
+    {
+        return self::LIMITER.'-failed-'.$account->key();
     }
 
     // No token, so reading the window never starts or saves one.

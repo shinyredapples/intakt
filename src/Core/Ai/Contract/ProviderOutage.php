@@ -12,6 +12,7 @@ final readonly class ProviderOutage
         public Provider $provider,
         public string $reason,
         public ?int $secondsUntilFree = null,
+        public bool $isAfterFailures = false,
     ) {
     }
 
@@ -28,5 +29,16 @@ final readonly class ProviderOutage
     public static function coolingDown(Provider $provider, int $seconds): self
     {
         return new self($provider, sprintf('for %d s', $seconds), $seconds);
+    }
+
+    // Apart from coolingDown(), because a provider whose calls failed transiently is out, not busy, and a caller that cannot wait must not call it rate limited.
+    public static function coolingDownAfterFailures(Provider $provider, int $seconds): self
+    {
+        return new self($provider, sprintf('for %d s', $seconds), $seconds, true);
+    }
+
+    public function isRateLimited(): bool
+    {
+        return null !== $this->secondsUntilFree && !$this->isAfterFailures;
     }
 }

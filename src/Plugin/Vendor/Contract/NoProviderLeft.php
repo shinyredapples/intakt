@@ -17,8 +17,8 @@ final class NoProviderLeft extends RuntimeException
         parent::__construct($reason, previous: $previous);
     }
 
-    // True when every provider only waits for its cooldown, so a caller that cannot wait can say the providers are busy rather than out.
-    public function isEveryProviderCoolingDown(): bool
+    // True when a provider waits out a rate limit and none waits out a transient failure, so a caller that cannot wait can say the providers are busy rather than out; a disabled provider or one whose keys were all rejected cannot serve the call either way, so it decides nothing.
+    public function isBusyRatherThanOut(): bool
     {
         $out = $this->getPrevious();
 
@@ -26,6 +26,7 @@ final class NoProviderLeft extends RuntimeException
             return false;
         }
 
-        return array_all($out->outages, static fn (ProviderOutage $outage): bool => null !== $outage->secondsUntilFree);
+        return array_any($out->outages, static fn (ProviderOutage $outage): bool => $outage->isRateLimited())
+            && !array_any($out->outages, static fn (ProviderOutage $outage): bool => $outage->isAfterFailures);
     }
 }

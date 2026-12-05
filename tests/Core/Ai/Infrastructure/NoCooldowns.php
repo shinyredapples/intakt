@@ -24,6 +24,17 @@ final readonly class NoCooldowns implements AccountCooldowns
     }
 
     #[Override]
+    public function coolDownAfterAFailure(Account $account): void
+    {
+    }
+
+    #[Override]
+    public function isCoolingDownOnlyAfterFailures(Provider $provider): bool
+    {
+        return false;
+    }
+
+    #[Override]
     public function coolDownRejected(Account $account): void
     {
     }

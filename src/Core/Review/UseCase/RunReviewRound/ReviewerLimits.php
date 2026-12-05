@@ -32,7 +32,7 @@ final readonly class ReviewerLimits
 
     public function blockOrStopTheDemo(RoundReviewer $reviewer, NoProviderLeft $outage): void
     {
-        if ($this->isOfTheDemo($reviewer) && $outage->isEveryProviderCoolingDown()) {
+        if ($this->isOfTheDemo($reviewer) && $outage->isBusyRatherThanOut()) {
             $this->leases->recordFailure($reviewer, DemoProviderBusy::class);
 
             return;

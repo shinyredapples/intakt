@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\JudgeRound;
 
 use Intakt\Core\Platform\Contract\AsCommandHandler;
+use Intakt\Core\Review\Contract\RoundJudgingFailed;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
@@ -15,6 +16,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Uid\Uuid;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 // Under the round's lock, then the change's as a judging takes them, and in one transaction with the Doctrine queue, so the record and the queued publication commit together, and a judging that fails for good again after a worker restarted records and publishes nothing more.
 #[AsCommandHandler]
@@ -29,14 +31,16 @@ final readonly class RecordFailedJudgingHandler
         private MessageBusInterface $commands,
         private LoggerInterface $logger,
         private LiveRoundProgress $progress,
+        private EventDispatcherInterface $events,
     ) {
     }
 
     public function __invoke(RecordFailedJudging $command): void
     {
         $recorded = false;
+        $checkoutRoot = '';
 
-        $this->rounds->withLockedRound(Uuid::fromString($command->roundId), function (ReviewRound $round) use (&$recorded): void {
+        $this->rounds->withLockedRound(Uuid::fromString($command->roundId), function (ReviewRound $round) use (&$recorded, &$checkoutRoot): void {
             $this->findings->lockChangeOf($round);
 
             if (!$this->isStillUnjudged($round)) {
@@ -48,6 +52,7 @@ final readonly class RecordFailedJudgingHandler
             $this->recurringP1s->of($round);
             $this->commands->dispatch(new PublishVerdict($round->id()->toRfc4122()));
             $recorded = true;
+            $checkoutRoot = $round->checkoutRoot();
         });
 
         // After the commit, so a log that cannot be written does not take the record and the queued publication back; the round's change is published even then, because the round no longer runs and an open page that lists it as running would keep doing so.
@@ -56,6 +61,8 @@ final readonly class RecordFailedJudgingHandler
                 $this->logger->error('The judging of round {round} failed for good; the round stays unjudged and is published as not reviewed.', ['round' => $command->roundId]);
             } finally {
                 $this->progress->publishLatest(Uuid::fromString($command->roundId));
+                // Announced only after a committed record, like RoundJudged, because a listener removes the checkout that a judging still in time would read.
+                $this->events->dispatch(new RoundJudgingFailed($command->roundId, $checkoutRoot));
             }
         }
     }

@@ -170,8 +170,11 @@ final readonly class TierPlatform implements TierInvoker
         }
 
         $seconds = $wait($model);
+        if (0 >= $seconds) {
+            return null;
+        }
 
-        return 0 < $seconds ? ProviderOutage::coolingDown($provider, $seconds) : null;
+        return $this->cooldowns->isCoolingDownOnlyAfterFailures($provider) ? ProviderOutage::coolingDownAfterFailures($provider, $seconds) : ProviderOutage::coolingDown($provider, $seconds);
     }
 
     // The provider's own platform reads each account's window together with the model's pinned router provider and ranks the free accounts by measured room (AccountFailoverPlatform) in one read, so a pin that outlasts its account window or a provider whose every account is at its ceiling still keeps the model out, and a window that ends while the platform is built is not kept by an earlier provider-wide read; the account windows alone decide for a platform that cannot tell.

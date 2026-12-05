@@ -569,6 +569,51 @@ final class AccountCooldownWindowsTest extends TestCase
         self::assertSame([['error', 'An account error was not reported.'], ['error', 'An account error was not reported.']], array_map(static fn (array $log): array => [$log[0], $log[1]], $logs));
     }
 
+    public function testAProviderWhoseOnlyCoolingAccountFailedTransientlyIsCoolingDownOnlyAfterFailures(): void
+    {
+        $cooldowns = $this->cooldowns();
+
+        $cooldowns->coolDownAfterAFailure($this->default());
+
+        self::assertTrue($cooldowns->isCoolingDownOnlyAfterFailures(Provider::Anthropic));
+        self::assertEqualsWithDelta(60, $this->secondsUntilFree($this->default()), 1);
+    }
+
+    public function testAProviderWithALimitedAccountBesideAFailedOneIsNotCoolingDownOnlyAfterFailures(): void
+    {
+        $cooldowns = $this->cooldowns();
+
+        $cooldowns->coolDownAfterAFailure($this->default());
+        $cooldowns->coolDown($this->team(), 300);
+
+        self::assertFalse($cooldowns->isCoolingDownOnlyAfterFailures(Provider::Anthropic));
+    }
+
+    public function testAFailureWhileALimitRunsKeepsTheLimitAsTheCause(): void
+    {
+        $cooldowns = $this->cooldowns();
+
+        $cooldowns->coolDown($this->default(), 300);
+        $cooldowns->coolDownAfterAFailure($this->default());
+
+        self::assertFalse($cooldowns->isCoolingDownOnlyAfterFailures(Provider::Anthropic));
+    }
+
+    public function testAProviderWithoutACoolingAccountIsNotCoolingDownOnlyAfterFailures(): void
+    {
+        self::assertFalse($this->cooldowns()->isCoolingDownOnlyAfterFailures(Provider::Anthropic));
+    }
+
+    public function testARejectedKeyBesideAFailedAccountLeavesTheProviderCoolingDownOnlyAfterFailures(): void
+    {
+        $cooldowns = $this->cooldowns();
+
+        $cooldowns->coolDownAfterAFailure($this->default());
+        $cooldowns->coolDownRejected($this->team());
+
+        self::assertTrue($cooldowns->isCoolingDownOnlyAfterFailures(Provider::Anthropic));
+    }
+
     public function testAProviderWithoutAccountsHasNothingToWaitFor(): void
     {
         self::assertSame(0, $this->cooldowns()->secondsUntilAnAccountIsFree(Provider::ClaudeCode));

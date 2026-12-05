@@ -14,6 +14,7 @@ use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\JudgingFailed;
 use Intakt\Core\Review\Contract\RoundJudged;
+use Intakt\Core\Review\Contract\RoundJudgingFailed;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\UseCase\JudgeRound\FailedJudgings;
@@ -169,6 +170,36 @@ final class JudgingPublicationTest extends KernelTestCase
 
         self::assertSame([$roundId], $this->publications());
         self::assertSame([], $this->recordedFailures());
+    }
+
+    public function testAJudgingThatFailsForGoodAnnouncesTheRoundAndItsCheckoutOnce(): void
+    {
+        $roundId = $this->completedRound();
+        $announced = [];
+        $this->fixture->events->addListener(RoundJudgingFailed::class, static function (RoundJudgingFailed $failed) use (&$announced): void {
+            $announced[] = $failed;
+        });
+
+        $this->fixture->failedJudgingRecorder($this->commands(), $this->fixture->log)(new RecordFailedJudging($roundId));
+        $this->fixture->failedJudgingRecorder($this->commands(), $this->fixture->log)(new RecordFailedJudging($roundId));
+
+        self::assertCount(1, $announced);
+        self::assertSame($roundId, $announced[0]->roundId);
+        self::assertSame($this->fixture->round($roundId)->checkoutRoot(), $announced[0]->checkoutRoot);
+    }
+
+    public function testAJudgingThatFailsForGoodAfterAnotherWorkerJudgedTheRoundAnnouncesNoFailure(): void
+    {
+        $roundId = $this->completedRound();
+        $this->fixture->judge($this->panel())($this->judgingOf($roundId));
+        $announced = 0;
+        $this->fixture->events->addListener(RoundJudgingFailed::class, static function () use (&$announced): void {
+            ++$announced;
+        });
+
+        $this->fixture->failedJudgingRecorder($this->commands(), $this->fixture->log)(new RecordFailedJudging($roundId));
+
+        self::assertSame(0, $announced);
     }
 
     public function testAFailedJudgingWhosePublicationCannotBeQueuedIsNotRecorded(): void

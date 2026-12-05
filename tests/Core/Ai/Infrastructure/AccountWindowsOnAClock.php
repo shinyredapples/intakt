@@ -25,6 +25,11 @@ final class AccountWindowsOnAClock implements AccountCooldowns
     private array $rejectedUntil = [];
 
     /**
+     * @var array<string, DateTimeImmutable>
+     */
+    private array $failedUntil = [];
+
+    /**
      * @param array<string, list<string>> $accounts
      */
     public function __construct(private readonly ClockInterface $clock, private readonly array $accounts)
@@ -39,12 +44,35 @@ final class AccountWindowsOnAClock implements AccountCooldowns
         }
 
         $this->ends[$account->key()] = $this->clock->now()->modify(sprintf('+%d seconds', $resetInSeconds ?? self::SECONDS_WITHOUT_RESET));
+        unset($this->failedUntil[$account->key()]);
     }
 
     #[Override]
     public function coolDownUntilPlanResets(Account $account): void
     {
         $this->coolDown($account, null);
+    }
+
+    #[Override]
+    public function coolDownAfterAFailure(Account $account): void
+    {
+        if ($this->isCoolingDown($account)) {
+            return;
+        }
+
+        $this->coolDown($account, null);
+        $this->failedUntil[$account->key()] = $this->ends[$account->key()];
+    }
+
+    #[Override]
+    public function isCoolingDownOnlyAfterFailures(Provider $provider): bool
+    {
+        $cooling = array_values(array_filter(
+            array_map(static fn (string $name): Account => new Account($provider, $name), $this->accounts[$provider->value] ?? []),
+            fn (Account $account): bool => $this->isCoolingDown($account) && !$this->isRejected($account),
+        ));
+
+        return [] !== $cooling && array_all($cooling, fn (Account $account): bool => ($this->failedUntil[$account->key()] ?? null) > $this->clock->now());
     }
 
     #[Override]
