@@ -57,7 +57,7 @@ final class MachineAddressLinesTest extends TestCase
         yield 'a quote after a bracket' => ['See the list [1]. \'/srv/sample/x\' holds it.', 'machine path /srv/sample/x'];
         yield 'a quote after a quoted word' => ['It is called "base". "/opt/sample/bin" holds it.', 'machine path /opt/sample/bin'];
         yield 'a quote after a variable' => ['Set $HOME. "/root/work" holds it.', 'machine path /root/work'];
-        yield 'a comma inside a directory name' => ['mkdir /home/ci,backup', 'machine path /home/ci,backup'];
+        yield 'a comma in a name' => ['mkdir /home/ci,backup', 'machine path /home/ci,backup'];
         yield 'an escaped space' => ['mkdir /home/ci\\ backup', 'machine path /home/ci\\'];
         yield 'an input redirection' => ['cat </srv/sample/input', 'machine path /srv/sample/input'];
         yield 'an output redirection' => ['echo x >/root/out', 'machine path /root/out'];
@@ -93,7 +93,7 @@ final class MachineAddressLinesTest extends TestCase
         yield 'a suffix after a call or a string' => ["sys_get_temp_dir().'/srv' and 'base'.'/opt'"];
         yield 'a suffix after an index' => ["\$list[0] . '/home'"];
         yield 'the container home of the CI image' => ['WORKDIR /home/ci'];
-        yield 'the container home before a carriage return' => ["WORKDIR /home/ci\r\ndocs: 192.0.2.4\r"];
+        yield 'a carriage return' => ["WORKDIR /home/ci\r\ndocs: 192.0.2.4\r"];
         yield 'the container home in a mount option' => ['--tmpfs /home/ci:rw,exec,uid=1000'];
         yield 'the container home in backticks ending a sentence' => ['the working copy is in `/home/ci`.'];
     }

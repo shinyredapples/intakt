@@ -18,7 +18,7 @@ final readonly class MachineAddressLines
 
     private const string QUOTES = "\"'`";
 
-    // Because an unquoted path ends where a shell word, a mount option or a Markdown link ends, these characters close it; a comma does not, since a directory name may hold one.
+    // Because an unquoted path ends where a shell word, a mount option or a Markdown link ends, these characters close it; a comma, which a name may hold, does not.
     private const string UNQUOTED_PATH_ENDS = " \t\r\"'`:()[]<>{};";
 
     // Because a sentence ends in the same characters as a PHP operand, the spacing decides: a concatenating period has whitespace on both sides or on neither.
