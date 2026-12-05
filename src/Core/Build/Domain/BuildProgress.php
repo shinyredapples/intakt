@@ -15,11 +15,15 @@ final readonly class BuildProgress
      */
     public function __construct(
         public int $tokensUsed,
-        public int $taskTokensUsed,
         public string $contentFingerprint,
         public array $failingTests,
         public bool $checkRunning,
     ) {
+    }
+
+    public function withNoCheckRunning(): self
+    {
+        return clone($this, ['checkRunning' => false]);
     }
 
     public function differsFrom(self $earlier): bool

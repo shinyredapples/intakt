@@ -117,6 +117,13 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         return max(1, $window->getRetryAfter()->getTimestamp() - $this->clock->now()->getTimestamp());
     }
 
+    public function freeAt(Account $account): ?DateTimeImmutable
+    {
+        $window = $this->window($account);
+
+        return 0 < $window->getRemainingTokens() ? null : $window->getRetryAfter();
+    }
+
     // Asked only for a spent plan's limit, which comes without a reset (issue #1749), so the account's measured readings say when it is usable again: the latest reset of a spent window still ahead.
     private function secondsUntilSpentWindowResets(Account $account): ?int
     {
@@ -143,7 +150,9 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
             return;
         }
 
-        $until = $this->clock->now()->modify(sprintf('+%d seconds', $seconds));
+        // Up to the next whole second, because the limiter closes its window at a whole one, which must not end before the limit it was saved for (issue #2861); capped after the rounding.
+        $now = $this->clock->now();
+        $until = $now->setTimestamp($now->getTimestamp() + min(self::LONGEST_SECONDS, $seconds + (int) ('000000' !== $now->format('u'))));
 
         $pool = new PoolRememberingItsSave($this->pool);
         $consumed = $this->windowsEndingAt($until, $pool)->create($account->key())->consume();

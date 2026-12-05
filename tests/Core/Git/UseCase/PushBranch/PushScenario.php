@@ -35,6 +35,8 @@ final readonly class PushScenario
     public RecordingLedger $ledger;
     public RecordingChangeOpening $changes;
     public string $head;
+    public LockFactory $locks;
+    public RememberedCheckResults $checks;
     private string $folder;
 
     public function __construct()
@@ -45,6 +47,9 @@ final readonly class PushScenario
         $this->key = self::generateKey($this->folder.'/orchestrator');
         $this->ledger = new RecordingLedger();
         $this->changes = new RecordingChangeOpening();
+        // One store for every PushBranch of the scenario, because a test holds the lock a push takes to show what waits for it.
+        $this->locks = new LockFactory(new InMemoryStore());
+        $this->checks = new RememberedCheckResults();
 
         $this->repository = new TemporaryRepository();
         $this->repository->commitFile('a.txt', "one\n");
@@ -112,7 +117,7 @@ final readonly class PushScenario
     {
         $git = new BranchGit(new HardenedGit(), new GuardedRun());
 
-        return new PushBranch($git, new SignedCommits($git, $key ?? $this->signingKey($this->key)), new PushRecords($this->ledger), $this->changes, new LockFactory(new InMemoryStore()));
+        return new PushBranch($git, new SignedCommits($git, $key ?? $this->signingKey($this->key)), new PushRecords($this->ledger), $this->changes, $this->locks, $this->checks);
     }
 
     // Through another lock store than the in-memory one, because a store can fail where memory cannot.
@@ -120,7 +125,7 @@ final readonly class PushScenario
     {
         $git = new BranchGit(new HardenedGit(), new GuardedRun());
 
-        return new PushBranch($git, new SignedCommits($git, $key ?? $this->signingKey($this->key)), new PushRecords($this->ledger), $this->changes, new LockFactory($store));
+        return new PushBranch($git, new SignedCommits($git, $key ?? $this->signingKey($this->key)), new PushRecords($this->ledger), $this->changes, new LockFactory($store), $this->checks);
     }
 
     // Through another forge than the recording one, because a test of the real opener must see what it lets through.
@@ -128,7 +133,7 @@ final readonly class PushScenario
     {
         $git = new BranchGit(new HardenedGit(), new GuardedRun());
 
-        return new PushBranch($git, new SignedCommits($git, $this->signingKey($this->key)), new PushRecords($ledger ?? $this->ledger), $changes, new LockFactory(new InMemoryStore()));
+        return new PushBranch($git, new SignedCommits($git, $this->signingKey($this->key)), new PushRecords($ledger ?? $this->ledger), $changes, new LockFactory(new InMemoryStore()), $this->checks);
     }
 
     public function signingKey(string $file): SigningKey
@@ -178,10 +183,10 @@ final readonly class PushScenario
         return $forge;
     }
 
-    // The forge's work tree on the task branch before it exists, because git refuses a push into the branch a work tree has checked out.
+    // A second work tree of the forge on the task branch before it exists, because git refuses a push into the branch any work tree has checked out; not the forge's own work tree, whose HEAD names the default branch the push checks.
     public function checkOutTheBranchIn(string $forge): void
     {
-        $this->run(['checkout', '--quiet', '--orphan', self::BRANCH], $forge);
+        $this->run(['worktree', 'add', '--quiet', '--orphan', '-b', self::BRANCH, $forge.'-'.self::BRANCH], $forge);
     }
 
     // A hook that names the forge's path in its refusal, because a forge's own error output must never reach the recorded reason.
@@ -192,9 +197,10 @@ final readonly class PushScenario
         chmod($hook, 0o755);
     }
 
-    public function checkOutMainIn(string $forge): void
+    // The task branch's work tree gone, so no work tree of the forge has the branch checked out any more.
+    public function leaveTheBranchIn(string $forge): void
     {
-        $this->run(['checkout', '--quiet', '--force', 'main'], $forge);
+        $this->run(['worktree', 'remove', '--force', $forge.'-'.self::BRANCH], $forge);
     }
 
     // Another writer's commit on the remote branch, because a second builder or a person can leave one there.
@@ -217,6 +223,26 @@ final readonly class PushScenario
         $this->repository->checkout('main');
 
         return $head;
+    }
+
+    // A branch at main's tip that the remote names as its default, because a project can rename or replace its default branch on the forge.
+    public function makeTheRemotesDefault(string $branch): void
+    {
+        $this->run(['push', '--quiet', $this->remote, 'main:refs/heads/'.$branch], $this->repository->path);
+        $this->run(['symbolic-ref', 'HEAD', 'refs/heads/'.$branch], $this->remote);
+    }
+
+    // Moved like this, because the next mirror update points the mirror's HEAD at the remote's new default branch.
+    public function makeTheMirrorsMain(string $branch): void
+    {
+        $this->run(['branch', '--force', $branch, 'main'], $this->repository->path);
+        $this->run(['symbolic-ref', 'HEAD', 'refs/heads/'.$branch], $this->repository->path);
+    }
+
+    // A remote whose HEAD is detached, because git advertises then a commit and no branch.
+    public function detachTheRemotesHead(): void
+    {
+        $this->run(['update-ref', '--no-deref', 'HEAD', $this->run(['rev-parse', 'main'], $this->remote)], $this->remote);
     }
 
     public function deleteRemoteBranch(): void

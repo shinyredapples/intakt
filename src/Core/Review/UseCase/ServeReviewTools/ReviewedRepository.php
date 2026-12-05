@@ -67,7 +67,7 @@ final readonly class ReviewedRepository
     {
         $round = $this->round();
         $head = $this->head($round);
-        $answer = $this->answer($round, ListDirectoryTool::NAME, static fn (): string => (new ListDirectory($head))($path));
+        $answer = $this->answer($round, ListDirectoryTool::NAME, static fn (): string => new ListDirectory($head)($path));
         $this->recordedCall($round, ListDirectoryTool::NAME);
 
         return $answer;
@@ -77,7 +77,7 @@ final readonly class ReviewedRepository
     {
         $round = $this->round();
         $head = $this->head($round);
-        $answer = $this->answer($round, SearchFilesTool::NAME, fn (): string => (new SearchFiles($head, $this->fileSearched))($text, $path));
+        $answer = $this->answer($round, SearchFilesTool::NAME, fn (): string => new SearchFiles($head, $this->fileSearched)($text, $path));
         $this->recordedCall($round, SearchFilesTool::NAME);
 
         return $answer;

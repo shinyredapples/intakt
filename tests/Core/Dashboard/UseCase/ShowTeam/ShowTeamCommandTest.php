@@ -16,13 +16,18 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Budget\Contract\AccountHandOff;
 use Intakt\Core\Budget\Contract\AccountPick;
+use Intakt\Core\Budget\Contract\Cost;
 use Intakt\Core\Budget\Contract\HandOffCause;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\LeftOutCause;
+use Intakt\Core\Budget\Contract\MeasuredUse;
+use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Build\Contract\BuildFacts;
 use Intakt\Core\Build\Contract\BuildRouting;
 use Intakt\Core\Build\Contract\TierChoice;
 use Intakt\Core\Build\Contract\TierReason;
+use Intakt\Core\Dashboard\UseCase\ShowTeam\LedgerAccountSpend;
+use Intakt\Core\Dashboard\UseCase\ShowTeam\PaidSpend;
 use Intakt\Core\Dashboard\UseCase\ShowTeam\ShowTeamCommand;
 use Intakt\Core\Dashboard\UseCase\ShowTeam\Team;
 use Intakt\Core\Dashboard\UseCase\ShowTeam\TeamAccount;
@@ -38,12 +43,17 @@ use Intakt\Tests\Core\Budget\PicksInMemory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 
 #[CoversClass(ShowTeamCommand::class)]
 #[CoversClass(TeamRole::class)]
 #[UsesClass(TeamRoster::class)]
+#[UsesClass(LedgerAccountSpend::class)]
+#[UsesClass(ConfiguredPrices::class)]
+#[UsesClass(PaidSpend::class)]
+#[UsesClass(Cost::class)]
 #[UsesClass(Team::class)]
 #[UsesClass(TeamAccount::class)]
 #[UsesClass(Account::class)]
@@ -179,7 +189,7 @@ final class ShowTeamCommandTest extends TestCase
         $panels = self::createStub(Panels::class);
         $panels->method('panelForChange')->willThrowException(new PanelNotConfigured('alpha'));
 
-        $tester = new CommandTester(new Command()->setCode(new ShowTeamCommand(new TeamRoster($listed, $credentials, self::createStub(AccountCooldowns::class), $routing, $tiers, $panels, $picks))));
+        $tester = new CommandTester(new Command()->setCode(new ShowTeamCommand(new TeamRoster($listed, $credentials, self::createStub(AccountCooldowns::class), $routing, $tiers, $panels, $picks, self::createStub(MeasuredUse::class), UsageLedger::spendOf(new UsageLedger(), new MockClock())))));
         $tester->execute([]);
 
         return $tester;

@@ -73,7 +73,7 @@ final readonly class RunBuildJob
     private const int MAX_TURNS = 100;
 
     // Below the job's own limit, because the runner's kill keeps no output, while the script's cut still bundles what the session committed.
-    private const int ALLOWANCE_SECONDS = 3000;
+    private const int ALLOWANCE_SECONDS = BuildLimits::SESSION_SECONDS;
 
     // Beyond the allowance for the script's cleanup and bundle, so the runner's kill, which keeps no output, is a backstop that never fires first.
     private const int SECONDS = self::ALLOWANCE_SECONDS + 600;

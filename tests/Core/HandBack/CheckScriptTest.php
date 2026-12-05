@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\HandBack;
 
+use Intakt\Core\HandBack\Domain\CheckResultLine;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 
@@ -22,6 +24,11 @@ final class CheckScriptTest extends TestCase
     private const string PLATFORM = '8.5.12';
 
     private const string PROBE = 'printf 8.5.12';
+
+    // By number, because the SIGKILL constant exists only with the pcntl extension.
+    private const int KILL_SIGNAL = 9;
+
+    private const string RESULT_LINE_STEP = "printf '%s\\n' '{\"gate\":\"cs\",\"ok\":true}' '{\"result\":\"pass\",\"failed\":[],\"tests\":12}'";
 
     private BuildHistory $history;
     private string $output = '';
@@ -66,6 +73,117 @@ final class CheckScriptTest extends TestCase
         self::assertSame(0, $run->getExitCode());
         self::assertSame("passed\n", $this->outputFile('check-result'));
         self::assertSame("\$ cat made.txt\nmade by the build\n\$ echo second step\nsecond step\n", $this->outputFile('check.log'));
+    }
+
+    public function testTheScriptLeavesWhereTheLastStepsOutputStartsInTheLog(): void
+    {
+        $this->history->commit('Build work');
+
+        $run = $this->whenTheCheckRuns($this->history->bundle('main..task'), 'task', 'echo first step', "printf '\$ echo looks like a header\\nlast\\n'");
+
+        self::assertSame(0, $run->getExitCode());
+        self::assertSame("\$ echo looks like a header\nlast\n", substr($this->outputFile('check.log'), (int) $this->outputFile('check-step')));
+    }
+
+    public function testAByteCountThatFailsLeavesNoStepStartSoAnEarlierStepsResultLineIsNotCreditedToTheLastStep(): void
+    {
+        $this->history->commit('Build work');
+        $this->givenAByteCount("#!/bin/sh\nexit 1\n");
+
+        $run = $this->whenTheCheckRuns($this->history->bundle('main..task'), 'task', self::RESULT_LINE_STEP, 'exit 47');
+
+        self::assertSame(47, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertStringContainsString('"tests":12', $this->outputFile('check.log'));
+        self::assertFileDoesNotExist($this->output.'/check-step');
+    }
+
+    public function testAByteCountThatPrintsNoNumberLeavesNoStepStart(): void
+    {
+        $this->history->commit('Build work');
+        $this->givenAByteCount("#!/bin/sh\nexit 0\n");
+
+        $run = $this->whenTheCheckRuns($this->history->bundle('main..task'), 'task', self::RESULT_LINE_STEP, 'true');
+
+        self::assertSame("passed\n", $this->outputFile('check-result'), $this->outputFile('check.log'));
+        self::assertSame(0, $run->getExitCode());
+        self::assertFileDoesNotExist($this->output.'/check-step');
+    }
+
+    public function testAStepStartLeftByAnEarlierStepIsRemovedWhenTheLastStepsByteCountFails(): void
+    {
+        $this->history->commit('Build work');
+        $wc = (string) new ExecutableFinder()->find('wc');
+        $calls = $this->history->folder.'/wc-calls';
+        // Measures the first step and fails on the second, so the first step's offset is what could be left behind.
+        $this->givenAByteCount("#!/bin/sh\nif [ -e '$calls' ]; then exit 1; fi\ntouch '$calls'\nexec '$wc' \"\$@\"\n");
+
+        $run = $this->whenTheCheckRuns($this->history->bundle('main..task'), 'task', self::RESULT_LINE_STEP, 'exit 47');
+
+        self::assertSame(47, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertFileExists($calls);
+        self::assertFileDoesNotExist($this->output.'/check-step');
+    }
+
+    public function testAnEarlierStepsStartIsNotLeftForTheLastStepWhenItsRemovalAndTheLastByteCountBothFail(): void
+    {
+        $this->history->commit('Build work');
+        $wc = (string) new ExecutableFinder()->find('wc');
+        $rm = (string) new ExecutableFinder()->find('rm');
+        $calls = $this->history->folder.'/wc-calls';
+        $step = $this->output.'/check-step';
+        $this->givenAByteCount("#!/bin/sh\nif [ -e '$calls' ]; then exit 1; fi\ntouch '$calls'\nexec '$wc' \"\$@\"\n");
+        // An rm in front of the real one that cannot remove the step start, because a test cannot make the real removal fail.
+        new Filesystem()->dumpFile($this->history->folder.'/shim/rm', "#!/bin/sh\nfor name in \"\$@\"; do if [ \"\$name\" = '$step' ] && [ -e '$step' ]; then exit 1; fi; done\nexec '$rm' \"\$@\"\n");
+        new Filesystem()->chmod($this->history->folder.'/shim/rm', 0o700);
+
+        $run = $this->whenTheCheckRuns($this->history->bundle('main..task'), 'task', self::RESULT_LINE_STEP, 'exit 47');
+
+        self::assertSame(47, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertFileExists($calls);
+        self::assertSame('', is_file($step) ? $this->outputFile('check-step') : '');
+    }
+
+    public function testAnEarlierStepsStartThatCanBeNeitherRemovedNorEmptiedStopsTheCheckWithoutAResult(): void
+    {
+        $this->history->commit('Build work');
+        $wc = (string) new ExecutableFinder()->find('wc');
+        $rm = (string) new ExecutableFinder()->find('rm');
+        $calls = $this->history->folder.'/wc-calls';
+        $step = $this->output.'/check-step';
+        $this->givenAByteCount("#!/bin/sh\nif [ -e '$calls' ]; then exit 1; fi\ntouch '$calls'\nexec '$wc' \"\$@\"\n");
+        new Filesystem()->dumpFile($this->history->folder.'/shim/rm', "#!/bin/sh\nfor name in \"\$@\"; do if [ \"\$name\" = '$step' ] && [ -e '$step' ]; then exit 1; fi; done\nexec '$rm' \"\$@\"\n");
+        new Filesystem()->chmod($this->history->folder.'/shim/rm', 0o700);
+
+        $run = $this->whenTheCheckRuns($this->history->bundle('main..task'), 'task', self::RESULT_LINE_STEP.sprintf("; chmod a-w '%s'", $step), 'echo never');
+
+        self::assertSame(1, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertFileDoesNotExist($this->output.'/check-result');
+        self::assertStringEndsWith("\$ echo never\nthe start of the step could not be recorded, so the check stops without a result\n", $this->outputFile('check.log'));
+    }
+
+    public function testTheRunningStepsStartIsInTheOutputWhileItRuns(): void
+    {
+        $this->history->commit('Build work');
+
+        $run = $this->whenTheCheckRuns($this->history->bundle('main..task'), 'task', 'echo first step', sprintf("test \"\$(cat '%1\$s/check-step')\" = \"\$(wc -c < '%1\$s/check.log')\"", $this->output));
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+    }
+
+    public function testAStepStartSurvivesACheckKilledAfterItsLastStepPrintedAResultLine(): void
+    {
+        $this->history->commit('Build work');
+
+        try {
+            $this->whenTheCheckRuns($this->history->bundle('main..task'), 'task', 'echo first step', self::RESULT_LINE_STEP.'; kill -KILL "$PPID"');
+            self::fail('The step did not kill the check shell.');
+        } catch (ProcessSignaledException $killed) {
+            self::assertSame(self::KILL_SIGNAL, $killed->getSignal());
+        }
+
+        self::assertFileDoesNotExist($this->output.'/check-result');
+        self::assertFileExists($this->output.'/check-step');
+        self::assertSame(12, CheckResultLine::in(substr($this->outputFile('check.log'), (int) $this->outputFile('check-step')))?->testCount);
     }
 
     public function testTheFirstFailingStepEndsTheCheckWithItsExitCode(): void
@@ -856,6 +974,15 @@ final class CheckScriptTest extends TestCase
         $this->path = $shim.PATH_SEPARATOR.getenv('PATH');
 
         return $shim;
+    }
+
+    private function givenAByteCount(string $script): void
+    {
+        // A wc in front of the real one, because a test cannot make the real byte count of the log fail.
+        $shim = $this->history->folder.'/shim';
+        new Filesystem()->dumpFile($shim.'/wc', $script);
+        new Filesystem()->chmod($shim.'/wc', 0o700);
+        $this->path = $shim.PATH_SEPARATOR.getenv('PATH');
     }
 
     private function blobOf(string $content): string

@@ -10,7 +10,7 @@ use Symfony\Component\Yaml\Yaml;
 
 /**
  * @phpstan-type Step array{name?: string, id?: string, if?: string, run?: string, env?: array<string, string|int>, uses?: string, with?: array<string, string|int>}
- * @phpstan-type Job array{if?: string, needs?: string, 'timeout-minutes'?: int, permissions?: array<string, string>, steps?: list<Step>}
+ * @phpstan-type Job array{if?: string, needs?: string|list<string>, 'timeout-minutes'?: int, permissions?: array<string, string>, steps?: list<Step>}
  * @phpstan-type WorkflowFile array{permissions: array<string, string>, jobs: array<string, Job>}
  */
 #[CoversNothing]
@@ -22,7 +22,7 @@ final class CiMainJobTest extends SandboxTestCase
 
     private const string TREE = '0123456789012345678901234567890123456789';
 
-    private const string GUARD = "(github.event.pull_request.head.repo.full_name == github.repository || github.event_name == 'push')";
+    private const string GUARD = "(github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true')";
 
     public function testTheMainJobRunsOnAPushOnlyAndOnlyReadsActions(): void
     {
@@ -121,7 +121,7 @@ final class CiMainJobTest extends SandboxTestCase
     {
         $job = $this->job('persistence');
 
-        self::assertSame('changes', $job['needs'] ?? null);
+        self::assertSame(['changes', 'ref'], $job['needs'] ?? null);
         self::assertSame("\${{ !cancelled() && !failure() && needs.changes.result == 'success' && ".self::GUARD.' }}', $job['if'] ?? null);
     }
 
@@ -130,7 +130,7 @@ final class CiMainJobTest extends SandboxTestCase
         foreach (['check', 'journeys', 'changes', 'image'] as $name) {
             $job = $this->job($name);
 
-            self::assertSame('main', $job['needs'] ?? null, $name);
+            self::assertSame(['main', 'ref'], $job['needs'] ?? null, $name);
             self::assertSame("\${{ !cancelled() && needs.main.outputs.full != 'false' && ".self::GUARD.' }}', $job['if'] ?? null, $name);
         }
     }

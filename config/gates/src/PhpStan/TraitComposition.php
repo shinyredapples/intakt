@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Gates\PhpStan;
 
+use PhpParser\Modifiers;
+
 // the methods one class takes from its traits are composed the way PHP composes them, each wrapper trait first and then the class, because a name must be followed along its route: the declaration it ends at cannot tell which wrapper supplied it
 /**
  * @phpstan-import-type UseBlock from TraitAliasCollector
@@ -11,7 +13,8 @@ namespace Intakt\Gates\PhpStan;
  * @phpstan-import-type AliasRecord from TraitAliasCollector
  * @phpstan-import-type Exclusion from TraitAliasCollector
  *
- * @phpstan-type Uses array{declarer: array{string, string}, own: list<string>, traits: list<UsedTrait>, aliases: array<string, list<AliasRecord>>, exclusions: array<string, list<Exclusion>>}
+ * @phpstan-type Uses array{declarer: array{string, string}, own: array<string, int>, traits: list<UsedTrait>, aliases: list<AliasRecord>, rules: TraitCompositionRules}
+ * @phpstan-type Statements array{declarer: array{string, string}, own: list<string>, traits: list<UsedTrait>, aliases: array<string, list<AliasRecord>>, exclusions: array<string, list<Exclusion>>}
  */
 final readonly class TraitComposition
 {
@@ -35,7 +38,7 @@ final readonly class TraitComposition
             $uses[$declarer]['exclusions'][$block['statement']] = $block['exclusions'];
         }
 
-        $this->uses = $uses;
+        $this->uses = array_map($this->indexed(...), $uses);
     }
 
     /**
@@ -44,6 +47,20 @@ final readonly class TraitComposition
     public function methodsOf(string $declarer): array
     {
         return $this->takenBy($declarer, []);
+    }
+
+    // because a trait may declare many methods, TraitCompositionRules indexes the names a method is looked up by once for all of them
+    /**
+     * @param Statements $uses
+     *
+     * @return Uses
+     */
+    private function indexed(array $uses): array
+    {
+        $aliases = array_merge([], ...array_values($uses['aliases']));
+        $rules = new TraitCompositionRules($uses['own'], $aliases, array_merge([], ...array_values($uses['exclusions'])));
+
+        return ['declarer' => $uses['declarer'], 'own' => array_flip($uses['own']), 'traits' => $uses['traits'], 'aliases' => $aliases, 'rules' => $rules];
     }
 
     // the path is kept because traits that use each other in a cycle, a fatal error only at run time, must not send the gate into an endless recursion
@@ -62,14 +79,16 @@ final readonly class TraitComposition
         }
 
         $taken = [];
+        $brought = [];
 
         foreach ($uses['traits'] as $trait) {
             $methods = array_values($this->methodsIn($trait, [...$path, $key]));
             $copies = array_merge([], ...array_map(fn (ComposedTraitMethod $method): array => $this->copiesOf($method, $trait['name'], $uses), $methods));
-            $taken = array_reduce($copies, fn (array $bound, ComposedTraitMethod $copy): array => $this->bound($bound, $copy, $uses['own']), $taken);
+            $taken = $this->bound($taken, $copies, $uses['rules']);
+            $brought += $this->broughtNames($methods, $trait['name']);
         }
 
-        return $taken;
+        return $taken + $this->unresolved($brought, $uses);
     }
 
     // because a method the trait declares itself wins over one it takes from another trait
@@ -101,13 +120,13 @@ final readonly class TraitComposition
         $taken = [];
 
         foreach ($trait['taken'] as $method) {
-            $taken[strtolower($method['fact']['name'])] = new ComposedTraitMethod($method['fact'], $method['source']);
+            $taken[strtolower($method['fact']['name'])] = new ComposedTraitMethod($method['fact'], $method['source'], $method['named'], $method['aliased']);
         }
 
         return $taken;
     }
 
-    // because PHP copies a method under each alias even when insteadof excludes its own name, and only a method that is not excluded keeps that name, with the last visibility the block gives it
+    // because PHP copies a method under each alias even when insteadof excludes its own name, and only a method that is not excluded keeps that name, with the visibility TraitCompositionRules gives it
     /**
      * @param Uses $uses
      *
@@ -115,59 +134,83 @@ final readonly class TraitComposition
      */
     private function copiesOf(ComposedTraitMethod $method, string $trait, array $uses): array
     {
+        $adapted = $uses['rules']->adapted($method->name(), $trait, $method->modifiers());
         $copies = [];
-        $kept = $method;
+        $kept = 0 === $adapted['visibility'] ? $method : $method->withVisibility($adapted['visibility']);
 
-        foreach ($this->adaptationsOf($method, $trait, $uses) as $alias) {
+        foreach ($adapted['aliases'] as $alias) {
             $place = [$uses['declarer'][0], $alias['line'], $uses['declarer'][1]];
-
-            if (null !== $alias['name']) {
-                $copies[] = $method->underAlias($alias['name'], $alias['visibility'], $place);
-                $kept = $kept->aliasedAt($place);
-            } elseif (0 !== $alias['visibility']) {
-                $kept = $kept->withVisibility($alias['visibility']);
-            }
+            $copies[] = $method->underAlias((string) $alias['name'], $alias['visibility'], $place);
+            $kept = $kept->aliasedAt($place);
         }
 
-        return $this->isExcluded($method, $trait, $uses) ? $copies : [...$copies, $kept];
+        return $adapted['excluded'] ? $copies : [...$copies, $kept];
     }
 
-    // because PHP resolves an adaptation without a trait name against every trait the class or trait uses
-    /**
-     * @param Uses $uses
-     *
-     * @return list<AliasRecord>
-     */
-    private function adaptationsOf(ComposedTraitMethod $method, string $trait, array $uses): array
-    {
-        return array_values(array_filter(
-            array_merge([], ...array_values($uses['aliases'])),
-            static fn (array $alias): bool => (null === $alias['trait'] || 0 === strcasecmp($alias['trait'], $trait)) && 0 === strcasecmp($alias['method'], $method->name()),
-        ));
-    }
-
-    /**
-     * @param Uses $uses
-     */
-    private function isExcluded(ComposedTraitMethod $method, string $trait, array $uses): bool
-    {
-        return array_any(
-            array_merge([], ...array_values($uses['exclusions'])),
-            static fn (array $exclusion): bool => 0 === strcasecmp($exclusion['trait'], $trait) && 0 === strcasecmp($exclusion['method'], $method->name()),
-        );
-    }
-
-    // because a method the class or trait declares itself wins over a trait's, and the first trait that brings a name keeps it
+    // because TraitCompositionRules decides which of the methods that share a name the class or trait keeps
     /**
      * @param array<string, ComposedTraitMethod> $taken
-     * @param list<string>                       $own
+     * @param list<ComposedTraitMethod>          $copies
      *
      * @return array<string, ComposedTraitMethod>
      */
-    private function bound(array $taken, ComposedTraitMethod $copy, array $own): array
+    private function bound(array $taken, array $copies, TraitCompositionRules $rules): array
     {
-        $name = strtolower($copy->name());
+        foreach ($copies as $copy) {
+            $name = strtolower($copy->name());
+            $kept = $taken[$name] ?? null;
 
-        return in_array($name, $own, true) ? $taken : $taken + [$name => $copy];
+            if ($rules->replaces($name, $kept?->modifiers(), $copy->modifiers())) {
+                $taken[$name] = $copy;
+            }
+        }
+
+        return $taken;
+    }
+
+    // because an adaptation names a method alone or with its trait, each method is found under both
+    /**
+     * @param list<ComposedTraitMethod> $methods
+     *
+     * @return array<string, int>
+     */
+    private function broughtNames(array $methods, string $trait): array
+    {
+        $names = array_map(static fn (ComposedTraitMethod $method): string => strtolower($method->name()), $methods);
+
+        return array_flip([...$names, ...array_map(static fn (string $name): string => strtolower($trait).'::'.$name, $names)]);
+    }
+
+    // because PHP refuses an alias of a method no used trait brings, one that finds none here names a method of a trait declaration the gate could not read, so the alias is judged instead of skipped
+    /**
+     * @param array<string, int> $brought
+     * @param Uses               $uses
+     *
+     * @return array<string, ComposedTraitMethod>
+     */
+    private function unresolved(array $brought, array $uses): array
+    {
+        $unresolved = [];
+
+        foreach ($uses['aliases'] as $alias) {
+            $name = $alias['name'];
+
+            if (null !== $name && !isset($uses['own'][strtolower($name)]) && !$this->isBrought($alias, $brought)) {
+                $place = [$uses['declarer'][0], $alias['line'], $uses['declarer'][1]];
+                $fact = ['name' => $name, 'line' => $alias['line'], 'visibility' => 0 === $alias['visibility'] ? Modifiers::PUBLIC : $alias['visibility'], 'abstract' => false, 'marked' => false, 'provider' => false];
+                $unresolved[strtolower($name)] = new ComposedTraitMethod($fact, $place, $place);
+            }
+        }
+
+        return $unresolved;
+    }
+
+    /**
+     * @param AliasRecord        $alias
+     * @param array<string, int> $brought
+     */
+    private function isBrought(array $alias, array $brought): bool
+    {
+        return isset($brought[strtolower(null === $alias['trait'] ? $alias['method'] : $alias['trait'].'::'.$alias['method'])]);
     }
 }

@@ -15,4 +15,8 @@ interface StartGuard
 
     #[NoDiscard]
     public function decideMerge(): StartDecision;
+
+    // Takes no account, because a review round, a queued reviewer and a watcher round start before any account is picked.
+    #[NoDiscard]
+    public function decideRound(): StartDecision;
 }

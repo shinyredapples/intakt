@@ -12,7 +12,9 @@ use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
+use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
+use Intakt\Core\HandBack\Infrastructure\StoredCheckResults;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
@@ -71,6 +73,7 @@ use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReadVerdicts\VerdictsOfRoundHandler;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\BlockReviewerOfFailedMessage;
+use Intakt\Core\Review\UseCase\RunReviewRound\HeadCheckOfRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\LiveRoundProgress;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMoves;
@@ -88,12 +91,14 @@ use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Plugin\Vendor\Contract\EscalationReviews;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
 use Intakt\Tests\Core\Review\RecordedRoundUpdates;
 use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1\QueuedEscalations;
 use Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1\StartedReviews;
 use Intakt\Tests\Core\Review\UseCase\SettleRejectedFindings\QueuedSettlements;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
+use Intakt\Tests\Support\FlippableOutageStatus;
 use Intakt\Tests\Support\ScriptedConnectivity;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\TestContainer;
@@ -132,6 +137,7 @@ final readonly class RoundFixture
     public EventDispatcher $events;
     public RecordedRoundUpdates $updates;
     public ScriptedConnectivity $connectivity;
+    public FlippableOutageStatus $network;
     private LockFactory $locks;
     private Ledger $ledger;
     private SerializerInterface $serializer;
@@ -154,6 +160,7 @@ final readonly class RoundFixture
         $this->events = new EventDispatcher();
         $this->updates = new RecordedRoundUpdates();
         $this->connectivity = new ScriptedConnectivity();
+        $this->network = new FlippableOutageStatus();
         $this->locks = new LockFactory(new InMemoryStore());
         $registry = $container->get('doctrine');
         $this->ledger = new DoctrineLedger($registry, $this->clock);
@@ -216,7 +223,7 @@ final readonly class RoundFixture
 
     public function startHandlerOn(MessageBusInterface $queue): RunReviewRoundHandler
     {
-        return new RunReviewRoundHandler(new RoundOpening($this->rounds($this->entities), $this->roundLedger($this->ledger), $queue));
+        return new RunReviewRoundHandler(new RoundOpening($this->rounds($this->entities), $this->roundLedger($this->ledger), $queue), $this->guard());
     }
 
     public function startFromSource(ChangeSource $source): string
@@ -278,13 +285,25 @@ final readonly class RoundFixture
 
     public function worker(EntityManagerInterface $entities, Vendor $vendor, Ledger $ledger): ReviewWithReviewerHandler
     {
-        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger), $this->connectivity);
+        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger), $this->connectivity, $this->guard(), $this->bus, new HeadCheckOfRound($this->checkResults()));
+    }
+
+    // The application's store, so a test records a head's check result where the check job records it.
+    public function checkResults(): StoredCheckResults
+    {
+        return $this->container->get(StoredCheckResults::class);
     }
 
     // The fixture's one lock store, because the workers of one install share theirs and a worker on its own store would never find the publication taken.
     public function liveProgress(EntityManagerInterface $entities): LiveRoundProgress
     {
         return new LiveRoundProgress($this->rounds($entities), $this->updates, $this->locks, new StopRequests($this->ledger, $this->ledgerPayloads()), $this->noFailedJudgings());
+    }
+
+    // Over the fixture's network, so a test turns it offline between two steps; built anew each time, as each worker builds its own.
+    public function guard(): StartGuard
+    {
+        return GuardOverTheNetwork::of($this->network, $this->clock);
     }
 
     // A test that stops here has a worker killed right after it took the reviewer, because that is the row a kill leaves behind.
@@ -404,7 +423,7 @@ final readonly class RoundFixture
 
         $ledger = $this->roundLedger(new InMemoryLedger());
 
-        return new RunReviewRoundHandler(new RoundOpening($this->rounds($entities), $ledger, $this->bus))($command);
+        return new RunReviewRoundHandler(new RoundOpening($this->rounds($entities), $ledger, $this->bus), $this->guard())($command);
     }
 
     public function findingStore(): StoredFindings

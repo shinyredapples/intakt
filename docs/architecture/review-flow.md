@@ -7,6 +7,7 @@ A review starts from one of three doors: the `intakt:review` command, the MCP `s
 Worth knowing:
 
 - A round is refused before it opens when a tier it needs is not mapped.
+- While the network is offline, the start gate refuses a new round with the cause `offline`, and a queued reviewer waits in the queue instead of starting; a reviewer already running goes on ([Network outages](network-outages.md#starts-wait-while-offline)).
 - A finding that quotes code is dropped before judging when none of its quoted code fragments is in the change (the quote check). A finding without a checkable quote, or with at least one quote that is in the change, is kept.
 - `Domain\ReviewersAgree` tells when the Code reviewers' verdict step needs no model call: the same decision, P1 and P2 findings, each passing the quote check. Findings are the same when severity, file and text match; case counts; white space collapses only before the first backtick and after the last. A text with a fence or an indented line is compared exactly. A P3, follow-up, failed review, empty round or changes without findings prevents it.
 - `ReviewersAgree::sharedBlocking()` returns the P1 and P2 findings every reviewer raised under one decision. It returns none when a reviewer failed or requests changes without a finding.
@@ -29,10 +30,14 @@ flowchart TD
     mcp["MCP start_review"] --> start
     btn["Dashboard button"] --> start
     start{"Every tier the round needs mapped?"} -->|no| refused["RoundTierNotMapped: refused, no round opened"]
-    start -->|yes| run["RunReviewRound on command.bus"] --> open["Open the round: ReviewRound, one RoundReviewer per panel member, review_started in the ledger"]
+    start -->|yes| run["RunReviewRound on command.bus"] --> gate{"Start gate: decideRound()"}
+    gate -->|offline| refusedOffline["StartRefused: refused, no round opened"]
+    gate -->|start| open["Open the round: ReviewRound, one RoundReviewer per panel member, review_started in the ledger"]
     open --> queue[("async queue: one ReviewWithReviewer per reviewer")]
-    queue --> w1["Worker: reviewer 1 reads the snapshot with the read-only tools"]
-    queue --> w2["Worker: reviewer 2"]
+    queue --> askAgain{"Start gate, before the lease"}
+    askAgain -->|"offline: queued again after 60 s"| queue
+    askAgain -->|start| w1["Worker: reviewer 1 reads the snapshot with the read-only tools"]
+    askAgain -->|start| w2["Worker: reviewer 2"]
     w1 --> verdicts["Verdicts: approve or changes with findings (a reviewer's blocked with findings is recorded as changes, an answer naming a reserved failure id is unreadable), or blocked from Intakt"]
     w2 --> verdicts
     verdicts --> complete{"Every reviewer in?"}
@@ -77,11 +82,17 @@ An `approve` from a reviewer that does not read the checkout (`claude_code`, `co
 
 A head Intakt builds keeps its gating checks, as strict as before: the pre-push [check job](check-job.md) runs `bin/check --fast` (`PhpGateSteps::CHECK`), and CI runs the whole check on the pushed head. A local change has none; its author checks it.
 
+The check job records its result for the head it checked: the verdict, the duration and, when the output of its last step holds `bin/check`'s result line, the passed gates and the optional test count ([The recorded result](check-job.md#the-recorded-result)). Only the last step's output is read; a readable result line followed by other output still counts.
+
+`CheckResults::ofHead()` reads the result for that exact head only; a newer head has none. A failed or missing result blocks no review.
+
+The check runs on the accepted head, and the push signs it into another commit, the one the round reviews. So `PushBranch` calls `CheckResults::carryToSigned(accepted, signed)` after verifying the signatures: the signed head gets a copy of the accepted head's result, a signed head that already has a result of its own keeps it (a retried push does not overwrite it), and a head without one gets none ([Branch push](branch-push.md)).
+
+`ReviewWithReviewerHandler` puts that result into `ReviewBrief::$check` (#4310); `HeadCheckOfRound` looks it up by the round's head (`ReviewRound::identity()`), and a round stored before identities were recorded gets none. `ReviewerPrompt` shows it fenced (see [Reviewer agent](reviewer-agent.md)). Tests: `tests/Core/Review/UseCase/RunReviewRound/CheckResultInBriefTest.php`.
+
 A reviewer does not repeat the check: the instructions of both lanes (`ReviewerPrompt::CHECKS`, #2602, see [Reviewer agent](reviewer-agent.md)) say never to run the whole check or the whole test runner, and allow a probe the reviewer wrote or a single test file to prove a finding.
 
 They also say to read the report file a check names, never to pipe a check through `tail`, `head` or `grep`, and never to run a check again only because of a commit.
-
-The reviewer's brief does not carry that check's result (its passed gates, test count and duration) yet: no record links a review round to the check of its head today.
 
 ## The review size limit
 

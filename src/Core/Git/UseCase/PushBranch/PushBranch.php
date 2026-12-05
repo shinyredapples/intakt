@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Git\UseCase\PushBranch;
 
+use Closure;
 use Intakt\Core\Git\Contract\BranchNotPushed;
 use Intakt\Core\Git\Contract\BranchPush;
 use Intakt\Core\Git\Contract\BranchPushRequest;
@@ -11,6 +12,7 @@ use Intakt\Core\Git\Contract\MainConflicts;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\PushedBranch;
 use Intakt\Core\Git\Contract\RefusedPush;
+use Intakt\Core\HandBack\Contract\CheckResults;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeOpening;
 use Intakt\Plugin\Forge\Contract\ProposedChange;
@@ -31,6 +33,7 @@ final readonly class PushBranch implements BranchPush
         private PushRecords $records,
         private ChangeOpening $changes,
         private LockFactory $locks,
+        private CheckResults $checks,
     ) {
     }
 
@@ -39,10 +42,41 @@ final readonly class PushBranch implements BranchPush
     #[NoDiscard('a merge-main outcome has to go back to the builder, and a refused push to its caller')]
     public function push(BranchPushRequest $request): PushedBranch|MainConflicts|RefusedPush
     {
+        return $this->locked($request, $this->pushed(...));
+    }
+
+    // The same lock as the push, so no push of the branch runs between the read of the remote branch and the pull request write.
+    #[Override]
+    public function openChange(BranchPushRequest $request, PushedBranch $pushed): ChangeId
+    {
+        return $this->locked($request, fn (BranchPushRequest $request): ChangeId => $this->changeOfPushed($request, $pushed));
+    }
+
+    private function pushed(BranchPushRequest $request): PushedBranch|MainConflicts|RefusedPush
+    {
+        $this->git->refuseRewrittenRemote($request->repository, $request->remote);
+        $main = $this->mainOf($request->repository);
+        $this->refuseAStaleMain($request, $main);
+        $head = $this->signed->of($request->repository, $request->accepted, $main);
+        $this->signed->verify($request->repository, $head, $main);
+        $this->checks->carryToSigned($request->accepted->head, $head);
+
+        return $this->notLanded($request, $head, $main) ?? new PushedBranch($head, $main, $this->records->changeRecordsOf($request));
+    }
+
+    /**
+     * @template T
+     *
+     * @param Closure(BranchPushRequest): T $work
+     *
+     * @return T
+     */
+    private function locked(BranchPushRequest $request, Closure $work): mixed
+    {
         $lock = $this->lockedBranch($request);
 
         try {
-            $outcome = $this->pushed($request);
+            $outcome = $work($request);
             // Boundary: releases the branch lock on any failure and rethrows it, because a lock left held would refuse the branch's later pushes until it expires.
         } catch (Throwable $failure) {
             $this->releaseAfter($lock);
@@ -71,20 +105,31 @@ final readonly class PushBranch implements BranchPush
         return $acquired ? $lock : throw BranchNotPushed::because('another push of this branch is running');
     }
 
-    private function pushed(BranchPushRequest $request): PushedBranch|MainConflicts|RefusedPush
+    // The head the push returned, never signed again: a main that gained one of the accepted commits since signs to another commit, while the remote still holds the pushed one.
+    private function changeOfPushed(BranchPushRequest $request, PushedBranch $pushed): ChangeId
     {
         $this->git->refuseRewrittenRemote($request->repository, $request->remote);
-        $main = $this->mainOf($request->repository);
-        $head = $this->signed->of($request->repository, $request->accepted, $main);
-        $this->signed->verify($request->repository, $head, $main);
+        $head = $pushed->head;
 
-        $notLanded = $this->notLanded($request, $head, $main);
-
-        if (null !== $notLanded) {
-            return $notLanded;
+        if (!$this->records->hasPushed($request, $head)) {
+            throw BranchNotPushed::because(sprintf('this head of %s is not pushed yet, so no pull request is opened', $request->branch));
         }
 
-        return new PushedBranch($head, $this->openedChange($request, $head, $main));
+        $this->refuseAMovedBranch($request, $head, $this->git->remoteTip($request->repository, $request->remote, $request->branch));
+
+        // Refused when another run wrote the branch's pull request after this push returned, because that run came later and its text is the newer one, also for the same head.
+        if ($this->records->changeRecordsOf($request) !== $pushed->changeRecords) {
+            throw BranchNotPushed::because(sprintf('a later run wrote the pull request of %s since this head was pushed', $request->branch));
+        }
+
+        // Refused instead of opened against either branch, because the push checked nothing against the new one and the project left the old one.
+        if ($this->mainOf($request->repository) !== $pushed->main) {
+            throw BranchNotPushed::because(sprintf('the main of %s changed since the push', $request->branch));
+        }
+
+        $this->refuseAStaleMain($request, $pushed->main);
+
+        return $this->openedChange($request, $pushed);
     }
 
     // The failure of the push is what its caller needs, and a lock left held expires with its time to live.
@@ -124,6 +169,14 @@ final readonly class PushBranch implements BranchPush
         return str_starts_with($main, self::BRANCHES) ? $main : throw BranchNotPushed::because('the repository\'s HEAD names no branch, so it has no main');
     }
 
+    // Refused instead of re-pointing the mirror's HEAD, because only the mirror update fetches the new branch, and the hand-back was checked against the old one: docs/architecture/branch-push.md
+    private function refuseAStaleMain(BranchPushRequest $request, string $main): void
+    {
+        if ($this->git->remoteDefault($request->repository, $request->remote) !== $main) {
+            throw BranchNotPushed::because(sprintf('the remote\'s default branch is not the main of the repository (%s), so %s is neither pushed nor opened against it until the mirror is updated', $main, $request->branch));
+        }
+    }
+
     // Null only when the remote branch is the signed head, because the caller writes the pull request for nothing else.
     private function notLanded(BranchPushRequest $request, string $head, string $main): MainConflicts|RefusedPush|null
     {
@@ -131,8 +184,9 @@ final readonly class PushBranch implements BranchPush
         $remoteTip = $this->git->remoteTip($request->repository, $request->remote, $request->branch);
 
         if ($this->records->hasPushed($request, $head)) {
-            // Refused before the pull request step, because a late retry of an earlier head must not overwrite the text of the head that replaced it.
-            return $remoteTip === $head ? null : throw BranchNotPushed::because(sprintf('the remote branch %s moved since this head was pushed', $request->branch));
+            $this->refuseAMovedBranch($request, $head, $remoteTip);
+
+            return null;
         }
 
         // Not when the remote already holds this signed head: a crash after the push left only its record missing, and a main that conflicts since cannot take the push back.
@@ -145,7 +199,19 @@ final readonly class PushBranch implements BranchPush
         // Before push_intended and git push, because a push moves the head of every open pull request of the branch, also of one another account opened.
         $this->changes->refuseForeignChange($this->proposedChange($request, $main));
 
+        $this->intendPush($request, $head, $remoteTip);
+        // Last, right before git push, because the forge check and the ledger append are slower than a change of the default branch.
+        $this->refuseAStaleMain($request, $main);
+
         return $this->pushOnce($request, $head, $remoteTip);
+    }
+
+    // Refused before the pull request is written, because a late retry of an earlier head must not overwrite the text of the head that replaced it.
+    private function refuseAMovedBranch(BranchPushRequest $request, string $head, ?string $remoteTip): void
+    {
+        if ($remoteTip !== $head) {
+            throw BranchNotPushed::because(sprintf('the remote branch %s moved since this head was pushed', $request->branch));
+        }
     }
 
     // The merge is tried in the repository's object store only, so a conflict leaves nothing on the remote and no ref anywhere.
@@ -156,20 +222,23 @@ final readonly class PushBranch implements BranchPush
         return null === $paths ? null : new MainConflicts(new Paths(...$paths));
     }
 
-    private function openedChange(BranchPushRequest $request, string $head, string $main): ChangeId
+    private function openedChange(BranchPushRequest $request, PushedBranch $pushed): ChangeId
     {
-        $recorded = $this->records->openedChange($request, $head);
+        $recorded = $this->records->openedChange($request, $pushed);
 
         if (null !== $recorded) {
             return new ChangeId($recorded);
         }
 
         // Recorded before the forge is written to, because a write whose own record is then refused must not leave an earlier text's record as the last word.
-        $this->records->intendChange($request, $head);
+        $this->records->intendChange($request, $pushed->head);
 
         // The forge looks for an open pull request of the branch first, so a crash after the pull request was opened and before it was recorded opens no second one, and a corrected text of the same commits updates the open one.
-        $opened = $this->changes->openOrUpdate($this->proposedChange($request, $main));
-        $this->records->open($request, $head, $opened);
+        $this->refuseAStaleMain($request, $pushed->main);
+        $opened = $this->changes->openOrUpdate($this->proposedChange($request, $pushed->main));
+        // Not recorded as the pull request of this main when the default branch changed during the write, so a later run asks the forge again.
+        $this->refuseAStaleMain($request, $pushed->main);
+        $this->records->open($request, $pushed, $opened);
 
         return $opened->id;
     }
@@ -179,18 +248,21 @@ final readonly class PushBranch implements BranchPush
         return new ProposedChange($request->project, $request->branch, substr($main, strlen(self::BRANCHES)), $request->text);
     }
 
-    private function pushOnce(BranchPushRequest $request, string $head, ?string $remoteTip): ?RefusedPush
+    private function intendPush(BranchPushRequest $request, string $head, ?string $remoteTip): void
     {
-        $alreadyThere = $remoteTip === $head;
-
         // A plain push, never a forced one: a branch that moved since the checked base is refused here, and git refuses a push that is not a fast-forward.
-        if (!$alreadyThere && $remoteTip !== $request->accepted->base) {
+        if ($remoteTip !== $head && $remoteTip !== $request->accepted->base) {
             throw BranchNotPushed::because(sprintf('the remote branch %s moved since the hand-back was checked', $request->branch));
         }
 
         if (!$this->records->isIntended($request, $head)) {
             $this->records->intend($request, $head);
         }
+    }
+
+    private function pushOnce(BranchPushRequest $request, string $head, ?string $remoteTip): ?RefusedPush
+    {
+        $alreadyThere = $remoteTip === $head;
 
         $exitCode = $alreadyThere ? 0 : $this->git->exitCodeAtRemote($request->repository, ['push', '--quiet', '--', $request->remote, $head.':'.self::BRANCHES.$request->branch]);
 

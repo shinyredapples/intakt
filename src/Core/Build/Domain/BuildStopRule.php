@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\Domain;
 
-use DateTimeZone;
+use DateTimeImmutable;
 use NoDiscard;
 use Psr\Clock\ClockInterface;
 
@@ -16,9 +16,11 @@ final readonly class BuildStopRule
     }
 
     #[NoDiscard]
-    public function startWatching(BuildLimits $limits, BuildProgress $progress): BuildWatch
+    public function startWatching(BuildLimits $limits, BuildProgress $progress, TaskSoFar $earlier): BuildWatch
     {
-        return new BuildWatch($limits, $progress, $this->clock->now());
+        $now = $this->clock->now();
+
+        return new BuildWatch($limits, $earlier, $now, $progress, $now);
     }
 
     #[NoDiscard]
@@ -31,23 +33,28 @@ final readonly class BuildStopRule
     #[NoDiscard]
     public function stopCause(BuildWatch $watch): ?BuildStopCause
     {
+        $now = $this->clock->now();
+
         return match (true) {
-            $this->reachedTheTaskTotal($watch) => BuildStopCause::PerTaskTotal,
-            $this->reachedTheCeiling($watch) => BuildStopCause::RunawayCeiling,
+            $this->reachedTheTaskTotal($watch, $now) => BuildStopCause::PerTaskTotal,
+            $this->reachedTheCeiling($watch, $now) => BuildStopCause::RunawayCeiling,
             $this->isUnderItsAllowance($watch), $watch->latest->checkRunning => null,
-            $this->isIdlePastTheLimit($watch) => BuildStopCause::NoProgress,
+            $this->isIdlePastTheLimit($watch, $now) => BuildStopCause::NoProgress,
             default => null,
         };
     }
 
-    private function reachedTheTaskTotal(BuildWatch $watch): bool
+    // The time holds whatever the counts say, because only the orchestrator's clock is out of the builder's reach; earlier totals come off the limit, because adding a huge one would turn the sum into a float.
+    private function reachedTheTaskTotal(BuildWatch $watch, DateTimeImmutable $now): bool
     {
-        return $watch->latest->taskTokensUsed >= $watch->limits->taskTotalTokens;
+        return $this->secondsBetween($watch->startedAt, $now) >= $watch->limits->taskTotalSeconds - $watch->earlier->seconds
+            || $watch->latest->tokensUsed >= $watch->limits->taskTotalTokens - $watch->earlier->tokens;
     }
 
-    private function reachedTheCeiling(BuildWatch $watch): bool
+    private function reachedTheCeiling(BuildWatch $watch, DateTimeImmutable $now): bool
     {
-        return $watch->latest->tokensUsed >= $watch->limits->ceilingTokens;
+        return $this->secondsBetween($watch->startedAt, $now) >= $watch->limits->ceilingSeconds
+            || $watch->latest->tokensUsed >= $watch->limits->ceilingTokens;
     }
 
     private function isUnderItsAllowance(BuildWatch $watch): bool
@@ -55,11 +62,17 @@ final readonly class BuildStopRule
         return $watch->latest->tokensUsed < $watch->limits->allowanceTokens;
     }
 
-    private function isIdlePastTheLimit(BuildWatch $watch): bool
+    private function isIdlePastTheLimit(BuildWatch $watch, DateTimeImmutable $now): bool
     {
-        // UTC, because adding seconds in a zone's local time can gain an hour when daylight saving time ends.
-        $deadline = $watch->lastProgressAt->setTimezone(new DateTimeZone('UTC'))->modify(sprintf('+%d seconds', $watch->limits->idleSeconds));
+        return $this->secondsBetween($watch->lastProgressAt, $now) >= $watch->limits->idleSeconds;
+    }
 
-        return $this->clock->now() >= $deadline;
+    // Whole seconds from Unix timestamps and microseconds in integers, because a zone's local time can gain an hour when daylight saving time ends, and floats round a difference of exactly a limit to just below it.
+    private function secondsBetween(DateTimeImmutable $then, DateTimeImmutable $now): int
+    {
+        $seconds = $now->getTimestamp() - $then->getTimestamp();
+        $microseconds = (int) $now->format('u') - (int) $then->format('u');
+
+        return $microseconds < 0 ? $seconds - 1 : $seconds;
     }
 }

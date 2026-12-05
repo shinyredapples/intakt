@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Intakt\Plugin\SymfonyAiVendor\Infrastructure;
 
 use Closure;
+use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
 use Intakt\Core\Ai\Contract\EveryProviderOut;
-use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\ReviewServerAccess;
 use Intakt\Core\Ai\Contract\ReviewServerReads;
@@ -84,7 +84,7 @@ final readonly class SymfonyAiVendor implements Vendor
         };
 
         // Around the whole review on the provider that answers it, so a substitute keeps its own limit and a review refused for a busy account reserves and counts no usage.
-        return $this->accounts->run($answering->provider, fn (): VendorReview => new VendorReview($this->blockedWhenCut($answering, fn (): Verdict => $this->retriedOnce($first, $retry)), $substitute));
+        return $this->accounts->run($answering->provider, fn (): VendorReview => new VendorReview($this->blockedWhenCut($answering, fn (): Verdict => $this->retriedOnce($first, $retry)), $substitute?->provider, $substitute?->model));
     }
 
     /**
@@ -121,15 +121,16 @@ final readonly class SymfonyAiVendor implements Vendor
     }
 
     // Read from the model chosen before the review, never from its text, so a reviewer cannot claim to be a substitute; against the configured model, because a disabled one is substituted too.
-    private function substituteOf(string $project, Tier $tier, ResolvedModel $answering): ?Provider
+    private function substituteOf(string $project, Tier $tier, ResolvedModel $answering): ?ResolvedModel
     {
-        return $this->resolver->configured($project, $tier)->provider === $answering->provider ? null : $answering->provider;
+        // Not a pinned fallback, because the same model owes no catch-up.
+        return $answering->isTheSameModelAs($this->resolver->configured($project, $tier)) ? null : $answering;
     }
 
     private function verdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
         try {
-            $options = $this->serverOptions($answering, $request);
+            $options = [...$this->serverOptions($answering, $request), ...$this->sessionOptions($answering, $request)];
         } catch (NoReviewServerAccess) {
             // Settled with no usage, because the CLI never started; blocked like an API-key reviewer whose toolbox cannot reach the server.
             $this->usage->settle($reservation);
@@ -165,7 +166,7 @@ final readonly class SymfonyAiVendor implements Vendor
             lane: $stopped->lane,
         );
 
-        return new ReviewRequest($request->checkout, $request->brief, $conversation);
+        return new ReviewRequest($request->checkout, $request->brief, $conversation, $request->agentSession?->anew());
     }
 
     // Told what its answer lacked, so the same reviewer names its findings or approves instead of repeating an empty changes answer.
@@ -182,7 +183,7 @@ final readonly class SymfonyAiVendor implements Vendor
             lane: $refused->lane,
         );
 
-        return new ReviewRequest($request->checkout, $request->brief, $conversation);
+        return new ReviewRequest($request->checkout, $request->brief, $conversation, $request->agentSession?->anew());
     }
 
     // A second cut keeps the first cut's reason, so the reviewer ends as it did before the retry; a provider failure of the retry follows its own rule, so an outage is handled as one, and no other failure of it is retried, because retriedOnce() catches only the first try's.
@@ -247,6 +248,17 @@ final readonly class SymfonyAiVendor implements Vendor
         }
 
         return [ReviewServerAccess::OPTION => $this->servers->forRound($round)];
+    }
+
+    // Only a subscription CLI keeps a session it can resume; any other provider starts afresh, so a review is never continued on another vendor's session.
+    /**
+     * @return array<string, AgentSession>
+     */
+    private function sessionOptions(ResolvedModel $answering, ReviewRequest $request): array
+    {
+        $session = $request->agentSession;
+
+        return $answering->provider->readsTheCheckout() || !$session instanceof AgentSession ? [] : [AgentSession::OPTION => $session];
     }
 
     private function verdictThrough(TierRoutedPlatform $platform, UsageReservation $reservation, ReviewRequest $request): Verdict

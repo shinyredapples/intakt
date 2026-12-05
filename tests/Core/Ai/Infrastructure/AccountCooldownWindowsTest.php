@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Ai\Infrastructure;
 use DateTimeImmutable;
 use DateTimeZone;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Infrastructure\AccountCooldownWindows;
 use Intakt\Core\Ai\Infrastructure\AccountErrorReported;
@@ -21,10 +22,12 @@ use Intakt\Tests\Core\Budget\ReadingsInMemory;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\ErrorHandler\BufferingLogger;
@@ -63,6 +66,38 @@ final class AccountCooldownWindowsTest extends TestCase
 
         self::assertTrue($cooldowns->isCoolingDown($this->default()));
         self::assertEqualsWithDelta(300, $this->secondsUntilFree($this->default()), 1);
+    }
+
+    public function testAFreeAccountHasNoInstantItIsFreeAt(): void
+    {
+        self::assertNull($this->cooldowns()->freeAt($this->default()));
+    }
+
+    // At a fraction of a second, because the limiter closes its window at a whole one, never before the reset; an hour ahead of the system time the limiter reads, so the window stays open.
+    public function testACoolingAccountIsFreeAtTheFirstWholeSecondFromTheVendorsReset(): void
+    {
+        $second = new NativeClock()->now()->getTimestamp() + 3600;
+        $cooldowns = $this->cooldownsAt(new MockClock(sprintf('@%d.250000', $second)));
+
+        $cooldowns->coolDown($this->default(), 300);
+
+        self::assertSame(sprintf('%d.000000', $second + 301), $cooldowns->freeAt($this->default())?->format('U.u'));
+    }
+
+    // The second below the cap still rounds up; at the cap the cap wins, so the window may end a fraction before the reset.
+    #[TestWith([AccountCooldowns::LONGEST_SECONDS - 1])]
+    #[TestWith([AccountCooldowns::LONGEST_SECONDS])]
+    #[TestWith([AccountCooldowns::LONGEST_SECONDS + 1])]
+    #[TestWith([PHP_INT_MAX])]
+    public function testAWindowRoundedUpToAWholeSecondNeverEndsAfterTheLongestCooldown(int $resetInSeconds): void
+    {
+        $second = new NativeClock()->now()->getTimestamp() + 3600;
+        $cooldowns = $this->cooldownsAt(new MockClock(sprintf('@%d.250000', $second)));
+
+        $cooldowns->coolDown($this->default(), $resetInSeconds);
+
+        $end = sprintf('%d.000000', $second + AccountCooldowns::LONGEST_SECONDS);
+        self::assertSame([$end, AccountCooldowns::LONGEST_SECONDS], [$cooldowns->freeAt($this->default())?->format('U.u'), $cooldowns->secondsUntilFree($this->default())]);
     }
 
     public function testTheCooldownOfOneAccountLeavesTheOtherAccountOfItsVendorFree(): void
@@ -573,7 +608,12 @@ final class AccountCooldownWindowsTest extends TestCase
 
     private function cooldowns(): AccountCooldownWindows
     {
-        return new AccountCooldownWindows($this->readings, $this->pool, new LockFactory(new InMemoryStore()), new NativeClock(), $this->ledger, new NullLogger(), StoredSerializerFactory::create(), $this->accounts());
+        return $this->cooldownsAt(new NativeClock());
+    }
+
+    private function cooldownsAt(ClockInterface $clock): AccountCooldownWindows
+    {
+        return new AccountCooldownWindows($this->readings, $this->pool, new LockFactory(new InMemoryStore()), $clock, $this->ledger, new NullLogger(), StoredSerializerFactory::create(), $this->accounts());
     }
 
     /**

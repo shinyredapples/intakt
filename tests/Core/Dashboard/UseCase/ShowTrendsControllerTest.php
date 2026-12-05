@@ -370,7 +370,7 @@ final class ShowTrendsControllerTest extends DashboardPageTestCase
     {
         $page = $this->browser->request('GET', '/trends');
 
-        self::assertSame(['Now', 'You', 'History', 'Projects', 'Team'], $page->filter('.rail a.nav')->each(static fn (Crawler $item): string => trim($item->text())));
+        self::assertSame(['Now', 'You', 'History', 'Projects', 'Team', 'Settings'], $page->filter('.rail a.nav')->each(static fn (Crawler $item): string => trim($item->text())));
         self::assertSame(['history'], $page->filter('.rail [aria-current="page"]')->each(static fn (Crawler $item): string => (string) $item->attr('data-k')));
     }
 
@@ -383,7 +383,7 @@ final class ShowTrendsControllerTest extends DashboardPageTestCase
         self::assertSame([['Catches by reviewer', 'counted'], ['Checked findings', 'counted']], $page->filter('#chart-catches h2, #chart-judge h2')->each(static fn (Crawler $title): array => [trim((string) $title->getNode(0)?->firstChild?->textContent), (string) $title->filter('.figure-kind')->attr('data-kind')]));
         self::assertSame([
             'The correctness reviewer found the most P1 findings, 1, and 0 of them no other reviewer found.',
-            'The judge kept 1 of 3 findings and rejected 1.',
+            "The Code reviewers' verdict step kept 1 of 3 findings and rejected 1.",
         ], $page->filter('#chart-catches > .takeaway, #chart-judge > .takeaway')->each(static fn (Crawler $takeaway): string => $takeaway->text()));
         self::assertSame(['Correctness', 'Security'], $page->filter('#chart-catches figcaption')->each(static fn (Crawler $role): string => $role->text()));
     }
@@ -461,7 +461,7 @@ final class ShowTrendsControllerTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/trends');
 
         self::assertSelectorNotExists('#chart-catches');
-        self::assertSame('The judge kept 1 of 1 findings and rejected 0.', $page->filter('#chart-judge .takeaway')->text());
+        self::assertSame("The Code reviewers' verdict step kept 1 of 1 findings and rejected 0.", $page->filter('#chart-judge .takeaway')->text());
     }
 
     public function testAnEntryRaisedByItsMergeCountsForItsReviewerUnderTheSeverityItReported(): void
@@ -506,7 +506,7 @@ final class ShowTrendsControllerTest extends DashboardPageTestCase
 
         $page = $this->browser->request('GET', '/trends');
 
-        self::assertSame('The judge kept 0 of 1 findings and rejected 1.', $page->filter('#chart-judge .takeaway')->text());
+        self::assertSame("The Code reviewers' verdict step kept 0 of 1 findings and rejected 1.", $page->filter('#chart-judge .takeaway')->text());
     }
 
     public function testAJudgeRowWrittenBeforeTheFallbackWasRecordedLeavesTheJudgeChartOut(): void

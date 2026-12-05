@@ -36,6 +36,8 @@ A Hugging Face token (`HF_TOKEN`) is the cheapest way to get two labs. In the co
 
 Two separate providers are the stronger setup, though. One token is one outage, one rate limit and one bill. With `HF_TOKEN` and an Anthropic key, correctness stays on Anthropic and security moves to Kimi.
 
+A model name on the router can end in a routing policy such as `:fastest` or `:cheapest`. The router then picks the company that runs each call, so a rate limit on that model pauses only the account, not one company behind the router.
+
 ## Tiers: how a project picks its models
 
 A project never names a model per reviewer. It maps three tiers to a provider and a model each:
@@ -66,7 +68,11 @@ A build finished, and you want to know how many tokens it used. A Claude subscri
 
 ## When a provider says "slow down"
 
-When a provider limits a call, the account that made it cools down until the reset time the provider sent, at most one day and at least one second (a reset of zero or already past waits one second). When the limit comes before the first chunk of the answer, the same call moves on at once to the next ranked account of the same provider, if you have one, and never to another provider's account. A streamed answer cut off by a limit after its first chunk is not continued on another account. `intakt:team` then shows that hand-off. A tier can also list substitutes from other providers, used only when its own provider cannot answer.
+When a provider limits a call, the account that made it cools down until the reset time the provider sent, at most one day and at least one second. For a router model such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, only that router provider cools; the account does when that pause cannot be saved.
+
+Before the answer's first chunk, the call moves at once to the next ranked account of the same provider, never to another provider's; `intakt:team` shows that hand-off. A streamed answer cut off later is not continued.
+
+With no free account, a fallback of the same model at another router provider answers first, then the first free substitute in the order listed. With all substitutes out, the review ends blocked; with none named, the reviewer waits out the reset. When no pause can be saved, it waits even with substitutes.
 
 ## Reading the cost
 
@@ -80,6 +86,16 @@ Every review page shows the tokens and the cost of each round. The cost is an es
 The tokens table splits the prompt's cache tokens. **Cache read** and **Cache write** are the ones the provider named as such; **Cached** is the rest it did not tell apart, so a round can show a cache read and a cached figure side by side. Optional `cache_read` and `cache_write` prices apply to the first two, and the cached figure costs the `input` price.
 
 The page then shows a figure, an **estimated** label and the price date. A model without a price makes the cost read "unknown, no price for" that model, never a partial sum. This holds for a call that has not recorded its end yet (still running, or cut off) too: if its model has no price, the round's cost is unknown; if the model has a price, such a call adds nothing. The demo brings its own list prices, dated 2026-11-13, the earliest day any of them was read.
+
+## Checking what is in force
+
+You raised a ceiling in the project file and want to know whether Intakt took it.
+
+1. Open **Settings** in the dashboard's menu (under **More** on a phone).
+2. Find the row, such as **Weekly ceiling**. It shows the value Intakt runs with and where it comes from: "Default", "Project file" or "Config".
+3. Still the old value? Run `php bin/console cache:clear` and reload.
+
+The page changes nothing itself: each row says how to change it today, or that it is not built yet.
 
 ## Running on a subscription
 

@@ -1123,6 +1123,7 @@ a.lane:hover { background: var(--tint-2); }
 .acct-name { margin: 0; font-size: var(--t17); overflow-wrap: anywhere; }
 .acct-kind { margin: var(--s4) 0 calc(var(--s8) + 2px); color: var(--muted); font-size: var(--t13); overflow-wrap: anywhere; }
 .acct-roles { margin: 0; overflow-wrap: anywhere; }
+.acct-spend, .acct-windows { margin: 0 0 var(--s12); overflow-wrap: anywhere; }
 #accounts-h { margin-bottom: var(--s16); }
 .roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--s8); }
 .role { padding: calc(var(--s12) + 2px) var(--s16); border-radius: var(--r-card); background: var(--tint); }
@@ -1204,3 +1205,29 @@ a.lane:hover { background: var(--tint-2); }
 .hrow p { margin: 0; overflow-wrap: anywhere; }
 .hrow-actions { display: flex; flex-direction: column; gap: var(--s8); align-items: stretch; }
 @media (max-width: 760px) { .hrow { grid-template-columns: auto minmax(0, 1fr); } .hrow-actions { grid-column: 1 / -1; } .hrow-actions .btn { width: 100%; } .hrow .kv { grid-template-columns: 1fr; gap: var(--s4); } .hrow .kv dd { margin-bottom: var(--s8); } }
+
+/* Settings: one text column of 760 px, with the sticky group index beside it from 1100 wide (DESIGN.md, Breakpoints). */
+.settings-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s48); }
+.snav { display: none; }
+.settings { max-width: 760px; }
+.sgroup { margin-bottom: calc(var(--s32) + var(--s8));scroll-margin-top: calc(var(--top) + var(--s16)); }
+.sgroup > h2 { margin-bottom: var(--s4); }
+.sgroup > p { margin: 0 0 var(--s12); color: var(--muted); }
+.sgroup .srow .txt { overflow-wrap: anywhere; }
+.sgroup .srow .ctl { flex-direction: column; align-items: flex-end; gap: 2px; max-width: 45%; text-align: right; }
+.sgroup .srow .v { font: 600 var(--t15)/1.3 var(--f-head); overflow-wrap: anywhere; }
+.sgroup .srow .from { color: var(--muted); font-size: var(--t13); }
+.sgroup .srow .d code { font-family: var(--f-mono); overflow-wrap: anywhere; }
+.rule-note { display: flex; align-items: baseline; gap: var(--s8); margin: 0 0 var(--s12); padding: var(--s8) var(--s12); border-radius: var(--r-btn); background: var(--tint); color: var(--ink); }
+.rule-note .i { position: relative; top: 2px; flex: none; color: var(--muted); }
+@media (width >= 1100px) {
+  .settings-layout { grid-template-columns: 200px minmax(0, 760px); }
+  .snav { display: block; position: sticky; top: calc(var(--top) + var(--s32)); align-self: start; }
+  .snav a { display: block; padding: var(--s8) var(--s12); border-radius: var(--r-btn); color: var(--ink); font: 500 var(--t15)/1.3 var(--f-head); text-decoration: none; }
+  .snav a[aria-current="true"] { background: var(--selected); }
+}
+/* A phone's value sits under its words, left-aligned like them. */
+@media (max-width: 760px) {
+  .sgroup .srow .ctl { align-items: flex-start; max-width: none; text-align: left; }
+  .sgroup .srow .term { display: inline-flex; align-items: center; min-height: 44px; }
+}

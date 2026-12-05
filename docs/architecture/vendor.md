@@ -4,7 +4,9 @@
 
 `mapsAModelTo(project, tier)` tells whether the project maps a model to the tier: `SymfonyAiVendor` asks `TierResolver::configured()`, the same mapping that throws `Core/Ai/Contract/TierNotMapped` on a call, and answers false for that exception only; the answer covers only the mapping, not whether a provider is available, so a tier whose own provider is disabled still counts as mapped, also when no substitute is configured and the call then fails with `TierProviderDisabled`, and a project that is not configured throws `ProjectNotConfigured`.
 
-`AccountLimitedVendor` passes the wrapped vendor's answer on, and the test doubles that implement `Vendor` answer true (`JudgeCallingVendor` asks the vendor it wraps, and `ScriptedJourneyVendor` the vendor it answers with). `ReviewChange::start()` asks it for every tier a round needs before the round opens, see [Review flow](review-flow.md#refused-before-it-starts) (tests: `tests/Plugin/SymfonyAiVendor/SymfonyAiVendorTierMappingTest.php`, `tests/Plugin/SymfonyAiVendor/Infrastructure/AccountLimitedVendorTest.php`). `review(project, tier, ReviewRequest)` returns a `VendorReview` (`#[NoDiscard]`): the `Verdict` and the substitute `Provider`, null unless another provider than the tier's own answered.
+`AccountLimitedVendor` passes the wrapped vendor's answer on, and the test doubles that implement `Vendor` answer true (`JudgeCallingVendor` asks the vendor it wraps, and `ScriptedJourneyVendor` the vendor it answers with). `ReviewChange::start()` asks it for every tier a round needs before the round opens, see [Review flow](review-flow.md#refused-before-it-starts) (tests: `tests/Plugin/SymfonyAiVendor/SymfonyAiVendorTierMappingTest.php`, `tests/Plugin/SymfonyAiVendor/Infrastructure/AccountLimitedVendorTest.php`).
+
+`review(project, tier, ReviewRequest)` returns a `VendorReview` (`#[NoDiscard]`): the `Verdict`, the substitute `Provider` and the substitute's model (`substituteModel`), both null unless another model than the tier's own answered (another provider, or another model on the own provider; a pinned fallback of the same model, `ResolvedModel::isTheSameModelAs()`, is none).
 
 `judge(project, JudgeRequest)` returns a `Judgement` on the light tier (see "Judge"), on the model `TierInvoker::answering()` chooses, in the same account place and with the same usage rows and provider errors as a review, and turns a cut-off stream into the judgement that marks every blocking finding `act`; a judgement records no substitute.
 
@@ -58,7 +60,9 @@ It turns any other `RetryableExceptionInterface` (such as a `ServerException`) i
 
 At the limit (`intakt.vendor_account_parallel_calls` in `config/services.yaml`, 3) it throws `Plugin/Vendor/Contract/VendorAccountBusy` before reserving any usage, and the place is released when the review ends or fails.
 
-`SymfonyAiVendor` turns `EveryAccountCoolingDown` into `ProviderRateLimited` with its wait (the exception stays its cause, so `AccountLimitedVendor` reads that wait, which includes a pinned router provider's pause, before the account windows), `EveryProviderOut` into `Plugin/Vendor/Contract/NoProviderLeft` (the message is the reason) and an `AuthenticationException`, `EveryKeyRejected` included, into `ProviderRejectedTheKey` (no provider text); the substitute is the chosen model's provider when it is not the tier's own (`TierResolver::configured()`, so a disabled own provider counts too), never read from text.
+`SymfonyAiVendor` turns `EveryAccountCoolingDown` into `ProviderRateLimited` with its wait (the exception stays its cause, so `AccountLimitedVendor` reads that wait, which includes a pinned router provider's pause, before the model's own windows), `EveryProviderOut` into `Plugin/Vendor/Contract/NoProviderLeft` (the message is the reason) and an `AuthenticationException`, `EveryKeyRejected` included, into `ProviderRejectedTheKey` (no provider text).
+
+The substitute is the chosen model and its provider when `ResolvedModel::isTheSameModelAs()` says it is not the tier's own model (`TierResolver::configured()`; another model on the tier's own provider counts, a pinned fallback of the same model does not, so a disabled own provider counts too), never read from text.
 
 An approval (or a `changes` of only P3 findings, which the quorum can count as approval: `Verdict::mayCountAsApproval()`, which judges a reviewer's `blocked` with findings as the `changes` it is recorded as) counts only when that provider reads the checkout or the call carried `ReviewServerAccess::OPTION` (a `claude_code` or `codex` call given the per-review MCP server, decided per attempt, so a retry at the output limit is judged on its own options).
 
@@ -66,17 +70,21 @@ A call with that server counts only when one of the attempt's rounds also report
 
 When a tier has substitutes (`TierResolver::hasSubstitutes()`, asked first, so a disabled own provider is never resolved), it throws `VendorAccountOut` for `ProviderRateLimited`, `ProviderFailedTransiently` and `ProviderRejectedTheKey` even when every account of the provider is out, so a review cut off before its first answer delta starts again from the beginning, in a new conversation, on whichever provider `answering()` chooses then, or ends in `NoProviderLeft`.
 
+A carried wait that no store holds is thrown as `ProviderRateLimited` with that wait instead (see "Pinned provider cooldowns" in [AI providers](ai-providers.md)).
+
 Without substitutes, a `ProviderRejectedTheKey` throws `VendorAccountOut` only when its previous exception is `Core/Ai/Contract/KeyRejected`, which `AccountFailoverPlatform` throws while another account of the provider is free.
 
 Any other rejection (`EveryKeyRejected`, or the provider's own, also on a provider not listed under `accounts:`, which has its one `default` account) is rethrown and ends the reviewer as `failed`, because only `KeyRejected` proves that another account is free and a cooldown reading is not that proof, so a rejected key is never called again at once.
 
-When the call fails with `ProviderRateLimited` or `ProviderFailedTransiently`, the failing account is cooling down by then, and `AccountLimitedVendor` uses the wait of an `EveryAccountCoolingDown` in the cause chain. Only when the chain carries none does it ask `AccountCooldowns::secondsUntilAnAccountIsFree()`, where zero means another account of the provider is free, and it throws `Plugin/Vendor/Contract/VendorAccountOut` (declared on `Vendor::review`).
+When the call fails with `ProviderRateLimited` or `ProviderFailedTransiently`, the failing account is cooling down by then, and `AccountLimitedVendor` uses the wait of an `EveryAccountCoolingDown` in the cause chain. Only when the chain carries none does it ask `TierInvoker::secondsUntilFree()` for the tier's own model (the account windows and the router provider it pins), where zero means an account can serve the model, and it throws `Plugin/Vendor/Contract/VendorAccountOut` (declared on `Vendor::review`).
 
 Otherwise both are thrown as `ProviderRateLimited` with that wait (until the first account is free, not the failed account's own reset), so the handler hands the reviewer back to wait out the shared cooldown instead of recording a failure.
 
 A call whose accounts all failed with a limit while an account is free again carries a wait too, instead of the failover's generic error counting as a failure (see "Cooldowns and failover" in [AI providers](ai-providers.md)): one second when the free account is one the call never sent to, so the reviewer is handed back for a second and the retry reaches that account.
 
 For a pinned model whose limited accounts are free because the pin already ended or no window was saved, it carries the shortest wait those limits named (one second after a one-second reset, 120 seconds after a 120-second one). Each entry of a `settled` or `unsettled` row's `usages` carries `account`, the key of the account the call ran on (null when the result carries none).
+
+That second holds only while no limited account can start; the limits' shortest wait also holds beside a rejected key.
 
 Tests: `tests/Plugin/SymfonyAiVendor/Infrastructure/VendorAccountLimitTest.php`, `tests/Plugin/SymfonyAiVendor/Infrastructure/AccountLimitedVendorTest.php`, and `tests/Core/Review/UseCase/RunReviewRound/SameVendorAccountFailoverTest.php` (a round on two accounts of one provider whose first is limited: the reviewer moves to the other account and the round completes with its verdict; a transient failure while every account cools down leaves the reviewer `queued`).
 

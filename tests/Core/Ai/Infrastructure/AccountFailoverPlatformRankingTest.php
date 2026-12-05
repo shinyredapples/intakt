@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Ai\Infrastructure;
 
 use Closure;
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
@@ -120,8 +121,8 @@ final class AccountFailoverPlatformRankingTest extends TestCase
         $this->readings->record(new WindowReading($account, UsageWindow::Weekly, new Usage(95.0, $this->clock->now()->modify('+5 minutes'))));
         $wait = 60;
         $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilFree')->willReturnCallback(static function () use (&$wait): int {
-            return $wait;
+        $cooldowns->method('freeAt')->willReturnCallback(function () use (&$wait): ?DateTimeImmutable {
+            return $this->inSeconds($wait);
         });
         $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT)], $cooldowns, $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $this->ranking(), new PicksInMemory());
 
@@ -185,7 +186,7 @@ final class AccountFailoverPlatformRankingTest extends TestCase
     {
         $account = new Account(Provider::ClaudeCode, Account::DEFAULT);
         $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilFree')->willReturn(60);
+        $cooldowns->method('freeAt')->willReturnCallback(fn (): ?DateTimeImmutable => $this->inSeconds(60));
         $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT)], $cooldowns, $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $this->ranking(), new PicksInMemory());
         $this->readings->record(new WindowReading($account, UsageWindow::Weekly, new Usage(95.0, $this->clock->now()->modify('+5 minutes'))));
         $this->holds->coolDown($account, $this->clock->now()->modify('+2 minutes'));
@@ -202,7 +203,7 @@ final class AccountFailoverPlatformRankingTest extends TestCase
         $this->readings->record(new WindowReading(new Account(Provider::ClaudeCode, Account::DEFAULT), UsageWindow::Weekly, new Usage(95.0, $this->clock->now()->modify('+300 seconds'))));
         $this->readings->record(new WindowReading(new Account(Provider::ClaudeCode, 'team'), UsageWindow::Weekly, new Usage(95.0, $this->clock->now()->modify('+120 seconds'))));
         $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilFree')->willReturnCallback(static fn (Account $account): int => Account::DEFAULT === $account->name ? 60 : 0);
+        $cooldowns->method('freeAt')->willReturnCallback(fn (Account $account): ?DateTimeImmutable => $this->inSeconds(Account::DEFAULT === $account->name ? 60 : 0));
 
         self::assertSame(120, $this->platform($cooldowns)->secondsUntilFree('big'));
         self::assertSame([], $this->called);
@@ -245,7 +246,7 @@ final class AccountFailoverPlatformRankingTest extends TestCase
     {
         $this->both(Account::DEFAULT, $this->usage(10.0, 5), $this->usage(95.0, 2));
         $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilFree')->willReturnCallback(fn (Account $account): int => 'team' === $account->name && in_array('team', $this->called, true) ? 120 : 0);
+        $cooldowns->method('freeAt')->willReturnCallback(fn (Account $account): ?DateTimeImmutable => $this->inSeconds('team' === $account->name && in_array('team', $this->called, true) ? 120 : 0));
         $refusing = MockPlatformFactory::createPlatform(function (): never {
             $this->called[] = 'team';
 
@@ -283,10 +284,15 @@ final class AccountFailoverPlatformRankingTest extends TestCase
         $this->called = [];
     }
 
+    private function inSeconds(int $seconds): ?DateTimeImmutable
+    {
+        return 0 === $seconds ? null : $this->clock->now()->modify(sprintf('+%d seconds', $seconds));
+    }
+
     private function teamCoolingFor(int $seconds): AccountCooldowns
     {
         $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilFree')->willReturnCallback(static fn (Account $account): int => 'team' === $account->name ? $seconds : 0);
+        $cooldowns->method('freeAt')->willReturnCallback(fn (Account $account): ?DateTimeImmutable => $this->inSeconds('team' === $account->name ? $seconds : 0));
 
         return $cooldowns;
     }
