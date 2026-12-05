@@ -10,6 +10,7 @@ use Intakt\Core\Ai\Contract\ProviderOutage;
 use Intakt\Core\Review\Contract\DemoProviderBusy;
 use Intakt\Core\Review\Contract\SampleChange;
 use Intakt\Core\Review\Domain\ReviewerState;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLimits;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Plugin\Vendor\Contract\NoProviderLeft;
 use Intakt\Tests\Core\Ai\Infrastructure\FailingWhenRead;
@@ -22,6 +23,7 @@ use Symfony\AI\Platform\Exception\RateLimitExceededException;
 #[Group('persistence')]
 #[CoversClass(ReviewWithReviewerHandler::class)]
 #[CoversClass(NoProviderLeft::class)]
+#[CoversClass(ReviewerLimits::class)]
 #[UsesClass(EveryProviderOut::class)]
 #[UsesClass(ProviderOutage::class)]
 final class DemoProvidersCoolingDownTest extends KernelTestCase

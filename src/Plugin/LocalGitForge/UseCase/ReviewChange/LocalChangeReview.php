@@ -53,14 +53,15 @@ final readonly class LocalChangeReview
         $forge = $this->forgeFor($input);
         $change = $forge->change(new ChangeId($input->change));
         $request = $this->requestFor($forge, $input, $change);
+        $review = fn (string $snapshot): ChangeReview => $this->reviews->review($request($snapshot), $progress);
 
         if (SampleChange::PROJECT === $input->project) {
-            return $this->ofTheSample($forge, $change, $request, $progress);
+            return $this->ofTheSample($forge, $change->commits->head, $review);
         }
 
         return $forge->withSnapshotOf($change->commits->head, fn (string $snapshot): ChangeReview => $this->onStop->during(
             static fn () => $forge->removeSnapshot($snapshot),
-            fn (): ChangeReview => $this->reviews->review($request($snapshot), $progress),
+            static fn (): ChangeReview => $review($snapshot),
         ));
     }
 
@@ -89,33 +90,6 @@ final readonly class LocalChangeReview
     public function stop(): void
     {
         $this->onStop->stop();
-    }
-
-    // Left in place when the demo stops for a busy provider, because the round's other reviewers still read the snapshot after the command ends; RemoveKeptSnapshot removes it once the round is judged. Removed through KeptSnapshots otherwise, because that listener may remove it at the same time after a judged round.
-    /**
-     * @param Closure(string): ChangeReviewRequest $request
-     */
-    private function ofTheSample(LocalGitForge $forge, Change $change, Closure $request, ReviewProgress $progress): ChangeReview
-    {
-        $snapshot = $forge->keepSnapshotOf($change->commits->head);
-        $remove = function () use ($snapshot): void {
-            $this->kept->remove(self::NO_ROUND_YET, $snapshot);
-        };
-
-        try {
-            $review = $this->onStop->during($remove, fn (): ChangeReview => $this->reviews->review($request($snapshot), $progress));
-        } catch (DemoProviderBusy $busy) {
-            throw $busy;
-            // Boundary: removes the snapshot and rethrows, because no round reads it once the review failed otherwise.
-        } catch (Throwable $failure) {
-            $remove();
-
-            throw $failure;
-        }
-
-        $this->kept->remove($review->roundId, $snapshot);
-
-        return $review;
     }
 
     private function forgeFor(ReviewChangeInput $input): LocalGitForge
@@ -167,5 +141,32 @@ final readonly class LocalChangeReview
         $resolved = realpath($repository);
 
         return false === $resolved ? throw RepositoryNotFound::at($repository) : $resolved;
+    }
+
+    // Left in place when the demo stops for a busy provider, because the round's other reviewers still read the snapshot after the command ends; RemoveKeptSnapshot removes it once the round is judged. Removed through KeptSnapshots otherwise, because that listener may remove it at the same time after a judged round.
+    /**
+     * @param Closure(string): ChangeReview $review
+     */
+    private function ofTheSample(LocalGitForge $forge, CommitId $head, Closure $review): ChangeReview
+    {
+        $snapshot = $forge->keepSnapshotOf($head);
+        $remove = function () use ($snapshot): void {
+            $this->kept->remove(self::NO_ROUND_YET, $snapshot);
+        };
+
+        try {
+            $reviewed = $this->onStop->during($remove, static fn (): ChangeReview => $review($snapshot));
+        } catch (DemoProviderBusy $busy) {
+            throw $busy;
+            // Boundary: removes the snapshot and rethrows, because no round reads it once the review failed otherwise.
+        } catch (Throwable $failure) {
+            $remove();
+
+            throw $failure;
+        }
+
+        $this->kept->remove($reviewed->roundId, $snapshot);
+
+        return $reviewed;
     }
 }

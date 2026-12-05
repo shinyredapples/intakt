@@ -11,6 +11,7 @@ use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\ReviewerTransition;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLimits;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMoves;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerRateLimited;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
@@ -30,6 +31,7 @@ use Symfony\Component\Messenger\Exception\RecoverableExceptionInterface;
 #[CoversClass(ReviewWithReviewerHandler::class)]
 #[CoversClass(ReviewerRateLimited::class)]
 #[CoversClass(ReviewerLeases::class)]
+#[CoversClass(ReviewerLimits::class)]
 #[CoversClass(ReviewerMoves::class)]
 #[UsesClass(ReviewRounds::class)]
 #[UsesClass(RoundLedger::class)]
