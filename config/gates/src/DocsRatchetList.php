@@ -46,6 +46,21 @@ final readonly class DocsRatchetList
         return self::parsed($json);
     }
 
+    public function paragraphCeiling(string $page, string $key): ?int
+    {
+        return $this->paragraphs[$page][$key] ?? null;
+    }
+
+    public function listsSummary(string $page): bool
+    {
+        return in_array($page, $this->summaries ?? [], true);
+    }
+
+    public function pageCeiling(string $page): ?int
+    {
+        return $this->pages[$page] ?? null;
+    }
+
     // Because a malformed list must fail the gate with a finding, every shape it does not expect gives null instead of an error.
     private static function parsed(string $json): ?self
     {
@@ -73,21 +88,6 @@ final readonly class DocsRatchetList
         }
 
         return new self($cleanup, $paragraphs, $pages, $summaries);
-    }
-
-    public function paragraphCeiling(string $page, string $key): ?int
-    {
-        return $this->paragraphs[$page][$key] ?? null;
-    }
-
-    public function listsSummary(string $page): bool
-    {
-        return in_array($page, $this->summaries ?? [], true);
-    }
-
-    public function pageCeiling(string $page): ?int
-    {
-        return $this->pages[$page] ?? null;
     }
 
     /**
