@@ -247,6 +247,28 @@ final class ScriptedRound
     }
 
     /**
+     * @param Closure(): void $work
+     */
+    public function reviewChange(Closure $work, Vendor $tiers): ReviewChange
+    {
+        $serializer = StoredSerializerFactory::create();
+        $commands = new MessageBus([new HandleMessageMiddleware(new HandlersLocator([RunReviewRound::class => [$this->fixture->startHandlerOn($this->fixture->bus)]]))]);
+
+        return new ReviewChange(
+            $commands,
+            $this->fixture->transactions(),
+            $this->fixture->findingStore(),
+            new RoundLedgerReading($this->fixture->ledger(), $this->fixture->ledgerPayloads(), new ConfiguredPrices([])),
+            new ChangeDecision(),
+            new StoredVerdicts($serializer),
+            new WorkerOnSleep($this->fixture->clock, $work),
+            new FailureInWords(),
+            $tiers,
+            $this->fixture->noFailedJudgings(),
+        );
+    }
+
+    /**
      * @return list<array<string, mixed>>
      */
     private function payloads(LedgerEventKind $kind): array
@@ -275,27 +297,5 @@ final class ScriptedRound
         $runs = new ReviewerRuns(new InMemoryMessageStore(), new StreamingFallbacks(new InMemoryLedger(), new NullLogger()), new LiveProgress(new RecordedRoundUpdates()), $stopping);
 
         return new ReviewerAgent(new ReviewerPrompt(new Fence(), new PromptCut(new Fence()), new VerdictParser()), new ReviewerToolboxFactory()->create(...), $runs);
-    }
-
-    /**
-     * @param Closure(): void $work
-     */
-    public function reviewChange(Closure $work, Vendor $tiers): ReviewChange
-    {
-        $serializer = StoredSerializerFactory::create();
-        $commands = new MessageBus([new HandleMessageMiddleware(new HandlersLocator([RunReviewRound::class => [$this->fixture->startHandlerOn($this->fixture->bus)]]))]);
-
-        return new ReviewChange(
-            $commands,
-            $this->fixture->transactions(),
-            $this->fixture->findingStore(),
-            new RoundLedgerReading($this->fixture->ledger(), $this->fixture->ledgerPayloads(), new ConfiguredPrices([])),
-            new ChangeDecision(),
-            new StoredVerdicts($serializer),
-            new WorkerOnSleep($this->fixture->clock, $work),
-            new FailureInWords(),
-            $tiers,
-            $this->fixture->noFailedJudgings(),
-        );
     }
 }

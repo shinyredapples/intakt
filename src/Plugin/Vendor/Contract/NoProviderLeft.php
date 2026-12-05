@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\Vendor\Contract;
 
 use Intakt\Core\Ai\Contract\EveryProviderOut;
+use Intakt\Core\Ai\Contract\ProviderOutage;
 use RuntimeException;
 use Throwable;
 
@@ -25,12 +26,6 @@ final class NoProviderLeft extends RuntimeException
             return false;
         }
 
-        foreach ($out->outages as $outage) {
-            if (null === $outage->secondsUntilFree) {
-                return false;
-            }
-        }
-
-        return true;
+        return array_all($out->outages, static fn (ProviderOutage $outage): bool => null !== $outage->secondsUntilFree);
     }
 }
