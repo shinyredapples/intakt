@@ -156,7 +156,7 @@ final readonly class StandingHandOvers
         $flagged = $this->flaggedIn($events);
         $newestReadable = array_find_key($heads, static fn (?string $head, string $id): bool => null !== $head && isset($flagged[$id]));
 
-        // Refused, because without a readable judged head nothing shows that the hand-over is released; nor does one with a round under an old spelling on its head, whose numbers are no timeline (every canonical round comes after it).
+        // Refused, because without a readable judged head nothing shows that the hand-over is released; nor does one with a round under an old spelling on its head, whose numbers are no timeline against the canonical ones.
         if (null === $newestReadable || array_any(array_keys($this->roundsOnTheHeadOf($newestReadable, $heads)), static fn (string $id): bool => $old[$id])) {
             return true;
         }
@@ -166,6 +166,11 @@ final readonly class StandingHandOvers
 
         // A judged round that flags a handed-over key holds like a handed-over round, whether its hand-over is written yet and whether its head can be read; an unreadable one flagging none is skipped. A head with a round at or before such a round never releases it, since returning to an earlier commit fixes nothing.
         $holding = array_filter($flagged, fn (array $keys): bool => $this->handedOverIn($keys, $handOvers));
+
+        // Standing while a round that flags a handed-over key lies under an old spelling, because rounds kept from before the address migration show no order against it.
+        if (array_any(array_keys($holding), static fn (string $id): bool => $old[$id] ?? false)) {
+            return true;
+        }
 
         return array_any($handOvers, static fn (RecurringP1HandedOver $handOver): bool => $firstOnItsHead >= $position[$handOver->round])
             || array_any($holding, static fn (array $keys, string $id): bool => $firstOnItsHead >= $position[$id]);

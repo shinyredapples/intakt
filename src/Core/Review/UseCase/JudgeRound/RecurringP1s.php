@@ -7,7 +7,6 @@ namespace Intakt\Core\Review\UseCase\JudgeRound;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
-use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\EarlierRound;
 use Intakt\Core\Review\Contract\JudgeDone;
 use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
@@ -49,7 +48,7 @@ final readonly class RecurringP1s
         return $this->judgingOf($round)->found;
     }
 
-    // Over every spelling of the change, because a head reviewed under an old spelling is an earlier head of the same task; the rounds left under an old spelling come first, because they predate the canonical sequence.
+    // Over every spelling of the change, because a head reviewed under an old spelling is an earlier head of the same task; the order holds only within one stored spelling.
     /**
      * @return list<ReviewRound>
      */
@@ -173,7 +172,7 @@ final readonly class RecurringP1s
     private function handOversIn(array $ofChange, array $flagged, array $settled): RecurringP1HandOvers
     {
         $rounds = $this->headsOf($ofChange);
-        $old = array_filter(array_column(array_map(static fn (ReviewRound $round): array => [$round->id()->toRfc4122(), $round->change()], $ofChange), 1, 0), static fn (string $change): bool => $change !== ChangeAddress::canonical($change));
+        $spellings = array_column(array_map(static fn (ReviewRound $round): array => [$round->id()->toRfc4122(), $round->change()], $ofChange), 1, 0);
         $handedOver = $this->handedOver($rounds);
         $due = [];
         $coveredHeads = array_replace([], ...array_values($handedOver));
@@ -181,7 +180,7 @@ final readonly class RecurringP1s
         foreach ($this->keysIn(array_intersect_key($flagged, $settled)) as $key) {
             $flagging = array_filter($settled, static fn (string $id): bool => isset($flagged[$id][$key]), ARRAY_FILTER_USE_KEY);
             $firsts = $this->firstRoundsOf($flagging);
-            $from = $this->handedOverFrom($firsts, array_intersect_key($old, $flagging));
+            $from = $this->handedOverFrom($firsts, array_intersect_key($spellings, $flagging));
             $earlier = array_values(array_slice($firsts, 0, $from));
 
             foreach (array_slice($firsts, $from, null, true) as $head => $first) {
@@ -314,14 +313,14 @@ final readonly class RecurringP1s
         return $firsts;
     }
 
-    // From the first head when flagging rounds lie under two old spellings, because then the third head is unknown.
+    // From the first head when flagging rounds lie under two stored spellings, the canonical one included, because rounds kept from before the address migration show no order between spellings and the third head is unknown.
     /**
      * @param array<string, string> $firsts
-     * @param array<string, string> $old
+     * @param array<string, string> $spellings
      */
-    private function handedOverFrom(array $firsts, array $old): int
+    private function handedOverFrom(array $firsts, array $spellings): int
     {
-        $unknown = count($firsts) > self::HEADS_BEFORE_HAND_OVER && count(array_unique($old)) > 1;
+        $unknown = count($firsts) > self::HEADS_BEFORE_HAND_OVER && count(array_unique($spellings)) > 1;
 
         return $unknown ? 0 : self::HEADS_BEFORE_HAND_OVER;
     }

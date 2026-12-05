@@ -331,13 +331,13 @@ final class StandingHandOversTest extends KernelTestCase
         $record->of($this->fixture->round($third));
 
         self::assertSame([[$second, $first], [$third, $first]], array_map(static fn (array $found): array => [$found['round'], $found['first_round']], $this->payloadsOf(LedgerEventKind::RecurringP1Found)));
-        self::assertSame([[$third, [['round' => $first], ['round' => $second]]]], array_map(static fn (array $handOver): array => [$handOver['round'], $handOver['earlier_rounds']], $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver)));
+        self::assertEqualsCanonicalizing([$first, $second, $third], array_column($this->payloadsOf(LedgerEventKind::RecurringP1HandedOver), 'round'));
         $this->expectException(TaskHandedOverOnRecurringP1::class);
 
         $this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::PULL_REQUEST);
     }
 
-    public function testACleanRoundUnderAnOldSpellingNeverReleasesAHandOverAndACleanCanonicalRoundOnANewerHeadDoes(): void
+    public function testACleanRoundUnderAnOldSpellingNeverReleasesAHandOverAndNeitherDoesACleanCanonicalRoundOnANewerHead(): void
     {
         $this->underTwoOldSpellings(['a' => self::KEY, 'b' => self::KEY, 'd' => null]);
         $outcome = fn (): mixed => $this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::PULL_REQUEST);
@@ -349,7 +349,35 @@ final class StandingHandOversTest extends KernelTestCase
         }
 
         $this->judgedOn($this->fixture->startAtHead(self::PULL_REQUEST, str_repeat('e', 40)), null);
-        self::assertNull($outcome());
+        $this->expectException(TaskHandedOverOnRecurringP1::class);
+        $outcome();
+    }
+
+    public function testAnOlderCanonicalHeadCannotClearALaterLegacyHandOver(): void
+    {
+        $this->judgedOn($this->fixture->startAtHead(self::PULL_REQUEST, str_repeat('d', 40)), null);
+        $this->fixture->moveToOldSpelling(self::PULL_REQUEST, self::PULL_REQUEST.'#original-canonical');
+        $third = $this->flaggedOnABCUnderAnOldSpelling();
+        $this->fixture->recordRecurringP1s($this->fixture->ledger())->of($this->fixture->round($third));
+
+        self::assertNotSame([], $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver));
+        $this->expectException(TaskHandedOverOnRecurringP1::class);
+        $this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::PULL_REQUEST);
+    }
+
+    public function testTheThirdFlaggingHeadIsCoveredWhenCanonicalHistoryPredatesItsAlias(): void
+    {
+        $this->judgedOnPullRequest('a');
+        $this->judgedOnPullRequest('b');
+        $this->fixture->moveToOldSpelling(self::PULL_REQUEST, self::PULL_REQUEST.'#original-canonical');
+        $third = $this->judgedOnPullRequest('c');
+        $this->fixture->moveToOldSpelling(self::PULL_REQUEST, self::PULL_REQUEST.'#legacy');
+        $this->backToCanonical();
+        $round = $this->fixture->round($third);
+        $this->fixture->recordRecurringP1s($this->fixture->ledger())->of($round);
+
+        self::assertNotSame([], $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver));
+        self::assertTrue($this->fixture->escalationsOfChange()->handedOver($round));
     }
 
     public function testACanonicalReviewOfAnEarlierLegacyHeadCannotReleaseTheHold(): void
@@ -595,6 +623,27 @@ final class StandingHandOversTest extends KernelTestCase
         $this->fixture->recordRecurringP1s($this->fixture->ledger())->of($this->fixture->round($last));
 
         return $last;
+    }
+
+    // Rounds kept under the canonical address from before the migration, older than the old-spelling ones (Version20261122100000 keeps both sets): GPT's probes on 1332feefd.
+    private function flaggedOnABCUnderAnOldSpelling(): string
+    {
+        $this->judgedOnPullRequest('a');
+        $this->judgedOnPullRequest('b');
+        $third = $this->judgedOnPullRequest('c');
+        $this->fixture->moveToOldSpelling(self::PULL_REQUEST, self::PULL_REQUEST.'#legacy');
+        $this->backToCanonical();
+
+        return $third;
+    }
+
+    private function backToCanonical(): void
+    {
+        foreach (['change_findings', 'review_round'] as $table) {
+            $this->fixture->entities->getConnection()->executeStatement("UPDATE {$table} SET change_ref = ? WHERE change_ref = ?", [self::PULL_REQUEST, self::PULL_REQUEST.'#original-canonical']);
+        }
+
+        $this->fixture->entities->clear();
     }
 
     private function judgedOnPullRequest(string $head): string
