@@ -173,7 +173,6 @@ final readonly class CheckCommand
             new HistorySecretsGate(),
             new CommitSubjectsGate($testMerge),
             new LongDashesGate(),
-            new MachineAddressesGate(),
             new HighlightsGate(new FencedCodeBlocks(), new HighlightFragments()),
             new ReproductionRowsGate(new FencedCodeBlocks(), new CheckedReports(new FencedCodeBlocks(), new NativeClock()), new HighlightFragments()),
             new ContainerLintGate(),
@@ -185,6 +184,7 @@ final readonly class CheckCommand
             new RouteNamesGate(),
             new RegistrationGate(),
             new SymfonyAiPinsGate(),
+            new MachineAddressesGate(),
         ];
     }
 
