@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use Intakt\Core\HandBack\Contract\HeadCheckResult;
+use Intakt\Core\HandBack\Contract\PassedGates;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\EscalationVerdict;
 use Intakt\Core\Review\Contract\Fence;
@@ -21,6 +23,7 @@ use Symfony\AI\Agent\Execution\ExecutionInterface;
 use Symfony\AI\Agent\Toolbox\ToolboxInterface;
 use Symfony\AI\Platform\Exception\UnexpectedResultTypeException;
 use Symfony\AI\Platform\Message\MessageBag;
+use Symfony\AI\Platform\Message\UserMessage;
 use Symfony\AI\Platform\Result\MultiPartResult;
 use Symfony\AI\Platform\Result\ObjectResult;
 
@@ -84,6 +87,10 @@ final readonly class ReviewerPrompt
 
     public const string ESCALATIONS_INTRO = 'An escalation review on the strong tier judged these open findings after they came back on another head: each entry names the finding id, the outcome (confirmed or rejected) and its indented reasons. The code may have changed since, so check the reasons against it. Weigh them before you hold or resolve the finding; hold a rejected finding again only when the reasons are wrong for the code you read.';
 
+    public const string CHECK_RESULT_INTRO = 'Intakt recorded this result of the gating check on the exact head under review: its verdict and duration and, when the check\'s output named them, the gates that passed and the number of tests. It says what the check already ran; a failed check is no finding by itself, so judge the code.';
+
+    private const int GATE_LINE_BYTES = 2_000;
+
     public function __construct(
         private Fence $fence,
         private PromptCut $cut,
@@ -119,6 +126,8 @@ final readonly class ReviewerPrompt
         if ([] !== $brief->escalations) {
             $messages[] = $this->assembly->user(self::ESCALATIONS_INTRO, $this->fence->wrap(UntrustedSource::EscalationVerdicts, $this->escalationsOf($brief->escalations)));
         }
+
+        array_push($messages, ...$this->checkResultOf($brief->check));
 
         // Last and unfenced, because it is Intakt's own text about the answer it refused, never input from the change.
         if ($conversation->askedToNameFindings) {
@@ -170,6 +179,66 @@ final readonly class ReviewerPrompt
             array_keys($escalations),
             $escalations,
         ));
+    }
+
+    // Fenced, because the gate names come from the output of a check that ran model-written code; none for a head without a recorded check.
+    /**
+     * @return list<UserMessage>
+     */
+    private function checkResultOf(?HeadCheckResult $check): array
+    {
+        if (!$check instanceof HeadCheckResult) {
+            return [];
+        }
+
+        return [$this->assembly->user(self::CHECK_RESULT_INTRO, $this->fence->wrap(UntrustedSource::CheckResult, $this->linesOf($check)))];
+    }
+
+    // A line for each field the check left, because a result without a readable result line names no gates and no test count, and an empty line would read as none passed.
+    private function linesOf(HeadCheckResult $check): string
+    {
+        $lines = [
+            sprintf('verdict: %s (%s)', $check->verdict->value, $check->verdict->reason()),
+            sprintf('duration: %.1f s', $check->milliseconds / 1000),
+        ];
+
+        if ($check->passedGates instanceof PassedGates) {
+            $lines[] = $this->gatesLineOf($check->passedGates);
+        }
+
+        if (null !== $check->testCount) {
+            $lines[] = 'tests: '.$check->testCount;
+        }
+
+        return implode("\n", $lines);
+    }
+
+    // Cut at a fixed size, because the check's output can name any number of gates and an optional result must never crowd the diff out of the prompt.
+    private function gatesLineOf(PassedGates $passed): string
+    {
+        $gates = iterator_to_array($passed, false);
+
+        if ([] === $gates) {
+            return 'passed gates: none';
+        }
+
+        $shown = [];
+        $bytes = 0;
+
+        foreach ($gates as $gate) {
+            $bytes += strlen($gate) + ([] === $shown ? 0 : 2);
+
+            if ($bytes > self::GATE_LINE_BYTES) {
+                break;
+            }
+
+            $shown[] = $gate;
+        }
+
+        $left = count($gates) - count($shown);
+        $parts = array_filter([implode(', ', $shown), 0 === $left ? '' : sprintf('(%d more not shown)', $left)], static fn (string $part): bool => '' !== $part);
+
+        return 'passed gates: '.implode(' ', $parts);
     }
 
     // Looked up among the parts, because a multi-part result's own content is the list of its parts, never the verdict one of them holds.

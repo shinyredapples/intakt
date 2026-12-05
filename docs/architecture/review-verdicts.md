@@ -34,7 +34,7 @@ The `Core/Review` module's `Contract` holds the verdict a reviewer returns (plan
 
   `RoundLedger::reviewerStarted()` adds the `model` the reviewer's tier resolves to through `Ai\Contract\TierResolver::resolve()`, so the dashboard can name the reviewer by it, and leaves the key out when the tier does not resolve, because the reviewer's own call then fails on its usual path, so such a row reads like one written before the key existed.
 
-  `RoundLedger::catchUpOwed()` adds after `substitute` the `model` of the tier's first substitute on that provider from `TierResolver::substitutes()`, so the dashboard names a substituted reviewer by the model that answered, and leaves it out the same way when none matches or the tier does not resolve.
+  `RoundLedger::catchUpOwed()` adds after `substitute` the `model` the vendor named as the one that answered, else the tier's first substitute on that provider from `TierResolver::substitutes()`, so the dashboard names a substituted reviewer by the model that answered, and leaves it out the same way when none matches or the tier does not resolve.
 
   Inside the Review module the round ledger's rows are read back through the same classes by the Ledger module's `Contract/LedgerPayloads::of(row, class)`, which deserializes a row with the `stored` serializer and returns null for a row that does not deserialize (not JSON, a key missing, a value of another type or outside its enum; `LedgerPayloads::entriesOf()` leaves out an unreadable entry of a list and keeps the others) (`tests/Core/Ledger/Contract/LedgerPayloadsTest.php`), so the reader skips it as it skipped an unreadable array row before.
 

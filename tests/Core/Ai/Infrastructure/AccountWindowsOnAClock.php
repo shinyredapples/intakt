@@ -11,13 +11,18 @@ use Intakt\Core\Ai\Contract\Provider;
 use Override;
 use Symfony\Component\Clock\ClockInterface;
 
-// Account windows judged against a mocked clock, because the real store's rate limiter reads the system time; like the real store it keeps a running window and refuses a new one beside it.
+// Account windows judged against a mocked clock, because the real store's rate limiter reads the system time; like the real store it keeps a running window and refuses a new one beside it, and keeps a rejected key's rejection until the window that runs ends, so a later cooldown never revives it.
 final class AccountWindowsOnAClock implements AccountCooldowns
 {
     /**
      * @var array<string, DateTimeImmutable>
      */
     private array $ends = [];
+
+    /**
+     * @var array<string, DateTimeImmutable>
+     */
+    private array $rejectedUntil = [];
 
     /**
      * @param array<string, list<string>> $accounts
@@ -46,6 +51,7 @@ final class AccountWindowsOnAClock implements AccountCooldowns
     public function coolDownRejected(Account $account): void
     {
         $this->coolDown($account, null);
+        $this->rejectedUntil[$account->key()] = $this->ends[$account->key()];
     }
 
     #[Override]
@@ -62,13 +68,17 @@ final class AccountWindowsOnAClock implements AccountCooldowns
     #[Override]
     public function isRejected(Account $account): bool
     {
-        return false;
+        $until = $this->rejectedUntil[$account->key()] ?? null;
+
+        return null !== $until && $until > $this->clock->now();
     }
 
     #[Override]
     public function isEveryAccountRejected(Provider $provider): bool
     {
-        return false;
+        $names = $this->accounts[$provider->value] ?? [];
+
+        return [] !== $names && array_all($names, fn (string $name): bool => $this->isRejected(new Account($provider, $name)));
     }
 
     #[Override]

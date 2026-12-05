@@ -56,6 +56,12 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   From round two it is also given the open findings of earlier rounds with their persistent ids (plan T10), each fenced, and it reads the checkout through its tools, each answer fenced; the other inputs arrive with their tasks.
 
+  Check result (#4310): when the pre-push check job recorded a result for the exact head under review (copied by the push from the checked commit to the signed one, or recorded by a check of the signed commit itself, which a copy never replaces), the reviewer is also given it, fenced as `check result`: the verdict with Intakt's fixed reason, the duration, and, when the check's result line named them, the passed gates and the test count.
+
+  The gate names come from output of model-written code, limited to short lowercase names, so they stay fenced, and their line is cut at about 2000 bytes with a count of the rest, so a check that names thousands of gates cannot crowd the diff out of the prompt; no log text is given.
+
+  The result decides nothing: no guard reads it, a failed or missing one blocks no review, and a steered result can only mislead a reviewer that still judges the code.
+
   A reviewer asked again after a `changes` or `blocked` answer that named no finding also gets one fixed message of Intakt's own as its last user message, with an example finding of Intakt's own, asking it to name its findings or approve; it carries no outside text, so it is not fenced.
 
   Plain code checks that the ids it lists as `resolved` or `repeat` were open and that no id is both, and a verdict breaking either rule cannot be read as a verdict (asked for once more, then a failed reviewer that never counts as approval or changes).
@@ -72,7 +78,7 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 - **Checks:** its approval is never the last word (the scarcer vendor reviews the same head), it is never used on a head whose last change is a merge of main, and it never stands in for either Security engineer session: a role that is not configured sends a protected change to the owner, and an outage holds it without a decision ([Merge](08-merge.md#independent-security-review)).
 
 ### Substitute and catch-up reviewer
-- **Reads and can:** a substitute is a reviewer of another vendor's same tier that reviews the final head when every account of the reviewer's vendor is out; unlike a stand-in, its verdict can be the last one at merge, and a catch-up review is owed.
+- **Reads and can:** a substitute is a reviewer of the same tier on another model, of the same provider or another vendor, that reviews the final head when every account of the reviewer's vendor is out for its model and no pinned fallback of that model is free; unlike a stand-in, its verdict can be the last one at merge, and a catch-up review is owed.
 
   The catch-up reviewer is that reviewer once its vendor is back: it reads the merged change (the diff against main as it merged), the task and a read-only checkout at the merge commit, with the same tools and probes as a reviewer, and never the substitute's review.
 - **Holds:** what a reviewer holds, since it runs the same probes at the merge commit.
