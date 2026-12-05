@@ -81,6 +81,9 @@ final class JobReviewVendorTest extends TestCase
 
     private InMemoryLedger $ledger;
 
+    // The ledger the usage is written to, the in-memory one unless a test needs a write that takes time.
+    private Ledger $written;
+
     private MockClock $clock;
 
     public function testAJobApproveWithoutAReadOfTheCheckoutIsBlockedAsAnUnreadApproval(): void
@@ -232,6 +235,7 @@ final class JobReviewVendorTest extends TestCase
         });
         $ledger = self::createStub(Ledger::class);
         $writes = 0;
+        $this->written = $ledger;
         $ledger->method('append')->willReturnCallback(function () use (&$writes): AppendResult {
             if (3 === ++$writes) {
                 $this->clock->sleep(1);
@@ -240,7 +244,7 @@ final class JobReviewVendorTest extends TestCase
             return AppendResult::appended(new UuidV7());
         });
 
-        self::assertSame(Decision::Approve, $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class), $ledger)->verdict);
+        self::assertSame(Decision::Approve, $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class))->verdict);
         self::assertSame([JobReview::LONGEST_SECONDS, 1], $limits);
     }
 
@@ -267,6 +271,7 @@ final class JobReviewVendorTest extends TestCase
     protected function setUp(): void
     {
         $this->ledger = new InMemoryLedger();
+        $this->written = $this->ledger;
         $this->clock = new MockClock('2026-11-19 10:00:00');
     }
 
@@ -315,14 +320,14 @@ final class JobReviewVendorTest extends TestCase
         return $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class));
     }
 
-    private function reviewedOn(Provider $provider, JobReviewer $jobs, Reviewer $reviewer, ?Ledger $ledger = null): Verdict
+    private function reviewedOn(Provider $provider, JobReviewer $jobs, Reviewer $reviewer): Verdict
     {
         $answering = new ResolvedModel($provider, 'review-model');
         $tiers = self::createStub(TierInvoker::class);
         $tiers->method('answering')->willReturn($answering);
         $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['strong' => ['provider' => $provider->value, 'model' => 'review-model']]]], []);
         $clock = $this->clock;
-        $usage = new UsageLedger($ledger ?? $this->ledger, $clock, new NullLogger(), StoredSerializerFactory::create());
+        $usage = new UsageLedger($this->written, $clock, new NullLogger(), StoredSerializerFactory::create());
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 1);
         $vendor = new SymfonyAiVendor($tiers, $resolver, $reviewer, self::createStub(Judge::class), $usage, $limit, $clock, self::createStub(ReviewServerAccesses::class));
         $request = new ReviewRequest(

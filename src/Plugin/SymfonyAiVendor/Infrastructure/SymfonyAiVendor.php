@@ -145,23 +145,6 @@ final readonly class SymfonyAiVendor implements Vendor
         return $answering->isTheSameModelAs($this->resolver->configured($project, $tier)) ? null : $answering;
     }
 
-    // A job gets at most the time left in the reviewer's hold less the setup margin, because a verdict after the hold is discarded as late; the time is counted from the vendor's call, as the reviewer's hold starts just before it.
-    private function inTimeLeft(ResolvedModel $answering, ReviewRequest $request, int $seconds): ReviewRequest
-    {
-        $job = $request->job;
-        if (!$job instanceof JobReview || !$this->runsInAJob($answering, $request)) {
-            return $request;
-        }
-
-        return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $request->agentSession, $job->within($seconds));
-    }
-
-    // What is left of the reviewer's hold less the setup margin; no new job starts at 0 or less, because it would have no time of its own.
-    private function jobSecondsLeft(DateTimeImmutable $started): int
-    {
-        return ReviewCeiling::SECONDS - ($this->clock->now()->getTimestamp() - $started->getTimestamp()) - self::JOB_SETUP_SECONDS;
-    }
-
     private function verdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
         $job = $request->job;
@@ -185,6 +168,23 @@ final readonly class SymfonyAiVendor implements Vendor
     private function unstreamedVerdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
         return $this->verdictThrough(new TierRoutedPlatform($this->tiers, $answering, catalog: new UnstreamedModelCatalog()), $reservation, $request);
+    }
+
+    // A job gets at most the time left in the reviewer's hold less the setup margin, because a verdict after the hold is discarded as late; the time is counted from the vendor's call, as the reviewer's hold starts just before it.
+    private function inTimeLeft(ResolvedModel $answering, ReviewRequest $request, int $seconds): ReviewRequest
+    {
+        $job = $request->job;
+        if (!$job instanceof JobReview || !$this->runsInAJob($answering, $request)) {
+            return $request;
+        }
+
+        return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $request->agentSession, $job->within($seconds));
+    }
+
+    // What is left of the reviewer's hold less the setup margin; no new job starts at 0 or less, because it would have no time of its own.
+    private function jobSecondsLeft(DateTimeImmutable $started): int
+    {
+        return ReviewCeiling::SECONDS - ($this->clock->now()->getTimestamp() - $started->getTimestamp()) - self::JOB_SETUP_SECONDS;
     }
 
     // Only Claude Code, because the job's Codex has no tool that reads a file, so every approval of it would be unread, and an API-key provider has no CLI in the review image.
