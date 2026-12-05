@@ -109,7 +109,7 @@ A branch whose `isDeletable()` is false is refused before any call. Then the for
 
 ### Archive
 
-`Core/Git/Contract/BranchArchive` keeps a branch head; `UseCase/ArchiveBranch/MirrorBranchArchive` implements it. Each project has a bare repository at `var/data/branch-archive/<project>.git` (container parameter `intakt.git.branch_archive_directory`, `GitServices::BRANCH_ARCHIVE_DIRECTORY`), under `var/data` because that is where the image keeps its volume. It is not in `var/mirrors/`: the mirror is a cache that is cloned again when lost, so archive refs there would vanish at a container replacement. The project name follows the mirror's folder rule (`Domain/Mirrors`), so a name that would leave the directory is refused.
+`Core/Git/Contract/BranchArchive` keeps a branch head and finds the newest archive of a branch; `UseCase/ArchiveBranch/MirrorBranchArchive` implements it. Each project has a bare repository at `var/data/branch-archive/<project>.git` (container parameter `intakt.git.branch_archive_directory`, `GitServices::BRANCH_ARCHIVE_DIRECTORY`), under `var/data` because that is where the image keeps its volume. It is not in `var/mirrors/`: the mirror is a cache that is cloned again when lost, so archive refs there would vanish at a container replacement. The project name follows the mirror's folder rule (`Domain/Mirrors`), so a name that would leave the directory is refused.
 
 `archive(MirroredHead)` takes the project, the branch and its head commit, under the lock `git-branch-archive-<project>`:
 
