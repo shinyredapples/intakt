@@ -875,7 +875,7 @@ Replace the address with `localhost`, loopback, a documentation address (`192.0.
 
 A path counts only where it starts: at the start of a line, or after whitespace, a quote, `=`, `:`, `,`, `(` (a Markdown link target), `[`, `{`, `<`, `>`, `|`, or the `file://` or `file://localhost` of a local file URL; the bare directories count too.
 
-A URL's user, such as `root` in `mysql://root@db/app`, and a PHP string after the `.` operator, such as `$root.'/home/x'` or `$root . '/home/x'`, are no paths. The spacing decides what is an operator: the `.` has no whitespace on either side, or whitespace on both. A quoted path after a period followed by a space (the end of a sentence, or `$a. '/home/x'`) is reported. The gate allows only the exact container paths of the project's own CI image (a quoted path is compared up to its closing quote, an unquoted one also across a comma), and its own two test files.
+A URL's user, such as `root` in `mysql://root@db/app`, and a PHP string after the `.` operator, such as `$root.'/home/x'` or `$root . '/home/x'`, are no paths. The `.` is an operator only with whitespace on both sides or on neither, so a quoted path after a sentence's period, or in `$a. '/home/x'`, is reported. The gate allows only the exact container paths of the project's own CI image (a quoted path is compared up to its closing quote, an unquoted one also across a comma), and its own two test files.
 
 ## When `bin/check` reports a Symfony AI version that is not pinned
 

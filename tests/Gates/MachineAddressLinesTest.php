@@ -52,11 +52,11 @@ final class MachineAddressLinesTest extends TestCase
         yield 'a backtick path after a sentence' => ['Clone it. `/home/alice/project` holds the work.', 'machine path /home/alice/project'];
         yield 'a quoted path after a sentence' => ['Done. "/root/work" contains the checkout.', 'machine path /root/work'];
         yield 'a quoted path after an ellipsis' => ['and so on... "/opt/tool/bin"', 'machine path /opt/tool/bin'];
-        yield 'a quoted path after a sentence ending in a parenthesis' => ['See the setup step (above). "/root/work" contains the checkout.', 'machine path /root/work'];
-        yield 'a backtick path after a sentence ending in a parenthesis' => ['See the setup step (above). `/home/sample/work` contains the checkout.', 'machine path /home/sample/work'];
-        yield 'a quoted path after a sentence ending in a bracket' => ['See the list [1]. \'/srv/sample/x\' holds it.', 'machine path /srv/sample/x'];
-        yield 'a quoted path after a sentence ending in a quote' => ['It is called "base". "/opt/sample/bin" holds it.', 'machine path /opt/sample/bin'];
-        yield 'a quoted path after a sentence ending in a variable' => ['Set $HOME. "/root/work" holds it.', 'machine path /root/work'];
+        yield 'a quote after a parenthesis' => ['See the setup step (above). "/root/work" contains the checkout.', 'machine path /root/work'];
+        yield 'a backtick after a parenthesis' => ['See the setup step (above). `/home/sample/work` contains the checkout.', 'machine path /home/sample/work'];
+        yield 'a quote after a bracket' => ['See the list [1]. \'/srv/sample/x\' holds it.', 'machine path /srv/sample/x'];
+        yield 'a quote after a quoted word' => ['It is called "base". "/opt/sample/bin" holds it.', 'machine path /opt/sample/bin'];
+        yield 'a quote after a variable' => ['Set $HOME. "/root/work" holds it.', 'machine path /root/work'];
         yield 'a comma inside a directory name' => ['mkdir /home/ci,backup', 'machine path /home/ci,backup'];
         yield 'an escaped space after the container home' => ['mkdir /home/ci\\ backup', 'machine path /home/ci\\'];
         yield 'a path after an input redirection' => ['cat </srv/sample/input', 'machine path /srv/sample/input'];

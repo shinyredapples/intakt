@@ -21,7 +21,7 @@ final readonly class MachineAddressLines
     // Because an unquoted path ends where a shell word, a mount option or a Markdown link ends, these characters close it; a comma does not, since a directory name may hold one.
     private const string UNQUOTED_PATH_ENDS = " \t\r\"'`:()[]<>{};";
 
-    // Because a sentence ends in the same characters as a PHP operand, the spacing decides: the period after an operand is a concatenation only with no whitespace on either side or with whitespace on both.
+    // Because a sentence ends in the same characters as a PHP operand, the spacing decides: a concatenating period has whitespace on both sides or on neither.
     private const string CONCATENATION = '~(?:\$\w+(?:(?:\??->|::)\w+)*|[)\]\'"])(?:\.|\s+\.\s+)$~';
 
     // Because a URL authority such as scheme://root@host is no path, a path follows a URL scheme only after an empty authority or the localhost of a file URL.
