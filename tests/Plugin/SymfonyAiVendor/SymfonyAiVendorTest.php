@@ -712,6 +712,27 @@ final class SymfonyAiVendorTest extends KernelTestCase
         self::assertSame([null, null], [$review->substitute, $review->substituteModel]);
     }
 
+    public function testThePinnedFallbackOfTheSameModelIsReturnedWithTheConfiguredModelItStoodInFor(): void
+    {
+        $review = $this->answeredOnTheOwnProviderBy('owner/primary:two')->review('alpha', Tier::Strong, $this->request());
+
+        self::assertSame(['owner/primary:two', 'owner/primary:one'], [$review->fallbackModel, $review->fallbackFor]);
+    }
+
+    public function testTheConfiguredModelAnsweringIsReturnedWithoutAFallback(): void
+    {
+        $review = $this->answeredOnTheOwnProviderBy('owner/primary:one')->review('alpha', Tier::Strong, $this->request());
+
+        self::assertSame([null, null, null, null], [$review->substitute, $review->substituteModel, $review->fallbackModel, $review->fallbackFor]);
+    }
+
+    public function testAnotherModelOnTheOwnProviderIsReturnedWithoutAFallback(): void
+    {
+        $review = $this->answeredOnTheOwnProviderBy('owner/other:two')->review('alpha', Tier::Strong, $this->request());
+
+        self::assertSame([null, null], [$review->fallbackModel, $review->fallbackFor]);
+    }
+
     public function testTheStartedRowOfAReviewNamesTheModelItsTierResolvedTo(): void
     {
         $ledger = new InMemoryLedger();
