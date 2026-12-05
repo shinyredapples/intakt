@@ -425,24 +425,6 @@ final class GitHubChangeReadsTest extends TestCase
         return new GitHubChangeReads(new PullRequestReads(new GitHubCalls($http, $readings, $tokens), new CheckedInstallationTokens($readBack, $tokens), new NextLinks()), $trust, new NullLogger());
     }
 
-    // The recorded GitHub, except that the first permission reads can fail, because a check that failed once must not be asked again in the same read.
-    private function permissions(MockHttpClient $recorded): MockHttpClient
-    {
-        return new MockHttpClient(function (string $method, string $url, array $options) use ($recorded): ResponseInterface {
-            if (str_ends_with((string) parse_url($url, PHP_URL_PATH), '/permission')) {
-                ++$this->permissionReads;
-
-                if ($this->permissionFailuresLeft > 0) {
-                    --$this->permissionFailuresLeft;
-
-                    return new MockResponse('{}', ['http_code' => 502]);
-                }
-            }
-
-            return $recorded->request($method, $url, $options);
-        }, 'https://api.github.com');
-    }
-
     private function answer(string $url): ResponseInterface
     {
         if ($this->unreachable) {
@@ -462,5 +444,23 @@ final class GitHubChangeReadsTest extends TestCase
         }
 
         return new MockResponse($this->pullBody);
+    }
+
+    // The recorded GitHub, except that the first permission reads can fail, because a check that failed once must not be asked again in the same read.
+    private function permissions(MockHttpClient $recorded): MockHttpClient
+    {
+        return new MockHttpClient(function (string $method, string $url, array $options) use ($recorded): ResponseInterface {
+            if (str_ends_with((string) parse_url($url, PHP_URL_PATH), '/permission')) {
+                ++$this->permissionReads;
+
+                if ($this->permissionFailuresLeft > 0) {
+                    --$this->permissionFailuresLeft;
+
+                    return new MockResponse('{}', ['http_code' => 502]);
+                }
+            }
+
+            return $recorded->request($method, $url, $options);
+        }, 'https://api.github.com');
     }
 }
