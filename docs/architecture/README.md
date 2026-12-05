@@ -95,7 +95,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 ### Builds
 
 - [Build task](build-task.md): `intakt:build:task`, every step from the task to the pushed branch.
-- [Rework decision](build-rework.md): `intakt:build:rework`, whether a sent-back pull request of this install may be reworked, and the three counted runs per pull request.
+- [Rework decision](build-rework.md): `intakt:build:rework`, whether a sent-back pull request of this install may be reworked, the three counted runs per pull request and the builder input assembled for an accepted one.
 - [Outcome causes](outcome-causes.md): the `cause` every outcome that is not a merge records in its ledger row, and where each of the seven is written.
 - [Task sizing](task-sizing.md): `intakt:build:size`, the readiness check and size estimate of one new task, and the split of an oversize task into its parts, once.
 - [Build job](build-job.md): the builder's CLI in a job container and what it returns.
