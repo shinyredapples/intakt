@@ -247,6 +247,15 @@ final class MarkdownReaderTest extends TestCase
         self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
     }
 
+    public function testAMarkerFourColumnsDeepRightAfterAWideItemsTextContinuesThatTextSoItOpensNoComment(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/lazy.md', "12345. Item.\n    - <!--\n\n```\n-->\n```\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/lazy.md'])[0];
+
+        self::assertSame([1, 0, 81], array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
     public function testAMarkerAtTheWideItemsContentStillStartsAnItemThatOpensAComment(): void
     {
         new Filesystem()->dumpFile($this->root.'/docs/wide.md', "12345. Item.\n\n       - <!--\n\n```\n-->\n\nAfter.\n");

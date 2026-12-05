@@ -271,6 +271,13 @@ final class MarkdownPageTest extends TestCase
         self::assertEquals(new MarkdownSummary(0, true), $summary);
     }
 
+    public function testAHeadingAfterNestedListMarkersHoldsNoSummaryWords(): void
+    {
+        $summary = $this->page('# Title', '## In short', '', '- - ### Detail', '', '## Details')->summary();
+
+        self::assertEquals(new MarkdownSummary(0, true), $summary);
+    }
+
     public function testAHeadingIndentedUnderABareListMarkerHoldsNoSummaryWords(): void
     {
         $summary = $this->page('# Title', '## In short', '', '-', '    ### Detail', '', '## Details')->summary();
