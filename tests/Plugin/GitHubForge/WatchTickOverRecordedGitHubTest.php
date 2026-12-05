@@ -138,6 +138,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
     private ?ChangeLabels $steering = null;
 
+    private ?ChangeAuthorship $authorship = null;
+
     private RecordedStatusOfPullRequest $status;
 
     private ReviewStatus $roundStatus = ReviewStatus::InReview;
@@ -309,9 +311,12 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame(0, preg_match_all('/ change_not_handed_to_intakt \{[^}]*pull\\\\\/7/', $events));
     }
 
-    // The first push stops after GitHub created #7 and before `change_opened`, so only the retry writes the record.
+    // The first push stops after GitHub created #7 and before `change_opened`, so only the retry writes the record; it says `updated_own`, which leaves the hand-over to the author the forge names.
     public function testATickRecordsAPullRequestTheAppCreatedBeforeAnInterruptedPushAsHandedToIntakt(): void
     {
+        $authorship = self::createStub(ChangeAuthorship::class);
+        $authorship->method('isCreatedByIntakt')->willReturnCallback(static fn (ChangeId $change): bool => str_ends_with($change->value, '/pull/7'));
+        $this->authorship = $authorship;
         $ledger = self::getContainer()->get(Ledger::class);
         self::assertInstanceOf(Ledger::class, $ledger);
         $records = new PushRecords($ledger);
@@ -330,6 +335,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
         $events = $this->recordedEvents();
         self::assertSame(['POST', 'PATCH'], array_map(static fn (array $write): string => explode(' ', $write[0])[0], $github->writes));
+        self::assertSame(1, preg_match_all('/ change_opened \{[^}]*"opening":"updated_own"/', $events));
         self::assertSame(1, preg_match_all('/ change_handed_to_intakt \{[^}]*pull\\\\\/7/', $events));
     }
 
@@ -407,7 +413,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         }
         $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, $locks, $logger, $this->statusLabels()), $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, self::createStub(ChangeAuthorship::class), $logger, $commands)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses);
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses);
     }
 
     private function recordedEvents(): string
