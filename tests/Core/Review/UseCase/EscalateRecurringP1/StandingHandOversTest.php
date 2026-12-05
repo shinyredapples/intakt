@@ -470,13 +470,17 @@ final class StandingHandOversTest extends KernelTestCase
         $this->outcome();
     }
 
-    public function testAJudgingThatFlagsTheKeyBetweenTwoStandingReadsRefuses(): void
+    // Also at read 4, because a pass ends there and the judged head is not the latest.
+    #[TestWith([3])]
+    #[TestWith([4])]
+    public function testAJudgingThatFlagsTheKeyDuringAStandingOrTheLastReadRefuses(int $during): void
     {
         $this->handedOverOnTheThirdHead();
         $this->judgedAt('d', null);
         $fifth = $this->fixture->startAtHead(self::CHANGE, str_repeat('e', 40));
-        $ledger = new BeforeEachReadMentioning($this->fixture->ledger(), function (int $read) use ($fifth): void {
-            if (3 === $read) {
+        $this->fixture->startAtHead(self::CHANGE, str_repeat('f', 40));
+        $ledger = new BeforeEachReadMentioning($this->fixture->ledger(), function (int $read) use ($during, $fifth): void {
+            if ($during === $read) {
                 $this->judgedOn($fifth, self::KEY);
             }
         });
@@ -579,9 +583,9 @@ final class StandingHandOversTest extends KernelTestCase
 
     private function outcomeWhileJudgedDuringEveryRead(): void
     {
-        $opened = array_map(fn (string $head): string => $this->fixture->startAtHead(self::CHANGE, str_repeat($head, 40)), ['d', 'e', '0', '1', '2']);
+        $opened = array_map(fn (int $head): string => $this->fixture->startAtHead(self::CHANGE, sprintf('%040x', $head)), range(1, 20));
         $ledger = new BeforeEachReadMentioning($this->fixture->ledger(), function (int $read) use ($opened): void {
-            if ($read <= 4) {
+            if ($read < 20) {
                 $this->judgedOn($opened[$read - 1], null);
             }
         });
@@ -640,7 +644,7 @@ final class StandingHandOversTest extends KernelTestCase
         return $last;
     }
 
-    // Rounds kept under the canonical address from before the migration, older than the old-spelling ones (Version20261122100000 keeps both sets): GPT's probes on 1332feefd.
+    // Rounds kept under the canonical address from before the migration, older than the old-spelling ones (Version20261122100000 keeps both sets).
     private function flaggedOnABCUnderAnOldSpelling(): string
     {
         $this->judgedOnPullRequest('a');

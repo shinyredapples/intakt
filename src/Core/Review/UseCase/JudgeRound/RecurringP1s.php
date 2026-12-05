@@ -121,7 +121,7 @@ final readonly class RecurringP1s
         return $waiting;
     }
 
-    // Per spelling, the rounds up to the first one still waiting for its judging, because only the order within one spelling is known; any other round without a judge_done flags nothing and holds up no later round.
+    // Per spelling, the rounds up to the first one still waiting for its judging, because only the order within one spelling is known; another round without a judge_done flags nothing.
     /**
      * @param list<ReviewRound>                    $ofChange
      * @param array<string, array<string, string>> $flagged
