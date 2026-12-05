@@ -208,7 +208,6 @@
     },
     "docs/architecture/dashboard.md": {
       "0931542312a50d07": 1415,
-      "0f7d99488988f160": 224,
       "141443e4e5be47b9": 502,
       "186c46067baa3282": 142,
       "1e2055a45fce0e4a": 345,
@@ -711,7 +710,6 @@
       "d09d3d0c0abeeda8": 219,
       "d57513f3839a2179": 723,
       "d75a6b9ec872e272": 277,
-      "e402ea9aed1542c3": 727,
       "ec02f68c7f10daab": 1757,
       "f214049bc3c68490": 251,
       "f43cca3550c7ad13": 401,
@@ -1495,8 +1493,7 @@
       "339c9f2f67cd1fda": 222,
       "465790c65e4701a5": 391,
       "5abfdf3047688310": 151,
-      "795f686eb3f70b32": 81,
-      "b4c4c4e76c1754ee": 158
+      "795f686eb3f70b32": 81
     },
     "docs/guide/how-intakt-works.md": {
       "018794ce49a13ddb": 353,
@@ -1859,7 +1856,6 @@
       "27ebcfed1c860e91": 89,
       "27f198b069ea3153": 303,
       "2805cfa007cc6ebc": 139,
-      "282d1548a932aec9": 88,
       "28fa7fd6f8605e48": 87,
       "297d8df74503ab7f": 252,
       "29aa52b046aefff5": 190,
@@ -2151,7 +2147,7 @@
   "pages": {
     "docs/guide/a-tour-of-the-dashboard.md": 14743,
     "docs/guide/accounts-and-costs.md": 3007,
-    "docs/guide/demo-walkthrough.md": 1987,
+    "docs/guide/demo-walkthrough.md": 1985,
     "docs/guide/glossary.md": 2246,
     "docs/guide/how-intakt-works.md": 4438,
     "docs/guide/steering-intakt.md": 2395,
