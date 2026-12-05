@@ -30,7 +30,7 @@ final readonly class MarkdownPage
     /** @var array<int, int> */
     private array $fenceIndents;
 
-    /** @var array<int, int> */
+    /** @var array<int, string> */
     private array $fencedItems;
 
     /**
@@ -58,8 +58,7 @@ final readonly class MarkdownPage
         $indents = new MarkdownListIndents();
         // Because a fence indented less than an item's content ends that item, its blanked lines keep their indentation for the list reading.
         $this->fenceIndents = array_map($indents->indent(...), array_filter($fencedLines, static fn (string $line): bool => '' !== trim($line)));
-        // The blanking keeps only the marker of an item that opens with a fence, so its content column comes from the original line.
-        $this->fencedItems = array_map($indents->contentIndent(...), array_filter($fencedLines, static fn (int $index): bool => '' !== trim($blankedLines[$index] ?? ''), ARRAY_FILTER_USE_KEY));
+        $this->fencedItems = array_map(rtrim(...), array_filter($fencedLines, static fn (int $index): bool => '' !== trim($blankedLines[$index] ?? ''), ARRAY_FILTER_USE_KEY));
         $this->kinds = $this->kindsOf($contents);
     }
 

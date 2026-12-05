@@ -20,7 +20,7 @@ final readonly class MarkdownLineKinds
     /**
      * @param list<int>       $quoteIndents
      * @param array<int, int> $fenceIndents
-     * @param array<int, int> $fencedItems
+     * @param array<int, string> $fencedItems
      */
     public function __construct(
         private MarkdownListIndents $indents,
@@ -77,13 +77,10 @@ final readonly class MarkdownLineKinds
             $listsByDepth = $this->outsideQuote($listsByDepth, $depth, $index);
             $previous = $this->previousKind($kinds, $depths, $index);
             $open = $this->indents->within($listsByDepth[$depth] ?? [], $this->fenceIndents[$index] ?? PHP_INT_MAX);
-            $kind = match (true) {
-                isset($tableRows[$index]) => MarkdownLineKind::Table,
-                isset($this->fencedItems[$index]) => MarkdownLineKind::CodeItem,
-                default => $this->kindOf($content, $previous, $open),
-            };
-            $lists = isset($this->fencedItems[$index]) ? [...$open, $this->fencedItems[$index]] : $this->openLists($kind, $content, $open);
-            $listsByDepth = $this->continuesAParagraph($kind, $content, $previous, $open) ? $listsByDepth : $this->listsAfter($listsByDepth, $depth, $lists);
+            // The blanking keeps only the marker of an item that opens with a fence, so the original line gives the item's content column.
+            $content = $this->fencedItems[$index] ?? $content;
+            $kind = isset($tableRows[$index]) ? MarkdownLineKind::Table : $this->kindOf($content, $previous, $open);
+            $listsByDepth = $this->continuesAParagraph($kind, $previous, $this->withinItem($content, $open)) ? $listsByDepth : $this->listsAfter($listsByDepth, $depth, $this->openLists($kind, $content, $open));
             $kinds[] = MarkdownLineKind::CodeItem === $kind ? MarkdownLineKind::Code : $kind;
             $openItems[] = $listsByDepth[$depth] ?? $open;
         }
@@ -158,14 +155,10 @@ final readonly class MarkdownLineKinds
         return $this->indents->outdented($content, $this->indents->innermost($this->indents->within($lists, $this->indents->indent($content))));
     }
 
-    /**
-     * @param list<int> $lists
-     */
-    private function continuesAParagraph(MarkdownLineKind $kind, string $content, MarkdownLineKind $previous, array $lists): bool
+    private function continuesAParagraph(MarkdownLineKind $kind, MarkdownLineKind $previous, string $withinItem): bool
     {
         // A line that continues a paragraph is lazy in CommonMark, so its indentation closes no list item.
-        return MarkdownLineKind::Prose === $kind && MarkdownLineKind::Blank !== $previous
-            && 0 === preg_match(self::COMMENT_START, $this->withinItem($content, $lists));
+        return MarkdownLineKind::Prose === $kind && MarkdownLineKind::Blank !== $previous && 0 === preg_match(self::COMMENT_START, $withinItem);
     }
 
     /**
