@@ -85,6 +85,8 @@ A reviewer's role prompt must come from the owner's panel configuration or the s
 
 Modules hand each other typed objects: the `phpstan` gate refuses plain arrays in a public `Contract/` signature; a list of objects passes ([arrays in a contract](../reference/user-manual.md#when-bincheck-reports-an-array-in-a-contract)).
 
+The `addresses` check refuses a private network address or a path into a machine's home or service folders in any tracked file. Use `localhost`, a documentation address such as `192.0.2.10`, or a relative path ([details](../reference/user-manual.md#when-bincheck-reports-a-machine-address)).
+
 Every setting, option and rule is in the [complete reference](../reference/user-manual.md).
 
 The `left-undone` check of `bin/check` refuses a new TODO, FIXME or XXX comment in the PHP, Twig, JavaScript, shell and YAML lines a change adds.
