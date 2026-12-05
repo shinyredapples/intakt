@@ -2031,6 +2031,14 @@ Two errors after the job are the exception: a job whose end Intakt could not wri
 
 The mirror refresh before the job, the regression tests of a bug and the pull request text check after it are not part of the time. Runs recorded before Intakt measured the job are not counted. Checks a builder runs inside its build job, and CI on the pushed head, are not counted. See [Full check runs per task](../architecture/check-runs.md).
 
+### Deciding a rework
+
+`php bin/console intakt:build:rework <project> <pull request number>` decides whether a pull request may be reworked, and records the decision in the ledger. It starts no build, and nothing runs it on its own yet. It merges, reviews and labels nothing.
+
+It accepts only an open pull request that the forge says this install opened, whose current head has a failed CI run (the newest run of each workflow counts) or a review of the loop asking for changes on that exact head. It prints `rework accepted: run <n> of 3`, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `nothing_to_rework` or `run_limit_reached`, and then exits with 1.
+
+Only accepted decisions count as runs. After the third, every further request is refused with `run_limit_reached`, and the first such refusal also records that the task needs a person, one notice for the owner. When the forge cannot be read, another decision of the same pull request is running or the ledger refuses the record, it prints `rework not decided: <message>`, exits with 1 and records nothing. See [Rework decision](../architecture/build-rework.md).
+
 ## Sizing a new task
 
 `php bin/console intakt:build:size <project> <issue number>` reads one open issue and asks a model once (twice for the small-pool split below), with no tools, whether the task is ready (it states an observable result, an acceptance condition and a single outcome) and how big the change is: `small`, `medium`, `large`, or `split` for a task that is too big for one build. Only an issue intake would take is sized: it carries the project's eligibility label, applied by an account with write access, it does not carry the `idea` label, and its author and last editor have write access; any other issue fails the command before a call, and so does one whose labels or body changed while it was read.
