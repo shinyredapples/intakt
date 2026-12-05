@@ -229,6 +229,8 @@ final class DocsGateTest extends SandboxTestCase
             'a list item opening a comment over several lines' => ["## In short\n\n- <!--\n  a summary\n  comes here\n  -->"],
             'a second comment opened on the line that closes the first' => ["## In short\n\n<!--\nfirst\n--> <!--\nhidden words only\n-->"],
             'a heading inside a list item' => ["## In short\n\n- ### Detail"],
+            'a heading indented under a bare list marker' => ["## In short\n\n-\n    ### Detail"],
+            'a heading indented into a list item after a blank line' => ["## In short\n\n- \n\n    ### Detail"],
         ];
     }
 

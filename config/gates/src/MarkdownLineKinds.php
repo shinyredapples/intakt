@@ -97,7 +97,7 @@ final readonly class MarkdownLineKinds
         return match (true) {
             '' === trim($content) => MarkdownLineKind::Blank,
             $this->startsIndentedCode($content, $previous, $lists) => MarkdownLineKind::Code,
-            1 === preg_match(self::HEADING, $content) => MarkdownLineKind::Heading,
+            1 === preg_match(self::HEADING, $this->withinItem($content, $lists)) => MarkdownLineKind::Heading,
             1 === preg_match(self::THEMATIC_BREAK, $content) => MarkdownLineKind::Break,
             $this->indents->startsItem($content, $previous, $lists) => $this->indents->opensWithCode($content) ? MarkdownLineKind::CodeItem : MarkdownLineKind::ListItem,
             default => MarkdownLineKind::Prose,
@@ -112,6 +112,15 @@ final readonly class MarkdownLineKinds
         // CommonMark: indented code cannot interrupt a paragraph, and inside a list item it starts four columns past the item's content.
         return $this->indents->indent($content) >= $this->indents->innermost($lists) + 4
             && !$previous->isText();
+    }
+
+    /**
+     * @param list<int> $lists
+     */
+    private function withinItem(string $content, array $lists): string
+    {
+        // Because CommonMark reads an item's lines from its content column, "-" and then "    ### Detail" holds a heading in the item.
+        return $this->indents->outdented($content, $this->indents->innermost($this->indents->within($lists, $this->indents->indent($content))));
     }
 
     private function continuesAParagraph(MarkdownLineKind $kind, MarkdownLineKind $previous): bool

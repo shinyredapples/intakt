@@ -271,6 +271,20 @@ final class MarkdownPageTest extends TestCase
         self::assertEquals(new MarkdownSummary(0, true), $summary);
     }
 
+    public function testAHeadingIndentedUnderABareListMarkerHoldsNoSummaryWords(): void
+    {
+        $summary = $this->page('# Title', '## In short', '', '-', '    ### Detail', '', '## Details')->summary();
+
+        self::assertEquals(new MarkdownSummary(0, true), $summary);
+    }
+
+    public function testHashesIndentedFourSpacesOutsideAListStillContinueTheParagraph(): void
+    {
+        $summary = $this->page('# Title', '## In short', '', 'One two', '    ### three', '', '## Details')->summary();
+
+        self::assertEquals(new MarkdownSummary(3, true), $summary);
+    }
+
     public function testAListItemOfProseStillHoldsItsSummaryWords(): void
     {
         $summary = $this->page('# Title', '## In short', '', '- One two.', '', '## Details')->summary();
