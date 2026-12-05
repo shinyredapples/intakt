@@ -258,11 +258,65 @@ final class MarkdownReaderTest extends TestCase
 
     public function testAMarkerAtTheWideItemsContentStillStartsAnItemThatOpensAComment(): void
     {
-        new Filesystem()->dumpFile($this->root.'/docs/wide.md', "12345. Item.\n\n       - <!--\n\n```\n-->\n\nAfter.\n");
+        new Filesystem()->dumpFile($this->root.'/docs/wide.md', "12345. Item.\n\n       - <!--\n\n         ```\n         -->\n\nAfter.\n");
 
         $page = $this->reader()->pages($this->root, ['docs/wide.md'])[0];
 
         self::assertSame(['Item.', '<!--', '``` -->', 'After.'], array_map(static fn (MarkdownParagraph $paragraph): string => $paragraph->text, $page->paragraphs()));
+    }
+
+    public function testACommentOpenedOnAListMarkerEndsWithItsItemSoATopLevelFenceAfterItOpensACodeBlock(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/item.md', "- <!--\n\n```\n-->\n```\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/item.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testACommentOpenedOnANestedMarkerEndsWithItsItemSoATopLevelFenceAfterItOpensACodeBlock(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/nested.md', "- a\n  - <!--\n\n```\n-->\n```\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/nested.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testACommentOpenedInAQuoteEndsWithTheQuoteSoAFenceAfterItOpensACodeBlock(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/quoted.md', "> <!--\n\n```\n-->\n```\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/quoted.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testATopLevelQuoteAfterAListEndsTheListSoADeepMarkerAfterTheQuoteOpensNoComment(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/quote.md', "- Item.\n> Aside.\n    - <!--\n\n```\n-->\n```\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/quote.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testACommentAfterNestedMarkersOpensInTheInnermostItemSoAFenceInsideItOpensNoCodeBlock(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/nested.md', "- - <!--\n    ```\n    -->\n\n    ".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/nested.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testAMarkerFourColumnsDeepRightAfterAWideItemsTextHidesNoSummaryParagraphs(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/lazy.md', "## In short\n\n12345. Brief.\n    - <!--\n\n".trim(str_repeat('word ', 60))."\n\n".trim(str_repeat('word ', 60))."\n\n## Details\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/lazy.md'])[0];
+
+        self::assertSame(121, $page->summary()?->words);
     }
 
     public function testAFenceOpenedOnASiblingMarkerStartsAnItemThatHoldsTheHeadingAfterIt(): void

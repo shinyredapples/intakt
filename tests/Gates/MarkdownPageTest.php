@@ -278,6 +278,20 @@ final class MarkdownPageTest extends TestCase
         self::assertEquals(new MarkdownSummary(0, true), $summary);
     }
 
+    public function testACommentOpenedOnAListMarkerEndsWithItsItemSoTheTextAfterItCountsAsSummaryWords(): void
+    {
+        $summary = $this->page('## In short', '', 'Brief.', '', '- <!--', '', $this->words(120), '', '## Details')->summary();
+
+        self::assertEquals(new MarkdownSummary(121, true), $summary);
+    }
+
+    public function testACommentOpenedOnAListMarkerStaysOpenOverLinesIndentedToItsItem(): void
+    {
+        $summary = $this->page('## In short', '', 'Brief.', '', '- <!--', '', '  '.$this->words(120), '  -->', '', '## Details')->summary();
+
+        self::assertEquals(new MarkdownSummary(1, true), $summary);
+    }
+
     public function testAHeadingIndentedUnderABareListMarkerHoldsNoSummaryWords(): void
     {
         $summary = $this->page('# Title', '## In short', '', '-', '    ### Detail', '', '## Details')->summary();
