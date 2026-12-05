@@ -25,7 +25,7 @@ final class JudgingAfterHeadHandOverTest extends KernelTestCase
 {
     private RoundFixture $fixture;
 
-    public function testJudgingANewRoundThatFlagsOnlyAnotherKeyOnTheHandedOverHeadReusesNoKeptVerdict(): void
+    public function testJudgingANewRoundThatFlagsOnlyAnotherKeyOnTheHandedOverHeadReusesNoKeptVerdictAndQueuesNoEscalation(): void
     {
         $b = $this->handedOverOnC();
         $this->fixture->keptVerdicts()->keep('second', new EscalationVerdict(EscalationOutcome::Confirmed, 'Seeded.'), $b);
@@ -35,17 +35,6 @@ final class JudgingAfterHeadHandOverTest extends KernelTestCase
 
         self::assertNotContains(LedgerEventKind::EscalationVerdictReused, $this->fixture->ledgerKinds());
         self::assertCount($queued, $this->fixture->escalations->messages);
-    }
-
-    public function testJudgingANewRoundThatFlagsOnlyAnotherKeyOnTheHandedOverHeadQueuesNoEscalation(): void
-    {
-        $this->handedOverOnC();
-        $queued = count($this->fixture->escalations->messages);
-
-        $this->judged($this->startedAt('c'), ['F2' => 'second']);
-
-        self::assertCount($queued, $this->fixture->escalations->messages);
-        self::assertNotContains(LedgerEventKind::EscalationVerdictReused, $this->fixture->ledgerKinds());
     }
 
     protected function setUp(): void

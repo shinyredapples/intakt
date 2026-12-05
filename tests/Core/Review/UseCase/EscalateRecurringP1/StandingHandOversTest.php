@@ -10,6 +10,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\EscalationStillPending;
 use Intakt\Core\Review\Contract\RecurringP1HandedOver;
 use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
+use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\StandingHandOvers;
 use Intakt\Core\Review\UseCase\JudgeRound\RecordRecurringP1s;
@@ -482,6 +483,26 @@ final class StandingHandOversTest extends KernelTestCase
         $ledger = new BeforeEachReadMentioning($this->fixture->ledger(), function (int $read) use ($during, $fifth): void {
             if ($during === $read) {
                 $this->judgedOn($fifth, self::KEY);
+            }
+        });
+
+        $this->expectException(TaskHandedOverOnRecurringP1::class);
+
+        $this->fixture->escalationsOfChange($ledger)->outcomeAtLatestHead('alpha', self::CHANGE);
+    }
+
+    // Head e still waits for its judging when f is opened and judged with the key during the recount of read 4.
+    public function testOpeningAFlaggingHeadDuringTheFinalReadRestoresTheHold(): void
+    {
+        $this->handedOverOnTheThirdHead();
+        $this->judgedAt('d', null);
+        $waiting = $this->fixture->round($this->fixture->startAtHead(self::CHANGE, str_repeat('e', 40)));
+        $waiting->moveTo(RoundState::Complete->value);
+        $waiting->keepReportedFindings('[]');
+        $this->fixture->entities->flush();
+        $ledger = new BeforeEachReadMentioning($this->fixture->ledger(), function (int $read): void {
+            if (4 === $read) {
+                $this->fixture->recordRecurringP1s($this->fixture->ledger())->of($this->fixture->round($this->judgedAt('f', self::KEY)));
             }
         });
 

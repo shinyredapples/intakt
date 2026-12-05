@@ -66,10 +66,11 @@ final readonly class EscalationsOfChange implements ChangeEscalations
             $mentions = $this->ledger->readMentioning(new Mentions(...$this->idsOf($ofChange)));
             $events = $this->eventsOf($this->roundsAtTheHeadOf($latest, $ofChange), $mentions);
             $refusal = $this->handOvers->refusalStandingIn($ofChange, $change);
+            $recount = iterator_count($this->ledger->readMentioning(new Mentions(...$this->idsOf($ofChange))));
             $reread = $this->rounds->ofEverySpelling($project, $change);
 
             // Only when nothing naming the change's rounds was appended, because the refusal and the outcome must come from one state.
-            if ([iterator_count($this->ledger->readMentioning(new Mentions(...$this->idsOf($ofChange)))), ...$this->idsOf($reread)] === [iterator_count($mentions), ...$this->idsOf($ofChange)]) {
+            if ([$recount, ...$this->idsOf($reread)] === [iterator_count($mentions), ...$this->idsOf($ofChange)]) {
                 return $refusal instanceof TaskHandedOverOnRecurringP1 ? throw $refusal : $this->outcomeIn($events, $change);
             }
 
