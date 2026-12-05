@@ -155,6 +155,8 @@ The title is untrusted text, so it is never printed as it is: each control chara
 
 The same file gives `OpenPullRequestOfTask` (and only it, because the watcher's tests list their own recording) `tests/Core/Build/LocalOpenChanges` as its `OpenChanges`, which lists every change a `change_opened` event of the project records, because a local git remote never closes one; so a second run of the same task on such an install is refused.
 
+It also gives the rework decision of `intakt:build:rework` its recorded pull requests, `tests/Core/Build/RecordedSentBackPullRequests` from the file `REWORK_RECORDING` names ([Rework decision](build-rework.md#the-test-environment)).
+
 Tests:
 
 - `BuildTaskTest`, the start of a run: the task read through `readOpen()` and never the listing, a named umbrella failing the `task` step and running no other step while another task goes on, one run id for every step row of a run, the issue read and the `task` row while the task's start lock is held and the lock free after the run.
