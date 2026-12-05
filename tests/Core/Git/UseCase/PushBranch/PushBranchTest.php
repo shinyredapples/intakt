@@ -409,7 +409,7 @@ final class PushBranchTest extends TestCase
 
     public function testNothingIsPushedWhenTheRemotesDefaultBranchChangesWhileThePushIntentIsRecorded(): void
     {
-        $this->scenario->ledger->afterAppend = fn (LedgerEvent $event) => LedgerEventKind::PushIntended === $event->kind ? $this->scenario->makeTheRemotesDefault('trunk') : null;
+        $this->scenario->ledger->afterAppending(LedgerEventKind::PushIntended, fn () => $this->scenario->makeTheRemotesDefault('trunk'));
 
         $this->assertRefused(fn () => $this->scenario->push()->push($this->scenario->request()));
 
