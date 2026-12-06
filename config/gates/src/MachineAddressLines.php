@@ -8,7 +8,8 @@ use PhpToken;
 
 final readonly class MachineAddressLines
 {
-    private const string IPV4 = '~(?<![\w.])\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?!\w|\.\d)~';
+    // Because Markdown emphasis wraps an address in `_`, an underscore does not join it to a word.
+    private const string IPV4 = '~(?<![\dA-Za-z.])\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?![\dA-Za-z]|\.\d)~';
 
     // Without the leading slash, so this file is no match.
     private const array REFUSED_PATH_ROOTS = ['home', 'srv', 'opt', 'root'];
@@ -16,11 +17,11 @@ final readonly class MachineAddressLines
     // Because only real container paths may pass: exact paths of the CI image, never a prefix.
     private const array CONTAINER_PATHS = ['home/ci'];
 
-    // Because the check fails closed, only a character that could join a longer path stops a start.
-    private const string PATH_CONTINUES = '#[\w.\-~/]$#';
+    // Because the check fails closed, only characters that could join a longer path stop a start.
+    private const string PATH_RUN = '#[\w.\-~/]*$#';
 
-    // Because Linux reads `/./`, `/../` and repeated separators before a root as the root itself, while `//root@` names a URL user.
-    private const string RESOLVED_SEGMENTS = '#(?:/\.{0,2})+$#';
+    // Because `scheme://` followed by a name is a URL authority, such as the user of `mysql://root@db`, not a path.
+    private const string URL_AUTHORITY = '#^//(?!/)|^/$#';
 
     private const string QUOTES = "\"'`";
 
@@ -90,13 +91,14 @@ final readonly class MachineAddressLines
     // Because Linux skips `.` segments and repeated separators and climbs at `..`, while the raw text stays checked as well.
     private function resolved(): string
     {
-        if (!str_starts_with($this->text, '/')) {
-            return $this->text;
-        }
+        return str_starts_with($this->text, '/') ? self::resolvedPath($this->text) : $this->text;
+    }
 
+    private static function resolvedPath(string $absolutePath): string
+    {
         $segments = [];
 
-        foreach (explode('/', $this->text) as $segment) {
+        foreach (explode('/', $absolutePath) as $segment) {
             match ($segment) {
                 '', '.' => null,
                 '..' => array_pop($segments),
@@ -207,19 +209,27 @@ final readonly class MachineAddressLines
         return [substr($rest, 0, $length), substr($rest, $length + (null === $quote ? 0 : 1))];
     }
 
+    // Because Linux reads `/tmp/../`, `/./` or `//` before a root as the root itself, an absolute run that resolves to `/` starts the path.
     private function startsAPath(string $line, int $offset): bool
     {
         $before = substr($line, 0, $offset);
-
-        if (1 === preg_match(self::RESOLVED_SEGMENTS, $before, $segments) && '/' !== $segments[0]) {
-            $before = substr($before, 0, -strlen($segments[0]));
-        }
 
         if ('' === $before || 1 === preg_match(self::LOCAL_AUTHORITY, $before)) {
             return true;
         }
 
-        return 1 !== preg_match(self::PATH_CONTINUES, $before);
+        preg_match(self::PATH_RUN, $before, $run);
+        $prefix = substr($before, 0, strlen($before) - strlen($run[0]));
+
+        if ('' === $run[0]) {
+            return true;
+        }
+
+        if (!str_starts_with($run[0], '/') || (str_ends_with($prefix, ':') && 1 === preg_match(self::URL_AUTHORITY, $run[0]))) {
+            return false;
+        }
+
+        return '/' === self::resolvedPath($run[0]);
     }
 
     private function isContainerPath(string $path, string $after, string $before): bool
