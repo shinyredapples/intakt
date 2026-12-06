@@ -8,10 +8,13 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\PushedHead;
+use Intakt\Core\Lanes\Domain\ReviewCap;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRun;
@@ -42,6 +45,9 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(ReviewLaneHeads::class)]
 #[UsesClass(ReviewLaneHead::class)]
 #[UsesClass(PushedHead::class)]
+#[UsesClass(HeadWait::class)]
+#[UsesClass(ReviewCapAdmission::class)]
+#[UsesClass(ReviewCap::class)]
 final class LookAtQueuedHeadTest extends KernelTestCase
 {
     // The recorded GitHub answers' head, because the mapping keeps only the runs of the head it was asked about.
@@ -143,11 +149,139 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         self::assertSame([HeadLook::Finished, '10:00:00', null], [$look, $this->queued()->lookAgainAt->format('H:i:s'), $this->queued()->pendingSince]);
     }
 
-    public function testAFailedRunFinishesTheHeadWhileAnotherStillRuns(): void
+    public function testALookThatFindsCiFinishedRecordsWhenSoTheHeadWaitsForAReviewer(): void
     {
         $this->queue();
 
-        self::assertSame(HeadLook::Finished, $this->lookWith($this->answering(CiRunState::Failed, CiRunState::Unfinished))($this->queued()));
+        $this->lookWith($this->answering(CiRunState::Succeeded))($this->queued());
+
+        self::assertSame(['10:00:00', [HeadWait::ForReviewer]], [$this->queued()->ciFinishedAt?->format('H:i:s'), $this->heads()->waits()]);
+    }
+
+    public function testALookThatFindsCiPendingLeavesTheHeadWaitingForCi(): void
+    {
+        $this->queue();
+
+        $this->lookWith($this->answering(CiRunState::Unfinished))($this->queued());
+
+        self::assertSame([null, [HeadWait::ForCi]], [$this->queued()->ciFinishedAt, $this->heads()->waits()]);
+    }
+
+    public function testAFailedRunFailsTheHeadWhileAnotherStillRuns(): void
+    {
+        $this->queue();
+
+        self::assertSame(HeadLook::Failed, $this->lookWith($this->answering(CiRunState::Failed, CiRunState::Unfinished))($this->queued()));
+    }
+
+    public function testALookThatFindsCiFailedLeavesTheHeadOutOfTheReviewCap(): void
+    {
+        $this->queue();
+
+        $this->lookWith($this->answering(CiRunState::Failed))($this->queued());
+
+        self::assertTrue(new ReviewCapAdmission($this->heads(), 1, new NullLogger())->admitsABuildInto(1));
+    }
+
+    public function testALookThatFindsCiFailedRecordsNoFinishedCiAndNoLookAgainTime(): void
+    {
+        $this->queue();
+
+        $this->lookWith($this->answering(CiRunState::Succeeded, CiRunState::Failed))($this->queued());
+
+        self::assertSame([null, null, '10:00:00', [HeadWait::ForCi]], [$this->queued()->ciFinishedAt, $this->queued()->pendingSince, $this->queued()->lookAgainAt->format('H:i:s'), $this->heads()->waits()]);
+    }
+
+    // The red run is another workflow's, because a late workflow turns a green head red just as a rerun does.
+    public function testAGreenHeadWhoseLaterLookFindsRedCiLeavesTheReviewCap(): void
+    {
+        $this->queue();
+        $green = $this->ciRun(CiRunState::Succeeded);
+        $red = new CiRun(new CiRunOrigin('late', 'pull_request', new ChangeId('7')), CiRunState::Failed, $this->clock->now());
+        $look = $this->lookWith($this->answeringInTurn([$green], [$green, $red]));
+        $admission = new ReviewCapAdmission($this->heads(), 1, new NullLogger());
+        $first = $look($this->queued());
+        $refused = !$admission->admitsABuildInto(1);
+
+        $second = $look($this->queued());
+
+        self::assertSame([HeadLook::Finished, true, HeadLook::Failed, null, [HeadWait::ForCi]], [$first, $refused, $second, $this->queued()->ciFinishedAt, $this->heads()->waits()]);
+        self::assertTrue($admission->admitsABuildInto(1));
+    }
+
+    public function testAGreenHeadWhoseLaterLookFindsARunningRerunKeepsHoldingTheReviewCap(): void
+    {
+        $this->queue();
+        $look = $this->lookWith($this->answeringInTurn([$this->ciRun(CiRunState::Succeeded)], [$this->ciRun(CiRunState::Succeeded), $this->ciRun(CiRunState::Unfinished)]));
+        $look($this->queued());
+
+        $later = $look($this->queued());
+
+        self::assertSame([HeadLook::Pending, '10:00:00', [HeadWait::ForReviewer]], [$later, $this->queued()->ciFinishedAt?->format('H:i:s'), $this->heads()->waits()]);
+    }
+
+    public function testAGreenHeadWhoseLaterLookFindsNoRunsKeepsHoldingTheReviewCap(): void
+    {
+        $this->queue();
+        $look = $this->lookWith($this->answeringInTurn([$this->ciRun(CiRunState::Succeeded)], []));
+        $look($this->queued());
+
+        $later = $look($this->queued());
+
+        self::assertSame([HeadLook::NoRuns, [HeadWait::ForReviewer]], [$later, $this->heads()->waits()]);
+    }
+
+    public function testAGreenHeadWhoseLaterCiReadFailsKeepsHoldingTheReviewCap(): void
+    {
+        $this->queue();
+        $this->lookWith($this->answering(CiRunState::Succeeded))($this->queued());
+
+        $later = $this->lookWith($this->failing())($this->queued());
+
+        self::assertSame([HeadLook::Unread, [HeadWait::ForReviewer]], [$later, $this->heads()->waits()]);
+    }
+
+    public function testAHeadThatTurnedRedHoldsTheReviewCapAgainOnceALookFindsItGreen(): void
+    {
+        $this->queue();
+        $look = $this->lookWith($this->answeringInTurn([$this->ciRun(CiRunState::Succeeded)], [$this->ciRun(CiRunState::Failed)], [$this->ciRun(CiRunState::Succeeded)]));
+        $look($this->queued());
+        $look($this->queued());
+        $this->clock->sleep(60);
+
+        $look($this->queued());
+
+        self::assertSame(['10:01:00', [HeadWait::ForReviewer]], [$this->queued()->ciFinishedAt?->format('H:i:s'), $this->heads()->waits()]);
+    }
+
+    // The newer turn runs whole inside the older turn's read, because that is the order in which the older red read could erase the newer green one; the re-run keeps the red run's start time and number, as a re-run on GitHub does.
+    public function testAnOlderRedReadWrittenAfterANewerGreenReRunLeavesTheHeadHoldingTheReviewCap(): void
+    {
+        $this->queue();
+        $red = $this->ciRun(CiRunState::Failed);
+        $rerun = new CiRun($red->origin, CiRunState::Succeeded, $red->startedAt, $red->number);
+        $newer = $this->lookWith($this->answeringInTurn([$rerun]));
+        $older = $this->lookWith($this->answeringAfter($newer, $this->queued(), [$red]));
+
+        $look = $older($this->queued());
+
+        self::assertSame([HeadLook::Failed, '10:00:01', [HeadWait::ForReviewer]], [$look, $this->queued()->ciFinishedAt?->format('H:i:s'), $this->heads()->waits()]);
+        self::assertFalse(new ReviewCapAdmission($this->heads(), 1, new NullLogger())->admitsABuildInto(1));
+    }
+
+    // Another check's unchanged run is in both reads, because a newest-run order key would let it hide which read is newer.
+    public function testAnOlderGreenReadWrittenAfterANewerRedReadLeavesTheHeadOutOfTheReviewCap(): void
+    {
+        $this->queue();
+        $green = $this->ciRun(CiRunState::Succeeded);
+        $other = new CiRun(new CiRunOrigin('other', 'pull_request', new ChangeId('7')), CiRunState::Succeeded, $this->clock->now());
+        $red = new CiRun($green->origin, CiRunState::Failed, $green->startedAt);
+        $newer = $this->lookWith($this->answeringInTurn([$red, $other]));
+        $older = $this->lookWith($this->answeringAfter($newer, $this->queued(), [$green, $other]));
+
+        $look = $older($this->queued());
+
+        self::assertSame([HeadLook::Finished, null, [HeadWait::ForCi]], [$look, $this->queued()->ciFinishedAt, $this->heads()->waits()]);
     }
 
     protected function setUp(): void
@@ -166,6 +300,17 @@ final class LookAtQueuedHeadTest extends KernelTestCase
     {
         $forge = self::createStub(HeadChecks::class);
         $forge->method('ciStateOf')->willReturn(new CiState(new CommitId(self::HEAD), array_values(array_map($this->ciRun(...), $states))));
+
+        return $forge;
+    }
+
+    /**
+     * @param list<CiRun> ...$looks
+     */
+    private function answeringInTurn(array ...$looks): HeadChecks
+    {
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willReturn(...array_map(static fn (array $runs): CiState => new CiState(new CommitId(self::HEAD), $runs), array_values($looks)));
 
         return $forge;
     }
@@ -205,6 +350,23 @@ final class LookAtQueuedHeadTest extends KernelTestCase
     private function lookWith(HeadChecks $forge): LookAtQueuedHead
     {
         return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger());
+    }
+
+    // A second later, so the newer look's finished moment shows which look set the mark; the order itself comes from the looks' numbers.
+    /**
+     * @param list<CiRun> $runs
+     */
+    private function answeringAfter(LookAtQueuedHead $newer, ReviewLaneHead $read, array $runs): HeadChecks
+    {
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willReturnCallback(function () use ($newer, $read, $runs): CiState {
+            $this->clock->sleep(1);
+            $newer($read);
+
+            return new CiState(new CommitId(self::HEAD), $runs);
+        });
+
+        return $forge;
     }
 
     private function queued(): ReviewLaneHead
