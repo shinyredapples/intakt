@@ -145,7 +145,7 @@ Only the page's own "In short" heading counts, not one inside a quote, a list it
 
 The reader is not a full CommonMark parser. It does not handle fenced code inside a blockquote, or setext titles (a title underlined with `===` or `---`). Inside list items it handles plain prose, indented or fenced code, headings and HTML comments, and no other nested construct.
 
-It reads one quote inside an item, or one item inside a quote; a quote inside an item inside a quote (`- > - > text`) carried to the next line is out of its scope, so a heading, comment or paragraph there may be read wrongly.
+It reads one quote inside an item, or one item inside a quote. Three or more nested quotes and items carried to the next line are out of its scope (`- > - text`, `- > - > text`), so a heading, comment or paragraph there may be read wrongly.
 
 ### Typed objects across module boundaries
 
