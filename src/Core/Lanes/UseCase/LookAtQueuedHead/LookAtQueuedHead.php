@@ -37,6 +37,10 @@ final readonly class LookAtQueuedHead
             $this->heads->recordPending($queued, $now);
         }
 
+        if (HeadLook::Finished === $look) {
+            $this->heads->recordFinished($queued, $now);
+        }
+
         if ($look->looksAgain()) {
             $this->heads->lookAgainAt($queued, $this->lookAgainAfter($now));
         }

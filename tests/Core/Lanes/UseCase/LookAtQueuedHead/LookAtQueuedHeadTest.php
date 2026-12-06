@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
@@ -42,6 +43,7 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(ReviewLaneHeads::class)]
 #[UsesClass(ReviewLaneHead::class)]
 #[UsesClass(PushedHead::class)]
+#[UsesClass(HeadWait::class)]
 final class LookAtQueuedHeadTest extends KernelTestCase
 {
     // The recorded GitHub answers' head, because the mapping keeps only the runs of the head it was asked about.
@@ -141,6 +143,24 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         $look = $this->lookWith($this->answering(CiRunState::Succeeded))($this->queued());
 
         self::assertSame([HeadLook::Finished, '10:00:00', null], [$look, $this->queued()->lookAgainAt->format('H:i:s'), $this->queued()->pendingSince]);
+    }
+
+    public function testALookThatFindsCiFinishedRecordsWhenSoTheHeadWaitsForAReviewer(): void
+    {
+        $this->queue();
+
+        $this->lookWith($this->answering(CiRunState::Succeeded))($this->queued());
+
+        self::assertSame(['10:00:00', [HeadWait::ForReviewer]], [$this->queued()->ciFinishedAt?->format('H:i:s'), $this->heads()->waits()]);
+    }
+
+    public function testALookThatFindsCiPendingLeavesTheHeadWaitingForCi(): void
+    {
+        $this->queue();
+
+        $this->lookWith($this->answering(CiRunState::Unfinished))($this->queued());
+
+        self::assertSame([null, [HeadWait::ForCi]], [$this->queued()->ciFinishedAt, $this->heads()->waits()]);
     }
 
     public function testAFailedRunFinishesTheHeadWhileAnotherStillRuns(): void

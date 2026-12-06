@@ -25,6 +25,10 @@ use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
+use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\Domain\ReviewLaneHead;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
+use Psr\Log\NullLogger;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Walk;
@@ -60,6 +64,9 @@ use Symfony\Component\Workflow\WorkflowInterface;
 #[UsesClass(LaneTaskTransition::class)]
 #[UsesClass(LaneTaskStateMachine::class)]
 #[UsesClass(LaneTaskMarkingStore::class)]
+#[UsesClass(ReviewCapAdmission::class)]
+#[UsesClass(ReviewLaneHeads::class)]
+#[UsesClass(ReviewLaneHead::class)]
 #[UsesClass(Walk::class)]
 #[UsesClass(ProjectsWithAShare::class)]
 #[UsesClass(ShareStanding::class)]
@@ -288,7 +295,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $this->first->executeStatement('PRAGMA busy_timeout=0');
         $this->second->executeStatement('PRAGMA busy_timeout=0');
         $manager = $this->managerOn($this->first);
-        new SchemaTool($manager)->createSchema([$manager->getClassMetadata(LaneTask::class), $manager->getClassMetadata(BuildSlot::class), $manager->getClassMetadata(BuildStart::class)]);
+        new SchemaTool($manager)->createSchema([$manager->getClassMetadata(LaneTask::class), $manager->getClassMetadata(BuildSlot::class), $manager->getClassMetadata(BuildStart::class), $manager->getClassMetadata(ReviewLaneHead::class)]);
     }
 
     private function alwaysPicking(Task $task): WorkSource
@@ -314,7 +321,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         });
         $interleaved->method('apply')->willReturnCallback($workflow->apply(...));
 
-        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $interleaved, 2, ['demo' => 100], new MockClock());
+        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $interleaved, 2, ['demo' => 100], new MockClock(), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, new NullLogger()));
     }
 
     /**
@@ -407,7 +414,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $workflow = self::getContainer()->get('state_machine.lane_task');
         self::assertInstanceOf(WorkflowInterface::class, $workflow);
 
-        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $workflow, 2, ['alpha' => 50, 'beta' => 50], new MockClock(self::WEDNESDAY));
+        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $workflow, 2, ['alpha' => 50, 'beta' => 50], new MockClock(self::WEDNESDAY), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, new NullLogger()));
     }
 
     /**
