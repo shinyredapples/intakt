@@ -16,6 +16,7 @@ use Intakt\Core\Review\Contract\DocsPages;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewerConversation;
+use Intakt\Core\Review\Contract\ReviewJobFailed;
 use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Core\Review\Contract\Verdict;
@@ -121,6 +122,11 @@ final readonly class ReviewWithReviewerHandler
             throw ReviewerMovesToAnotherAccount::now();
         } catch (VerdictUnreadable $unreadable) {
             $this->leases->recordFailure($reviewer, $unreadable->keySafeInWords() ?? $unreadable::class);
+
+            return;
+            // A failure whatever the probes say, because a job that timed out or failed ended for a reason Intakt saw itself, so it is never taken for an outage and never retried.
+        } catch (ReviewJobFailed $failed) {
+            $this->leases->recordFailure($reviewer, $failed->keySafeInWords());
 
             return;
         } catch (AgentSessionNotFound) {
