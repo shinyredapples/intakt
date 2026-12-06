@@ -10,8 +10,8 @@ use Closure;
 final readonly class WaitingTasks
 {
     /**
-     * @param list<QueuedIssue>                       $open
-     * @param Closure(QueuedIssue, int): list<int>    $standsFor
+     * @param list<QueuedIssue>                    $open
+     * @param Closure(QueuedIssue, int): list<int> $standsFor
      *
      * @return array<int, int>
      */
