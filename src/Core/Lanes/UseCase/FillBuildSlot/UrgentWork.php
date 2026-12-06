@@ -45,7 +45,7 @@ final readonly class UrgentWork
     // Stops at no task, at an urgent task, and at a task already passed over, because a source that offers it again would otherwise be asked for ever.
     private function passingOverPickedNormalWorkOf(string $project, PassedOverTasks $passedOver): PassedOverTasks
     {
-        for (;;) {
+        while (true) {
             $task = $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task;
             if (!$task instanceof Task || $task->isUrgent() || $passedOver->contains($task->number)) {
                 return $passedOver;
