@@ -122,7 +122,7 @@ final class HandOverTaskTest extends TestCase
         self::assertSame([LedgerEventKind::TaskHandedOver, LedgerEventKind::HandOverCompleted], $this->kinds());
     }
 
-    // #4504, D3: the card shows from the first row, and claims the label and comment only after the completion row.
+    // Read right after the failed write, because the card must show from the first row and claim the label and comment only after the completion row (#4504, D3).
     public function testAFailedLabelWriteLeavesACardSayingTheHandOverIsNotFinished(): void
     {
         $this->labels->failing = true;
