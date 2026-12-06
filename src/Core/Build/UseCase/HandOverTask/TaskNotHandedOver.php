@@ -9,6 +9,16 @@ use RuntimeException;
 
 final class TaskNotHandedOver extends RuntimeException implements ReportableFailure
 {
+    public static function notAnIssue(string $project, int $task): self
+    {
+        return new self(sprintf('Issue %d of project "%s" is no issue number, so nothing was handed over.', $task, $project));
+    }
+
+    public static function busy(string $project, int $task): self
+    {
+        return new self(sprintf('Another hand-over of issue %d of project "%s" is running; the next try finishes it if it stops.', $task, $project));
+    }
+
     public static function notRecorded(string $project, int $task, string $reason): self
     {
         return new self(sprintf('The ledger did not record the hand-over of issue %d of project "%s": %s', $task, $project, $reason));

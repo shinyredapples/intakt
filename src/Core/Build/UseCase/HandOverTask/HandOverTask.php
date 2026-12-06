@@ -14,6 +14,7 @@ use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
 use Intakt\Plugin\GitHubForge\Contract\TaskComments;
 use Intakt\Plugin\GitHubForge\Contract\TaskLabels;
+use Symfony\Component\Lock\LockFactory;
 
 // The Needs-you item is the first record and every step after it is found again on a retry, so a hand-over interrupted anywhere ends with one item, one label and one comment, and never builds the task again.
 final readonly class HandOverTask
@@ -24,13 +25,45 @@ final readonly class HandOverTask
         private Ledger $ledger,
         private TaskLabels $labels,
         private TaskComments $comments,
+        private LockFactory $locks,
     ) {
+    }
+
+    // Under one lock per hand-over, taken without waiting, because the item check and its append, and the comment's read and post, must not interleave with a second hand-over of the same outcome.
+    /**
+     * @throws TaskNotHandedOver
+     */
+    public function handOver(HandedOverTask $task): void
+    {
+        $this->confirmIssueNumber($task);
+        $lock = $this->locks->createLock($task->key());
+
+        if (!$lock->acquire()) {
+            throw TaskNotHandedOver::busy($task->project, $task->task);
+        }
+
+        try {
+            $this->finished($task);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    // Before any record, because an item for a number the forge refuses would wait on the owner for good.
+    /**
+     * @throws TaskNotHandedOver
+     */
+    private function confirmIssueNumber(HandedOverTask $task): void
+    {
+        if ($task->task < 1) {
+            throw TaskNotHandedOver::notAnIssue($task->project, $task->task);
+        }
     }
 
     /**
      * @throws TaskNotHandedOver
      */
-    public function handOver(HandedOverTask $task): void
+    private function finished(HandedOverTask $task): void
     {
         if ($this->isCompleted($task)) {
             return;
@@ -47,7 +80,7 @@ final readonly class HandOverTask
         return $this->ledger->newestOfKindAbout(LedgerEventKind::HandOverCompleted, $task->key()) instanceof RecordedEvent;
     }
 
-    // Not again when a row of the task exists, because a second row would show the owner a second item for one outcome.
+    // Not again when a row of the hand-over exists, because a second row would show the owner a second item for one outcome.
     /**
      * @throws TaskNotHandedOver
      */
@@ -57,7 +90,7 @@ final readonly class HandOverTask
             return;
         }
 
-        $this->appended(LedgerEventKind::TaskHandedOver, $task, ['cause' => $task->cause->value]);
+        $this->appended(LedgerEventKind::TaskHandedOver, $task, ['cause' => $task->cause->value, 'change' => $task->change, 'head' => $task->head]);
     }
 
     /**
@@ -72,7 +105,7 @@ final readonly class HandOverTask
         }
     }
 
-    // Keyed by the task, so a retry after a failed answer posts no second comment.
+    // Keyed by the hand-over, so a retry after a failed answer posts no second comment.
     /**
      * @throws TaskNotHandedOver
      */
@@ -102,7 +135,7 @@ final readonly class HandOverTask
      */
     private function appended(LedgerEventKind $kind, HandedOverTask $task, array $fields): void
     {
-        $payload = json_encode(['project' => $task->project, 'task' => (string) $task->task, ...$fields], JSON_THROW_ON_ERROR);
+        $payload = json_encode(['project' => $task->project, 'task' => (string) $task->task, ...$fields], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
         $appended = $this->ledger->append(new LedgerEvent($kind, $payload, $task->key()));
 
         if (!$appended->succeeded()) {
