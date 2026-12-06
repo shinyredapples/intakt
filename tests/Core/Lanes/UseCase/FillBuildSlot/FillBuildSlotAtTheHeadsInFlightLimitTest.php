@@ -288,6 +288,43 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         self::assertSame(['alpha', 'beta', 'alpha'], $this->counted);
     }
 
+    public function testANewTaskOfTheProjectCountedLastIsCountedAgainBeforeItStarts(): void
+    {
+        $this->shares = ['alpha' => 0, 'beta' => 100];
+
+        $this->fill(1, $this->source(['beta' => [$this->fresh(8)]], ['alpha' => 0, 'beta' => 1]), ['alpha' => 2, 'beta' => 2]);
+
+        self::assertEquals([8], $this->heldBySlots());
+        self::assertSame(['alpha', 'beta', 'beta'], $this->counted);
+    }
+
+    public function testAPullRequestOpenedWhileAnotherProjectIsCountedAgainHoldsTheNewTaskOfTheProjectCountedLast(): void
+    {
+        $alphaReads = [1, null];
+        $betaOpen = 1;
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(fn (string $project): WorkPick => WorkPick::picked($this->fresh('alpha' === $project ? 7 : 8)));
+        $source->method('openPullRequestCount')->willReturnCallback(static function (string $project) use (&$alphaReads, &$betaOpen): ?int {
+            if ('beta' === $project) {
+                return $betaOpen;
+            }
+
+            $open = array_shift($alphaReads);
+            if (null === $open) {
+                $betaOpen = 2;
+            }
+
+            return $open;
+        });
+        $this->shares = ['alpha' => 100, 'beta' => 1];
+
+        $this->fill(1, $source, ['alpha' => 2, 'beta' => 2]);
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame([[], []], [$alphaReads, $this->startedProjects()]);
+        $this->logger->cleanLogs();
+    }
+
     public function testTheProjectPageReadsTheNewestCountAgainstTheLimitConfiguredNow(): void
     {
         $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 1]), ['demo' => 2]);
