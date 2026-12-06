@@ -9,6 +9,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Outage\Contract\OutageEnded;
 use Intakt\Core\Outage\Contract\StepResumed;
 use Intakt\Core\Review\Contract\BootOutcome;
@@ -142,7 +143,7 @@ final readonly class WatcherLedger
     public function resumeSent(InterruptedStep $step): bool
     {
         $newest = $this->ledger->newestOfKindAbout(LedgerEventKind::StepResumed, $step->step);
-        $payload = null === $newest ? null : json_decode($newest->event->payload, true, 512, JSON_THROW_ON_ERROR);
+        $payload = $newest instanceof RecordedEvent ? json_decode($newest->event->payload, true, 512, JSON_THROW_ON_ERROR) : null;
 
         return is_array($payload) && $step->interruption === ($payload['interruption'] ?? null);
     }
