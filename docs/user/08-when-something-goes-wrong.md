@@ -47,20 +47,20 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 ## A reviewer reads Failed
 
 - **What you see:** **Failed** with a reason in plain words, such as "stopped at its output limit" or "the model endpoint could not be reached".
-- **Why:** the reviewer could not give a usable verdict, even after Intakt asked it once more. A failed reviewer never counts as an approval.
+- **Why:** no usable verdict came, even after one more try (a failed or timed-out review job gets none). A failed reviewer never counts as an approval.
 - **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
 
 ## The network is down
 
 - **What you see:** a start is refused ("offline"), or a reviewer shows **Waiting for the network** and its interruptions.
-- **Why:** offline, nothing new starts or fails. Once the network answers, the reviewer resumes its conversation.
+- **Why:** offline, nothing new starts and a cut-off reviewer waits, then resumes its conversation.
 - **What to do:** wait. Start a refused start again; the rest goes on by itself.
 
 ## The round ends with "no outcome in time"
 
 - **What you see:** the review ends blocked with the reason "no outcome in time".
 - **Why:** the round did not end within its upper wait. Most often no background worker was running.
-  Rarely, its judging failed and was parked behind more than 500 other messages, so Intakt waited instead of reporting "the judging failed".
+  Rarely, its verdict step failed and was parked behind over 500 other messages, so Intakt waited instead of reporting "the judging failed".
 - **What to do:** the container runs its workers for you. Outside it, start one with `php bin/console messenger:consume async`, then review again.
 
 ## The cost reads "unknown"

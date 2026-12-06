@@ -52,6 +52,7 @@ use Intakt\Core\Review\Infrastructure\ReviewJob;
 use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
 use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Core\Review\Infrastructure\ReviewJobImages;
+use Intakt\Core\Review\Infrastructure\UnreadableJobAnswer;
 use Intakt\Core\Review\Infrastructure\VerdictInText;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Core\Job\OutputFiles;
@@ -273,7 +274,7 @@ final class ReviewerInJobTest extends TestCase
         $answer = $this->jobVerdictOf($this->answering('', usage: ['input_tokens' => 100, 'output_tokens' => 20]));
 
         self::assertSame([100, 'team'], [$answer->usage[0]->getPromptTokens(), $answer->account?->name]);
-        $this->expectException(ReviewJobFailure::class);
+        $this->expectException(UnreadableJobAnswer::class);
         $answer->verdict();
     }
 
@@ -282,7 +283,7 @@ final class ReviewerInJobTest extends TestCase
         $answer = $this->jobVerdictOf($this->answering(''));
 
         self::assertSame([], $answer->usage);
-        $this->expectException(ReviewJobFailure::class);
+        $this->expectException(UnreadableJobAnswer::class);
         $answer->verdict();
     }
 

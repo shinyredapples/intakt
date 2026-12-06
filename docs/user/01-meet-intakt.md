@@ -10,14 +10,14 @@ Should you believe it? The agent wrote the code and also judged it. You could re
 
 ## What Intakt does in one review
 
-Intakt gives your change to a small panel of AI reviewers, from different AI labs, and lets each one read it on its own. Then a judge, the owl, goes through what they found and makes one short list of what to fix.
+Intakt gives your change to a small panel of AI reviewers, from different AI labs, and lets each one read it on its own. Then the Code reviewers' verdict step, the owl, goes through what they found and makes one short list of what to fix.
 
 One review, from start to verdict:
 
 1. **The change arrives.** A branch of a git repository and one sentence saying what it should do.
 2. **The reviewers read it.** Each reviewer, the meerkat on the dashboard, reads the branch as it was when the review started, with read-only tools. When Intakt checked that exact version before pushing it, the reviewer is also told the check's result, so it does not run the check again.
-3. **Every finding must quote the code.** Before the judge sees a finding, plain code checks that the code it quotes is really in the change. A finding about a name nobody wrote is dropped.
-4. **The owl judges.** It sorts the findings into fix now, follow up later, or reject.
+3. **Every finding must quote the code.** Before the verdict step sees a finding, plain code checks that the code it quotes is really in the change. A finding about a name nobody wrote is dropped.
+4. **The owl gives its verdict.** It sorts the findings into fix now, follow up later, or reject.
 5. **You get one verdict.** Approve, changes, or blocked, with the list To fix.
 
 ![An earlier version of the review page, the Now box of a judged review: two reviewers, correctness on Opus from Anthropic and security on GPT 6.2 Sol from OpenAI, both asking for changes; in the middle the list To fix with two P1, two P2 and one P3 findings, each with its id and text; on the right the owl and "The judge's call: Changes requested, 5 findings to fix"](../assets/guide/verdict-now-box.webp)

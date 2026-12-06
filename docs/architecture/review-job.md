@@ -15,7 +15,9 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 
 ## The job
 
-`Core/Review/Infrastructure/ReviewJob::run(ReviewJobRequest)` (marked `#[NoDiscard]`) returns a `ReviewJobAnswer` or throws `ReviewJobFailure` (a `ReportableFailure`). The request (`Core/Review/Contract/ReviewJobRequest`) holds the project, the checkout's path, the head, the reviewer's role name, the resolved model (`ResolvedModel`: provider and model), the job's time limit (`ReviewJobRequest::$seconds`, step 5) and the prompt text, which is passed as it is, so its untrusted parts are fenced by whoever writes it.
+`Core/Review/Infrastructure/ReviewJob::run(ReviewJobRequest)` (marked `#[NoDiscard]`) returns a `ReviewJobAnswer` or throws `ReviewJobFailure` or `UnreadableJobAnswer` (both `ReportableFailure`s). Only `ReviewJobFailure` is a `ReviewJobFailed`, recorded as a reviewer failure in fixed words; an unreadable answer from a CLI that exited cleanly keeps the handling of any ended agent.
+
+The request (`Core/Review/Contract/ReviewJobRequest`) holds the project, the checkout's path, the head, the reviewer's role name, the resolved model (`ResolvedModel`: provider and model), the job's time limit (`ReviewJobRequest::$seconds`, step 5) and the prompt text, which is passed as it is, so its untrusted parts are fenced by whoever writes it.
 
 A Codex review in a job is not built yet: the job's Codex has its shell off, which is the only way it reads files, so each of its approvals would be blocked as unread.
 
@@ -65,7 +67,9 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 
      Only here may the last line be cut off mid-write: it is one only without its line end, and every line with a line end must be an event (a JSON object with a non-empty string `type`) or blank, or there is no usage.
 
-     A refusal, a missing CLI or an output the runner refuses keeps its own reason. When the read check itself fails, the read counts as not confirmed and the usage still settles the call.
+     A refusal, a missing CLI or an output the runner refuses keeps its own reason in its message. When the read check itself fails, the read counts as not confirmed and the usage still settles the call.
+
+     Each failure also has fixed words, `ReviewJobFailure::keySafeInWords()` (from `Review/Contract/ReviewJobFailed`), such as `the review job ran out of time` or `the review job refused to run the reviewer`, which name no project, exit code or log text. The review flow records only these words as the reviewer's failure, also while offline, and runs no second job ([Review flow](review-flow.md#where-a-reviewer-runs)).
 
 ## In the container
 
