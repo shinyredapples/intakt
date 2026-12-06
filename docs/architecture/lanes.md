@@ -135,7 +135,7 @@ Anything else (the slot holds another task, the task is not `building`, the park
 
 ## Review lane admission
 
-The review lane takes pushed heads by the state of their CI (issue #4454, part 1 of #339, plan T57; `docs/design/05-architecture/08-merge.md#waiting-for-ci`). Nothing queues a head yet and nothing calls the admission yet: the watcher still starts review rounds on green CI only, and the later parts of T57 move it onto this lane.
+The review lane takes pushed heads by the state of their CI (issue #4454, part 1 of #339, plan T57; `docs/design/05-architecture/08-merge.md#waiting-for-ci`). Nothing queues a head yet and nothing calls the admission yet: the watcher still starts review rounds on green CI only, and #4475 moves it onto this lane (queue a head on push, start rounds from the lane, free a slot after review).
 
 **The queue.** `Domain\ReviewLaneHead` is one row of `review_lane_head` (migration `Version20261206100000`, key project and change): the head's sha, `queued_at` (its place), `pending_since` (when the lane first read its CI as pending), `look_again_at` and `in_review_since`. A head holds a review slot only while `in_review_since` is set.
 
