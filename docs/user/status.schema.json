@@ -143,17 +143,30 @@
                         }
                     },
                     "needs_you": {
-                        "description": "Pull requests the watcher handed over after repeated failures.",
+                        "description": "Pull requests the watcher handed over after repeated failures, and tasks handed over with the cause of their outcome.",
                         "type": "array",
                         "items": {
-                            "type": "object",
-                            "additionalProperties": false,
-                            "required": ["change", "cause", "failures"],
-                            "properties": {
-                                "change": {"$ref": "#/definitions/change"},
-                                "cause": {"type": "string"},
-                                "failures": {"type": "integer"}
-                            }
+                            "oneOf": [
+                                {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": ["change", "cause", "failures"],
+                                    "properties": {
+                                        "change": {"$ref": "#/definitions/change"},
+                                        "cause": {"type": "string"},
+                                        "failures": {"type": "integer"}
+                                    }
+                                },
+                                {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": ["task", "cause"],
+                                    "properties": {
+                                        "task": {"type": "integer"},
+                                        "cause": {"type": "string"}
+                                    }
+                                }
+                            ]
                         }
                     },
                     "last_outcomes": {

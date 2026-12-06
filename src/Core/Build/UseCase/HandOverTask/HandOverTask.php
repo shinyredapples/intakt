@@ -1,0 +1,145 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Build\UseCase\HandOverTask;
+
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
+use Intakt\Plugin\GitHubForge\Contract\TaskComments;
+use Intakt\Plugin\GitHubForge\Contract\TaskLabels;
+use Symfony\Component\Lock\LockFactory;
+
+// The Needs-you item is the first record and every step after it is found again on a retry, so a hand-over interrupted anywhere ends with one item, one label and one comment, and never builds the task again.
+final readonly class HandOverTask
+{
+    public const string LABEL = 'intakt:needs-you';
+
+    public function __construct(
+        private Ledger $ledger,
+        private TaskLabels $labels,
+        private TaskComments $comments,
+        private LockFactory $locks,
+    ) {
+    }
+
+    // Under one lock per hand-over, taken without waiting, because the item check and its append, and the comment's read and post, must not interleave with a second hand-over of the same outcome.
+    /**
+     * @throws TaskNotHandedOver
+     */
+    public function handOver(HandedOverTask $task): void
+    {
+        $this->confirmIssueNumber($task);
+        $lock = $this->locks->createLock($task->key());
+
+        if (!$lock->acquire()) {
+            throw TaskNotHandedOver::busy($task->project, $task->task);
+        }
+
+        try {
+            $this->finished($task);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    // Before any record, because an item for a number the forge refuses would wait on the owner for good.
+    /**
+     * @throws TaskNotHandedOver
+     */
+    private function confirmIssueNumber(HandedOverTask $task): void
+    {
+        if ($task->task < 1) {
+            throw TaskNotHandedOver::notAnIssue($task->project, $task->task);
+        }
+    }
+
+    /**
+     * @throws TaskNotHandedOver
+     */
+    private function finished(HandedOverTask $task): void
+    {
+        if ($this->isCompleted($task)) {
+            return;
+        }
+
+        $this->itemRecorded($task);
+        $this->labelled($task);
+        $this->commented($task);
+        $this->completed($task);
+    }
+
+    private function isCompleted(HandedOverTask $task): bool
+    {
+        return $this->ledger->newestOfKindAbout(LedgerEventKind::HandOverCompleted, $task->key()) instanceof RecordedEvent;
+    }
+
+    // Not again when a row of the hand-over exists, because a second row would show the owner a second item for one outcome.
+    /**
+     * @throws TaskNotHandedOver
+     */
+    private function itemRecorded(HandedOverTask $task): void
+    {
+        if ($this->ledger->newestOfKindAbout(LedgerEventKind::TaskHandedOver, $task->key()) instanceof RecordedEvent) {
+            return;
+        }
+
+        $this->appended(LedgerEventKind::TaskHandedOver, $task, ['cause' => $task->cause->value, 'change' => $task->change, 'head' => $task->head]);
+    }
+
+    /**
+     * @throws TaskNotHandedOver
+     */
+    private function labelled(HandedOverTask $task): void
+    {
+        try {
+            $this->labels->add($task->project, $task->task, self::LABEL);
+        } catch (ForgeWriteFailed $failure) {
+            throw TaskNotHandedOver::notFinished($task->project, $task->task, 'the label was not added: '.$failure->getMessage());
+        }
+    }
+
+    // Keyed by the hand-over, so a retry after a failed answer posts no second comment.
+    /**
+     * @throws TaskNotHandedOver
+     */
+    private function commented(HandedOverTask $task): void
+    {
+        $comment = new KeyedComment(sprintf('Intakt handed this task over (%s). It needs a person to decide what happens next.', $task->cause->value), $task->key());
+
+        try {
+            $this->comments->postOnce($task->project, $task->task, $comment);
+        } catch (ForgeReadFailed|ForgeWriteFailed|ForgeRateLimited $failure) {
+            throw TaskNotHandedOver::notFinished($task->project, $task->task, 'the comment was not posted: '.$failure->getMessage());
+        }
+    }
+
+    /**
+     * @throws TaskNotHandedOver
+     */
+    private function completed(HandedOverTask $task): void
+    {
+        $this->appended(LedgerEventKind::HandOverCompleted, $task, []);
+    }
+
+    /**
+     * @param array<string, string> $fields
+     *
+     * @throws TaskNotHandedOver
+     */
+    private function appended(LedgerEventKind $kind, HandedOverTask $task, array $fields): void
+    {
+        $payload = json_encode(['project' => $task->project, 'task' => (string) $task->task, ...$fields], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+        $appended = $this->ledger->append(new LedgerEvent($kind, $payload, $task->key()));
+
+        if (!$appended->succeeded()) {
+            throw TaskNotHandedOver::notRecorded($task->project, $task->task, (string) $appended->failure);
+        }
+    }
+}

@@ -14,6 +14,7 @@ use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\BuildRouting;
 use Intakt\Core\Build\Contract\Decisions;
 use Intakt\Core\Build\Contract\FailedCheck;
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Contract\SplitUmbrellas;
 use Intakt\Core\Build\Contract\TierChoice;
@@ -39,6 +40,9 @@ use Intakt\Core\Build\UseCase\BuildTask\PullRequestTextCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PushRemoteCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PushStep;
 use Intakt\Core\Build\UseCase\BuildTask\TaskAdmission;
+use Intakt\Core\Build\UseCase\HandOverTask\HandedOverTask;
+use Intakt\Core\Build\UseCase\HandOverTask\HandOverTask;
+use Intakt\Core\Build\UseCase\HandOverTask\TaskNotHandedOver;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\AssembleReworkInput;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\BranchOfChange;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\DecideRework;
@@ -113,12 +117,15 @@ use Intakt\Plugin\Forge\Contract\Opening;
 use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\IssueLabels;
 use Intakt\Plugin\GitHubForge\Contract\IssueReads;
+use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Build\ParkedTaskTable;
 use Intakt\Tests\Core\Build\ScriptedJobRunner;
 use Intakt\Tests\Core\Build\UseCase\BuildTask\NoRegressionTests;
+use Intakt\Tests\Core\Build\UseCase\HandOverTask\PostedTaskLabels;
+use Intakt\Tests\Core\Build\UseCase\SizeTask\PostedTaskComments;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -186,12 +193,18 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(PayloadFields::class)]
 #[UsesClass(RecordedEvent::class)]
 #[UsesClass(RecordedEvents::class)]
+#[UsesClass(HandOverTask::class)]
+#[UsesClass(HandedOverTask::class)]
+#[UsesClass(TaskNotHandedOver::class)]
+#[UsesClass(OutcomeCause::class)]
+#[UsesClass(KeyedComment::class)]
 // On the install's SQLite ledger, so each decision and opening is read back as the next run of the command reads it.
 final class ReworkPullRequestCommandTest extends KernelTestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
     private const string HEAD = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     private const string OTHER_HEAD = 'cccccccccccccccccccccccccccccccccccccccc';
+    private const array HAND_OVER_ROWS = [LedgerEventKind::TaskHandedOver, LedgerEventKind::HandOverCompleted];
     private const string SCRIPT = __DIR__.'/../../../../../docker/job/build.sh';
     private const string PRECHECK = __DIR__.'/../../../../../docker/job/precheck.sh';
 
@@ -225,6 +238,13 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     private array $acts = [];
 
     private ?string $taskNumber = '42';
+
+    private PostedTaskLabels $labels;
+
+    private PostedTaskComments $comments;
+
+    // Apart from the rework's ledger, because a test stops the hand-over before its first record without refusing the rework's own rows.
+    private ?Ledger $handOverLedger = null;
 
     private ?ListedIssue $task = null;
 
@@ -638,6 +658,59 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame([null], $this->fieldsOfLastRow('cause'));
     }
 
+    public function testTheRunLimitHandsTheTaskOverWithALabelOneCommentAndANeedsYouItem(): void
+    {
+        $this->openedHere();
+
+        $displays = array_map(fn (int $attempt): string => $this->rework()->getDisplay(), range(1, 4));
+
+        self::assertStringEndsWith("handed over: issue 42 is labelled intakt:needs-you and waits for you\n", array_last($displays));
+        self::assertSame([['acme', 42, HandOverTask::LABEL]], $this->labels->added);
+        self::assertCount(1, $this->comments->posted);
+        self::assertSame(['review_cycles'], $this->fieldsOf(LedgerEventKind::TaskHandedOver, 'cause'));
+        self::assertCount(1, [...$this->ledger->readOfKind(LedgerEventKind::HandOverCompleted)]);
+    }
+
+    public function testAStopBetweenTheLimitAndTheHandOverIsOnlyCompletedByTheNextRequest(): void
+    {
+        $this->openedHere();
+        array_map(fn (int $attempt): CommandTester => $this->rework(), range(1, 3));
+        $this->handOverLedger = new InMemoryLedger(0);
+        $stopped = $this->rework()->getDisplay();
+        $this->handOverLedger = null;
+
+        $completed = $this->rework()->getDisplay();
+
+        self::assertStringContainsString('not handed over: The ledger did not record the hand-over of issue 42', $stopped);
+        self::assertStringStartsWith('rework refused (run_limit_reached)', $completed);
+        self::assertStringEndsWith("handed over: issue 42 is labelled intakt:needs-you and waits for you\n", $completed);
+        self::assertCount(1, $this->comments->posted);
+        self::assertCount(1, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
+        self::assertCount(3, [...$this->ledger->readOfKind(LedgerEventKind::ReworkAccepted)]);
+    }
+
+    public function testARefusalAfterACompletedHandOverPostsNoSecondCommentAndNoSecondItem(): void
+    {
+        $this->openedHere();
+
+        array_map(fn (int $attempt): CommandTester => $this->rework(), range(1, 5));
+
+        self::assertCount(1, $this->comments->posted);
+        self::assertCount(1, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
+    }
+
+    public function testAPullRequestWithNoRecordedTaskIsNotHandedOver(): void
+    {
+        $this->taskNumber = null;
+        $this->openedHere();
+
+        $displays = array_map(fn (int $attempt): string => $this->rework()->getDisplay(), range(1, 4));
+
+        self::assertStringEndsWith("not handed over: no build of this install names the task of pull request 7\n", array_last($displays));
+        self::assertSame([], $this->labels->added);
+        self::assertCount(0, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
+    }
+
     public function testTheOwnerIsNoticedOnceWhenAFifthRunIsRefusedToo(): void
     {
         $this->openedHere();
@@ -911,6 +984,8 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         EmptyDatabase::rowsIn(self::getContainer());
         $this->ledger = $this->runsLedger = self::getContainer()->get(Ledger::class);
         $this->locks = new LockFactory(new InMemoryStore());
+        $this->labels = new PostedTaskLabels();
+        $this->comments = new PostedTaskComments();
         $this->folder = sys_get_temp_dir().'/intakt-rework-command-'.bin2hex(random_bytes(6));
         $files = new Filesystem();
         $files->mkdir([$this->folder.'/clone', $this->folder.'/received']);
@@ -989,8 +1064,10 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), new SentBackHead($this->headChecks(), $this->changeRequests()), new ReworkRuns($this->runsLedger), $this->locks);
         $application = new Application();
-        $input = new AssembleReworkInput(new TaskOfChange($this->ledger, $this->issues()), new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger);
-        $application->addCommand(new ReworkPullRequestCommand($decide, $input, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $this->buildTask(), new PushRemoteCheck($this->repositories())));
+        $tasks = new TaskOfChange($this->ledger, $this->issues());
+        $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger);
+        $handOver = new HandOverTask($this->handOverLedger ?? $this->ledger, $this->labels, $this->comments, $this->locks);
+        $application->addCommand(new ReworkPullRequestCommand($decide, $input, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $this->buildTask(), new PushRemoteCheck($this->repositories()), $tasks, $handOver));
         $tester = new CommandTester($application->find('intakt:build:rework'));
         $tester->execute(['project' => $project, 'number' => $number, ...$this->buildOptions], $options);
 
@@ -1152,7 +1229,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $rows = [];
 
         foreach ($this->ledger->readInOrder() as $recorded) {
-            if (in_array($recorded->event->kind, [LedgerEventKind::ChangeOpened, LedgerEventKind::BuildStepEnded, LedgerEventKind::ReworkInputAssembled], true)) {
+            if (in_array($recorded->event->kind, [LedgerEventKind::ChangeOpened, LedgerEventKind::BuildStepEnded, LedgerEventKind::ReworkInputAssembled, ...self::HAND_OVER_ROWS], true)) {
                 continue;
             }
 
@@ -1163,6 +1240,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         return $rows;
     }
 
+    // The last row of the decision, because the hand-over at the limit appends its own rows after it.
     /**
      * @return list<?string>
      */
@@ -1175,12 +1253,20 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         return array_map($fields->text(...), array_values($names));
     }
 
-    // Without the build's step rows, because the decision and input come first; its other rows go to the push and text doubles.
+    /**
+     * @return list<?string>
+     */
+    private function fieldsOf(LedgerEventKind $kind, string $name): array
+    {
+        return array_map(static fn (RecordedEvent $recorded): ?string => PayloadFields::of($recorded)->text($name), [...$this->ledger->readOfKind($kind)]);
+    }
+
+    // Without the build's step rows and the hand-over's rows, because the decision and input come first; the build's other rows go to the push and text doubles, and the hand-over at the limit appends its own after the decision.
     /**
      * @return list<RecordedEvent>
      */
     private function rowsBeforeTheBuild(): array
     {
-        return array_values(array_filter([...$this->ledger->readInOrder()], static fn (RecordedEvent $recorded): bool => LedgerEventKind::BuildStepEnded !== $recorded->event->kind));
+        return array_values(array_filter([...$this->ledger->readInOrder()], static fn (RecordedEvent $recorded): bool => !in_array($recorded->event->kind, [LedgerEventKind::BuildStepEnded, ...self::HAND_OVER_ROWS], true)));
     }
 }

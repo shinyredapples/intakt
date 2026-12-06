@@ -128,7 +128,7 @@ final readonly class DecideRework
         if ($runs >= self::MAX_RUNS) {
             $this->runs->recordLimitReached($request, $change, $runs);
 
-            return ReworkDecision::refused(ReworkRefusal::RunLimitReached);
+            return ReworkDecision::limitReached($change);
         }
 
         $this->runs->recordAccepted($request, $change, $runs + 1);
