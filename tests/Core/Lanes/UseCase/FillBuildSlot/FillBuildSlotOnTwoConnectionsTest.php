@@ -13,17 +13,25 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
+use Intakt\Core\Lanes\Domain\BuildStart;
 use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
+use Intakt\Core\Lanes\Domain\ProjectsWithAShare;
+use Intakt\Core\Lanes\Domain\ShareStanding;
+use Intakt\Core\Lanes\Domain\WeeklyStarts;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\Walk;
+use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
+use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Support\KernelTestCase;
@@ -34,6 +42,7 @@ use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bridge\Doctrine\Types\UuidType;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Workflow\WorkflowInterface;
 
@@ -51,8 +60,16 @@ use Symfony\Component\Workflow\WorkflowInterface;
 #[UsesClass(LaneTaskTransition::class)]
 #[UsesClass(LaneTaskStateMachine::class)]
 #[UsesClass(LaneTaskMarkingStore::class)]
+#[UsesClass(Walk::class)]
+#[UsesClass(ProjectsWithAShare::class)]
+#[UsesClass(ShareStanding::class)]
+#[UsesClass(WeeklyStarts::class)]
+#[UsesClass(BuildStarts::class)]
+#[UsesClass(Task::class)]
 final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
 {
+    private const string WEDNESDAY = '2026-12-02 10:00:00 UTC';
+
     private string $file;
 
     private Connection $first;
@@ -215,6 +232,40 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         self::assertFalse($this->first->isTransactionActive());
     }
 
+    // Forced order: alpha stands two starts ahead of beta and offers urgent task 7. Slot 2 takes 7 ahead of the share order and commits after slot 1 asked beta and before slot 1 asked alpha, so slot 1 loses 7, alpha's next task 9 is normal work, and slot 1 takes beta's task in the share order.
+    public function testTwoSlotsOnTwoProjectsGiveTheUrgentTaskTheFirstSlotAndTheShareOrderTheSecond(): void
+    {
+        $this->open('pdo_sqlite', 'WAL');
+        $this->recordStartsOn($this->first, 'alpha', 'alpha');
+        $byProject = ['alpha' => [$this->urgent(7), new Task(9, 'Task 9', null, null)], 'beta' => [new Task(8, 'Task 8', null, null), new Task(10, 'Task 10', null, null)]];
+        $slotTwo = $this->handlerAmongTwoProjectsOn($this->second, $this->sourceByProject($byProject));
+        $slotTwoFills = static function () use ($slotTwo): void {
+            $slotTwo(new FillBuildSlot('alpha', 2));
+        };
+
+        $this->handlerAmongTwoProjectsOn($this->first, $this->sourceByProject($byProject, $slotTwoFills))(new FillBuildSlot('alpha', 1));
+
+        self::assertEquals([8, 7], $this->heldBySlots());
+        self::assertSame([3, 1], $this->startsOn($this->first, 'alpha', 'beta'));
+    }
+
+    // Forced order: both projects offer urgent work and stand level. Slot 2 takes alpha's urgent task 7 and commits its start after slot 1 asked alpha and before slot 1 claims, so slot 1's claim of alpha's next urgent task 9 is outranked among the urgent projects and slot 1 takes beta's urgent task 8.
+    public function testAnUrgentClaimOutrankedByAnotherConnectionsUrgentStartTakesTheOtherUrgentProject(): void
+    {
+        $this->open('pdo_sqlite', 'WAL');
+        $byProject = ['alpha' => [$this->urgent(7), $this->urgent(9)], 'beta' => [$this->urgent(8)]];
+        $slotTwo = $this->handlerAmongTwoProjectsOn($this->second, $this->sourceByProject($byProject));
+        $slotTwoFills = static function () use ($slotTwo): void {
+            $slotTwo(new FillBuildSlot('alpha', 2));
+        };
+
+        $this->handlerAmongTwoProjectsOn($this->first, $this->sourceByProject($byProject, $slotTwoFills))(new FillBuildSlot('alpha', 1));
+
+        self::assertEquals([8, 7], $this->heldBySlots());
+        self::assertSame('waiting', $this->first->fetchOne('SELECT state FROM lane_task WHERE task = 9'));
+        self::assertSame([1, 1], $this->startsOn($this->first, 'alpha', 'beta'));
+    }
+
     protected function tearDown(): void
     {
         $this->second->close();
@@ -237,7 +288,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $this->first->executeStatement('PRAGMA busy_timeout=0');
         $this->second->executeStatement('PRAGMA busy_timeout=0');
         $manager = $this->managerOn($this->first);
-        new SchemaTool($manager)->createSchema([$manager->getClassMetadata(LaneTask::class), $manager->getClassMetadata(BuildSlot::class)]);
+        new SchemaTool($manager)->createSchema([$manager->getClassMetadata(LaneTask::class), $manager->getClassMetadata(BuildSlot::class), $manager->getClassMetadata(BuildStart::class)]);
     }
 
     private function alwaysPicking(Task $task): WorkSource
@@ -263,7 +314,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         });
         $interleaved->method('apply')->willReturnCallback($workflow->apply(...));
 
-        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), $manager, $interleaved, 2);
+        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $interleaved, 2, ['demo' => 100], new MockClock());
     }
 
     /**
@@ -313,6 +364,60 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
     {
         $this->second->beginTransaction();
         $this->second->fetchOne('SELECT COUNT(*) FROM build_slot');
+    }
+
+    private function recordStartsOn(Connection $connection, string ...$projects): void
+    {
+        $starts = new BuildStarts($this->managerOn($connection));
+        foreach ($projects as $project) {
+            $starts->record($project, new MockClock(self::WEDNESDAY)->now());
+        }
+    }
+
+    private function urgent(int $number): Task
+    {
+        return new Task($number, 'Task '.$number, null, null, TaskPriority::Urgent);
+    }
+
+    // The hook runs once, before the first answer of any project, because that is the gap another slot can fill in production.
+    /**
+     * @param array<string, list<Task>> $byProject
+     */
+    private function sourceByProject(array $byProject, ?Closure $beforeTheFirstAnswer = null): WorkSource
+    {
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static function (string $project, mixed $worker, PassedOverTasks $passedOver) use ($byProject, &$beforeTheFirstAnswer): WorkPick {
+            if ($beforeTheFirstAnswer instanceof Closure) {
+                $hook = $beforeTheFirstAnswer;
+                $beforeTheFirstAnswer = null;
+                $hook();
+            }
+
+            $next = array_find($byProject[$project] ?? [], static fn (Task $task): bool => !$passedOver->contains($task->number));
+
+            return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
+        });
+
+        return $source;
+    }
+
+    private function handlerAmongTwoProjectsOn(Connection $connection, WorkSource $source): FillBuildSlotHandler
+    {
+        $manager = $this->managerOn($connection);
+        $workflow = self::getContainer()->get('state_machine.lane_task');
+        self::assertInstanceOf(WorkflowInterface::class, $workflow);
+
+        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $workflow, 2, ['alpha' => 50, 'beta' => 50], new MockClock(self::WEDNESDAY));
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function startsOn(Connection $connection, string ...$projects): array
+    {
+        $week = new BuildStarts($this->managerOn($connection))->thisWeek(new MockClock(self::WEDNESDAY)->now());
+
+        return array_values(array_map($week->of(...), $projects));
     }
 
     private function managerOn(Connection $connection): EntityManagerInterface

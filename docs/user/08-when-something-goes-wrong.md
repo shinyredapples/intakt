@@ -4,15 +4,21 @@
 
 ## A review that will not finish
 
-It is Friday afternoon. You started a review half an hour ago, and the page still says one reviewer is running. Nothing looks broken, but nothing moves either. Most surprises in Intakt have a reason written on the screen. This chapter lists the common ones: what you see, why, and what to do.
+It is Friday afternoon. A review started half an hour ago, and one reviewer still shows as running. Most surprises in Intakt show a reason on screen. This chapter lists the common ones: what you see, why, and what to do.
 
 ## First steps
 
 1. In the folder with Intakt's `compose.yaml`, run `docker compose exec intakt php bin/console intakt:doctor`. It works even when the dashboard does not start, and it changes nothing.
 2. Read its six lines: the web server (the dashboard answers), the worker threads (a worker is ready to take a request), the server metrics (its figures can be read), the Mercure hub (live updates work), the workers (the background workers that move reviews and builds run) and the forge (the GitHub App works). Each says `pass`, or `fail` with the problem and, after `fix:`, what to do. Fix those first. The forge line also fails when you cleared only `GITHUB_APP_ID`: to run without a GitHub App, empty all three App settings.
-3. Open **You** in the menu. Anything only you can decide shows up there, oldest first. When the page says **Nothing needs you**, the hold-up is somewhere else, and the cases below will find it.
+3. Open **You** in the menu. Anything only you can decide shows up there, oldest first. When the page says **Nothing needs you**, the hold-up is elsewhere; the cases below find it.
 
 ![The Waiting on you page: the octopus above "Nothing needs you, Intakt keeps building and reviewing. When it needs a decision, it shows up here", then the sections Meanwhile, "No review is running now", and You handled today](../assets/guide/waiting-on-you.webp)
+
+## Why a task did not end in a merge
+
+- **What you see:** a task has no pull request, or its pull request is not merged.
+- **Why:** each such outcome records a cause: `no_progress` or `ceiling` (over its allowance), `failed_checks` (a refused bundle, a failed check, or a bug fix without a working regression test), `conflict` (with main), `question`, `review_cycles` (all rework runs used) or `protected_paths` (waits for the owner). A failed clone, a mirror failure or a refused push records none.
+- **What to do:** run `php bin/console intakt:ledger:events` and read `cause` in the failed step's `build_step_ended` row, the `asked` build step before `task_parked`, `task_needs_person` or `owner_asked`.
 
 ## Intakt stops at start with "not a log level"
 
@@ -30,7 +36,7 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 
 - **What you see:** "The provider refused the key", or "The key has the form of no listed provider".
 - **Why:** the provider said no, or the text is not a whole key of a provider Intakt knows.
-- **What to do:** copy the whole key again from the provider's page, and check that it is still valid.
+- **What to do:** copy the whole key again from the provider's page and check it is still valid.
 
 ## A reviewer reads Blocked
 
@@ -47,13 +53,13 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 ## The network is down
 
 - **What you see:** a start is refused ("offline"), or a reviewer shows **Waiting for the network** and its interruptions.
-- **Why:** offline, nothing new starts. Nothing resumes that reviewer yet: its round ends ["no outcome in time"](#the-round-ends-with-no-outcome-in-time).
+- **Why:** offline, nothing new starts or counts as failed. Nothing resumes that reviewer yet: its round ends ["no outcome in time"](#the-round-ends-with-no-outcome-in-time).
 - **What to do:** once online, start the review again. Queued reviewers and the watcher retry themselves.
 
 ## The round ends with "no outcome in time"
 
 - **What you see:** the review ends blocked with the reason "no outcome in time".
-- **Why:** the round did not end within its upper wait. Most often no background worker was running to do the work.
+- **Why:** the round did not end within its upper wait. Most often no background worker was running.
   Rarely, its judging failed and was parked behind more than 500 other messages, so Intakt waited instead of reporting "the judging failed".
 - **What to do:** the container runs its workers for you. Outside it, start one with `php bin/console messenger:consume async`, then review again.
 
@@ -80,28 +86,28 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 - **What you see:** reviews stall, or the Projects page shows a red broken count beside **Health**.
 - **Why:** a part of Intakt itself is broken: the web server, the live-update hub, the GitHub connection or an account's Codex login.
 - **What to do:**
-  1. Open **Projects**, then **Health**. The broken count on Projects comes from the last check Intakt made in the background (opening Health does not update it), so it can be a minute or so old; before the first check it shows no count.
-  2. Read the red rows first. Each gives the cause and since when it was first seen failing, and a fix when one is available. For the server and GitHub rows, **See it on the board** shows the board's server figures, also on a phone.
-  3. Fix it as the row says; the row turns back once the part answers. While at least one project is watched, the page refreshes by itself about once a minute. With no watched project, Health is fresh each time you load it, and the count on Projects updates with Intakt's next background job.
-  4. A login you fixed turns grey, never green: the page makes no model call, so it cannot prove a login works. A login the AI vendor refused shows red while Intakt waits before trying it again; then it turns grey, and turns red again if the next try is refused too.
+  1. Open **Projects**, then **Health**. The broken count on Projects comes from Intakt's last background check (opening Health does not update it), so it can be a minute old; before the first check it shows none.
+  2. Read the red rows first. Each gives the cause, since when it fails, and a fix when there is one. For the server and GitHub rows, **See it on the board** shows the server figures, also on a phone.
+  3. Fix it as the row says; the row turns back once the part answers. While a project is watched, the page refreshes itself about once a minute. With none watched, Health is fresh each time you load it, and the count on Projects updates with the next background job.
+  4. A fixed login turns grey, never green: the page makes no model call, so it cannot prove it works. A login the AI vendor refused stays red while Intakt waits to try again, then turns grey, and red again if that try is refused.
 
 ## The dashboard is slow
 
 - **What you see:** pages take seconds to load.
-- **Why:** the server is busy, or GitHub answers slowly: about once a minute a load of the board checks the GitHub App connection and can wait up to 15 seconds for it, also when the server's own figures look fine.
-- **What to do:** look at the row of server figures under the board: busy and idle threads, waiting requests, worker restarts, the hub and the forge. A figure that reads `down` says why it could not be read. Inside the container, `php bin/console intakt:server:status` shows the server's figures, and `php bin/console intakt:doctor` runs the forge check and says what to fix.
+- **Why:** the server is busy, or GitHub answers slowly: about once a minute, loading the board checks the GitHub App connection and can wait up to 15 seconds, even when the server's figures look fine.
+- **What to do:** look at the row of server figures under the board: busy and idle threads, waiting requests, worker restarts, the hub and the forge. A figure that reads `down` says why it could not be read. Inside the container, `php bin/console intakt:server:status` shows the server's figures; `php bin/console intakt:doctor` checks the forge and says what to fix.
 
 ## A check before a push stops with one error line
 
 - **What you see:** `intakt:check:run` or `intakt:hand-back:check` prints a single error line and exits with 1, with no stack trace.
-- **Why:** either the project's mirror holds an `info/attributes` file (git reads it on top of every other attributes source and nothing switches it off), or, for `intakt:check:run`, the ledger could not record a job event.
-- **What to do:** for the first, remove the file named in the message from the mirror and run the command again. For the second, read the reason in the message (for example a full disk) and run the command again once it is fixed.
+- **Why:** either the project's mirror holds an `info/attributes` file (git reads it over every other attributes source, and nothing turns it off), or, for `intakt:check:run`, the ledger could not record a job event.
+- **What to do:** for the first, remove the file named in the message from the mirror and run the command again. For the second, fix the reason in the message (for example a full disk) and run it again.
 
 ## A step stops because the disk is low
 
 - **What you see:** a mirror update or a build clone stops with "holds new work", naming the folder, the free space and the floor. While the disk of the mirrors folder or of a project's mirror is low, the Status page (`/lanes`) says "New work is paused" too.
-- **Why:** that disk is below `disk.min_free_bytes` or `disk.min_free_inodes`. Intakt starts no new work there, so nothing fails half-way. A watched pull request held this way waits and is not counted as failing.
-- **What to do:** free space on that disk, then run the step again. Of Intakt's own folders, remove only build folders you have confirmed no build is still using.
+- **Why:** that disk is below `disk.min_free_bytes` or `disk.min_free_inodes`. Intakt starts no new work there, so nothing fails half-way. A watched pull request held this way waits, not counted as failing.
+- **What to do:** free space on that disk, then run the step again. Of Intakt's own folders, remove only build folders no build still uses.
 
 ## Docker says the container is unhealthy
 
@@ -111,7 +117,7 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 
 ## The dashboard says "Open the dashboard on localhost"
 
-You type the server's address into another device. Instead of the board, a page tells you to open the dashboard on localhost. Nothing is broken: the dashboard has no login, so it answers only `http://localhost:7781` (7781 is the default; if you publish another port, use that port, the value of `DASHBOARD_PORT`) on the machine it runs on. Any other address could let a web page you visit act for you.
+On another device, the server's address shows a page telling you to open the dashboard on localhost. Nothing is broken: the dashboard has no login, so it answers only `http://localhost:7781` (or your `DASHBOARD_PORT`) on its own machine, because any other address could let a web page you visit act for you.
 
 1. On the machine that runs Intakt, open `http://localhost:7781`.
 2. From another device, open a tunnel first: `ssh -L 7781:localhost:7781 you@your-server`.
@@ -127,24 +133,24 @@ With another published port, say 8080, use it in all three places: `http://local
 
 ## The demo run did not play
 
-Before you press anything, `/demo` already says when the run cannot play: instead of **Play the demo run** it shows one sentence with the reason, such as "No demo recording is installed" or "The demo run is in the ledger", and what to do about it.
+`/demo` already says when the run cannot play: in place of **Play the demo run** it shows the reason, such as "No demo recording is installed" or "The demo run is in the ledger", and what to do.
 
-You press **Play the demo run**, the page comes back with "The demo run is starting" above the title, and then that line changes to "The demo run did not play." with a reason.
+After **Play the demo run**, "The demo run is starting" shows above the title, then changes to "The demo run did not play." with a reason.
 
-- **What you see:** that line, with a short reason such as "The demo recording could not be read.", "Another Play or a demo removal is running.", "An earlier Play has already played the run." or "Another review in the ledger already used a model call of the demo recording."
-- **Why:** the reason says it. The details, with file names, are only in the install's log. The model call reason means a review in your ledger, of another project or of another recording you played, already has a model call id that this recording uses; the demo run did not play, so the review list has no run of it.
+- **What you see:** that line, with a reason such as "The demo recording could not be read.", "Another Play or a demo removal is running.", "An earlier Play has already played the run." or "Another review in the ledger already used a model call of the demo recording."
+- **Why:** the reason says it. File names are only in the install's log. The model call reason means a review in your ledger (of another project, or of another recording you played) already has a model call id this recording uses, so the review list has no run of it.
 - **What to do:** fix what the reason names.
   - **Another Play or a removal is running:** wait until it has ended, reload the page and press Play again.
   - **An earlier Play has already played the run:** follow it in the review list.
-  - **Another review used a model call, and it was an earlier demo run of another recording:** remove the demo project with `intakt:demo:remove`, then press Play again. Play creates the project again.
-  - **Another review used a model call, and it is a review of another project that must stay:** install a recording made with other model calls. The log names the call.
+  - **Another review used a model call, and it was an earlier demo run of another recording:** remove the demo project with `intakt:demo:remove`, then press Play, which creates it again.
+  - **Another review used a model call, and it is another project's review that must stay:** install a recording made with other model calls. The log names the call.
   - **You removed the demo project with `intakt:demo:remove`:** press Play again. It creates the project again.
   - **The page still shows the completed run after a removal:** reload it. A page that opened after the refusal does not show it.
 
 ## A page says "The form token is missing or wrong"
 
 - **What you see:** after pressing a button, a page with that sentence and "Go back, reload the page and press the button again."
-- **Why:** the dashboard could not match the press to the page that showed the button, for example a page opened in another browser session. Nothing happened.
+- **Why:** the dashboard could not match the press to the page that showed the button, for example a page from another browser session. Nothing happened.
 - **What to do:** do what it says: go back, reload, press again.
 
 More cases, and the exact wording of every reason, are in the [complete reference](../reference/user-manual.md).

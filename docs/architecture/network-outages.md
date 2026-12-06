@@ -2,7 +2,7 @@
 
 ## In short
 
-While the network is offline, the start gate answers `offline` to three starts: a new review round, a queued reviewer and a watcher round. Steps already running go on (#4360). A reviewer step that ends without a result while offline is interrupted, not failed (#2839). Either way an outage is a wait: it counts no failure, grows no back-off and asks no one. Resuming an interrupted step comes with later parts of #1284.
+While the network is offline, the start gate answers `offline` to a new review round, a queued reviewer and a watcher round; steps already running go on (#4360). The watcher looks at no heads, and failed head steps record nothing (#4361). A reviewer step ending without a result is interrupted, not failed (#2839). An outage is a wait: it counts no failure, grows no back-off and asks no one. Resuming an interrupted step comes with later parts of #1284.
 
 A step that ends during a network outage waits for the network instead of failing (#2839, part 3 of #2678). Today the one step classified this way is a reviewer's review; the builder's steps come with later parts of #1284.
 
@@ -15,6 +15,15 @@ A step that ends during a network outage waits for the network instead of failin
 - **A watcher round:** `RoundStarts::startFor()` returns without dispatching, so nothing is stored and the head stays due for the next tick. The gate can turn between this question and the round's own: `command.bus` unwraps the handler's own exception (`unwrap_exceptions`, [Conventions](conventions.md)), so the start's refusal reaches `startFor()` as a bare `StartRefused`, which it catches as a wait too, never a head failure (`WatchPullRequestsHandlerTest` drives this through the container's `command.bus`).
 
 A reviewer already running is not asked again, so it runs to its verdict when the network drops (`OfflineStartOrderTest`). The answer is read anew on each question, so starts are allowed again as soon as the network is back, without any clock advance. `intakt:budget:replay` builds its guard with `OnlineThroughTheReplay`, because the network at replay time is not part of the replayed day.
+
+## The watcher waits while offline
+
+Two places of `Core/Watcher/UseCase/WatchPullRequests` ask `Connectivity::reachability()` (#4361):
+
+- **The tick:** `WatchPullRequestsHandler` asks first and returns on `Offline`, before the status pass, the listing, `ChangedHeads::enqueue()` and `LookAtHeads::lookAtDue()`. Nothing is read or stored, so every head stays as it was and the first tick after the outage looks at it. `WatcherSchedule` is unchanged: it only sends the ticks.
+- **A failed head step:** `HeadBackOff::tryAlone()` asks only after a step threw, also after a `ForgeRateLimited` pause, because a pause cached before the network dropped must not push the head to the forge reset. On `Offline` it logs one info line, reopens a closed entity manager and stores nothing: no `FailedHeads::backOff()`, no `PendingHeads::waitUntil()`, no `head_failed` line, no `InstallWideFailures` report and no new read-again time. Online, the disk-hold and back-off paths run as before.
+
+So a healthy tick probes once for the watcher's own check; each round start also asks `Connectivity` through the start gate. `WatchPullRequestsHandlerTest` covers both places, and a failure while online still counted once; `HeadBackOffOfflineRateLimitTest` covers the offline rate-limit pause.
 
 ## The classification
 
@@ -58,10 +67,10 @@ A refused append rolls the move back and the record is tried again, as for every
 
 ## Session ids and resume
 
-A reviewer on a subscription CLI keeps its conversation in a session the CLI saves, so a step an outage cut off can go on in the same conversation (#2679, part 2 of #1284).
+A reviewer on a subscription CLI in Intakt's own process keeps its conversation in a session the CLI saves (one in a [review job](review-job.md) keeps none and reviews again from the start), so a step an outage cut off can go on in the same conversation (#2679, part 2 of #1284).
 
 - **The carrier:** `ReviewWithReviewerHandler` puts an `Ai/Contract/AgentSession` on the `ReviewRequest`: a resume of the stored `agentSessionId` and `agentSessionAccount`, or a first run. Either way it carries a recorder that stores an id and the account's key through `ReviewerLeases::recordAgentSession()` on the locked row, only while this worker's attempt still holds it. Like a result, that write and the restart below start over in a new transaction (up to three tries) when another reviewer's commit made the snapshot stale (`ConcurrentSessionWriteTest`).
-- **Only to a CLI:** `SymfonyAiVendor` passes the session as a call option to Claude Code and Codex only; an API provider never gets it. A retry inside the vendor starts a new session (`AgentSession::anew()`).
+- **Only to a CLI:** `SymfonyAiVendor` passes the session as a call option to Claude Code and Codex in Intakt's own process only; an API provider and a review job (whose CLI runs with `--no-session-persistence`) never get it. A retry inside the vendor starts a new session (`AgentSession::anew()`).
 - **Bound to its account:** `AccountPlatform` binds the session to the account the call goes to (`AgentSession::on()`), so a first run stores that account's key (`claude_code.default`, `codex.team`) with its id. A resume stays a resume only on that account; on any other account or provider the call starts a new session and stores that, which uses no retry, because the old session was not lost.
 - **The holder first:** `AccountFailoverPlatform` puts the session's account first while it is free, ahead of the ranking by measured room; when it is cooling down, the review starts over on the next account. The tier still picks the provider at each call, so a resume after the tier moved to a substitute starts over there.
 - **Claude Code:** `ConfinedClaudeCodeClient` chooses a UUID and stores it before the CLI starts, then passes `--session-id <uuid>`. A resume passes `--resume <id>` with the short continue prompt `AgentSession::CONTINUE` instead of the first prompt.

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
+use Intakt\Core\Build\Contract\FailedCheck;
 use Intakt\Core\Build\Domain\ReworkRefusal;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
@@ -44,11 +45,13 @@ final readonly class DecideRework
             return $this->refuse($request, $change, ReworkRefusal::NotOpenedByIntakt);
         }
 
-        if (!$this->sentBack->isSentBack($request->project, $change)) {
+        $failedChecks = $this->sentBack->failedChecksOf($request->project, $change);
+
+        if ([] === $failedChecks && !$this->sentBack->isAskedToChange($request->project, $change)) {
             return $this->refuse($request, $change, ReworkRefusal::NothingToRework);
         }
 
-        return $this->countedRun($request, $change);
+        return $this->countedRun($request, $change, $failedChecks);
     }
 
     /**
@@ -75,11 +78,13 @@ final readonly class DecideRework
 
     // The count and the record under one lock without waiting, because two decisions that both read two runs would each accept a third; named by the pull request's canonical address, so a project pointed at another repository shares no count with it.
     /**
+     * @param list<FailedCheck> $failedChecks
+     *
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      * @throws ReworkNotDecided
      */
-    private function countedRun(ReworkRequest $request, OpenChange $change): ReworkDecision
+    private function countedRun(ReworkRequest $request, OpenChange $change, array $failedChecks): ReworkDecision
     {
         $lock = $this->locks->createLock(ReworkRuns::subjectOf($change));
 
@@ -90,7 +95,7 @@ final readonly class DecideRework
         try {
             $this->confirmUnmoved($request, $change);
 
-            return $this->nextRun($request, $change);
+            return $this->nextRun($request, $change, $failedChecks);
         } finally {
             $lock->release();
         }
@@ -112,9 +117,11 @@ final readonly class DecideRework
     }
 
     /**
+     * @param list<FailedCheck> $failedChecks
+     *
      * @throws ReworkNotDecided
      */
-    private function nextRun(ReworkRequest $request, OpenChange $change): ReworkDecision
+    private function nextRun(ReworkRequest $request, OpenChange $change, array $failedChecks): ReworkDecision
     {
         $runs = $this->runs->countOf($change);
 
@@ -126,6 +133,6 @@ final readonly class DecideRework
 
         $this->runs->recordAccepted($request, $change, $runs + 1);
 
-        return ReworkDecision::accepted($runs + 1);
+        return ReworkDecision::accepted($runs + 1, $change, $failedChecks);
     }
 }

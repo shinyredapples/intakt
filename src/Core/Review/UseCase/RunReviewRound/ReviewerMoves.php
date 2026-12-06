@@ -45,7 +45,7 @@ final readonly class ReviewerMoves
         $verdict = $review->verdict;
         $reviewer->recordVerdict($this->serializer->serialize(ReviewerAnswer::fromVerdict($verdict), JsonEncoder::FORMAT), $review->substitute);
         $this->machine->apply($reviewer, ReviewerTransition::Receive->value);
-        $this->ledger->verdictReceived($reviewer, $verdict);
+        $this->ledger->verdictReceived($reviewer, $review);
         $stopped = $this->answerStopRequest($reviewer, $verdict);
 
         if ($review->substitute instanceof Provider) {

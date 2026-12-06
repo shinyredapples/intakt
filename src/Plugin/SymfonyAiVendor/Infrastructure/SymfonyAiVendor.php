@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Intakt\Plugin\SymfonyAiVendor\Infrastructure;
 
 use Closure;
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
 use Intakt\Core\Ai\Contract\EveryProviderOut;
+use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\ReviewServerAccess;
 use Intakt\Core\Ai\Contract\ReviewServerReads;
@@ -18,10 +20,13 @@ use Intakt\Core\Ai\Contract\TierNotMapped;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Review\Contract\ChangesWithoutFindings;
 use Intakt\Core\Review\Contract\Evidence;
+use Intakt\Core\Review\Contract\JobReview;
+use Intakt\Core\Review\Contract\JobVerdict;
 use Intakt\Core\Review\Contract\Judge;
 use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\NoReviewServerAccess;
+use Intakt\Core\Review\Contract\ReviewCeiling;
 use Intakt\Core\Review\Contract\Reviewer;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewRequest;
@@ -51,6 +56,9 @@ final readonly class SymfonyAiVendor implements Vendor
 {
     private const int RETRY_ROOM = 2;
 
+    // Kept free beside a job's own limit, because cloning the head and the work before and after the job take time too.
+    private const int JOB_SETUP_SECONDS = 300;
+
     public function __construct(
         private TierInvoker $tiers,
         private TierResolver $resolver,
@@ -69,22 +77,33 @@ final readonly class SymfonyAiVendor implements Vendor
     #[Override]
     public function review(string $project, Tier $tier, ReviewRequest $request): VendorReview
     {
+        $started = $this->clock->now();
         $answering = $this->answering($project, $tier);
-        $substitute = $this->substituteOf($project, $tier, $answering);
+        $configured = $this->resolver->configured($project, $tier);
         $reserved = fn (ResolvedModel $model, ReviewRequest $asked): UsageReservation => $this->usage->reserveForReviewer($project, new AnsweringTier($tier, $model), $asked->conversation);
         $attempt = fn (ResolvedModel $model, ReviewRequest $asked): Verdict => $this->verdictOn($model, $reserved($model, $asked), $asked);
         $unstreamed = fn (ReviewRequest $asked): Verdict => $this->unstreamedVerdictOn($answering, $reserved($answering, $asked), $asked);
-        $first = fn (): Verdict => $attempt($answering, $request);
-        $retry = fn (MaxOutputTokensException|VerdictUnreadable|ChangesWithoutFindings|ProviderUnreachable|IncompleteStreamException $failure): Verdict => match (true) {
-            $failure instanceof MaxOutputTokensException, $failure instanceof VerdictUnreadable => $attempt($this->withMoreRoom($answering, $tier), $this->inNewConversation($request)),
-            $failure instanceof ChangesWithoutFindings => $attempt($answering, $this->askedToNameFindings($request)),
-            $failure instanceof ProviderUnreachable => $attempt($answering, $this->inNewConversation($request)),
-            $answering->provider->streams() && !$failure->getPrevious() instanceof RetryableExceptionInterface => $this->unstreamedAfter($failure, fn (): Verdict => $unstreamed($this->inNewConversation($request))),
-            default => throw $failure,
+        $first = fn (): Verdict => $attempt($answering, $this->inTimeLeft($answering, $request, $this->jobSecondsLeft($started)));
+        // Checked before the reservation, so none is made when only the margin is left, and read again after it, because the reservation takes time too: that reading is the job's limit, and at 0 or less the unused reservation is settled with no usage and the first failure stands.
+        $retry = function (MaxOutputTokensException|VerdictUnreadable|ChangesWithoutFindings|ProviderUnreachable|IncompleteStreamException $failure) use ($answering, $tier, $request, $started, $reserved, $unstreamed): Verdict {
+            $this->jobTimeLeft($answering, $request, $started) ?? throw $failure;
+            $timed = function (ResolvedModel $model, ReviewRequest $asked) use ($answering, $started, $reserved, $failure): Verdict {
+                $reservation = $reserved($model, $asked);
+
+                return $this->verdictOn($model, $reservation, $this->inTimeLeft($answering, $asked, $this->jobTimeLeft($answering, $asked, $started) ?? $this->unusedAfter($reservation, $failure)));
+            };
+
+            return match (true) {
+                $failure instanceof MaxOutputTokensException, $failure instanceof VerdictUnreadable => $timed($this->withMoreRoom($answering, $tier), $this->inNewConversation($request)),
+                $failure instanceof ChangesWithoutFindings => $timed($answering, $this->askedToNameFindings($request)),
+                $failure instanceof ProviderUnreachable => $timed($answering, $this->inNewConversation($request)),
+                $answering->provider->streams() && !$failure->getPrevious() instanceof RetryableExceptionInterface => $this->unstreamedAfter($failure, fn (): Verdict => $unstreamed($this->inNewConversation($request))),
+                default => throw $failure,
+            };
         };
 
         // Around the whole review on the provider that answers it, so a substitute keeps its own limit and a review refused for a busy account reserves and counts no usage.
-        return $this->accounts->run($answering->provider, fn (): VendorReview => new VendorReview($this->blockedWhenCut($answering, fn (): Verdict => $this->retriedOnce($first, $retry)), $substitute?->provider, $substitute?->model));
+        return $this->accounts->run($answering->provider, fn (): VendorReview => $this->reviewedBy($answering, $configured, fn (): Verdict => $this->retriedOnce($first, $retry)));
     }
 
     /**
@@ -120,15 +139,13 @@ final readonly class SymfonyAiVendor implements Vendor
         }
     }
 
-    // Read from the model chosen before the review, never from its text, so a reviewer cannot claim to be a substitute; against the configured model, because a disabled one is substituted too.
-    private function substituteOf(string $project, Tier $tier, ResolvedModel $answering): ?ResolvedModel
-    {
-        // Not a pinned fallback, because the same model owes no catch-up.
-        return $answering->isTheSameModelAs($this->resolver->configured($project, $tier)) ? null : $answering;
-    }
-
     private function verdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
+        $job = $request->job;
+        if ($job instanceof JobReview && $this->runsInAJob($answering, $request)) {
+            return $this->jobVerdictOn($reservation, fn (): JobVerdict => $job->answerTo($request, $answering));
+        }
+
         try {
             $options = [...$this->serverOptions($answering, $request), ...$this->sessionOptions($answering, $request)];
         } catch (NoReviewServerAccess) {
@@ -145,6 +162,45 @@ final readonly class SymfonyAiVendor implements Vendor
     private function unstreamedVerdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
         return $this->verdictThrough(new TierRoutedPlatform($this->tiers, $answering, catalog: new UnstreamedModelCatalog()), $reservation, $request);
+    }
+
+    // What is left of the reviewer's hold less the setup margin; no new job starts at 0 or less, because it would have no time of its own.
+    private function jobSecondsLeft(DateTimeImmutable $started): int
+    {
+        return ReviewCeiling::SECONDS - ($this->clock->now()->getTimestamp() - $started->getTimestamp()) - self::JOB_SETUP_SECONDS;
+    }
+
+    // A job gets at most the time left in the reviewer's hold less the setup margin, because a verdict after the hold is discarded as late; the time is counted from the vendor's call, as the reviewer's hold starts just before it.
+    private function inTimeLeft(ResolvedModel $answering, ReviewRequest $request, int $seconds): ReviewRequest
+    {
+        $job = $request->job;
+        if (!$job instanceof JobReview || !$this->runsInAJob($answering, $request)) {
+            return $request;
+        }
+
+        return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $request->agentSession, $job->within($seconds));
+    }
+
+    // Only Claude Code, because the job's Codex has no tool that reads a file, so every approval of it would be unread, and an API-key provider has no CLI in the review image.
+    private function runsInAJob(ResolvedModel $answering, ReviewRequest $request): bool
+    {
+        return $request->job instanceof JobReview && Provider::ClaudeCode === $answering->provider;
+    }
+
+    // Null when a job would have no time of its own; a review outside a job is never short of time here.
+    private function jobTimeLeft(ResolvedModel $answering, ReviewRequest $request, DateTimeImmutable $started): ?int
+    {
+        $left = $this->jobSecondsLeft($started);
+
+        return $this->runsInAJob($answering, $request) && $left <= 0 ? null : $left;
+    }
+
+    // Settled with no usage, because no job started for the reservation; the failure before it stands.
+    private function unusedAfter(UsageReservation $reservation, Throwable $failure): never
+    {
+        $this->usage->settle($reservation);
+
+        throw $failure;
     }
 
     // Twice the tier's default when the mapping sent none, because the model's own default stopped the call then.
@@ -166,7 +222,7 @@ final readonly class SymfonyAiVendor implements Vendor
             lane: $stopped->lane,
         );
 
-        return new ReviewRequest($request->checkout, $request->brief, $conversation, $request->agentSession?->anew());
+        return new ReviewRequest($request->checkout, $request->brief, $conversation, $request->agentSession?->anew(), $request->job);
     }
 
     // Told what its answer lacked, so the same reviewer names its findings or approves instead of repeating an empty changes answer.
@@ -183,7 +239,7 @@ final readonly class SymfonyAiVendor implements Vendor
             lane: $refused->lane,
         );
 
-        return new ReviewRequest($request->checkout, $request->brief, $conversation, $request->agentSession?->anew());
+        return new ReviewRequest($request->checkout, $request->brief, $conversation, $request->agentSession?->anew(), $request->job);
     }
 
     // A second cut keeps the first cut's reason, so the reviewer ends as it did before the retry; a provider failure of the retry follows its own rule, so an outage is handled as one, and no other failure of it is retried, because retriedOnce() catches only the first try's.
@@ -213,17 +269,30 @@ final readonly class SymfonyAiVendor implements Vendor
         }
     }
 
-    // Blocked only once no try is left, so every cut try is recorded in the ledger before the reviewer ends with the last cut's reason.
+    // Blocked only once no try is left, so every cut try is recorded in the ledger before the reviewer ends with the last cut's reason. The fallback pair goes only with a verdict the model gave, so a verdict row names the router provider that really answered (issue #3125); a cut is blocked here without it, because no answer arrived and its evidence already names the call. By the selection's own pin rule, so an unpinned alias or a routing policy is never named as a pinned provider.
     /**
      * @param Closure(): Verdict $review
      */
-    private function blockedWhenCut(ResolvedModel $answering, Closure $review): Verdict
+    private function reviewedBy(ResolvedModel $answering, ResolvedModel $configured, Closure $review): VendorReview
     {
+        $substitute = $this->substituteOf($configured, $answering);
+
         try {
-            return $review();
+            $verdict = $review();
         } catch (IncompleteStreamException $incomplete) {
-            return Verdict::incompleteStream($incomplete->getMessage(), $this->evidenceOfCut($answering, $incomplete));
+            return new VendorReview(Verdict::incompleteStream($incomplete->getMessage(), $this->evidenceOfCut($answering, $incomplete)), $substitute?->provider, $substitute?->model);
         }
+
+        $fallback = $answering->isPinnedFallbackOf($configured);
+
+        return new VendorReview($verdict, $substitute?->provider, $substitute?->model, $fallback ? $answering->model : null, $fallback ? $configured->model : null);
+    }
+
+    // Read from the model chosen before the review, never from its text, so a reviewer cannot claim to be a substitute; against the configured model, because a disabled one is substituted too.
+    private function substituteOf(ResolvedModel $configured, ResolvedModel $answering): ?ResolvedModel
+    {
+        // Not a pinned fallback, because the same model owes no catch-up.
+        return $answering->isTheSameModelAs($configured) ? null : $answering;
     }
 
     // Kept on the finding, because the message alone cannot tell a provider that cut the stream from a platform or an Intakt check that misread a complete one (issue #1964); every try asks the same provider and model.
@@ -235,7 +304,31 @@ final readonly class SymfonyAiVendor implements Vendor
         );
     }
 
-    // Only a subscription CLI is given the review server, because every other provider reaches it through the reviewer's own toolbox; the judge reads no repository.
+    // The job's own usage settles the call, because the platform is never called for it; a job that reported none is left unsettled, never settled as zero.
+    /**
+     * @param Closure(): JobVerdict $review
+     */
+    private function jobVerdictOn(UsageReservation $reservation, Closure $review): Verdict
+    {
+        try {
+            $answer = $review();
+            // Boundary: leaves the call unsettled and rethrows it typed, because any job failure must reach the callers as a vendor failure.
+        } catch (Throwable $failure) {
+            $this->usage->leaveUnsettled($reservation, $failure);
+
+            throw $this->typed($failure);
+        }
+
+        if ([] === $answer->usage) {
+            $this->usage->leaveUnsettled($reservation, JobReportedNoUsage::inItsOutput());
+        } else {
+            $this->usage->settleReported($reservation, $answer->usage, $answer->account);
+        }
+
+        return $this->jobReadOrRefused($answer, $this->namingAFinding($answer->verdict()));
+    }
+
+    // Only a subscription CLI in the app's own process is given the review server, because every other provider reaches it through the reviewer's own toolbox and a review job's CLI reads its checkout directly; the judge reads no repository.
     /**
      * @return array<string, mixed>
      */
@@ -289,6 +382,12 @@ final readonly class SymfonyAiVendor implements Vendor
         return $verdict->withholdsApprovalWithoutFinding() ? throw ChangesWithoutFindings::fromTheReviewer() : $verdict;
     }
 
+    // Decided here in plain code like readOrRefused(), because a mounted checkout is no read: the approve counts only when the job CLI's own events show a file of the checkout read.
+    private function jobReadOrRefused(JobVerdict $answer, Verdict $verdict): Verdict
+    {
+        return !$verdict->mayCountAsApproval() || $answer->readTheCheckout ? $verdict : Verdict::unreadApproval();
+    }
+
     private function judgementOn(ResolvedModel $answering, UsageReservation $reservation, JudgeRequest $request): Judgement
     {
         $platform = new TierRoutedPlatform($this->tiers, $answering);
@@ -312,7 +411,7 @@ final readonly class SymfonyAiVendor implements Vendor
         return $judgement;
     }
 
-    // Decided here in plain code, because a reviewer that never saw the change can still answer approve; per call, because a subscription CLI reads the change only through the review server this call gave it.
+    // Decided here in plain code, because a reviewer that never saw the change can still answer approve; per call, because a subscription CLI in the app's own process reads the change only through the review server this call gave it.
     private function readOrRefused(TierRoutedPlatform $platform, Verdict $verdict): Verdict
     {
         if (!$verdict->mayCountAsApproval() || $platform->answering->provider->readsTheCheckout()) {

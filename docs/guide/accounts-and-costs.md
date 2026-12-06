@@ -45,7 +45,7 @@ flowchart TD
 - **Moving up when it struggles:** if the same check keeps failing or a reviewer keeps finding the same problem, the next attempt gets a stronger model.
 - **Measured, not guessed:** whether a job may start depends on the account's measured use, not on Intakt's estimate. A running job is never stopped just because the window is nearly full or the estimate was too low.
 
-  Three things end it: once past its allowance it makes no progress for a set time (no new content and no command of its own running, such as a test run), (planned) it reaches a ceiling of a few times its allowance, or (planned) the task reaches its total across all its attempts.
+  Three things end it: once past its allowance it makes no progress for a set time (no new content and no command of its own running, such as a test run), it reaches a ceiling (a few times its allowance, or 55 minutes), or the task reaches its total across all its attempts.
 
   The last two catch a runaway the progress check misses, on a subscription too. A stopped build keeps its commits, so the next attempt or the Maintainer starts from them.
 
@@ -86,7 +86,7 @@ The pull requests Intakt opened itself are handed over to it: the loop leaves th
 
 ## Several projects on one install
 
-Each project gets a **share** of the week, for example 70% and 30%. A project with nothing to build lends its share to the others; when it has work again, it goes first until it has caught up. A share of 0 pauses the project: once a running job finishes, nothing is built or reviewed for it, not even its open pull requests. Its work waits and carries on when you raise the share again.
+Each project gets a **share** of the week, for example 70% and 30%. An urgent task gets a free build slot first. Otherwise a project with nothing to build lends its share to the others and, with work again, goes first until it has caught up. For now shares order only build slots, counted in builds started; a share of 0 keeps a project out. *(Planned:)* it also pauses its reviews and open pull requests.
 
 ## Where the money goes, and how to spend less
 

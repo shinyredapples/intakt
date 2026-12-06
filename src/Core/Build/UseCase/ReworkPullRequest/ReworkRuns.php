@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Domain\ReworkRefusal;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -70,7 +71,7 @@ final readonly class ReworkRuns
             return;
         }
 
-        $this->append(LedgerEventKind::TaskNeedsPerson, $request, [...$this->changeFields($change), 'reason' => ReworkRefusal::RunLimitReached->value, 'runs' => (string) $runs]);
+        $this->append(LedgerEventKind::TaskNeedsPerson, $request, [...$this->changeFields($change), 'reason' => ReworkRefusal::RunLimitReached->value, 'cause' => OutcomeCause::ReviewCycles->value, 'runs' => (string) $runs]);
     }
 
     private static function subjectOfAddress(string $address): string

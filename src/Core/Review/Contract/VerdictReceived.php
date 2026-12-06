@@ -22,6 +22,11 @@ final readonly class VerdictReceived
         // Why a blocked verdict blocks, so the dashboard names it; left out when null (any other verdict), so such a row reads like one written before reasons were recorded.
         #[Context(normalizationContext: [AbstractObjectNormalizer::SKIP_NULL_VALUES => true])]
         public ?string $reason = null,
+        // The router model that answered and the configured model it stood in for, when a pinned fallback answered, because that owes no catch-up row and the row would otherwise name only the configured model; left out when null, so a normal answer's row reads as before.
+        #[Context(normalizationContext: [AbstractObjectNormalizer::SKIP_NULL_VALUES => true])]
+        public ?string $fallbackModel = null,
+        #[Context(normalizationContext: [AbstractObjectNormalizer::SKIP_NULL_VALUES => true])]
+        public ?string $fallbackFor = null,
     ) {
     }
 }

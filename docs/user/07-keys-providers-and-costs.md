@@ -28,13 +28,15 @@ Keys never go into a committed file. Put them in one of these places:
 2. **`.env.local`,** for everything else: copy `.env.dist` to `.env.local` and fill in the variables above.
 3. **Symfony secrets,** for example `php bin/console secrets:set ANTHROPIC_API_KEY`.
 
-A key in `.env.local` or in the secrets always wins over one kept from the setup wizard. After you add or change a key, restart Intakt so it reads it.
+A key in `.env.local` or in the secrets always wins over one kept from the setup wizard. Restart Intakt after you add or change a key.
 
 ## Two labs, one Hugging Face token
 
 A Hugging Face token (`HF_TOKEN`) is the cheapest way to get two labs. In the container, Intakt hands it to `openai_compatible` with the Hugging Face router, unless you set that provider's own variables. The demo then runs `correctness` on Kimi K3.1 Pro and `security` on DeepSeek V4 Pro.
 
-Two separate providers are the stronger setup, though. One token is one outage, one rate limit and one bill. With `HF_TOKEN` and an Anthropic key, correctness stays on Anthropic and security moves to Kimi.
+The demo also pins each model at a second company behind the router and uses it when the first company rate-limits the model.
+
+Two separate providers are stronger, though. One token is one outage, one rate limit and one bill. With `HF_TOKEN` and an Anthropic key, correctness stays on Anthropic and security moves to Kimi.
 
 A model name on the router can end in a routing policy such as `:fastest` or `:cheapest`. The router then picks the company that runs each call, so a rate limit on that model pauses only the account, not one company behind the router.
 
@@ -50,17 +52,19 @@ Each reviewer names a tier. So one changed line moves every reviewer on that tie
 
 ## When a build runs long
 
-A build went past its allowance but keeps fixing tests. It may go on while it makes progress. Two limits are meant to stop it even then: the runaway ceiling for one build, and the per-task total across its continuations. A build stopped by either keeps the commits it made, and they are checked and pushed like any other.
+A build went past its allowance but keeps fixing tests. It may go on while it makes progress. Two limits stop it even then: the runaway ceiling for one build, and the per-task total across its continuations. A build stopped by either keeps the commits it made, and they are checked and pushed like any other.
 
-Intakt watches a running build. One over its allowance that shows no progress for the idle limit is stopped, and keeps its commits. While it runs, two things count as progress: a commit that changes content (not only spaces, blank lines or where a line breaks), and a command of the Developer's that is still running, such as a long check or test run. The ceiling and the per-task total are planned. You can set the limits ([user manual](../reference/user-manual.md#the-build-limits)).
+Intakt watches a running build. One over its allowance that shows no progress for the idle limit is stopped, and keeps its commits. While it runs, two things count as progress: a commit that changes content (not only spaces, blank lines or where a line breaks), and a command of the Developer's that is still running, such as a long check or test run.
 
-The ledger line of a stopped build's job step names why, also when the job then fails at its end, for example because Docker failed. Intakt confirms a no-progress stop from what the job handed back, so when the runner fails before it returns the job's output, the watch cannot confirm the stop and records no cause.
+The ceiling and the per-task total now stop builds on Intakt's clock: one build after 55 minutes, a task at its total time. You can set the limits ([user manual](../reference/user-manual.md#the-build-limits)).
+
+The ledger line of a stopped build's job step names why, also when the job then fails at its end, for example because Docker failed. Intakt confirms a stop from what the job handed back; if the runner fails first, no cause is recorded.
 
 To see what Intakt reads from a finished build, run `intakt:build:run` with `-v`. It prints, marked untrusted because the build wrote them, the tokens of its usage file and a fingerprint of what its commits changed (an empty commit, or one that changes only spaces, blank lines or where a line breaks, does not change it). Failing tests cannot be seen from outside the build yet ([user manual](../reference/user-manual.md#the-observed-figures)).
 
 ## What a build spent
 
-A build finished, and you want to know how many tokens it used. A Claude subscription does not tell Intakt, but the build hands back a small usage file, `usage.log`: the token counts of each of its messages and nothing else of the session. The file is written while the build runs, so a build that is stopped still hands back what it spent until then.
+A Claude subscription does not tell Intakt, but the build hands back a small usage file, `usage.log`: the token counts of each of its messages and nothing else of the session. The file is written while the build runs, so a build that is stopped still hands back what it spent until then.
 
 1. After each build, Intakt reads that file in a separate, locked-down process and writes the token counts into the build's ledger line.
 2. The file is the build's to write, so a file that is too big, or holds no counts or broken ones, gets a reason instead of a number, never a zero.
@@ -72,7 +76,9 @@ When a provider limits a call, the account that made it cools down until the res
 
 Before the answer's first chunk, the call moves at once to the next ranked account of the same provider, never to another provider's; `intakt:team` shows that hand-off. A streamed answer cut off later is not continued.
 
-With no free account, a fallback of the same model at another router provider answers first, then the first free substitute in the order listed. With all substitutes out, the review ends blocked; with none named, the reviewer waits out the reset. When no pause can be saved, it waits even with substitutes.
+With no free account, a fallback of the same model at another router provider answers first, then the first free substitute listed. With all substitutes out, the review ends blocked; with none named, the reviewer waits out the reset. When no pause can be saved, it waits even with substitutes.
+
+The ledger names a fallback's model and the one it stood in for ([details](../reference/user-manual.md#more-than-one-account-of-a-provider)).
 
 ## Reading the cost
 

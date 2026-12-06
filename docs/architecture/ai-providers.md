@@ -210,6 +210,8 @@ The tier's own provider is judged per model, so a cooling pin moves the tier to 
 
 The rule is `ResolvedModel::isTheSameModelAs()` (same provider, same name before the colon of `owner/model:suffix`; a name without an owner is compared whole); `SymfonyAiVendor` uses it too, so another model on the own provider is returned as the substitute (`VendorReview::$substitute`, `$substituteModel`) and owes a catch-up, a pinned fallback of the same model is not, and the ledger records the model that answered.
 
+A pinned fallback that answered is named in the reviewer's `verdict_received` row instead (issue #3125): `fallback_model` is the router model that answered and `fallback_for` the configured model it stood in for, from `VendorReview::$fallbackModel` and `$fallbackFor`; a verdict the configured model or a substitute gave has neither key. The rule is `ResolvedModel::isPinnedFallbackOf()`, which `TierPlatform` also ranks the fallbacks by, so an unpinned alias or a routing policy that answered is never named as a pinned provider.
+
 A router provider policy (`:fastest`, `:cheapest`) is not used for the fallback, because the router may then pick a provider that refuses tools together with structured output; each fallback names its router provider, chosen among those the router lists with both.
 
 A 429 before a stream's first chunk continues on another account or ends with the typed wait, like any limit read from the answer; one after answer content has arrived ends the review as an incomplete stream (blocked, see [Vendor](vendor.md)).
@@ -254,6 +256,8 @@ Its forced failures are an account window or a zero reset's pin the cache refuse
 It uses a vault it creates under `ai-providers-test-secrets-<hash of the checkout's path>` in the worker's temporary folder (`INTAKT_SECRETS_DIR`) and removes afterwards, so it never touches the checkout and runs with the parallel test workers ([conventions](conventions.md)), saving and restoring `$_SERVER`, `$_ENV` and the process environment.
 
 `tests/Core/Ai/Infrastructure/DisabledProvidersWarningTest.php` covers the warning, including that a console output gets it on its error output only. Tests that need a model answer use Symfony AI's `MockPlatformFactory` or a `MockHttpClient` under the real bridge, never a provider.
+
+On an install with a container engine a `claude_code` reviewer runs in a [review job](review-job.md) and reads its checkout with the CLI's own file tools; what this page says of that reviewer's CLI is the CLI in Intakt's own process.
 
 ### Provider descriptors
 

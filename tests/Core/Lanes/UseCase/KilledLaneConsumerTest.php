@@ -16,6 +16,7 @@ use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
@@ -35,6 +36,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection as DoctrineQueue;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
 use Symfony\Component\Messenger\Envelope;
@@ -266,7 +268,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
 
     private function handlerFor(EntityManagerInterface $manager, WorkSource $source, WorkflowInterface $workflow): FillBuildSlotHandler
     {
-        return new FillBuildSlotHandler($source, new BuildSlots($manager->getConnection()), new LaneTasks($manager), $manager, $workflow, 2);
+        return new FillBuildSlotHandler($source, new BuildSlots($manager->getConnection()), new LaneTasks($manager), new BuildStarts($manager), $manager, $workflow, 2, ['demo' => 100], new MockClock());
     }
 
     /**
@@ -294,7 +296,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
 
     private function releaseOn(EntityManagerInterface $manager, WorkflowInterface $workflow, MessageBusInterface $bus): void
     {
-        new ReleaseBuildSlotHandler(new BuildSlots($manager->getConnection()), new LaneTasks($manager), $manager, $workflow, $bus)(new ReleaseBuildSlot('demo', 1, 7, self::REASON));
+        new ReleaseBuildSlotHandler(new BuildSlots($manager->getConnection()), new LaneTasks($manager), $manager, $workflow, $bus, ['demo' => 100])(new ReleaseBuildSlot('demo', 1, 7, self::REASON));
     }
 
     private function killedAtDispatch(): MessageBusInterface

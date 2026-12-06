@@ -16,6 +16,7 @@ use Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoRun;
 use Intakt\Core\Dashboard\UseCase\ShowDemo\ShowDemoController;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardPageTestCase;
 use Intakt\Tests\Support\Log\AssertsLoggedErrors;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -37,6 +38,7 @@ use Symfony\Component\Messenger\Envelope;
 final class PlayDemoControllerTest extends DashboardPageTestCase
 {
     use AssertsLoggedErrors;
+    use RemovedTeamNames;
 
     // Read when a service is built, so each test sets them before its first request and puts them back after.
     private const array VARIABLES = ['INTAKT_COMPOSE_SERVICE', 'INTAKT_DEMO_RECORDING'];
@@ -45,6 +47,18 @@ final class PlayDemoControllerTest extends DashboardPageTestCase
 
     /** @var array<string, array{server: mixed, env: mixed}> */
     private array $saved = [];
+
+    public function testTheReviewStripNamesNoRemovedTeamNameInItsTooltips(): void
+    {
+        $page = $this->demoPage();
+
+        $titles = $page->filter('.review-strip li')->each(static fn (Crawler $step): string => (string) $step->attr('title'));
+        self::assertCount(4, $titles);
+        foreach ($titles as $title) {
+            self::assertNamesNoRemovedTeamName($title);
+        }
+        self::assertContains("The Code reviewers' verdict step checks every finding against the change", $titles);
+    }
 
     public function testTheDemoPageOffersPlayTheDemoRunWithAFormToken(): void
     {
