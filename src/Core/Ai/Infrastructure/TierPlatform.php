@@ -115,14 +115,6 @@ final readonly class TierPlatform implements TierInvoker
         return $own;
     }
 
-    // Asked after the wait read and only through positive limit marks, so a window that ended in between or a cause that was never marked reads as an outage, never as a limit (issue #4437); like the wait, through the provider's own platform when it can tell a model's pin.
-    private function isEveryAccountLimited(ResolvedModel $model): bool
-    {
-        $platform = $this->platforms->has($model->provider->value) ? $this->platforms->get($model->provider->value) : null;
-
-        return $platform instanceof AccountFailoverPlatform ? $platform->isEveryAccountLimited($model->model) : $this->cooldowns->isEveryAccountLimited($model->provider);
-    }
-
     // The own model first, then its pinned fallbacks, then every other substitute in the order listed, because a fallback that serves the same model owes no catch-up.
     /**
      * @param list<ResolvedModel> $substitutes
@@ -183,6 +175,14 @@ final readonly class TierPlatform implements TierInvoker
         $platform = $this->platforms->has($model->provider->value) ? $this->platforms->get($model->provider->value) : null;
 
         return $platform instanceof AccountFailoverPlatform ? $platform->secondsUntilStart($model->model) : $this->cooldowns->secondsUntilAnAccountIsFree($model->provider);
+    }
+
+    // Asked after the wait read and only through positive limit marks, so a window that ended in between or a cause that was never marked reads as an outage, never as a limit (issue #4437); like the wait, through the provider's own platform when it can tell a model's pin.
+    private function isEveryAccountLimited(ResolvedModel $model): bool
+    {
+        $platform = $this->platforms->has($model->provider->value) ? $this->platforms->get($model->provider->value) : null;
+
+        return $platform instanceof AccountFailoverPlatform ? $platform->isEveryAccountLimited($model->model) : $this->cooldowns->isEveryAccountLimited($model->provider);
     }
 
     private function recordSwitch(ResolvedModel $own, ResolvedModel $answering): void

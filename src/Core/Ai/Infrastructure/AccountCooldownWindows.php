@@ -168,52 +168,7 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         return 0 < $longest ? $longest : null;
     }
 
-    // One lock per account around every write of a window's cause and every read of it, apart from the limiter's own lock (named after the limiter's id and the key), which is taken inside it, always in this order.
-    /**
-     * @template T
-     *
-     * @param Closure(): T $step
-     *
-     * @return T
-     */
-    private function underCauseLock(Account $account, Closure $step): mixed
-    {
-        $lock = $this->locks->createLock(self::LIMITER.'-cause-'.$account->key());
-        $lock->acquire(true);
-
-        try {
-            return $step();
-        } finally {
-            $lock->release();
-        }
-    }
-
-    // Beside the window in the same pool, like the rejection, so every worker sees that the account cools down for a provider's limit.
-    private function limitedKey(Account $account): string
-    {
-        return self::LIMITER.'-limited-'.$account->key();
-    }
-
-    // Marked only once this window was saved: a limit refused beside a running window keeps that window's cause, so a limit beside an outage never reads as a limit.
-    private function coolDownLimitedFor(Account $account, int $resetInSeconds): void
-    {
-        $this->underCauseLock($account, function () use ($account, $resetInSeconds): void {
-            if ($this->coolDownFor($account, $resetInSeconds)) {
-                $this->markLimited($account);
-            }
-        });
-    }
-
-    // Logged, not thrown, like a refused cooldown, because the provider's 429 must still reach the caller; the window stays and reads as an outage.
-    private function markLimited(Account $account): void
-    {
-        $marker = $this->pool->getItem($this->limitedKey($account))->set(true)->expiresAt($this->window($account)->getRetryAfter());
-        if (!$this->pool->save($marker)) {
-            $this->logger->warning('The limit mark of account {account} could not be saved.', ['account' => $account->key()]);
-        }
-    }
-
-    // True only when this call saved a new window.
+    // True only when this call saved a new window, because only such a window may carry a limit mark.
     private function coolDownFor(Account $account, int $resetInSeconds): bool
     {
         $seconds = min(self::LONGEST_SECONDS, $resetInSeconds);
@@ -243,6 +198,51 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         $this->record($account, $until);
 
         return true;
+    }
+
+    // Beside the window in the same pool, like the rejection, so every worker sees that the account cools down for a provider's limit.
+    private function limitedKey(Account $account): string
+    {
+        return self::LIMITER.'-limited-'.$account->key();
+    }
+
+    // One lock per account around every write of a window's cause and every read of it, so a reader never sees a limit's window without its mark; named apart from the limiter's own lock, which is taken inside it, always in this order, so the two never wait on each other.
+    /**
+     * @template T
+     *
+     * @param Closure(): T $step
+     *
+     * @return T
+     */
+    private function underCauseLock(Account $account, Closure $step): mixed
+    {
+        $lock = $this->locks->createLock(self::LIMITER.'-cause-'.$account->key());
+        $lock->acquire(true);
+
+        try {
+            return $step();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    // Marked only once this window was saved: a limit refused beside a running window keeps that window's cause, so a limit beside an outage never reads as a limit.
+    private function coolDownLimitedFor(Account $account, int $resetInSeconds): void
+    {
+        $this->underCauseLock($account, function () use ($account, $resetInSeconds): void {
+            if ($this->coolDownFor($account, $resetInSeconds)) {
+                $this->markLimited($account);
+            }
+        });
+    }
+
+    // Logged, not thrown, like a refused cooldown, because the provider's 429 must still reach the caller; the window stays and reads as an outage.
+    private function markLimited(Account $account): void
+    {
+        $marker = $this->pool->getItem($this->limitedKey($account))->set(true)->expiresAt($this->window($account)->getRetryAfter());
+        if (!$this->pool->save($marker)) {
+            $this->logger->warning('The limit mark of account {account} could not be saved.', ['account' => $account->key()]);
+        }
     }
 
     // Anchored at the end so the fixed window closes at the vendor's reset; one month because it is the shortest interval the RateLimiter anchors.

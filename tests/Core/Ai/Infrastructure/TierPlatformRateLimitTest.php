@@ -42,7 +42,7 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Throwable;
 
-// A tier tells a rate limit from an outage only by the limit mark every account carries, read after the wait (issue #4437); the clock is mocked and every order is forced, nothing sleeps.
+// On a mocked clock with every order forced, because a window that ends between two reads must be proven by construction, never by sleeping (issue #4437).
 #[CoversClass(TierPlatform::class)]
 #[CoversClass(AccountFailoverPlatform::class)]
 #[CoversClass(EveryAccountCoolingDown::class)]
@@ -115,7 +115,7 @@ final class TierPlatformRateLimitTest extends TestCase
         self::assertFalse($out->isRateLimited);
     }
 
-    // Control for the forced order below: the same limits asked without the window ending in between.
+    // The control for the forced order below, so that test fails only because the window ended in between.
     public function testALimitAskedRightAfterTheWaitReadWaitsAsARateLimit(): void
     {
         $out = $this->failureOf(fn (): ResolvedModel => $this->onAnthropic($this->limitedOnAnthropic(0))->answering('demo', Tier::Strong));
@@ -133,7 +133,7 @@ final class TierPlatformRateLimitTest extends TestCase
         self::assertSame([60, false], [$out->secondsUntilAnAccountIsFree, $out->isRateLimited]);
     }
 
-    // Forced order, through a substitute's outage: the window ends between the wait read and the limit question.
+    // Forced order through a substitute, because outageOf() asks the same question after its own wait read.
     public function testAnOutageWhoseWindowEndsBetweenTheWaitReadAndTheLimitQuestionCarriesNoRateLimit(): void
     {
         $cooldowns = $this->limitedOnAnthropic(60);
@@ -152,6 +152,11 @@ final class TierPlatformRateLimitTest extends TestCase
         $this->accounts = new AccountWindowsOnAClock($this->clock, [self::OWN->value => [Account::DEFAULT, 'team'], Provider::Anthropic->value => [Account::DEFAULT]]);
     }
 
+    private function limited(): PlatformInterface
+    {
+        return new FailingWhenRead(new RateLimitExceededException(60));
+    }
+
     // Called twice, because a limit hands the call on to the next account while an outage ends it there.
     private function coolingDownAfter(PlatformInterface $first, PlatformInterface $second): EveryAccountCoolingDown
     {
@@ -163,29 +168,6 @@ final class TierPlatformRateLimitTest extends TestCase
         self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
 
         return $out;
-    }
-
-    // A limited Anthropic account on the mocked clock whose wait read moves the clock on by the given seconds, so the windows end before anything else is read.
-    private function limitedOnAnthropic(int $endsAfterTheWaitRead): AccountCooldowns
-    {
-        $windows = $this->accounts;
-        $clock = $this->clock;
-        $windows->coolDownLimited(new Account(Provider::Anthropic, Account::DEFAULT), 60);
-        $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilAnAccountIsFree')->willReturnCallback(static function (Provider $provider) use ($windows, $clock, $endsAfterTheWaitRead): int {
-            $seconds = $windows->secondsUntilAnAccountIsFree($provider);
-            $clock->sleep($endsAfterTheWaitRead);
-
-            return $seconds;
-        });
-        $cooldowns->method('isEveryAccountLimited')->willReturnCallback($windows->isEveryAccountLimited(...));
-
-        return $cooldowns;
-    }
-
-    private function limited(): PlatformInterface
-    {
-        return new FailingWhenRead(new RateLimitExceededException(60));
     }
 
     private function unavailable(): PlatformInterface
@@ -201,6 +183,17 @@ final class TierPlatformRateLimitTest extends TestCase
         $pins = new PinnedProviderCooldownWindows(new ArrayAdapter(), $this->clock, new LockFactory(new InMemoryStore()));
 
         return new AccountFailoverPlatform(self::OWN, $platforms, $this->accounts, $this->clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
+    }
+
+    private function failureOf(callable $call): Throwable
+    {
+        try {
+            $call();
+        } catch (Throwable $failure) {
+            return $failure;
+        }
+
+        self::fail('The call was expected to fail.');
     }
 
     /**
@@ -230,14 +223,21 @@ final class TierPlatformRateLimitTest extends TestCase
         return new TierPlatform(new ConfiguredTierResolver(['demo' => ['tiers' => ['strong' => ['provider' => Provider::Anthropic->value, 'model' => 'big']]]], []), $platforms, $cooldowns, new NullLogger());
     }
 
-    private function failureOf(callable $call): Throwable
+    // A limited Anthropic account on the mocked clock whose wait read moves the clock on by the given seconds, so the windows end before anything else is read.
+    private function limitedOnAnthropic(int $endsAfterTheWaitRead): AccountCooldowns
     {
-        try {
-            $call();
-        } catch (Throwable $failure) {
-            return $failure;
-        }
+        $windows = $this->accounts;
+        $clock = $this->clock;
+        $windows->coolDownLimited(new Account(Provider::Anthropic, Account::DEFAULT), 60);
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('secondsUntilAnAccountIsFree')->willReturnCallback(static function (Provider $provider) use ($windows, $clock, $endsAfterTheWaitRead): int {
+            $seconds = $windows->secondsUntilAnAccountIsFree($provider);
+            $clock->sleep($endsAfterTheWaitRead);
 
-        self::fail('The call was expected to fail.');
+            return $seconds;
+        });
+        $cooldowns->method('isEveryAccountLimited')->willReturnCallback($windows->isEveryAccountLimited(...));
+
+        return $cooldowns;
     }
 }
