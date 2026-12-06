@@ -42,11 +42,12 @@ final class ConsumerProcess
     }
 
     /**
+     * @param list<string>          $command
      * @param array<string, string> $variables
      */
-    public static function startedIn(string $projectDirectory, int $concurrency, array $variables): self
+    public static function startedIn(string $projectDirectory, array $command, array $variables): self
     {
-        $process = new Process(self::command($concurrency), $projectDirectory, $variables, null, null);
+        $process = new Process($command, $projectDirectory, $variables, null, null);
         $process->start();
 
         return new self($process, new MonotonicClock(), new ProcParents()->entryOf(...));
@@ -60,10 +61,24 @@ final class ConsumerProcess
         return ['php', 'bin/console', 'messenger:consume', 'async', '--concurrency='.$concurrency, '--memory-limit='.self::MEMORY_LIMIT_MB.'M', '--time-limit=3600', '--quiet'];
     }
 
+    // Beside the entrypoint's options, because the image sets no message limit and a journey sets a low one only to see a consumer end on it.
+    /**
+     * @return list<string>
+     */
+    public static function commandWithMessageLimit(int $concurrency, int $messages): array
+    {
+        return [...self::command($concurrency), '--limit='.$messages];
+    }
+
     public function signal(int $signal): void
     {
         $this->signalledAt = $this->now();
         $this->process->signal($signal);
+    }
+
+    public function isRunning(): bool
+    {
+        return $this->process->isRunning();
     }
 
     // Null (late) whenever the measured time is over the limit, also when the consumer exits between the last poll and the check, because the time is measured after the exit is seen.
@@ -100,6 +115,23 @@ final class ConsumerProcess
     public function killRefusal(): string
     {
         return $this->killRefusal;
+    }
+
+    // Null while it runs, so a journey reads it only after the consumer has ended.
+    public function exitCode(): ?int
+    {
+        return $this->process->getExitCode();
+    }
+
+    public function errorOutput(): string
+    {
+        return $this->process->getErrorOutput();
+    }
+
+    // Null once it has ended (Process answers so); our own child, so the PID stays ours until this process reaps it.
+    public function pid(): ?int
+    {
+        return $this->process->getPid();
     }
 
     private function isKilled(int $pid, int $processStart): bool

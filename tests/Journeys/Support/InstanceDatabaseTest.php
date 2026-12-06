@@ -196,6 +196,36 @@ final class InstanceDatabaseTest extends KernelTestCase
         self::assertTrue(new InstanceDatabase($this->connection, Serializer::create())->reviewerRetriedAfter('current-reviewer', ReviewerRateLimited::class));
     }
 
+    public function testAReviewersMessageOnTheQueueHoldsThatReviewer(): void
+    {
+        $this->queue->send(new Envelope(new ReviewWithReviewer('current-reviewer')));
+
+        self::assertTrue($this->records()->holdsReviewer('current-reviewer'));
+    }
+
+    public function testAnotherReviewersMessageDoesNotHoldTheCurrentOne(): void
+    {
+        $this->queue->send(new Envelope(new ReviewWithReviewer('earlier-round-reviewer')));
+
+        self::assertFalse($this->records()->holdsReviewer('current-reviewer'));
+    }
+
+    public function testAReviewersMessageInTheFailureQueueDoesNotHoldIt(): void
+    {
+        new DoctrineTransport(new QueueConnection(['queue_name' => 'failed'], $this->connection), $this->serializer)->send(new Envelope(new ReviewWithReviewer('current-reviewer')));
+
+        self::assertFalse($this->records()->holdsReviewer('current-reviewer'));
+    }
+
+    // Still held once a consumer took it, because a consumer killed before it settled the message leaves the row on the queue until it is handed out again.
+    public function testAReviewersMessageHandedToAConsumerStillHoldsIt(): void
+    {
+        $this->queue->send(new Envelope(new ReviewWithReviewer('current-reviewer')));
+        iterator_to_array($this->queue->get());
+
+        self::assertTrue($this->records()->holdsReviewer('current-reviewer'));
+    }
+
     protected function setUp(): void
     {
         $this->serializer = self::getContainer()->get('messenger.default_serializer');

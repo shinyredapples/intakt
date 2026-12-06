@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Dashboard\UseCase;
 
 use Intakt\Core\Dashboard\Domain\Character;
 use Intakt\Core\Dashboard\UseCase\ShowReview\ShowReviewController;
+use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\DomCrawler\Crawler;
@@ -15,6 +16,27 @@ use Symfony\Component\DomCrawler\Crawler;
 #[UsesClass(Character::class)]
 final class ReviewPageLayoutTest extends DashboardPageTestCase
 {
+    use RemovedTeamNames;
+
+    public function testARoundInReviewNamesNoRemovedTeamNameOutsideFormerly(): void
+    {
+        $this->givenARunningRound();
+
+        $page = $this->browser->request('GET', '/reviews/round-1');
+
+        self::assertPageNamesNoRemovedTeamName($page);
+    }
+
+    public function testARoundInReviewSaysTheCodeReviewersVerdictStepHasNotRunYet(): void
+    {
+        $this->givenARunningRound();
+
+        $page = $this->browser->request('GET', '/reviews/round-1');
+
+        self::assertNamesNoRemovedTeamName($page->filter('#round-round-1-now-judge')->text());
+        self::assertSame("The Code reviewers' verdict step has not run for this round yet.", $page->filter('#round-round-1-now-judge')->text());
+    }
+
     public function testARunningReviewOffersTheTimelineAndLiveLogSwitchWithTheTimelineChosen(): void
     {
         $this->givenARunningRound();
@@ -181,11 +203,11 @@ final class ReviewPageLayoutTest extends DashboardPageTestCase
 
         $crawler = $this->browser->request('GET', '/reviews/round-1');
 
-        $heading = $crawler->filter('.state-block h3')->reduce(static fn (Crawler $h3): bool => "The judge's call" === $h3->text());
+        $heading = $crawler->filter('.state-block h3')->reduce(static fn (Crawler $h3): bool => "The Code reviewers' verdict step" === $h3->text());
         self::assertCount(1, $heading);
         $this->assertOneHeadPair($heading->ancestors()->first(), 'judge', 48);
         self::assertCount(0, $crawler->filter('#round-round-1-now-judge img'));
-        self::assertSame('The judge has not judged this round yet.', $crawler->filter('#round-round-1-now-judge')->text());
+        self::assertSame('The Code reviewers\' verdict step has not run for this round yet.', $crawler->filter('#round-round-1-now-judge')->text());
     }
 
     public function testNoOtherCharacterAppearsInTheNowBlock(): void
@@ -228,11 +250,11 @@ final class ReviewPageLayoutTest extends DashboardPageTestCase
 
         $crawler = $this->browser->request('GET', '/reviews/round-1/record');
 
-        $heading = $crawler->filter('#round-round-1 h3')->reduce(static fn (Crawler $h3): bool => "Findings and the judge's call" === $h3->text());
+        $heading = $crawler->filter('#round-round-1 h3')->reduce(static fn (Crawler $h3): bool => "Findings and the Code reviewers' verdict step" === $h3->text());
         self::assertCount(1, $heading);
         $row = $heading->ancestors()->first();
         $this->assertOneHeadPair($row, 'judge', 24);
-        self::assertSame("Findings and the judge's call", $row->text());
+        self::assertSame("Findings and the Code reviewers' verdict step", $row->text());
         self::assertCount(0, $crawler->filter('#round-round-1-judged img'));
     }
 
@@ -244,12 +266,12 @@ final class ReviewPageLayoutTest extends DashboardPageTestCase
 
         $crawler = $this->browser->request('GET', '/reviews/round-1/record');
 
-        $heading = $crawler->filter('#round-round-1 h3')->reduce(static fn (Crawler $h3): bool => "Findings and the judge's call" === $h3->text());
+        $heading = $crawler->filter('#round-round-1 h3')->reduce(static fn (Crawler $h3): bool => "Findings and the Code reviewers' verdict step" === $h3->text());
         self::assertCount(1, $heading);
         self::assertCount(1, $heading->ancestors()->filter('details.ev'));
         $row = $heading->ancestors()->first();
         $this->assertOneHeadPair($row, 'judge', 24);
-        self::assertSame("Findings and the judge's call", $row->text());
+        self::assertSame("Findings and the Code reviewers' verdict step", $row->text());
     }
 
     public function testTheNowBlockCountsOnlyReviewersThatNoLongerRunAsFinished(): void

@@ -57,6 +57,6 @@ final class BuildLimitsTest extends TestCase
     {
         $limits = new BuildLimits(1, 1, 1, 1, BuildLimits::SESSION_SECONDS);
 
-        self::assertSame([1, BuildLimits::SESSION_SECONDS, BuildLimits::SESSION_SECONDS], [$limits->ceilingTokens, $limits->taskTotalSeconds, $limits->ceilingSeconds]);
+        self::assertSame([1, BuildLimits::SESSION_SECONDS, BuildLimits::SESSION_SECONDS + BuildLimits::CEILING_MARGIN_SECONDS], [$limits->ceilingTokens, $limits->taskTotalSeconds, $limits->ceilingSeconds]);
     }
 }
