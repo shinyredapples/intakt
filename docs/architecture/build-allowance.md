@@ -9,7 +9,7 @@ The watch of a running build feeds it while the job runs and stops a build that 
 - `BuildStopRule` decides from what a running build shows: a build at the per-task total stops with `per_task_total`, one at the ceiling with `runaway_ceiling`, and one over its allowance that makes no progress for the idle limit with `no_progress`.
 - A build over its allowance stuck in a pattern of tool steps stops at once, before its idle time is over: `repeated_command`, `repeated_error` or `alternating_actions`, each recorded with the outcome cause `no_progress`; never while a check runs ([below](#a-stuck-pattern)).
 - Progress is a change of content in the branch (whitespace, blank lines and where a line breaks do not count, a moved line does), a change of the failing tests, or a command of the session running. The live watch sees only content changes and running commands: failing test names are not available to it while the job runs.
-- `RunningBuildWatch` looks every 30 seconds at the `progress` and `actions` reports `build.sh` writes; a missing or failed report is nothing new and shows no steps.
+- `RunningBuildWatch` looks every 30 seconds at the `progress` report `build.sh` writes, which holds the session's last tool steps beside whether a command runs; a missing or failed report is nothing new and shows no steps.
 - The runaway ceiling and the per-task total rest on the orchestrator's clock; a token count can only bring their stop forward. A refused look is never progress and clears a reported running check, and it still asks the watch, so a builder that makes its running output unreadable is stopped on the same clock.
 - A stop ends the session only with `SIGUSR1`; the script still bundles its commits. The cause is recorded only when the engine took the signal and `build.log` holds the script's stop line.
 - The script's own cut at the session allowance stays the first stop, and the watch's ceiling in seconds is the backstop for a builder that defeated it: when the script's cut ends the session first, the job keeps the outcome that cut gives, with no watch cause recorded.
@@ -20,7 +20,7 @@ The watch of a running build feeds it while the job runs and stops a build that 
 
 The watch starts with the job, from no tokens and no progress, so a build that never shows progress is idle from its start, and its own time toward the ceiling and the per-task total starts on the orchestrator's clock. It takes the configured `BuildLimits` and the `TaskSoFar` on `BuildJob::$earlier`, which `BuildTask` reads with `EarlierBuildJobs` just before the job starts ([below](#earlier-build-jobs)). A job started with `intakt:build:run` carries a `TaskSoFar` of zero.
 
-At each look the watch reads the `usage.log` written so far through `IsolatedSessionLog` and turns the output, with the progress and actions reports `build.sh` keeps in it ([Build job](build-job.md#in-the-container)), into a `BuildObservation` with `BuildJobObserver::observeRunning()`. It feeds `BuildStopRule::observe()` a `BuildProgress` with the session's total tokens as its token figure (no usage read counts as 0), then asks `stopCause()`.
+At each look the watch reads the `usage.log` written so far through `IsolatedSessionLog` and turns the output, with the progress report `build.sh` keeps in it ([Build job](build-job.md#in-the-container)), into a `BuildObservation` with `BuildJobObserver::observeRunning()`. It feeds `BuildStopRule::observe()` a `BuildProgress` with the session's total tokens as its token figure (no usage read counts as 0), then asks `stopCause()`.
 
 A look whose output the runner refused (a link or a named pipe the builder left in the output folder) still asks the watch, through `JobWatcher::shouldWindDownSeeingNothing()`: the watch feeds `BuildStopRule::observeNothing()`, which takes it as no progress and keeps the last token figure, then asks `stopCause()` the same way, so the clock limits still hold and the refusal can only bring a stop forward:
 
@@ -31,7 +31,7 @@ Once the job ended, `RunBuildJob` calls `RunningBuildWatch::recordTheStopShownIn
 
 The engine also takes the signal while the script hands back after the session ended by itself, and the builder can write the line, so neither alone records a cause; a job that ended by itself carries none.
 
-A forged `usage.log`, progress report or actions report can only change when its own build stops: showing progress it did not make delays the no-progress stop, hiding progress it made or showing a pattern it did not repeat brings the stop forward; a forged high count can only stop its own build early.
+A forged `usage.log` or progress report can only change when its own build stops: showing progress it did not make delays the no-progress stop, hiding progress it made or showing a pattern it did not repeat brings the stop forward; a forged high count can only stop its own build early.
 
 The ceiling and the per-task total rest on the orchestrator's clock and the times it wrote to the ledger, so the clock is the stop that always holds: a forged low or removed `usage.log` cannot put either off, and a token count can only bring one forward.
 
@@ -67,7 +67,7 @@ While the job runs, `observeRunning()` makes one of the output written so far fo
 
 A report that is missing or not in exactly that form gives the fingerprint of the watch's latest look (`observeRunning()`'s third argument) and no command running. So it is nothing new: never progress and never a fresh start of the idle time, and a builder that breaks it only makes its own build look idle.
 
-The same look reads the `actions` report (`RunBuildJob::ACTIONS`) into the observation's `RecentToolSteps`: at most 12 lines of `call`, `result` or `error`, each with a hash of 40 or 64 lowercase hex digits ([Build job](build-job.md#in-the-container)). A report that is missing or not in exactly that form shows no steps, so breaking it only makes the session look less stuck. An ended job's observation shows no steps.
+The same look reads the report's further lines into the observation's `RecentToolSteps`: at most 12 lines of `call`, `result` or `error`, each with a hash of 40 or 64 lowercase hex digits ([Build job](build-job.md#in-the-container)). They come in the same file as the running line, so the steps are never paired with whether a command ran at another moment. A report that is missing or not in exactly that form shows no steps and no running command, so breaking it only makes the session look idle and less stuck. An ended job's observation shows no steps.
 
 The observation keeps two parts apart: the builder's token count can bring the runaway ceiling or the per-task total forward, and the orchestrator's clock sets the latest stop for both:
 
@@ -132,13 +132,13 @@ The ceiling and the per-task total stop a build whatever its progress, also whil
 
 ## A stuck pattern
 
-`RecentToolSteps::paired()` pairs each `call` of the actions report with the result right after it. Anything else (a result without its call, two calls in a row) breaks the run, so only the steps after the last break count, and a call still waiting for its result leaves no steps. It keeps the last 6 steps. `stuckPattern()` then looks, as OpenHands' [stuck detector](https://docs.openhands.dev/sdk/guides/agent-stuck-detector) does, for:
+`RecentToolSteps::paired()` pairs each `call` of the report's tool steps with the result right after it. Anything else (a result without its call, two calls in a row) breaks the run, so only the steps after the last break count, and a call still waiting for its result leaves no steps. It keeps the last 6 steps. `stuckPattern()` then looks for:
 
-1. The same step (call and result) three times in a row, and an error: `repeated_error`.
+1. The same error three times in a row, whatever the calls were: `repeated_error`.
 2. The same step four times in a row: `repeated_command`.
 3. Two different steps taking turns for six steps: `alternating_actions`.
 
-A step is the same only when its call, its result and whether it failed are all the same. A running check rules every pattern out, because a long test run is progress; a refused look keeps the steps of the last readable look. The counts are constants, with no setting.
+For `repeated_command` and `alternating_actions` a step is the same only when its call, its result and whether it failed are all the same; `repeated_error` compares only the results, each of which must have failed. A running check rules every pattern out, because a long test run is progress; a refused look shows no steps (`BuildWatch::seeingNothing()` drops them with the running check), so only steps read at the latest readable look can stop a build. The counts are constants, with no setting.
 
 Elapsed time is the whole seconds between the two Unix timestamps, with a second borrowed when the microseconds went backwards, all in integers, so a limit is reached exactly when that many seconds have passed. A sum is checked as the figure against the limit less the earlier figure, so a huge earlier total never turns into a float.
 
@@ -150,7 +150,7 @@ Tests: `tests/Core/Build/Domain/BuildStopRuleTest.php` moves a `MockClock` betwe
 
 `tests/Core/Build/UseCase/RunBuildJob/BuildJobObserverTest.php` covers each figure with a `MockClock` (the usage as the reader gave it, token reports in `build.log` not read, the clock's time, no bundle, a bundle without tips, failure lines in the log, no check running).
 
-`BuildJobObserverTest` reads the tool steps of an actions report of 12 lines and shows none for a missing report, an ended job, or one of 13 lines, an unknown kind, a short or uppercase hash, no final line break or other text. `tests/Core/Build/Domain/BuildObservationTest.php` shows the token figure taken from the caller whatever the usage says, and forged progress in the untrusted part still stopped at the ceiling, at the ceiling in seconds on the clock with a count of 0, and at the per-task total.
+`BuildJobObserverTest` reads the tool steps of a progress report with 12 action lines, the steps and the running line of one report together, and shows none for a missing report, a report without action lines, an ended job, or one of 13 action lines, an unknown kind, a short or uppercase hash, no final line break or other text. `tests/Core/Build/Domain/BuildObservationTest.php` shows the token figure taken from the caller whatever the usage says, and forged progress in the untrusted part still stopped at the ceiling, at the ceiling in seconds on the clock with a count of 0, and at the per-task total.
 
 `tests/Core/Build/UseCase/RunBuildJob/BundleTreesTest.php` builds real bundles with git against a separate input clone. An empty commit, also the first, a commit of only whitespace or blank lines, a new file of only whitespace and a line wrapped across two keep the fingerprint. A commit that changes a file, moves an added line to the end of its file or changes the end of a line longer than git's output chunks changes it, and a long line hashes the same each time.
 
@@ -182,7 +182,7 @@ A build under its allowance and one without a readable usage log are not stopped
 
 `RunBuildJobTest` also stops a build whose commits keep changing at the ceiling of 3300 seconds, and one whose `usage.log` is forged low or removed at the same ceiling. One whose earlier jobs' 7000 seconds plus its own 2000 reach the total of 9000 stops with `per_task_total`, whatever its log says. A token count at the ceiling or at the task's tokens less the earlier ones brings each stop forward. Each keeps its bundle.
 
-`RunBuildJobTest` shows a build whose actions report repeats a step not stopped while its check runs past the idle limit, and stopped with `repeated_command` at the first look after the check ended. It shows a build past its token allowance that keeps making progress under every limit not stopped, and a session the script's own cut ended first recording no watch cause.
+`RunBuildJobTest` shows a build whose progress report repeats a step not stopped while its check runs past the idle limit, and stopped with `repeated_command` at the first look after the check ended. It shows a build past its token allowance that keeps making progress under every limit not stopped, and a session the script's own cut ended first recording no watch cause.
 
 In `RunBuildJobTest` a report not in its exact form shows neither content nor a running command. A missing report after one of content is nothing new, so the stop still comes at the idle limit after that content.
 
