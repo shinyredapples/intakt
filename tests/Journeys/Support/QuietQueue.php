@@ -38,11 +38,19 @@ final readonly class QuietQueue
         $until = $this->seconds() + $this->budgetSeconds;
 
         while (!$this->database->holdsNoMessage()) {
-            if ($this->seconds() >= $until) {
+            $left = $until - $this->seconds();
+
+            if ($left <= 0.0) {
                 throw new QueueStayedBusy($this->budgetSeconds);
             }
 
-            $this->clock->sleep(self::POLL_SECONDS);
+            // Never past the deadline, because a full poll would otherwise open the round after the budget.
+            $this->clock->sleep(min(self::POLL_SECONDS, $left));
+        }
+
+        // A real clock can still sleep past the deadline, and an empty queue seen after it is no answer within the budget.
+        if ($this->seconds() > $until) {
+            throw new QueueStayedBusy($this->budgetSeconds);
         }
     }
 

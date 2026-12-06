@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Journeys\Support;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
@@ -66,6 +67,35 @@ final class QuietQueueTest extends TestCase
         });
 
         self::assertSame('opened', $this->quietQueue($clock, 1.0)->opened($this->roundOpening(...)));
+    }
+
+    // A budget that is no multiple of the poll, because then a full poll would sleep past the deadline and open the round after it.
+    public function testAQueueEmptiedBetweenTwoPollsOpensTheRoundNoLaterThanTheBudget(): void
+    {
+        $taken = $this->aWorkerWritingForTheMessageItTook();
+        $clock = new FinishingClock(new MockClock('@1000'), 1001.1, function () use ($taken): void {
+            $this->worker->commit();
+            array_walk($taken, $this->queue->ack(...));
+        });
+
+        $this->quietQueue($clock, 1.1)->opened($this->roundOpening(...));
+
+        self::assertSame('1001.100000', $clock->now()->format('U.u'));
+    }
+
+    public function testAQueueSeenEmptyOnlyAfterASleepPastTheBudgetOpensNoRound(): void
+    {
+        $taken = $this->aWorkerWritingForTheMessageItTook();
+        $clock = self::createStub(ClockInterface::class);
+        $clock->method('now')->willReturnOnConsecutiveCalls(new DateTimeImmutable('@1000'), new DateTimeImmutable('@1000'), new DateTimeImmutable('@1002'));
+        $clock->method('sleep')->willReturnCallback(function () use ($taken): void {
+            $this->worker->commit();
+            array_walk($taken, $this->queue->ack(...));
+        });
+
+        $this->expectException(QueueStayedBusy::class);
+
+        $this->quietQueue($clock, 1.0)->opened($this->roundOpening(...));
     }
 
     public function testAQueueStillBusyAfterTheBudgetOpensNoRound(): void

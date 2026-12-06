@@ -22,6 +22,7 @@ use Intakt\Core\Review\UseCase\SeedSampleProject\SampleProject;
 use Intakt\Core\Review\UseCase\SeedSampleProject\SampleRepository;
 use Intakt\Plugin\SymfonyAiVendor\Contract\SymfonyAiVendorServices;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\VendorAccountLimit;
+use Intakt\Tests\Journeys\Support\AccountPlaces;
 use Intakt\Tests\Journeys\Support\CallRecords;
 use Intakt\Tests\Journeys\Support\ConsumerProcess;
 use Intakt\Tests\Journeys\Support\ContainerEnd;
@@ -300,19 +301,24 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     // Opened once no message is left on the queue, because the workers may still write for the earlier round after its calls ended, and SQLite refuses the opening's write at once while they hold the write lock (see QuietQueue).
     private function openRoundOnAQuietQueue(TestContainer $app): string
     {
-        return new QuietQueue($this->instanceDatabase($app), new MonotonicClock(), self::WAIT_SECONDS)->opened(fn (): string => $this->openRound($app));
+        return $this->quietQueue($app)->opened(fn (): string => $this->openRound($app));
     }
 
-    // Every place but one held by the journey, so the two reviewers compete for the last one; whichever wins, its call is held until the other is seen refused and queued again, so the order never depends on the script's weight.
+    private function quietQueue(TestContainer $app): QuietQueue
+    {
+        return new QuietQueue($this->instanceDatabase($app), new MonotonicClock(), self::WAIT_SECONDS);
+    }
+
+    // Every place but one held by the journey once the earlier round's workers gave theirs back, so the two reviewers compete for the last one; whichever wins, its call is held until the other is seen refused and queued again, so the order never depends on the script's weight. The round opens directly, because nothing runs on the quiet queue the places were taken on.
     private function holdTheAccountCap(TestContainer $app, ScriptDirectory $scripts): void
     {
         $database = $this->instanceDatabase($app);
-        $held = $this->allPlacesButOne($app);
+        $held = new AccountPlaces($app->get(SemaphoreFactory::class), VendorAccountLimit::semaphoreKey(Provider::Anthropic), $app->getParameter(SymfonyAiVendorServices::ACCOUNT_PARALLEL_CALLS), $this->quietQueue($app))->allButOneOnceQuiet();
         $before = count($scripts->calls());
         $scripts->hold();
 
         try {
-            $round = $this->openRoundOnAQuietQueue($app);
+            $round = $this->openRound($app);
             $this->waitUntil(fn (): bool => count($scripts->calls()) > $before && $this->aReviewerOfTheRoundWasRefused($app, $database, $round), 'one call started and one reviewer of this round queued again', $scripts);
             $whileHeld = array_slice($scripts->calls(), $before);
 
@@ -334,30 +340,6 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         $path = $app->get(Connection::class)->getParams()['path'] ?? null;
 
         return InstanceDatabase::at(is_string($path) ? $path : self::fail('the instance database is no SQLite file'), $app->get(SerializerInterface::class));
-    }
-
-    // Each place already held is released before a failed acquire fails the step, so a broken run never keeps the account's places filled until their TTL ends.
-    /**
-     * @return list<SemaphoreInterface>
-     */
-    private function allPlacesButOne(TestContainer $app): array
-    {
-        $cap = $app->getParameter(SymfonyAiVendorServices::ACCOUNT_PARALLEL_CALLS);
-        $semaphores = $app->get(SemaphoreFactory::class);
-        $held = [];
-
-        for ($place = 1; $place < $cap; ++$place) {
-            $semaphore = $semaphores->createSemaphore(VendorAccountLimit::semaphoreKey(Provider::Anthropic), $cap);
-
-            if (!$semaphore->acquire()) {
-                array_walk($held, static fn (SemaphoreInterface $place): null => $place->release());
-                self::fail('the journey could not hold a place of the account semaphore');
-            }
-
-            $held[] = $semaphore;
-        }
-
-        return $held;
     }
 
     // A ReviewerRateLimited comes from a busy account or from the provider's rate limit, and the scripted vendor never limits; the caller also sees only the winning call started, so the refused reviewer made no call of its own.
