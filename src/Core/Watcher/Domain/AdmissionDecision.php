@@ -68,7 +68,7 @@ final readonly class AdmissionDecision
     {
         $since = $this->pendingSince($ci);
 
-        return null !== $since && $since <= $now->modify('-'.self::ADMITTED_BY_AGE_AFTER);
+        return $since instanceof DateTimeImmutable && $since <= $now->modify('-'.self::ADMITTED_BY_AGE_AFTER);
     }
 
     // Dropped because a newer run of the same origin on the same head replaced it, see docs/design/05-architecture/08-merge.md.
