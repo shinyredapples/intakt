@@ -16,6 +16,7 @@ use Intakt\Core\Build\UseCase\BuildTask\PushRemoteCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PushRemoteRefused;
 use Intakt\Core\Build\UseCase\HandOverTask\HandedOverTask;
 use Intakt\Core\Build\UseCase\HandOverTask\HandOverTask;
+use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
 use Intakt\Core\Build\UseCase\HandOverTask\TaskNotHandedOver;
 use Intakt\Core\Build\UseCase\HandOverTask\UnfinishedHandOvers;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
@@ -41,6 +42,7 @@ final readonly class ReworkPullRequestCommand
         private TaskOfChange $tasks,
         private HandOverTask $handOver,
         private UnfinishedHandOvers $unfinished,
+        private NewestBuildStep $buildSteps,
     ) {
     }
 
@@ -135,7 +137,15 @@ final readonly class ReworkPullRequestCommand
             return null;
         }
 
-        return new HandedOverTask($request->project, $task, OutcomeCause::ReviewCycles, $decision->change->id->value, $decision->change->head->hash);
+        $buildStep = $this->buildSteps->of($request->project, $task);
+
+        if (null === $buildStep) {
+            $io->writeln(sprintf('not handed over: no build step of issue %d is recorded', $task));
+
+            return null;
+        }
+
+        return new HandedOverTask($request->project, $task, OutcomeCause::ReviewCycles, $decision->change->id->value, $decision->change->head->hash, $buildStep);
     }
 
     private function reportedHandOver(SymfonyStyle $io, HandedOverTask $task): bool

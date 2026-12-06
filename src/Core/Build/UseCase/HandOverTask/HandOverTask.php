@@ -94,7 +94,7 @@ final readonly class HandOverTask
             return;
         }
 
-        $this->appended(LedgerEventKind::TaskHandedOver, $task, ['cause' => $task->cause->value, 'change' => $task->change, 'head' => $task->head]);
+        $this->appended(LedgerEventKind::TaskHandedOver, $task, ['cause' => $task->cause->value, 'change' => $task->change, 'head' => $task->head, 'build_step' => $task->buildStep]);
     }
 
     // Before either write, because the forge writes to the repository the project names now, and a project pointed elsewhere since the item would get the old issue number labelled and commented on in an unrelated repository. A project naming no repository is left to the label write, which then has nowhere to go and fails.

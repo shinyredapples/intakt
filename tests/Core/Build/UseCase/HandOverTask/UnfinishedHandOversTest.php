@@ -80,6 +80,23 @@ final class UnfinishedHandOversTest extends TestCase
         self::assertSame([], new UnfinishedHandOvers($this->ledger)->ofPullRequest('acme/widgets', 9));
     }
 
+    public function testAnUnfinishedHandOverIsRebuiltWithTheBuildStepItsItemNamed(): void
+    {
+        $task = new HandedOverTask('acme/widgets', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1', 'step-9');
+        $this->itemOf($task);
+
+        self::assertSame(['step-9'], array_map(static fn (HandedOverTask $unfinished): string => $unfinished->buildStep, new UnfinishedHandOvers($this->ledger)->ofPullRequest('acme/widgets', 9)));
+    }
+
+    // Written before items named their build step, so its subject was keyed on the head and no rebuilt hand-over could make it.
+    public function testAnItemWithoutABuildStepIsSkipped(): void
+    {
+        $payload = json_encode(['project' => 'acme/widgets', 'task' => '7', 'cause' => 'review_cycles', 'change' => self::PULL, 'head' => 'a1'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        $this->recorded(new LedgerEvent(LedgerEventKind::TaskHandedOver, $payload, $this->task()->key()));
+
+        self::assertSame([], new UnfinishedHandOvers($this->ledger)->ofPullRequest('acme/widgets', 9));
+    }
+
     public function testAnItemWithAnUnknownCauseIsSkipped(): void
     {
         $payload = json_encode(['project' => 'acme/widgets', 'task' => '7', 'cause' => 'tired', 'change' => self::PULL, 'head' => 'a1'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
@@ -95,13 +112,13 @@ final class UnfinishedHandOversTest extends TestCase
 
     private function task(): HandedOverTask
     {
-        return new HandedOverTask('acme/widgets', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1');
+        return new HandedOverTask('acme/widgets', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1', 'step-1');
     }
 
     // Shaped as HandOverTask writes the item, with a project holding a slash, because the read must find it under the same encoding.
     private function itemOf(HandedOverTask $task, ?string $subject = null): void
     {
-        $payload = json_encode(['project' => $task->project, 'task' => (string) $task->task, 'cause' => $task->cause->value, 'change' => $task->change, 'head' => $task->head], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        $payload = json_encode(['project' => $task->project, 'task' => (string) $task->task, 'cause' => $task->cause->value, 'change' => $task->change, 'head' => $task->head, 'build_step' => $task->buildStep], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
         $this->recorded(new LedgerEvent(LedgerEventKind::TaskHandedOver, $payload, $subject ?? $task->key()));
     }
 

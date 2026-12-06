@@ -39,7 +39,7 @@ final readonly class UnfinishedHandOvers
         return array_values($unfinished);
     }
 
-    // Null for a row that lacks a field, because a hand-over is only finished with the issue, cause, pull request and head its item named.
+    // Null for a row that lacks a field, because a hand-over is only finished with the issue, cause, pull request, head and build step its item named; a row written before items named their build step lacks it and is skipped.
     private function handOverOf(RecordedEvent $recorded): ?HandedOverTask
     {
         $payload = PayloadFields::of($recorded);
@@ -48,12 +48,13 @@ final readonly class UnfinishedHandOvers
         $cause = OutcomeCause::tryFrom((string) $payload->text('cause'));
         $change = $payload->text('change');
         $head = $payload->text('head');
+        $buildStep = $payload->text('build_step');
 
-        if (null === $project || null === $task || !ctype_digit($task) || !$cause instanceof OutcomeCause || null === $change || null === $head) {
+        if (null === $project || null === $task || !ctype_digit($task) || !$cause instanceof OutcomeCause || null === $change || null === $head || null === $buildStep) {
             return null;
         }
 
-        $handOver = new HandedOverTask($project, (int) $task, $cause, $change, $head);
+        $handOver = new HandedOverTask($project, (int) $task, $cause, $change, $head, $buildStep);
 
         // Because a row whose fields do not make its own subject was not written by HandOverTask.
         return $handOver->key() === $recorded->event->subject ? $handOver : null;

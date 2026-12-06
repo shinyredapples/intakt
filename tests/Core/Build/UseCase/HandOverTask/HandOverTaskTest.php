@@ -8,6 +8,8 @@ use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\UseCase\HandOverTask\HandedOverTask;
 use Intakt\Core\Build\UseCase\HandOverTask\HandOverTask;
 use Intakt\Core\Build\UseCase\HandOverTask\TaskNotHandedOver;
+use Intakt\Core\Dashboard\Domain\HandOverItem;
+use Intakt\Core\Dashboard\Infrastructure\LedgerHandedOverTasks;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -39,9 +41,12 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(RecordedEvents::class)]
 #[UsesClass(KeyedComment::class)]
 #[UsesClass(ChangeAddress::class)]
+#[UsesClass(LedgerHandedOverTasks::class)]
+#[UsesClass(HandOverItem::class)]
 final class HandOverTaskTest extends TestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/9';
+    private const string STEP = 'step-1';
 
     private KindRefusingLedger $ledger;
     private PostedTaskLabels $labels;
@@ -70,13 +75,31 @@ final class HandOverTaskTest extends TestCase
         self::assertCount(1, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
     }
 
-    public function testATaskBuiltAgainAndHandedOverOnANewHeadGetsANewCommentAndItem(): void
+    // The reviewers' probe of #4504, D2: a head a person pushed is no new build, so it is no new hand-over.
+    public function testTwoHandOversOnHeadsA1AndB2WithNoBuildStepBetweenThemLeaveOneWaitingItemAndOneComment(): void
     {
         $this->handOver->handOver($this->task());
-        $this->handOver->handOver(new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, self::PULL, 'b2'));
+        $this->handOver->handOver(new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, self::PULL, 'b2', self::STEP));
+
+        self::assertCount(1, $this->comments->posted);
+        self::assertCount(1, $this->labels->added);
+        self::assertCount(1, new LedgerHandedOverTasks($this->ledger)->stillWaiting());
+    }
+
+    public function testATaskBuiltAgainAndHandedOverAfterItsNewBuildStepGetsANewCommentAndItem(): void
+    {
+        $this->handOver->handOver($this->task());
+        $this->handOver->handOver(new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, self::PULL, 'b2', 'step-2'));
 
         self::assertCount(2, $this->comments->posted);
         self::assertCount(2, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
+    }
+
+    public function testTheNeedsYouItemNamesTheBuildStepItIsKeyedOn(): void
+    {
+        $this->handOver->handOver($this->task());
+
+        self::assertStringContainsString('"head":"a1","build_step":"'.self::STEP.'"', $this->payloadOf(LedgerEventKind::TaskHandedOver));
     }
 
     public function testAFailedLabelWriteLeavesTheHandOverToFinishOnTheNextTry(): void
@@ -178,7 +201,7 @@ final class HandOverTaskTest extends TestCase
         $this->expectException(TaskNotHandedOver::class);
 
         try {
-            $this->handOver->handOver(new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, 'https://example.com/acme/widgets/pull/9', 'a1'));
+            $this->handOver->handOver(new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, 'https://example.com/acme/widgets/pull/9', 'a1', self::STEP));
         } finally {
             self::assertSame([], $this->labels->added);
         }
@@ -187,7 +210,7 @@ final class HandOverTaskTest extends TestCase
     public function testTwoTasksOfOneProjectKeepSeparateHandOvers(): void
     {
         $this->handOver->handOver($this->task());
-        $this->handOver->handOver(new HandedOverTask('alpha', 8, OutcomeCause::Conflict, self::PULL, 'a1'));
+        $this->handOver->handOver(new HandedOverTask('alpha', 8, OutcomeCause::Conflict, self::PULL, 'a1', self::STEP));
 
         self::assertCount(2, $this->comments->posted);
         self::assertCount(2, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
@@ -198,7 +221,7 @@ final class HandOverTaskTest extends TestCase
         $this->expectExceptionObject(TaskNotHandedOver::notAnIssue('alpha', 0));
 
         try {
-            $this->handOver->handOver(new HandedOverTask('alpha', 0, OutcomeCause::ReviewCycles, self::PULL, 'a1'));
+            $this->handOver->handOver(new HandedOverTask('alpha', 0, OutcomeCause::ReviewCycles, self::PULL, 'a1', self::STEP));
         } finally {
             self::assertSame([], $this->kinds());
             self::assertSame([], $this->labels->added);
@@ -207,7 +230,7 @@ final class HandOverTaskTest extends TestCase
 
     public function testIssueOneIsHandedOver(): void
     {
-        $this->handOver->handOver(new HandedOverTask('alpha', 1, OutcomeCause::ReviewCycles, self::PULL, 'a1'));
+        $this->handOver->handOver(new HandedOverTask('alpha', 1, OutcomeCause::ReviewCycles, self::PULL, 'a1', self::STEP));
 
         self::assertSame([['alpha', 1, HandOverTask::LABEL]], $this->labels->added);
     }
@@ -243,8 +266,8 @@ final class HandOverTaskTest extends TestCase
     public function testTheKeyOfAHandOverDoesNotCollideWithAShiftedSplit(): void
     {
         self::assertNotSame(
-            new HandedOverTask('alpha1', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1')->key(),
-            new HandedOverTask('alpha', 17, OutcomeCause::ReviewCycles, self::PULL, 'a1')->key(),
+            new HandedOverTask('alpha1', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1', self::STEP)->key(),
+            new HandedOverTask('alpha', 17, OutcomeCause::ReviewCycles, self::PULL, 'a1', self::STEP)->key(),
         );
     }
 
@@ -267,7 +290,7 @@ final class HandOverTaskTest extends TestCase
 
     private function task(): HandedOverTask
     {
-        return new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1');
+        return new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1', self::STEP);
     }
 
     /**
