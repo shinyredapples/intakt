@@ -15,6 +15,7 @@ use Doctrine\ORM\Events;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Build\Contract\FinishedSplit;
 use Intakt\Core\Build\Contract\FinishedSplits;
+use Intakt\Core\Build\Contract\SentBackHeads;
 use Intakt\Core\Build\Contract\UmbrellaTasks;
 use Intakt\Core\Build\Infrastructure\RecordedSplitUmbrellas;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -22,6 +23,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Watcher\Contract\EligibilityLabels;
 use Intakt\Core\Watcher\Contract\ProjectEligibilityLabel;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\GitHubForge\Contract\BaseConflicts;
 use Intakt\Plugin\GitHubForge\Contract\BranchPullRequest;
 use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\IssueCommentReads;
@@ -55,6 +57,7 @@ use Intakt\Plugin\GitHubWorkSource\Domain\Vouching;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\CompleteListing;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\GitHubWorkSource;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\IntakeStore;
+use Intakt\Plugin\GitHubWorkSource\Infrastructure\KindsOfReworks;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\OpenWorkOfPlan;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\PullRequestsOfTasks;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\UmbrellaClosing;
@@ -129,6 +132,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
     private string $labelApplier = 'ana';
     private string $eligibilityLabel = 'intakt';
     private ?ForgeReadFailed $historyFailure = null;
+    private ?KindsOfReworks $kinds = null;
     private ?int $historyFailureOf = null;
     /** @var array<int, array<string, string>> */
     private array $appliersOf = [];
@@ -191,6 +195,73 @@ final class GitHubWorkSourceTest extends KernelTestCase
         self::assertEquals(new Task(8, 'Task 8', 12, 'chore/tidy-up'), $pick->task);
     }
 
+    public function testAWaitOnTheSecondTrustedPullRequestOfATaskPicksThatTaskFirst(): void
+    {
+        $this->reads->lists([
+            Issues::task(1),
+            Issues::task(2),
+            Issues::task(3, ['intakt'], with: ['body' => 'Waits for #52']),
+            Issues::pullRequest(50, 'Closes #1'),
+            Issues::pullRequest(51, 'Closes #2'),
+            Issues::pullRequest(52, 'Closes #2'),
+        ]);
+
+        $pick = $this->source()->nextWork('alpha', WorkerState::Free);
+
+        self::assertEquals(new Task(2, 'Task 2', 51, 'chore/tidy-up'), $pick->task);
+    }
+
+    public function testAWaitOnASecondPullRequestThatLostWriteAccessSinceTheListingNoLongerPutsItsTaskFirst(): void
+    {
+        $this->reads->lists([
+            Issues::task(1),
+            Issues::task(2),
+            Issues::task(3, ['intakt'], with: ['body' => 'Waits for #52']),
+            Issues::pullRequest(50, 'Closes #1'),
+            Issues::pullRequest(51, 'Closes #2'),
+            Issues::pullRequest(52, 'Closes #2', 'bea'),
+        ]);
+        $source = $this->source();
+        self::assertSame(2, $source->queue('alpha')->ready()[0]->number);
+        $this->writers = ['ana'];
+        $this->reads->listsUnchanged();
+
+        self::assertSame(1, $source->queue('alpha')->ready()[0]->number);
+    }
+
+    public function testAWaitOnASecondPullRequestOnlyOnTheBranchOfATaskPicksThatTaskFirst(): void
+    {
+        $this->reads->lists([
+            Issues::task(1),
+            Issues::task(2),
+            Issues::task(3, ['intakt'], with: ['body' => 'Waits for #52']),
+            Issues::pullRequest(50, 'Closes #1'),
+            Issues::pullRequest(51, 'Closes #2'),
+            Issues::pullRequest(52, 'Another try'),
+        ]);
+        $this->branches->branchOf = [52 => 'feat/2-another-try'];
+
+        $pick = $this->source()->nextWork('alpha', WorkerState::Free);
+
+        self::assertEquals(new Task(2, 'Task 2', 51, 'chore/tidy-up'), $pick->task);
+    }
+
+    public function testAWaitOnItsOwnPullRequestThatAlsoClosesAnotherTaskPicksByNumber(): void
+    {
+        $this->reads->lists([
+            Issues::task(1),
+            Issues::task(2),
+            Issues::task(3, ['intakt'], with: ['body' => 'Waits for #52']),
+            Issues::pullRequest(50, 'Closes #1'),
+            Issues::pullRequest(51, 'Closes #2'),
+            Issues::pullRequest(52, 'Closes #2, closes #3'),
+        ]);
+
+        $pick = $this->source()->nextWork('alpha', WorkerState::Free);
+
+        self::assertEquals(new Task(1, 'Task 1', 50, 'chore/tidy-up'), $pick->task);
+    }
+
     public function testATaskPassedOverIsSkippedWithoutAnyCheckAndTheNextOneIsPicked(): void
     {
         $this->reads->lists([Issues::task(7), Issues::task(8)]);
@@ -212,6 +283,30 @@ final class GitHubWorkSourceTest extends KernelTestCase
         $pick = $this->source()->nextWork('alpha', WorkerState::Free, new PassedOverTasks(7, 8));
 
         self::assertSame(NothingPicked::NoTaskReady, $pick->nothing);
+    }
+
+    public function testAPassedOverTaskWhosePullRequestCannotBeRankedDoesNotHoldBackTheNextTask(): void
+    {
+        $this->reads->lists([Issues::task(7), Issues::task(8), Issues::pullRequest(12, 'Closes #7')]);
+        $conflicts = self::createStub(BaseConflicts::class);
+        $conflicts->method('conflictsWithBase')->willThrowException(new ForgeReadFailed('GitHub answered 404 to a read.'));
+        $this->kinds = new KindsOfReworks(self::createStub(SentBackHeads::class), $conflicts);
+
+        $pick = $this->source()->nextWork('alpha', WorkerState::Free, new PassedOverTasks(7));
+
+        self::assertEquals(new Task(8, 'Task 8', null, null), $pick->task);
+    }
+
+    public function testAPullRequestThatCannotBeRankedEndsThePickAsAnIncompleteListing(): void
+    {
+        $this->reads->lists([Issues::task(7), Issues::task(8), Issues::pullRequest(12, 'Closes #7')]);
+        $conflicts = self::createStub(BaseConflicts::class);
+        $conflicts->method('conflictsWithBase')->willThrowException(new ForgeReadFailed('GitHub answered 404 to a read.'));
+        $this->kinds = new KindsOfReworks(self::createStub(SentBackHeads::class), $conflicts);
+
+        $pick = $this->source()->nextWork('alpha', WorkerState::Free);
+
+        self::assertSame(NothingPicked::ListingIncomplete, $pick->nothing);
     }
 
     public function testATaskWhosePullRequestIsFoundOnlyByItsBranchIsPickedAsAReworkOfIt(): void
@@ -1179,7 +1274,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
         $pullRequests = new PullRequestsOfTasks($this->branches, $histories, $accounts, new IssueReferences());
         $openWork = new OpenWorkOfPlan($histories, $accounts, new IssueReferences(), self::createStub(IssueCommentReads::class), self::createStub(MilestoneReads::class), $umbrellas, self::createStub(ConfiguredRepositories::class), $pullRequests);
 
-        return new GitHubWorkSource($listing, $histories, $accounts, new IssueReferences(), $this->store, $pullRequests, $openWork, $this->logger, new UmbrellaClosing($umbrellas, $parts, $this->closes, $this->logger));
+        return new GitHubWorkSource($listing, $histories, $accounts, new IssueReferences(), $this->store, $pullRequests, $openWork, $this->logger, new UmbrellaClosing($umbrellas, $parts, $this->closes, $this->logger), $this->kinds ?? ChangesOfRecordedBranches::kindsOf());
     }
 
     private function finishedSplit(int $umbrella, int ...$parts): void

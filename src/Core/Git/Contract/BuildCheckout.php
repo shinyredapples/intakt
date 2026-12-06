@@ -18,10 +18,11 @@ interface BuildCheckout
      */
     public function refreshMirror(string $project, string $remote): void;
 
+    // A branch given as a BranchHead is cloned only when it is at exactly that commit, because a rework must build on the head its decision accepted.
     /**
      * @throws BuildCheckoutFailed
      */
-    public function makeClone(string $project, string $branch, string $directory): void;
+    public function makeClone(string $project, string|BranchHead $branch, string $directory): void;
 
     /**
      * @throws BuildCheckoutFailed

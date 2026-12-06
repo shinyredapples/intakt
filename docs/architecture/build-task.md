@@ -2,7 +2,9 @@
 
 Plan task T56, parts 1 (#2037), 2 (#2025), the hand-back check (#2116), the pre-push check (#2117), its pull request text round (#2677), the push step (#2352, put into the order of steps by #2353), the pull request step (#2298, part 2 of #2016) and the refusal of a second run for an issue with an open pull request (#2299, part 3 of #2016). `php bin/console intakt:build:task <project> <issue> --remote=<remote> --branch=<branch> --directory=<folder> --image=<image>` (`BuildTaskCommand`) calls `UseCase/BuildTask/BuildTask::run(BuildTaskRequest): BuildTaskOutcome` (marked `#[NoDiscard]`) in `Core/Build`.
 
-The build lane (#1568) will call the same use case; it holds no slot, queue, admission, schedule or state machine, and one run builds one task. The remote, the branch, the folder and the job image are options the caller gives, as the single commands take them as arguments; no naming scheme derives them.
+`BuildTask::rework()` runs the same steps on a sent-back pull request's branch and ends at the push (#4396, see [A rework run](#a-rework-run)).
+
+The build lane (#1568) will call the same use case; it holds no slot, queue, admission, schedule or state machine, and one run builds one task. The remote, the folder and the job image are options the caller gives, as the single commands take them as arguments. The branch is an option of `intakt:build:task`; `intakt:build:rework` takes none and derives it from the ledger (the newest `change_opened` row of the pull request). No naming scheme derives any of them.
 
 ## The steps
 
@@ -63,7 +65,7 @@ It returns the step's `EndedStep`: passed with the `ChangeId` `openChange()` ans
 
 `run()` reads the task first (after the remote check above), then runs the `BuildStep` cases in their declared order, so the enum is the one list of the steps. The run stops at the first step that fails, with that step's own message in `BuildTaskOutcome` (`last`, `failure`, `task`; `passedSteps()` lists the steps before it), and runs no later step.
 
-A parked task stops at the build job too, with no failure: `BuildTaskOutcome::parked()` is true for an outcome without a failure whose `last` is not the final step, and `passedSteps()` then lists the steps before the build job.
+A parked task stops at the build job too, with no failure: `BuildTaskOutcome::parked()` is true for an outcome without a failure whose `last` is the build job, and `passedSteps()` then lists the steps before the build job.
 
 The bundle and the pull request text of the build job, the `AcceptedHandBack` of the hand-back check and the `PushedBranch` of the push step reach the later steps as locals of the run, never properties, because a worker keeps the service between runs.
 
@@ -111,7 +113,7 @@ Each step appends one `LedgerEventKind::BuildStepEnded` (`build_step_ended`) eve
 - `usage`: for the `build_job` step of a job the runner ran, `reading` and the four token counts from `BuildJobOutcome::$usage`, read from `usage.log` in a separate process, whether the step passed, failed or was `asked`; otherwise null (see [Build usage](build-usage.md#where-it-goes)).
 - `check_seconds`: only in a `pre_push_check` row whose check job ran, passed or failed: the whole seconds `RunCheckJob` measured around the job alone, carried as `PrePushResult::$checkSeconds`. It stays when the step failed after the job: the text round, an unrecorded job event written after the container ended, a bundle file that could not be removed. A step that failed before the job started, or in another exception during it, has none (see [Full check runs per task](check-runs.md)).
 - `change`: only in a passed `pull_request` row: the id of the pull request the step opened or updated (`ChangeId::$value`, for GitHub the pull request's address), which [a second run](#a-second-run) reads.
-- `next`, `branch` and `head`: only in a passed `push` row: `next` is `pull_request` (see below), `branch` the `<branch>` the run pushed and `head` the signed head it pushed, which [a second run](#a-second-run) reads.
+- `next`, `branch` and `head`: only in a passed `push` row: `next` is `pull_request` (see below; a rework run's push row has none, because the run ends there), `branch` the `<branch>` the run pushed and `head` the signed head it pushed, which [a second run](#a-second-run) reads.
 
 `UseCase/BuildTask/EndedStep` holds the step, outcome, failure, stop cause, usage, check seconds, change, branch, head and outcome cause one row records (`EndedStep::ofBuildJob()` takes the stop cause and usage from the job's outcome, `EndedStep::ofPrePushCheck()` the failure and check seconds from the `PrePushResult`, `EndedStep::ofPush()` the pushed branch and head, `EndedStep::ofPullRequest()` the opened pull request's `ChangeId`).
 
@@ -123,7 +125,22 @@ A ledger that does not record an event stops the run with `BuildStepNotRecorded`
 
 Both show the push and pull request steps like any other: a run through the pull request as `pull_request` `passed` (the page says `Every step passed.`), a run stopped at either as `failed` with the step's failure text, redacted (the page says `Stopped at push: <failure>` or `Stopped at pull_request: <failure>`).
 
-Only a passed `push` row carries `next` (`pull_request`); one without it was recorded before the pull request step existed, so readers count that run as finished (the page says `Every step passed.` and the board shows no build running).
+Only a passed `push` row of a run that goes on to the pull request step carries `next` (`pull_request`); one without it was recorded before the pull request step existed, or by a [rework run](#a-rework-run), so readers count that run as finished (the page says `Every step passed.` and the board shows no build running).
+
+## A rework run
+
+`BuildTask::rework(BuildTaskRequest, ListedIssue, Rework)` (#4396, part 3 of #1817) is what `intakt:build:rework` calls after it assembled the input ([Rework](build-rework.md#the-rework-run)). The request's `<issue>` is the pull request's task, `<branch>` its head branch and `head` (`BuildTaskRequest::$head`, null for `run()`) the sent-back head the decision accepted; the `ListedIssue` is the task the input was assembled with. It refuses another remote as `run()` does, then starts with `BuildRun::reworking()`, which keeps the `Rework`, under the same start lock.
+
+- **Task:** `TaskAdmission::reworkOf(BuildTaskRequest, ListedIssue)` does not read the issue again: the input already read it as open (`TaskOfChange`). It refuses an umbrella, without the open pull request check of `taskOf()`, because the open pull request is the one reworked, and returns the task it was given, so an edit after the input was assembled does not change the brief or the task kind, and no forge failure after the decision ends the run here.
+- **Clone:** `BuildTaskRequest::cloned()` is a `Git\Contract\BranchHead` of the branch and `head` (a plain branch name when `head` is null, as in `run()`), and `BuildCheckout::makeClone(<project>, <branch or BranchHead>, <folder>)` hands it to `MakeBuildClone` as a `TaskBranch` with that `head`.
+- **Head check:** after the fetch, `MakeBuildClone` reads the branch in the clone. When it is not at `<head>` (the branch moved after the decision), the clone is removed and the step fails with `the branch <branch> is at <commit>, not at the head <head> the build was asked to start at`.
+- **Deleted branch:** a branch the mirror does not hold (deleted after the decision, also when main now holds `<head>`) is never started at main: the step fails with `the mirror holds no branch <branch> at the head <head> the build was asked to start at`. So the build job only ever starts at the sent-back head.
+- **Build job:** the tier comes from the routing rules as in step 4 (the task's labels, no paths, setback or escalation). Unlike the brief of `run()`, the brief carries the `Rework`, so `BuilderPrompt` adds the fenced act list, other reviews, failed check names and published text.
+- **End:** `BuildRun::stepsAfterTheTask()` leaves out `pull_request`, so the run ends at a passed `push` (`BuildTaskOutcome::$last` is `push`) and opens or updates no pull request. The forge shows the new head on the open pull request; its title and text stay as they are.
+
+The hand-back check requires the sent-back head as its base: when the base it read is not exactly `<head>` (the branch moved, or was deleted and a mirror refresh pruned it), the step fails with `the branch <branch> is not on the sent-back head the rework was accepted for, so nothing is pushed` (`BuildTaskTest::testAReworkWhoseBranchWasDeletedAndPrunedFromTheMirrorBeforeTheHandBackCheckPushesNothingAndDoesNotRecreateTheBranch`).
+
+The push is then leased on the remote tip it read, which must be that head, and refused when the new head does not build on it (`git merge-base --is-ancestor`), so a moved or deleted branch is neither overwritten nor recreated, as [Branch push](branch-push.md) says.
 
 ## The parked-task record
 
@@ -162,7 +179,7 @@ The title is untrusted text, so it is never printed as it is: each control chara
 
 The same file gives `OpenPullRequestOfTask` and the rework decision below (and no other user, because the watcher's tests list their own recording) `tests/Core/Build/LocalOpenChanges` as its `OpenChanges`, which lists every change a `change_opened` event of the project records, because a local git remote never closes one; so a second run of the same task on such an install is refused.
 
-It also gives the rework decision of `intakt:build:rework` the same `LocalOpenChanges` as its `OpenChanges`, and the CI runs the local git forge does not run from `tests/Core/Build/RecordedCiRuns`, which serves the file `REWORK_RECORDING` names, and the pull request text and reviews of the rework input from `RecordedChangeThread` (the file `REWORK_THREAD` names), with the task read from the `BUILD_RECORDING` issues ([Rework decision](build-rework.md#the-test-environment)).
+It also gives the rework decision of `intakt:build:rework` the same `LocalOpenChanges` as its `OpenChanges`, and the CI runs the local git forge does not run from `tests/Core/Build/RecordedCiRuns`, which serves the file `REWORK_RECORDING` names, and the pull request text and reviews of the rework input from `RecordedChangeThread` (the file `REWORK_THREAD` names), with the task read from the `BUILD_RECORDING` issues ([Rework](build-rework.md#the-test-environment)).
 
 Tests:
 
@@ -181,10 +198,14 @@ Tests:
 - `BuildTaskTest`, the text round that fails: a failed check job recording no text line, a lock store that fails and a ledger that cannot be read in the text round ending at the pre-push check with fixed words and no push.
 - `BuildTaskTest`, the whole run: all steps passing with the clone on the checked head, the head in the mirror and the branch on the remote signed, and the pull request in the `pull_request` row only.
 - `BuildTaskTest`, a second run: a second run for an issue whose pull request is still open refused at the `task` step with nothing else built, pushed or opened, also on another branch; one whose pull request is no longer open going on past the `task` step.
+- `BuildTaskTest`, a rework run: the job starting at the sent-back head, a new signed head on top of it with no second pull request, one row per step ending at a push row without `next`, the other reviews fenced in the job's prompt.
+- `BuildTaskTest`, a rework run that stops: a failed pre-push check pushing nothing, a branch moved on the remote during the job (refused at the pre-push check) or after the check (refused at the push, nothing forced), a busy start lock and an umbrella ending at the `task` step.
+- `BuildTaskTest`, a rework's head and task: a branch moved after the decision ending at the `clone` step with no build job; the job briefed with the task it was given.
+- `MakeBuildCloneTest`: a clone asked for a head, at that head, past it (refused, no folder left) and of a branch the mirror lacks.
 - `OpenPullRequestOfTaskTest`: a recorded pull request the forge still lists found in any letter case, one it no longer lists not, an earlier run's pull request counting, no forge read without a passed `pull_request` row of the task or a matching `change_opened` event (another task or project, a failed row, a row without `change`), a failing listing reaching the caller.
 - `OpenPullRequestOfTaskTest`, the branches: a pull request of the requested branch, of the branch a push row names, or of the push before a push row without a branch found on a retry on another branch, also with another task's push in between; other tasks' and projects' branches asking nothing; a branch argument that is not UTF-8.
 - `OpenPullRequestOfTaskTest`, the heads: another task's later pull request on a branch the task pushed not taken; an older push row tied to no push before its run's previous step row, nor to a push another task's push row names.
-- `TaskAdmissionTest`: the refusal's words, an issue whose pull request closed admitted, a listing that fails giving its message, an umbrella refused before the forge is asked.
+- `TaskAdmissionTest`: the refusal's words, an issue whose pull request closed admitted, a listing that fails giving its message, an umbrella refused before the forge is asked; a rework admitted with its given task while the issue read would fail, and a rework of an umbrella refused.
 - `BuildTaskTest`, a stopped build job: a build job stopped for each `BuildStopCause` while it ran still passing the hand-back check, the pre-push check and the push, its cause named in the `build_job` row and in no other, also in the failed row of a stopped job without a commit, with a parked row the database does not remove, or whose end failed (`JobEventNotRecorded` or `DockerEngineFailed`, its failure text unchanged).
 - `BuildTaskTest`, `stop_cause`: null in every row of a run without a stop and in the failed row of an unstopped job-end failure.
 - `BuildTaskTest`, the push: a push the remote refuses ending at the push step with its recorded reason and no pull request, the pull request text's title and body, a text without a title pushing nothing.
