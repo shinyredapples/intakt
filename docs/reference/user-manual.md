@@ -64,7 +64,7 @@ Under the title "Board", one line in muted text says what is going on. On a new 
 
 The line says nothing of what waits for you, which the Needs you card says.
 
-While something waits for you (a notice the Waiting on you page, below, lists, such as an outage), a **Needs you** card under the title and any banners shows the waiting octopus and the number of decisions ("1 decision", "3 decisions"). It also shows "Oldest since" the time the oldest one was noticed (UTC, with its date when it is from an earlier day), and opens the Waiting on you page; the board's own octopus is then hidden.
+While something waits for you (an item the Waiting on you page, below, lists: an outage or a handed-over task), a **Needs you** card under the title and any banners shows the waiting octopus and the number of decisions ("1 decision", "3 decisions"). It also shows "Oldest since" the time the oldest one was noticed (UTC, with its date when it is from an earlier day), and opens the Waiting on you page; the board's own octopus is then hidden.
 
 Between the status line (below) and the columns, **Working now** shows one card per change in progress: each review whose latest round runs and each task a build of `intakt:build:task` works on. A card has its title, its project, a chip saying "Reviewing" or "Building" and the path Plan, Build, Check, Review, Merge, done steps filled and later ones outlined.
 
@@ -114,9 +114,11 @@ Above the columns, the board shows one quiet status line: "Running smoothly · N
 
 Above the status line, the board shows one red banner for each pull request whose head failed in the watcher (the same heads as "Pull requests that failed" on `/reviews`): "Pull request 7 of alpha failed.", then how many failures in a row and the next try (UTC), or that it was handed over to the Maintainer, and the cause, with any credential in it replaced by `[redacted]`. **See the failed pull requests** opens that section of `/reviews`, and **Open health** opens `/projects/health`, as does the same link on a `Main of <project> does not boot` banner. The project filter hides the banners of other projects. The board does not update them live: a banner goes away on the next load of the board after the watcher reads the head again, starts its round or forgets the pull request. Below 761 pixels a banner is one line with the pull request and project; tapping it shows the rest, also on a board without the live connection, and tapping it again closes it.
 
-**Waiting on you** (`/waiting`) lists every item only you can act on, oldest first. Today the only such items are usage outages: an AI account whose usage Intakt has not read for 3 hours since its last reading (the same outage it warns about in its log, see [Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)).
+**Waiting on you** (`/waiting`) lists every item only you can act on, oldest first. Today these are usage outages and task hand-overs. A usage outage is an AI account whose usage Intakt has not read for 3 hours since its last reading (the same outage it warns about in its log, see [Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)).
 
-An item stays only while the outage lasts: once a newer usage reading of that account arrives, the item leaves the page (nothing is deleted). An open page changes by itself while live updates run, otherwise on its next load.
+A task hand-over is a task whose pull request had its 3 rework runs (see [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request)): "Issue 7 of alpha was handed over to you (review_cycles)". Its card says Intakt labelled the issue and commented once only after both writes are recorded; until then it says the hand-over is not finished and the label or the comment is not written yet. The card leaves once a build step of the task is recorded again.
+
+An outage item stays only while the outage lasts: once a newer usage reading of that account arrives, the item leaves the page (nothing is deleted). An open page changes by itself while live updates run, otherwise on its next load.
 
 The newest reading counts by the time it was taken, not by when it was stored: an older reading that is stored late, after a newer one has cleared the outage, never replaces the newer one, so the item does not come back.
 
@@ -2150,9 +2152,11 @@ The push never forces: a branch that moved since the clone is refused and keeps 
 
 The run limit is checked only after the other checks pass. Only accepted decisions count as runs, per pull request address, so a project pointed at another repository starts a new count. A run counts also when its build fails. After the third, every further request is refused with `run_limit_reached`. The first such refusal is recorded as the notice that the task needs a person, one notice for the owner.
 
-Each refusal at the limit then hands the task over: it labels the task's issue `intakt:needs-you`, posts one comment there and lists the task on Waiting on you, on the board's Needs you card and in `needs_you` of `intakt:status`.
+The first refusal at the limit then hands the task over: it lists the task on Waiting on you, on the board's Needs you card and in `needs_you` of `intakt:status`, labels the task's issue `intakt:needs-you` and posts one comment there.
 
-It prints `handed over: issue <n> is labelled intakt:needs-you and waits for you`, or `not handed over:` and the reason, for example when no build of this install names the task of the pull request. A later refusal finishes a hand-over that stopped half-way and never posts a second comment or lists the task twice. The item leaves once a build step of the task is recorded again.
+Every later request on that pull request first finishes a hand-over that stopped half-way, before any other check, so it is finished also once the CI is green and no review asks for changes. A task is handed over again only after a new build step of it is recorded; a head a person pushed without one gives no second comment and no second item.
+
+It prints `handed over: issue <n> is labelled intakt:needs-you and waits for you` when it finished a hand-over, or `not handed over:` and the reason, for example when no build of this install names the task of the pull request. The item leaves once a build step of the task is recorded again.
 
 When the forge cannot be read, the pull request closed or got another head while it was checked, another decision of the same pull request is running or the ledger refuses the record, it prints `rework not decided: <message>`, exits with 1 and records nothing. See [Rework](../architecture/build-rework.md).
 

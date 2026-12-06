@@ -4,7 +4,7 @@ The dashboard is a board in your browser that shows everything Intakt is doing, 
 
 ## What you can open today
 
-Eighteen pages are built. They show what Intakt has written down about its reviews, about the tasks you built with `intakt:build:task`, and about the outages that wait for you. The dashboard's address without a page name opens the **Board**. In the demo, before any review has run, it opens the setup wizard's last step instead, on the recorded review.
+Eighteen pages are built. They show what Intakt has written down about its reviews, about the tasks you built with `intakt:build:task`, and about the outages and handed-over tasks that wait for you. The dashboard's address without a page name opens the **Board**. In the demo, before any review has run, it opens the setup wizard's last step instead, on the recorded review.
 
 On a phone, the same address opens **Waiting on you**, because on the go you mostly want what needs you. Once a review has finished, nothing needs you, nothing is running (no review, no build) and every card is Done, it opens the newest review instead. An empty board still opens Waiting on you, the demo's wizard still comes first, and **Now** in the bottom bar still shows the board.
 
@@ -18,7 +18,7 @@ With the live connection down, a list still shows everything written down. A run
 
 - **Board** (`/`): every change under review as a card in the column of where it is now, with a count on each column (see [The board](#the-board) below).
 - **Status** (`/lanes`): reached from the quiet status line above the board's columns ("Running smoothly · 1 reviewer working" or "Quiet · nobody working"). It repeats that line and shows a card for each reviewer at work, newest review first. Build slots, job runners and budgets are not built yet, so the page does not show them.
-- **Waiting on you** (`/waiting`): what only you can act on, oldest first; today the outages of AI accounts whose usage Intakt can no longer read (see [The Waiting on you page](#waiting-on-you) below).
+- **Waiting on you** (`/waiting`): what only you can act on, oldest first; today the outages of AI accounts whose usage Intakt can no longer read, and the tasks handed over to you (see [The Waiting on you page](#waiting-on-you) below).
 - **Setup wizard** (`/setup`): five short steps, one per page. The board's **Set up Intakt** button opens the first step until the first review or task has run; after that the button is on the Projects page, and the address still works. A row of five numbered markers at the top shows where you are, and each one takes you to its step; the steps before yours are marked done. On a phone you see only the bars and a line such as "Step 3 of 5: AI account", and the buttons stay at the bottom of the screen. Every step has **Back** and **Continue**, except that the first has no Back and the last no Continue.
   1. **Repository:** paste your repository's address and press **Check the address**. Intakt says what is wrong (empty, not on GitHub, or not a repository address) or shows "GitHub, repository owner/name". It does not keep the address yet (planned): for now you set it in the project file.
   2. **GitHub App:** the button that creates Intakt's app on GitHub does nothing yet (planned); for now the app's details go in the configuration.
@@ -245,7 +245,7 @@ On a wide screen the Timeline and the Live log sit side by side, and on a very w
 
 ## Waiting on you
 
-This is the only column that needs you. Its cards and the notifications on your phone are planned: today no card waits in it, and what waits for you is listed on the Waiting on you page (below). Once they come, a card here and a notification on your phone are the same thing: each card was sent to you once, and nothing is sent that has no card. Each card says exactly what to do, with a link: the label to add, the text to post, the setting to change. Typical cards:
+This is the only column that needs you. Its cards and the notifications on your phone are planned: today no card waits in it, and what waits for you (usage outages and handed-over tasks) is listed on the Waiting on you page (below). Once they come, a card here and a notification on your phone are the same thing: each card was sent to you once, and nothing is sent that has no card. Each card says exactly what to do, with a link: the label to add, the text to post, the setting to change. Typical cards:
 - a question a Developer asked;
 - a plan to approve;
 - a change to the project's rules that only you may approve;
@@ -256,9 +256,11 @@ This is the only column that needs you. Its cards and the notifications on your 
 
 Anything Intakt or its Maintainer can settle never shows up here.
 
-**The Waiting on you page.** **Waiting on you** in the menu opens a page with the octopus waiting at the top and how many things need you, then one card each, oldest first. Today it lists one kind: a usage outage, when Intakt has not been able to read how much of an AI account's limit is used for 3 hours.
+**The Waiting on you page.** **Waiting on you** in the menu opens a page with the octopus waiting at the top and how many things need you, then one card each, oldest first. Today it lists two kinds: a usage outage, when Intakt has not been able to read how much of an AI account's limit is used for 3 hours, and a handed-over task, when a pull request had its 3 rework runs and the task needs a person.
 
-Each card shows the Maintainer (the tortoise, with its name written beside it), says what is wrong, how long it has waited and what happens meanwhile (at most one call at a time starts on that account, and none while one of its windows stands at its limit, so builds queue), and offers one tap with a line saying what happens next: **Open the provider's status page** (or **See the queue on the board**, for a provider without one).
+A hand-over card shows the Developer (the beaver) and names the issue, its project and why it was handed over. It says that Intakt labelled the issue `intakt:needs-you` and commented once, but only after both are written; until then it says the hand-over is not finished, and the next rework request of that pull request finishes it. The card leaves when the task is built again.
+
+An outage card shows the Maintainer (the tortoise, with its name written beside it), says what is wrong, how long it has waited and what happens meanwhile (at most one call at a time starts on that account, and none while one of its windows stands at its limit, so builds queue), and offers one tap with a line saying what happens next: **Open the provider's status page** (or **See the queue on the board**, for a provider without one).
 
 You do not need to do anything else: readings usually come back by themselves, and the card says it leaves when they do. On a wide screen the button sits beside the words; on a narrower one it comes last. Once a newer reading of the account arrives, the item leaves the open page by itself; without live updates, it goes when the page next loads.
 
@@ -274,7 +276,7 @@ The review page keeps to one message. Its main view shows the task, the owl's ca
 
 ## Alerts and notifications
 
-Every event that might need attention is sorted by one question: who can act on it. The diagram, the delivery record and the fallback notifier below are planned; today a usage outage only appears on the Waiting on you page.
+Every event that might need attention is sorted by one question: who can act on it. The diagram, the delivery record and the fallback notifier below are planned; today a usage outage only appears on the Waiting on you page, and a handed-over task appears there and gets a label and one comment on its issue.
 
 ```mermaid
 flowchart TD

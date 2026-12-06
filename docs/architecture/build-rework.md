@@ -2,7 +2,7 @@
 
 Issues #4394, #4395 and #4396, parts 1 to 3 of #1817. `intakt:build:rework <project> <number> --remote=<remote> --directory=<folder> --image=<image>` decides whether a pull request this install opened may be reworked, counts the accepted runs per pull request and records every decision in the ledger. For an accepted one it assembles the builder's input (see [The builder input](#the-builder-input)), builds on the pull request's branch and pushes the new head to it (see [The rework run](#the-rework-run)).
 
-Nothing here opens a pull request, merges, reviews, labels or schedules anything; the command runs only when an operator starts it.
+Nothing here opens a pull request, merges, reviews or schedules anything; the command runs only when an operator starts it. Its only label is the hand-over's `intakt:needs-you` once a pull request reaches its run limit ([Hand-overs](hand-overs.md)).
 
 ## The door
 
