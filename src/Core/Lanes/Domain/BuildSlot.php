@@ -25,6 +25,8 @@ final readonly class BuildSlot
         private ?string $project = null,
         #[ORM\Column(length: 255, nullable: true)]
         private ?string $branch = null,
+        #[ORM\Column(name: 'past_review_cap', options: ['default' => false])]
+        private bool $pastReviewCap = false,
     ) {
     }
 

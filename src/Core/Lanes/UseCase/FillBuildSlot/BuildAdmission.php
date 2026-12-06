@@ -1,0 +1,64 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
+
+use Intakt\Core\Budget\Contract\Holds;
+use Intakt\Core\Budget\Contract\SharedHold;
+use Intakt\Core\Lanes\Contract\LanesServices;
+use Intakt\Core\Lanes\Domain\ReviewCap;
+use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Lanes\Infrastructure\LaneTasks;
+use Intakt\Plugin\WorkSource\Contract\Task;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+
+// Whether the lane may start a build at all, apart from which task: the owner's pause and drain, and the review cap with its one urgent exception (docs/design/05-architecture/03-choosing-work.md, step 5).
+final readonly class BuildAdmission
+{
+    private const array HOLDS_STOPPING_ADMISSION = [SharedHold::Pause, SharedHold::Drain];
+
+    private ReviewCap $cap;
+
+    public function __construct(
+        private Holds $holds,
+        private BuildSlots $slots,
+        private LaneTasks $tasks,
+        #[Autowire(param: LanesServices::REVIEW_CAP)]
+        int $reviewCap,
+    ) {
+        $this->cap = new ReviewCap($reviewCap);
+    }
+
+    // Read before a walk, so a lane that can admit nothing asks no project for work; admit() decides again under the admission lock.
+    public function admitsNoBuild(): bool
+    {
+        return $this->isHeld() || (!$this->cap->admitsABuildBeside($this->tasks->headsInFlight()) && $this->slots->holdABuildPastTheReviewCap());
+    }
+
+    // Called inside the claim's transaction after the admission lock, so two slots never pass on one reading; the mark of an urgent build past the cap is written in that transaction and rolled back with the claim.
+    public function admit(int $slot, Task $task): bool
+    {
+        if ($this->isHeld()) {
+            return false;
+        }
+
+        if ($this->cap->admitsABuildBeside($this->tasks->headsInFlight())) {
+            return true;
+        }
+
+        if (!$task->isUrgent() || $this->slots->holdABuildPastTheReviewCap()) {
+            return false;
+        }
+
+        $this->slots->markPastTheReviewCap($slot);
+
+        return true;
+    }
+
+    // Pause and drain stop admission alike; which of them wins only decides the reason the guard shows, and drain also stops merges there.
+    private function isHeld(): bool
+    {
+        return array_any($this->holds->sharedInEffect(), static fn (SharedHold $hold): bool => in_array($hold, self::HOLDS_STOPPING_ADMISSION, true));
+    }
+}

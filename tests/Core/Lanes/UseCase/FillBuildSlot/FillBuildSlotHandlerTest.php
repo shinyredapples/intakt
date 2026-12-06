@@ -10,6 +10,8 @@ use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Budget\Contract\SharedHold;
+use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\BuildStart;
@@ -17,6 +19,7 @@ use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
 use Intakt\Core\Lanes\Domain\ProjectsWithAShare;
+use Intakt\Core\Lanes\Domain\ReviewCap;
 use Intakt\Core\Lanes\Domain\ShareStanding;
 use Intakt\Core\Lanes\Domain\WeeklyStarts;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
@@ -24,6 +27,7 @@ use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\BuildAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
@@ -37,16 +41,25 @@ use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Budget\HoldsInMemory;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Messenger\Exception\RecoverableExceptionInterface;
+use Symfony\Component\Uid\Uuid;
+use ValueError;
 
 #[Group('persistence')]
 #[CoversClass(FillBuildSlotHandler::class)]
+#[CoversClass(BuildAdmission::class)]
+#[UsesClass(ReviewCap::class)]
+#[UsesClass(HeadWait::class)]
+#[UsesClass(SharedHold::class)]
 #[CoversClass(Claim::class)]
 #[CoversClass(SlotStillOutranked::class)]
 #[CoversClass(Walk::class)]
@@ -72,6 +85,8 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     private const string WEDNESDAY = '2026-12-02 10:00:00';
 
     private int $slotCount = 2;
+
+    private HoldsInMemory $holds;
 
     public function testEachOfTwoSlotsTakesOneTaskInTheGivenOrder(): void
     {
@@ -262,6 +277,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             32768,
             ['demo' => 100],
             new MockClock($this->utc(self::WEDNESDAY)),
+            $this->admission(),
         );
 
         $handler(new FillBuildSlot('demo', 32768));
@@ -551,8 +567,163 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertSame(['waiting', 'waiting'], $this->placesOf(7, 8));
     }
 
+    /**
+     * @param list<string> $holds
+     */
+    #[TestWith([['pause']], 'pause')]
+    #[TestWith([['drain']], 'drain')]
+    #[TestWith([['pause', 'drain']], 'pause and drain')]
+    public function testAPauseOrADrainKeepsBothSlotsFreeAndAsksNoProjectForWork(array $holds): void
+    {
+        $this->hold(...array_map(SharedHold::from(...), $holds));
+        $asked = 0;
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static function () use (&$asked): WorkPick {
+            ++$asked;
+
+            return WorkPick::picked(new Task(7, 'Task', null, null));
+        });
+
+        $this->fillFrom(1, $source);
+        $this->fillFrom(2, $source);
+
+        self::assertSame(0, $asked);
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame(['unseen'], $this->placesOf(7));
+    }
+
+    public function testAPauseThatEndsNowNoLongerStopsBuildAdmission(): void
+    {
+        $this->holds->hold(SharedHold::Pause, $this->utc(self::WEDNESDAY));
+
+        $this->fill(1, [7]);
+
+        self::assertEquals([7], $this->heldBySlots());
+    }
+
+    // Forced order: the owner pauses after the walk asked for task 7 and before its claim, so the claim must read the holds again under the admission lock.
+    public function testAPauseRecordedBetweenThePickAndTheClaimRollsTheClaimBack(): void
+    {
+        $pausedNow = function (): void {
+            $this->hold(SharedHold::Pause);
+        };
+
+        $this->fillFrom(1, $this->source($this->tasksNumbered(7), $pausedNow));
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame(['waiting'], $this->placesOf(7));
+        self::assertSame([0], $this->startsThisWeekOf('demo'));
+    }
+
+    public function testAFullReviewCapKeepsANormalTaskFromStarting(): void
+    {
+        $this->headsInFlight(HeadWait::ForReviewer, HeadWait::InReview);
+
+        $this->fill(1, [7]);
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame(['waiting'], $this->placesOf(7));
+    }
+
+    public function testAReviewCapOneHeadShortOfFullAdmitsANormalTask(): void
+    {
+        $this->headsInFlight(HeadWait::InReview);
+
+        $this->fill(1, [7]);
+
+        self::assertEquals([7], $this->heldBySlots());
+    }
+
+    public function testHeadsWaitingForCiARunnerOrLandingDoNotHoldABuilderAtTheReviewCap(): void
+    {
+        $this->headsInFlight(HeadWait::ForCi, HeadWait::ForRunner, HeadWait::ForLanding, HeadWait::ForReviewer);
+
+        $this->fill(1, [7]);
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame([false], $this->pastTheReviewCap());
+    }
+
+    public function testOneUrgentTaskStartsPastAFullReviewCap(): void
+    {
+        $this->headsInFlight(HeadWait::ForReviewer, HeadWait::InReview);
+
+        $this->fillFrom(1, $this->source([$this->urgent(7), new Task(8, 'Task 8', null, null)]));
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame([true], $this->pastTheReviewCap());
+    }
+
+    public function testASecondUrgentTaskWaitsWhileAnotherSlotHoldsAnUrgentBuildPastTheReviewCap(): void
+    {
+        $this->headsInFlight(HeadWait::ForReviewer, HeadWait::InReview);
+        $this->fillFrom(1, $this->source([$this->urgent(7), $this->urgent(8)]));
+        $asked = 0;
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(function () use (&$asked): WorkPick {
+            ++$asked;
+
+            return WorkPick::picked($this->urgent(8));
+        });
+
+        $this->fillFrom(2, $source);
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame(0, $asked);
+    }
+
+    // Forced order: slot 2 starts urgent task 8 past the full cap after slot 1's walk read the lane as admitting and before slot 1 claims urgent task 7, so slot 1's claim must see slot 2's mark under the admission lock.
+    public function testTwoUrgentClaimsPastAFullReviewCapStartOnlyTheFirstToCommit(): void
+    {
+        $this->headsInFlight(HeadWait::ForReviewer, HeadWait::InReview);
+        $slotTwoTakesEight = function (): void {
+            $this->fillFrom(2, $this->source([$this->urgent(8)]));
+        };
+
+        $this->fillFrom(1, $this->source([$this->urgent(7)], $slotTwoTakesEight));
+
+        self::assertEquals([8], $this->heldBySlots());
+        self::assertSame(['waiting', 'building'], $this->placesOf(7, 8));
+        self::assertSame([false, true], $this->pastTheReviewCap());
+    }
+
+    public function testReleasingTheUrgentBuildPastTheReviewCapLetsTheNextUrgentTaskStartPastIt(): void
+    {
+        $this->headsInFlight(HeadWait::ForReviewer, HeadWait::InReview);
+        $urgent = $this->source([$this->urgent(7), $this->urgent(8)]);
+        $this->fillFrom(1, $urgent);
+
+        $released = $this->slots()->release(1, 'demo', 7);
+        $this->fillFrom(2, $urgent);
+
+        self::assertTrue($released);
+        self::assertEquals([8], $this->heldBySlots());
+        self::assertSame([false, true], $this->pastTheReviewCap());
+    }
+
+    public function testAnUrgentTaskStartedWhileTheReviewCapAdmitsIsNotMarkedPastIt(): void
+    {
+        $this->headsInFlight(HeadWait::ForReviewer);
+
+        $this->fillFrom(1, $this->source([$this->urgent(7)]));
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame([false], $this->pastTheReviewCap());
+    }
+
+    public function testAHeadWaitOutsideTheKnownPhasesFailsTheFillInsteadOfCountingAsNoHead(): void
+    {
+        $this->headsInFlight(HeadWait::ForReviewer);
+        $this->connection()->executeStatement("UPDATE lane_task SET head_wait = 'for_nobody'");
+
+        $this->expectException(ValueError::class);
+
+        $this->fill(1, [7]);
+    }
+
     protected function setUp(): void
     {
+        $this->holds = new HoldsInMemory(new MockClock($this->utc(self::WEDNESDAY)));
         EmptyDatabase::in(self::getContainer());
         new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
     }
@@ -647,6 +818,33 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         return self::getContainer()->get(EntityManagerInterface::class);
     }
 
+    private function hold(SharedHold ...$holds): void
+    {
+        foreach ($holds as $hold) {
+            $this->holds->hold($hold, $this->utc('2026-12-02 11:00:00'));
+        }
+    }
+
+    // Numbered from 100, so no head in flight is a task the tests pick.
+    private function headsInFlight(HeadWait ...$waits): void
+    {
+        foreach ($waits as $index => $wait) {
+            $this->connection()->insert(
+                'lane_task',
+                ['id' => Uuid::v7(), 'project' => 'demo', 'task' => 100 + $index, 'state' => LaneTaskState::Pushed->value, 'head_wait' => $wait->value],
+                ['id' => UuidType::NAME],
+            );
+        }
+    }
+
+    /**
+     * @return list<bool>
+     */
+    private function pastTheReviewCap(): array
+    {
+        return array_map(boolval(...), $this->connection()->fetchFirstColumn('SELECT past_review_cap FROM build_slot ORDER BY number'));
+    }
+
     private function recordStarts(string ...$projects): void
     {
         foreach ($projects as $project) {
@@ -716,6 +914,12 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             $this->slotCount,
             $shares,
             $clock,
+            $this->admission(),
         );
+    }
+
+    private function admission(): BuildAdmission
+    {
+        return new BuildAdmission($this->holds, $this->slots(), $this->tasks(), 2);
     }
 }

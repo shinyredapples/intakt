@@ -47,6 +47,7 @@ final readonly class FillBuildSlotHandler
         #[Autowire(param: LanesServices::WEEKLY_SHARES)]
         private array $shares,
         private ClockInterface $clock,
+        private BuildAdmission $admission,
     ) {
     }
 
@@ -93,7 +94,7 @@ final readonly class FillBuildSlotHandler
         }
     }
 
-    // A slot already filled asks no project, so the extra fills queued for one slot (one per project) cost nothing once one of them took it. An outranked claim keeps the projects not found empty, because they still have work and the next walk orders them again by the starts committed since.
+    // A slot already filled, or a lane that admits no build (paused, drained, or at the review cap with an urgent build already past it), asks no project, so the extra fills queued for one slot (one per project) cost nothing then. An outranked claim keeps the projects not found empty, because they still have work and the next walk orders them again by the starts committed since.
     /**
      * @param list<string> $contenders
      *
@@ -101,7 +102,7 @@ final readonly class FillBuildSlotHandler
      */
     private function contendersLeftAfterAWalk(int $slot, array $contenders): array
     {
-        if (!$this->slots->isFree($slot)) {
+        if (!$this->slots->isFree($slot) || $this->admission->admitsNoBuild()) {
             return [];
         }
 
@@ -146,7 +147,7 @@ final readonly class FillBuildSlotHandler
         return match (true) {
             $claim instanceof Walk => $claim,
             Claim::Lost === $claim => $walk->without($project),
-            Claim::Taken === $claim => [],
+            Claim::Taken === $claim, Claim::Held === $claim => [],
             Claim::Outranked === $claim => $walk->contenders,
         };
     }
@@ -204,6 +205,10 @@ final readonly class FillBuildSlotHandler
         $this->slots->lockAdmission();
         if (!$this->slots->claim($fill->slot, Branch::of($fill->project, $task->number, $task->reworkBranch), $task->number)) {
             return Claim::Lost;
+        }
+
+        if (!$this->admission->admit($fill->slot, $task)) {
+            return Claim::Held;
         }
 
         $laneTask = $this->tasks->locked($fill->project, $task->number);

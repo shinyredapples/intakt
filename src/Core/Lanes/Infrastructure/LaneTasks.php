@@ -9,6 +9,7 @@ use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Symfony\Bridge\Doctrine\Types\UuidType;
@@ -65,6 +66,18 @@ final readonly class LaneTasks
             ->getOneOrNullResult();
 
         return $locked instanceof LaneTask ? $locked : null;
+    }
+
+    // Read from the rows, because the review lane writes the wait on its own connection; a value outside HeadWait fails loudly instead of counting as no head.
+    /**
+     * @return list<HeadWait>
+     */
+    public function headsInFlight(): array
+    {
+        return array_map(
+            static fn (mixed $wait): HeadWait => HeadWait::from((string) $wait),
+            $this->manager->getConnection()->fetchFirstColumn('SELECT head_wait FROM lane_task WHERE head_wait IS NOT NULL'),
+        );
     }
 
     // Read from the row, never from the entity manager's copy, because the caller checks what a flush stored.

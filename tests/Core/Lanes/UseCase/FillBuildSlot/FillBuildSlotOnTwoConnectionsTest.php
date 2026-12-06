@@ -11,6 +11,7 @@ use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\BuildStart;
@@ -25,7 +26,10 @@ use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
+use Intakt\Core\Lanes\Domain\ReviewCap;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\BuildAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
+use Intakt\Tests\Core\Budget\HoldsInMemory;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Walk;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
@@ -51,6 +55,8 @@ use Symfony\Component\Workflow\WorkflowInterface;
 #[CoversClass(FillBuildSlotHandler::class)]
 #[CoversClass(BuildSlots::class)]
 #[CoversClass(LaneTasks::class)]
+#[CoversClass(BuildAdmission::class)]
+#[UsesClass(ReviewCap::class)]
 #[UsesClass(PassedOverTasks::class)]
 #[UsesClass(BuildSlot::class)]
 #[UsesClass(Branch::class)]
@@ -106,6 +112,30 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $slotTwo(new FillBuildSlot('demo', 2));
 
         self::assertEquals($held, $this->heldBySlots());
+    }
+
+    // Forced order: slot 2's fill of urgent task 8 starts after slot 1 marked its urgent claim past the full review cap and before slot 1 commits. Slot 2 is refused by SQLite's write lock, and delivered again after the commit it finds the one urgent build past the cap taken, so it stays free.
+    public function testTwoUrgentClaimsPastAFullReviewCapOnTwoConnectionsStartExactlyOne(): void
+    {
+        $this->open('pdo_sqlite', 'WAL');
+        $this->recordHeadsWaitingForAReviewer();
+        $slotTwo = $this->handlerOn($this->second, $this->alwaysPicking(new Task(8, 'Urgent', null, null, TaskPriority::Urgent)));
+        $refused = false;
+        $slotTwoFills = static function () use ($slotTwo, &$refused): void {
+            try {
+                $slotTwo(new FillBuildSlot('demo', 2));
+            } catch (RetryableException) {
+                $refused = true;
+            }
+        };
+        $slotOne = $this->handlerOn($this->first, $this->alwaysPicking(new Task(7, 'Urgent', null, null, TaskPriority::Urgent)), beforeTheStartIsChecked: $slotTwoFills);
+
+        $slotOne(new FillBuildSlot('demo', 1));
+        $slotTwo(new FillBuildSlot('demo', 2));
+
+        self::assertTrue($refused);
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertEquals([1, 0], $this->first->fetchFirstColumn('SELECT past_review_cap FROM build_slot ORDER BY number'));
     }
 
     // Forced order: slot 2 takes task 8 of pull request 42 and commits between slot 1's pick of task 7 (the same pull request) and slot 1's claim, so slot 1 loses that claim to the branch index and takes task 9.
@@ -291,6 +321,14 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         new SchemaTool($manager)->createSchema([$manager->getClassMetadata(LaneTask::class), $manager->getClassMetadata(BuildSlot::class), $manager->getClassMetadata(BuildStart::class)]);
     }
 
+    // Two heads fill the handler's review cap of 2; numbered from 100, so neither is a task the tests pick.
+    private function recordHeadsWaitingForAReviewer(): void
+    {
+        foreach ([100 => HeadWait::ForReviewer, 101 => HeadWait::InReview] as $number => $wait) {
+            $this->first->insert('lane_task', ['id' => Uuid::v7(), 'project' => 'demo', 'task' => $number, 'state' => LaneTaskState::Pushed->value, 'head_wait' => $wait->value], ['id' => UuidType::NAME]);
+        }
+    }
+
     private function alwaysPicking(Task $task): WorkSource
     {
         $source = self::createStub(WorkSource::class);
@@ -314,7 +352,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         });
         $interleaved->method('apply')->willReturnCallback($workflow->apply(...));
 
-        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $interleaved, 2, ['demo' => 100], new MockClock());
+        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $interleaved, 2, ['demo' => 100], new MockClock(), new BuildAdmission(new HoldsInMemory(new MockClock()), new BuildSlots($connection), new LaneTasks($manager), 2));
     }
 
     /**
@@ -407,7 +445,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $workflow = self::getContainer()->get('state_machine.lane_task');
         self::assertInstanceOf(WorkflowInterface::class, $workflow);
 
-        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $workflow, 2, ['alpha' => 50, 'beta' => 50], new MockClock(self::WEDNESDAY));
+        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $workflow, 2, ['alpha' => 50, 'beta' => 50], new MockClock(self::WEDNESDAY), new BuildAdmission(new HoldsInMemory(new MockClock()), new BuildSlots($connection), new LaneTasks($manager), 2));
     }
 
     /**

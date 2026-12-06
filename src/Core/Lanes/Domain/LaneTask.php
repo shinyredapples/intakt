@@ -6,6 +6,7 @@ namespace Intakt\Core\Lanes\Domain;
 
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
+use Intakt\Core\Lanes\Contract\HeadWait;
 use Symfony\Component\Uid\Uuid;
 
 #[ORM\Entity]
@@ -18,6 +19,10 @@ final class LaneTask
 
     #[ORM\Column(name: 'waits_because', type: Types::TEXT, nullable: true)]
     private ?string $waitsBecause = null;
+
+    // Written by the review lane while the task's head is pushed and not merged, null otherwise; the build lane only reads it for the review cap.
+    #[ORM\Column(name: 'head_wait', length: 16, nullable: true, enumType: HeadWait::class)]
+    private ?HeadWait $headWait = null;
 
     public function __construct(
         #[ORM\Id]
