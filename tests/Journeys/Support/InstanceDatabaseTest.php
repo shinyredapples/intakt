@@ -8,13 +8,17 @@ use ArrayIterator;
 use ArrayObject;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerRateLimited;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use RecursiveArrayIterator;
+use RuntimeException;
 use stdClass;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection as QueueConnection;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Stamp\ErrorDetailsStamp;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Messenger\Transport\Serialization\Serializer;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
@@ -148,6 +152,48 @@ final class InstanceDatabaseTest extends KernelTestCase
         $this->connection->executeStatement('UPDATE messenger_messages SET body = ?', [json_encode(['X-Message-Stamp-'.RedeliveryStamp::class => '[]', 'type' => ArrayObject::class], JSON_THROW_ON_ERROR)]);
 
         self::assertSame([1, 0, 0], [$this->records()->queued(stdClass::class), $this->records()->retried(stdClass::class), $this->records()->queued(ArrayObject::class)]);
+    }
+
+    public function testAMessageRetriedAfterTheFailureIsRetriedAfterIt(): void
+    {
+        $this->queue->send(new Envelope(new ReviewWithReviewer('current-reviewer'), [new RedeliveryStamp(1), ErrorDetailsStamp::create(ReviewerRateLimited::after(null))]));
+
+        self::assertTrue($this->records()->retriedAfter(new ReviewWithReviewer('current-reviewer'), ReviewerRateLimited::class));
+    }
+
+    public function testARetryOfAnotherReviewerDoesNotCountForTheCurrentOne(): void
+    {
+        $this->queue->send(new Envelope(new ReviewWithReviewer('earlier-round-reviewer'), [new RedeliveryStamp(1), ErrorDetailsStamp::create(ReviewerRateLimited::after(null))]));
+
+        self::assertFalse($this->records()->retriedAfter(new ReviewWithReviewer('current-reviewer'), ReviewerRateLimited::class));
+    }
+
+    public function testARetryAfterAnotherFailureDoesNotCount(): void
+    {
+        $this->queue->send(new Envelope(new ReviewWithReviewer('current-reviewer'), [new RedeliveryStamp(1), ErrorDetailsStamp::create(new RuntimeException('another failure'))]));
+
+        self::assertFalse($this->records()->retriedAfter(new ReviewWithReviewer('current-reviewer'), ReviewerRateLimited::class));
+    }
+
+    public function testARetryWithoutARecordedFailureDoesNotCount(): void
+    {
+        $this->queue->send(new Envelope(new ReviewWithReviewer('current-reviewer'), [new RedeliveryStamp(1)]));
+
+        self::assertFalse($this->records()->retriedAfter(new ReviewWithReviewer('current-reviewer'), ReviewerRateLimited::class));
+    }
+
+    public function testAFailureStampWithoutARedeliveryIsNotARetry(): void
+    {
+        $this->queue->send(new Envelope(new ReviewWithReviewer('current-reviewer'), [ErrorDetailsStamp::create(ReviewerRateLimited::after(null))]));
+
+        self::assertFalse($this->records()->retriedAfter(new ReviewWithReviewer('current-reviewer'), ReviewerRateLimited::class));
+    }
+
+    public function testAMessageWrittenWithHeadersIsRetriedAfterItsRecordedFailure(): void
+    {
+        $this->headerQueue()->send(new Envelope(new ReviewWithReviewer('current-reviewer'), [new RedeliveryStamp(1), ErrorDetailsStamp::create(ReviewerRateLimited::after(null))]));
+
+        self::assertTrue(new InstanceDatabase($this->connection, Serializer::create())->retriedAfter(new ReviewWithReviewer('current-reviewer'), ReviewerRateLimited::class));
     }
 
     protected function setUp(): void

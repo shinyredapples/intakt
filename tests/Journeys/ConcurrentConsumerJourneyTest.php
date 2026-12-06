@@ -10,6 +10,7 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\StartReview;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerRateLimited;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\SeedSampleProject\SampleProject;
 use Intakt\Core\Review\UseCase\SeedSampleProject\SampleRepository;
@@ -33,6 +34,8 @@ use Symfony\Component\Messenger\Stamp\HandledStamp;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 use Symfony\Component\Semaphore\SemaphoreFactory;
 use Symfony\Component\Semaphore\SemaphoreInterface;
+use Symfony\Bridge\Doctrine\Types\UuidType;
+use Symfony\Component\Uid\Uuid;
 
 #[CoversNothing]
 #[Group('journeys')]
@@ -243,8 +246,8 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         $before = count($scripts->calls());
 
         try {
-            $this->openRound($app);
-            $this->waitUntil(static fn (): bool => count($scripts->calls()) > $before && $database->retried(ReviewWithReviewer::class) >= 1, 'one call started and one reviewer queued again', $scripts);
+            $round = $this->openRound($app);
+            $this->waitUntil(fn (): bool => count($scripts->calls()) > $before && $this->aReviewerOfTheRoundWasRefused($app, $database, $round), 'one call started and one reviewer of this round queued again', $scripts);
             $whileHeld = array_slice($scripts->calls(), $before);
 
             self::assertCount(1, $whileHeld, 'a second call started while every place but one was held');
@@ -258,6 +261,29 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         self::assertGreaterThanOrEqual($first->endedAt, $second->startedAt, 'the call over the cap started before the winning call ended');
     }
 
+    // A ReviewerRateLimited comes from a busy account or from the provider's rate limit, and the scripted vendor never limits; the caller also sees only the winning call started, so the refused reviewer made no call of its own.
+    private function aReviewerOfTheRoundWasRefused(TestContainer $app, InstanceDatabase $database, string $round): bool
+    {
+        foreach ($this->reviewersOf($app, $round) as $reviewer) {
+            if ($database->retriedAfter(new ReviewWithReviewer($reviewer), ReviewerRateLimited::class)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function reviewersOf(TestContainer $app, string $round): array
+    {
+        $ids = $app->get(Connection::class)->fetchFirstColumn('SELECT id FROM round_reviewer WHERE round_id = ?', [Uuid::fromString($round)], [UuidType::NAME]);
+
+        return array_map(static fn (mixed $id): string => is_string($id) ? Uuid::fromString($id)->toRfc4122() : self::fail('a reviewer of the round has no id'), $ids);
+    }
+
+    // Each place already held is released before a failed acquire fails the step, so a broken run never keeps the account's places filled until their TTL ends.
     /**
      * @return list<SemaphoreInterface>
      */
@@ -268,8 +294,14 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         $held = [];
 
         for ($place = 1; $place < $cap; ++$place) {
-            $held[] = $semaphore = $semaphores->createSemaphore(VendorAccountLimit::semaphoreKey(Provider::Anthropic), $cap);
-            self::assertTrue($semaphore->acquire(), 'the journey could not hold a place of the account semaphore');
+            $semaphore = $semaphores->createSemaphore(VendorAccountLimit::semaphoreKey(Provider::Anthropic), $cap);
+
+            if (!$semaphore->acquire()) {
+                array_walk($held, static fn (SemaphoreInterface $place): null => $place->release());
+                self::fail('the journey could not hold a place of the account semaphore');
+            }
+
+            $held[] = $semaphore;
         }
 
         return $held;
