@@ -41,9 +41,9 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     private const string ROOT = __DIR__.'/../..';
     // Not a credential, because every model call of this journey is answered by the scripted HTTP client.
     private const string PLACEHOLDER_KEY = 'journey-placeholder';
-    // Two workers, one per reviewer of the sample panel.
+    // Two workers, because the sample panel has two reviewers.
     private const int CONCURRENCY = 2;
-    // Long enough that the losing reviewer is refused and queued again while the winning call still runs, short enough that every step stays well within 120 seconds.
+    // Ten seconds, so the losing reviewer is refused and queued again while the winning call still runs, and every step stays well within 120 seconds.
     private const float WEIGHT_SECONDS = 10.0;
     private const float WAIT_SECONDS = 90.0;
     private const float POLL_SECONDS = 0.2;
