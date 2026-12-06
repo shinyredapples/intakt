@@ -17,6 +17,7 @@ use Intakt\Core\Build\UseCase\BuildTask\PushRemoteRefused;
 use Intakt\Core\Build\UseCase\HandOverTask\HandedOverTask;
 use Intakt\Core\Build\UseCase\HandOverTask\HandOverTask;
 use Intakt\Core\Build\UseCase\HandOverTask\TaskNotHandedOver;
+use Intakt\Core\Build\UseCase\HandOverTask\UnfinishedHandOvers;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
@@ -28,7 +29,7 @@ use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
-#[AsCommand(name: 'intakt:build:rework', description: 'Decide whether a pull request Intakt opened may be reworked, count the accepted rework runs per pull request, record the decision, assemble the builder input, then build on the pull request\'s branch and push the new head signed to the same pull request, recording each step in the ledger, and hand the task over at the run limit')]
+#[AsCommand(name: 'intakt:build:rework', description: 'Decide whether a pull request Intakt opened may be reworked, count the accepted rework runs per pull request, record the decision, assemble the builder input, then build on the pull request\'s branch and push the new head signed to the same pull request, recording each step in the ledger, and hand the task over at the run limit, first finishing a hand-over of the pull request that stopped half-way')]
 final readonly class ReworkPullRequestCommand
 {
     public function __construct(
@@ -39,11 +40,14 @@ final readonly class ReworkPullRequestCommand
         private PushRemoteCheck $remotes,
         private TaskOfChange $tasks,
         private HandOverTask $handOver,
+        private UnfinishedHandOvers $unfinished,
     ) {
     }
 
     public function __invoke(SymfonyStyle $io, #[MapInput] ReworkPullRequestInput $input): int
     {
+        $this->completeUnfinishedHandOvers($io, $input);
+
         // Before the decision, because an accepted decision counts a run, and a run that cannot start must not use one up.
         $refusal = $this->refusalOf($input);
 
@@ -72,6 +76,27 @@ final readonly class ReworkPullRequestCommand
         $io->writeln(sprintf('rework accepted: run %d of %d', $decision->run, DecideRework::MAX_RUNS));
 
         return $this->assembled($io, $input, $decision);
+    }
+
+    // Before any check of the request, because a hand-over that stopped halfway must be finished even when the pull request is no longer open or has nothing left to rework (#4503, D1).
+    private function completeUnfinishedHandOvers(SymfonyStyle $io, ReworkPullRequestInput $input): void
+    {
+        foreach ($this->unfinished->ofPullRequest($input->project, $input->number) as $task) {
+            $this->reportedHandOver($io, $task);
+        }
+    }
+
+    private function reportedHandOver(SymfonyStyle $io, HandedOverTask $task): void
+    {
+        try {
+            $this->handOver->handOver($task);
+        } catch (TaskNotHandedOver $failure) {
+            $io->writeln('not handed over: '.$failure->getMessage());
+
+            return;
+        }
+
+        $io->writeln(sprintf('handed over: issue %d is labelled %s and waits for you', $task->task, HandOverTask::LABEL));
     }
 
     private function refusalOf(ReworkPullRequestInput $input): ?string
@@ -103,15 +128,7 @@ final readonly class ReworkPullRequestCommand
             return;
         }
 
-        try {
-            $this->handOver->handOver(new HandedOverTask($request->project, $task, OutcomeCause::ReviewCycles, $decision->change->id->value, $decision->change->head->hash));
-        } catch (TaskNotHandedOver $failure) {
-            $io->writeln('not handed over: '.$failure->getMessage());
-
-            return;
-        }
-
-        $io->writeln(sprintf('handed over: issue %d is labelled %s and waits for you', $task, HandOverTask::LABEL));
+        $this->reportedHandOver($io, new HandedOverTask($request->project, $task, OutcomeCause::ReviewCycles, $decision->change->id->value, $decision->change->head->hash));
     }
 
     // After the accepted line, which keeps its text, so a failure here leaves the decision recorded and says only that no input exists.

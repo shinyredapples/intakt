@@ -2195,7 +2195,7 @@ The run limit is checked only after the other checks pass. Only accepted decisio
 
 Each refusal at the limit then hands the task over: it labels the task's issue `intakt:needs-you`, posts one comment there and lists the task on Waiting on you, on the board's Needs you card and in `needs_you` of `intakt:status`.
 
-It prints `handed over: issue <n> is labelled intakt:needs-you and waits for you`, or `not handed over:` and the reason, for example when no build of this install names the task of the pull request. A later refusal finishes a hand-over that stopped half-way and never posts a second comment or lists the task twice. The item leaves once a build step of the task is recorded again.
+It prints `handed over: issue <n> is labelled intakt:needs-you and waits for you`, or `not handed over:` and the reason, for example when no build of this install names the task of the pull request. The next request for the pull request finishes a hand-over that stopped half-way first, whatever its decision (also when CI turned green or the pull request closed), and never posts a second comment or lists the task twice. The item leaves once a build step of the task is recorded again.
 
 When the forge cannot be read, the pull request closed or got another head while it was checked, another decision of the same pull request is running or the ledger refuses the record, it prints `rework not decided: <message>`, exits with 1 and records nothing. See [Rework](../architecture/build-rework.md).
 

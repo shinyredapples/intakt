@@ -2,11 +2,13 @@
 
 Issues #4394, #4395 and #4396, parts 1 to 3 of #1817. `intakt:build:rework <project> <number> --remote=<remote> --directory=<folder> --image=<image>` decides whether a pull request this install opened may be reworked, counts the accepted runs per pull request and records every decision in the ledger. For an accepted one it assembles the builder's input (see [The builder input](#the-builder-input)), builds on the pull request's branch and pushes the new head to it (see [The rework run](#the-rework-run)).
 
-Nothing here opens a pull request, merges, reviews, labels or schedules anything; the command runs only when an operator starts it.
+Nothing here opens a pull request, merges, reviews or schedules anything; the command runs only when an operator starts it. It labels an issue only to hand a task over ([Hand-overs](hand-overs.md)).
 
 ## The door
 
 `UseCase/ReworkPullRequest/ReworkPullRequestCommand` is an invokable command whose `#[MapInput]` object `ReworkPullRequestInput` holds the arguments `project` and `number` (an integer) and the options `remote`, `directory` and `image`, which mean what they mean for `intakt:build:task`. A missing or empty option prints `The --<option> option is required.` and exits with 1 before the decision, so a run that cannot start uses up no counted run.
+
+Before that check and before any decision, the command finishes every unfinished hand-over of the pull request (`UnfinishedHandOvers::ofPullRequest()`, see [Hand-overs](hand-overs.md#running-it-again)) and prints one `handed over: ` or `not handed over: ` line for each.
 
 For the same reason a `<remote>` that `PushRemoteCheck::failureOfRemote(<project>, <remote>)` refuses (a project with a `github` entry and a remote that is not its https URL) prints `rework not built: <refusal>` before the decision and records nothing.
 
@@ -116,6 +118,7 @@ Tests, the first two in the `persistence` group:
 
 - `tests/Core/Build/UseCase/ReworkPullRequest/ReworkPullRequestCommandTest.php`: each refusal with its reason; an opening that is missing, `updated`, `updated_own` or of another project, and a `created` one followed by `updated_own` accepted; red CI and a review asking for changes accepted; a passed rerun; a failed run of another pull request on the same commit; the fourth run refused with one `task_needs_person`, a fifth with no second.
 - The same file: the hand-over at the run limit (label, one comment and one Needs-you item), a stop before its first record completed by the next request, no second comment or item after a completed one, and no hand-over for a pull request without a recorded task.
+- The same file: a hand-over stopped after its record (the label failed) is completed first by the next request once CI is green (`nothing_to_rework`) or the pull request is no longer open (`not_open`), a second failure is reported and left for the next request, a completed one is not completed again, and one of another pull request or project is left alone. `tests/Core/Build/UseCase/HandOverTask/UnfinishedHandOversTest.php`: the ledger read and the rows it skips.
 - The same file: a failed pull request run that names no pull request (no red CI) beside a failed push run or unlinked suite (red CI), and a passed rerun of a failure listed under another spelling.
 - The same file: a limit row the ledger refused leaving nothing; refusals not counted; other pull requests and projects apart; a project pointed at another repository; a head that moved or a pull request that closed while its CI was read; a forge or ledger failure and a held lock recording nothing.
 - The same file: the input's counts and ledger row, a head Intakt never reviewed, another reviewer's text reaching the rendered prompt only between its fence lines (also a forged closing marker), a refusal assembling nothing, a task the ledger cannot name and an input the ledger refuses.

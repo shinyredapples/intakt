@@ -21,6 +21,8 @@ A run first looks for `hand_over_completed` and stops if it finds one. Otherwise
 
 `intakt:build:rework` hands the task over on every refusal with `run_limit_reached` (cause `review_cycles`), not only the first: a stop between the limit's `task_needs_person` row and the hand-over leaves it to the next request, which only completes it.
 
+A hand-over that stopped after its item is finished by the next request whatever that request decides (#4503). Before it checks its options or decides anything, the command asks `UnfinishedHandOvers::ofPullRequest()` for every `task_handed_over` row of the project and pull request number without a `hand_over_completed` row of the same key. It rebuilds each `HandedOverTask` from the row's fields, skipping a row whose fields lack one or do not make its subject, and runs `handOver()` on it. So CI that turned green, a review that no longer asks for changes or a closed pull request cannot leave a hand-over half-done.
+
 `TaskOfChange::numberOf()` finds the task from the newest `pull_request` build step of this install that names the pull request; without one the command prints `not handed over: no build of this install names the task of pull request <n>`. It prints `handed over: issue <n> is labelled intakt:needs-you and waits for you`, or `not handed over: ` and the reason. The build end records its cause only and hands nothing over yet.
 
 ## The Needs-you item
@@ -29,4 +31,4 @@ A run first looks for `hand_over_completed` and stops if it finds one. Otherwise
 
 The board's Needs you card and the You badge (`WaitingCount`) count these items with the owner notices; the Waiting on you page lists each as `WaitingItem::ofHandOver()` ("Issue 7 of alpha was handed over to you (review_cycles)"), with its project. `ProjectStatuses` reports the same items in `needs_you` (`task`, `cause`), next to the handed-over heads.
 
-Tests: `HandOverTaskTest` (label, one comment, one item, repeat, new head, failed label, stopped after the item, refused record, issue 0 and 1, an overlapping hand-over refused as busy), `GitHubTaskLabelsTest`, `ReworkPullRequestCommandTest` (the hand-over at the limit), `LedgerHandedOverTasksTest`, `WaitingCountTest`, `ShowBoardControllerTest`, `ListWaitingControllerTest` and `StatusReadModelTest`.
+Tests: `HandOverTaskTest` (label, one comment, one item, repeat, new head, failed label, stopped after the item, refused record, issue 0 and 1, an overlapping hand-over refused as busy), `GitHubTaskLabelsTest`, `ReworkPullRequestCommandTest` (the hand-over at the limit, and an unfinished one completed before `nothing_to_rework` and `not_open`), `UnfinishedHandOversTest`, `LedgerHandedOverTasksTest`, `WaitingCountTest`, `ShowBoardControllerTest`, `ListWaitingControllerTest` and `StatusReadModelTest`.

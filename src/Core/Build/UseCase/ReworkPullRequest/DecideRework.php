@@ -13,7 +13,7 @@ use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Symfony\Component\Lock\LockFactory;
 
-// Decides and records only, because this part starts no build: nothing here merges, reviews, labels or schedules (#4394, D5).
+// Decides and records only, because the command builds and hands over around it: nothing here merges, reviews, labels or schedules (#4394, D5).
 final readonly class DecideRework
 {
     // Three, because a fourth rework run of one pull request goes to a person instead (#4394, D4).
