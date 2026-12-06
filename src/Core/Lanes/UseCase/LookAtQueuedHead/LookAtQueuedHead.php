@@ -30,8 +30,8 @@ final readonly class LookAtQueuedHead
 
     public function __invoke(ReviewLaneHead $queued): HeadLook
     {
-        // Taken before the read, because a read that starts later sees the forge's newer state, so this orders two looks that write in the other order than they read; run start times cannot, since a re-run on GitHub keeps its creation time.
-        $readAt = $this->clock->now();
+        // Taken before the read, because a look that starts later sees CI at least as new, so its number orders two looks that write in the other order than they read; times the forge reports cannot, since a re-run on GitHub keeps its creation time.
+        $number = $this->heads->startLook($queued);
         $ci = $this->read($queued);
         $look = $ci instanceof CiState ? HeadLook::of($ci) : HeadLook::Unread;
         $now = $this->clock->now();
@@ -40,13 +40,13 @@ final readonly class LookAtQueuedHead
             $this->heads->recordPending($queued, $now);
         }
 
-        if (HeadLook::Finished === $look) {
-            $this->heads->recordFinished($queued, $now, $readAt);
+        if (HeadLook::Finished === $look && null !== $number) {
+            $this->heads->recordFinished($queued, $now, $number);
         }
 
         // Only red clears the mark, because a failed read or a running rerun is no proof that a head an earlier look found green turned red.
-        if (HeadLook::Failed === $look) {
-            $this->heads->recordFailed($queued, $readAt);
+        if (HeadLook::Failed === $look && null !== $number) {
+            $this->heads->recordFailed($queued, $number);
         }
 
         if ($look->looksAgain()) {

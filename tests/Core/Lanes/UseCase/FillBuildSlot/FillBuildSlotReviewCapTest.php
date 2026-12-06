@@ -132,7 +132,7 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
     public function testAHeadWhoseCiFinishesBetweenTheWalkAndTheClaimRollsTheClaimBackWithNoBuildStart(): void
     {
         $this->queue('alpha', '1');
-        $finishTheHead = fn () => $this->heads()->recordFinished($this->queued('alpha', '1'), new MockClock(self::WEDNESDAY)->now(), new MockClock(self::WEDNESDAY)->now());
+        $finishTheHead = fn () => $this->heads()->recordFinished($this->queued('alpha', '1'), new MockClock(self::WEDNESDAY)->now(), 1);
 
         $this->fill(1, $this->source(7, $finishTheHead), 1);
 
@@ -150,7 +150,7 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
     private function queueFinished(string $project, string $change): void
     {
         $this->queue($project, $change);
-        $this->heads()->recordFinished($this->queued($project, $change), new MockClock(self::WEDNESDAY)->now(), new MockClock(self::WEDNESDAY)->now());
+        $this->heads()->recordFinished($this->queued($project, $change), new MockClock(self::WEDNESDAY)->now(), 1);
     }
 
     private function fill(int $slot, WorkSource $source, int $cap): void

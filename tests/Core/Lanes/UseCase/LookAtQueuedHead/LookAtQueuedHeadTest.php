@@ -352,7 +352,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger());
     }
 
-    // A second later, because the newer turn's read has to start after the older one's for the mark's order to tell the two apart.
+    // A second later, so the newer look's finished moment shows which look set the mark; the order itself comes from the looks' numbers.
     /**
      * @param list<CiRun> $runs
      */
