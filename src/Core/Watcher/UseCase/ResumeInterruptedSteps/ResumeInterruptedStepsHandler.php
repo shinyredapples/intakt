@@ -12,32 +12,58 @@ use Intakt\Core\Review\Contract\ResumeInterruptedStep;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherEventNotRecorded;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Messenger\MessageBusInterface;
 
 #[AsCommandHandler(handles: ResumeInterruptedSteps::class)]
 final readonly class ResumeInterruptedStepsHandler
 {
+    private const string LOCK = 'resume-interrupted-steps';
+
     public function __construct(
         private InterruptedSteps $interrupted,
         private Connectivity $connectivity,
         private WatcherLedger $ledger,
         private MessageBusInterface $commands,
         private ClockInterface $clock,
+        private LockFactory $locks,
     ) {
     }
 
+    // Skipped while another poll runs, because two polls reading the same waiting steps would both queue them; the next poll is seconds away.
     /**
      * @throws WatcherEventNotRecorded
      */
     public function __invoke(): void
     {
-        $waiting = $this->interrupted->waiting();
-
-        if ([] === $waiting || Reachability::Offline === $this->connectivity->reachability()) {
+        $lock = $this->locks->createLock(self::LOCK);
+        if (!$lock->acquire()) {
             return;
         }
 
-        $this->ledger->outageEnded($this->clock->now());
+        try {
+            $this->resumeOnThePassingCheck();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * @throws WatcherEventNotRecorded
+     */
+    private function resumeOnThePassingCheck(): void
+    {
+        $waiting = $this->interrupted->waiting();
+        $open = $this->ledger->outageIsOpen();
+
+        if (([] === $waiting && !$open) || Reachability::Offline === $this->connectivity->reachability()) {
+            return;
+        }
+
+        // Before the resumes, so a resume that fails to queue is tried again by the next poll without ending the outage twice.
+        if ($open) {
+            $this->ledger->outageEnded($this->clock->now());
+        }
 
         foreach ($waiting as $step) {
             $this->commands->dispatch(new ResumeInterruptedStep($step));

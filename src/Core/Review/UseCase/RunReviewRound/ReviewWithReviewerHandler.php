@@ -93,8 +93,13 @@ final readonly class ReviewWithReviewerHandler
     }
 
     // Queued again instead of thrown, because a thrown wait goes through Messenger's retry, whose delay grows and whose last failure blocks the reviewer.
+    // An interrupted reviewer's resume is not queued again but interrupted once more, because a delayed copy would wait out its delay after the next passing check, which alone resumes it.
     private function waitForTheStartGate(ReviewWithReviewer $command): void
     {
+        if ($this->leases->recordInterruptedAgain($command->reviewerId)) {
+            return;
+        }
+
         $this->commands->dispatch($command, [new DelayStamp(self::START_WAIT_SECONDS * 1000)]);
     }
 

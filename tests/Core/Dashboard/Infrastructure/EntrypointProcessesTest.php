@@ -44,14 +44,14 @@ final class EntrypointProcessesTest extends TestCase
     public function testTheConsumersAndTheSchedulerRunBesideTheWebServerAlsoWithPlainPhp(): void
     {
         $this->startEntrypoint();
-        $processes = $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1]);
+        $processes = $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1]);
 
         $programs = array_map(
             static fn (array $arguments): string => basename($arguments[0]),
             array_filter($this->childArguments(), static fn (array $arguments): bool => in_array('messenger:consume', $arguments, true)),
         );
 
-        self::assertSame(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1], array_count_values($processes));
+        self::assertSame(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1], array_count_values($processes));
         self::assertSame(['php'], array_values(array_unique($programs)));
     }
 
@@ -59,11 +59,11 @@ final class EntrypointProcessesTest extends TestCase
     public function testAKilledConsumerIsStartedAgain(string $transport): void
     {
         $this->startEntrypoint();
-        $before = $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1]);
+        $before = $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1]);
         $killed = (int) array_search($transport, $before, true);
 
         posix_kill($killed, self::KILL);
-        $after = $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1], [$killed]);
+        $after = $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1], [$killed]);
 
         self::assertArrayNotHasKey($killed, $after);
         self::assertStringContainsString($transport.' ended with status 137, starting it again', $this->entrypoint->getErrorOutput());
@@ -72,7 +72,7 @@ final class EntrypointProcessesTest extends TestCase
     public function testTwoConsumersEndingTogetherAreBothStartedAgain(): void
     {
         $this->startEntrypoint();
-        $before = $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1]);
+        $before = $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1]);
         $killed = array_keys($before, 'async', true);
         // Held stopped while both die, because only then are both exits in before it waits again, the order that lost one.
         $this->entrypoint->signal(self::STOP);
@@ -82,7 +82,7 @@ final class EntrypointProcessesTest extends TestCase
         $this->waitUntilEnded($killed);
         $this->entrypoint->signal(self::CONTINUE);
 
-        $after = $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1], $killed);
+        $after = $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1], $killed);
 
         self::assertSame([], array_intersect($killed, array_keys($after)));
     }
@@ -90,7 +90,7 @@ final class EntrypointProcessesTest extends TestCase
     public function testAConsumerKilledWhileOthersAreStartedAgainIsStartedAgainToo(): void
     {
         $this->startEntrypoint();
-        $before = $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1]);
+        $before = $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1]);
         $workers = $this->inEntrypointOrder(array_keys($before), (int) array_search('web', $before, true));
         // The entrypoint checks its children in this order, so the first one is already found alive when the last two are started again.
         $victim = (int) array_first($workers);
@@ -104,7 +104,7 @@ final class EntrypointProcessesTest extends TestCase
         $this->waitForErrorOutput('starting it again', 2);
 
         posix_kill($victim, self::KILL);
-        $after = $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1], [$victim, ...$killedFirst]);
+        $after = $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1], [$victim, ...$killedFirst]);
 
         self::assertSame([], array_intersect([$victim, ...$killedFirst], array_keys($after)));
     }
@@ -116,12 +116,13 @@ final class EntrypointProcessesTest extends TestCase
     {
         yield 'a queue consumer' => ['async'];
         yield 'the scheduler' => ['scheduler_watcher'];
+        yield 'the resume scheduler' => ['scheduler_resume'];
     }
 
     public function testStoppingTheEntrypointStopsEveryProcess(): void
     {
         $this->startEntrypoint();
-        $processes = $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1]);
+        $processes = $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1]);
 
         $this->entrypoint->signal(self::TERMINATE);
         $this->entrypoint->wait();
@@ -150,7 +151,7 @@ final class EntrypointProcessesTest extends TestCase
     public function testAConsumerThatDoesNotStopOnSigtermIsKilledSoTheEntrypointEnds(): void
     {
         $this->startEntrypoint();
-        $processes = $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1]);
+        $processes = $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1]);
         // A stopped process cannot act on SIGTERM, like a consumer whose SIGTERM arrived before its worker existed (upstream/messenger-consume-ignores-early-sigterm).
         posix_kill((int) array_search('async', $processes, true), self::STOP);
         // A timeout, so an entrypoint without the grace period fails here instead of waiting for that consumer forever.
@@ -166,7 +167,7 @@ final class EntrypointProcessesTest extends TestCase
     public function testTheWebServerEndingStopsTheOthersSoTheContainerIsRestarted(): void
     {
         $this->startEntrypoint();
-        $processes = $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1]);
+        $processes = $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1]);
 
         posix_kill((int) array_search('web', $processes, true), self::KILL);
         $this->entrypoint->wait();
@@ -190,7 +191,7 @@ final class EntrypointProcessesTest extends TestCase
     public function testAnEntrypointATestLeftStoppedStillStopsEveryProcessWhenTheTestEnds(): void
     {
         $this->startEntrypoint();
-        $children = array_keys($this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1]));
+        $children = array_keys($this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1]));
         // Left stopped, because that is how a test that fails between its SIGSTOP and its SIGCONT leaves it.
         $this->entrypoint->signal(self::STOP);
 
@@ -206,7 +207,7 @@ final class EntrypointProcessesTest extends TestCase
     public function testTheCleanupKillsALeftOverStandInButNoProcessThatReusedASavedPid(): void
     {
         $this->startEntrypoint();
-        $standIn = (int) array_search('scheduler_watcher', $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1]), true);
+        $standIn = (int) array_search('scheduler_watcher', $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1]), true);
         $unrelated = new Process(['sleep', '30']);
         $unrelated->start();
         $namingASimilarFolder = new Process(['sleep', '30'], env: [self::STAND_IN_FOLDER => $this->directory.'-other']);

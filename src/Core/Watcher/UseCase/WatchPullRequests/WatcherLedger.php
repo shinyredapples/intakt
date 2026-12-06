@@ -121,6 +121,15 @@ final readonly class WatcherLedger
         $this->append(LedgerEventKind::OutageEnded, ['reachability' => Reachability::Online->value, 'since' => $now->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM)]);
     }
 
+    // Read from the ledger and not from the waiting steps, because a queued delivery can finish the last interrupted step before a check passes, and the outage it began must still end; both kinds name their reachability, so the newest of them, in append order, is the state.
+    public function outageIsOpen(): bool
+    {
+        $lines = [...$this->ledger->readOfKindsMentioning(new Mentions('"reachability":'), LedgerEventKind::OutageBegan, LedgerEventKind::OutageEnded)];
+        $newest = array_last($lines);
+
+        return null !== $newest && LedgerEventKind::OutageBegan === $newest->event->kind;
+    }
+
     public function headBootSkipped(string $project, HeadDecision $green): void
     {
         $this->append(LedgerEventKind::HeadBootSkipped, $this->headOf($project, $green) + ['cause' => BootGate::UNTRUSTED_AUTHOR]);

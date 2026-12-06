@@ -180,7 +180,12 @@ async() {
 }
 
 scheduler_watcher() {
-    exec php bin/console messenger:consume scheduler_watcher scheduler_retention scheduler_resume --memory-limit="${WORKER_MEMORY_CEILING_MB}M" --time-limit=3600 --quiet
+    exec php bin/console messenger:consume scheduler_watcher scheduler_retention --memory-limit="${WORKER_MEMORY_CEILING_MB}M" --time-limit=3600 --quiet
+}
+
+# A process of its own, because a watcher tick waits on the forge for its whole run, and the resume's connectivity check must still come every few seconds.
+scheduler_resume() {
+    exec php bin/console messenger:consume scheduler_resume --memory-limit="${WORKER_MEMORY_CEILING_MB}M" --time-limit=3600 --quiet
 }
 
 declare -A running=()
@@ -271,6 +276,7 @@ for _ in $(seq "$MESSENGER_CONSUMERS"); do
     start async
 done
 start scheduler_watcher
+start scheduler_resume
 
 # A poll instead of wait -n, which blocks on the live children once it has forgotten a dead one; the second is also the pause before an ended consumer starts again, and it runs as a job, so the TERM trap runs at once instead of after it.
 while :; do

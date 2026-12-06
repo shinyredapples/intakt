@@ -75,6 +75,24 @@ final readonly class ReviewerLeases
         $this->record($reviewer, $interrupt, afterTheCeiling: $interrupt);
     }
 
+    // Only an interrupted reviewer, because a reviewer another worker runs must keep running; true means the delivery is owned by the next passing connectivity check.
+    #[NoDiscard]
+    public function recordInterruptedAgain(string $reviewerId): bool
+    {
+        $now = $this->clock->now();
+        $row = Uuid::fromString($reviewerId);
+
+        return $this->inOneTransaction(function () use ($row, $now): bool {
+            $reviewer = $this->lockedRow($row);
+            if (ReviewerState::Interrupted !== $reviewer->state()) {
+                return false;
+            }
+            $this->moves->interruptAgain($reviewer, $now);
+
+            return true;
+        }, $row);
+    }
+
     // Blocked with the reason, because no provider is left to review and a retry would only wait for one the owner named a way around.
     public function recordOutage(RoundReviewer $reviewer, string $reason): void
     {
