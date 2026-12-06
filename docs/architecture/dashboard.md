@@ -187,7 +187,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The filter's first option is All projects with the empty value, so a project named `all` stays apart from it. Then comes one option per project of the project list, in natural, case-insensitive name order (`Domain/ProjectOrder`, shared with the project cards: `strnatcasecmp()`, and names it calls equal, such as `Zeta` and `zeta`, in byte order).
 
-  The options come from the Twig function `filter_projects()` (`Infrastructure/FilterProjects`, over `LedgerReviews` and `ProjectSummary::fromReviews`), read on every page. It adds the projects of the build tasks `LedgerReviews::builtProjects()` reads, so a project with build work, no review and no configuration can be chosen too and show its asleep octopus (#2732).
+  The options come from the Twig function `filter_projects()` (`Infrastructure/FilterProjects`, over `LedgerReviews`), read on every page. `LedgerReviews::reviewedOrBuiltProjects()` reads the reviewed projects and those of the build tasks from one ledger read, so a project with build work, no review and no configuration can be chosen too and show its asleep octopus (#2732).
 
   It also adds the configured projects of `Infrastructure/ConfiguredProjects` (the watcher's and `TierResolver::projects()`), so a card's link finds its project before the first review. `PublishProjectFilter` pushes the same options to listening pages when a project's first round opens, see Project filter in [Live updates](live-updates.md).
 
