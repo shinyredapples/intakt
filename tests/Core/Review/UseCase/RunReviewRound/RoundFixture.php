@@ -313,7 +313,7 @@ final readonly class RoundFixture
         return new LiveRoundProgress($this->rounds($entities), $this->updates, $this->locks, new StopRequests($this->ledger, $this->ledgerPayloads()), $this->noFailedJudgings());
     }
 
-    // Over the fixture's network, so a test turns it offline between two steps; built anew each time, as each worker builds its own.
+    // Over the injected start gate when a test gives one, else the fixture's network, so a test turns it offline between two steps; built anew each time, as each worker builds its own.
     public function guard(): StartGuard
     {
         return GuardOverTheNetwork::of($this->startGate ?? $this->network, $this->clock);

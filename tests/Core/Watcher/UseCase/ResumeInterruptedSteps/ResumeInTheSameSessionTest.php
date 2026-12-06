@@ -43,6 +43,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Process\Process;
 
 // Steps called in a fixed order, because a resume depends on the order of the CLI's end, the probes and the poll, and repeated runs would only find that order by chance; real clients run fake CLIs, so the command a resume starts is the one an install starts.
 #[Group('persistence')]
@@ -64,7 +65,7 @@ final class ResumeInTheSameSessionTest extends KernelTestCase
     private const string CODEX_CASSETTE = __DIR__.'/../../../../Fixtures/Codex/first-run.jsonl';
     private const string CODEX_THREAD = '01a22db7-53bb-7533-8368-612b54b444d1';
 
-    // Logs every start under HOME; a first run keeps its session and ends without a result, and a resume of a kept session answers.
+    // Logs every start under HOME; a first run keeps its session, waits for the test's signal that the network is gone, and ends without a result, and a resume of a kept session answers.
     private const string FAKE_CLAUDE = <<<'PHP_WRAP'
     #!/usr/bin/env php
     <?php
@@ -75,6 +76,13 @@ final class ResumeInTheSameSessionTest extends KernelTestCase
     $resume = array_search('--resume', $arguments, true);
     if (false === $resume) {
         file_put_contents($home.'/sessions/'.$arguments[array_search('--session-id', $arguments, true) + 1], 'saved');
+    for ($waited = 0; !is_file(__DIR__.'/../offline'); ++$waited) {
+        if ($waited > 200) {
+            fwrite(STDERR, 'The test never signaled the outage.'.PHP_EOL);
+            exit(2);
+        }
+        usleep(50000);
+    }
         fwrite(STDERR, 'API Error: Connection error.'.PHP_EOL);
         exit(1);
     }
@@ -86,7 +94,7 @@ final class ResumeInTheSameSessionTest extends KernelTestCase
 
     PHP_WRAP;
 
-    // Writes the recorded first event before it ends, because the Codex client reads the session id from that event while the CLI runs.
+    // Waits for the same signal, so the outage always comes before the CLI's end; writes the recorded first event before it ends, because the Codex client reads the session id from that event while the CLI runs.
     private const string FAKE_CODEX = <<<'PHP_WRAP'
     #!/usr/bin/env php
     <?php
@@ -98,6 +106,13 @@ final class ResumeInTheSameSessionTest extends KernelTestCase
     if (false === $resume) {
         echo __THREAD_STARTED__, PHP_EOL;
         file_put_contents($home.'/sessions/'.json_decode(__THREAD_STARTED__, true)['thread_id'], 'saved');
+    for ($waited = 0; !is_file(__DIR__.'/../offline'); ++$waited) {
+        if ($waited > 200) {
+            fwrite(STDERR, 'The test never signaled the outage.'.PHP_EOL);
+            exit(2);
+        }
+        usleep(50000);
+    }
         fwrite(STDERR, 'stream disconnected before completion'.PHP_EOL);
         exit(1);
     }
@@ -145,10 +160,12 @@ final class ResumeInTheSameSessionTest extends KernelTestCase
         $id = $this->interruptOneReviewer($cli);
         $session = $this->fixture->reviewer($id)->agentSessionId();
         $this->poll();
+        self::assertCount(1, $this->fixture->bus->messages);
         self::assertCount(1, $this->starts($cli));
 
         $this->resume($cli);
 
+        self::assertCount(2, $this->starts($cli));
         [$first, $resumed] = $this->starts($cli);
         self::assertSame([$first['cwd'], $first['home']], [$resumed['cwd'], $resumed['home']]);
         self::assertSame($session, $this->valueOf('claude' === $cli ? '--resume' : 'resume', $resumed['arguments']));
@@ -184,6 +201,20 @@ final class ResumeInTheSameSessionTest extends KernelTestCase
         self::assertEquals($before, $this->fixture->clock->now());
     }
 
+    #[DataProvider('clis')]
+    public function testAFirstRunOfTheFakeCliEndsOnlyAfterTheSignalOfTheOutage(string $cli): void
+    {
+        $process = new Process([$this->root.'/bin/'.$cli, 'claude' === $cli ? '--session-id' : 'exec', 'thread'], $this->root, ['HOME' => $this->root.'/probe-home'], timeout: 20);
+        $process->start();
+        usleep(300_000);
+        self::assertTrue($process->isRunning());
+
+        new Filesystem()->dumpFile($this->root.'/offline', 'offline');
+        $process->wait();
+
+        self::assertSame(1, $process->getExitCode());
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
@@ -212,6 +243,7 @@ final class ResumeInTheSameSessionTest extends KernelTestCase
 
         $this->fixture->deliver($message, $this->agent($cli, function (): void {
             $this->fixture->connectivity->answer = Reachability::Offline;
+            new Filesystem()->dumpFile($this->root.'/offline', 'offline');
         }));
 
         return $message->reviewerId;
@@ -282,6 +314,7 @@ final class ResumeInTheSameSessionTest extends KernelTestCase
     {
         $this->fixture->connectivity->answer = Reachability::Online;
         $this->poll();
+        self::assertCount(2, $this->fixture->bus->messages);
         $this->fixture->deliver($this->fixture->bus->messages[1], $this->agent($cli, static function (): void {}));
     }
 

@@ -6,39 +6,80 @@ namespace Intakt\Tests\Core\Watcher\UseCase\ResumeInterruptedSteps;
 
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
+use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Domain\BudgetGuard;
+use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
+use Intakt\Core\Budget\Infrastructure\DoctrineInstallWideFailures;
+use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Outage\Infrastructure\ProbedOutageStatus;
-use Intakt\Core\Review\Contract\ChangeSource;
+use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\Labels;
+use Intakt\Core\Review\Contract\LatestRoundStatus;
+use Intakt\Core\Review\Contract\Panel;
+use Intakt\Core\Review\Contract\PanelReviewer;
+use Intakt\Core\Review\Contract\QuorumPolicy;
+use Intakt\Core\Review\Contract\ReviewerModel;
+use Intakt\Core\Review\Contract\ReviewerRole;
+use Intakt\Core\Review\Contract\ReviewStatus;
+use Intakt\Core\Review\Contract\ReviewTerms;
+use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\UseCase\RunReviewRound\InterruptedReviewers;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\StartGateWait;
-use Intakt\Core\Watcher\Domain\HeadAdmission;
-use Intakt\Core\Watcher\Domain\HeadDecision;
+use Intakt\Core\Watcher\Domain\AdmissionDecision;
+use Intakt\Core\Watcher\UseCase\AdmitHeads\AdmitHeads;
+use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
+use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
 use Intakt\Core\Watcher\UseCase\ResumeInterruptedSteps\ResumeInterruptedStepsHandler;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootGate;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootResults;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\ChangedHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\ChangesHandedToIntakt;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\DiscardedRounds;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\FailedHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\HeadBackOff;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\HeadDecisions;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\HeadLocks;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\HeadsWithoutRound;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\LookAtHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PendingHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\RoundStarts;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHead;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\StaleVerdicts;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
-use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\StatusMirrors;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
+use Intakt\Plugin\Forge\Contract\AuthorTrust;
+use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\CommitRange;
+use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\EndsMidStep;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
+use Intakt\Tests\Core\Watcher\UseCase\AdmitHeads\RecordedChecks;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
+use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
+use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\RecordedStatusLabels;
 use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\RecordingCommandBus;
+use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\StandingQueryBus;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\ScriptedConnectivity;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
-use Psr\Log\NullLogger;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
@@ -48,6 +89,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(ResumeInterruptedStepsHandler::class)]
 #[CoversClass(BudgetGuard::class)]
 #[CoversClass(RoundStarts::class)]
+#[CoversClass(WatchPullRequestsHandler::class)]
 #[CoversClass(StartGateWait::class)]
 #[UsesClass(ReviewWithReviewerHandler::class)]
 #[UsesClass(InterruptedReviewers::class)]
@@ -56,7 +98,9 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
 {
     private RoundFixture $fixture;
     private RecordingCommandBus $watcherStarts;
-    private RoundStarts $starts;
+    private RecordedForge $listing;
+    private RecordedChecks $checks;
+    private WatchPullRequestsHandler $watcher;
     private DateTimeImmutable $frozen;
 
     public function testTheFirstPassingCheckLetsANewReviewerStartWithoutAClockAdvance(): void
@@ -79,15 +123,18 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
 
     public function testTheFirstPassingCheckLetsTheWatcherLookAtAHeadAgainWithoutAClockAdvance(): void
     {
+        $this->listing->opens('alpha', RecordedForge::change('7', 'b', '2026-10-30T11:00:00Z'));
         $this->fixture->start(1);
         $this->interruptTheFirstReviewer();
-        $this->watcherLooks();
+        $this->tick();
         $this->poll();
+        self::assertSame([], $this->checks->asked);
         self::assertSame([], $this->watcherStarts->started);
 
         $this->theCheckPasses();
-        $this->watcherLooks();
+        $this->tick();
 
+        self::assertSame([str_repeat('b', 40)], $this->checks->asked);
         self::assertCount(1, $this->watcherStarts->started);
         self::assertEquals($this->frozen, $this->fixture->clock->now());
     }
@@ -102,11 +149,49 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         );
         $this->frozen = $this->fixture->clock->now();
         $this->watcherStarts = new RecordingCommandBus();
+        $this->listing = new RecordedForge();
+        $this->checks = new RecordedChecks([str_repeat('b', 40) => 'green']);
+        $this->watcher = $this->watcherOver($connectivity);
+    }
+
+    // The whole watcher tick over the same check, so it is the tick and not a start handed an admitted head that must look again.
+    private function watcherOver(ScriptedConnectivity $connectivity): WatchPullRequestsHandler
+    {
+        $clock = $this->fixture->clock;
         $entities = $this->fixture->entities;
-        $rounds = new StartedRounds($entities, new PendingHeads($entities, $this->fixture->clock), new DiscardedRounds($this->watcherStarts, new NullLogger()));
+        $locks = new LockFactory(new InMemoryStore());
+        $ledger = new WatcherLedger(new InMemoryLedger());
+        $logger = new RecordingLogger();
+        $pending = new PendingHeads($entities, $clock);
+        $rounds = new StartedRounds($entities, $pending, new DiscardedRounds($this->watcherStarts, $logger));
+        $find = new FindChangedPullRequests($this->listing, new SeenListings($entities, $locks), $logger);
+        $doctrine = self::getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $doctrine);
+        $redactor = self::createStub(Redactor::class);
+        $redactor->method('redact')->willReturnArgument(0);
+        $installWide = new DoctrineInstallWideFailures($entities, $doctrine, new DoctrineHolds($entities, $clock), $clock, $logger);
+        $backOff = new HeadBackOff(new FailedHeads($pending, $ledger, $clock, $redactor, $entities->getConnection(), $installWide, $logger, $doctrine), $pending, $doctrine, $logger, $connectivity);
+        $decisions = new HeadDecisions(new AdmitHeads($this->checks, new AdmissionDecision(), $clock, $logger), new AdmissionDecision(), $backOff);
         $labels = self::createStub(ChangeLabels::class);
         $labels->method('steeringOf')->willReturn(new Labels());
-        $this->starts = new RoundStarts($this->watcherStarts, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $this->fixture->guard());
+        $starts = new RoundStarts($this->watcherStarts, $rounds, $ledger, $labels, $this->fixture->guard());
+        $recorded = new VerdictIdentity(new CommitRange(new CommitId(str_repeat('f', 40)), new CommitId(str_repeat('b', 40))), ReviewTerms::of('Review it.', 'bin/check', new Panel([new PanelReviewer(new ReviewerRole('core', 'Review the change.'), new ReviewerModel(Tier::Strong, Provider::Anthropic), 10)], QuorumPolicy::All)));
+        $queries = new StandingQueryBus($recorded, $entities);
+        $authors = self::createStub(AuthorTrust::class);
+        $authors->method('isAuthorTrusted')->willReturn(true);
+        $gate = new BootGate($queries, $authors, new BootResults($queries, $entities, $clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger);
+        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($queries, $this->watcherStarts, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending), $starts), $starts, $backOff);
+        $recognition = new ChangesHandedToIntakt(new InMemoryLedger(), new WatcherLedger(new InMemoryLedger()), self::createStub(ChangeAuthorship::class), $logger, $this->watcherStarts);
+        $latest = self::createStub(LatestRoundStatus::class);
+        $latest->method('of')->willReturn(ReviewStatus::InReview);
+        $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, new LockFactory(new InMemoryStore()), $logger, new RecordedStatusLabels()), $logger);
+
+        return new WatchPullRequestsHandler(new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']]), new ChangedHeads($find, $pending, $ledger, $entities->getConnection(), $recognition), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses, $connectivity);
+    }
+
+    private function tick(): void
+    {
+        ($this->watcher)(new WatchPullRequests('alpha'));
     }
 
     // The network goes while the agent runs, so the step is interrupted and the outage is open on the ledger before any start is asked.
@@ -139,11 +224,5 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         $this->fixture->connectivity->answer = Reachability::Online;
         $this->poll();
         self::assertContains(LedgerEventKind::OutageEnded, $this->fixture->ledgerKinds());
-    }
-
-    private function watcherLooks(): void
-    {
-        $green = new HeadDecision(RecordedForge::change('7', 'b', '2026-10-30T11:00:00Z'), HeadAdmission::Green);
-        $this->starts->startFor(new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.'), $green);
     }
 }
