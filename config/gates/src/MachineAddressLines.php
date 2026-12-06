@@ -193,11 +193,12 @@ final readonly class MachineAddressLines
 
         $starts = [];
 
-        foreach ($matches[0] as $index => [$root, $offset]) {
+        foreach ($matches[0] as $index => [, $offset]) {
             [$path, $after] = $this->wholePathAt($line, $offset);
+            [$closing, $rootEnd] = $matches['closing'][$index];
 
-            if (null !== $matches['closing'][$index][0] && '' === trim(substr($path, strlen($root)), '_.,')) {
-                $path = $root;
+            if (null !== $closing && '' === trim(substr($path, $rootEnd - $offset), '_.,')) {
+                $path = substr($path, 0, $rootEnd - $offset);
             }
 
             if ($this->startsAPath($line, $offset) && !isset($suffixes[$lineStart + $offset - 1])) {
