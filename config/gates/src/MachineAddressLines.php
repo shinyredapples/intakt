@@ -50,6 +50,9 @@ final readonly class MachineAddressLines
     // Because Markdown emphasis opens with `_` where no path character comes before it, while `_` inside a name stays part of it.
     private const string EMPHASIS_OPENING = '#(?<![\w.\-~/])_+(?=[\w.\-~/]*$)#';
 
+    // Because a bare root may close the emphasis it opened, as in `_/srv_`, while `/srv_cache` names another directory.
+    private const string EMPHASIS_CLOSING = '_+(?![\w-]|\.\w)';
+
     public function __construct(private string $text, private string $path)
     {
     }
@@ -190,12 +193,17 @@ final readonly class MachineAddressLines
      */
     private function pathsStartingIn(string $line, int $lineStart, array $suffixes): array
     {
-        preg_match_all('~/(?:'.implode('|', self::REFUSED_PATH_ROOTS).')(?![\w-]|\.\w)~', $line, $matches, PREG_OFFSET_CAPTURE);
+        preg_match_all('~/(?:'.implode('|', self::REFUSED_PATH_ROOTS).')(?:(?![\w-]|\.\w)|(?<closing>(?='.self::EMPHASIS_CLOSING.')))~', $line, $matches, PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL);
 
         $starts = [];
 
-        foreach ($matches[0] as [, $offset]) {
+        foreach ($matches[0] as $index => [, $offset]) {
             [$path, $after] = $this->wholePathAt($line, $offset);
+            $closesEmphasis = null !== $matches['closing'][$index][0];
+
+            if ($closesEmphasis && 1 !== preg_match(self::EMPHASIS_OPENING, substr($line, 0, $offset))) {
+                continue;
+            }
 
             if ($this->startsAPath($line, $offset) && !isset($suffixes[$lineStart + $offset - 1])) {
                 $starts[] = [$path, $after, substr($line, 0, $offset)];
