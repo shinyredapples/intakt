@@ -893,6 +893,7 @@ final class BuildTaskTest extends TestCase
         self::assertSame(['task', 'mirror', 'clone', 'build_job', 'hand_back_check', 'pre_push_check'], array_column($ledger->payloads(), 'step'));
         self::assertSame(['passed', 'passed', 'passed', 'passed', 'passed', 'failed'], array_column($ledger->payloads(), 'outcome'));
         self::assertSame('the check command failed (exit code 2)', $ledger->payloads()[5]['failure']);
+        self::assertSame('failed_checks', $ledger->payloads()[5]['cause']);
         self::assertStringNotContainsString('PLANT', (string) json_encode($ledger->payloads()));
         self::assertSame([], glob($this->mirrors.'-hand-backs/*'));
         self::assertSame(array_fill(0, 6, LedgerEventKind::BuildStepEnded), $ledger->kinds());
@@ -938,14 +939,17 @@ final class BuildTaskTest extends TestCase
         $moved = $this->remote->path.'-moved';
         $this->runner = $this->runnerAfterWhich($this->committingRunner(), fn () => rename($this->remote->path, $moved));
 
+        $ledger = new InMemoryLedger();
+
         try {
-            $outcome = $this->taskOf(new InMemoryLedger(), [Issues::task(7)])->run($this->request(7, $this->remote->path));
+            $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
         } finally {
             rename($moved, $this->remote->path);
         }
 
         self::assertSame(BuildStep::PrePushCheck, $outcome->last);
         self::assertNotNull($outcome->failure);
+        self::assertArrayNotHasKey('cause', $ledger->payloads()[5]);
         self::assertNull($this->checked);
         self::assertNull($this->remoteTip());
     }
@@ -1000,6 +1004,7 @@ final class BuildTaskTest extends TestCase
         self::assertSame(BuildStep::PrePushCheck, $outcome->last);
         self::assertSame(CheckVerdict::NoResult->reason(), $outcome->failure);
         self::assertSame(CheckVerdict::NoResult->reason(), $ledger->payloads()[5]['failure']);
+        self::assertSame('failed_checks', $ledger->payloads()[5]['cause']);
     }
 
     public function testACheckJobTheRunnerRefusesEndsAtThePrePushCheckWithItsMessage(): void
@@ -1059,6 +1064,17 @@ final class BuildTaskTest extends TestCase
         self::assertSame(['passed', 'passed', 'passed', 'passed', 'failed'], array_column($ledger->payloads(), 'outcome'));
         self::assertSame(HandBackRefusal::Unreadable->reason(), $ledger->payloads()[4]['failure']);
         self::assertSame([], glob($this->mirrors.'-hand-backs/*'));
+    }
+
+    public function testABundleTheHandBackCheckRefusesRecordsTheFailedChecksCause(): void
+    {
+        $ledger = new InMemoryLedger();
+
+        $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame(BuildStep::HandBackCheck, $outcome->last);
+        self::assertSame('failed_checks', $ledger->payloads()[4]['cause']);
+        self::assertArrayNotHasKey('cause', $ledger->payloads()[3]);
     }
 
     public function testABundleOfAnotherBranchEndsAtTheHandBackCheckWithItsRefusal(): void

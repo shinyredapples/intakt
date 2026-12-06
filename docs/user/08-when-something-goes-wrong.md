@@ -14,6 +14,12 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 
 ![The Waiting on you page: the octopus above "Nothing needs you, Intakt keeps building and reviewing. When it needs a decision, it shows up here", then the sections Meanwhile, "No review is running now", and You handled today](../assets/guide/waiting-on-you.webp)
 
+## Why a build did not end in a pull request
+
+- **What you see:** a task has no pull request and the failure line alone does not tell you why.
+- **Why:** each build outcome that is not a merge records a cause. Four are built: `no_progress` and `ceiling` (a build stopped over its allowance), `failed_checks` (a refused bundle or a check that did not pass) and `conflict` (the branch conflicts with main). A fifth, `question`, marks a task parked on a question.
+- **What to do:** run `php bin/console intakt:ledger:events` and find the `cause` in the `build_step_ended` row: for stops, failed checks and a conflict, in the row of the step that failed; for a question, in the `asked` build step just before `task_parked`. A failed clone, a mirror failure or a refused push records no cause.
+
 ## Intakt stops at start with "not a log level"
 
 - **What you see:** Intakt does not start, and the output says "INTAKT_LOG_LEVEL is set to a value that is not a log level: use one of emergency, alert, critical, error, warning, notice, info, debug."

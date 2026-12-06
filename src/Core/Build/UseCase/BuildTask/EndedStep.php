@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\SessionUsage;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
@@ -24,6 +25,7 @@ final readonly class EndedStep
         public ?ChangeId $change = null,
         public ?string $branch = null,
         public ?string $head = null,
+        public ?OutcomeCause $cause = null,
     ) {
     }
 
@@ -49,16 +51,27 @@ final readonly class EndedStep
     // The check job's seconds only for a pre-push check whose job ran, so the per-task count of full check runs reads them from the ledger.
     public static function ofPrePushCheck(PrePushResult $checked): self
     {
-        return new self(BuildStep::PrePushCheck, null === $checked->failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $checked->failure, null, checkSeconds: $checked->checkSeconds);
+        return new self(BuildStep::PrePushCheck, null === $checked->failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $checked->failure, null, checkSeconds: $checked->checkSeconds, cause: $checked->cause);
+    }
+
+    // For a head the checks refused, because a refused bundle and a check job's verdict are one outcome for a reader: the checks did not pass.
+    public static function ofFailedChecks(BuildStep $step, string $failure): self
+    {
+        return new self($step, BuildStepOutcome::Failed, $failure, null, cause: OutcomeCause::FailedChecks);
+    }
+
+    public static function ofConflict(BuildStep $step, string $failure): self
+    {
+        return new self($step, BuildStepOutcome::Failed, $failure, null, cause: OutcomeCause::Conflict);
     }
 
     public static function of(BuildStep $step, ?string $failure, ?BuildStopCause $stopCause = null): self
     {
-        return new self($step, null === $failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $failure, $stopCause);
+        return new self($step, null === $failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $failure, $stopCause, cause: null === $stopCause ? null : OutcomeCause::ofStop($stopCause));
     }
 
     public static function ofBuildJob(?string $failure, BuildJobOutcome $job): self
     {
-        return new self(BuildStep::BuildJob, null === $failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $failure, $job->stopCause, $job->usage);
+        return new self(BuildStep::BuildJob, null === $failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $failure, $job->stopCause, $job->usage, cause: null === $job->stopCause ? null : OutcomeCause::ofStop($job->stopCause));
     }
 }

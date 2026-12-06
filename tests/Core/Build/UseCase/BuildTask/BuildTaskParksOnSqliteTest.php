@@ -18,6 +18,7 @@ use Intakt\Core\Build\Contract\BuildFacts;
 use Intakt\Core\Build\Contract\BuildRouting;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\Decisions;
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Contract\SplitUmbrellas;
 use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Build\Contract\TierChoice;
@@ -221,7 +222,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
                 ['build_step_ended', '{"project":"alpha","task":"7","run":"'.$run.'","step":"task","outcome":"passed","failure":null,"stop_cause":null,"usage":null}'],
                 ['build_step_ended', '{"project":"alpha","task":"7","run":"'.$run.'","step":"mirror","outcome":"passed","failure":null,"stop_cause":null,"usage":null}'],
                 ['build_step_ended', '{"project":"alpha","task":"7","run":"'.$run.'","step":"clone","outcome":"passed","failure":null,"stop_cause":null,"usage":null}'],
-                ['build_step_ended', '{"project":"alpha","task":"7","run":"'.$run.'","step":"build_job","outcome":"asked","failure":null,"stop_cause":null,'.self::NOT_REPORTED.'}'],
+                ['build_step_ended', '{"project":"alpha","task":"7","run":"'.$run.'","step":"build_job","outcome":"asked","failure":null,"stop_cause":null,"cause":"question",'.self::NOT_REPORTED.'}'],
                 ['task_parked', '{"project":"alpha","task":"7","run":"'.$run.'"}'],
             ],
             array_map(array_values(...), $this->connection()->fetchAllAssociative('SELECT kind, payload FROM ledger_event ORDER BY position')),
@@ -256,7 +257,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         self::assertStringContainsString('missing: Must keep working.', $this->question());
         $payload = $this->connection()->fetchOne("SELECT payload FROM ledger_event WHERE kind = 'build_step_ended' ORDER BY position DESC LIMIT 1");
         self::assertIsString($payload);
-        self::assertStringContainsString('"step":"build_job","outcome":"asked","failure":null,"stop_cause":null,"usage":null}', $payload);
+        self::assertStringContainsString('"step":"build_job","outcome":"asked","failure":null,"stop_cause":null,"cause":"question","usage":null}', $payload);
     }
 
     public function testTheUsageInTheSessionLogIsStoredInTheBuildJobLedgerRow(): void
@@ -267,7 +268,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
 
         $payload = $this->connection()->fetchOne("SELECT payload FROM ledger_event WHERE kind = 'build_step_ended' ORDER BY position DESC LIMIT 1");
         self::assertIsString($payload);
-        self::assertStringEndsWith('"step":"build_job","outcome":"asked","failure":null,"stop_cause":null,"usage":{"reading":"read","input_tokens":1200,"output_tokens":340,"cache_read_input_tokens":56000,"cache_creation_input_tokens":7800}}', $payload);
+        self::assertStringEndsWith('"step":"build_job","outcome":"asked","failure":null,"stop_cause":null,"cause":"question","usage":{"reading":"read","input_tokens":1200,"output_tokens":340,"cache_read_input_tokens":56000,"cache_creation_input_tokens":7800}}', $payload);
         self::assertStringNotContainsString('PLANT', $payload);
     }
 
@@ -319,7 +320,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         self::assertSame([BuildStep::BuildJob, BuildVerdict::NoCommits->reason()], [$outcome->last, $outcome->failure]);
         $payload = $this->connection()->fetchOne("SELECT payload FROM ledger_event WHERE kind = 'build_step_ended' ORDER BY position DESC LIMIT 1");
         self::assertIsString($payload);
-        self::assertStringEndsWith('"step":"build_job","outcome":"failed","failure":"'.BuildVerdict::NoCommits->reason().'","stop_cause":"'.$cause->value.'",'.self::NOT_REPORTED.'}', $payload);
+        self::assertStringEndsWith('"step":"build_job","outcome":"failed","failure":"'.BuildVerdict::NoCommits->reason().'","stop_cause":"'.$cause->value.'","cause":"'.OutcomeCause::ofStop($cause)->value.'",'.self::NOT_REPORTED.'}', $payload);
     }
 
     public function testAStoppedBuildJobWhoseEndEventIsNotRecordedIsStoredWithItsStopCauseInTheFailedRow(): void
@@ -337,7 +338,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         self::assertSame(BuildStep::BuildJob, $outcome->last);
         $payload = $this->connection()->fetchOne("SELECT payload FROM ledger_event WHERE kind = 'build_step_ended' ORDER BY position DESC LIMIT 1");
         self::assertIsString($payload);
-        self::assertStringEndsWith('"step":"build_job","outcome":"failed","failure":"The ledger did not record the job event \"job_ended\": the database is locked","stop_cause":"runaway_ceiling","usage":null}', $payload);
+        self::assertStringEndsWith('"step":"build_job","outcome":"failed","failure":"The ledger did not record the job event \"job_ended\": the database is locked","stop_cause":"runaway_ceiling","cause":"ceiling","usage":null}', $payload);
     }
 
     public function testAStoppedBuildJobThatAsksAQuestionKeepsItsStopCauseInTheBuildJobLedgerRow(): void
@@ -390,7 +391,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
 
         $payload = $this->connection()->fetchOne("SELECT payload FROM ledger_event WHERE kind = 'build_step_ended' AND payload LIKE '%\"step\":\"build_job\"%'");
         self::assertIsString($payload);
-        self::assertStringContainsString('"step":"build_job","outcome":"passed","failure":null,"stop_cause":"no_progress","usage":{"reading":"read","input_tokens":40,"output_tokens":2,', $payload);
+        self::assertStringContainsString('"step":"build_job","outcome":"passed","failure":null,"stop_cause":"no_progress","cause":"no_progress","usage":{"reading":"read","input_tokens":40,"output_tokens":2,', $payload);
     }
 
     public function testABuildScriptWhoseGitBreaksAfterAReportOfARunningCommandIsStillStoppedForNoProgress(): void
