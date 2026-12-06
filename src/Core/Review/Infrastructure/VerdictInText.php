@@ -119,7 +119,7 @@ final readonly class VerdictInText
         return $this->withoutTheOldFixableBy($answer);
     }
 
-    // The old name is read back only from stored rows (#1728 decision 2); a reviewer names the developer by its new name, as the maintainer decided on 2026-12-06.
+    // Refused because the maintainer decided on 2026-12-06 that only stored rows may still say builder (#1728 decision 2), so a reviewer's answer must use the new name.
     /**
      * @throws UnexpectedValueException
      */
