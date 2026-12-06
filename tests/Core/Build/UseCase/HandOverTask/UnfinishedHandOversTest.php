@@ -87,10 +87,10 @@ final class UnfinishedHandOversTest extends TestCase
         $task = new HandedOverTask('acme/widgets', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1', 'step-9');
         $this->itemOf($task);
 
-        self::assertSame(['step-9'], array_map(static fn (HandedOverTask $unfinished): string => $unfinished->buildStep, $this->unfinished()->ofPullRequest('acme/widgets', 9)));
+        self::assertSame(['step-9'], array_map(static fn (HandedOverTask $unfinished): ?string => $unfinished->buildStep, $this->unfinished()->ofPullRequest('acme/widgets', 9)));
     }
 
-    // The reviewers' probe: written before items named their build step, under the head-based key, and still to be finished.
+    // The reviewers' probe, because a row written under the head-based key before items named their build step must still be finished.
     public function testAnItemWrittenBeforeItemsNamedTheirBuildStepIsUnfinishedUnderItsOldKey(): void
     {
         $old = new HandedOverTask('acme/widgets', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1', null);
@@ -131,11 +131,6 @@ final class UnfinishedHandOversTest extends TestCase
         $this->ledger = new InMemoryLedger();
     }
 
-    private function unfinished(): UnfinishedHandOvers
-    {
-        return new UnfinishedHandOvers($this->ledger, new CurrentHandOver($this->ledger));
-    }
-
     private function task(): HandedOverTask
     {
         return new HandedOverTask('acme/widgets', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1', 'step-1');
@@ -151,5 +146,10 @@ final class UnfinishedHandOversTest extends TestCase
     private function recorded(LedgerEvent $event): void
     {
         self::assertTrue($this->ledger->append($event)->succeeded());
+    }
+
+    private function unfinished(): UnfinishedHandOvers
+    {
+        return new UnfinishedHandOvers($this->ledger, new CurrentHandOver($this->ledger));
     }
 }

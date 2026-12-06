@@ -245,7 +245,7 @@ On a wide screen the Timeline and the Live log sit side by side, and on a very w
 
 ## Waiting on you
 
-This is the only column that needs you. Its cards and the notifications on your phone are planned: today no card waits in it, not even a hand-over, and what waits for you (hand-overs and outages) is listed on the Waiting on you page (below). Once they come, a card here and a notification on your phone are the same thing: each card was sent to you once, and nothing is sent that has no card. Each card says exactly what to do, with a link: the label to add, the text to post, the setting to change. Typical cards:
+This is the only column that needs you. Its cards and the notifications on your phone are planned: today no card waits in it, and what waits for you is listed on the Waiting on you page (below). Once they come, a card here and a notification on your phone are the same thing: each card was sent to you once, and nothing is sent that has no card. Each card says exactly what to do, with a link: the label to add, the text to post, the setting to change. Typical cards:
 - a question a Developer asked;
 - a plan to approve;
 - a change to the project's rules that only you may approve;
@@ -256,9 +256,9 @@ This is the only column that needs you. Its cards and the notifications on your 
 
 Anything Intakt or its Maintainer can settle never shows here.
 
-**The Waiting on you page.** **Waiting on you** in the menu opens a page with the octopus, how many things need you and one card each, oldest first. Today it lists handed-over tasks and usage outages (Intakt has not read how much of an AI account's limit is used for 3 hours).
+**The Waiting on you page.** **Waiting on you** in the menu opens a page with the octopus, how many things need you and one card each, oldest first. Today it lists handed-over tasks and usage outages, not as column cards (Intakt has not read how much of an AI account's limit is used for 3 hours).
 
-A task is handed over once when its pull request used all its rework runs. Its card shows the Developer, issue, project and cause, and says Intakt labelled the issue `intakt:needs-you` and commented, or, until Intakt has confirmed both, that the hand-over is not finished and they may be missing. It links to the board, counts in **Needs you** and **You**, and leaves when the task is built again.
+A task is handed over once its rework runs are used up. Its card shows the Developer, issue, project and cause, and says Intakt labelled the issue `intakt:needs-you` and commented, or, until confirmed, that it is not finished. It links to the board, counts in **Needs you** and **You**, and leaves when the task is built again.
 
 An outage card shows the Maintainer (the tortoise, named beside it), says what is wrong, how long it has waited and what happens meanwhile (at most one call at a time starts on that account, and none while one of its windows stands at its limit, so builds queue), and offers one tap, saying what happens next: **Open the provider's status page** (or **See the queue on the board**, for a provider without one).
 

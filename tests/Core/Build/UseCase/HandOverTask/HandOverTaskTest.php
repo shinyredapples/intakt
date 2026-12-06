@@ -105,7 +105,7 @@ final class HandOverTaskTest extends TestCase
         self::assertCount(2, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
     }
 
-    // The reviewers' probe: a second pull request of the same issue at the same build step is the same outcome.
+    // The reviewers' probe, because a second pull request of the same issue at the same build step is the same outcome.
     public function testTwoPullRequestsOfOneIssueAtTheSameBuildStepGiveOneCommentAndOneWaitingItem(): void
     {
         $this->handOver->handOver($this->task());
@@ -115,7 +115,7 @@ final class HandOverTaskTest extends TestCase
         self::assertCount(1, new LedgerHandedOverTasks($this->ledger)->stillWaiting());
     }
 
-    // The reviewers' probe: a request that read the build step before a newer build and hand-over.
+    // The reviewers' probe, because a request that read the build step before a newer build and hand-over appended a second item.
     public function testAnOlderRequestAfterANewerBuildAndHandOverAddsNoSecondWaitingItem(): void
     {
         $earlier = new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1', $this->buildStepRecorded());
@@ -138,7 +138,7 @@ final class HandOverTaskTest extends TestCase
         self::assertStringContainsString('"build_step":"'.$newest.'"', $this->payloadOf(LedgerEventKind::TaskHandedOver));
     }
 
-    // The reviewers' probe: a hand-over completed under the head-based key it was written with before #4504.
+    // The reviewers' probe, because a hand-over completed under the head-based key it was written with before #4504 is still the task's hand-over.
     public function testATaskHandedOverBeforeTheUpgradeIsNotHandedOverAgain(): void
     {
         $old = new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1', null);
@@ -212,7 +212,7 @@ final class HandOverTaskTest extends TestCase
         self::assertStringNotContainsString('labelled the issue and commented once', $cards[0]->consequence);
     }
 
-    // The reviewers' probe: both forge writes succeeded and only the completion row failed, so the card must not say a write is missing for sure.
+    // The reviewers' probe, because both forge writes succeeded and only the completion row failed, so the card must not say a write is missing for sure.
     public function testAFailedCompletionRecordLeavesACardSayingTheHandOverIsUnconfirmed(): void
     {
         $this->ledger->refused = LedgerEventKind::HandOverCompleted;

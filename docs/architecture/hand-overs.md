@@ -16,7 +16,7 @@ Part 2 of #349. A hand-over tells the owner that a task needs a person. It label
 
 Both rows carry `HandedOverTask::key()` as their subject: a hash of the length-prefixed project, number and build step id. The head and the pull request are left out (#4504, D2): a head a person pushes at the run limit, or a second pull request of the issue, is no new hand-over, so it gives no second comment and no second item.
 
-Under the lock, `CurrentHandOver::of()` reads the task's `task_handed_over` and `build_step_ended` rows in append order and returns the first hand-over since the newest build step, whatever its key. When there is one, the run finishes that one. Otherwise it keys the new one on `NewestBuildStep::of()` as read under the lock, so a request that read an older build step neither adds a second item nor keys on that step. A task is handed over again only after Intakt recorded a new build step for it.
+Under the lock, `CurrentHandOver::of()` reads the task's `task_handed_over` and `build_step_ended` rows in append order and returns the first hand-over since the newest build step, whatever its key. If there is one, the run finishes it. Otherwise it keys the new one on `NewestBuildStep::of()` read under the lock, so a request that read an older step adds no second item. A task is handed over again only after Intakt recorded a new build step for it.
 
 A row written before #4504 has no `build_step`; `HandedOverTask` then keeps the key it was written with (project, number, pull request and head), so its completion row and its comment are found again and it counts as the current hand-over too.
 
