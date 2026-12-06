@@ -38,13 +38,19 @@ final class RunningBuildWatch implements JobWatcher
         $this->watch = $rule->startWatching($limits, new BuildProgress(0, '', [], false), $job->earlier);
     }
 
-    // The first cause found is kept, because the look that asked to wind down is the one the signal answers.
     public function shouldWindDown(JobOutput $soFar): bool
     {
         $this->watch = $this->rule->observe($this->watch, $this->progressIn($soFar));
-        $this->cause ??= $this->rule->stopCause($this->watch);
 
-        return $this->cause instanceof BuildStopCause;
+        return $this->stopsHere();
+    }
+
+    // The clock limits still apply to a look whose output was refused, so the builder's refusal can only bring a stop forward.
+    public function shouldWindDownSeeingNothing(): bool
+    {
+        $this->watch = $this->rule->observeNothing($this->watch);
+
+        return $this->stopsHere();
     }
 
     // Only noted, because a job that ended by itself between the look and the signal was not stopped.
@@ -67,5 +73,13 @@ final class RunningBuildWatch implements JobWatcher
         $tokens = $usage->usage?->total() ?? 0;
 
         return $this->observer->observeRunning($soFar, $usage, $this->watch->latest->contentFingerprint)->progress($tokens);
+    }
+
+    // The first cause found is kept, because the look that asked to wind down is the one the signal answers.
+    private function stopsHere(): bool
+    {
+        $this->cause ??= $this->rule->stopCause($this->watch);
+
+        return $this->cause instanceof BuildStopCause;
     }
 }

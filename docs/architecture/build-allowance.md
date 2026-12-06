@@ -9,7 +9,7 @@ The watch of a running build feeds it while the job runs and stops a build that 
 - `BuildStopRule` decides from what a running build shows: a build at the per-task total stops with `per_task_total`, one at the ceiling with `runaway_ceiling`, and one over its allowance that makes no progress for the idle limit with `no_progress`.
 - Progress is a change of content in the branch (whitespace, blank lines and where a line breaks do not count, a moved line does), a change of the failing tests, or a command of the session running. The live watch sees only content changes and running commands: failing test names are not available to it while the job runs.
 - `RunningBuildWatch` looks every 30 seconds at the `progress` report `build.sh` writes; a missing or failed report is nothing new.
-- The runaway ceiling and the per-task total rest on the orchestrator's clock; a token count can only bring their stop forward. A refused look is never progress and clears a reported running check.
+- The runaway ceiling and the per-task total rest on the orchestrator's clock; a token count can only bring their stop forward. A refused look is never progress and clears a reported running check, and it still asks the watch, so a builder that makes its running output unreadable is stopped on the same clock.
 - A stop ends the session only with `SIGUSR1`; the script still bundles its commits. The cause is recorded only when the engine took the signal and `build.log` holds the script's stop line.
 - The script's own cut at the session allowance stays the first stop, and the watch's ceiling in seconds is the backstop for a builder that defeated it: when the script's cut ends the session first, the job keeps the outcome that cut gives, with no watch cause recorded.
 
@@ -19,7 +19,9 @@ The watch of a running build feeds it while the job runs and stops a build that 
 
 The watch starts with the job, from no tokens and no progress, so a build that never shows progress is idle from its start, and its own time toward the ceiling and the per-task total starts on the orchestrator's clock. It takes the configured `BuildLimits` and the `TaskSoFar` on `BuildJob::$earlier`, which `BuildTask` reads with `EarlierBuildJobs` just before the job starts ([below](#earlier-build-jobs)). A job started with `intakt:build:run` carries a `TaskSoFar` of zero.
 
-At each look the watch reads the `usage.log` written so far through `IsolatedSessionLog` and turns the output, with the progress report `build.sh` keeps in it ([Build job](build-job.md#in-the-container)), into a `BuildObservation` with `BuildJobObserver::observeRunning()`. It feeds `BuildStopRule::observe()` a `BuildProgress` with the session's total tokens as its token figure (no usage read counts as 0), then asks `stopCause()`:
+At each look the watch reads the `usage.log` written so far through `IsolatedSessionLog` and turns the output, with the progress report `build.sh` keeps in it ([Build job](build-job.md#in-the-container)), into a `BuildObservation` with `BuildJobObserver::observeRunning()`. It feeds `BuildStopRule::observe()` a `BuildProgress` with the session's total tokens as its token figure (no usage read counts as 0), then asks `stopCause()`.
+
+A look whose output the runner refused (a link or a named pipe the builder left in the output folder) still asks the watch, through `JobWatcher::shouldWindDownSeeingNothing()`: the watch feeds `BuildStopRule::observeNothing()`, which takes it as no progress and keeps the last token figure, then asks `stopCause()` the same way, so the clock limits still hold and the refusal can only bring a stop forward:
 
 1. A cause (`per_task_total`, `runaway_ceiling` or `no_progress`): the watch keeps the first one it finds and asks the runner to wind the job down, which sends `SIGUSR1`. Only when the engine took the signal (a 204, not the 409 of a job that ended meanwhile) does the runner call `JobWatcher::signalled()`, where the watch notes it. `build.sh` ends the session only, still bundles what it committed and logs the stop ([Build job](build-job.md#in-the-container)). The watch asks again at each later look.
 2. No cause: the build goes on.
@@ -88,7 +90,7 @@ Two stop timings are known gaps that touch only the label or the logged status: 
 - `BuildProgress`: what the caller saw at one moment: tokens used by this build, a content fingerprint, the failing tests (failure output by test name) and whether a check is running.
 - `TaskSoFar`: the seconds and tokens of the task's earlier build jobs.
 - `BuildWatch`: the readonly state the caller keeps between looks: the limits, the `TaskSoFar`, when the watch started, the latest `BuildProgress` and when progress was last seen. `seeing()` takes a readable look; `seeingNothing()` takes a look whose output was refused. `BuildStopRule` is a shared service and keeps no state of one build.
-- `BuildStopRule`: `startWatching()` begins a watch from the limits, the first `BuildProgress` and the `TaskSoFar` (no default), `observe()` returns the next watch for a new `BuildProgress`, and `stopCause()` returns a `BuildStopCause`, or null to let the build go on. Time comes only from the injected `ClockInterface`.
+- `BuildStopRule`: `startWatching()` begins a watch from the limits, the first `BuildProgress` and the `TaskSoFar` (no default), `observe()` returns the next watch for a new `BuildProgress`, `observeNothing()` the next watch for a look whose output was refused, and `stopCause()` returns a `BuildStopCause`, or null to let the build go on. Time comes only from the injected `ClockInterface`.
 - `BuildStopCause`: `no_progress`, `runaway_ceiling` or `per_task_total`.
 - `RunningBuildWatch` (in `UseCase/RunBuildJob/`, a `JobWatcher`): the watch of one running build ([The watch of a running build](#the-watch-of-a-running-build)).
 
@@ -161,7 +163,11 @@ A build under its allowance and one without a readable usage log are not stopped
 
 `RunBuildJobTest` shows a build past its token allowance that keeps making progress under every limit not stopped, and a session the script's own cut ended first recording no watch cause.
 
-In `RunBuildJobTest` a report not in its exact form shows neither content nor a running command. A missing report after one of content is nothing new, so the stop still comes at the idle limit after that content. A stop the engine did not take leaves no cause, also when the log holds the stop line. So does a stop the engine took after the script had taken its result, so the log holds no stop line.
+In `RunBuildJobTest` a report not in its exact form shows neither content nor a running command. A missing report after one of content is nothing new, so the stop still comes at the idle limit after that content.
+
+A build whose running output is refused at every look, the first included, is still stopped at the ceiling of 3300 seconds and at the per-task total; a refused look between two that show the same content is no progress, so the idle stop still comes; and a refused look that asked to wind down leaves no cause when the log holds no stop line.
+
+A stop the engine did not take leaves no cause, also when the log holds the stop line. So does a stop the engine took after the script had taken its result, so the log holds no stop line.
 
 `BuildTaskParksOnSqliteTest` runs the real `build.sh` with a scripted CLI that commits and then idles, under `tests/Core/Build/WatchedBuildScriptRunner.php`. That runner looks at the output as the runner does, moves a `MockClock` 300 seconds per look from the first report that shows the commit and no command running, and sends the script `SIGUSR1`.
 
@@ -169,7 +175,15 @@ The test shows the looks `[false, false, true]`, the stop line in `build.log`, t
 
 With the clock moved 1000 seconds per look, a CLI that writes no `usage.log` shows the looks `[false, false, false, true]`: only the look at 4000 seconds is past the 3300-second ceiling. It is stored with `runaway_ceiling`, its commit in the bundle. Two earlier runs whose `clone` passed and that have no `build_job` row count as two full sessions, so with a total of 8000 seconds the looks are `[false, true]`, stored with `per_task_total`.
 
-`ContainerJobRunnerTest` shows a watched job looked at every 30 seconds, signalled with `SIGUSR1` and never killed when its watcher asks, ending with the output it wrote. One never asked runs to its deadline unsignalled, and one whose waits keep breaking off is looked at once per interval. One whose running output the runner would refuse is not looked at, and one that ended before the engine took its signal (a 409) is not reported as signalled.
+A CLI that puts a link in the place of `question.json` in the output folder before it commits has every look refused: the runner then asks `shouldWindDownSeeingNothing()`, timing the look by the progress report read directly, which the watch never sees. The looks are `[false, false, false, true]`, all four refused, and since `build.sh` removes that name before it writes the output it hands back, the stop line is read and the job is stored with `runaway_ceiling`.
+
+`ContainerJobRunnerTest` shows a watched job looked at every 30 seconds, signalled with `SIGUSR1` and never killed when its watcher asks, ending with the output it wrote. One never asked runs to its deadline unsignalled, and one whose waits keep breaking off is looked at once per interval.
+
+One whose running output the runner would refuse still asks its watcher every 30 seconds, through `shouldWindDownSeeingNothing()`, and is signalled when it asks, while the output at its end is still refused.
+
+A build whose running output is refused at every look, watched by a `RunningBuildWatch` with a ceiling of 100 seconds on the engine's `MockClock`, is signalled at the look at 120 seconds, the first at or past it.
+
+One that ended before the engine took its signal (a 409) is not reported as signalled.
 
 `tests/Core/Job/JobOutputDirectoriesTest.php` forces, through a stream wrapper, a file swapped after its check for a link or a named pipe, both refused, a file renamed away between its open and its check, refused under an error handler that throws like the orchestrator's, and a file grown past the limit, refused after one byte more than the limit, while one grown to exactly the limit is read.
 
