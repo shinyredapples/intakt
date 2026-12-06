@@ -855,6 +855,8 @@ A route finding names the route and its controller class. Remove the route from 
 
 A config route that replaces an attribute route of the same name is refused, whatever it repeats or changes (a default, a requirement, the host, the condition or the HTTP methods). An attribute import with `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own, also when a config route then puts the route back under the attribute's own path or name.
 
+If your kernel loads its routes while it boots, the gate loads them a second time. When the two loads (or the console's route list) differ, the finding names the routes that differ: make your routes the same on every load. A PHP route file that declares a function then fails with PHP's `Cannot redeclare function` error, which the gate shows. Guard the function with `function_exists`, or use a closure or a class instead.
+
 A command finding names the service and its class. Either the class has no `#[AsCommand]`, or config tags it `console.command` with a command that is neither the attribute's name nor one of its aliases. Remove the tag from config and declare `#[AsCommand(name: '<name>')]` on the class; Symfony tags it itself.
 
 A tag without a `command`, or with `command: null`, takes the attribute's name. Any other `command` must be a string: an integer or a float is refused, even when the attribute declares the same name as a string alias, so write the name in `#[AsCommand]` or as a string that matches it. A list or a boolean `command` makes the listing unreadable, so the gate fails.

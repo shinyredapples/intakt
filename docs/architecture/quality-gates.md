@@ -248,7 +248,7 @@ The rule sends every controller class name, and each `_controller` without `::` 
 
 For each class it answers the class the name reflects to, so a class alias outside `Intakt\` still names the application class it stands for. Only for a class in the `Intakt\` namespace, compared without regard to case, that an attribute import loaded does it load the attribute routes with Symfony's `AttributeRouteControllerLoader` for `prod`. It answers each one's name (as a string, also a numeric one such as `123`), path and `_controller`.
 
-Only a class an attribute import loaded counts as declaring its routes. Symfony's `AttributeClassLoader` records each class it loads as a `ReflectionClassResource` of the route collection. A run of its own before the attribute run answers those classes: `debug:router --help` with the hook `RegistrationGate::READ_IMPORTS` loads the routes once, in the hook, so a PHP route file may declare a function or class.
+Only a class an attribute import loaded counts as declaring its routes. Symfony's `AttributeClassLoader` records each class it loads as a `ReflectionClassResource` of the route collection. A run of its own before the attribute run answers those classes: `debug:router --help` with the hook `RegistrationGate::READ_IMPORTS` loads the routes in the hook, and only there unless the kernel loads them while it boots (see below), so a PHP route file may declare a function or class.
 
 A class that is not among them, such as an abstract one, is answered with no routes, so a config route that copies an attribute nobody imports is a finding.
 
@@ -270,7 +270,17 @@ These classes replace the listed ones, and when one differs, a last `debug:route
 
 A route of an `Intakt\` class passes only when an attribute class loader made it and the attribute routes of its class hold one with the same name, the same path and the same method (compared without regard to case). Anything else could not be verified as an attribute route: config registers or replaces it, or a factory returns a class no import loaded. The finding names the route and its class, and says what to do for either cause.
 
-Which routes an attribute class loader made is answered by the `READ_IMPORTS` run, within its one route load. Before the load, the hook wraps every `AttributeClassLoader` among the routing loaders, also the one inside each `AttributeFileLoader` and `AttributeDirectoryLoader`, so the wrapper records each route object it returns. It wraps them after the kernel booted untouched, because a kernel's own `boot()` may expect no container yet. When the boot already loaded the routes (a kernel or bundle that loads them while it boots), the hook drops that collection from the router, so the router loads it again through the wrappers; a PHP route file that declares a function then fails, as it would in any second load in one process. Every listed route that is not one of those objects is answered by name as configured.
+Which routes an attribute class loader made is answered by the `READ_IMPORTS` run. The hook boots the kernel untouched, because a kernel's own `boot()` may expect no container yet. Then it wraps every `AttributeClassLoader` among the routing loaders, also the one inside each `AttributeFileLoader` and `AttributeDirectoryLoader`, so the wrapper records each route object it returns. Every listed route that is not one of those objects is answered by name as configured. An attribute import that reaches no wrapped `AttributeClassLoader` makes its routes count as configured, so the gate refuses them (it fails closed).
+
+When the boot already loaded the routes (a kernel or bundle that loads them while it boots), the hook keeps that collection and drops it from the router, so the router loads it again through the wrappers. The hook compares the two: the same route names, and for each route the same path, defaults, requirements, options, host, schemes, HTTP methods and condition. The gate then compares the path, host and defaults of each route it loaded with the `debug:router` listing it judges, since the console's own kernel booted first in that process and may have loaded other routes.
+
+Any difference is one finding that names the routes that differ, and only their names:
+
+```
+The routes "x" differ between loads of the route collection (the console's listing, the load while the kernel booted, the load the gate made), so the gate cannot judge a route collection that changes between loads. Make the routes the same on every load.
+```
+
+The second load runs each PHP route file again in one process, so a route file that declares a function or class fails with PHP's `Cannot redeclare` error, which the gate's finding repeats. Write such a file so it loads twice: guard the function with `function_exists`, or use a closure or a class in its own autoloaded file. This happens only in a kernel that loads its routes while it boots.
 
 It repeats neither the path nor the method, because the console lists both with their parameters resolved and a value may be a secret:
 
@@ -295,13 +305,14 @@ These fail the gate:
 - a console that does not boot, named by its exit code alone;
 - output that is no JSON route, service or command list, named without anything the console printed (unlike `routes`, `registration` repeats no error line of the change's console);
 - a service run that fails, such as a factory that throws, named by the error's class alone: never by a message, which may hold a password, and never by the service ID, which the console resolved from the route's controller, or answers no class for each service, or a service list without a `kernel` class while a route names a class or service;
-- an attribute run that fails, named by its exit code alone (nothing the console printed in that run is repeated, as the change's code may write a configuration value to the error output) or names no kernel class, or one that writes no `classes` list or no `routes` object;
+- an attribute run that fails, named by its exit code (nothing the console printed in that run is repeated, as the change's code may write a configuration value to the error output; only PHP's own `Cannot redeclare` or `Cannot declare` error, which holds names alone, is added from the run's PHP error log) or names no kernel class, or one that writes no `classes` list or no `routes` object;
 - a route name or controller that is no UTF-8, because the console prints no JSON then;
-- a run that answers the imported classes without an `unnamed` or a `configured` list.
+- a run that answers the imported classes without an `unnamed`, a `configured` or a `routes` list, or with a `changed` list that is not a list of names.
 
 Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`):
 
 - rejected: a config route that replaces an imported attribute route, in YAML or PHP config, with another default, requirement, host, condition or HTTP methods or repeating it exactly, also under the bare path of a prefixed import or the bare name of a name-prefixed one, and with another default in a kernel that loads its routes while it boots, whose attribute routes pass, also when its `boot()` refuses a container on its first call;
+- rejected as a collection that changes between loads: a PHP config route that only the boot's load adds, and a route only the hook kernel's boot load adds; failing: a PHP route file that declares a function in such a kernel, with PHP's `Cannot redeclare function` line, and one that throws there, without its message;
 - rejected: a route registered in YAML, in PHP config, with an attribute route's name and path but another method, through a class alias outside `Intakt\` (also one that loading a later route's class declares), and a class that cannot be loaded;
 - rejected: a service ID, one with a leading backslash, one holding `::` in an array controller (its keys in either order), one whose factory builds an application controller, directly or behind a lazy proxy of an interface, and an unlisted `container.excluded` service of an application controller under a service ID or a PHP or vendor class name;
 - rejected: a route whose path or host holds `{_controller}`, with a requirement, an inline requirement or `!`, with no default or a vendor or function default, also one whose default service's factory throws;
