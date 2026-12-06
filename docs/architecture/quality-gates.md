@@ -245,11 +245,13 @@ The rule `Intakt\Gates\Routing\RoutesUseTheirAttributes` takes each route's `_co
 
 That last one drops every leading `\` before it looks up the service ID, so `\probe.show::raw` names the service `probe.show`. Any other name is a class. The two parts of an array are taken as they are, so `['fixture::endpoint', 'raw']` names the service `fixture::endpoint`.
 
-The rule sends every controller class name, and each `_controller` without `::` as spelled, to the booted console. The gate runs `debug:router` once more through `BootedConsole::answerAtShutdown()` with the hook `RegistrationGate::READ_ATTRIBUTES`. The hook first answers which names are functions, because Symfony calls a function before it looks up a service of the same ID. It then autoloads every name.
+The rule sends every controller class name, and each `_controller` without `::` as spelled, to the booted console. One `debug:router --help` run through `BootedConsole::answerAtShutdown()` with the hook `RegistrationGate::READ_IMPORTS` answers both the imported classes (below) and these names, so the gate boots one console for both.
+
+The names are taken before the gate knows which routes name no controller; such a route is refused whatever it names, so a name more changes no finding. After the imports, the hook answers which names are functions, because Symfony calls a function before it looks up a service of the same ID. It then autoloads every name.
 
 For each class it answers the class the name reflects to, so a class alias outside `Intakt\` still names the application class it stands for. Only for a class in the `Intakt\` namespace, compared without regard to case, that an attribute import loaded does it load the attribute routes with Symfony's `AttributeRouteControllerLoader` for `prod`. It answers each one's name (as a string, also a numeric one such as `123`), path and `_controller`.
 
-Only a class an attribute import loaded counts as declaring its routes. Symfony's `AttributeClassLoader` records each class it loads as a `ReflectionClassResource` of the route collection. A run of its own before the attribute run answers those classes: `debug:router --help` with the hook `RegistrationGate::READ_IMPORTS`. Its command loads no routes, so unless the kernel's own `boot()` loads them, the hook's load is the only one and a PHP route file may declare a function or class.
+Only a class an attribute import loaded counts as declaring its routes. Symfony's `AttributeClassLoader` records each class it loads as a `ReflectionClassResource` of the route collection. The same hook answers those classes first, before it reads any attribute. Its command loads no routes, so unless the kernel's own `boot()` loads them, the hook's load is the only one and a PHP route file may declare a function or class.
 
 A kernel whose `boot()` loads the routes has them loaded more than once in that process: by the console's boot, by the hook's boot and by the hook's reload. A PHP route file that declares a function or class at its top level is then declared again, PHP stops, and the gate fails closed with `debug:router exited with 255`, even when that file registers no routes.
 
@@ -259,15 +261,19 @@ The hook answers the names of the routes in the loaded collection that are the v
 
 Each wrapper also holds every route it produced, with its name and loaded class, and sets its `_canonical_route` default to its name unless the loader set one. Symfony's `addNamePrefix()` prefixes that default, so it tells the final name of a route config later replaces.
 
-The hook answers as `replaced` each final name of a produced route that now holds a route no import produced, with that class, whatever controller the replacing route names, or none. A produced route that is gone and whose final name holds nothing or cannot be told is answered as `lost`: it fails closed.
+The hook answers as `replaced` each final name of a produced route that now holds a route no import produced, with that class, whatever controller the replacing route names, or none. A produced route that is gone is answered as `lost`, so the gate fails closed, when its final name holds nothing or cannot be told.
 
-A second attribute import of the same class (for example YAML `resource:` with `type: attribute` and `defaults: {source: config}`) produces new objects through a wrapped loader, so its routes pass, with the other default.
+It is `lost` too when a route no import produced has a longer name that ends in that final name. Only a name prefix renames a route, so that route may be a config route that displaced it inside an import that later added a prefix, which the displaced route never got, while another import fills the bare name.
+
+A second attribute import of the same class (for example YAML `resource:` with `type: attribute` and `defaults: {source: config}`) produces new objects through a wrapped loader, so its routes pass, with the other default. The first import's routes it displaces are no finding, because a produced route holds their final names.
 
 An attribute import that reaches no wrapped `AttributeClassLoader` (a loader that builds its own, or keeps one in a property typed as its own subclass) records nothing, so its routes count as configured and the gate refuses them: it fails closed.
 
+Its class still shows as a `ReflectionClassResource`. For each such class of which no wrapper produced a route, the hook reads the routes again with `AttributeRouteControllerLoader` and answers each name as `replaced` where a route no import produced holds it and as `lost` where nothing does, so a replacement with no controller is refused too.
+
 A class that is not among them, such as an abstract one, is answered with no routes, so a config route that copies an attribute nobody imports is a finding.
 
-The path is answered as the router lists it. A path that holds a `%` goes through Symfony's `Router` with the parameters of a kernel booted for it, so `%name%` becomes its value and `%%` becomes `%`. A path the router cannot resolve (a missing parameter, one that is no string or number, or `%env(...)%`) is answered with none, so no route matches it.
+The path is answered as the router lists it. A path that holds a `%` goes through Symfony's `Router` with the parameters of the kernel the hook booted (in the later attribute run, of a kernel booted for it), so `%name%` becomes its value and `%%` becomes `%`. A path the router cannot resolve (a missing parameter, one that is no string or number, or `%env(...)%`) is answered with none, so no route matches it.
 
 A factory may return another class than its service declares. So the gate builds each route service that a factory makes, whatever class it declares, and each one whose listed class is outside `Intakt\`. One more `debug:router` run with the hook `RegistrationGate::BUILD_SERVICES` boots the kernel class of the `kernel` service for `prod`, anew for each service or lazy object it builds, so no factory changes what another route is judged by, and answers with the class of each object.
 
@@ -281,7 +287,7 @@ Before anything is built, that run looks up every class or service ID a route wi
 
 An object the booting kernel has set answers with its class, and a listed service the container cannot give (a private one) with its own ID, because Symfony then makes the class of that name. A service the container gives that `debug:container` does not list (one tagged `container.excluded`) and boot has not built is built like a factory service.
 
-These classes replace the listed ones, and when one differs, a last `debug:router` run reads the attributes again. A route whose `_controller` is a function builds and initializes no service, because Symfony never calls that service's factory: of a name that only such routes give, the run only asks whether the container has it.
+These classes replace the listed ones, and when one differs, a last `debug:router` run with the hook `RegistrationGate::READ_ATTRIBUTES` reads the attributes again. A route whose `_controller` is a function builds and initializes no service, because Symfony never calls that service's factory: of a name that only such routes give, the run only asks whether the container has it.
 
 A route of an `Intakt\` class passes only when the attribute routes of its class hold one with the same name, the same path and the same method (compared without regard to case), and the route is the one an attribute import produced.
 
@@ -324,7 +330,7 @@ These fail the gate:
 - a service run that fails, such as a factory that throws, named by the error's class alone: never by a message, which may hold a password, and never by the service ID, which the console resolved from the route's controller, or answers no class for each service, or a service list without a `kernel` class while a route names a class or service;
 - an attribute run that fails, named by its exit code alone (nothing the console printed in that run is repeated, as the change's code may write a configuration value to the error output) or names no kernel class, or one that writes no `classes` list or no `routes` object;
 - a route name or controller that is no UTF-8, because the console prints no JSON then;
-- a run that answers the imported classes without an `unnamed` or an `imported` list, or without a `replaced` or a `lost` object of class names.
+- a run that answers the imported classes without an `unnamed` or an `imported` list, without a `replaced` or a `lost` object of class names, or without the `functions` and `routes` of its attribute read.
 
 Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`):
 
@@ -336,9 +342,10 @@ Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fix
 - rejected: a copy of an attribute that no import, another environment's import, an import that leaves the class out or an import of only the file's first class loads, and an abstract application class;
 - rejected: a config route whose path is the raw text of an attribute path with a parameter, also one the router cannot resolve;
 - rejected: a config route that replaces an imported attribute route under its name, with the attribute's bare path in place of a prefixed import's, with another default or with the framework's `RedirectController` (in YAML and PHP config, also when the kernel's boot already loaded the routes), and the routes of an import whose loader builds its own `AttributeClassLoader` or keeps one in a property typed as its own subclass;
-- rejected: a config route that replaces an imported route with no controller, under the final name of a `name_prefix` import, or before an import of its file prefixes the name;
+- rejected: a config route that replaces an imported route with no controller (also when the kernel's boot already loaded the routes), under the final name of a `name_prefix` import, or before an import of its file prefixes the name, also while another import fills the bare name;
+- rejected: config routes with no controller that replace the routes of a loader that builds its own `AttributeClassLoader`;
 - rejected as unverified, with no replacement finding: the routes of a `name_prefix` import beside a vendor route at their unused bare name;
-- passing: imported attribute routes when the kernel's boot already loaded the routes, and other imports beside a loader that keeps its `AttributeClassLoader` in a property typed as its own subclass;
+- passing: imported attribute routes when the kernel's boot already loaded the routes, a second attribute import of the same class, and other imports beside a loader that keeps its `AttributeClassLoader` in a property typed as its own subclass;
 - rejected without repeating a parameter's value: a resolved path, method or class name;
 - passing: attribute routes only, a numeric attribute route name `123`, an attribute path with a parameter or `%%`, a vendor controller in config, also from an unlisted `container.excluded` service, and one that the factory of a service declared with an application class returns;
 - passing: attributes imported by service, class, folder, symlink, PSR-4, config file and environment, and a vendor controller from the factory of a service declared with an abstract application class;
