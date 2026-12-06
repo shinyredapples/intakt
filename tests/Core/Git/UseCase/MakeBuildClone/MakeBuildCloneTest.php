@@ -94,6 +94,58 @@ final class MakeBuildCloneTest extends TestCase
         self::assertFalse($this->git($this->clone, 'cat-file', '-e', $other.'^{commit}')->isSuccessful());
     }
 
+    public function testABranchAtTheHeadTheBuildWasAskedToStartAtIsCloned(): void
+    {
+        $task = $this->givenABranch('feat/task', 'b.txt');
+        $this->givenTheMirror();
+
+        $this->buildClones()->make('alpha', new TaskBranch('feat/task', head: $task), $this->clone);
+
+        self::assertSame($task, $this->inTheClone('rev-parse', 'HEAD'));
+    }
+
+    public function testABranchThatMovedPastTheHeadTheBuildWasAskedToStartAtIsRefusedAndNoCloneFolderIsLeft(): void
+    {
+        $asked = $this->givenABranch('feat/task', 'b.txt');
+        $this->remote->checkout('feat/task');
+        $moved = $this->remote->commitFile('c.txt', 'c.txt');
+        $this->remote->checkout('main');
+        $this->givenTheMirror();
+
+        $this->expectExceptionObject(BuildCloneNotMade::at($this->clone, sprintf('the branch feat/task is at %s, not at the head %s the build was asked to start at', $moved, $asked)));
+
+        try {
+            $this->buildClones()->make('alpha', new TaskBranch('feat/task', head: $asked), $this->clone);
+        } finally {
+            self::assertDirectoryDoesNotExist($this->clone);
+        }
+    }
+
+    public function testABranchTheMirrorDoesNotHoldIsRefusedWhenTheBuildWasAskedToStartAtAHead(): void
+    {
+        $this->givenTheMirror();
+
+        $this->expectException(BuildCloneNotMade::class);
+
+        $this->buildClones()->make('alpha', new TaskBranch('feat/gone', head: str_repeat('a', 40)), $this->clone);
+    }
+
+    public function testADeletedBranchWhoseAskedHeadMainNowHoldsIsRefusedAndNoCloneFolderIsLeft(): void
+    {
+        $asked = $this->givenABranch('feat/task', 'b.txt');
+        self::assertTrue($this->git($this->remote->path, 'merge', '--ff-only', 'feat/task')->isSuccessful());
+        self::assertTrue($this->git($this->remote->path, 'branch', '-D', 'feat/task')->isSuccessful());
+        $this->givenTheMirror();
+
+        $this->expectExceptionObject(BuildCloneNotMade::at($this->clone, sprintf('the mirror holds no branch feat/task at the head %s the build was asked to start at', $asked)));
+
+        try {
+            $this->buildClones()->make('alpha', new TaskBranch('feat/task', head: $asked), $this->clone);
+        } finally {
+            self::assertDirectoryDoesNotExist($this->clone);
+        }
+    }
+
     public function testTheBuildCloneNamesNoRemoteAndLeavesNoFetchHead(): void
     {
         $this->givenABranch('feat/task', 'b.txt');

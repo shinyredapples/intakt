@@ -23,6 +23,19 @@ final readonly class TaskAdmission
 
     public function taskOf(BuildTaskRequest $request): ListedIssue|string
     {
+        $task = $this->openTaskOf($request);
+
+        return $task instanceof ListedIssue ? $this->withoutOpenPullRequest($request, $task) : $task;
+    }
+
+    // The task the input was assembled with, never read again, so the brief matches the input and no forge failure uses up an accepted run; no open pull request check, because that pull request is the one reworked.
+    public function reworkOf(BuildTaskRequest $request, ListedIssue $task): ListedIssue|string
+    {
+        return $this->unsplit($request, $task);
+    }
+
+    private function openTaskOf(BuildTaskRequest $request): ListedIssue|string
+    {
         try {
             $issue = $this->issues->readOpen($request->project, $request->issue);
         } catch (ForgeReadFailed|ForgeRateLimited $failure) {
@@ -33,12 +46,17 @@ final readonly class TaskAdmission
             return sprintf('project "%s" has no open issue %d', $request->project, $request->issue);
         }
 
+        return $this->unsplit($request, $issue);
+    }
+
+    private function unsplit(BuildTaskRequest $request, ListedIssue $issue): ListedIssue|string
+    {
         // Checked at admission as well as at intake, because an operator can name any open issue and the umbrella is never built: docs/design/05-architecture/03-choosing-work.md
         if ($this->umbrellas->of($request->project)->contains($request->issue)) {
             return sprintf('issue %d of project "%s" is split into parts, which are built in its place', $request->issue, $request->project);
         }
 
-        return $this->withoutOpenPullRequest($request, $issue);
+        return $issue;
     }
 
     // One run builds one task, so an issue whose pull request of this install is still open is not built again while that pull request waits for its review.
