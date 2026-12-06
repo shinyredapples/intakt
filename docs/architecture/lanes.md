@@ -157,13 +157,15 @@ With every share at 0 there are no contenders, so no walk runs and nothing is co
 
 A project counted before another in the walk is counted again (`HeadsInFlightCheck::stillHoldsNewTasksOf()`) just before a new task of it is claimed, so a pull request opened while a later project was counted still holds it. The last project counted (`Walk::countedLast()`) and a project with the limit off are not counted twice.
 
+The forge count cannot be locked, so a pull request opened during a walk can let one fresh build start past the limit, and the next fill holds the project.
+
 With the limit off it still counts and records, so the project page has a current total, but it never holds, also when the count is null.
 
-At the limit, or with a count of null, the project offers nothing and the next project is tried. The work source orders work on open pull requests before new tasks, so behind a held new task only new tasks wait.
+At the limit, or with a count of null, a project whose limit is above 0 offers no new task and the next project is tried. The work source orders work on open pull requests before new tasks, so behind a held new task only new tasks wait.
 
 The count is read before the admission lock, not under it: a start does not open a pull request, so no claim changes the count, and a forge read would hold every other slot's admission.
 
-**The reason.** Each count read is appended to the ledger as `heads_in_flight_counted` (project, open, limit, `held`), and a hold is logged at `info` ("No new task of project {project} starts: ..."); a count of null is not recorded, and is logged as a warning only when the limit is on. A refused append is only logged.
+**The reason.** Each count read is appended to the ledger as `heads_in_flight_counted` (project, open, limit, `held`), and a hold is logged at `info` ("No new task of project {project} starts: ..."); a count of null is not recorded. GitHub's work source logs a failed forge read as a warning at any limit, 0 included; the hold on a null count is logged as a warning only when the limit is above 0. A refused append is only logged.
 
 `LedgerOpenPullRequestCounts::of()` (behind `Contract\OpenPullRequestCounts`) returns `Contract\OpenPullRequests`: the limit configured now with the newest recorded count, so the project page shows "N of M open pull requests" (": new tasks wait" when held) without a forge read, "not counted yet" before a fill counted, and "no limit" at 0.
 
