@@ -33,53 +33,50 @@ final readonly class AdmitToReviewLane
      */
     public function __invoke(int $freeSlots): array
     {
-        $admission = new ReviewAdmission($this->lookAtDueHeads(), $this->clock->now());
+        $now = $this->clock->now();
+        $admission = new ReviewAdmission($this->lookAtDueHeads($now), $now);
+        $lookAgainAt = $now->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SECONDS));
         $lock = $this->locks->createLock(self::LANE_LOCK);
 
         // Tried without waiting, because the turn that holds the lock is taking heads already, and the chosen ones stay due for the next turn.
         if (!$lock->acquire(false)) {
-            $this->lookAgainLater($admission->waitingApartFrom($admission->chosenFor($freeSlots)));
+            $this->heads->inOneTransaction(fn () => $this->lookAgainLater($admission->waitingApartFrom($admission->chosenFor($freeSlots)), $lookAgainAt));
 
             return [];
         }
 
+        // The takes and the look-again times are written together, so a failed write never takes a head out of the queue without handing it to the caller.
         try {
-            $taken = $this->take($admission->inTakingOrder(), $freeSlots);
+            return $this->heads->inOneTransaction(function () use ($admission, $freeSlots, $lookAgainAt): array {
+                $taken = $this->take($admission->inTakingOrder(), $freeSlots);
+                $this->lookAgainLater($admission->waitingApartFrom($taken), $lookAgainAt);
+
+                return $taken;
+            });
         } finally {
             $lock->release();
         }
-
-        $this->lookAgainLater($admission->waitingApartFrom($taken));
-
-        return $taken;
     }
 
     /**
      * @return list<LookedAtHead>
      */
-    private function lookAtDueHeads(): array
+    private function lookAtDueHeads(DateTimeImmutable $now): array
     {
         return array_map(
             fn (ReviewLaneHead $queued): LookedAtHead => new LookedAtHead($queued, ($this->look)($queued)),
-            $this->heads->due($this->clock->now()),
+            $this->heads->due($now),
         );
     }
 
     /**
      * @param list<ReviewLaneHead> $waiting
      */
-    private function lookAgainLater(array $waiting): void
+    private function lookAgainLater(array $waiting, DateTimeImmutable $at): void
     {
-        $at = $this->lookAgainAt();
-
         foreach ($waiting as $head) {
             $this->heads->lookAgainAt($head, $at);
         }
-    }
-
-    private function lookAgainAt(): DateTimeImmutable
-    {
-        return $this->clock->now()->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SECONDS));
     }
 
     // A head replaced since its look is not taken, so its slot goes to the next head in the order instead of staying idle.

@@ -169,7 +169,9 @@ The fold first drops a cancelled or queued run that a newer run of the same orig
 
 Only then it tries the Symfony Lock `review-lane` without waiting. Holding it, it calls `takeForReview()` along that order until `freeSlots` heads are taken; a head replaced since its look is skipped, so its slot goes to the next head. It returns the taken heads.
 
-Afterwards every `Pending`, `NoRuns` or `Unread` head not taken gets `look_again_at` 30 seconds later, the first delay of the design's pending-aware re-checks (the backoff is not built). A finished head is never postponed. When the lock is busy, nothing is taken, and the first `freeSlots` heads of the order (the chosen ones) keep their time, so they are due for the next turn.
+Still holding the lock, every `Pending`, `NoRuns` or `Unread` head not taken gets `look_again_at` 30 seconds after the turn's one clock reading, the first delay of the design's pending-aware re-checks (the backoff is not built). A finished head is never postponed. When the lock is busy, nothing is taken, and the first `freeSlots` heads of the order (the chosen ones) keep their time, so they are due for the next turn.
+
+The takes and the look-again times share one `ReviewLaneHeads::inOneTransaction()`, so a write that fails part way rolls every one back: no head leaves the queue without reaching the caller, and the next turn tries again.
 
 Tests, on SQLite:
 
@@ -178,3 +180,4 @@ Tests, on SQLite:
 - `tests/Core/Lanes/UseCase/LookAtQueuedHead/LookAtQueuedHeadTest.php` (a pending head, replayed from a recorded GitHub answer, keeps its look-again time and holds nothing, an unreplaced cancelled run is pending, a queued run a newer green run replaced holds nothing, a head without runs still has no `pending_since` 30 minutes later, the forced order where one turn records pending and the other turn's read then fails, an answer about another head, finished CI).
 - `tests/Core/Lanes/Domain/ReviewAdmissionTest.php` (finished before pending, admitted at exactly 30 minutes, not one second earlier, never without runs or unread, oldest pending first, the chosen heads, which heads look again).
 - `tests/Core/Lanes/UseCase/AdmitToReviewLane/AdmitToReviewLaneTest.php` (recorded GitHub answers, a `MockClock`): finished before pending for 30 minutes, pending for 30 minutes admitted, no runs not admitted 30 minutes later, a busy lock leaving the chosen head due, a pending head not taken looking again later with the lock free during the read, two free slots both used, a head replaced between look and take freeing its slot, a head not due not read.
+- `tests/Core/Lanes/UseCase/AdmitToReviewLane/AdmitToReviewLaneOnSqliteTest.php` (a SQLite trigger refuses one write: a failed second take, or a failed look-again time after a take, leaves the taken head queued).

@@ -93,17 +93,19 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
     public function testABusyLaneLockLeavesTheChosenHeadDueForTheNextTurn(): void
     {
-        $forge = $this->recorded(['alpha' => 'runs_in_progress.json', 'beta' => 'runs_green.json']);
+        $forge = $this->recorded(['alpha' => 'runs_in_progress.json', 'beta' => 'runs_in_progress.json']);
         $this->queue('alpha');
+        $this->admitWith($forge)(0);
+        $this->clock->sleep(30 * 60);
         $this->queue('beta');
         $held = $this->locks->createLock(AdmitToReviewLane::LANE_LOCK);
         $held->acquire();
 
         $busy = $this->admitWith($forge)(1);
 
-        self::assertSame([[], '10:00:00', '10:00:30'], [$busy, $this->queued('beta')?->lookAgainAt->format('H:i:s'), $this->queued('alpha')?->lookAgainAt->format('H:i:s')]);
+        self::assertSame([[], '10:00:30', '10:30:30'], [$busy, $this->queued('alpha')?->lookAgainAt->format('H:i:s'), $this->queued('beta')?->lookAgainAt->format('H:i:s')]);
         $held->release();
-        self::assertSame(['beta'], $this->projectsOf($this->admitWith($forge)(1)), 'The chosen head is taken on the next turn.');
+        self::assertSame(['alpha'], $this->projectsOf($this->admitWith($forge)(1)), 'The chosen head is taken on the next turn.');
     }
 
     public function testAPendingHeadThatIsNotTakenGetsALookAgainTimeAndHoldsNoSlotAndNoLaneLock(): void

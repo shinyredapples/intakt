@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Infrastructure;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
@@ -89,6 +90,19 @@ final readonly class ReviewLaneHeads
             [$queued->id],
             [UuidType::NAME],
         );
+    }
+
+    // One transaction, so a write that fails part way leaves every head of the turn as it was, and the next turn can try again.
+    /**
+     * @template T
+     *
+     * @param Closure(): T $writes
+     *
+     * @return T
+     */
+    public function inOneTransaction(Closure $writes): mixed
+    {
+        return $this->connection()->transactional(static fn (): mixed => $writes());
     }
 
     private function tryToQueue(PushedHead $pushed, DateTimeImmutable $at, int $attempt): bool
