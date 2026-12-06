@@ -15,8 +15,9 @@ final readonly class RoutesUseTheirAttributes
      * @param array<int|string, string> $classOfService
      * @param array<mixed>              $attributeRoutes
      * @param list<string>              $functions
+     * @param list<string>              $imported  names of the routes that are the very objects an attribute import produced
      */
-    public function __construct(private array $classOfService, private array $attributeRoutes, private array $functions)
+    public function __construct(private array $classOfService, private array $attributeRoutes, private array $functions, private array $imported)
     {
     }
 
@@ -183,7 +184,16 @@ final readonly class RoutesUseTheirAttributes
         }
 
         // Because a class alias outside the Intakt\ namespace may stand for an application class, the class it reflects to decides.
-        return $this->isOwn($class) && !$this->isDeclaredIn($read, $name, $route) ? $this->unverified($name, $class) : null;
+        if (!$this->isOwn($class)) {
+            return null;
+        }
+
+        if (!$this->isDeclaredIn($read, $name, $route)) {
+            return $this->unverified($name, $class);
+        }
+
+        // Because a config route may replace an imported one under its name and repeat its path and method while it changes anything else, only the very route an attribute import produced passes.
+        return in_array($name, $this->imported, true) ? null : $this->replacing($name, $class);
     }
 
     private function classIn(mixed $read): ?string
@@ -214,6 +224,11 @@ final readonly class RoutesUseTheirAttributes
     private function unverified(string $name, string $class): string
     {
         return sprintf('Route "%s" of %s could not be verified as an attribute route: no #[Route] of a class an attribute import loaded declares its name, path and method. If config registers the route, remove it there and declare #[Route(name: %s)] on the controller method; if a factory returns this class, register the class itself as a controller with #[Route].', $name, $class, var_export($name, true));
+    }
+
+    private function replacing(string $name, string $class): string
+    {
+        return sprintf('Route "%s" of %s is not the route an attribute import loaded: config registers it, or replaces the imported route of that name, so remove the route of that name from config and keep #[Route(name: %s)] on the controller method; an import whose loader is no AttributeClassLoader the gate can reach counts as config.', $name, $class, var_export($name, true));
     }
 
     private function declares(mixed $attribute, string $name, string $path): bool
