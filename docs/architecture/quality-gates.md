@@ -256,6 +256,8 @@ The hook boots the kernel untouched (never `preBoot()`, which would change what 
 
 The hook answers the names of the routes in the loaded collection that are the very objects an import produced, after the import's prefixes, defaults and requirements. A config route loaded later under the same name is another object, so it is not among them, whatever it repeats or changes.
 
+Each wrapper also keeps the name and loaded class of every route it produced, since a replaced route is freed. The hook answers as `replaced` each such name that now holds a route no import produced, with that class, so a replacement with a vendor controller, which the rule otherwise never judges, is refused too.
+
 A second attribute import of the same class (for example YAML `resource:` with `type: attribute` and `defaults: {source: config}`) produces new objects through a wrapped loader, so its routes pass, with the other default.
 
 An attribute import that reaches no wrapped `AttributeClassLoader` (a loader that builds its own, or keeps one in a property typed as its own subclass) records nothing, so its routes count as configured and the gate refuses them: it fails closed.
