@@ -36,7 +36,7 @@ final readonly class ReviewJobAnswer
     /**
      * @param Closure(string): string $redacted
      *
-     * @throws ReviewJobFailure
+     * @throws ReviewJobFailure|UnreadableJobAnswer
      */
     public static function read(Provider $provider, #[SensitiveParameter] string $output, #[SensitiveParameter] Closure $redacted): self
     {
@@ -52,7 +52,7 @@ final readonly class ReviewJobAnswer
         $usage = self::usageIn($provider, $output, $redacted);
 
         if (null === $text || '' === $text) {
-            throw ReviewJobFailure::unreadableAnswer($provider, $usage);
+            throw new UnreadableJobAnswer($provider, $usage);
         }
 
         // No read counts for Codex, because the job's Codex has its shell and every other tool off, so its events can show no file it read.

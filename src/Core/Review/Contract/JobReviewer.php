@@ -12,6 +12,7 @@ interface JobReviewer
 {
     /**
      * @throws VerdictUnreadable
+     * @throws ReviewJobFailed
      */
     #[NoDiscard('a verdict that is not read approves nothing')]
     public function review(ReviewRequest $request, JobReview $job, ResolvedModel $model): JobVerdict;

@@ -53,6 +53,23 @@ final class StoredJsonTest extends KernelTestCase
         self::assertStringContainsString('"fixable_by":"builder"', $json);
     }
 
+    public function testAVerdictAReviewerGaveForTheDeveloperIsStoredWithTheOldNameARollbackStillReads(): void
+    {
+        $json = $this->serializer()->serialize(ReviewerAnswer::fromVerdict(new Verdict(Decision::Changes, [$this->finding()->withFixableBy(FixableBy::Developer)], [], [])), JsonEncoder::FORMAT);
+
+        self::assertStringContainsString('"fixable_by":"builder"', $json);
+        self::assertStringNotContainsString('"fixable_by":"developer"', $json);
+    }
+
+    public function testAStoredDeveloperRowIsWrittenAgainWithTheOldName(): void
+    {
+        $row = str_replace('"fixable_by":"builder"', '"fixable_by":"developer"', '['.self::TODAYS_FINDING.']');
+
+        $written = $this->serializer()->serialize($this->serializer()->deserialize($row, Finding::class.'[]', JsonEncoder::FORMAT), JsonEncoder::FORMAT);
+
+        self::assertStringContainsString('"fixable_by":"builder"', $written);
+    }
+
     public function testTrackedFindingsWrittenThroughTheSerializerReadBackWithTheirRoundsAndStatus(): void
     {
         $tracked = [new TrackedFinding('a', $this->finding(), [1, 3], FindingStatus::Resolved)];
@@ -64,7 +81,7 @@ final class StoredJsonTest extends KernelTestCase
 
     public function testATrackedFindingIsWrittenWithTheFieldsJsonEncodeWrote(): void
     {
-        $tracked = [new TrackedFinding('a', $this->finding(), [1, 3], FindingStatus::Open)];
+        $tracked = [new TrackedFinding('a', $this->finding()->withFixableBy(FixableBy::Owner), [1, 3], FindingStatus::Open)];
 
         self::assertSame(json_encode($tracked, JSON_THROW_ON_ERROR), $this->serializer()->serialize($tracked, JsonEncoder::FORMAT));
     }
@@ -189,7 +206,7 @@ final class StoredJsonTest extends KernelTestCase
             7,
             null,
             'Broken.',
-            FixableBy::Builder,
+            FixableBy::Developer,
             false,
             null,
             null,
@@ -211,7 +228,7 @@ final class StoredJsonTest extends KernelTestCase
             7,
             null,
             'Broken.',
-            FixableBy::Builder,
+            FixableBy::Developer,
             false,
             null,
             null,
@@ -343,7 +360,7 @@ final class StoredJsonTest extends KernelTestCase
 
     private function finding(): Finding
     {
-        return new Finding('a', Severity::P2, 'src/A.php', 7, null, 'Broken.', FixableBy::Builder, false, null, new Evidence('php -l', 'ok'), true);
+        return new Finding('a', Severity::P2, 'src/A.php', 7, null, 'Broken.', FixableBy::Developer, false, null, new Evidence('php -l', 'ok'), true);
     }
 
     private function serializer(): SerializerInterface
