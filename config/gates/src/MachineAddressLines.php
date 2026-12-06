@@ -238,15 +238,21 @@ final readonly class MachineAddressLines
         preg_match_all(self::ABSOLUTE_START, $before, $slashes, PREG_OFFSET_CAPTURE);
 
         foreach ($slashes[0] as [, $start]) {
-            $earlier = substr($before, $start);
-            $authority = $start > 0 && ':' === $before[$start - 1] && 1 === preg_match(self::URL_AUTHORITY, $earlier);
-
-            if (!$authority && '/' === $this->resolvedPath($earlier)) {
+            if ($this->climbsToTheRoot($before, $start)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    // Because a space or `;` outside quotes ends a shell argument, a run only climbs to `/` while it stays one path.
+    private function climbsToTheRoot(string $before, int $start): bool
+    {
+        $earlier = substr($before, $start);
+        $authority = $start > 0 && ':' === $before[$start - 1] && 1 === preg_match(self::URL_AUTHORITY, $earlier);
+
+        return !$authority && $earlier === $this->wholePathAt($before, $start)[0] && '/' === $this->resolvedPath($earlier);
     }
 
     private function isContainerPath(string $path, string $after, string $before): bool
