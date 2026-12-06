@@ -85,12 +85,6 @@ final readonly class RecentToolSteps
             return false;
         }
 
-        foreach ($last as $at => $step) {
-            if (!$step->sameAs($last[$at % 2])) {
-                return false;
-            }
-        }
-
-        return true;
+        return array_all($last, fn ($step, $at) => $step->sameAs($last[$at % 2]));
     }
 }
