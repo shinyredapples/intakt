@@ -288,7 +288,7 @@ It repeats neither the path nor the method, because the console lists both with 
 Route "x" of <Class> could not be verified as an attribute route: no #[Route] of a class an attribute import loaded declares its name, path and method. If config registers the route, remove it there and declare #[Route(name: 'x')] on the controller method; if a factory returns this class, register the class itself as a controller with #[Route].
 ```
 
-A route whose class the console cannot load gets a finding that asks for an existing controller class. These are never findings:
+A route whose class the console cannot load gets a finding that asks for an existing controller class. These are never findings, unless the route replaces an imported one (below):
 
 - a `_controller` that is a function in the booted console and shares its name with no service and no class (one that does is a finding, because the function may be missing where the application serves requests; it names only the route, because the console lists the controller with its parameters resolved);
 - a controller whose reflected class is outside `Intakt\` (a vendor controller), also one that the factory of a service declared with an `Intakt\` class returns;
@@ -301,6 +301,8 @@ A route whose name, path and method an attribute of its class declares, but that
 Route "x" of <Class> is not the route an attribute import loaded: config registers it, or replaces the imported route of that name, so remove the route of that name from config and keep #[Route(name: 'x')] on the controller method; an import whose loader is no AttributeClassLoader the gate can reach counts as config.
 ```
 
+The same finding refuses a config route that takes over the name of a route an import produced with any other controller, such as the framework's `RedirectController`, a vendor class or a function, when no other finding refuses it; `<Class>` is then the class the import loaded.
+
 An attribute import with a `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own. A host, condition or HTTP method that a config import adds is not judged, except a host that holds `{_controller}`, which is refused as above.
 
 These fail the gate:
@@ -311,7 +313,7 @@ These fail the gate:
 - a service run that fails, such as a factory that throws, named by the error's class alone: never by a message, which may hold a password, and never by the service ID, which the console resolved from the route's controller, or answers no class for each service, or a service list without a `kernel` class while a route names a class or service;
 - an attribute run that fails, named by its exit code alone (nothing the console printed in that run is repeated, as the change's code may write a configuration value to the error output) or names no kernel class, or one that writes no `classes` list or no `routes` object;
 - a route name or controller that is no UTF-8, because the console prints no JSON then;
-- a run that answers the imported classes without an `unnamed` or an `imported` list.
+- a run that answers the imported classes without an `unnamed` or an `imported` list, or without a `replaced` object of class names.
 
 Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`):
 
@@ -322,7 +324,7 @@ Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fix
 - rejected: a `_controller` that is a closure (also one made from an application method), an object, an array of an object and a method, `null`, a number, a boolean, or an array of anything but two strings, also an object whose JSON form is a function's name, a service ID or two strings, and an enum case;
 - rejected: a copy of an attribute that no import, another environment's import, an import that leaves the class out or an import of only the file's first class loads, and an abstract application class;
 - rejected: a config route whose path is the raw text of an attribute path with a parameter, also one the router cannot resolve;
-- rejected: a config route that replaces an imported attribute route under its name, with the attribute's bare path in place of a prefixed import's or with another default (in YAML and PHP config, also when the kernel's boot already loaded the routes), and the routes of an import whose loader builds its own `AttributeClassLoader` or keeps one in a property typed as its own subclass;
+- rejected: a config route that replaces an imported attribute route under its name, with the attribute's bare path in place of a prefixed import's, with another default or with the framework's `RedirectController` (in YAML and PHP config, also when the kernel's boot already loaded the routes), and the routes of an import whose loader builds its own `AttributeClassLoader` or keeps one in a property typed as its own subclass;
 - passing: imported attribute routes when the kernel's boot already loaded the routes, and other imports beside a loader that keeps its `AttributeClassLoader` in a property typed as its own subclass;
 - rejected without repeating a parameter's value: a resolved path, method or class name;
 - passing: attribute routes only, a numeric attribute route name `123`, an attribute path with a parameter or `%%`, a vendor controller in config, also from an unlisted `container.excluded` service, and one that the factory of a service declared with an application class returns;
