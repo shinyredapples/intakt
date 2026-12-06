@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Contract\OpenPullRequests;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
@@ -16,6 +17,9 @@ use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
 use Intakt\Core\Lanes\Domain\ProjectsWithAShare;
+use Intakt\Core\Lanes\Domain\PushedHead;
+use Intakt\Core\Lanes\Domain\ReviewCap;
+use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Domain\ShareStanding;
 use Intakt\Core\Lanes\Domain\WeeklyStarts;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
@@ -25,19 +29,25 @@ use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\Infrastructure\LedgerOpenPullRequestCounts;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\CapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\HeadsInFlightCheck;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\UrgentWork;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Walk;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
+use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
+use Intakt\Plugin\WorkSource\Contract\WorkQueue;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
@@ -57,6 +67,13 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[UsesClass(HeadsInFlightLimit::class)]
 #[UsesClass(Claim::class)]
 #[UsesClass(Walk::class)]
+#[UsesClass(CapAdmission::class)]
+#[UsesClass(UrgentWork::class)]
+#[UsesClass(ReviewCap::class)]
+#[UsesClass(HeadWait::class)]
+#[UsesClass(ReviewLaneHead::class)]
+#[UsesClass(PushedHead::class)]
+#[UsesClass(WorkQueue::class)]
 #[UsesClass(ProjectsWithAShare::class)]
 #[UsesClass(Task::class)]
 #[UsesClass(BuildSlots::class)]
@@ -109,6 +126,24 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
 
         self::assertEquals([7, 8], $this->heldBySlots());
         self::assertSame(['building', 'building', 'unseen'], $this->placesOf(7, 8, 9));
+    }
+
+    public function testAnUrgentNewTaskPastAFullReviewCapStillWaitsAtTheLimit(): void
+    {
+        $this->fillTheReviewCap();
+
+        $this->fill(1, $this->source(['demo' => [$this->urgent(7)]], ['demo' => 2]), ['demo' => 2]);
+
+        self::assertSame([[], ['unseen']], [$this->heldBySlots(), $this->placesOf(7)]);
+    }
+
+    public function testAnUrgentNewTaskBelowTheLimitStartsPastAFullReviewCap(): void
+    {
+        $this->fillTheReviewCap();
+
+        $this->fill(1, $this->source(['demo' => [$this->urgent(7)]], ['demo' => 1]), ['demo' => 2]);
+
+        self::assertEquals([[7], ['building']], [$this->heldBySlots(), $this->placesOf(7)]);
     }
 
     public function testAReworkStartsAtTheLimitAndTheCountIsStillRecorded(): void
@@ -323,6 +358,23 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         return new Task($number, 'Task '.$number, null, null);
     }
 
+    private function urgent(int $number): Task
+    {
+        return new Task($number, 'Task '.$number, null, null, TaskPriority::Urgent);
+    }
+
+    // Two finished heads of another project fill the review cap of 2 that fill() admits with.
+    private function fillTheReviewCap(): void
+    {
+        $heads = new ReviewLaneHeads($this->manager());
+        foreach (['1', '2'] as $change) {
+            $heads->queue(new PushedHead('other', new ChangeId($change), new CommitId(str_repeat($change, 40))), new MockClock(self::WEDNESDAY.' UTC')->now());
+            $queued = $heads->queued('other', new ChangeId($change));
+            self::assertInstanceOf(ReviewLaneHead::class, $queued);
+            $heads->recordFinished($queued, new MockClock(self::WEDNESDAY.' UTC')->now(), 1);
+        }
+    }
+
     private function onPullRequest(int $number, int $pullRequest): Task
     {
         return new Task($number, 'Task '.$number, $pullRequest, 'fix/'.$number);
@@ -340,6 +392,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
 
             return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
         });
+        $source->method('queue')->willReturnCallback(static fn (string $project): WorkQueue => WorkQueue::listed($byProject[$project] ?? [], []));
         $source->method('openPullRequestCount')->willReturnCallback(function (string $project) use ($open): ?int {
             $this->counted[] = $project;
 
@@ -364,7 +417,8 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
             $this->slots,
             $this->shares,
             new MockClock(self::WEDNESDAY.' UTC'),
-            new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger()),
+            new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger(), new BuildSlots($this->connection())),
+            new UrgentWork($source),
             new HeadsInFlightCheck($source, $this->counts($limits, $this->slots), $this->logger),
         )(new FillBuildSlot('demo', $slot));
     }
