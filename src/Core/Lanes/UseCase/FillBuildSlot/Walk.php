@@ -1,0 +1,88 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
+
+use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
+use Intakt\Plugin\WorkSource\Contract\Task;
+
+// One pass of a slot over the projects, in the order of the week's standing: each contender's first pick is asked once, at the start, so the walk knows which projects offer urgent work before it gives the slot to anyone. Each pick keeps the passed-over tasks it was asked with, because only those tell a source that offers a passed-over task again.
+final readonly class Walk
+{
+    /**
+     * @param list<string>                       $contenders
+     * @param array<int|string, ?Task>           $firstPicks
+     * @param array<int|string, PassedOverTasks> $passedOver
+     */
+    public function __construct(
+        public int $slot,
+        public array $contenders,
+        private array $firstPicks,
+        private array $passedOver,
+    ) {
+    }
+
+    public function nextContender(): ?string
+    {
+        return $this->urgentFirst()[0] ?? null;
+    }
+
+    public function firstPickOf(string $project): ?Task
+    {
+        return $this->firstPicks[$project] ?? null;
+    }
+
+    public function passedOverBy(string $project): PassedOverTasks
+    {
+        return $this->passedOver[$project] ?? new PassedOverTasks();
+    }
+
+    // A project whose urgent task another slot took, or whose urgent task's branch another slot holds, and whose next task is not urgent must not take the slot from a project still offering urgent work.
+    public function holdsUrgentWorkOfAnother(string $project, Task $task): bool
+    {
+        return !$task->isUrgent() && array_any($this->urgentContenders(), static fn (string $urgent): bool => $urgent !== $project);
+    }
+
+    // The project's next task replaces its first pick, so the project stops counting as urgent and waits behind the projects still offering urgent work; its claim then goes on from that task, not from the one it lost. Assigned by key, never spread: PHP turns a numeric project name into an integer key, and a spread renumbers integer keys, which would hand the pick to another project.
+    public function steppingAside(string $project, Task $task, PassedOverTasks $passedOver): self
+    {
+        $firstPicks = $this->firstPicks;
+        $firstPicks[$project] = $task;
+        $passed = $this->passedOver;
+        $passed[$project] = $passedOver;
+
+        return new self($this->slot, $this->contenders, $firstPicks, $passed);
+    }
+
+    // Only the projects offering urgent work can outrank an urgent task, because the others wait for it whatever their standing; any other task is checked against every contender. With no urgent contender left (a project whose first pick was normal is offered an urgent task after losing that pick), the list is empty and the urgent task is admitted without asking the standing: this is intended, urgent work wins.
+    /**
+     * @return list<string>
+     */
+    public function admitting(Task $task): array
+    {
+        return $task->isUrgent() ? $this->urgentContenders() : $this->contenders;
+    }
+
+    public function without(string $project): self
+    {
+        return new self($this->slot, array_values(array_diff($this->contenders, [$project])), $this->firstPicks, $this->passedOver);
+    }
+
+    // Urgent work goes before the share order, because the design gives it the free slot first; the standing order is kept inside each group, so among urgent projects the share still decides.
+    /**
+     * @return list<string>
+     */
+    private function urgentFirst(): array
+    {
+        return [...$this->urgentContenders(), ...array_values(array_diff($this->contenders, $this->urgentContenders()))];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function urgentContenders(): array
+    {
+        return array_values(array_filter($this->contenders, fn (string $project): bool => true === $this->firstPickOf($project)?->isUrgent()));
+    }
+}
