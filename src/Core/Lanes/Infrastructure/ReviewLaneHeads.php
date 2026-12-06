@@ -40,7 +40,7 @@ final readonly class ReviewLaneHeads
     public function queued(string $project, ChangeId $change): ?ReviewLaneHead
     {
         $row = $this->connection()->fetchAssociative(
-            'SELECT id, project, change_id, head, look_again_at, pending_since, ci_finished_at FROM review_lane_head WHERE project = ? AND change_id = ?',
+            'SELECT id, project, change_id, head, look_again_at, pending_since, ci_finished_at, ci_mark_run_at FROM review_lane_head WHERE project = ? AND change_id = ?',
             [$project, $change->value],
         );
 
@@ -57,23 +57,23 @@ final readonly class ReviewLaneHeads
         );
     }
 
-    // Keyed by the entry's id, which every replacement renews, so a look at a replaced head never marks the newer head's CI finished.
-    public function recordFinished(ReviewLaneHead $queued, DateTimeImmutable $at): void
+    // Keyed by the entry's id, which every replacement renews, so a look at a replaced head never marks the newer head's CI finished; the first finished moment stays, while the read's newest run start moves on.
+    public function recordFinished(ReviewLaneHead $queued, DateTimeImmutable $at, DateTimeImmutable $newestRun): void
     {
         $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_finished_at = ? WHERE id = ? AND ci_finished_at IS NULL',
-            [$at, $queued->id],
-            [self::UTC_INSTANT, UuidType::NAME],
+            'UPDATE review_lane_head SET ci_finished_at = COALESCE(ci_finished_at, ?), ci_mark_run_at = ? WHERE id = ? AND (ci_mark_run_at IS NULL OR ci_mark_run_at <= ?)',
+            [$at, $newestRun, $queued->id, $newestRun],
+            [self::UTC_INSTANT, self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT],
         );
     }
 
-    // Keyed by the entry's id like recordFinished(), so a red look at a replaced head never takes the newer head's finished CI away.
-    public function recordFailed(ReviewLaneHead $queued): void
+    // Keyed by the entry's id like recordFinished(), so a red look at a replaced head never takes the newer head's finished CI away, and a red read of older runs never takes away what a read of newer runs found green.
+    public function recordFailed(ReviewLaneHead $queued, DateTimeImmutable $newestRun): void
     {
         $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_finished_at = NULL WHERE id = ?',
-            [$queued->id],
-            [UuidType::NAME],
+            'UPDATE review_lane_head SET ci_finished_at = NULL, ci_mark_run_at = ? WHERE id = ? AND (ci_mark_run_at IS NULL OR ci_mark_run_at <= ?)',
+            [$newestRun, $queued->id, $newestRun],
+            [self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT],
         );
     }
 
@@ -129,7 +129,7 @@ final readonly class ReviewLaneHeads
     private function replace(PushedHead $pushed, DateTimeImmutable $at): bool
     {
         return 0 < $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET id = ?, head = ?, look_again_at = ?, pending_since = NULL, ci_finished_at = NULL WHERE project = ? AND change_id = ? AND head <> ?',
+            'UPDATE review_lane_head SET id = ?, head = ?, look_again_at = ?, pending_since = NULL, ci_finished_at = NULL, ci_mark_run_at = NULL WHERE project = ? AND change_id = ? AND head <> ?',
             [Uuid::v7(), $pushed->head->hash, $at, $pushed->project, $pushed->change->value, $pushed->head->hash],
             [UuidType::NAME, Types::STRING, self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
         );
@@ -147,8 +147,8 @@ final readonly class ReviewLaneHeads
     {
         $this->connection()->insert(
             'review_lane_head',
-            ['id' => Uuid::v7(), 'project' => $pushed->project, 'change_id' => $pushed->change->value, 'head' => $pushed->head->hash, 'look_again_at' => $at, 'pending_since' => null, 'ci_finished_at' => null],
-            ['id' => UuidType::NAME, 'project' => Types::STRING, 'change_id' => Types::STRING, 'head' => Types::STRING, 'look_again_at' => self::UTC_INSTANT, 'pending_since' => self::UTC_INSTANT, 'ci_finished_at' => self::UTC_INSTANT],
+            ['id' => Uuid::v7(), 'project' => $pushed->project, 'change_id' => $pushed->change->value, 'head' => $pushed->head->hash, 'look_again_at' => $at, 'pending_since' => null, 'ci_finished_at' => null, 'ci_mark_run_at' => null],
+            ['id' => UuidType::NAME, 'project' => Types::STRING, 'change_id' => Types::STRING, 'head' => Types::STRING, 'look_again_at' => self::UTC_INSTANT, 'pending_since' => self::UTC_INSTANT, 'ci_finished_at' => self::UTC_INSTANT, 'ci_mark_run_at' => self::UTC_INSTANT],
         );
     }
 
@@ -168,9 +168,10 @@ final readonly class ReviewLaneHeads
         $pendingSince = $connection->convertToPHPValue($row['pending_since'], self::UTC_INSTANT);
         $ciFinishedAt = $connection->convertToPHPValue($row['ci_finished_at'], self::UTC_INSTANT);
         assert($id instanceof Uuid && $lookAgainAt instanceof DateTimeImmutable && (null === $pendingSince || $pendingSince instanceof DateTimeImmutable));
-        assert(null === $ciFinishedAt || $ciFinishedAt instanceof DateTimeImmutable);
+        $ciMarkRunAt = $connection->convertToPHPValue($row['ci_mark_run_at'], self::UTC_INSTANT);
+        assert((null === $ciFinishedAt || $ciFinishedAt instanceof DateTimeImmutable) && (null === $ciMarkRunAt || $ciMarkRunAt instanceof DateTimeImmutable));
         assert(is_string($row['project']) && is_string($row['change_id']) && is_string($row['head']));
 
-        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt);
+        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, $ciMarkRunAt);
     }
 }

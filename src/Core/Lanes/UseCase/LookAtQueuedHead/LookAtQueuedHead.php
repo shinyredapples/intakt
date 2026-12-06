@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
@@ -30,20 +31,22 @@ final readonly class LookAtQueuedHead
 
     public function __invoke(ReviewLaneHead $queued): HeadLook
     {
-        $look = $this->lookAt($queued);
+        $ci = $this->read($queued);
+        $look = null === $ci ? HeadLook::Unread : HeadLook::of($ci);
+        $newestRun = null === $ci ? null : $this->newestRunOf($ci);
         $now = $this->clock->now();
 
         if (HeadLook::Pending === $look) {
             $this->heads->recordPending($queued, $now);
         }
 
-        if (HeadLook::Finished === $look) {
-            $this->heads->recordFinished($queued, $now);
+        if (HeadLook::Finished === $look && null !== $newestRun) {
+            $this->heads->recordFinished($queued, $now, $newestRun);
         }
 
         // Only red clears the mark, because a failed read or a running rerun is no proof that a head an earlier look found green turned red.
-        if (HeadLook::Failed === $look) {
-            $this->heads->recordFailed($queued);
+        if (HeadLook::Failed === $look && null !== $newestRun) {
+            $this->heads->recordFailed($queued, $newestRun);
         }
 
         if ($look->looksAgain()) {
@@ -53,17 +56,23 @@ final readonly class LookAtQueuedHead
         return $look;
     }
 
-    private function lookAt(ReviewLaneHead $queued): HeadLook
+    private function read(ReviewLaneHead $queued): ?CiState
     {
         try {
             $ci = $this->forge->ciStateOf($queued->project, $queued->commitId());
         } catch (ForgeReadFailed $failure) {
             $this->logger->warning('Could not read the CI of a queued head.', ['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head, 'reason' => $failure->getMessage()]);
 
-            return HeadLook::Unread;
+            return null;
         }
 
-        return $this->answersFor($queued, $ci) ? HeadLook::of($ci) : HeadLook::Unread;
+        return $this->answersFor($queued, $ci) ? $ci : null;
+    }
+
+    // Orders two reads by what the forge saw rather than by when each turn wrote, because a rerun or a late workflow always starts after the runs an older read saw.
+    private function newestRunOf(CiState $ci): ?DateTimeImmutable
+    {
+        return array_reduce($ci->runs, static fn (?DateTimeImmutable $newest, CiRun $run): DateTimeImmutable => null === $newest || $run->startedAt > $newest ? $run->startedAt : $newest);
     }
 
     // The forge's answer is untrusted, so an answer about another head counts as no read at all.

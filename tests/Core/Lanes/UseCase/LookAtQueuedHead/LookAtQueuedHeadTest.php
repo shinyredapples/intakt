@@ -33,6 +33,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 
 #[Group('persistence')]
@@ -254,6 +255,34 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         self::assertSame(['10:01:00', [HeadWait::ForReviewer]], [$this->queued()->ciFinishedAt?->format('H:i:s'), $this->heads()->waits()]);
     }
 
+    // The newer turn reads and writes between the older turn's read and its write, because that is the order in which the older red read could erase the newer green one.
+    public function testAnOlderRedReadWrittenAfterANewerGreenReadLeavesTheHeadHoldingTheReviewCap(): void
+    {
+        $this->queue();
+        $red = $this->ciRun(CiRunState::Failed);
+        $rerun = new CiRun(new CiRunOrigin('tests', 'pull_request', new ChangeId('7')), CiRunState::Succeeded, $this->clock->now());
+        $newer = $this->lookWith($this->answeringInTurn([$rerun]));
+        $older = new LookAtQueuedHead($this->answeringInTurn([$red]), $this->heads(), $this->newerTurnFirst($newer, $this->queued()), new NullLogger());
+
+        $look = $older($this->queued());
+
+        self::assertSame([HeadLook::Failed, '10:00:00', [HeadWait::ForReviewer]], [$look, $this->queued()->ciFinishedAt?->format('H:i:s'), $this->heads()->waits()]);
+        self::assertFalse(new ReviewCapAdmission($this->heads(), 1, new NullLogger())->admitsABuildInto(1));
+    }
+
+    public function testAnOlderGreenReadWrittenAfterANewerRedReadLeavesTheHeadOutOfTheReviewCap(): void
+    {
+        $this->queue();
+        $green = $this->ciRun(CiRunState::Succeeded);
+        $late = new CiRun(new CiRunOrigin('late', 'pull_request', new ChangeId('7')), CiRunState::Failed, $this->clock->now());
+        $newer = $this->lookWith($this->answeringInTurn([$green, $late]));
+        $older = new LookAtQueuedHead($this->answeringInTurn([$green]), $this->heads(), $this->newerTurnFirst($newer, $this->queued()), new NullLogger());
+
+        $look = $older($this->queued());
+
+        self::assertSame([HeadLook::Finished, null, [HeadWait::ForCi]], [$look, $this->queued()->ciFinishedAt, $this->heads()->waits()]);
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
@@ -320,6 +349,19 @@ final class LookAtQueuedHeadTest extends KernelTestCase
     private function lookWith(HeadChecks $forge): LookAtQueuedHead
     {
         return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger());
+    }
+
+    // The older turn asks the time once, after its read and before its write, so the newer turn's whole look runs in between.
+    private function newerTurnFirst(LookAtQueuedHead $newer, ReviewLaneHead $read): ClockInterface
+    {
+        $clock = self::createStub(ClockInterface::class);
+        $clock->method('now')->willReturnCallback(function () use ($newer, $read): DateTimeImmutable {
+            $newer($read);
+
+            return $this->clock->now();
+        });
+
+        return $clock;
     }
 
     private function queued(): ReviewLaneHead

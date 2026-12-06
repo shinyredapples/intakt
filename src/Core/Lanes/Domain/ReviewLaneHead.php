@@ -33,6 +33,9 @@ final readonly class ReviewLaneHead
         // Empty until a look finds CI finished, because only then can a reviewer take the head, so only then does it hold the review cap.
         #[ORM\Column(name: 'ci_finished_at', type: 'utc_datetime_immutable', nullable: true)]
         public ?DateTimeImmutable $ciFinishedAt,
+        // The newest run start of the read that last set or emptied ciFinishedAt, because two looks can write in the other order than they read, and only the read of the newer runs may decide the mark.
+        #[ORM\Column(name: 'ci_mark_run_at', type: 'utc_datetime_immutable', nullable: true)]
+        public ?DateTimeImmutable $ciMarkRunAt,
     ) {
     }
 
