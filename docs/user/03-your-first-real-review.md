@@ -45,13 +45,13 @@ The top of the page tells the story so far. Under the title comes the task sente
 
 On a phone, a long model name in the cost wraps beside the word "Cost:", and the word stays whole.
 
-![An earlier version of a live review page: "Review of sample-change in sample", the task sentence, the meerkat on Pass 1 of the path to Merge, the line with 1 round and 0 tokens so far, a Stop button, and the Now box: 0 of 2 reviewers finished, correctness on Kimi K3.1 Pro and security on DeepSeek V4 Pro both running, "No finding is open" under To fix, and the owl with "The judge has not judged this round yet"](../assets/guide/review-running.webp)
+![An earlier version of a live review page: "Review of sample-change in sample", the task sentence, the meerkat on Pass 1 of the path to Merge, the line with 1 round and 0 tokens so far, a Stop button, and the Now box: 0 of 2 reviewers finished, correctness on Kimi K3.1 Pro and security on DeepSeek V4 Pro both running, "No finding is open" under To fix, and the owl with the line saying the judge had not judged this round yet (the judge is now the Code reviewers' verdict step)](../assets/guide/review-running.webp)
 
 While the round is in review, a box headed **Now** has three parts:
 
 - **Reviewers** counts who has finished and shows each reviewer's role, model and state.
-- **To fix** stays empty until the owl has judged.
-- **The judge's call** says the owl has not judged yet.
+- **To fix** stays empty until the Code reviewers' verdict step has run.
+- **The Code reviewers' verdict step**, beside the owl, says it has not run for this round yet.
 
 To watch more, open the Full record: its live log shows each reviewer at work, the files it reads, the searches it runs, and finally its verdict and one line per finding.
 
