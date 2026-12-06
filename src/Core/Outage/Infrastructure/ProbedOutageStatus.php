@@ -9,7 +9,7 @@ use Intakt\Core\Outage\Contract\OutageStatus;
 use Intakt\Core\Outage\Contract\Reachability;
 use Override;
 
-// Asks the probes and not the outage_began rows, because nothing writes outage_ended yet, so a status read from the ledger would stay offline for good after the first outage.
+// Asks the probes and not the outage rows, because outage_ended lands only on a resume poll after the network is back, and a start must not wait for that poll.
 final readonly class ProbedOutageStatus implements OutageStatus
 {
     public function __construct(

@@ -92,6 +92,13 @@ final class HealthPageLiveUpdatesTest extends DashboardPageTestCase
         self::assertSame([], $this->healthUpdates());
     }
 
+    public function testAMessageOfTheResumeWorkerPushesNoHealth(): void
+    {
+        $this->afterAMessageOf('scheduler_resume');
+
+        self::assertSame([], $this->healthUpdates());
+    }
+
     public function testATickThatFailedPushesTheHealthToo(): void
     {
         $this->dispatcher()->dispatch(new WorkerMessageFailedEvent(new Envelope(new stdClass()), self::WATCHER, new RuntimeException('forge down')));

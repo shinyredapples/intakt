@@ -184,6 +184,7 @@ final readonly class CheckCommand
             new RouteNamesGate(),
             new RegistrationGate(),
             new SymfonyAiPinsGate(),
+            new MachineAddressesGate(),
         ];
     }
 

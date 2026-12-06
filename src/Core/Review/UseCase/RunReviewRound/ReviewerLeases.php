@@ -75,6 +75,25 @@ final readonly class ReviewerLeases
         $this->record($reviewer, $interrupt, afterTheCeiling: $interrupt);
     }
 
+    // Only an interrupted reviewer, whose resume the start gate refused: no worker holds it, and the resume poll sends one resume per interruption, so the refusal counts as a new one; true when it was interrupted, so the caller leaves the next delivery to that poll.
+    public function recordInterruptedAgain(string $reviewerId): bool
+    {
+        $now = $this->clock->now();
+        $row = Uuid::fromString($reviewerId);
+
+        return $this->inOneTransaction(function () use ($row, $now): bool {
+            $reviewer = $this->lockedRow($row);
+
+            if (ReviewerState::Interrupted !== $reviewer->state()) {
+                return false;
+            }
+
+            $this->moves->interruptAgain($reviewer, $now);
+
+            return true;
+        }, $row);
+    }
+
     // Blocked with the reason, because no provider is left to review and a retry would only wait for one the owner named a way around.
     public function recordOutage(RoundReviewer $reviewer, string $reason): void
     {

@@ -35,16 +35,11 @@ use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorAccountOut;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
-use Symfony\Component\Messenger\MessageBusInterface;
-use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Throwable;
 
 #[AsCommandHandler]
 final readonly class ReviewWithReviewerHandler
 {
-    // Fixed, because an outage is a wait and not a failure: the wait never grows, and the gate is asked again on each delivery.
-    public const int START_WAIT_SECONDS = 60;
-
     public function __construct(
         private ReviewerLeases $leases,
         private Vendor $vendor,
@@ -54,7 +49,7 @@ final readonly class ReviewWithReviewerHandler
         private EscalationsOfChange $escalations,
         private Connectivity $connectivity,
         private StartGuard $guard,
-        private MessageBusInterface $commands,
+        private StartGateWait $wait,
         private JobReviews $jobs,
         private HeadCheckOfRound $checks,
         private DocsPartOfDiff $docsPart = new DocsPartOfDiff(),
@@ -66,9 +61,9 @@ final readonly class ReviewWithReviewerHandler
 
     public function __invoke(ReviewWithReviewer $command): void
     {
-        // Asked before the lease is taken, so a refused delivery touches no reviewer row and a reviewer another worker runs keeps running.
+        // Asked before the lease is taken, so a refused delivery touches only an interrupted reviewer's row and a reviewer another worker runs keeps running.
         if (!$this->guard->decideRound()->admits()) {
-            $this->waitForTheStartGate($command);
+            $this->wait->waitFor($command);
 
             return;
         }
@@ -92,12 +87,6 @@ final readonly class ReviewWithReviewerHandler
 
         $this->rounds->completeWhenEveryReviewerIsIn($roundId);
         $this->progress->publishLatest($roundId);
-    }
-
-    // Queued again instead of thrown, because a thrown wait goes through Messenger's retry, whose delay grows and whose last failure blocks the reviewer.
-    private function waitForTheStartGate(ReviewWithReviewer $command): void
-    {
-        $this->commands->dispatch($command, [new DelayStamp(self::START_WAIT_SECONDS * 1000)]);
     }
 
     private function review(RoundReviewer $reviewer): void
