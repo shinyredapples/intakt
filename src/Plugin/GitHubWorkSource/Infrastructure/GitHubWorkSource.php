@@ -64,24 +64,23 @@ final readonly class GitHubWorkSource implements WorkSource
         // In the pick's tick, so an umbrella closes on its own once its last part is closed; each close is logged, and a refused one is tried on the next tick.
         $this->umbrellas->closeFinished($project, $plan);
 
-        // Passed over before any read, because a read about a task this tick will not pick could only end the tick for nothing.
+        // Passed over before the kind reads, because a kind read about a task this tick will not pick could only end the tick for nothing; the pull requests of every open task are still read, because a wait through a passed-over or held task ranks the tasks it waits on.
         $ready = array_values(array_filter($plan->ready, static fn (QueuedIssue $issue): bool => !$passedOver->contains($issue->number())));
         if ([] === $ready) {
             return WorkPick::nothing(NothingPicked::NoTaskReady);
         }
 
-        $reworks = $this->reworksOrNone($project, $plan, $ready);
-        if (null === $reworks) {
+        $pullRequests = $this->pullRequestsOrNone($project, $plan);
+        if (null === $pullRequests) {
             return WorkPick::nothing(NothingPicked::ListingIncomplete);
         }
 
-        $kinds = $this->kindsOrNone($project, $reworks);
+        $kinds = $this->kindsOrNone($project, $this->ofTasks($pullRequests['reworks'], $ready));
         if (null === $kinds) {
             return WorkPick::nothing(NothingPicked::ListingIncomplete);
         }
 
-        // The order is taken from the reworks read now, because a pull request found only by its branch is not in the plan's order.
-        return $this->firstStillPickable($project, $plan, QueueOrder::of($ready, $kinds, $this->waitingBehind($plan, $reworks)));
+        return $this->firstStillPickable($project, $plan, QueueOrder::of($ready, $kinds, $this->waitingBehind($plan, $pullRequests['all'])));
     }
 
     public function queue(string $project): WorkQueue
@@ -91,19 +90,20 @@ final readonly class GitHubWorkSource implements WorkSource
             return WorkQueue::incomplete();
         }
 
-        $reworks = $this->reworksOrNone($project, $plan, $plan->openTasks());
-        if (null === $reworks) {
+        $pullRequests = $this->pullRequestsOrNone($project, $plan);
+        if (null === $pullRequests) {
             return WorkQueue::incomplete();
         }
 
         // Only the ready tasks are ranked, because a held task is not ordered.
-        $kinds = $this->kindsOrNone($project, array_intersect_key($reworks, array_flip(array_map(static fn (QueuedIssue $issue): int => $issue->number(), $plan->ready))));
+        $reworks = $pullRequests['reworks'];
+        $kinds = $this->kindsOrNone($project, $this->ofTasks($reworks, $plan->ready));
         if (null === $kinds) {
             return WorkQueue::incomplete();
         }
 
         return WorkQueue::listed(
-            array_map(fn (QueuedIssue $issue): Task => $this->taskOf($issue, $reworks), QueueOrder::of($plan->ready, $kinds, $this->waitingBehind($plan, $reworks))),
+            array_map(fn (QueuedIssue $issue): Task => $this->taskOf($issue, $reworks), QueueOrder::of($plan->ready, $kinds, $this->waitingBehind($plan, $pullRequests['all']))),
             array_map(fn (HeldIssue $held): HeldTask => new HeldTask($this->taskOf($held->issue, $reworks), $held->reason), $plan->held),
         );
     }
@@ -155,6 +155,32 @@ final readonly class GitHubWorkSource implements WorkSource
         }
     }
 
+    // Nothing rather than an order from part of the pull requests, because a task whose pull request was left out would be taken for a new one and a wait on it would rank no task.
+    /**
+     * @return array{reworks: array<int, BranchPullRequest>, all: array{of: array<int, list<int>>, closedBy: array<int, list<int>>}}|null
+     */
+    private function pullRequestsOrNone(string $project, IntakePlan $plan): ?array
+    {
+        try {
+            return $this->pullRequests->reworksAndAllOf($project, $plan, $plan->openTasks());
+        } catch (ForgeReadFailed|ForgeRateLimited|TrustNotChecked $failure) {
+            $this->logger->warning('The open pull requests of the tasks of project {project} could not be read, so nothing is picked or shown: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return null;
+        }
+    }
+
+    /**
+     * @param array<int, BranchPullRequest> $reworks
+     * @param list<QueuedIssue>             $tasks
+     *
+     * @return array<int, BranchPullRequest>
+     */
+    private function ofTasks(array $reworks, array $tasks): array
+    {
+        return array_intersect_key($reworks, array_flip(array_map(static fn (QueuedIssue $issue): int => $issue->number(), $tasks)));
+    }
+
     // Nothing rather than a guessed kind, because an open pull request taken for other work would be picked behind a sent back one.
     /**
      * @param array<int, BranchPullRequest> $reworks
@@ -172,20 +198,15 @@ final readonly class GitHubWorkSource implements WorkSource
         }
     }
 
-    // The pull request read now joins every trusted one of the plan, because one found only by its branch is not in the plan and a wait on any of them stands for the task.
+    // From the pull requests read now with their authors' trust and branches, never from the plan's closing links, because those keep the trust of their listing; by the rule the open-work report uses, so a wait the intake ignores ranks no task.
     /**
-     * @param array<int, BranchPullRequest> $reworks
+     * @param array{of: array<int, list<int>>, closedBy: array<int, list<int>>} $pullRequests
      *
      * @return array<int, int>
      */
-    private function waitingBehind(IntakePlan $plan, array $reworks): array
+    private function waitingBehind(IntakePlan $plan, array $pullRequests): array
     {
-        $pullRequests = $plan->closingPullRequests;
-        foreach ($reworks as $task => $pull) {
-            $pullRequests[$task] = array_values(array_unique([$pull->number, ...$pullRequests[$task] ?? []]));
-        }
-
-        return WaitingTasks::behind($plan->openTasks(), $pullRequests);
+        return WaitingTasks::behind($plan->openTasks(), static fn (QueuedIssue $waiting, int $number): array => $plan->tasksAWaitStandsFor($waiting->number(), $number, $pullRequests));
     }
 
     /**

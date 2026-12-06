@@ -4,21 +4,23 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubWorkSource\Domain;
 
-// Every open task behind a task through the whole chain of `Waits for` lines, not only the direct ones, because docs/design/05-architecture/03-choosing-work.md step 5 ranks the work on open pull requests by it. A wait on any open pull request of a task stands for that task, not only on its first one, and a task never counts as waiting on itself.
+use Closure;
+
+// Every open task behind a task through the whole chain of `Waits for` lines, not only the direct ones, because docs/design/05-architecture/03-choosing-work.md step 5 ranks the work on open pull requests by it. The caller says which tasks each wait stands for, so the ranking counts exactly the waits that hold the task, and a task never counts as waiting on itself.
 final readonly class WaitingTasks
 {
     /**
-     * @param list<QueuedIssue>     $open
-     * @param array<int, list<int>> $pullRequests
+     * @param list<QueuedIssue>                       $open
+     * @param Closure(QueuedIssue, int): list<int>    $standsFor
      *
      * @return array<int, int>
      */
-    public static function behind(array $open, array $pullRequests): array
+    public static function behind(array $open, Closure $standsFor): array
     {
         $waitedOnBy = [];
         foreach ($open as $task) {
             foreach ($task->waitsFor() as $number) {
-                foreach (self::tasksOf($number, $pullRequests) as $target) {
+                foreach ($standsFor($task, $number) as $target) {
                     $waitedOnBy[$target][] = $task->number();
                 }
             }
@@ -30,18 +32,6 @@ final readonly class WaitingTasks
         }
 
         return $counts;
-    }
-
-    /**
-     * @param array<int, list<int>> $pullRequests
-     *
-     * @return list<int>
-     */
-    private static function tasksOf(int $number, array $pullRequests): array
-    {
-        $tasks = array_keys(array_filter($pullRequests, static fn (array $ofTask): bool => in_array($number, $ofTask, true)));
-
-        return [] === $tasks ? [$number] : $tasks;
     }
 
     // Each task once, also along a wait cycle, so a cycle ends the walk.

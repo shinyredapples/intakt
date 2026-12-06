@@ -211,6 +211,57 @@ final class GitHubWorkSourceTest extends KernelTestCase
         self::assertEquals(new Task(2, 'Task 2', 51, 'chore/tidy-up'), $pick->task);
     }
 
+    public function testAWaitOnASecondPullRequestThatLostWriteAccessSinceTheListingNoLongerPutsItsTaskFirst(): void
+    {
+        $this->reads->lists([
+            Issues::task(1),
+            Issues::task(2),
+            Issues::task(3, ['intakt'], with: ['body' => 'Waits for #52']),
+            Issues::pullRequest(50, 'Closes #1'),
+            Issues::pullRequest(51, 'Closes #2'),
+            Issues::pullRequest(52, 'Closes #2', 'bea'),
+        ]);
+        $source = $this->source();
+        self::assertSame(2, $source->queue('alpha')->ready()[0]->number);
+        $this->writers = ['ana'];
+        $this->reads->listsUnchanged();
+
+        self::assertSame(1, $source->queue('alpha')->ready()[0]->number);
+    }
+
+    public function testAWaitOnASecondPullRequestOnlyOnTheBranchOfATaskPicksThatTaskFirst(): void
+    {
+        $this->reads->lists([
+            Issues::task(1),
+            Issues::task(2),
+            Issues::task(3, ['intakt'], with: ['body' => 'Waits for #52']),
+            Issues::pullRequest(50, 'Closes #1'),
+            Issues::pullRequest(51, 'Closes #2'),
+            Issues::pullRequest(52, 'Another try'),
+        ]);
+        $this->branches->branchOf = [52 => 'feat/2-another-try'];
+
+        $pick = $this->source()->nextWork('alpha', WorkerState::Free);
+
+        self::assertEquals(new Task(2, 'Task 2', 51, 'chore/tidy-up'), $pick->task);
+    }
+
+    public function testAWaitOnItsOwnPullRequestThatAlsoClosesAnotherTaskPicksByNumber(): void
+    {
+        $this->reads->lists([
+            Issues::task(1),
+            Issues::task(2),
+            Issues::task(3, ['intakt'], with: ['body' => 'Waits for #52']),
+            Issues::pullRequest(50, 'Closes #1'),
+            Issues::pullRequest(51, 'Closes #2'),
+            Issues::pullRequest(52, 'Closes #2, closes #3'),
+        ]);
+
+        $pick = $this->source()->nextWork('alpha', WorkerState::Free);
+
+        self::assertEquals(new Task(1, 'Task 1', 50, 'chore/tidy-up'), $pick->task);
+    }
+
     public function testATaskPassedOverIsSkippedWithoutAnyCheckAndTheNextOneIsPicked(): void
     {
         $this->reads->lists([Issues::task(7), Issues::task(8)]);

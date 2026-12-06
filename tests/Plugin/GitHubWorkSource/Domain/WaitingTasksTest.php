@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubWorkSource\Domain;
 
+use Closure;
 use Intakt\Plugin\GitHubWorkSource\Domain\ItemReading;
 use Intakt\Plugin\GitHubWorkSource\Domain\QueuedIssue;
 use Intakt\Plugin\GitHubWorkSource\Domain\WaitingTasks;
@@ -19,51 +20,52 @@ final class WaitingTasksTest extends TestCase
 {
     public function testEveryTaskBehindATaskThroughTheWholeChainCounts(): void
     {
-        $counts = WaitingTasks::behind([$this->task(1), $this->task(2, [1]), $this->task(3, [2]), $this->task(4)], []);
+        $counts = WaitingTasks::behind([$this->task(1), $this->task(2, [1]), $this->task(3, [2]), $this->task(4)], $this->asWritten());
 
         self::assertSame([1 => 2, 2 => 1, 3 => 0, 4 => 0], $counts);
     }
 
-    public function testAWaitOnTheOpenPullRequestOfATaskCountsForThatTask(): void
+    public function testAWaitCountsForEveryTaskItStandsFor(): void
     {
-        $counts = WaitingTasks::behind([$this->task(1), $this->task(2, [50])], [1 => [50]]);
-
-        self::assertSame(1, $counts[1]);
-    }
-
-    public function testAWaitOnASecondPullRequestOfATaskCountsForThatTask(): void
-    {
-        $counts = WaitingTasks::behind([$this->task(1), $this->task(2), $this->task(3, [52])], [1 => [50], 2 => [51, 52]]);
-
-        self::assertSame([1 => 0, 2 => 1, 3 => 0], $counts);
-    }
-
-    public function testAWaitOnAPullRequestThatClosesTwoTasksCountsForBoth(): void
-    {
-        $counts = WaitingTasks::behind([$this->task(1), $this->task(2), $this->task(3, [50])], [1 => [50], 2 => [50]]);
+        $counts = WaitingTasks::behind([$this->task(1), $this->task(2), $this->task(3, [50])], static fn (QueuedIssue $waiting, int $number): array => 50 === $number ? [1, 2] : [$number]);
 
         self::assertSame([1 => 1, 2 => 1, 3 => 0], $counts);
     }
 
+    public function testAWaitThatStandsForNoTaskCountsForNone(): void
+    {
+        $counts = WaitingTasks::behind([$this->task(1), $this->task(2, [50])], static fn (QueuedIssue $waiting, int $number): array => []);
+
+        self::assertSame([1 => 0, 2 => 0], $counts);
+    }
+
     public function testATaskBehindADiamondOfWaitsCountsOnce(): void
     {
-        $counts = WaitingTasks::behind([$this->task(1), $this->task(2, [1]), $this->task(3, [1]), $this->task(4, [2, 3])], []);
+        $counts = WaitingTasks::behind([$this->task(1), $this->task(2, [1]), $this->task(3, [1]), $this->task(4, [2, 3])], $this->asWritten());
 
         self::assertSame([1 => 3, 2 => 1, 3 => 1, 4 => 0], $counts);
     }
 
-    public function testATaskWaitingOnItsOwnPullRequestDoesNotCountItself(): void
+    public function testATaskWaitingOnItselfDoesNotCountItself(): void
     {
-        $counts = WaitingTasks::behind([$this->task(1, [50])], [1 => [50]]);
+        $counts = WaitingTasks::behind([$this->task(1, [1])], $this->asWritten());
 
         self::assertSame([1 => 0], $counts);
     }
 
     public function testAWaitCycleCountsEachTaskOnce(): void
     {
-        $counts = WaitingTasks::behind([$this->task(1, [2]), $this->task(2, [1]), $this->task(3, [1])], []);
+        $counts = WaitingTasks::behind([$this->task(1, [2]), $this->task(2, [1]), $this->task(3, [1])], $this->asWritten());
 
         self::assertSame([1 => 2, 2 => 2, 3 => 0], $counts);
+    }
+
+    /**
+     * @return Closure(QueuedIssue, int): list<int>
+     */
+    private function asWritten(): Closure
+    {
+        return static fn (QueuedIssue $waiting, int $number): array => [$number];
     }
 
     /**
