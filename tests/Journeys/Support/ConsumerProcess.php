@@ -117,40 +117,10 @@ final class ConsumerProcess
         return $this->killRefusal;
     }
 
-    // As Docker ends a container once the entrypoint's grace is over: the consumer is stopped first and never resumed, so it cannot settle the messages of the workers killed under it, then each recorded worker is killed and the consumer last. Returns false, with the consumer resumed so that a later signal still ends it, when a step cannot be done; killRefusal() names the step.
-    /**
-     * @param list<RecordedProcess> $workers
-     */
-    public function killedWithItsWorkers(array $workers): bool
+    // Null once it has ended (Process answers so); our own child, so the PID stays ours until this process reaps it.
+    public function pid(): ?int
     {
-        $consumer = $this->recordedConsumer();
-
-        if (!$consumer instanceof RecordedProcess) {
-            $this->killRefusal = 'the consumer has ended';
-
-            return false;
-        }
-
-        if (!$this->stoppedForGood($consumer)) {
-            $this->killRefusal = $this->lastCheck;
-
-            return false;
-        }
-
-        if (!array_all($workers, fn (RecordedProcess $worker): bool => $this->killWorker($worker->pid, $worker->started))) {
-            $this->resume([$consumer]);
-
-            return false;
-        }
-
-        if (!($this->send)($consumer->pid, SIGKILL)) {
-            $this->resume([$consumer]);
-            $this->killRefusal = 'SIGKILL not sent to the consumer';
-
-            return false;
-        }
-
-        return true;
+        return $this->process->getPid();
     }
 
     private function isKilled(int $pid, int $processStart): bool
@@ -182,21 +152,6 @@ final class ConsumerProcess
         return [] === $alive;
     }
 
-    // Resumed again when it never reads as stopped, because a consumer left stopped could not end on a later signal.
-    private function stoppedForGood(RecordedProcess $consumer): bool
-    {
-        if (!($this->send)($consumer->pid, SIGSTOP)) {
-            return $this->refusedAs('SIGSTOP not sent', $consumer, ($this->entryOf)($consumer->pid));
-        }
-
-        if ($this->readsAsStopped($consumer)) {
-            return true;
-        }
-
-        $this->resume([$consumer]);
-
-        return false;
-    }
 
     // From the consumer's child down to the worker, or empty when the PID is not the recorded worker, because the stop must start at the top so no level can respawn the one below.
     /**

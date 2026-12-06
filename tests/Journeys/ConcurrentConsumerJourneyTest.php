@@ -24,9 +24,11 @@ use Intakt\Plugin\SymfonyAiVendor\Contract\SymfonyAiVendorServices;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\VendorAccountLimit;
 use Intakt\Tests\Journeys\Support\CallRecords;
 use Intakt\Tests\Journeys\Support\ConsumerProcess;
+use Intakt\Tests\Journeys\Support\ContainerEnd;
 use Intakt\Tests\Journeys\Support\InstanceDatabase;
 use Intakt\Tests\Journeys\Support\JourneyTestCase;
 use Intakt\Tests\Journeys\Support\MonotonicSeconds;
+use Intakt\Tests\Journeys\Support\ProcParents;
 use Intakt\Tests\Journeys\Support\RecordedProcess;
 use Intakt\Tests\Journeys\Support\ReviewServer;
 use Intakt\Tests\Journeys\Support\ScriptDirectory;
@@ -62,9 +64,9 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     private const float STOP_SECONDS = 30.0;
     private const string APPROVAL = '{"findings":[],"verdict":"approve","resolved":[],"follow_ups":[]}';
 
-    // The 8 seconds docker/entrypoint.sh waits after its SIGTERM before it kills what still runs.
+    // Eight seconds, because docker/entrypoint.sh waits that long after its SIGTERM before it kills what still runs.
     private const float ENTRYPOINT_GRACE_SECONDS = 8.0;
-    // Docker's default stop timeout, after which it kills the whole container.
+    // Ten seconds, because Docker kills the whole container once its default stop timeout is over.
     private const float DOCKER_STOP_SECONDS = 10.0;
     // Two seconds for the calls of the consumers started late, because their workers read the script afresh and the journey must stay within its 240 seconds.
     private const float SHORT_WEIGHT_SECONDS = 2.0;
@@ -426,7 +428,9 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
             $consumer->signal(SIGTERM);
 
             self::assertNull($consumer->endedWithin(self::ENTRYPOINT_GRACE_SECONDS), 'the consumer ended on SIGTERM alone although its reviewers were still in their calls');
-            self::assertTrue($consumer->killedWithItsWorkers($this->workersOf(array_slice($scripts->calls(), $before))), 'the consumer was not killed with its workers: '.$consumer->killRefusal());
+            $end = new ContainerEnd($consumer, new MonotonicClock(), new ProcParents()->entryOf(...));
+
+            self::assertTrue($end->killedWithItsWorkers($this->workersOf(array_slice($scripts->calls(), $before))), 'the consumer was not killed with its workers: '.$end->refusal());
 
             $ended = $consumer->endedWithin(self::DOCKER_STOP_SECONDS);
         } finally {
