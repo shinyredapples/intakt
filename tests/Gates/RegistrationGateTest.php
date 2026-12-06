@@ -167,7 +167,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $this->replaceIn($sandbox->root.'/src/Kernel.php', 'protected function configureContainer', "public static bool \$bootRoutesLoaded = false;\n\n    public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n        self::\$bootRoutesLoaded = true;\n    }\n\n    protected function configureContainer");
         $sandbox->write('config/routes/replace.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    if (!\\Fixture\\Kernel::\$bootRoutesLoaded) {\n        \$routes->add('probe_show_probe', '/probe')->controller('".self::CONTROLLER."')->defaults(['source' => 'config']);\n    }\n};\n");
 
-        self::assertSame(['The routes "probe_show_probe" differ between loads of the route collection (the console\'s listing, the load while the kernel booted, the load the gate made), so the gate cannot judge a route collection that changes between loads. Make the routes the same on every load.'],$sandbox->gateResult(new RegistrationGate())->findings);
+        self::assertSame(['The routes "probe_show_probe" differ between loads of the route collection (the console\'s listing, the load while the kernel booted, the load the gate made), so the gate cannot judge a route collection that changes between loads. Make the routes the same on every load.'], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     public function testARouteThatTheKernelLoadedWhileBootingButNotOnTheGatesLoadFailsTheGateAsACollectionThatChangesBetweenLoads(): void
