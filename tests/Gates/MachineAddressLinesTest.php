@@ -68,6 +68,11 @@ final class MachineAddressLinesTest extends TestCase
         yield 'an address in Markdown emphasis' => ['Database address: _10.1.2.3_', 'private network address 10.1.2.3'];
         yield 'parent segments after a quoted name with a space' => ['cd "/tmp/build cache/../../srv/example"', 'machine path /srv/example'];
         yield 'parent segments after a name with a plus sign' => ['cd /tmp/build+cache/../../srv/example', 'machine path /srv/example'];
+        yield 'a dot segment after a local file host' => ['file://localhost/./root/x', 'machine path /root/x'];
+        yield 'a parent segment after a local file host' => ['file://localhost/../srv/example', 'machine path /srv/example'];
+        yield 'a parent segment after an upper-case local file host' => ['FILE://LOCALHOST/tmp/../opt/x', 'machine path /opt/x'];
+        yield 'a doubled separator and a dot after a local file host' => ['file://localhost//./home/x', 'machine path /home/x'];
+        yield 'a parent segment after an empty file authority' => ['file:///tmp/../srv/example', 'machine path /srv/example'];
         yield 'parent segments after a path in bold' => ['**/tmp/x/../../srv/example', 'machine path /srv/example'];
         yield 'an extra separator after a local file URL' => ['FILE://LOCALHOST//srv/example', 'machine path /srv/example'];
     }
@@ -108,6 +113,8 @@ final class MachineAddressLinesTest extends TestCase
         yield 'a database URL logging in as root' => ['DATABASE_URL: mysql://root@db:3306/intakt'];
         yield 'a root user in a quoted URL' => ['"mariadb://root@localhost/app"'];
         yield 'a path inside a URL' => ['https://x.com/home and http://localhost/root'];
+        yield 'parent segments after a web localhost' => ['https://localhost/tmp/../srv/example'];
+        yield 'parent segments after a file URL host other than localhost' => ['file://localhostx/../srv/example'];
         yield 'a longer directory name' => ['/rootfs, /root-ca and /homes/x'];
         yield 'a relative path' => ['tests/home/x and var/srv/x'];
         yield 'the container home' => ['mkdir /home/ci'];

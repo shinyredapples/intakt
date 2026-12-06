@@ -279,7 +279,7 @@ Columns: the key, the element that holds focus afterwards, the result read from 
 
 ## The exact scripts
 
-Run as `node walk.js http://localhost:7780` (Playwright with the headless Chromium shell; the files live outside the repository, side by side; the install runs on a SQLite file with `INTAKT_CONFIG=config/intakt.example.yaml`).
+Run as `node walk.js http://localhost:7780` (Playwright with the headless Chromium shell; the files live outside the repository, side by side, in a folder where `npm install playwright` ran, so `require('playwright')` resolves; the install runs on a SQLite file with `INTAKT_CONFIG=config/intakt.example.yaml`).
 
 ### seed.php
 
