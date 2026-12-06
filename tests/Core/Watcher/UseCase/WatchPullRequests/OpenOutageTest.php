@@ -70,7 +70,7 @@ final class OpenOutageTest extends TestCase
     {
         $ledger = $this->createMock(Ledger::class);
         $ledger->expects(self::once())->method('append')
-            ->with(self::callback(static fn (LedgerEvent $event): bool => OutageBegan::SUBJECT === $event->subject && 'began-row' === json_decode($event->payload, true)['ends']))
+            ->with(self::callback(static fn (LedgerEvent $event): bool => OutageBegan::SUBJECT === $event->subject && str_contains($event->payload, '"ends":"began-row"')))
             ->willReturn(AppendResult::appended(new UuidV7()));
 
         new WatcherLedger($ledger)->outageEnded('began-row', new DateTimeImmutable('2026-12-06T10:00:00Z'));
@@ -78,7 +78,7 @@ final class OpenOutageTest extends TestCase
 
     private function ledgerWith(?RecordedEvent $began, ?RecordedEvent $ended): Ledger
     {
-        $ledger = $this->createStub(Ledger::class);
+        $ledger = self::createStub(Ledger::class);
         $ledger->method('newestOfKindAbout')->willReturnCallback(static fn (LedgerEventKind $kind): ?RecordedEvent => LedgerEventKind::OutageBegan === $kind ? $began : $ended);
 
         return $ledger;

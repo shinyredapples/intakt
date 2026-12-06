@@ -123,8 +123,7 @@ final readonly class WatcherLedger
         $this->append(LedgerEventKind::OutageEnded, ['reachability' => Reachability::Online->value, 'since' => $now->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM), 'ends' => $began], OutageBegan::SUBJECT);
     }
 
-    // Read from the ledger and not from the waiting steps, because a queued delivery can finish the last interrupted step before a check passes, and the outage it began must still end.
-    // The newest outage_began is open until an outage_ended names it, because the ids of two rows written in the same millisecond by two workers do not tell which came first.
+    // Read from the ledger and not from the waiting steps, because a delivery can finish the last interrupted step before a check passes; open until an outage_ended names it, because ids of two rows of one millisecond do not tell which came first.
     public function openOutage(): ?string
     {
         $began = $this->ledger->newestOfKindAbout(LedgerEventKind::OutageBegan, OutageBegan::SUBJECT);
