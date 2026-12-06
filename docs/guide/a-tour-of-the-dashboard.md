@@ -258,9 +258,7 @@ Anything Intakt or its Maintainer can settle never shows here.
 
 **The Waiting on you page.** **Waiting on you** in the menu opens a page with the octopus, how many things need you and one card each, oldest first. Today it lists handed-over tasks and usage outages (Intakt has not read how much of an AI account's limit is used for 3 hours).
 
-A task is handed over when its pull request used all its rework runs. Its card shows the Developer, the issue, project and cause. Once the hand-over is done, it says Intakt labelled the issue `intakt:needs-you` and commented once. Until then it says the hand-over is not finished and the label or comment is not written yet (the next rework request finishes it). It links to the board, counts in **Needs you** and **You**, and leaves when the task is built again.
-
-A pull request gets one hand-over card until Intakt builds its task again: a commit you push to it at the limit adds no second card or comment.
+A task is handed over once when its pull request used all its rework runs. Its card shows the Developer, issue, project and cause, and says Intakt labelled the issue `intakt:needs-you` and commented, or until then that the hand-over is not finished. It links to the board, counts in **Needs you** and **You**, and leaves when the task is built again.
 
 An outage card shows the Maintainer (the tortoise, named beside it), says what is wrong, how long it has waited and what happens meanwhile (at most one call at a time starts on that account, and none while one of its windows stands at its limit, so builds queue), and offers one tap, saying what happens next: **Open the provider's status page** (or **See the queue on the board**, for a provider without one).
 
