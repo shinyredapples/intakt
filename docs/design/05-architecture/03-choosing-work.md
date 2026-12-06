@@ -29,7 +29,7 @@ How a task (its issue on the forge) becomes a build. Every step is cheap and run
 
    **Two limits hold the builders, and they count different heads.** The review cap counts only heads waiting for a reviewer or in review; a head waiting for CI, for a CI runner or for landing does not count, because no reviewer can move it.
 
-   **The limit on heads in flight follows the builders.** It is a per-project setting: by default the number of build slots the project can use, and 0 turns it off. It counts every open pull request of the project not merged yet, whatever it waits for, also one a person opened, but no draft and none the owner parked (its task's `ready` taken off, below). Setting it back to twice the review cap restores the earlier default.
+   **The limit on heads in flight follows the builders.** It is a per-project setting: by default the number of build slots the project can use, and 0 turns it off. It counts every open pull request of the project not merged yet, whatever it waits for, also one a person opened, whatever its branch is named, but no draft: a draft is how the owner parks a pull request. Setting it back to twice the review cap restores the earlier default.
 
    A build starts only while both limits admit it, with two exceptions. One `priority:urgent` build may start past the review cap, as above. A rework or a merge of main of an open pull request replaces a head already counted, so it starts at the in-flight limit: otherwise a limit filled with heads that need work would hold the very builds that let them merge. Only a fresh build is held by the in-flight limit.
 

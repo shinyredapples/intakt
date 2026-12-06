@@ -143,11 +143,9 @@ Anything else (the slot holds another task, the task is not `building`, the park
 
 `Infrastructure\LedgerOpenPullRequestCounts::limitOf()` reads null as the build slots (`intakt.build.slots`), because every slot may build for one project. Setting the limit to twice the review cap restores the default the design had before (issue #4460, decision 5).
 
-**The count.** `WorkSource::openPullRequestCount(project)` counts every open pull request of the project, also one a person opened, but no draft (`BranchPullRequest::$draft`, GitHub's `draft`, required in the branch listing) and none on the branch of a task the owner parked.
+**The count.** `WorkSource::openPullRequestCount(project)` counts every open pull request of the project, whoever opened it and whatever its branch is named. Drafts are not counted (`BranchPullRequest::$draft`, GitHub's `draft`, required in the branch listing), because a draft is how the owner parks a pull request. No label of an issue is read for the count.
 
-A task is parked when the open issue lacks the eligibility label now (`IntakePlan::$unlabeled`) and its history shows an account with write access took that label off last (`IssueHistory::$removals`, `LabelRemoval`). An issue that never carried the label, or carries it beside `idea`, parks nothing, so a person's pull request on its branch counts. Only an issue a counted pull request's branch names has its history read.
-
-GitHub's work source reads it from the branch listing checked against the tick's complete listing, so a listing that came back short, a failed read (a history read included) or a pull request the pages skipped answers null.
+GitHub's work source reads it from the branch listing checked against the tick's complete listing, so a listing that came back short, a failed read or a pull request the pages skipped answers null.
 
 **The hold.** `UseCase\FillBuildSlot\HeadsInFlightCheck` holds fresh builds only (`Task::$reworkOf` null): a rework or a merge of main replaces a head already counted, so it starts at the limit. `FillBuildSlotHandler` asks it before it claims a new task, never for a rework. With the limit off it still counts and records, so the project page has a current total, but it never holds, also when the count is null.
 
@@ -171,6 +169,6 @@ The in-flight limit, in forced order on SQLite (`tests/Core/Lanes/UseCase/FillBu
 
 A negative or non-whole limit stops the boot (`tests/Core/Lanes/Infrastructure/HeadsInFlightConfigurationTest.php`, `tests/Application/ProjectTiersTest.php`).
 
-The count on recorded forge answers in `tests/Plugin/GitHubWorkSource/GitHubWorkSourceTest.php` (drafts and parked pull requests left out; a person's counted, also on the branch of an issue that never had the label, of an idea that still has it, or of one a non-writer took it off; a short or failed read gives null); the project page line, with and without a limit, in `tests/Core/Dashboard/UseCase/ShowProjectControllerTest.php`.
+The count on recorded forge answers in `tests/Plugin/GitHubWorkSource/GitHubWorkSourceTest.php` (drafts left out, also on the branch of an unlabelled issue; a person's counted, also on a task-shaped branch of an unlabelled issue; one for an issue labelled `idea` counted; a short or failed read gives null); the project page line, with and without a limit, in `tests/Core/Dashboard/UseCase/ShowProjectControllerTest.php`.
 
 The rules and the machine: `tests/Core/Lanes/Domain/ReviewCapTest.php`, `tests/Core/Lanes/Domain/HeadsInFlightLimitTest.php`, `tests/Core/Lanes/Infrastructure/LaneTaskStateMachineTest.php` (every transition and every refused one), `tests/Core/Lanes/Domain/LaneTaskPersistenceTest.php` (the place survives a reload, on SQLite).
