@@ -23,21 +23,18 @@ final readonly class TaskAdmission
 
     public function taskOf(BuildTaskRequest $request): ListedIssue|string
     {
-        $task = $this->reworkedTaskOf($request);
+        $task = $this->openTaskOf($request);
 
         return $task instanceof ListedIssue ? $this->withoutOpenPullRequest($request, $task) : $task;
     }
 
-    // The task the rework was assembled with, never the issue read again, so the brief and the check use the text the input was assembled and shown with; the read still refuses a task that is closed or split since.
+    // The task the rework input read as open and was assembled with, never the issue read again, so the brief is the text the input showed and a forge failure here cannot use up an accepted run; without the open pull request check, because a rework builds the task again for exactly its open pull request.
     public function reworkOf(BuildTaskRequest $request, ListedIssue $task): ListedIssue|string
     {
-        $read = $this->reworkedTaskOf($request);
-
-        return $read instanceof ListedIssue ? $task : $read;
+        return $this->unsplit($request, $task);
     }
 
-    // Without the open pull request check, because a rework builds the task again for exactly its open pull request.
-    private function reworkedTaskOf(BuildTaskRequest $request): ListedIssue|string
+    private function openTaskOf(BuildTaskRequest $request): ListedIssue|string
     {
         try {
             $issue = $this->issues->readOpen($request->project, $request->issue);
@@ -49,6 +46,11 @@ final readonly class TaskAdmission
             return sprintf('project "%s" has no open issue %d', $request->project, $request->issue);
         }
 
+        return $this->unsplit($request, $issue);
+    }
+
+    private function unsplit(BuildTaskRequest $request, ListedIssue $issue): ListedIssue|string
+    {
         // Checked at admission as well as at intake, because an operator can name any open issue and the umbrella is never built: docs/design/05-architecture/03-choosing-work.md
         if ($this->umbrellas->of($request->project)->contains($request->issue)) {
             return sprintf('issue %d of project "%s" is split into parts, which are built in its place', $request->issue, $request->project);

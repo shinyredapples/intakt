@@ -1949,13 +1949,14 @@ final class BuildTaskTest extends TestCase
         self::assertSame(['task'], array_column($this->stepsIn($ledger), 'step'));
     }
 
-    public function testAReworkOfATaskThatIsNoLongerOpenEndsAtTheTaskStep(): void
+    public function testAReworkOfAnUmbrellaEndsAtTheTaskStep(): void
     {
+        $this->umbrellas = new UmbrellaTasks(7);
         $ledger = new InMemoryLedger();
 
-        $outcome = $this->taskOf($ledger, [])->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
+        $outcome = $this->taskOf($ledger, [Issues::task(7)])->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
 
-        self::assertSame([BuildStep::Task, 'project "alpha" has no open issue 7'], [$outcome->last, $outcome->failure]);
+        self::assertSame([BuildStep::Task, 'issue 7 of project "alpha" is split into parts, which are built in its place'], [$outcome->last, $outcome->failure]);
         self::assertDirectoryDoesNotExist($this->mirrors);
     }
 

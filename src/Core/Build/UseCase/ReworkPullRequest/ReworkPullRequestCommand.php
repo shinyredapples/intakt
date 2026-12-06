@@ -134,7 +134,8 @@ final readonly class ReworkPullRequestCommand
             return Command::FAILURE;
         }
 
-        return $this->reported($io, $outcome, sprintf('rework pushed: the new head is on %s, the branch of pull request %d', $request->branch, $input->number));
+        // Escaped, because git accepts "<" and ">" in a branch name, which the formatter would read as a tag.
+        return $this->reported($io, $outcome, sprintf('rework pushed: the new head is on %s, the branch of pull request %d', OutputFormatter::escape($request->branch), $input->number));
     }
 
     // Fixed words for a question, never the question, because the builder wrote it.

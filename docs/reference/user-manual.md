@@ -2115,7 +2115,7 @@ If the task, its branch or the forge cannot be read, or the ledger refuses the `
 
 Then it runs the steps of `intakt:build:task` on the pull request's branch: task, mirror, clone, build job, hand-back check, pre-push check and push. The build job starts at the sent-back head and gets the input above, with the task as it was read for the input.
 
-When the branch moved after the decision, the clone step fails and no build job runs, so feedback on one head is never applied to another. There is no pull request step: the pull request keeps its title and text, and shows the new head.
+When the branch moved or was deleted after the decision, the clone step fails and no build job runs, so feedback on one head is never applied to another. There is no pull request step: the pull request keeps its title and text, and shows the new head.
 
 It prints each step that passed, then `rework pushed: the new head is on <branch>, the branch of pull request <n>` and exits with 0. A failed step prints `<step> failed: <reason>` and exits with 1, and a parked task prints the parking line as `intakt:build:task` does.
 

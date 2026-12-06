@@ -271,6 +271,29 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertStringContainsString("failed checks\n".$prompt."\ntask passed\n", $display);
     }
 
+    public function testTheReworkReadsTheTaskOnceSoAForgeFailureAfterTheInputCannotUseUpTheAcceptedRun(): void
+    {
+        $this->openedHere();
+
+        $tester = $this->rework();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame(1, $this->taskReads);
+    }
+
+    public function testTheSuccessLineShowsABranchNameHoldingFormatterTagsAsItsLiteralText(): void
+    {
+        $this->openedHere();
+        $branch = 'feat/<info>seven</info>';
+        $payload = ['project' => 'acme', 'branch' => $branch, 'head' => self::HEAD, 'change' => self::PULL, 'opening' => Opening::UpdatedOwn->value];
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
+
+        $tester = $this->rework();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertStringContainsString('the new head is on '.$branch.', the branch of pull request 7', $tester->getDisplay());
+    }
+
     public function testARemoteOutsideTheConfiguredRepositoryIsRefusedBeforeTheDecisionAndCountsNoRun(): void
     {
         $this->openedHere();

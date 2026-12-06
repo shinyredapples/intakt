@@ -130,6 +130,22 @@ final class MakeBuildCloneTest extends TestCase
         $this->buildClones()->make('alpha', new TaskBranch('feat/gone', head: str_repeat('a', 40)), $this->clone);
     }
 
+    public function testADeletedBranchWhoseAskedHeadMainNowHoldsIsRefusedAndNoCloneFolderIsLeft(): void
+    {
+        $asked = $this->givenABranch('feat/task', 'b.txt');
+        self::assertTrue($this->git($this->remote->path, 'merge', '--ff-only', 'feat/task')->isSuccessful());
+        self::assertTrue($this->git($this->remote->path, 'branch', '-D', 'feat/task')->isSuccessful());
+        $this->givenTheMirror();
+
+        $this->expectExceptionObject(BuildCloneNotMade::at($this->clone, sprintf('the mirror holds no branch feat/task at the head %s the build was asked to start at', $asked)));
+
+        try {
+            $this->buildClones()->make('alpha', new TaskBranch('feat/task', head: $asked), $this->clone);
+        } finally {
+            self::assertDirectoryDoesNotExist($this->clone);
+        }
+    }
+
     public function testTheBuildCloneNamesNoRemoteAndLeavesNoFetchHead(): void
     {
         $this->givenABranch('feat/task', 'b.txt');
