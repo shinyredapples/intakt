@@ -219,7 +219,7 @@ final class UmbrellaClosingTest extends TestCase
         $parts = self::createStub(TaskParts::class);
         $parts->method('isFiledPartOf')->willReturnCallback(fn (string $project, int $issue, string $splitKey): bool => in_array($issue, $this->filedParts, true) && $splitKey === $this->filedKey);
 
-        return new UmbrellaClosing(new RecordedSplitUmbrellas($this->ledger), $parts, $this->closes, $this->logger)->closeFinished('alpha', new IntakePlan([], [], [], [], [], [], array_values($open), [], 'intakt'));
+        return new UmbrellaClosing(new RecordedSplitUmbrellas($this->ledger), $parts, $this->closes, $this->logger)->closeFinished('alpha', new IntakePlan([], [], [], [], [], [], array_values($open)));
     }
 
     private function splitOf7(): FinishedSplit

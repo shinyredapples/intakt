@@ -61,9 +61,7 @@ final readonly class IntakeRules
 
         $openPullRequests = array_map(static fn (QueuedIssue $item): int => $item->number(), array_values(array_filter($items, static fn (QueuedIssue $item): bool => $item->isPullRequest())));
 
-        $unlabeled = array_values(array_filter($items, fn (QueuedIssue $item): bool => !$item->isPullRequest() && !$item->hasLabel($this->eligibilityLabel)));
-
-        return new IntakePlan($ready, $held, $pullRequests, $dependsOn, $openPullRequests, $closingPullRequests, array_keys($open), $unlabeled, $this->eligibilityLabel);
+        return new IntakePlan($ready, $held, $pullRequests, $dependsOn, $openPullRequests, $closingPullRequests, array_keys($open));
     }
 
     private function isCandidate(QueuedIssue $item): bool

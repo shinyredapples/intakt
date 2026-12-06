@@ -9,7 +9,6 @@ use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Contract\BranchPullRequest;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
-use Intakt\Plugin\GitHubForge\Contract\LabelRemoval;
 use Intakt\Plugin\GitHubForge\Contract\SteeringAccounts;
 use Intakt\Plugin\GitHubForge\Contract\TrustNotChecked;
 use Intakt\Plugin\GitHubWorkSource\Domain\ClosedUmbrellas;
@@ -21,7 +20,6 @@ use Intakt\Plugin\GitHubWorkSource\Domain\OpenPullRequestWork;
 use Intakt\Plugin\GitHubWorkSource\Domain\ProjectHeldByAnotherWriter;
 use Intakt\Plugin\GitHubWorkSource\Domain\QueuedIssue;
 use Intakt\Plugin\GitHubWorkSource\Domain\QueueOrder;
-use Intakt\Plugin\GitHubWorkSource\Domain\TaskBranchName;
 use Intakt\Plugin\GitHubWorkSource\Domain\Vouching;
 use Intakt\Plugin\GitHubWorkSource\Domain\WaitingTasks;
 use Intakt\Plugin\WorkSource\Contract\HeldTask;
@@ -136,16 +134,15 @@ final readonly class GitHubWorkSource implements WorkSource
         }
 
         try {
-            $open = array_values(array_filter($this->pullRequests->openOf($project, $plan), static fn (BranchPullRequest $pull): bool => !$pull->draft));
-            $parked = $this->parkedTasksOf($project, $plan, $open);
-        } catch (ForgeReadFailed|ForgeRateLimited|TrustNotChecked $failure) {
+            $open = $this->pullRequests->openOf($project, $plan);
+        } catch (ForgeReadFailed|ForgeRateLimited $failure) {
             $this->logger->warning('The open pull requests of project {project} could not be counted, so no new task of it starts: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
             return null;
         }
 
-        // Parked only by its task's branch, because a person's pull request that closes a parked task by keyword from another branch is still a head in flight.
-        return count(array_filter($open, static fn (BranchPullRequest $pull): bool => !array_any($parked, static fn (int $task): bool => TaskBranchName::names($pull->branch, $task))));
+        // Only a draft is left out, because a draft is how the owner parks a pull request; whoever opened one and whatever its branch, it is a head in flight.
+        return count(array_filter($open, static fn (BranchPullRequest $pull): bool => !$pull->draft));
     }
 
     public function failedForGood(string $project, int $number, string $reason): void
@@ -159,34 +156,6 @@ final readonly class GitHubWorkSource implements WorkSource
         $plan = $this->listing->planOf($project);
 
         return $plan instanceof IntakePlan ? $this->umbrellas->closeFinished($project, $plan) : null;
-    }
-
-    // Parked only when the history shows an account with write access took the eligibility label off last, because an issue that never carried it, or carries it beside `idea`, is not one the owner held, and a person's pull request on its branch is still a head in flight. Only an issue a counted pull request sits on the branch of is read, because each read is a forge call.
-    /**
-     * @param list<BranchPullRequest> $open
-     *
-     * @return list<int>
-     *
-     * @throws ForgeReadFailed
-     * @throws ForgeRateLimited
-     * @throws TrustNotChecked
-     */
-    private function parkedTasksOf(string $project, IntakePlan $plan, array $open): array
-    {
-        $steers = $this->accessAskedOncePerAccount($project);
-        $parked = [];
-        foreach ($plan->unlabeled as $issue) {
-            if (!array_any($open, static fn (BranchPullRequest $pull): bool => TaskBranchName::names($pull->branch, $issue->number()))) {
-                continue;
-            }
-
-            $removals = $this->histories->of($project, $issue->number(), $issue->updatedAt())->removals;
-            if (array_any($removals, static fn (LabelRemoval $removal): bool => $removal->label === $plan->eligibilityLabel && $steers($removal->removedBy))) {
-                $parked[] = $issue->number();
-            }
-        }
-
-        return $parked;
     }
 
     // Nothing rather than an order from part of the pull requests, because a task whose pull request was left out would be taken for a new one and a wait on it would rank no task.

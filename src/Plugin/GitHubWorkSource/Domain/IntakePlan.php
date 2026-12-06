@@ -6,7 +6,7 @@ namespace Intakt\Plugin\GitHubWorkSource\Domain;
 
 final readonly class IntakePlan
 {
-    // The waits of each ready task as the rules resolved them, a trusted pull request standing for the tasks it closes, because the pick checks later failures against those and not against the raw numbers. The open issues without the eligibility label are only candidates for parked tasks: one is parked when its history shows an account with write access took the label off.
+    // The waits of each ready task as the rules resolved them, a trusted pull request standing for the tasks it closes, because the pick checks later failures against those and not against the raw numbers.
     /**
      * @param list<QueuedIssue>     $ready
      * @param list<HeldIssue>       $held
@@ -15,7 +15,6 @@ final readonly class IntakePlan
      * @param list<int>             $openPullRequests
      * @param array<int, list<int>> $closingPullRequests
      * @param list<int>             $open
-     * @param list<QueuedIssue>     $unlabeled
      */
     public function __construct(
         public array $ready,
@@ -25,8 +24,6 @@ final readonly class IntakePlan
         public array $openPullRequests,
         public array $closingPullRequests,
         public array $open,
-        public array $unlabeled,
-        public string $eligibilityLabel,
     ) {
     }
 

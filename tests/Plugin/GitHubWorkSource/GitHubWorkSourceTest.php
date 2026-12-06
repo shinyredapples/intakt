@@ -33,7 +33,6 @@ use Intakt\Plugin\GitHubForge\Contract\IssueListing;
 use Intakt\Plugin\GitHubForge\Contract\IssueReads;
 use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
 use Intakt\Plugin\GitHubForge\Contract\LabelApplication;
-use Intakt\Plugin\GitHubForge\Contract\LabelRemoval;
 use Intakt\Plugin\GitHubForge\Contract\MilestoneReads;
 use Intakt\Plugin\GitHubForge\Contract\SteeringAccounts;
 use Intakt\Plugin\GitHubForge\Contract\TaskParts;
@@ -146,8 +145,6 @@ final class GitHubWorkSourceTest extends KernelTestCase
     /** @var list<int> */
     private array $historiesRead = [];
     private ?Closure $duringHistory = null;
-    /** @var array<int, list<LabelRemoval>> */
-    private array $removalsOf = [];
     private ?TrustNotChecked $accessFailure = null;
 
     public function testAWorkerThatWillNotTakeWorkMakesNoForgeCall(): void
@@ -652,16 +649,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
         self::assertSame(2, $this->source()->openPullRequestCount('alpha'));
     }
 
-    public function testThePullRequestOfATaskTheOwnerTookTheLabelOffIsNotCounted(): void
-    {
-        $this->branches->branchOf = [12 => 'feat/7-add-intake', 13 => 'feat/8-add-review'];
-        $this->removalsOf = [7 => [new LabelRemoval('intakt', 'ana')]];
-        $this->reads->lists([Issues::task(7, []), Issues::task(8), Issues::pullRequest(12, '', 'someone-without-access'), Issues::pullRequest(13, '')]);
-
-        self::assertSame(1, $this->source()->openPullRequestCount('alpha'));
-    }
-
-    public function testAPersonsPullRequestOnTheBranchOfAnIssueThatNeverHadTheLabelIsCounted(): void
+    public function testAPersonsPullRequestOnATaskShapedBranchOfAnUnlabelledIssueIsCounted(): void
     {
         $this->branches->branchOf = [12 => 'fix/7-typo'];
         $this->reads->lists([Issues::task(7, []), Issues::pullRequest(12, '', 'someone-without-access')]);
@@ -669,32 +657,21 @@ final class GitHubWorkSourceTest extends KernelTestCase
         self::assertSame(1, $this->source()->openPullRequestCount('alpha'));
     }
 
-    public function testAPullRequestOnTheBranchOfAnIdeaThatStillCarriesTheLabelIsCounted(): void
+    public function testAPullRequestForAnIssueLabelledIdeaIsCounted(): void
     {
         $this->branches->branchOf = [12 => 'feat/7'];
-        $this->reads->lists([Issues::task(7, ['intakt', 'idea']), Issues::pullRequest(12, '')]);
+        $this->reads->lists([Issues::task(7, ['intakt', 'idea']), Issues::pullRequest(12, 'Closes #7')]);
 
         self::assertSame(1, $this->source()->openPullRequestCount('alpha'));
     }
 
-    public function testALabelTakenOffByAnAccountWithoutWriteAccessParksNoPullRequest(): void
+    public function testADraftPullRequestIsNotCountedEvenOnTheBranchOfAnUnlabelledIssue(): void
     {
-        $this->branches->branchOf = [12 => 'feat/7'];
-        $this->removalsOf = [7 => [new LabelRemoval('intakt', 'mallory')]];
-        $this->reads->lists([Issues::task(7, []), Issues::pullRequest(12, '')]);
+        $this->branches->branchOf = [12 => 'feat/7', 13 => 'feat/8'];
+        $this->branches->drafts = [12];
+        $this->reads->lists([Issues::task(7, []), Issues::task(8, []), Issues::pullRequest(12, ''), Issues::pullRequest(13, '')]);
 
         self::assertSame(1, $this->source()->openPullRequestCount('alpha'));
-    }
-
-    public function testAHistoryOfAnUnlabeledTaskThatCannotBeReadCountsNoOpenPullRequests(): void
-    {
-        $this->branches->branchOf = [12 => 'feat/7'];
-        $this->reads->lists([Issues::task(7, []), Issues::pullRequest(12, '')]);
-        $this->historyFailure = new ForgeReadFailed('GitHub changed #7 after it was listed.');
-        $this->historyFailureOf = 7;
-
-        self::assertNull($this->source()->openPullRequestCount('alpha'));
-        self::assertSame('GitHub changed #7 after it was listed.', $this->onlyLog()['context']['reason'] ?? null);
     }
 
     public function testNoOpenPullRequestCountsZero(): void
@@ -1261,7 +1238,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
 
             $listed = $this->reads->lastListed[$number];
 
-            return new IssueHistory($this->editorOf[$number] ?? $this->editor, array_map(fn (string $label): LabelApplication => new LabelApplication($label, $this->appliersOf[$number][$label] ?? $this->labelApplier), $this->appliedInOrder ?? [...$listed->labels]), $this->editedBodies[$number] ?? $listed->body, $listed->labels, $this->removalsOf[$number] ?? []);
+            return new IssueHistory($this->editorOf[$number] ?? $this->editor, array_map(fn (string $label): LabelApplication => new LabelApplication($label, $this->appliersOf[$number][$label] ?? $this->labelApplier), $this->appliedInOrder ?? [...$listed->labels]), $this->editedBodies[$number] ?? $listed->body, $listed->labels);
         });
 
         return $this->sourceOver($this->reads, $histories);

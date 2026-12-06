@@ -15,7 +15,6 @@ use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistory;
 use Intakt\Plugin\GitHubForge\Contract\IssueLabels;
 use Intakt\Plugin\GitHubForge\Contract\LabelApplication;
-use Intakt\Plugin\GitHubForge\Contract\LabelRemoval;
 use JsonException;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 
@@ -86,10 +85,7 @@ final readonly class GitHubIssueHistories implements IssueHistories
             throw new ForgeReadFailed(sprintf('GitHub changed #%d after it was listed, so its history may be of other text and labels.', $number));
         }
 
-        $editor = $this->lastEditorOf($issue);
-        [$applied, $removed] = $this->labelEventsOf($issue);
-
-        return new IssueHistory($editor, $applied, $this->bodyOf($issue), $this->currentLabelsOf($issue), $removed);
+        return new IssueHistory($this->lastEditorOf($issue), $this->labelsOf($issue), $this->bodyOf($issue), $this->currentLabelsOf($issue));
     }
 
     /**
@@ -169,27 +165,24 @@ final readonly class GitHubIssueHistories implements IssueHistories
     /**
      * @param array<mixed> $issue
      *
-     * @return array{list<LabelApplication>, list<LabelRemoval>}
+     * @return list<LabelApplication>
      */
-    private function labelEventsOf(array $issue): array
+    private function labelsOf(array $issue): array
     {
         // Keyed by label, because a label applied again must take its later place and a removed one must leave.
         $applied = [];
-        $removed = [];
         foreach ($this->eventsOf($issue) as $event) {
             $kind = $this->kindOf($event);
             // The actor of a removal is checked too, because an answer without one is not the history GitHub recorded.
             $label = $this->text($event, 'label', 'name');
             $actor = $this->login($event, 'actor');
-            unset($applied[$label], $removed[$label]);
+            unset($applied[$label]);
             if (self::LABELED === $kind) {
                 $applied[$label] = new LabelApplication($label, $actor);
-            } else {
-                $removed[$label] = new LabelRemoval($label, $actor);
             }
         }
 
-        return [array_values($applied), array_values($removed)];
+        return array_values($applied);
     }
 
     /**

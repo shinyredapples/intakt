@@ -9,7 +9,6 @@ use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistory;
 use Intakt\Plugin\GitHubForge\Contract\LabelApplication;
-use Intakt\Plugin\GitHubForge\Contract\LabelRemoval;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueHistories;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
@@ -79,13 +78,6 @@ final class GitHubIssueHistoriesTest extends TestCase
 
         self::assertSame(['priority:high' => 'ana', 'intakt' => 'mallory'], $this->appliers($history));
         self::assertSame(['priority:high', 'intakt'], array_keys($this->appliers($history)));
-    }
-
-    public function testALabelTakenOffNamesTheAccountThatTookItOffAndOneAppliedAgainIsNotTakenOff(): void
-    {
-        $history = $this->answering('history_labels_reapplied.json')->histories()->of('alpha', 12, $this->listedAt());
-
-        self::assertEquals([new LabelRemoval('bug', 'ana')], $history->removals);
     }
 
     public function testARemovalWithoutAnActorFailsTheRead(): void
