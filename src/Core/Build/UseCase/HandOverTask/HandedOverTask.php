@@ -21,20 +21,20 @@ final readonly class HandedOverTask
     // One lock per task, not per hand-over, because the newest build step that names the hand-over is read under it.
     public function lockName(): string
     {
-        return 'task-hand-over-lock-'.self::hashed([$this->project, (string) $this->task]);
+        return 'task-hand-over-lock-'.$this->hashed([$this->project, (string) $this->task]);
     }
 
     // The task's newest build step names the outcome, because only a new build can stop the task again (#1572, D2); the subject of both records and the comment's key share it.
     public function keyAfter(string $buildStep): string
     {
-        return 'task-hand-over-'.self::hashed([$this->project, (string) $this->task, $buildStep]);
+        return 'task-hand-over-'.$this->hashed([$this->project, (string) $this->task, $buildStep]);
     }
 
     // Length-prefixed parts, so no project name can make the key of another task.
     /**
      * @param list<string> $parts
      */
-    private static function hashed(array $parts): string
+    private function hashed(array $parts): string
     {
         return hash('sha256', implode('', array_map(static fn (string $part): string => strlen($part).':'.$part, $parts)));
     }

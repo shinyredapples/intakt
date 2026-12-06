@@ -30,7 +30,7 @@ final readonly class DueHandOvers
         $notice = $this->limitNoticeOf($request);
         $change = $notice?->text('change');
 
-        if (null === $notice || null === $change) {
+        if (!$notice instanceof PayloadFields || null === $change) {
             return null;
         }
 
