@@ -46,14 +46,14 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 ## A reviewer reads Failed
 
-- **What you see:** **Failed** with a reason in plain words, such as "stopped at its output limit" or "the model endpoint could not be reached".
-- **Why:** the reviewer could not give a usable verdict, even after Intakt asked it once more. A failed reviewer never counts as an approval.
+- **What you see:** **Failed** with a reason in plain words, such as "stopped at its output limit", "the model endpoint could not be reached" or "the review job ran out of time".
+- **Why:** the reviewer could not give a usable verdict. Most failures come after Intakt asked it once more; a review job that failed or ran out of time is not tried again. A failed reviewer never counts as an approval.
 - **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
 
 ## The network is down
 
 - **What you see:** a start is refused ("offline"), or a reviewer shows **Waiting for the network** and its interruptions.
-- **Why:** offline, nothing new starts or fails. Once the network answers, the reviewer resumes its conversation.
+- **Why:** offline, nothing new starts, and a reviewer the outage cut off waits instead of failing. Once the network answers, the reviewer resumes its conversation. A review job that failed or ran out of time still fails.
 - **What to do:** wait. Start a refused start again; the rest goes on by itself.
 
 ## The round ends with "no outcome in time"

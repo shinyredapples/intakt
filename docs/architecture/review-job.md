@@ -61,7 +61,9 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 
      Only here may the last line be cut off mid-write: it is one only without its line end, and every line with a line end must be an event (a JSON object with a non-empty string `type`) or blank, or there is no usage.
 
-     A refusal, a missing CLI or an output the runner refuses keeps its own reason. When the read check itself fails, the read counts as not confirmed and the usage still settles the call.
+     A refusal, a missing CLI or an output the runner refuses keeps its own reason in its message. When the read check itself fails, the read counts as not confirmed and the usage still settles the call.
+
+     Each failure also has fixed words, `ReviewJobFailure::keySafeInWords()` (from `Review/Contract/ReviewJobFailed`), such as `the review job ran out of time` or `the review job refused to run the reviewer`, which name no project, exit code or log text. The review flow records only these words as the reviewer's failure, also while offline, and runs no second job ([Review flow](review-flow.md#where-a-reviewer-runs)).
 
 ## In the container
 
