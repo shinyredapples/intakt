@@ -54,7 +54,7 @@ final class ReviewMarkOrderTest extends KernelTestCase
         $read = $this->queued();
         $newer = $this->lookWith($this->answering([new CiRun($origin, CiRunState::Succeeded, $created, 12)]));
 
-        $this->lookWith($this->answeringAfter($newer, $read, [new CiRun($origin, CiRunState::Failed, $created, 12)]))($read);
+        $this->lookWith($this->answeringAfter(static fn () => $newer($read), [new CiRun($origin, CiRunState::Failed, $created, 12)]))($read);
 
         self::assertSame([HeadWait::ForReviewer], $this->heads()->waits());
     }
@@ -73,9 +73,10 @@ final class ReviewMarkOrderTest extends KernelTestCase
         $admission = new ReviewCapAdmission($this->heads(), 1, new NullLogger());
         $newer = $this->lookWith($this->answering([$green, ...$extra]));
         $refusedBetween = null;
-        $older = $this->lookWith($this->answeringAfter($newer, $read, [$red, ...$extra], function () use ($admission, &$refusedBetween): void {
+        $older = $this->lookWith($this->answeringAfter(static function () use ($newer, $read, $admission, &$refusedBetween): void {
+            $newer($read);
             $refusedBetween = !$admission->admitsABuildInto(1);
-        }));
+        }, [$red, ...$extra]));
 
         $older($read);
 
@@ -90,24 +91,12 @@ final class ReviewMarkOrderTest extends KernelTestCase
         $this->heads()->queue(new PushedHead('alpha', new ChangeId('7'), new CommitId(self::HEAD)), $this->clock->now());
     }
 
-    // Runs the newer look whole inside the older look's forge read, which is after the older look started and before it writes.
-    /**
-     * @param list<CiRun>       $runs
-     * @param ?callable(): void $meanwhile
-     */
-    private function answeringAfter(LookAtQueuedHead $newer, ReviewLaneHead $read, array $runs, ?callable $meanwhile = null): HeadChecks
+    private function queued(): ReviewLaneHead
     {
-        $forge = self::createStub(HeadChecks::class);
-        $forge->method('ciStateOf')->willReturnCallback(static function () use ($newer, $read, $runs, $meanwhile): CiState {
-            $newer($read);
-            if (null !== $meanwhile) {
-                $meanwhile();
-            }
+        $queued = $this->heads()->queued('alpha', new ChangeId('7'));
+        self::assertInstanceOf(ReviewLaneHead::class, $queued);
 
-            return new CiState(new CommitId(self::HEAD), $runs);
-        });
-
-        return $forge;
+        return $queued;
     }
 
     /**
@@ -126,12 +115,21 @@ final class ReviewMarkOrderTest extends KernelTestCase
         return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger());
     }
 
-    private function queued(): ReviewLaneHead
+    // Runs the newer look inside the older look's forge read, because that is after the older look took its number and before it writes, the order the mark has to survive.
+    /**
+     * @param callable(): mixed $meanwhile
+     * @param list<CiRun>       $runs
+     */
+    private function answeringAfter(callable $meanwhile, array $runs): HeadChecks
     {
-        $queued = $this->heads()->queued('alpha', new ChangeId('7'));
-        self::assertInstanceOf(ReviewLaneHead::class, $queued);
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willReturnCallback(static function () use ($meanwhile, $runs): CiState {
+            $meanwhile();
 
-        return $queued;
+            return new CiState(new CommitId(self::HEAD), $runs);
+        });
+
+        return $forge;
     }
 
     private function heads(): ReviewLaneHeads
