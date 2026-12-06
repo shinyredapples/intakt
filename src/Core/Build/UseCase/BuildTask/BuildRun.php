@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Symfony\Component\Uid\Uuid;
 
