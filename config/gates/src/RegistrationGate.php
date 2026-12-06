@@ -12,7 +12,7 @@ use Symfony\Component\Routing\RouteCollection;
 
 final readonly class RegistrationGate implements RunsTheChangesCode
 {
-    // Because a PHP route file may declare a function or class, which a second load in one process would declare again, the classes attribute imports loaded are read in a run whose command loads no routes, so this hook's load is the only one unless the kernel's own boot already loaded the routes, and then a PHP route file's declaration stops the run and the gate fails closed; the kernel boots untouched, since preparing it otherwise would change what its boot() sees, and only then is every AttributeClassLoader the router's resolver and its loaders hold wrapped, so the routes each import produced are known as objects, after the import's prefixes and defaults, and a config route that replaces one under its name is told from it whatever it repeats; because the console's JSON turns an object into whatever it serializes to, a controller's type is judged here, on the value Symfony serves, without calling anything of it, and the answer carries route and class names alone.
+    // Because a PHP route file may declare a function or class, which a second load in one process would declare again, the classes attribute imports loaded are read in a run whose command loads no routes, so this hook's load is the only one unless the kernel's own boot already loaded the routes, and then a PHP route file's declaration stops the run and the gate fails closed; the kernel boots untouched, since preparing it otherwise would change what its boot() sees, and only then is every AttributeClassLoader the router's resolver and its loaders hold wrapped, so the routes each import produced are known as objects, after the import's prefixes and defaults, and a config route that replaces one under its final name is told from it whatever it repeats and whatever controller it names, or none; because the console's JSON turns an object into whatever it serializes to, a controller's type is judged here, on the value Symfony serves, without calling anything of it, and the answer carries route and class names alone.
     private const string READ_IMPORTS = <<<'PHP'
         <?php
 
@@ -30,13 +30,12 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             $kernel = new $kernelClass(%3$s, false);
             $kernel->boot();
             $container = $kernel->getContainer();
-            $produced = new WeakMap();
+            // Because a replaced route must stay known after config takes its name, the produced routes are held strongly, each with its name, canonical name and class at load time.
+            $produced = new SplObjectStorage();
             $wrappers = new WeakMap();
-            // Because a replaced route is freed and leaves the WeakMap, the name and class of every produced route are kept apart.
-            $names = new ArrayObject();
-            $wrapped = static function (AttributeClassLoader $inner) use ($produced, $wrappers, $names): AttributeClassLoader {
-                return $wrappers[$inner] ??= new class($inner, $produced, $names) extends AttributeClassLoader {
-                    public function __construct(private readonly AttributeClassLoader $inner, private readonly WeakMap $produced, private readonly ArrayObject $names)
+            $wrapped = static function (AttributeClassLoader $inner) use ($produced, $wrappers): AttributeClassLoader {
+                return $wrappers[$inner] ??= new class($inner, $produced) extends AttributeClassLoader {
+                    public function __construct(private readonly AttributeClassLoader $inner, private readonly SplObjectStorage $produced)
                     {
                         parent::__construct();
                     }
@@ -45,8 +44,11 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                     {
                         $routes = $this->inner->load($class, $type);
                         foreach ($routes->all() as $name => $route) {
-                            $this->produced[$route] = true;
-                            $this->names[] = [(string) $name, is_string($class) ? $class : ''];
+                            // Because Symfony's addNamePrefix() prefixes _canonical_route alone of a route's values, that default carries every name prefix an import later applies, so the route's final name can be told.
+                            $canonical = $route->getDefault('_canonical_route');
+                            $canonical = is_string($canonical) ? $canonical : (string) $name;
+                            $route->setDefault('_canonical_route', $canonical);
+                            $this->produced[$route] = [(string) $name, $canonical, is_string($class) ? $class : ''];
                         }
 
                         return $routes;
@@ -108,15 +110,24 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             $isPair = static fn (mixed $controller): bool => is_array($controller) && 2 === count($controller) && is_string($controller[0] ?? null) && is_string($controller[1] ?? null);
             $unnamed = array_filter($set, static fn (array $defaults): bool => !is_string($defaults['_controller']) && !$isPair($defaults['_controller']));
             $imported = array_filter($routes->all(), static fn (Route $route): bool => isset($produced[$route]));
-            // Because a config route may take over an imported route's name with any controller, even a vendor's, every name an import produced that now holds a route no import produced is answered with the class the import loaded.
+            // Because a config route may take over an imported route's final name with any controller or none, every produced route gone from the collection is answered: as replaced, with the class the import loaded, where its final name holds a route no import produced, and as lost where that name holds nothing or cannot be told, so the gate fails closed.
             $replaced = [];
-            foreach ($names as [$name, $class]) {
-                $current = $routes->get($name);
-                if (null !== $current && !isset($produced[$current])) {
-                    $replaced[$name] = $class;
+            $lost = [];
+            foreach ($produced as $route) {
+                if (in_array($route, $imported, true)) {
+                    continue;
+                }
+                [$name, $canonical, $class] = $produced[$route];
+                $final = $route->getDefault('_canonical_route');
+                $finalName = is_string($final) && str_ends_with($final, $canonical) ? substr($final, 0, strlen($final) - strlen($canonical)).$name : null;
+                $current = null === $finalName ? null : $routes->get($finalName);
+                if (null === $current) {
+                    $lost[$name] = $class;
+                } elseif (!isset($produced[$current])) {
+                    $replaced[$finalName] = $class;
                 }
             }
-            file_put_contents(%2$s, json_encode(['classes' => $classes, 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'imported' => array_map(strval(...), array_keys($imported)), 'replaced' => (object) $replaced], JSON_THROW_ON_ERROR));
+            file_put_contents(%2$s, json_encode(['classes' => $classes, 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'imported' => array_map(strval(...), array_keys($imported)), 'replaced' => (object) $replaced, 'lost' => (object) $lost], JSON_THROW_ON_ERROR));
         });
 
         PHP;
@@ -320,7 +331,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
         // Because a synthetic service is whatever object is set at run time, its declared class says nothing and it stands for no name; only the kernel is known to be the class listed.
         $listed = array_diff_key(array_fill_keys($this->servicesIn($listings, 'synthetic'), ''), ['kernel' => '']) + $listed;
-        $loaded = $this->loadedRoutes(new RoutesUseTheirAttributes($listed, [], [], [], [])->namesToReadIn($routes), $listed, $console);
+        $loaded = $this->loadedRoutes($routes, $listed, $console);
 
         if (is_string($loaded)) {
             return self::UNREADABLE.$loaded;
@@ -357,7 +368,17 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             return self::UNREADABLE.$read;
         }
 
-        return new RoutesUseTheirAttributes($classOfService, $read['routes'], $read['functions'], $loaded['imported'], $loaded['replaced'])->findingsIn($routes);
+        return [...new RoutesUseTheirAttributes($classOfService, $read['routes'], $read['functions'], $loaded['imported'], $loaded['replaced'])->findingsIn($routes), ...$this->lostRoutes($loaded['lost'])];
+    }
+
+    /**
+     * @param array<int|string, string> $lost
+     *
+     * @return list<string>
+     */
+    private function lostRoutes(array $lost): array
+    {
+        return array_values(array_map(static fn (string $class, int|string $name): string => sprintf('Route "%s" of %s that an attribute import loaded is gone from the routes under a name the gate cannot tell, so a config route may replace it: remove the route of that name from config, or the import prefix that renames it.', $name, $class), $lost, array_keys($lost)));
     }
 
     /**
@@ -377,16 +398,15 @@ final readonly class RegistrationGate implements RunsTheChangesCode
     }
 
     /**
-     * @param list<string>              $names
      * @param array<int|string, string> $listed
      *
-     * @return array{classes: list<string>, unnamed: list<string>, imported: list<string>, replaced: array<int|string, string>}|string
+     * @return array{classes: list<string>, unnamed: list<string>, imported: list<string>, replaced: array<int|string, string>, lost: array<int|string, string>}|string
      */
-    private function loadedRoutes(array $names, array $listed, BootedConsole $console): array|string
+    private function loadedRoutes(RouteCollection $routes, array $listed, BootedConsole $console): array|string
     {
-        // Because every route the console's JSON does not already refuse gives a name to read, routes that give none need no look at their real values.
-        if ([] === $names) {
-            return ['classes' => [], 'unnamed' => [], 'imported' => [], 'replaced' => []];
+        // Because a config route may replace an imported one with no controller, which gives no name to read, only a collection without routes needs no look at what the imports produced.
+        if (0 === $routes->count()) {
+            return ['classes' => [], 'unnamed' => [], 'imported' => [], 'replaced' => [], 'lost' => []];
         }
 
         $kernel = $listed['kernel'] ?? null;
@@ -406,8 +426,9 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         $unnamed = $this->stringsIn($answer->unnamed ?? null);
         $imported = $this->stringsIn($answer->imported ?? null);
         $replaced = $this->classesByRouteIn($answer->replaced ?? null);
+        $lost = $this->classesByRouteIn($answer->lost ?? null);
 
-        return in_array(null, [$classes, $unnamed, $imported, $replaced], true) ? 'the answer holds no list of imported classes, of routes that name no controller, of routes the imports produced or of imported routes config replaces' : ['classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'imported' => $imported, 'replaced' => $replaced];
+        return in_array(null, [$classes, $unnamed, $imported, $replaced, $lost], true) ? 'the answer holds no list of imported classes, of routes that name no controller, of routes the imports produced, of imported routes config replaces or of imported routes whose final name cannot be told' : ['classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'imported' => $imported, 'replaced' => $replaced, 'lost' => $lost];
     }
 
     /**

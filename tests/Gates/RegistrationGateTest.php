@@ -882,6 +882,52 @@ final class RegistrationGateTest extends SandboxTestCase
         yield 'PHP config at another path' => ['config/routes/probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->add('probe_show_probe', '/other')->controller('Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction')->defaults(['path' => '/elsewhere']);\n};\n"];
     }
 
+    public function testConfigRoutesWithoutAControllerThatReplaceEveryImportedRouteFailTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: /probe\nprobe_show_probe_raw:\n    path: /probe/raw\n");
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertSame(['probe_show_probe', 'probe_show_probe_raw'], array_map(static fn (string $finding): string => explode('"', $finding)[1], $findings), implode("\n", $findings));
+        self::assertStringStartsWith('Route "probe_show_probe_raw" of '.self::CONTROLLER.' is not the route an attribute import loaded', $findings[1]);
+    }
+
+    public function testAVendorControllerRouteThatReplacesANamePrefixedImportsRouteUnderItsFinalNameFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->namePrefix('p_');");
+        $sandbox->write('config/routes/probe.yaml', "p_probe_show_probe:\n    path: /probe\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /elsewhere}\n");
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertSame(['p_probe_show_probe_raw', 'p_probe_show_probe'], array_map(static fn (string $finding): string => explode('"', $finding)[1], $findings), implode("\n", $findings));
+        self::assertStringStartsWith('Route "p_probe_show_probe" of '.self::CONTROLLER.' is not the route an attribute import loaded', $findings[1]);
+    }
+
+    public function testAVendorRouteAtTheUnusedBareNameOfANamePrefixedImportIsNoReplacement(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->namePrefix('p_');");
+        $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: /old\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /probe}\n");
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertSame(['p_probe_show_probe', 'p_probe_show_probe_raw'], array_map(static fn (string $finding): string => explode('"', $finding)[1], $findings), implode("\n", $findings));
+        self::assertStringContainsString('could not be verified as an attribute route', $findings[0]);
+    }
+
+    public function testAnImportedRouteThatAConfigImportRenamesAfterReplacingItFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/../config/nested/*.yaml', 'glob')->namePrefix('p_');");
+        $sandbox->write('config/nested/probe.yaml', "controllers:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\nprobe_show_probe:\n    path: /old\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /probe}\n");
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertContains('Route "probe_show_probe" of '.self::CONTROLLER.' that an attribute import loaded is gone from the routes under a name the gate cannot tell, so a config route may replace it: remove the route of that name from config, or the import prefix that renames it.', $findings, implode("\n", $findings));
+    }
+
     public function testAnImportedAttributeRoutePassesTheGateWhenTheBootAlreadyLoadedTheRoutes(): void
     {
         $sandbox = $this->sandboxWhoseBootLoadsTheRoutes();
