@@ -198,6 +198,22 @@ final readonly class BranchGit
         };
     }
 
+    /**
+     * @throws BranchNotPushed
+     */
+    public function descendsFrom(string $repository, string $head, string $ancestor): bool
+    {
+        $arguments = ['merge-base', '--is-ancestor', $ancestor, $head];
+        $process = $this->finished($this->process($repository, $arguments, []), $arguments);
+
+        // Exit code 1 means not an ancestor, because git merge-base --is-ancestor answers so; any other code is a failure, such as a commit the repository lacks.
+        return match ($process->getExitCode()) {
+            0 => true,
+            1 => false,
+            default => throw BranchNotPushed::because('git merge-base could not tell whether the new head builds on the remote branch'),
+        };
+    }
+
     // One more config entry in the environment when the copy holds a credential, never on the command line or in the address, because every user of the machine can read a command line and git repeats the address in its messages.
     /**
      * @param list<string> $arguments

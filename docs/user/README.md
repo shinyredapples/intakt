@@ -97,7 +97,7 @@ A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([ex
 
 A second run for an issue with an open Intakt pull request, on any branch, stops at the task step.
 
-`intakt:build:rework <project> <number>` decides whether this install's sent-back pull request may be reworked, three times at most. If so, it gathers the task, Intakt's findings, failed checks (one CI read) and fenced head reviews and line comments by writers, each under its author. Reviews by Intakt's App with its marker are skipped, `-v` prints literal text, and over ten pages fails ([details](../reference/user-manual.md#deciding-a-rework)).
+`intakt:build:rework <project> <number> --remote=<remote> --directory=<folder> --image=<image>` (all required) reworks this install's sent-back pull request, three times at most. It gathers the task, findings, failed checks and writers' reviews, then builds on the pull request's branch (read from the ledger, never typed) and pushes the new head signed, never forced, to it ([details](../reference/user-manual.md#reworking-a-sent-back-pull-request)).
 
 Intakt config routes and commands unlike their attributes fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 

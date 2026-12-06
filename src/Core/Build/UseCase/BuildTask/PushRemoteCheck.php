@@ -19,17 +19,23 @@ final readonly class PushRemoteCheck
     // Any remote passes a project without a `github` entry, because it has no forge side to disagree with.
     public function failureOf(BuildTaskRequest $request): ?string
     {
-        $configured = $this->repositories->nameOf($request->project);
+        return $this->failureOfRemote($request->project, $request->remote);
+    }
+
+    // By project and remote alone, so a rework refuses the remote before its decision counts a run, when the task and the branch are not known yet.
+    public function failureOfRemote(string $project, string $remote): ?string
+    {
+        $configured = $this->repositories->nameOf($project);
 
         if (null === $configured) {
             return null;
         }
 
-        if (strtolower($configured) === strtolower($this->repositoryOf($request->remote) ?? '')) {
+        if (strtolower($configured) === strtolower($this->repositoryOf($remote) ?? '')) {
             return null;
         }
 
-        return sprintf('the remote %s is not the configured GitHub repository "%s" of project "%s"; pass its https://github.com/%s URL', $this->shown($request->remote), $configured, $request->project, $configured);
+        return sprintf('the remote %s is not the configured GitHub repository "%s" of project "%s"; pass its https://github.com/%s URL', $this->shown($remote), $configured, $project, $configured);
     }
 
     // Only the https form is read, because that is the address the forge side names; any other form cannot be tied to it, so it reads as no repository. The scheme must be written in lower case, because git matches it case-sensitively against its protocol allowlist and refuses "HTTPS" only after the task started. User info is allowed, because Intakt supplies no git credentials of its own and git sends them to github.com only.

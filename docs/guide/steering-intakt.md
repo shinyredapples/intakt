@@ -59,7 +59,7 @@ Ask which tier (strong, standard or light) a build would start on, without model
 
 After the same P1 on a third head of `--change`, it prints an error until a judged review of a head first seen after that round lacks that P1, even with other findings. Full order: [which tier a build runs on](../user/README.md#which-tier-a-build-runs-on).
 
-Today only a task's first build uses the tier its labels pick; sent-back changes will follow.
+First builds and reworks use the labels' tier; no setback or escalation raises it yet.
 
 ## Lines in the task text
 
