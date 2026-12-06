@@ -218,7 +218,7 @@ final class BuildScriptTest extends TestCase
 
     public function testTheSameBashCommandWithAnotherDescriptionIsTheSameStepAndAnotherUuidInAToolInputIsAnother(): void
     {
-        // Each record is valid JSON, as the CLI writes it; the CLI waits for a report of all eight actions.
+        // Valid JSON, because the CLI writes it so; the CLI waits for a report of all eight actions, so the order is forced.
         $this->givenTheCli(<<<'SH'
             call() {
                 printf '{"type":"assistant","message":{"id":"msg_0%s","content":[{"type":"tool_use","id":"toolu_0%s","name":"%s","input":%s}]},"uuid":"a%s"}\n' "$1" "$1" "$2" "$3" "$1"

@@ -7,7 +7,7 @@ namespace Intakt\Core\Build\Domain;
 use NoDiscard;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// The session's last tool steps, in which a stuck session shows before its idle time is over.
+// Kept apart from the idle limit, because a session stuck in a pattern of tool steps shows it before its idle time is over.
 #[Exclude]
 final readonly class RecentToolSteps
 {

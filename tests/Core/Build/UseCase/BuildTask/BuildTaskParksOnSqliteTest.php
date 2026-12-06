@@ -652,7 +652,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
 
     // The CLI writes its tool steps as valid stream JSON, as the CLI's stream does, each message with its own ids and usage, and commits only once the progress report holds all of them, so the first look already sees them; each look moves the clock on by 30 seconds, far inside the idle limit of 600, and the 10 tokens of each message pass the allowance.
     /**
-     * @param list<array{string, string, bool}> $steps the command, its result and whether it failed
+     * @param list<array{string, string, bool}> $steps
      *
      * @return array{list<bool>, string}
      */

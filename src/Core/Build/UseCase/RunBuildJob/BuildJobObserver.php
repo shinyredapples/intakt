@@ -16,8 +16,7 @@ use Psr\Clock\ClockInterface;
 // Reads the figures from the job's output, at the end and while the job runs, because the output is all a build job hands back: the session's failing tests never reach it.
 final readonly class BuildJobObserver
 {
-    // In the exact form build.sh writes, because anything else is the builder's: the content fingerprint, empty while the branch changes no content, then whether a command of the session runs,
-    // then one line for each of the session's last tool calls and results, two for each step the watch reads, in the same file, so the steps are never paired with the running state of another moment.
+    // In the exact form build.sh writes, because anything else is the builder's: the content fingerprint (empty while the branch changes no content), whether a command runs, then a line per last tool call and result, in one file so the steps never meet the running state of another moment.
     private const string PROGRESS_REPORT = '/\A((?:[0-9a-f]{40}|[0-9a-f]{64})?)\n(running|idle)\n((?:(?:call|result|error) (?:[0-9a-f]{40}|[0-9a-f]{64})\n){0,'.(2 * RecentToolSteps::LONGEST).'})\z/';
 
     public function __construct(
