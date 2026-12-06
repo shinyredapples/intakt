@@ -24,7 +24,7 @@ final readonly class DocsListGrowth
             return [];
         }
 
-        return [DocsRatchetList::PATH.': the cleanup issue changed from '.$base->cleanup.' to '.$head->cleanup.'; the list may only shrink, so keep '.$base->cleanup];
+        return [$head->cleanupFile().': the cleanup issue changed from '.$base->cleanup.' to '.$head->cleanup.'; the list may only shrink, so keep '.$base->cleanup];
     }
 
     /**
@@ -36,7 +36,7 @@ final readonly class DocsListGrowth
 
         foreach ($head->paragraphs as $path => $keys) {
             foreach ($keys as $key => $words) {
-                $entry = DocsRatchetList::PATH.': paragraph '.$key.' of '.$path;
+                $entry = $head->fileOf($path).': paragraph '.$key.' of '.$path;
                 $before = $base->paragraphCeiling($path, (string) $key);
 
                 if (null === $before) {
@@ -58,7 +58,7 @@ final readonly class DocsListGrowth
         $findings = [];
 
         foreach ($head->pages as $path => $words) {
-            $entry = DocsRatchetList::PATH.': page '.$path;
+            $entry = $head->fileOf($path).': page '.$path;
             $before = $base->pageCeiling($path);
 
             if (null === $before) {

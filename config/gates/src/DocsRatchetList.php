@@ -10,7 +10,11 @@ use stdClass;
 final readonly class DocsRatchetList
 {
     public const string PATH = 'ratchet/docs.json';
-    public const string SHAPE = '{"cleanup": "#<issue>", "paragraphs": {"<page>.md": {"<16 hex key>": <words>}}, "pages": {"<page>.md": <words>}}';
+    public const string DIRECTORY = 'ratchet/docs/';
+    public const string CLEANUP_FILE = 'ratchet/docs/cleanup.json';
+    public const string SHAPE = 'ratchet/docs/cleanup.json as {"cleanup": "#<issue>"} and one file ratchet/docs/<page>.md.json per page as {"paragraphs": {"<16 hex key>": <words>}, "pages": <words>}';
+    private const string LEGACY_SHAPE = '{"cleanup": "#<issue>", "paragraphs": {"<page>.md": {"<16 hex key>": <words>}}, "pages": {"<page>.md": <words>}}';
+    private const string PAGE_FILE_SUFFIX = '.md.json';
 
     private const string KEY = '/\A[0-9a-f]{16}\z/';
     private const string CLEANUP_ISSUE = '/\A#[1-9][0-9]*\z/';
@@ -26,6 +30,7 @@ final readonly class DocsRatchetList
         public string $cleanup,
         public array $paragraphs,
         public array $pages,
+        public bool $legacy = false,
     ) {
     }
 
@@ -52,7 +57,66 @@ final readonly class DocsRatchetList
             return null;
         }
 
+        return new self($cleanup, $paragraphs, $pages, true);
+    }
+
+    /**
+     * @param array<string, string> $files the content of each file under ratchet/docs/, and of ratchet/docs.json when it exists, by repository path
+     *
+     * @return self|string the path of the file that is missing or malformed
+     */
+    public static function fromFiles(array $files): self|string
+    {
+        $pageFiles = array_filter(array_keys($files), static fn (string $path): bool => str_starts_with($path, self::DIRECTORY) && self::CLEANUP_FILE !== $path);
+
+        // Transition: until the list is split into files, a tree without any of them keeps its single file.
+        if ([] === $pageFiles && !isset($files[self::CLEANUP_FILE]) && isset($files[self::PATH])) {
+            return self::fromJson($files[self::PATH]) ?? self::PATH;
+        }
+
+        $cleanup = self::cleanupOf($files[self::CLEANUP_FILE] ?? null);
+
+        if (null === $cleanup) {
+            return self::CLEANUP_FILE;
+        }
+
+        sort($pageFiles);
+        $paragraphs = [];
+        $pages = [];
+
+        foreach ($pageFiles as $path) {
+            $page = self::pageOfFile($path);
+            $entries = null === $page ? null : self::pageFileOf($files[$path]);
+
+            if (null === $page || null === $entries) {
+                return $path;
+            }
+
+            if ([] !== $entries['paragraphs']) {
+                $paragraphs[$page] = $entries['paragraphs'];
+            }
+
+            if (null !== $entries['pages']) {
+                $pages[$page] = $entries['pages'];
+            }
+        }
+
         return new self($cleanup, $paragraphs, $pages);
+    }
+
+    public static function malformedFinding(string $file): string
+    {
+        return $file.': malformed, expected '.(self::PATH === $file ? self::LEGACY_SHAPE : self::SHAPE).' with the cleanup issue as #<number>, each page a path ending in .md and each count a positive whole number, and no file without entries';
+    }
+
+    public function fileOf(string $page): string
+    {
+        return $this->legacy ? self::PATH : self::DIRECTORY.$page.'.json';
+    }
+
+    public function cleanupFile(): string
+    {
+        return $this->legacy ? self::PATH : self::CLEANUP_FILE;
     }
 
     public function paragraphCeiling(string $page, string $key): ?int
@@ -63,6 +127,56 @@ final readonly class DocsRatchetList
     public function pageCeiling(string $page): ?int
     {
         return $this->pages[$page] ?? null;
+    }
+
+    private static function cleanupOf(?string $json): ?string
+    {
+        $fields = null === $json ? null : self::decodedFields($json);
+        $cleanup = $fields['cleanup'] ?? null;
+
+        return null !== $fields && ['cleanup'] === array_keys($fields) && is_string($cleanup) && 1 === preg_match(self::CLEANUP_ISSUE, $cleanup) ? $cleanup : null;
+    }
+
+    private static function pageOfFile(string $path): ?string
+    {
+        $page = substr($path, strlen(self::DIRECTORY), -strlen('.json'));
+
+        return str_ends_with($path, self::PAGE_FILE_SUFFIX) && strlen($path) > strlen(self::DIRECTORY.self::PAGE_FILE_SUFFIX) ? $page : null;
+    }
+
+    // Because an empty file would only be a leftover, a file must hold at least one entry.
+    /**
+     * @return ?array{paragraphs: array<int|string, int>, pages: ?int}
+     */
+    private static function pageFileOf(string $json): ?array
+    {
+        $fields = self::decodedFields($json);
+
+        if (null === $fields || [] === $fields || [] !== array_diff(array_keys($fields), ['pages', 'paragraphs'])) {
+            return null;
+        }
+
+        $keys = isset($fields['paragraphs']) ? self::fieldsOf($fields['paragraphs']) : [];
+        $paragraphs = [] === $keys || null === $keys ? null : self::keyCountsOf($keys);
+        $pages = $fields['pages'] ?? null;
+
+        if (isset($fields['paragraphs']) && null === $paragraphs || null !== $pages && !self::isCount($pages)) {
+            return null;
+        }
+
+        return ['paragraphs' => $paragraphs ?? [], 'pages' => $pages];
+    }
+
+    /**
+     * @return ?array<int|string, mixed>
+     */
+    private static function decodedFields(string $json): ?array
+    {
+        try {
+            return self::fieldsOf(json_decode($json, false, self::DEPTH, JSON_THROW_ON_ERROR));
+        } catch (JsonException) {
+            return null;
+        }
     }
 
     /**

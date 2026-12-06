@@ -7,6 +7,7 @@ namespace Intakt\Tests\Gates;
 use Intakt\Gates\DocsGate;
 use Intakt\Gates\DocsLimits;
 use Intakt\Gates\DocsListGrowth;
+use Intakt\Gates\DocsRatchetFiles;
 use Intakt\Gates\DocsRatchetList;
 use Intakt\Gates\FencedCodeBlocks;
 use Intakt\Gates\MarkdownCodeBlocks;
@@ -28,6 +29,7 @@ use PHPUnit\Framework\TestCase;
 
 #[CoversClass(DocsGate::class)]
 #[CoversClass(DocsRatchetList::class)]
+#[UsesClass(DocsRatchetFiles::class)]
 #[CoversClass(UnneededDocsEntries::class)]
 #[UsesClass(DocsLimits::class)]
 #[UsesClass(DocsListGrowth::class)]
