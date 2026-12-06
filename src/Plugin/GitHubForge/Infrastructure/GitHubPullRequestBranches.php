@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\CommitIdMalformed;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\GitHubForge\Contract\BaseConflicts;
 use Intakt\Plugin\GitHubForge\Contract\BranchPullRequest;
 use Intakt\Plugin\GitHubForge\Contract\InstallationDoesNotMatchConfiguration;
 use Intakt\Plugin\GitHubForge\Contract\InstallationNotReadBack;
@@ -15,8 +18,8 @@ use Intakt\Plugin\GitHubForge\Contract\PullRequestBranches;
 use JsonException;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 
-// No listing slot, because the budget reserve paces the one routine listing of each tick and intake asks this whenever it queues a task.
-final readonly class GitHubPullRequestBranches implements PullRequestBranches
+// No listing slot, because the budget reserve paces the one routine listing of each tick and intake asks this whenever it queues a task; the pick's conflict reads take none either, so the watcher's listing and the pick never hold each other back.
+final readonly class GitHubPullRequestBranches implements PullRequestBranches, BaseConflicts
 {
     private const int PAGE_SIZE = 100;
     // A listing of more pages than this fails, because reading on has no end a tick could wait for.
@@ -50,6 +53,24 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches
         }
 
         throw new ForgeReadFailed('GitHub lists more open pull requests than this forge reads.');
+    }
+
+    // `mergeable` is null while GitHub still works it out, which a read starts, so the next tick usually has the answer.
+    public function conflictsWithBase(string $project, BranchPullRequest $pull): bool
+    {
+        $answer = $this->decode($this->read($this->repositories->addressOf($project)->path().'/pulls/'.$pull->number, []));
+        // A pull request closed after the listing keeps its head and its last `mergeable`, so only its state tells it is no longer work to rank.
+        if ('open' !== $this->text($answer, 'state')) {
+            throw new ForgeReadFailed(sprintf('GitHub no longer shows pull request #%d open, so its work cannot be ranked.', $pull->number));
+        }
+
+        if ($this->text($answer, 'head', 'sha') !== $pull->head->hash) {
+            throw new ForgeReadFailed(sprintf('GitHub holds pull request #%d on another head than the branch listing showed, so its work cannot be ranked.', $pull->number));
+        }
+
+        $mergeable = $answer['mergeable'] ?? null;
+
+        return is_bool($mergeable) ? !$mergeable : throw new ForgeReadFailed(sprintf('GitHub has not said whether pull request #%d merges with its base, so its work cannot be ranked.', $pull->number));
     }
 
     /**
@@ -116,7 +137,7 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches
             throw new ForgeReadFailed('GitHub listed a pull request without a number.');
         }
 
-        return new BranchPullRequest($number, $this->text($pull, 'head', 'ref'), $this->text($pull, 'user', 'login'), $this->moments->parse($this->text($pull, 'updated_at')), $this->bodyOf($pull));
+        return new BranchPullRequest($number, $this->text($pull, 'head', 'ref'), $this->text($pull, 'user', 'login'), $this->moments->parse($this->text($pull, 'updated_at')), $this->bodyOf($pull), $this->text($pull, 'html_url'), $this->headOf($pull));
     }
 
     private function bearer(): string
@@ -158,5 +179,17 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches
         $body = array_key_exists('body', $pull) ? ($pull['body'] ?? '') : null;
 
         return is_string($body) ? $body : throw new ForgeReadFailed('GitHub listed a pull request without "body".');
+    }
+
+    /**
+     * @param array<mixed> $pull
+     */
+    private function headOf(array $pull): CommitId
+    {
+        try {
+            return new CommitId($this->text($pull, 'head', 'sha'));
+        } catch (CommitIdMalformed $malformed) {
+            throw new ForgeReadFailed('GitHub listed a pull request whose "head.sha" is no commit id.', previous: $malformed);
+        }
     }
 }

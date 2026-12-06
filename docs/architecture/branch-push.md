@@ -52,7 +52,11 @@ A push that cannot go on is a `ReportableFailure`: `BranchNotPushed` (the reason
 
    For a signed head not recorded as pushed, once the test-merge found no conflict, `ChangeOpening::refuseForeignChange(ProposedChange)` asks the forge first whether the branch has an open pull request that another account opened ([The pull request](#the-pull-request)); a refusal is `ForgeWriteFailed`, thrown before `push_intended` is appended and before `git push` runs, so nothing is recorded or pushed. A project without a `github` entry in its watch section now fails here too, in `refuseForeignChange`, before anything is pushed.
 
-   When the remote branch already is the signed head, nothing is pushed. When it is neither the signed head nor the `base` the hand-back was checked against (null for a branch not pushed yet), the branch moved and the push is refused. Otherwise `git push <remote> <head>:refs/heads/<branch>` runs: never `+`, never `--force`, never retried (`NetworkGit` is for reads), so git itself also refuses anything that is not a fast-forward.
+   When the remote branch already is the signed head, nothing is pushed. When it is neither the signed head nor the `base` the hand-back was checked against (null for a branch not pushed yet), the branch moved and the push is refused. When the branch is at that base and the signed head does not descend from it (`git merge-base --is-ancestor`), the push is refused before anything is recorded, because it would drop the branch's commits.
+
+   Otherwise `git push --force-with-lease=refs/heads/<branch>:<tip> <remote> <head>:refs/heads/<branch>` runs, `<tip>` being the tip read above (empty for a branch that was absent): never `+`, never a bare `--force`, never retried (`NetworkGit` is for reads). The lease makes git refuse the push when the branch moved, appeared or was deleted after the read, so a deleted branch is not recreated; the refusal is recorded as a refused push.
+
+   Tests: `PushBranchLeaseTest` (a branch deleted during the forge check, a head on top of the pushed one, a head that does not build on the branch).
 
    When `git push` exits with any code but 0 (the remote refused the update, for example a [local git forge](forge-contract.md) repository with a second work tree that has the branch checked out), the result is `RefusedPush` with the fixed reason `the remote refused the push of <branch> (git push exited with <n>)`: git's error output is never read, because it may repeat the remote's address.
 
@@ -79,7 +83,7 @@ A push that cannot go on is a `ReportableFailure`: `BranchNotPushed` (the reason
 
    The pull request also depends on the text: the forge is skipped only when the last record of this project, branch and head among `change_intended` and `change_opened`, in ledger order and narrowed to the branch (`Ledger::readOfKindsMentioning()`), is a `change_opened` that carries the digest of the text at hand and the main at hand as its `base`.
 
-   A rework that corrects only the title or the body and keeps the commits therefore calls `openOrUpdate` again, which updates the open pull request, and appends another `change_intended` and `change_opened`.
+   A later run whose pull request step brings only a corrected title or body for the same head therefore calls `openOrUpdate` again, which updates the open pull request, and appends another `change_intended` and `change_opened`. The rework run of `intakt:build:rework` has no pull request step, so it never does ([Rework](build-rework.md#the-rework-run)).
 
 The last record decides, not the first, so a text that goes back to an earlier wording reaches the forge again; a record without a digest counts for no text, and neither does one whose `opening` is not `created` or `updated` (a line written before openings were recorded, or an `updated_own` line), so a retry of the same head and text asks the forge again and records how it got there ([Pull requests handed to Intakt](handed-to-intakt.md)).
 

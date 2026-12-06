@@ -245,6 +245,12 @@ final readonly class PushScenario
         $this->run(['update-ref', '--no-deref', 'HEAD', $this->run(['rev-parse', 'main'], $this->remote)], $this->remote);
     }
 
+    // The remote branch set to a commit of the mirror, because a writer can leave a commit there that the new head does not build on.
+    public function pushToTheBranch(string $commit): void
+    {
+        $this->run(['push', '--quiet', '--force', $this->remote, $commit.':refs/heads/'.self::BRANCH], $this->repository->path);
+    }
+
     public function deleteRemoteBranch(): void
     {
         $this->run(['update-ref', '-d', 'refs/heads/'.self::BRANCH], $this->remote);

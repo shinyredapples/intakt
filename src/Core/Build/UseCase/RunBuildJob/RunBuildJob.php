@@ -53,7 +53,7 @@ final readonly class RunBuildJob
     // Apart from the log, because the log is printed when a build fails and the session's stream holds its tool results: the build script hands back only the id and usage of each message.
     public const string USAGE = 'usage.log';
 
-    // Written by build.sh while the session runs, so the watch of the running build sees its commits' content and whether a command of the session runs, which the bundle shows only once the session ended.
+    // Written by build.sh while the session runs, so the watch of the running build sees its commits' content, whether a command of the session runs and fingerprints of its last tool steps, which the bundle shows only once the session ended.
     public const string PROGRESS = 'progress';
 
     // An exit code, because a builder that can plant files in the output can plant any marker there too, but cannot set the script's exit code.
