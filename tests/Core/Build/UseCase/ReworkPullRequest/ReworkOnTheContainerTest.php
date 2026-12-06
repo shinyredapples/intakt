@@ -116,7 +116,8 @@ final class ReworkOnTheContainerTest extends KernelTestCase
 
     public function testTheFourthRunOfARecordedRedHeadIsRefusedAndTheTaskNeedsAPersonOnce(): void
     {
-        $displays = array_map(fn (int $attempt): string => strstr($this->rework(7)->getDisplay(), "\n", true)."\n", range(1, 5));
+        // The decision line, because a request after a stopped hand-over first reports its attempt to finish it.
+        $displays = array_map(fn (int $attempt): string => array_first(preg_grep('/^rework (accepted|refused)/', explode("\n", $this->rework(7)->getDisplay())) ?: [''])."\n", range(1, 5));
 
         self::assertSame([
             "rework accepted: run 1 of 3\n",
@@ -126,6 +127,15 @@ final class ReworkOnTheContainerTest extends KernelTestCase
             "rework refused (run_limit_reached): pull request 7 had its 3 rework runs, so the task needs a person\n",
         ], $displays);
         self::assertCount(1, [...$this->ledger()->readOfKind(LedgerEventKind::TaskNeedsPerson)]);
+    }
+
+    // The test install names no GitHub repository, so the label of the hand-over at the limit always fails after its item.
+    public function testTheContainersCommandTriesToFinishAStoppedHandOverBeforeItDecides(): void
+    {
+        $displays = array_map(fn (int $attempt): string => $this->rework(7)->getDisplay(), range(1, 5));
+
+        self::assertStringStartsWith('not handed over: The hand-over of issue 42 of project "acme" stopped; running it again finishes it: the label was not added', array_last($displays));
+        self::assertCount(1, [...$this->ledger()->readOfKind(LedgerEventKind::TaskHandedOver)]);
     }
 
     public function testTheContainersCommandAssemblesTheInputAndRecordsItsCounts(): void
