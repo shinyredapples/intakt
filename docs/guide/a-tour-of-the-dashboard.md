@@ -254,11 +254,11 @@ This is the only column that needs you. Its cards and the notifications on your 
 - a broken part of Intakt itself (red), such as an expired login, with the cause and since when;
 - a dated chore, such as renewing an AI token or login before it expires.
 
-Anything Intakt or its Maintainer can settle never shows up here.
+Anything Intakt or its Maintainer can settle never shows here.
 
 **The Waiting on you page.** **Waiting on you** in the menu opens a page with the octopus, how many things need you and one card each, oldest first. Today it lists handed-over tasks and usage outages (Intakt has not read how much of an AI account's limit is used for 3 hours).
 
-A task is handed over when its pull request used all its rework runs. Its card shows the Developer, the issue, project and cause, and says Intakt labelled the issue `intakt:needs-you` and commented once (the next rework request finishes a label or comment that failed). It links to the board, counts in **Needs you** and **You**, and leaves when the task is built again.
+A task is handed over when its pull request used all its rework runs. Its card shows the Developer, the issue, project and cause, and says Intakt labelled the issue `intakt:needs-you` and commented once (the next rework request finishes a failed label or comment). It links to the board, counts in **Needs you** and **You**, and leaves when the task is built again.
 
 An outage card shows the Maintainer (the tortoise, named beside it), says what is wrong, how long it has waited and what happens meanwhile (at most one call at a time starts on that account, and none while one of its windows stands at its limit, so builds queue), and offers one tap, saying what happens next: **Open the provider's status page** (or **See the queue on the board**, for a provider without one).
 
@@ -276,7 +276,7 @@ The review page keeps to one message. Its main view shows the task, the owl's ca
 
 ## Alerts and notifications
 
-Every event that might need attention is sorted by one question: who can act on it. The diagram, the delivery record and the fallback notifier below are planned; today alerts stay on the dashboard: outages and hand-overs appear on Waiting on you, and hand-overs also count on the board's Needs you card and the You badge.
+Every event that might need attention is sorted by one question: who can act on it. The diagram, the delivery record and the fallback notifier below are planned; today alerts stay on the dashboard (Waiting on you, Needs you, You).
 
 ```mermaid
 flowchart TD
