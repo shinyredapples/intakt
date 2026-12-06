@@ -176,6 +176,28 @@ final class ReviewLaneHeadsTest extends KernelTestCase
         self::assertSame([[HeadWait::ForCi], null], [$this->heads()->waits(), $this->queued()->ciFinishedAt]);
     }
 
+    public function testAHeadWhoseCiFailedAfterItFinishedWaitsForCiAgain(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $this->heads()->recordFinished($this->queued(), $this->at('10:01'));
+
+        $this->heads()->recordFailed($this->queued());
+
+        self::assertSame([[HeadWait::ForCi], null], [$this->heads()->waits(), $this->queued()->ciFinishedAt]);
+    }
+
+    public function testAFailedLookAtAReplacedHeadLeavesTheNewerHeadsFinishedCiAlone(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $read = $this->queued();
+        $this->heads()->queue($this->pushed(self::SECOND), $this->at('10:10'));
+        $this->heads()->recordFinished($this->queued(), $this->at('10:11'));
+
+        $this->heads()->recordFailed($read);
+
+        self::assertSame([[HeadWait::ForReviewer], '10:11'], [$this->heads()->waits(), $this->queued()->ciFinishedAt?->format('H:i')]);
+    }
+
     public function testAHeadTakenForReviewLeavesTheWaits(): void
     {
         $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));

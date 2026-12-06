@@ -67,6 +67,16 @@ final readonly class ReviewLaneHeads
         );
     }
 
+    // Keyed by the entry's id like recordFinished(), so a red look at a replaced head never takes the newer head's finished CI away.
+    public function recordFailed(ReviewLaneHead $queued): void
+    {
+        $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET ci_finished_at = NULL WHERE id = ?',
+            [$queued->id],
+            [UuidType::NAME],
+        );
+    }
+
     // Install-wide, because the reviewers the review cap protects review the heads of every project.
     /**
      * @return list<HeadWait>

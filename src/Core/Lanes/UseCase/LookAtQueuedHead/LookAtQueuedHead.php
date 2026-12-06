@@ -41,6 +41,11 @@ final readonly class LookAtQueuedHead
             $this->heads->recordFinished($queued, $now);
         }
 
+        // Only proven red clears the mark: a failed read or a running rerun says nothing about a head an earlier look found green.
+        if (HeadLook::Failed === $look) {
+            $this->heads->recordFailed($queued);
+        }
+
         if ($look->looksAgain()) {
             $this->heads->lookAgainAt($queued, $this->lookAgainAfter($now));
         }
