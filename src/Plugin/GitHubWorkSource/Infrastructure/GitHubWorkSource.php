@@ -148,6 +148,19 @@ final readonly class GitHubWorkSource implements WorkSource
         return count(array_filter($open, static fn (BranchPullRequest $pull): bool => !array_any($parked, static fn (int $task): bool => TaskBranchName::names($pull->branch, $task))));
     }
 
+    public function failedForGood(string $project, int $number, string $reason): void
+    {
+        $this->store->failForGood($project, $number, $reason);
+    }
+
+    // The close step alone, for intakt:umbrellas:close; null when the listing came back short, because then no part can count as closed.
+    public function closeFinishedUmbrellas(string $project): ?ClosedUmbrellas
+    {
+        $plan = $this->listing->planOf($project);
+
+        return $plan instanceof IntakePlan ? $this->umbrellas->closeFinished($project, $plan) : null;
+    }
+
     // Parked only when the history shows an account with write access took the eligibility label off last, because an issue that never carried it, or carries it beside `idea`, is not one the owner held, and a person's pull request on its branch is still a head in flight. Only an issue a counted pull request sits on the branch of is read, because each read is a forge call.
     /**
      * @param list<BranchPullRequest> $open
@@ -174,19 +187,6 @@ final readonly class GitHubWorkSource implements WorkSource
         }
 
         return $parked;
-    }
-
-    public function failedForGood(string $project, int $number, string $reason): void
-    {
-        $this->store->failForGood($project, $number, $reason);
-    }
-
-    // The close step alone, for intakt:umbrellas:close; null when the listing came back short, because then no part can count as closed.
-    public function closeFinishedUmbrellas(string $project): ?ClosedUmbrellas
-    {
-        $plan = $this->listing->planOf($project);
-
-        return $plan instanceof IntakePlan ? $this->umbrellas->closeFinished($project, $plan) : null;
     }
 
     // Nothing rather than an order from part of the pull requests, because a task whose pull request was left out would be taken for a new one and a wait on it would rank no task.
