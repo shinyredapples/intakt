@@ -32,6 +32,28 @@ final class ScriptedHttpClientTest extends TestCase
         self::assertSame('real', $client->request('POST', 'https://localhost/v1/chat/completions')->getContent());
     }
 
+    public function testARequestToTheReviewServerGoesToTheRealClientWhileAScriptIsArmed(): void
+    {
+        $clock = new MockClock('@1000');
+        new ScriptDirectory($this->path, $clock)->arm(2.0, [['content_type' => 'text/plain', 'body' => 'scripted']]);
+        $client = new ScriptedHttpClient(new MockHttpClient([new MockResponse('tools'), new MockResponse('tools')]), $clock, $this->path, reviewServer: 'http://127.0.0.1:7780/mcp/review');
+        $derived = $client->withOptions(['timeout' => 5]);
+
+        $answers = [$client->request('POST', 'http://127.0.0.1:7780/mcp/review')->getContent(), $derived->request('GET', 'http://127.0.0.1:7780/mcp/review')->getContent()];
+
+        self::assertSame(['tools', 'tools'], $answers);
+        self::assertSame([], new ScriptDirectory($this->path, $clock)->calls());
+    }
+
+    public function testARequestToAnotherPathOfTheReviewServersAddressIsScripted(): void
+    {
+        $clock = new MockClock('@1000');
+        new ScriptDirectory($this->path, $clock)->arm(0.0, [['content_type' => 'text/plain', 'body' => 'scripted']]);
+        $client = new ScriptedHttpClient(new MockHttpClient(new MockResponse('real')), $clock, $this->path, reviewServer: 'http://127.0.0.1:7780/mcp/review');
+
+        self::assertSame('scripted', $client->request('POST', 'http://127.0.0.1:7780/mcp/reviewer')->getContent());
+    }
+
     public function testACallIsAnsweredFromTheScriptAndHeldForItsWeight(): void
     {
         $clock = new MockClock('@1000');
