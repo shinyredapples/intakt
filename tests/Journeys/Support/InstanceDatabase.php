@@ -20,8 +20,6 @@ use UnexpectedValueException;
 
 final readonly class InstanceDatabase
 {
-    public const string ANY_MESSAGE = 'SELECT 1 FROM messenger_messages WHERE queue_name = ? LIMIT 1';
-
     private const string QUEUE = 'default';
 
     public function __construct(private Connection $connection, private SerializerInterface $serializer)
@@ -67,7 +65,7 @@ final readonly class InstanceDatabase
     // Delivered rows count too, because a worker deletes the message it runs only after its handler's transaction has committed, and sends a retry before it deletes the failed one; so an empty queue means no worker still writes for a message.
     public function holdsNoMessage(): bool
     {
-        return false === $this->connection->fetchOne(self::ANY_MESSAGE, [self::QUEUE]);
+        return false === $this->connection->fetchOne(QueueReadHook::PRESENCE_QUERY,[self::QUEUE]);
     }
 
     /**

@@ -7,7 +7,9 @@ namespace Intakt\Tests\Journeys\Support;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 
@@ -27,14 +29,14 @@ final class QueueReadHookTest extends TestCase
     {
         $this->other->insert('messenger_messages', ['body' => 'a message']);
 
-        $answer = $this->watched()->fetchOne(InstanceDatabase::ANY_MESSAGE, ['default']);
+        $answer = $this->watched()->fetchOne(QueueReadHook::PRESENCE_QUERY, ['default']);
 
         self::assertSame([1, ['hook ran'], []], [$answer, $this->seen, $this->other->fetchFirstColumn('SELECT body FROM messenger_messages')]);
     }
 
     public function testAPresenceQueryOfAnEmptyQueueLeavesTheHookAlone(): void
     {
-        $answer = $this->watched()->fetchOne(InstanceDatabase::ANY_MESSAGE, ['default']);
+        $answer = $this->watched()->fetchOne(QueueReadHook::PRESENCE_QUERY, ['default']);
 
         self::assertSame([false, []], [$answer, $this->seen]);
     }
@@ -53,6 +55,29 @@ final class QueueReadHookTest extends TestCase
         $answer = $this->watched()->fetchOne('SELECT body FROM messenger_messages WHERE queue_name = ?', ['default']);
 
         self::assertSame(['a message', []], [$answer, $this->seen]);
+    }
+
+    // In its own process with an InstanceDatabase that has no presence query, as on a main that predates it, because the forced-order tests run there with only the hook added and must meet the worker's write lock, not a missing constant.
+    #[RunInSeparateProcess]
+    public function testTheHookNeedsNothingFromTheInstanceDatabaseSoAnOpeningStillMeetsTheWorkersWriteLock(): void
+    {
+        class_alias(new class {}::class, InstanceDatabase::class);
+        $journey = $this->watched();
+        $this->other->beginTransaction();
+        $this->other->insert('messenger_messages', ['body' => 'the worker writes']);
+        $journey->beginTransaction();
+        $journey->fetchOne('SELECT COUNT(*) FROM messenger_messages');
+
+        try {
+            $journey->insert('messenger_messages', ['body' => 'the opening writes']);
+            self::fail('the opening did not meet the worker\'s write lock');
+        } catch (LockWaitTimeoutException) {
+            self::assertSame([], $this->seen);
+        } finally {
+            $journey->rollBack();
+            $this->other->rollBack();
+            $journey->close();
+        }
     }
 
     protected function setUp(): void

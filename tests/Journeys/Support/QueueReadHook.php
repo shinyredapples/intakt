@@ -16,9 +16,12 @@ use Doctrine\DBAL\Driver\Result;
 use Doctrine\DBAL\Driver\Statement;
 use Override;
 
-// Lets a test act at the moment the journey's presence query (InstanceDatabase::ANY_MESSAGE) finds a message, because a worker released on a timer, a service lookup or any other read of the queue (a count answers even on an empty queue) would let a journey that never waits for the queue to drain pass.
+// Lets a test act at the moment the journey's presence query finds a message, because a worker released on a timer, a service lookup or any other read of the queue (a count answers even on an empty queue) would let a journey that never waits for the queue to drain pass.
 final readonly class QueueReadHook implements Middleware
 {
+    // Kept here, not in InstanceDatabase, because the forced-order tests run this hook on a main whose InstanceDatabase has no presence query.
+    public const string PRESENCE_QUERY = 'SELECT 1 FROM messenger_messages WHERE queue_name = ? LIMIT 1';
+
     /**
      * @param Closure(): void $onMessagesSeen
      */
@@ -62,7 +65,7 @@ final readonly class QueueReadHook implements Middleware
             {
                 $statement = parent::prepare($sql);
 
-                if (InstanceDatabase::ANY_MESSAGE !== $sql) {
+                if (QueueReadHook::PRESENCE_QUERY !== $sql) {
                     return $statement;
                 }
 
