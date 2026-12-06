@@ -1242,7 +1242,7 @@ A build that touches a sensitive path starts on the strong tier, whatever its la
 
 A rejection leaves the build tier unchanged and can start one automatic re-review of the same commit ([A P1 that comes back on the next head](#a-p1-that-comes-back-on-the-next-head)).
 
-To see the tier the rules choose, without calling any model, run `php bin/console intakt:build:tier <project> --label=model:strong --path=src/Foo.php --setback=stall` (`--label` and `--path` can be repeated; all options are optional). It prints the tier and why (`default`, `label`, `setback`, `confirmed-escalation` or `sensitive-path`); an unknown project fails with a message. A first build that `intakt:build:task` starts runs on the tier the rules choose from the task's labels alone (a first build has no paths, setback or escalation yet); no rework build asks the rules yet.
+To see the tier the rules choose, without calling any model, run `php bin/console intakt:build:tier <project> --label=model:strong --path=src/Foo.php --setback=stall` (`--label` and `--path` can be repeated; all options are optional). It prints the tier and why (`default`, `label`, `setback`, `confirmed-escalation` or `sensitive-path`); an unknown project fails with a message. A first build that `intakt:build:task` starts runs on the tier the rules choose from the task's labels alone (a first build has no paths, setback or escalation yet); a rework that `intakt:build:rework` starts asks the rules the same way, so a setback or an escalation does not raise its tier yet.
 
 With `--change=<change>` (a branch, or a pull-request address such as `https://github.com/<owner>/<repo>/pull/<n>` in any letter case), both `intakt:build:tier` and `intakt:build:model` also read the escalation outcome of that change's latest head from the ledger. While its escalation review is still queued, they fail with "the escalation review of the change is still pending" and choose no tier. No build lane passes `--change` yet.
 
@@ -2083,7 +2083,7 @@ The mirror refresh before the job, the regression tests of a bug and the pull re
 
 `php bin/console intakt:build:rework <project> <pull request number> --remote=<remote> --directory=<folder> --image=<image>` decides whether a pull request may be reworked, and records the decision in the ledger. When it may, the command builds again on the pull request's own branch and pushes the new head to it, so the same pull request shows it. Nothing runs it on its own yet. It opens no pull request and merges, reviews and labels nothing.
 
-The three options mean what they mean for [`intakt:build:task`](#building-one-task), and all three are required: without one, the command says so and records nothing.
+The three options mean what they mean for [`intakt:build:task`](#building-one-task), and all three are required: without one, the command says so and records nothing. A remote that is not the project's configured GitHub repository is refused the same way, with `rework not built: <reason>`, before anything is decided or counted.
 
 It accepts only an open pull request that this install's own push created, as its ledger records; the forge's author is not enough, since another install of the same App shares it. A pull request that was already open under the App when this install's push wrote to it (recorded as `updated_own`) does not count, also when this install's own earlier push stopped before it recorded the creation.
 
@@ -2099,7 +2099,7 @@ It prints `rework accepted: run <n> of 3`, then the input line and the steps bel
 
 After an accepted decision it assembles the builder's input and prints `rework input assembled: <n> findings in the act list, <n> other reviews, <n> failed checks`; add `-v` to print the prompt the builder receives, as plain text with control characters shown as escapes such as `\x07`.
 
-The input is the task (the open issue the pull request's build run names), the pull request's branch (as this install's push recorded it), the findings of the latest judged round of Intakt's review of the current head (none when Intakt never reviewed it), the reviews others wrote on that head, the line comments on that head (each with its file and line), and the names of the checks that had failed when the rework was decided.
+The input is the task (the open issue the pull request's build run names), the pull request's branch (as this install's latest push to it recorded it), the findings of the latest judged round of Intakt's review of the current head (none when Intakt never reviewed it), the reviews others wrote on that head, the line comments on that head (each with its file and line), and the names of the checks that had failed when the rework was decided.
 
 The failed checks are read once, so a rerun that passes in between does not empty them. Other people's text and check names are fenced as untrusted, so the builder reads them as data.
 
@@ -2109,7 +2109,7 @@ A review of an older head is left out, and so is a review by Intakt's own App th
 
 If the task, its branch or the forge cannot be read, or the ledger refuses the `rework_input_assembled` row, it prints `rework input not assembled: <message>` and exits with 1; the decision stays recorded and nothing is built. The ledger gets a `rework_input_assembled` row with the counts only.
 
-Then it runs the steps of `intakt:build:task` on the pull request's branch: task, mirror, clone, build job, hand-back check, pre-push check and push. The build job starts at the sent-back head and gets the input above. There is no pull request step: the pull request keeps its title and text, and shows the new head.
+Then it runs the steps of `intakt:build:task` on the pull request's branch: task, mirror, clone, build job, hand-back check, pre-push check and push. The build job starts at the sent-back head and gets the input above, with the task as it was read for the input. When the branch moved after the decision, the clone step fails and no build job runs, so feedback on one head is never applied to another. There is no pull request step: the pull request keeps its title and text, and shows the new head.
 
 It prints each step that passed, then `rework pushed: the new head is on <branch>, the branch of pull request <n>` and exits with 0. A failed step prints `<step> failed: <reason>` and exits with 1, and a parked task prints the parking line as `intakt:build:task` does.
 
