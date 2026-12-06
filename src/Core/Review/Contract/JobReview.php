@@ -38,6 +38,7 @@ final readonly class JobReview
 
     /**
      * @throws VerdictUnreadable
+     * @throws ReviewJobFailed
      */
     #[NoDiscard('a verdict that is not read approves nothing')]
     public function answerTo(ReviewRequest $request, ResolvedModel $model): JobVerdict

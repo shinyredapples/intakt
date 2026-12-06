@@ -32,7 +32,7 @@ final readonly class BrokenFieldRules
         yield 'enum: verdict is not a decision' => [$design->with('verdict', 'approved')->json(), '"approve", "changes", "blocked"'];
         yield 'enum: verdict differs in case' => [$design->with('verdict', 'Approve')->json(), '"approve", "changes", "blocked"'];
         yield 'enum: severity is not P1 to P3' => [$design->withFinding('severity', 'P4')->json(), '"P1", "P2", "P3"'];
-        yield 'enum: fixable_by is neither builder nor owner' => [$design->withFinding('fixable_by', 'reviewer')->json(), '"builder", "owner"'];
+        yield 'enum: fixable_by is neither builder, developer nor owner' => [$design->withFinding('fixable_by', 'reviewer')->json(), '"builder", "developer", "owner"'];
         yield 'enum: kind is not one of the kinds' => [$design->withFinding('kind', 'style')->json(), '"security", "logic", "missing test", "tidy-up", "other"'];
         yield 'enum: kind differs in case' => [$design->withFinding('kind', 'Logic')->json(), '"security", "logic", "missing test", "tidy-up", "other"'];
     }

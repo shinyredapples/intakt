@@ -66,7 +66,9 @@ Under the title "Board", one line in muted text says what is going on. On a new 
 
 The line says nothing of what waits for you, which the Needs you card says.
 
-While something waits for you (a notice the Waiting on you page, below, lists, such as an outage), a **Needs you** card under the title and any banners shows the waiting octopus and the number of decisions ("1 decision", "3 decisions"). It also shows "Oldest since" the time the oldest one was noticed (UTC, with its date when it is from an earlier day), and opens the Waiting on you page; the board's own octopus is then hidden.
+While something waits for you (an item the Waiting on you page, below, lists: a task handed over to you or an outage), a **Needs you** card under the title and any banners shows the waiting octopus and the number of decisions ("1 decision", "3 decisions").
+
+The card also shows "Oldest since" the time the oldest one began waiting (UTC, with its date when it is from an earlier day), and opens the Waiting on you page; the board's own octopus is then hidden.
 
 Between the status line (below) and the columns, **Working now** shows one card per change in progress: each review whose latest round runs and each task a build of `intakt:build:task` works on. A card has its title, its project, a chip saying "Reviewing" or "Building" and the path Plan, Build, Check, Review, Merge, done steps filled and later ones outlined.
 
@@ -82,7 +84,7 @@ A card whose latest round (the one it shows and opens) was stored as a replay (a
 
 Each round keeps its own mark: a round started before its project was marked as a replay stays live, so a card whose latest round is live has no label. A replay round started after a live round of the same change gives its card the label.
 
-Waiting on you is pinned as the first column and is a little wider than the others. It is meant for cards that wait for you. No card waits there yet (the outage notices Intakt records are listed on the Waiting on you page, below, not as cards), so it holds no card and counts 0.
+Waiting on you is pinned as the first column and is a little wider than the others. It is meant for cards that wait for you. No card waits there yet (hand-overs and outage notices are listed on the Waiting on you page, below, not as cards), so it holds no card and counts 0.
 
 Every column on the board without a card, on a new install and after, says in one line what will appear in it and when, for example "What only you can decide appears here when Intakt asks you" in Waiting on you and "Reviews appear here while a panel reviews a change" in In review.
 
@@ -116,13 +118,15 @@ Above the columns, the board shows one quiet status line: "Running smoothly · N
 
 Above the status line, the board shows one red banner for each pull request whose head failed in the watcher (the same heads as "Pull requests that failed" on `/reviews`): "Pull request 7 of alpha failed.", then how many failures in a row and the next try (UTC), or that it was handed over to the Maintainer, and the cause, with any credential in it replaced by `[redacted]`. **See the failed pull requests** opens that section of `/reviews`, and **Open health** opens `/projects/health`, as does the same link on a `Main of <project> does not boot` banner. The project filter hides the banners of other projects. The board does not update them live: a banner goes away on the next load of the board after the watcher reads the head again, starts its round or forgets the pull request. Below 761 pixels a banner is one line with the pull request and project; tapping it shows the rest, also on a board without the live connection, and tapping it again closes it.
 
-**Waiting on you** (`/waiting`) lists every item only you can act on, oldest first. Today the only such items are usage outages: an AI account whose usage Intakt has not read for 3 hours since its last reading (the same outage it warns about in its log, see [Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)).
+**Waiting on you** (`/waiting`) lists every item only you can act on, oldest first. Today these are tasks handed over to you when their pull request used all its rework runs (see [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request)) and usage outages: an AI account whose usage Intakt has not read for 3 hours since its last reading (the same outage it warns about in its log, see [Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)).
 
-An item stays only while the outage lasts: once a newer usage reading of that account arrives, the item leaves the page (nothing is deleted). An open page changes by itself while live updates run, otherwise on its next load.
+Both kinds count on the board's Needs you card and in the You badge.
+
+An outage item stays only while the outage lasts: once a newer usage reading of that account arrives, the item leaves the page (nothing is deleted). An open page changes by itself while live updates run, otherwise on its next load.
 
 The newest reading counts by the time it was taken, not by when it was stored: an older reading that is stored late, after a newer one has cleared the outage, never replaces the newer one, so the item does not come back.
 
-Each item is a card with the Maintainer (a tortoise, with its name "Maintainer" written beside it) and these parts:
+An outage item is a card with the Maintainer (a tortoise, with its name "Maintainer" written beside it) and these parts:
 
 - A first line saying what waits ("No usage of account claude_code.main has been read since 2026-11-02 08:00 UTC").
 - A line with "All projects" (an outage concerns every project, so the project filter never hides it) and how long it has waited ("Waiting 2 h 5 min").
@@ -131,7 +135,18 @@ Each item is a card with the Maintainer (a tortoise, with its name "Maintainer" 
 
 The button opens the public status page of the account's provider (Anthropic's for Anthropic and Claude Code accounts, OpenAI's for OpenAI and Codex accounts) and says that it shows whether the provider reports trouble. Other providers have none, so their button reads "See the queue on the board" and says that it shows the build queue on the board (the board has no filter for one account).
 
-Both add that the card leaves when readings return, because readings usually return by themselves. The octopus waits once at the top, beside how many things need you; a card has an amber edge. From 1100 pixels wide the button sits on the right of the words; on a narrower window everything is one column with the button last. When nothing waits, the page says **Nothing needs you**. Answering an item on the page itself comes later.
+Both outage buttons add that the card leaves when readings return, because readings usually return by themselves.
+
+A hand-over item is a card with the Developer (a beaver, with its name "Developer" written beside it) and these parts:
+
+- A first line naming the task, its project and why it was handed over ("Issue 7 of alpha was handed over to you (review_cycles)").
+- A line with the project's name and how long it has waited.
+- What happens meanwhile (Intakt stopped working on the task, labelled the issue and commented once why; a person decides what happens next).
+- One button, "See the task on the board", which opens the general board at `/?board=1`, where the task's cards are if it still has any.
+
+A hand-over item leaves the page when the task is built again.
+
+The octopus waits once at the top, beside how many things need you; a card has an amber edge. From 1100 pixels wide the button sits on the right of the words; on a narrower window everything is one column with the button last. When nothing waits, the page says **Nothing needs you**. Answering an item on the page itself comes later.
 
 Beside the list, from 1500 pixels wide, or under it on a narrower window, the page shows two panels. **Meanwhile** lists the reviews running now, longest running first, each as "`<change>` of `<project>` is in review, round `<n>`" with a link to its review page and how long it has run ("No review is running now." when none runs); building tasks join it later.
 
@@ -428,7 +443,7 @@ Intakt can describe what it is doing as one JSON document, the status, which the
     A failed step is where the run stopped; a passed `pull_request` means every step of the command passed. A task built again shows its latest run.
   - `guard_decisions`: the pull requests the watcher holds back: `pending` (CI still runs, with when it reads again), `red` (CI failed) or `failed` (the head could not be read, with the cause, the failures in a row and the next try).
   - `waiting_for_owner`: the changes on the board's Waiting on you column; empty for now, since Intakt places nothing there yet.
-  - `needs_you`: the pull requests handed over after repeated failures, with the cause and the failures.
+  - `needs_you`: the pull requests handed over after repeated failures, with the cause and the failures, and the tasks handed over to you, with the task number and the cause.
   - `last_outcomes`: the last ended round of each change, newest first by when it was judged or ended (a judging parked in the failure transport without a ledger record still counts as failed when it is among the 500 parked messages Intakt reads there, with `end` `judging_failed`, and sorts by when its round started), at most ten. `end` says how it ended: `judged`, `judging_failed` (the judging failed for good, after the worker's retries; the dashboard shows such a round as **Failed**) or `no_outcome_in_time` (neither judged nor failed in its judging within its upper wait). A judged round has its outcome (`approve`, `changes`, `blocked`, or `null` for a round started before Intakt recorded its quorum policy) and when it was judged; a round that ended without the judge has `null` for both and is placed by when it ended (when its failed judging was recorded, or when its upper wait ran out). Such a round is no longer in `lanes.review`, and it stays the change's outcome while a next round of the change runs. A judging that failed for good is read from the ledger (event `judging_failed`), not from the `failed` queue, which no longer holds it.
 
 The status carries no secret: a failure cause is redacted like a log line, so a configured key or a token in it shows as `[redacted]`, and holds and back-offs carry no end time.
@@ -1762,6 +1777,8 @@ Intakt keeps a list of the findings of a change across its review rounds. Each n
 
 Each reviewer's verdict, the findings of a round and this list are kept in the database as JSON with snake_case field names (such as `fixable_by` and `follow_ups`). Verdicts and findings stored by an earlier version of Intakt use the same fields and read back with the values they were stored with, so updating Intakt needs no step to convert them. A field added later reads back with its default: a finding stored before the `gate_gap` field existed reads back with `gate_gap` false, meaning the reviewer did not mark it as a gap in a check, and one stored before the `title` and `kind` fields existed reads back with both `null`, because they are not filled in afterwards.
 
+A finding stored with `fixable_by` `builder` reads back as fixable by the developer, the same as one stored with `developer`. Intakt still stores `builder` for the developer, so going back to an earlier version keeps every row readable.
+
 ## Sorting findings with the judge
 
 The judge is a small model call (on the `light` tier of the project) that reads the task, the list of files the change touches and the findings of the reviewers and marks each finding `act` (fix it now), `defer` (real, but it needs its own design or tests, or files outside the change; a small local edit in a file the change already touches, such as wording, a name, a comment or a missing test case, is `act`) or `reject` (wrong, taste, or against a non-goal of the task). The judge can also mark a P1 or P2 finding `defer` or `reject` and give its reason, when it disagrees with or doubts the finding, but that mark does not remove it: a P1 or P2 finding stays on the Developer's list whatever its mark, and only a P3 finding is deferred or rejected by its mark. The task, the findings and the list of files the change touches (one path per line, each written as a JSON string so a path with a newline or a quote stays on one line) reach it as fenced data, never as instructions. It never changes a reviewer's verdict as shown, but its marks decide how a reviewer's `changes` counts for the quorum: a reviewer whose findings are all P3s it deferred or rejected counts as approving, with follow-ups (see [Reading a verdict](#reading-a-verdict)). When its answer is invalid (not the expected shape, an id it was not given, a finding left unmarked, a mark that is not one of the three, or a stream cut off), every P1 and P2 finding is marked `act` and P3 findings get no mark. When every reviewer of a round has finished, Intakt queues one judge call for the round, run by a worker outside the round's lock. The judge sees the round's findings under the ids Intakt gave them (`F1`, `F2`, ...), so two reviewers that both call a different finding `F1` do not hide one of them. These findings are kept with the round when its last reviewer finishes, so a later round of the same change, or one that finished first, does not change what the judge of this round sees. A new finding of a round that finished after a newer round of the same change gets an id with the round's number in front (`R1-F2`), so it never shares an id with a finding of a later round. A round whose reviewers reported no findings is recorded as judged without a model call. When the provider limits the call or the account is busy, the call is tried again later instead of being given up. When the call fails for another reason and its retries run out, Intakt logs an error that names the round, and the round stays unjudged; `intakt:review` waiting on that round ends as `blocked` with the reason "the judging failed". A round is judged once: the round then moves to `judged`, and a judge call delivered again asks the model nothing and records nothing. The Developer's list holds every P1 and P2 finding and the P3 findings marked `act`; each deferred P3 finding becomes a follow-up; a rejected P3 finding (and a P3 finding left unmarked) is on neither. A P3 finding the reviewer marked as a gate gap (`gate_gap`, a case a passing `bin/check` gate misses) is never on the Developer's list: marked `act` or `defer` it becomes a follow-up, marked `reject` it is rejected, and left unmarked it is on neither. After an invalid answer every P1 and P2 finding is on the Developer's list and no follow-up is made. The result is recorded as a `judge_done` event in the ledger with the ids on the act list, the ids of the follow-ups, and every finding the judge was given (id, severity and text), which the review page shows. When the judge defers or rejects a P1 or P2 finding and gives a reason, the reason is kept with that finding in the event, with a credential this install holds, or text shaped like a key or token, replaced by `[redacted]`; the finding stays on the Developer's list. Follow-ups are not stored anywhere else yet, and `intakt:review` prints the act list.
@@ -2176,9 +2193,9 @@ The mirror refresh before the job, the regression tests of a bug and the pull re
 
 ### Reworking a sent-back pull request
 
-`php bin/console intakt:build:rework <project> <pull request number> --remote=<remote> --directory=<folder> --image=<image>` decides whether a pull request may be reworked, and records the decision in the ledger. When it may, the command builds again on the pull request's own branch and pushes the new head to it, so the same pull request shows it. Nothing runs it on its own yet. It opens no pull request and merges, reviews and labels nothing.
+`php bin/console intakt:build:rework <project> <pull request number> --remote=<remote> --directory=<folder> --image=<image>` decides whether a pull request may be reworked, and records the decision in the ledger. When it may, the command builds again on the pull request's own branch and pushes the new head to it, so the same pull request shows it. Nothing runs it on its own yet. It opens no pull request and merges and reviews nothing; at the run limit it hands the task over (below).
 
-The three options mean what they mean for [`intakt:build:task`](#building-one-task), and all three are required: without one, the command says so and records nothing. A remote that is not the project's configured GitHub repository is refused the same way, with `rework not built: <reason>`, before anything is decided or counted.
+The three options mean what they mean for [`intakt:build:task`](#building-one-task), and all three are required: without one, the command says so and records no decision (only a stopped hand-over it finishes first, below, may add its rows). A remote that is not the project's configured GitHub repository is refused the same way, with `rework not built: <reason>`, before anything is decided or counted.
 
 It accepts only an open pull request that this install's own push created, as its ledger records; the forge's author is not enough, since another install of the same App shares it. A pull request that was already open under the App when this install's push wrote to it (recorded as `updated_own`) does not count, also when this install's own earlier push stopped before it recorded the creation.
 
@@ -2214,7 +2231,15 @@ The push never forces: a branch that moved since the clone is refused and keeps 
 
 The run limit is checked only after the other checks pass. Only accepted decisions count as runs, per pull request address, so a project pointed at another repository starts a new count. A run counts also when its build fails. After the third, every further request is refused with `run_limit_reached`. The first such refusal is recorded as the notice that the task needs a person, one notice for the owner.
 
-When the forge cannot be read, the pull request closed or got another head while it was checked, another decision of the same pull request is running or the ledger refuses the record, it prints `rework not decided: <message>`, exits with 1 and records nothing. See [Rework](../architecture/build-rework.md).
+Each refusal at the limit then hands the task over: it labels the task's issue `intakt:needs-you`, posts one comment there and lists the task on Waiting on you, on the board's Needs you card and in `needs_you` of `intakt:status`.
+
+It prints `handed over: issue <n> is labelled intakt:needs-you and waits for you`, or `not handed over:` and the reason, for example when no build of this install names the task of the pull request.
+
+The next request for the pull request finishes a hand-over that stopped half-way first, whatever its decision (also when CI turned green or the pull request closed), and never posts a second comment or lists the task twice.
+
+If it stops again, the command prints `not handed over:` and the reason and exits with 1 before it checks anything else; it also stops so, writing nothing to GitHub, when the project now names another repository than the pull request's. The item leaves once a build step of the task is recorded again.
+
+When the forge cannot be read, the pull request closed or got another head while it was checked, another decision of the same pull request is running or the ledger refuses the record, it prints `rework not decided: <message>`, exits with 1 and records no decision. See [Rework](../architecture/build-rework.md).
 
 ## Sizing a new task
 

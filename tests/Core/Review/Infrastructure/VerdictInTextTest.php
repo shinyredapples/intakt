@@ -10,6 +10,7 @@ use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Platform\Contract\Redaction;
+use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use Intakt\Core\Review\Infrastructure\AnswerForm;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict;
@@ -36,7 +37,7 @@ final class VerdictInTextTest extends TestCase
 
     public const string ESCAPED_TOKEN = '\u0050LANT-login-token';
 
-    public const string PROPOSAL_ONLY = '{"verdict":"changes","findings":[{"id":"F1","severity":"P1","file":"docs/user/README.md","line":1,"symbol":null,"text":"Split the chapter.","fixable_by":"builder","repeat":false,"requirement":"Proposal: user guide structure","evidence":null,"regression":false,"title":"Split the long chapter","kind":"other"}],"resolved":[],"follow_ups":[]}';
+    public const string PROPOSAL_ONLY = '{"verdict":"changes","findings":[{"id":"F1","severity":"P1","file":"docs/user/README.md","line":1,"symbol":null,"text":"Split the chapter.","fixable_by":"developer","repeat":false,"requirement":"Proposal: user guide structure","evidence":null,"regression":false,"title":"Split the long chapter","kind":"other"}],"resolved":[],"follow_ups":[]}';
 
     #[DataProvider('verdictsQuotingTheLoginEscaped')]
     public function testALoginEscapedInTheVerdictsOwnJsonReachesNoVerdictAndNoExceptionOfItsChain(string $json, ?string $text): void
@@ -125,6 +126,11 @@ final class VerdictInTextTest extends TestCase
     public function testAVerdictWithoutARedactorIsReadAsItIs(): void
     {
         self::assertSame('Split the chapter.', $this->reader()->verdictOf($this->fenced(self::PROPOSAL_ONLY))->findings[0]->text);
+    }
+
+    public function testAFindingAReviewerMarksFixableByTheDeveloperIsRead(): void
+    {
+        self::assertSame(FixableBy::Developer, $this->reader()->verdictOf($this->fenced(self::PROPOSAL_ONLY))->findings[0]->fixable_by);
     }
 
     private function read(string $json): Verdict

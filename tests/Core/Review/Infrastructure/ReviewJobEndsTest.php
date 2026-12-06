@@ -26,6 +26,7 @@ use Intakt\Core\Review\Infrastructure\ReviewJob;
 use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
 use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Core\Review\Infrastructure\ReviewJobImages;
+use Intakt\Core\Review\Infrastructure\UnreadableJobAnswer;
 use Intakt\Tests\Core\Job\OutputFiles;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -288,7 +289,7 @@ final class ReviewJobEndsTest extends TestCase
 
         try {
             (void) $job->run($request);
-        } catch (ReviewJobFailure $failure) {
+        } catch (ReviewJobFailure|UnreadableJobAnswer $failure) {
             $tokens = array_map(static fn (TokenUsageInterface $usage): string => ' '.$usage->getPromptTokens(), $failure->usage);
 
             return $failure->stage->value.': '.$failure->getMessage().implode('', $tokens);

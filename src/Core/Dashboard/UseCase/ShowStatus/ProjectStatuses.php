@@ -14,11 +14,13 @@ use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewerOutcome;
 use Intakt\Core\Dashboard\Infrastructure\LedgerBuildSteps;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
+use Intakt\Core\Dashboard\Infrastructure\LedgerHandedOverTasks;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerWaitingHeads;
 use Intakt\Core\Dashboard\Infrastructure\ParkedQuestionTexts;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Core\Watcher\Contract\WatcherServices;
@@ -41,6 +43,7 @@ final readonly class ProjectStatuses
         private ParkedQuestionTexts $questions,
         private Redactor $redactor,
         private ReplayMarks $marks,
+        private LedgerHandedOverTasks $handOvers,
         #[Autowire(param: WatcherServices::PROJECTS)]
         private array $watched,
     ) {
@@ -60,7 +63,7 @@ final readonly class ProjectStatuses
             'build_lane' => $this->buildLane($this->buildSteps->in($events)),
             'guard_decisions' => $this->guardDecisions($this->waitingHeads->in($events), $failing),
             'waiting_for_owner' => $this->waitingForOwner($board),
-            'needs_you' => $this->needsYou($failing),
+            'needs_you' => $this->needsYou($failing, $events),
             'last_outcomes' => $this->lastOutcomes($board),
         ];
 
@@ -168,12 +171,27 @@ final readonly class ProjectStatuses
      *
      * @return array<string, list<array<string, mixed>>>
      */
-    private function needsYou(array $failing): array
+    private function needsYou(array $failing, RecordedEvents $events): array
     {
-        $items = [];
+        $items = $this->handedOverTasks($events);
 
         foreach (array_filter($failing, static fn (FailingHead $head): bool => $head->handedOver) as $head) {
             $items[$head->project][] = ['change' => $head->change, 'cause' => $this->redactor->redact($head->fault->cause), 'failures' => $head->fault->failures];
+        }
+
+        return $items;
+    }
+
+    // From the same read as the other sections, because a second read could hold rows the others miss; the board's rule decides when a hand-over still waits.
+    /**
+     * @return array<string, list<array<string, mixed>>>
+     */
+    private function handedOverTasks(RecordedEvents $events): array
+    {
+        $items = [];
+
+        foreach ($this->handOvers->in($events) as $item) {
+            $items[$item->project][] = ['task' => $item->task, 'cause' => $item->cause->value];
         }
 
         return $items;

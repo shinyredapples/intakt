@@ -116,15 +116,24 @@ final class ReworkOnTheContainerTest extends KernelTestCase
 
     public function testTheFourthRunOfARecordedRedHeadIsRefusedAndTheTaskNeedsAPersonOnce(): void
     {
-        $displays = array_map(fn (int $attempt): string => strstr($this->rework(7)->getDisplay(), "\n", true)."\n", range(1, 5));
+        $displays = array_map(fn (int $attempt): string => $this->decisionLineOf($this->rework(7)->getDisplay()), range(1, 4));
 
         self::assertSame([
             "rework accepted: run 1 of 3\n",
             "rework accepted: run 2 of 3\n",
             "rework accepted: run 3 of 3\n",
             "rework refused (run_limit_reached): pull request 7 had its 3 rework runs, so the task needs a person\n",
-            "rework refused (run_limit_reached): pull request 7 had its 3 rework runs, so the task needs a person\n",
         ], $displays);
+        self::assertCount(1, [...$this->ledger()->readOfKind(LedgerEventKind::TaskNeedsPerson)]);
+    }
+
+    // The test install names no GitHub repository, so the label of the hand-over at the limit always fails after its item, and every later request stops at it before deciding.
+    public function testTheContainersCommandStopsAtAStoppedHandOverItCannotFinishBeforeItDecides(): void
+    {
+        $displays = array_map(fn (int $attempt): string => $this->rework(7)->getDisplay(), range(1, 5));
+
+        self::assertSame("not handed over: The hand-over of issue 42 of project \"acme\" stopped; running it again finishes it: the label was not added: Project \"acme\" has no GitHub repository in its watch section.\n", array_last($displays));
+        self::assertCount(1, [...$this->ledger()->readOfKind(LedgerEventKind::TaskHandedOver)]);
         self::assertCount(1, [...$this->ledger()->readOfKind(LedgerEventKind::TaskNeedsPerson)]);
     }
 
@@ -225,6 +234,18 @@ final class ReworkOnTheContainerTest extends KernelTestCase
         // Shaped as BuildRun records the step that opened the pull request, because that row is the one that names its task.
         $step = ['project' => 'acme', 'task' => '42', 'run' => 'run-1', 'step' => 'pull_request', 'outcome' => 'passed', 'change' => $payload['change']];
         self::assertTrue($this->ledger()->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($step, JSON_THROW_ON_ERROR)))->succeeded());
+    }
+
+    // The decision line only, because a request after a stopped hand-over first reports its attempt to finish it.
+    private function decisionLineOf(string $display): string
+    {
+        foreach (explode("\n", $display) as $line) {
+            if (str_starts_with($line, 'rework accepted') || str_starts_with($line, 'rework refused')) {
+                return $line."\n";
+            }
+        }
+
+        return '';
     }
 
     private function rework(int $number, bool $verbose = false): CommandTester

@@ -209,12 +209,10 @@
       "2f47c26180fbfc37": 323,
       "31112d15c1d3f55e": 697,
       "3378317e0e6604c2": 93,
-      "3a035ec6fee2b849": 560,
       "3a67567aae6c75eb": 2015,
       "3da632542064163f": 596,
       "3f6f4af4c1478740": 92,
       "42f810187d3eecd4": 1228,
-      "43a408ecdd5c1dd6": 740,
       "46aec36cb97ce94a": 787,
       "55f31c1723952947": 100,
       "593b82ca74cfe36f": 286,
@@ -312,7 +310,6 @@
     "docs/architecture/development-diagnostics.md": {
       "a89cfd2b69adddc9": 514,
       "a8f4c5a489acc3ad": 96,
-      "b62a80a36d7b7998": 203,
       "d064326c93fc7a53": 418
     },
     "docs/architecture/development-setup.md": {
@@ -492,10 +489,8 @@
       "8732f2925e18f230": 408,
       "9ea944fb891c92f3": 131,
       "a0ddc968e8d78056": 217,
-      "c1b31c611100daa5": 195,
       "c5b8e58ecdca1f8e": 101,
       "c9ccc1ee8e44c18c": 902,
-      "d0818aa1523d9e39": 177,
       "d210c91afa5bbb9b": 120,
       "eca923d5fb2063e7": 148,
       "fa6359aab6ca6807": 368
@@ -2074,10 +2069,10 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14740,
+    "docs/guide/a-tour-of-the-dashboard.md": 14734,
     "docs/guide/accounts-and-costs.md": 3006,
     "docs/guide/demo-walkthrough.md": 1984,
-    "docs/guide/glossary.md": 2242,
+    "docs/guide/glossary.md": 2243,
     "docs/guide/how-intakt-works.md": 4438,
     "docs/guide/steering-intakt.md": 2380,
     "docs/guide/symfony-in-intakt.md": 2648,
@@ -2087,9 +2082,9 @@
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4955,
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1516,
-    "docs/user/06-trends-and-status.md": 1664,
+    "docs/user/06-trends-and-status.md": 1668,
     "docs/user/08-when-something-goes-wrong.md": 2675,
     "docs/user/09-running-it-for-a-team.md": 1503,
-    "docs/user/README.md": 2463
+    "docs/user/README.md": 2462
   }
 }

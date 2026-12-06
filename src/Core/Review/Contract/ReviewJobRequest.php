@@ -31,9 +31,9 @@ final readonly class ReviewJobRequest
         // Set by the vendor from the time left in the reviewer's hold, because a verdict after the hold is discarded as late.
         public int $seconds = JobReview::LONGEST_SECONDS,
     ) {
-        // Refused here, because the job script hands a login to Claude Code alone, and a login of another provider would reach the wrong vendor or be ignored.
-        if ($login instanceof AccountLogin && (Provider::ClaudeCode !== $model->provider || $login->account->provider !== $model->provider)) {
-            throw new InvalidArgumentException(sprintf('A review job takes a login only for a claude_code reviewer on a claude_code account, not the %s account %s for a %s reviewer.', $login->account->provider->value, $login->account->name, $model->provider->value));
+        // Refused here, because the job script hands a login to Claude Code or Codex alone, and a login of another provider would reach the wrong vendor or be ignored.
+        if ($login instanceof AccountLogin && (!in_array($model->provider, [Provider::ClaudeCode, Provider::Codex], true) || $login->account->provider !== $model->provider)) {
+            throw new InvalidArgumentException(sprintf('A review job takes a login only for a claude_code or codex reviewer on an account of the same provider, not the %s account %s for a %s reviewer.', $login->account->provider->value, $login->account->name, $model->provider->value));
         }
     }
 
@@ -43,9 +43,26 @@ final readonly class ReviewJobRequest
         if (!$this->login instanceof AccountLogin) {
             return $text;
         }
-        $spans = new HeldCredentialSpans()->in($text, $this->login->token());
+        $spans = new HeldCredentialSpans()->in($text, ...$this->secretsOf($this->login));
 
         // A failed match would leave the rest unredacted, so nothing of the text goes on.
         return $spans instanceof RedactedSpans ? $spans->replacedIn($text) : Redaction::MARKER;
+    }
+
+    // A Codex login is a whole auth.json, and a CLI that leaks it quotes one token of it, never the file; every value under its tokens is held, so a new token kind Codex adds is held too.
+    /**
+     * @return list<string>
+     */
+    private function secretsOf(#[SensitiveParameter] AccountLogin $login): array
+    {
+        $token = $login->token();
+        $contents = Provider::Codex === $login->account->provider ? json_decode($token, true) : null;
+        if (!is_array($contents)) {
+            return [$token];
+        }
+        $held = is_array($contents['tokens'] ?? null) ? $contents['tokens'] : [];
+        $held[] = $contents['OPENAI_API_KEY'] ?? null;
+
+        return [$token, ...array_values(array_filter($held, is_string(...)))];
     }
 }
