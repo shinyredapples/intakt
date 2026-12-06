@@ -66,6 +66,10 @@ final class MachineAddressLinesTest extends TestCase
         yield 'a doubled separator before the root' => ['path: //srv/example', 'machine path /srv/example'];
         yield 'a parent segment after a directory' => ['path: /tmp/../srv/example', 'machine path /srv/example'];
         yield 'an address in Markdown emphasis' => ['Database address: _10.1.2.3_', 'private network address 10.1.2.3'];
+        yield 'parent segments after a quoted name with a space' => ['cd "/tmp/build cache/../../srv/example"', 'machine path /srv/example'];
+        yield 'parent segments after a name with a plus sign' => ['cd /tmp/build+cache/../../srv/example', 'machine path /srv/example'];
+        yield 'parent segments after a path in bold' => ['**/tmp/x/../../srv/example', 'machine path /srv/example'];
+        yield 'an extra separator after a local file URL' => ['FILE://LOCALHOST//srv/example', 'machine path /srv/example'];
     }
 
     #[DataProvider('refusedPhpLines')]
@@ -113,7 +117,8 @@ final class MachineAddressLinesTest extends TestCase
         yield 'the container home in a mount option' => ['--tmpfs /home/ci:rw,exec,uid=1000,gid=1000,mode=0755,size=3g \\'];
         yield 'the quoted container home' => ['cd "/home/ci" && ls'];
         yield 'a parent segment that stays below a directory' => ['/tmp/a/../srv/x and https://x.com/../opt'];
-        yield 'an address inside a word' => ['v10.1.2.3 and 10.1.2.3a'];
+        yield 'a parent segment that stays below a quoted name with a space' => ['cd "/tmp/build cache/../srv/x"'];
+        yield 'an address inside a word' =>['v10.1.2.3 and 10.1.2.3a'];
         yield 'dot segments inside a relative path' => ['tests/./srv/x, var/../opt/x and https://x.com///home'];
     }
 

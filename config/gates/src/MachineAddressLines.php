@@ -20,6 +20,9 @@ final readonly class MachineAddressLines
     // Because the check fails closed, only characters that could join a longer path stop a start.
     private const string PATH_RUN = '#[\w.\-~/]*$#';
 
+    // Because a quoted name may hold a space or `+`, an earlier path that climbs back to `/` may start anywhere a path can.
+    private const string ABSOLUTE_START = '#(?<![\w.\-~/])/#';
+
     // Because `scheme://` followed by a name is a URL authority, such as the user of `mysql://root@db`, not a path.
     private const string URL_AUTHORITY = '#^//(?!/)|^/$#';
 
@@ -39,7 +42,7 @@ final readonly class MachineAddressLines
     private const string MOUNT_FLAG = '~--tmpfs $~';
 
     // Because scheme://root@host names a user, not a path.
-    private const string LOCAL_AUTHORITY = '~(?:://|\bfile://localhost)$~i';
+    private const string LOCAL_AUTHORITY = '~(?:://|\bfile://localhost)/*$~i';
 
     public function __construct(private string $text, private string $path)
     {
@@ -218,13 +221,18 @@ final readonly class MachineAddressLines
             return true;
         }
 
-        $prefix = substr($before, 0, strlen($before) - strlen($run[0]));
+        preg_match_all(self::ABSOLUTE_START, $before, $slashes, PREG_OFFSET_CAPTURE);
 
-        if (!str_starts_with($run[0], '/') || (str_ends_with($prefix, ':') && 1 === preg_match(self::URL_AUTHORITY, $run[0]))) {
-            return false;
+        foreach ($slashes[0] as [, $start]) {
+            $earlier = substr($before, $start);
+            $authority = $start > 0 && ':' === $before[$start - 1] && 1 === preg_match(self::URL_AUTHORITY, $earlier);
+
+            if (!$authority && '/' === $this->resolvedPath($earlier)) {
+                return true;
+            }
         }
 
-        return '/' === $this->resolvedPath($run[0]);
+        return false;
     }
 
     private function isContainerPath(string $path, string $after, string $before): bool
