@@ -84,7 +84,7 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         $causes = array_filter(array_map(
             fn (string $name): ?bool => $this->causeOfCooldown(new Account($provider, $name)),
             $this->accounts[$provider->value] ?? [],
-        ), static fn (?bool $afterAFailure): bool => null !== $afterAFailure);
+        ), is_bool(...));
 
         return [] !== $causes && !in_array(false, $causes, true);
     }
@@ -176,6 +176,18 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         });
     }
 
+    // Beside the window in the same pool, so every worker sees why the account cools down; the account key holds a provider name and an account name the owner configured, never outside input.
+    private function rejectionKey(Account $account): string
+    {
+        return self::LIMITER.'-rejected-'.$account->key();
+    }
+
+    // Named apart from the rejection, because a rejected key cools down too but is no transient failure.
+    private function failureKey(Account $account): string
+    {
+        return self::LIMITER.'-failed-'.$account->key();
+    }
+
     // The cause is written under the limiter's lock with the window it belongs to, and only when this call saved a new one, so another worker never reads the window without its cause and a caller never marks a window that already ran.
     /**
      * @param Closure(DateTimeImmutable): void $cause
@@ -218,6 +230,14 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         }
     }
 
+    // Anchored at the end so the fixed window closes at the vendor's reset; one month because it is the shortest interval the RateLimiter anchors. Without locks only for a step that already holds the window's lock.
+    private function windowsEndingAt(DateTimeImmutable $end, CacheItemPoolInterface $pool, ?LockFactory $locks): RateLimiterFactory
+    {
+        $config = ['id' => self::LIMITER, 'policy' => 'fixed_window', 'limit' => 1, 'interval' => '1 month', 'anchor_at' => $end];
+
+        return new RateLimiterFactory($config, new CacheStorage($pool), $locks);
+    }
+
     // True after a transient failure, false for a limit, null for an account that is free or whose key was rejected; the window and its cause are read under the lock they are written under, so both belong to the same cooldown.
     private function causeOfCooldown(Account $account): ?bool
     {
@@ -252,26 +272,6 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         } finally {
             $lock->release();
         }
-    }
-
-    // Anchored at the end so the fixed window closes at the vendor's reset; one month because it is the shortest interval the RateLimiter anchors. Without locks only for a step that already holds the window's lock.
-    private function windowsEndingAt(DateTimeImmutable $end, CacheItemPoolInterface $pool, ?LockFactory $locks): RateLimiterFactory
-    {
-        $config = ['id' => self::LIMITER, 'policy' => 'fixed_window', 'limit' => 1, 'interval' => '1 month', 'anchor_at' => $end];
-
-        return new RateLimiterFactory($config, new CacheStorage($pool), $locks);
-    }
-
-    // Beside the window in the same pool, so every worker sees why the account cools down; the account key holds a provider name and an account name the owner configured, never outside input.
-    private function rejectionKey(Account $account): string
-    {
-        return self::LIMITER.'-rejected-'.$account->key();
-    }
-
-    // Named apart from the rejection, because a rejected key cools down too but is no transient failure.
-    private function failureKey(Account $account): string
-    {
-        return self::LIMITER.'-failed-'.$account->key();
     }
 
     // No token, so reading the window never starts or saves one.

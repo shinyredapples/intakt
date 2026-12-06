@@ -582,13 +582,13 @@ final class AccountCooldownWindowsTest extends TestCase
         self::assertEqualsWithDelta(60, $this->secondsUntilFree($this->default()), 1);
     }
 
-    // Read by another worker while the cooldown's ledger record is written, the first moment the window can be seen.
+    // Read while the cooldown's ledger record is written, because that is the first moment another worker can see the saved window.
     public function testAnotherWorkerThatSeesAFailuresCooldownAlsoSeesItsCause(): void
     {
         $locks = new LockFactory(new InMemoryStore());
         $reader = $this->cooldownsWith($locks, $this->ledger);
         $seen = [];
-        $ledger = $this->createStub(Ledger::class);
+        $ledger = self::createStub(Ledger::class);
         $ledger->method('append')->willReturnCallback(function () use ($reader, &$seen): AppendResult {
             $seen = [$reader->isCoolingDown($this->default()), $reader->isCoolingDownOnlyAfterFailures(Provider::Anthropic)];
 

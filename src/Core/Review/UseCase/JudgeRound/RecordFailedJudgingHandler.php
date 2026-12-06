@@ -65,6 +65,12 @@ final readonly class RecordFailedJudgingHandler
         }
     }
 
+    // A round another worker judged meanwhile keeps its verdict, and one whose failure is recorded was published already; a parked copy of the judging says neither, so it does not count here.
+    private function isStillUnjudged(ReviewRound $round): bool
+    {
+        return RoundState::Complete === $round->state() && !$this->failedJudgings->isRecorded($round->id()->toRfc4122());
+    }
+
     // Announced even when the progress cannot be published, because a redelivery finds the failure recorded and announces nothing, so the listener that removes the checkout would never run.
     private function publishThenAnnounce(string $roundId, string $checkoutRoot): void
     {
@@ -74,11 +80,5 @@ final readonly class RecordFailedJudgingHandler
             // Announced only after a committed record, like RoundJudged, because a listener removes the checkout that a judging still in time would read.
             $this->events->dispatch(new RoundJudgingFailed($roundId, $checkoutRoot));
         }
-    }
-
-    // A round another worker judged meanwhile keeps its verdict, and one whose failure is recorded was published already; a parked copy of the judging says neither, so it does not count here.
-    private function isStillUnjudged(ReviewRound $round): bool
-    {
-        return RoundState::Complete === $round->state() && !$this->failedJudgings->isRecorded($round->id()->toRfc4122());
     }
 }

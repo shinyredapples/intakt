@@ -123,11 +123,11 @@ final class DemoProvidersCoolingDownTest extends KernelTestCase
         self::assertSame(DemoProviderBusy::class, $failure);
     }
 
-    // Selected by the tier platform of a tier without substitutes, which waits for its one provider instead of ending blocked.
+    // Through the tier platform of a tier without substitutes, because that tier waits for its one provider instead of ending blocked, so the cause can only travel with the wait.
     private function failureOfADemoReviewerOnASingleProviderCoolingDown(bool $afterFailures): ?string
     {
         $resolver = new ConfiguredTierResolver([SampleChange::PROJECT => ['tiers' => ['standard' => ['provider' => Provider::Anthropic->value, 'model' => 'big']]]], []);
-        $cooldowns = $this->createStub(AccountCooldowns::class);
+        $cooldowns = self::createStub(AccountCooldowns::class);
         $cooldowns->method('secondsUntilAnAccountIsFree')->willReturn(60);
         $cooldowns->method('isCoolingDownOnlyAfterFailures')->willReturn($afterFailures);
         $out = null;
