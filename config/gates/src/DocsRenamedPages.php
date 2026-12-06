@@ -7,19 +7,44 @@ namespace Intakt\Gates;
 // Because git's rename detection misses an unstaged move and a page shortened while it moved, a renamed page (decision 4 of #4464) is found by its moved file instead.
 final readonly class DocsRenamedPages
 {
-    // Because a paragraph key is a hash of its text, a moved file whose keys all come from the old file shows that the page moved and did not grow.
     /**
-     * @param list<string> $gone  pages listed on the target branch that are neither in the tree nor in the list any more
-     * @param list<string> $added pages listed in the tree that the target branch has neither listed nor as a file
-     *
-     * @return array<string, string> the old path of each renamed page mapped to its new one
+     * @param list<string> $treePages
      */
-    public function between(DocsRatchetList $base, DocsRatchetList $head, array $gone, array $added): array
+    public function __construct(
+        private DocsRatchetList $base,
+        private DocsRatchetList $head,
+        private array $treePages,
+    ) {
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function gone(): array
+    {
+        return array_values(array_diff($this->base->listedPages(), $this->head->listedPages(), $this->treePages));
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function added(): array
+    {
+        return array_values(array_diff($this->head->listedPages(), $this->base->listedPages()));
+    }
+
+    // Because a paragraph key is a hash of its text, a moved file whose keys all come from the old file shows that the page moved and did not grow. $newPages are the added pages the target branch has no file of; the result maps old paths to new ones.
+    /**
+     * @param list<string> $newPages
+     *
+     * @return array<string, string>
+     */
+    public function between(array $newPages): array
     {
         $renamed = [];
 
-        foreach ($added as $new) {
-            $old = $this->oldPathOf($new, array_values(array_diff($gone, array_keys($renamed))), $base, $head);
+        foreach ($newPages as $new) {
+            $old = $this->oldPathOf($new, array_values(array_diff($this->gone(), array_keys($renamed))));
 
             if (null !== $old) {
                 $renamed[$old] = $new;
@@ -33,32 +58,33 @@ final readonly class DocsRenamedPages
     /**
      * @param list<string> $candidates
      */
-    private function oldPathOf(string $new, array $candidates, DocsRatchetList $base, DocsRatchetList $head): ?string
+    private function oldPathOf(string $new, array $candidates): ?string
     {
-        foreach ([true, false] as $withCounts) {
-            foreach ($candidates as $old) {
-                if ($this->carries($old, $new, $base, $head, $withCounts)) {
-                    return $old;
-                }
-            }
-        }
+        $carried = array_values(array_filter($candidates, fn (string $old): bool => $this->carriesEntries($old, $new)));
+        $holding = array_values(array_filter($carried, fn (string $old): bool => $this->countsHold($old, $new)));
 
-        return null;
+        return $holding[0] ?? $carried[0] ?? null;
     }
 
-    private function carries(string $old, string $new, DocsRatchetList $base, DocsRatchetList $head, bool $withCounts): bool
+    private function carriesEntries(string $old, string $new): bool
     {
-        foreach ($head->paragraphs[$new] ?? [] as $key => $words) {
-            $before = $base->paragraphCeiling($old, (string) $key);
-
-            if (null === $before || ($withCounts && $words > $before)) {
+        foreach (array_keys($this->head->paragraphs[$new] ?? []) as $key) {
+            if (null === $this->base->paragraphCeiling($old, (string) $key)) {
                 return false;
             }
         }
 
-        $pages = $head->pageCeiling($new);
-        $before = $base->pageCeiling($old);
+        return null === $this->head->pageCeiling($new) || null !== $this->base->pageCeiling($old);
+    }
 
-        return null === $pages || (null !== $before && (!$withCounts || $pages <= $before));
+    private function countsHold(string $old, string $new): bool
+    {
+        foreach ($this->head->paragraphs[$new] ?? [] as $key => $words) {
+            if ($words > ($this->base->paragraphCeiling($old, (string) $key) ?? 0)) {
+                return false;
+            }
+        }
+
+        return ($this->head->pageCeiling($new) ?? 0) <= ($this->base->pageCeiling($old) ?? 0);
     }
 }

@@ -661,7 +661,7 @@ final class DocsGateTest extends SandboxTestCase
         self::assertInstanceOf(DocsRatchetList::class, $base);
         self::assertInstanceOf(DocsRatchetList::class, $head);
 
-        self::assertSame(['docs/b.md' => 'docs/d.md'], new DocsRenamedPages()->between($base, $head, ['docs/a.md', 'docs/b.md'], ['docs/d.md']));
+        self::assertSame(['docs/b.md' => 'docs/d.md'], new DocsRenamedPages($base, $head, [])->between(['docs/d.md']));
     }
 
     public function testTheCommittedSampleOfTheSplitListPasses(): void

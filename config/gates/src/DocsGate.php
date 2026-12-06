@@ -114,7 +114,7 @@ final readonly class DocsGate implements Gate
             $baseFiles = $this->files->onBranch($workspace, $mergeBase);
             // Because the list arrives with its gate, a target branch without one has nothing to compare with.
             $base = [] === $baseFiles ? null : DocsRatchetList::fromFiles($baseFiles);
-            $renamed = $base instanceof DocsRatchetList ? $this->renamedPages($workspace, $mergeBase, $base, $list, $pages) : [];
+            $renamed = $base instanceof DocsRatchetList ? $this->renamedPages($workspace, $mergeBase, new DocsRenamedPages($base, $list, array_keys($pages))) : [];
         } catch (ScopeFailure $failure) {
             return ['ratchet/docs on the target branch: unreadable, so the change cannot be compared with it ('.$failure->getMessage().'); fetch the target branch again'];
         }
@@ -127,19 +127,15 @@ final readonly class DocsGate implements Gate
     }
 
     /**
-     * @param array<string, MarkdownPage> $pages
-     *
      * @return array<string, string>
      *
      * @throws ScopeFailure
      */
-    private function renamedPages(Workspace $workspace, string $mergeBase, DocsRatchetList $base, DocsRatchetList $list, array $pages): array
+    private function renamedPages(Workspace $workspace, string $mergeBase, DocsRenamedPages $renamed): array
     {
-        $gone = array_values(array_diff($base->listedPages(), $list->listedPages(), array_keys($pages)));
-        $added = [] === $gone ? [] : array_values(array_diff($list->listedPages(), $base->listedPages()));
-        $added = array_values(array_diff($added, $this->files->presentOnBranch($workspace, $mergeBase, $added)));
+        $added = [] === $renamed->gone() ? [] : $renamed->added();
 
-        return new DocsRenamedPages()->between($base, $list, $gone, $added);
+        return $renamed->between(array_values(array_diff($added, $this->files->presentOnBranch($workspace, $mergeBase, $added))));
     }
 
     private function paragraphFinding(string $path, MarkdownParagraph $paragraph, ?DocsRatchetList $list): string
