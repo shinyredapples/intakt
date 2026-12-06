@@ -47,6 +47,9 @@ final readonly class MachineAddressLines
     // Because `file://localhost/` names this machine, the path after `localhost` resolves like an empty authority.
     private const string LOCAL_FILE_HOST = '~\bfile:\K//localhost(?=/)~i';
 
+    // Because Markdown emphasis opens with `_` where no path character comes before it, while `_` inside a name stays part of it.
+    private const string EMPHASIS_OPENING = '#(?<![\w.\-~/])_+(?=[\w.\-~/]*$)#';
+
     public function __construct(private string $text, private string $path)
     {
     }
@@ -218,7 +221,7 @@ final readonly class MachineAddressLines
     // Because Linux reads `/tmp/../`, `/./` or `//` before a root as the root itself, an absolute run that resolves to `/` starts the path.
     private function startsAPath(string $line, int $offset): bool
     {
-        $before = (string) preg_replace(self::LOCAL_FILE_HOST, '//', substr($line, 0, $offset));
+        $before = (string) preg_replace([self::LOCAL_FILE_HOST, self::EMPHASIS_OPENING], ['//', ' '], substr($line, 0, $offset));
 
         if ('' === $before || 1 === preg_match(self::LOCAL_AUTHORITY, $before) || 1 !== preg_match(self::PATH_RUN, $before, $run) || '' === $run[0]) {
             return true;
