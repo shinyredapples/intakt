@@ -181,11 +181,21 @@ final readonly class RoutesUseTheirAttributes
 
         // Because a name the console cannot load as a class is a vendor's function or service unless it is spelled in the Intakt\ namespace, only then does its route fail closed.
         if (null === $class) {
-            return null === $read && !$this->isOwn($target) ? null : $this->unloadable($name);
+            return null === $read && !$this->isOwn($target) ? $this->vendorReplacement($name) : $this->unloadable($name);
         }
 
         // Because a class alias outside the Intakt\ namespace may stand for an application class, the class it reflects to decides.
-        return $this->isOwn($class) && !$this->isDeclaredIn($read, $name, $route) ? $this->unverified($name, $class) : null;
+        return match (true) {
+            !$this->isOwn($class) => $this->vendorReplacement($name),
+            !$this->isDeclaredIn($read, $name, $route) => $this->unverified($name, $class),
+            default => null,
+        };
+    }
+
+    // Because a vendor controller is the vendor's to route, it passes, unless it takes the place of an attribute route, where moving it under a name of its own is the fix, not moving it into an attribute.
+    private function vendorReplacement(string $name): ?string
+    {
+        return in_array($name, $this->replacing, true) ? sprintf('Route "%s" is served by a vendor controller in place of the route an attribute import loaded under that name: give the vendor route a name of its own.', $name) : null;
     }
 
     private function classIn(mixed $read): ?string

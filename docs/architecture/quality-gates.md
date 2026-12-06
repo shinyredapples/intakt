@@ -253,6 +253,8 @@ Only a class an attribute import loaded counts as declaring its routes. A run of
 
 The hook then loads the routes once, so a PHP route file may declare a function or class. Only when the kernel's own `boot()` already loaded a collection does it load them again through the wrapped `routing.loader`. An attribute import that reaches no wrapped `AttributeClassLoader` records nothing, so its routes count as configured and the gate refuses them (it fails closed).
 
+The hook records a later load than the one `debug:router` lists, so it also answers the name, order, path, host and defaults of each route it loaded, with every object replaced by a mark that matches anything, since an object is never serialized there. When they differ from the listed routes (a PHP route file required once, a branch on a static), the gate fails closed with `the routes the hook loaded differ from the routes the console lists`.
+
 A class that is not among them, such as an abstract one, is answered with no routes, so a config route that copies an attribute nobody imports is a finding.
 
 The path is answered as the router lists it. A path that holds a `%` goes through Symfony's `Router` with the parameters of a kernel booted for it, so `%name%` becomes its value and `%%` becomes `%`. A path the router cannot resolve (a missing parameter, one that is no string or number, or `%env(...)%`) is answered with none, so no route matches it.
@@ -282,11 +284,13 @@ Route "x" of <Class> could not be verified as an attribute route: no #[Route] of
 A route whose class the console cannot load gets a finding that asks for an existing controller class. These are never findings:
 
 - a `_controller` that is a function in the booted console and shares its name with no service and no class (one that does is a finding, because the function may be missing where the application serves requests; it names only the route, because the console lists the controller with its parameters resolved);
-- a controller whose reflected class is outside `Intakt\` (a vendor controller), also one that the factory of a service declared with an `Intakt\` class returns;
+- a controller whose reflected class is outside `Intakt\` (a vendor controller), also one that the factory of a service declared with an `Intakt\` class returns, unless it replaces an imported attribute route (below);
 - an unresolved name outside `Intakt\`, such as an unknown service ID;
 - a route without a `_controller` default.
 
 A route with a `_controller` under the name of a route an attribute load gave, whose `Route` object no attribute load gave under that name, replaces it. It is refused whatever it repeats or changes (an exact repeat, another default, the attribute's bare path under a prefixed import), with `Route "x" replaces a route an attribute import loaded under the same name`, but only when no other rule refused it.
+
+A vendor controller that replaces one gets its own refusal instead, `Route "x" is served by a vendor controller in place of the route an attribute import loaded under that name`.
 
 A second import of the same class gives new objects and replaces nothing.
 
@@ -300,7 +304,7 @@ These fail the gate:
 - a service run that fails, such as a factory that throws, named by the error's class alone: never by a message, which may hold a password, and never by the service ID, which the console resolved from the route's controller, or answers no class for each service, or a service list without a `kernel` class while a route names a class or service;
 - an attribute run that fails, named by its exit code alone (nothing the console printed in that run is repeated, as the change's code may write a configuration value to the error output) or names no kernel class, or one that writes no `classes` list or no `routes` object;
 - a route name or controller that is no UTF-8, because the console prints no JSON then;
-- a run that answers the imported classes without an `unnamed` or a `replaced` list.
+- a run that answers the imported classes without an `unnamed` or a `replaced` list, or with a `listing` of other routes than the console lists.
 
 Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`):
 
@@ -311,10 +315,11 @@ Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fix
 - rejected: a `_controller` that is a closure (also one made from an application method), an object, an array of an object and a method, `null`, a number, a boolean, or an array of anything but two strings, also an object whose JSON form is a function's name, a service ID or two strings, and an enum case;
 - rejected: a copy of an attribute that no import, another environment's import, an import that leaves the class out or an import of only the file's first class loads, and an abstract application class;
 - rejected: a config route whose path is the raw text of an attribute path with a parameter, also one the router cannot resolve;
-- rejected: a config route that replaces an imported attribute route under its name, as an exact repeat, with another default in YAML or PHP config (also after a `boot()` that loaded the routes), or at the attribute's bare path under a prefixed import;
+- rejected: a config route that replaces an imported attribute route under its name, as an exact repeat, with another default in YAML or PHP config (also after a `boot()` that loaded the routes), or at the attribute's bare path under a prefixed import, and a vendor controller in its place, with the vendor refusal;
+- failing closed: a `boot()` that loaded the routes, with a replacing PHP route file required once, or with an attribute import that only a later load makes;
 - rejected without repeating a parameter's value: a resolved path, method or class name;
 - passing: attribute routes only, a numeric attribute route name `123`, an attribute path with a parameter or `%%`, a vendor controller in config, also from an unlisted `container.excluded` service, and one that the factory of a service declared with an application class returns;
-- passing: attributes imported by service, class, folder, symlink, PSR-4, config file and environment, a second import of the same class, and a vendor controller from the factory of a service declared with an abstract application class;
+- passing: attributes imported by service, class, folder, symlink, PSR-4, config file and environment, a second import of the same class, a `boot()` that loaded the routes with nothing replaced, and a vendor controller from the factory of a service declared with an abstract application class;
 - passing: a function that shares no name, and a PHP route file that declares a function or a class, also imported for one environment;
 - failing: no console, a console that does not boot, one that prints no JSON, a failed route listing or one with no JSON service list, one whose attributes cannot be read, and one whose attribute run fails, each without the console's error output, and a route service whose factory throws, also an unlisted one.
 

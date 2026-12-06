@@ -7,11 +7,13 @@ namespace Intakt\Gates;
 use Intakt\Gates\Registration\CommandsRegisteredByAttribute;
 use Intakt\Gates\Routing\RouteNamesFollowUseCases;
 use Intakt\Gates\Routing\RoutesUseTheirAttributes;
+use JsonException;
+use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
 final readonly class RegistrationGate implements RunsTheChangesCode
 {
-    // Because a PHP route file may declare a function or class, which a second load in one process would declare again, the classes attribute imports loaded are read in a run whose command loads no routes, so this hook's load is the only one unless the kernel's own boot() already loaded them; because preBoot() would change the state boot() sees, the kernel boots untouched and only then is every AttributeClassLoader the router reaches wrapped in one that records the classes and the Route objects each load gives, so an import that reaches no wrapped loader counts as configured; because a config route under the name of an attribute route is a new object, also when it repeats every property, while a prefix changes the loaded objects themselves, the answer names each route with a controller whose object no attribute load gave under its name; because the console's JSON turns an object into whatever it serializes to, a controller's type is judged here, on the value Symfony serves, without calling anything of it, and the answer carries route names alone.
+    // Because a PHP route file may declare a function or class, which a second load in one process would declare again, the classes attribute imports loaded are read in a run whose command loads no routes, so this hook's load is the only one unless the kernel's own boot() already loaded them; because preBoot() would change the state boot() sees, the kernel boots untouched and only then is every AttributeClassLoader the router reaches wrapped in one that records the classes and the Route objects each load gives, so an import that reaches no wrapped loader counts as configured; because a config route under the name of an attribute route is a new object, also when it repeats every property, while a prefix changes the loaded objects themselves, the answer names each route with a controller whose object no attribute load gave under its name; because what this hook records comes from a later load than the one the console lists, it answers the path, host and defaults of each route it loaded too, an object only as a mark, since serializing it may call anything; because the console's JSON turns an object into whatever it serializes to, a controller's type is judged here, on the value Symfony serves, without calling anything of it, and the answer carries route names alone.
     private const string READ_IMPORTS = <<<'PHP'
         <?php
 
@@ -90,11 +92,18 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             $bootLoaded = new ReflectionProperty(Router::class, 'collection')->isInitialized($router);
             $routes = $router->getRouteCollection();
             $final = $bootLoaded ? $loader->load(new ReflectionProperty(Router::class, 'resource')->getValue($router), $router->getOption('resource_type')) : $routes;
+            if ($bootLoaded && method_exists($router, 'resolveParameters')) {
+                new ReflectionMethod($router, 'resolveParameters')->invoke($router, $final);
+            }
             $replaced = array_filter($final->all(), static fn (Route $route, int|string $name): bool => $route->hasDefault('_controller') && isset($made[$name]) && !in_array($route, $made[$name], true), ARRAY_FILTER_USE_BOTH);
-            $set = array_filter(array_map(static fn (Route $route): array => $route->getDefaults(), $routes->all()), static fn (array $defaults): bool => array_key_exists('_controller', $defaults));
+            $set = array_filter(array_map(static fn (Route $route): array => $route->getDefaults(), $final->all()), static fn (array $defaults): bool => array_key_exists('_controller', $defaults));
             $isPair = static fn (mixed $controller): bool => is_array($controller) && 2 === count($controller) && is_string($controller[0] ?? null) && is_string($controller[1] ?? null);
             $unnamed = array_filter($set, static fn (array $defaults): bool => !is_string($defaults['_controller']) && !$isPair($defaults['_controller']));
-            file_put_contents(%2$s, json_encode(['classes' => array_values(array_unique($classes)), 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'replaced' => array_map(strval(...), array_keys($replaced))], JSON_THROW_ON_ERROR));
+            $plain = static function (mixed $value) use (&$plain): mixed {
+                return is_object($value) ? OBJECT_MARK :(is_array($value) ? array_map($plain, $value) : $value);
+            };
+            $listing = array_map(static fn (Route $route): array => [$route->getPath(), $route->getHost(), $plain($route->getDefaults())], $final->all());
+            file_put_contents(%2$s, json_encode(['classes' => array_values(array_unique($classes)), 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'replaced' => array_map(strval(...), array_keys($replaced)), 'listing' => json_encode($listing, JSON_THROW_ON_ERROR)], JSON_THROW_ON_ERROR));
         });
 
         PHP;
@@ -219,7 +228,9 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
         PHP;
 
-    private const string UNREADABLE = 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: ';
+    private const string OBJECT = "\0object";
+
+    private const string UNREADABLE ='the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: ';
 
     public function name(): string
     {
@@ -298,7 +309,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
         // Because a synthetic service is whatever object is set at run time, its declared class says nothing and it stands for no name; only the kernel is known to be the class listed.
         $listed = array_diff_key(array_fill_keys($this->servicesIn($listings, 'synthetic'), ''), ['kernel' => '']) + $listed;
-        $loaded = $this->loadedRoutes(new RoutesUseTheirAttributes($listed, [], [])->namesToReadIn($routes), $listed, $console);
+        $loaded = $this->loadedRoutes($routes, $listed, $console);
 
         if (is_string($loaded)) {
             return self::UNREADABLE.$loaded;
@@ -355,15 +366,14 @@ final readonly class RegistrationGate implements RunsTheChangesCode
     }
 
     /**
-     * @param list<string>              $names
      * @param array<int|string, string> $listed
      *
      * @return array{classes: list<string>, unnamed: list<string>, replaced: list<string>}|string
      */
-    private function loadedRoutes(array $names, array $listed, BootedConsole $console): array|string
+    private function loadedRoutes(RouteCollection $routes, array $listed, BootedConsole $console): array|string
     {
         // Because every route the console's JSON does not already refuse gives a name to read, routes that give none need no look at their real values.
-        if ([] === $names) {
+        if ([] === new RoutesUseTheirAttributes($listed, [], [])->namesToReadIn($routes)) {
             return ['classes' => [], 'unnamed' => [], 'replaced' => []];
         }
 
@@ -374,10 +384,15 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         }
 
         // Because --help describes the command instead of running it, the console loads no routes before the hook does.
-        $answer = $console->answerAtShutdown(self::READ_IMPORTS, [$kernel], ['--help']);
+        $answer = $console->answerAtShutdown(str_replace('OBJECT_MARK', var_export(self::OBJECT, true), self::READ_IMPORTS), [$kernel], ['--help']);
 
         if (is_string($answer)) {
             return $answer;
+        }
+
+        // Because the classes and replacements are recorded on a later load than the one the listed routes come from, a load that gives other routes (a PHP file required once, a branch on a static) fails closed.
+        if (!$this->listsTheSameRoutes($routes, $answer->listing ?? null)) {
+            return 'the routes the hook loaded differ from the routes the console lists, so which of them attribute imports loaded cannot be told';
         }
 
         $classes = $this->stringsIn($answer->classes ?? null);
@@ -385,6 +400,34 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         $replaced = $this->stringsIn($answer->replaced ?? null);
 
         return in_array(null, [$classes, $unnamed, $replaced], true) ? 'the answer holds no list of imported classes, of routes that name no controller or of routes that replace an attribute route' : ['classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'replaced' => $replaced];
+    }
+
+    // Because the console lists what the routes it loaded first serve, while the hook records the classes and replacements of a later load, the two must name the same routes in the same order with the same path, host and defaults.
+    private function listsTheSameRoutes(RouteCollection $routes, mixed $listing): bool
+    {
+        try {
+            $loaded = is_string($listing) ? json_decode($listing, true, 512, JSON_THROW_ON_ERROR) : null;
+        } catch (JsonException) {
+            return false;
+        }
+
+        $listed = array_map(static fn (Route $route): array => [$route->getPath(), $route->getHost(), $route->getDefaults()], $routes->all());
+
+        return $this->matches($listed, $loaded);
+    }
+
+    // Because the hook never serializes an object, which may serialize to anything and differently in each run, an object it loaded matches whatever the console lists in its place.
+    private function matches(mixed $listed, mixed $loaded): bool
+    {
+        if (self::OBJECT === $loaded) {
+            return true;
+        }
+
+        if (!is_array($listed) || !is_array($loaded)) {
+            return $listed === $loaded;
+        }
+
+        return array_keys($listed) === array_keys($loaded) && array_all($listed, fn (mixed $value, int|string $key): bool => $this->matches($value, $loaded[$key]));
     }
 
     /**

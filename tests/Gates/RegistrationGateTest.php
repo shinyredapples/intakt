@@ -33,7 +33,8 @@ final class RegistrationGateTest extends SandboxTestCase
     private const string CONTROLLER = 'Intakt\Core\Probe\UseCase\ShowProbe\ShowProbeController';
     private const string ENDPOINT = 'Intakt\Core\Probe\UseCase\ShowProbe\Endpoint';
     private const string MARKER = 'markeroftheenvironment';
-    private const string REPLACEMENT = 'Route "probe_show_probe" replaces a route an attribute import loaded under the same name, so it is registered in config whatever it repeats or changes: remove the route from config, or give it a name of its own.';
+    private const string RELOAD_DIFFERS = 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: the routes the hook loaded differ from the routes the console lists, so which of them attribute imports loaded cannot be told';
+    private const string REPLACEMENT ='Route "probe_show_probe" replaces a route an attribute import loaded under the same name, so it is registered in config whatever it repeats or changes: remove the route from config, or give it a name of its own.';
 
     public function testRoutesRegisteredWithTheRouteAttributePassTheGate(): void
     {
@@ -119,7 +120,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $bootLoadsTheRoutes = "public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n    }\n\n    ";
 
         yield 'another default in YAML' => ['', 'config/routes/probe.yaml', $default];
-        yield 'another default in PHP config' => ['', 'config/routes/probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->add('probe_show_probe', '/probe')->controller('".self::CONTROLLER."')->defaults(['source' => 'config']);\n};\n"];
+        yield 'another default in PHP config' => ['', 'config/routes/probe.php', "<?php\nuse Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator;\n\nreturn static function (RoutingConfigurator \$routes): void {\n    \$routes->add('probe_show_probe', '/probe')->controller('".self::CONTROLLER."')->defaults(['source' => 'config']);\n};\n"];
         yield 'an exact repeat' => ['', 'config/routes/probe.yaml', $yaml];
         yield 'another default after a boot that loaded the routes' => [$bootLoadsTheRoutes, 'config/routes/probe.yaml', $default];
     }
@@ -132,6 +133,47 @@ final class RegistrationGateTest extends SandboxTestCase
         $result = $sandbox->gateResult(new RegistrationGate());
 
         self::assertSame([], $result->findings);
+    }
+
+    public function testAReplacementThatOnlyTheBootsLoadOfAPhpRouteFileRegistersFailsTheGate(): void
+    {
+        $sandbox = $this->bootLoadingTheRoutes();
+        $sandbox->write('config/probe-route.php', "<?php\nuse Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator;\n\nreturn static function (RoutingConfigurator \$routes): void {\n    \$routes->add('probe_show_probe', '/probe')->controller('".self::CONTROLLER."')->defaults(['source' => 'config']);\n};\n");
+        $sandbox->write('config/routes/probe.php', "<?php\nuse Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator;\n\nreturn static function (RoutingConfigurator \$routes): void {\n    \$configure = require_once __DIR__.'/../probe-route.php';\n    if (is_callable(\$configure)) {\n        \$configure(\$routes);\n    }\n};\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame([self::RELOAD_DIFFERS], $result->findings);
+    }
+
+    public function testAnAttributeImportThatOnlyTheReloadMakesCannotVouchForARouteTheBootLoadedFromConfig(): void
+    {
+        $sandbox = $this->bootLoadingTheRoutes();
+        $this->importControllerWith($sandbox, "static \$alreadyLoaded = false;\n        if (\$alreadyLoaded) {\n            \$routes->import(__DIR__.'/ShowProbeController.php', 'attribute');\n\n            return;\n        }\n        \$alreadyLoaded = true;");
+        $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: /probe\n    controller: ".self::CONTROLLER."\n    defaults:\n        source: config\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame([self::RELOAD_DIFFERS], $result->findings);
+    }
+
+    public function testAKernelWhoseBootLoadedTheRoutesPassesTheGateWhenNothingReplacesAnAttributeRoute(): void
+    {
+        $sandbox = $this->bootLoadingTheRoutes();
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame([], $result->findings);
+    }
+
+    public function testAVendorControllerThatReplacesAnImportedAttributeRouteGetsTheVendorRefusal(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: /probe\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame(['Route "probe_show_probe" is served by a vendor controller in place of the route an attribute import loaded under that name: give the vendor route a name of its own.'], $result->findings);
     }
 
     #[DataProvider('copiesOfAnAttributeNobodyImports')]
@@ -1238,6 +1280,14 @@ final class RegistrationGateTest extends SandboxTestCase
     {
         $sandbox = $this->sandboxWith('registration-attribute');
         $sandbox->useInstalledSymfony();
+
+        return $sandbox;
+    }
+
+    private function bootLoadingTheRoutes(): Sandbox
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', 'protected function configureContainer', "public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n    }\n\n    protected function configureContainer");
 
         return $sandbox;
     }

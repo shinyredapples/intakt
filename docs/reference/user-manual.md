@@ -888,7 +888,7 @@ The `registration` gate checks that application code is registered with Symfony'
 
 A route finding names the route and its controller class. Remove the route from config and declare `#[Route(name: '<name>')]` on the controller method. A controller named by service ID counts as its class.
 
-A config route under the name of an imported attribute route replaces it and is refused, even when it repeats the attribute exactly: remove it from config, or give it a name of its own. Importing the same class twice replaces nothing. An attribute import with `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own.
+A config route under the name of an imported attribute route replaces it and is refused, even when it repeats the attribute exactly: remove it from config, or give it a name of its own. Importing the same class twice replaces nothing. A vendor controller in an attribute route's place gets a refusal of its own that asks for another name. When your kernel's `boot()` loads the routes and a later load gives other routes (a route file required once, say), the gate fails closed. An attribute import with `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own.
 
 A command finding names the service and its class. Either the class has no `#[AsCommand]`, or config tags it `console.command` with a command that is neither the attribute's name nor one of its aliases. Remove the tag from config and declare `#[AsCommand(name: '<name>')]` on the class; Symfony tags it itself.
 
