@@ -60,6 +60,9 @@ final class MachineAddressLinesTest extends TestCase
         yield 'mount options outside a tmpfs mount' => ['mkdir "/home/ci":rw', 'machine path /home/ci'];
         yield 'mount options without a comma' => ['--tmpfs /home/ci:rwexec', 'machine path /home/ci'];
         yield 'mount options with a trailing comma' => ['--tmpfs /home/ci:rw,', 'machine path /home/ci'];
+        yield 'a dot segment before the root' => ['path: /./srv/example', 'machine path /srv/example'];
+        yield 'redundant separators before the root' => ['path: ///srv/example', 'machine path /srv/example'];
+        yield 'a parent segment before the root' => ['cd "/../root/x"', 'machine path /root/x'];
     }
 
     #[DataProvider('refusedPhpLines')]
@@ -106,6 +109,7 @@ final class MachineAddressLinesTest extends TestCase
         yield 'the container home with a few mount options' => ['--tmpfs /home/ci:rw,exec,uid=1000'];
         yield 'the container home in a mount option' => ['--tmpfs /home/ci:rw,exec,uid=1000,gid=1000,mode=0755,size=3g \\'];
         yield 'the quoted container home' => ['cd "/home/ci" && ls'];
+        yield 'dot segments inside a relative path' => ['tests/./srv/x, var/../opt/x and https://x.com///home'];
     }
 
     #[DataProvider('allowedPhpLines')]

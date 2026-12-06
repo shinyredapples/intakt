@@ -19,6 +19,9 @@ final readonly class MachineAddressLines
     // Because the check fails closed, only a character that could join a longer path stops a start.
     private const string PATH_CONTINUES = '#[\w.\-~/]$#';
 
+    // Because Linux reads `/./`, `/../` and repeated separators before a root as the root itself, while `//root@` names a URL user.
+    private const string RESOLVED_SEGMENTS = '#(?:/\.{0,2})+$#';
+
     private const string QUOTES = "\"'`";
 
     // Because a name may hold a comma, a comma does not end a path.
@@ -207,6 +210,10 @@ final readonly class MachineAddressLines
     private function startsAPath(string $line, int $offset): bool
     {
         $before = substr($line, 0, $offset);
+
+        if (1 === preg_match(self::RESOLVED_SEGMENTS, $before, $segments) && '/' !== $segments[0]) {
+            $before = substr($before, 0, -strlen($segments[0]));
+        }
 
         if ('' === $before || 1 === preg_match(self::LOCAL_AUTHORITY, $before)) {
             return true;

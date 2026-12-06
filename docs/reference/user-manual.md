@@ -873,7 +873,7 @@ The `addresses` gate of `bin/check` (also with `--fast`) reads every tracked fil
 
 Replace the address with `localhost`, loopback, a documentation address (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` or `2001:db8::/32`), or a relative path.
 
-A path starts anywhere except after a letter, a digit, `_`, `.`, `-`, `~` or `/`, so `root` in `mysql://root@db/app` is no path, but a `file://` or `file://localhost` path is. Only in a `.php` file's code is a quoted string right after the `.` operator no path (not in a comment, heredoc or backtick command).
+A path starts anywhere except after a letter, a digit, `_`, `.`, `-`, `~` or `/`, so `root` in `mysql://root@db/app` is no path, but a `file://` or `file://localhost` path is, and so is a path spelled with `/./`, `/../` or three or more `/` before its root. Only in a `.php` file's code is a quoted string right after the `.` operator no path (not in a comment, heredoc or backtick command).
 
 The gate allows the exact container paths of the project's CI image only as a whole shell word (followed by the line end, whitespace, one of `,;)]}>`, or, in `--tmpfs <path>:<options>`, `:` and CI mount options separated by single commas), allows a symlink target only when the whole target is such a path, also checks an absolute symlink target with `.`, `..` and repeated `/` resolved, as Linux reads it, and exempts its own two test files.
 
