@@ -6,7 +6,6 @@ namespace Intakt\Core\Lanes\Domain;
 
 use DateTimeImmutable;
 use Doctrine\ORM\Mapping as ORM;
-use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Symfony\Component\Uid\Uuid;
 
@@ -32,11 +31,6 @@ final readonly class ReviewLaneHead
         #[ORM\Column(name: 'pending_since', type: 'utc_datetime_immutable', nullable: true)]
         public ?DateTimeImmutable $pendingSince,
     ) {
-    }
-
-    public function changeId(): ChangeId
-    {
-        return new ChangeId($this->change);
     }
 
     public function commitId(): CommitId

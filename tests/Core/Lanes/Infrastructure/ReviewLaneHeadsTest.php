@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\Infrastructure;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -20,6 +22,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[Group('persistence')]
 #[CoversClass(ReviewLaneHeads::class)]
 #[UsesClass(ReviewLaneHead::class)]
+#[UsesClass(PushedHead::class)]
 final class ReviewLaneHeadsTest extends KernelTestCase
 {
     private const string FIRST = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -27,7 +30,7 @@ final class ReviewLaneHeadsTest extends KernelTestCase
 
     public function testAQueuedHeadIsDueAtOnceAndNotPending(): void
     {
-        $this->heads()->queue('alpha', new ChangeId('7'), new CommitId(self::FIRST), $this->at('10:00'));
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
 
         $queued = $this->queued();
 
@@ -36,11 +39,11 @@ final class ReviewLaneHeadsTest extends KernelTestCase
 
     public function testQueuingASecondHeadForAQueuedChangeKeepsOnlyTheSecondWithItsTimesReset(): void
     {
-        $this->heads()->queue('alpha', new ChangeId('7'), new CommitId(self::FIRST), $this->at('10:00'));
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
         $this->heads()->recordPending($this->queued(), $this->at('10:01'));
         $this->heads()->lookAgainAt($this->queued(), $this->at('10:05'));
 
-        $this->heads()->queue('alpha', new ChangeId('7'), new CommitId(self::SECOND), $this->at('10:10'));
+        $this->heads()->queue($this->pushed(self::SECOND), $this->at('10:10'));
 
         $queued = $this->queued();
         self::assertSame([self::SECOND, '10:10', null, 1], [$queued->head, $queued->lookAgainAt->format('H:i'), $queued->pendingSince, $this->rows()]);
@@ -48,10 +51,10 @@ final class ReviewLaneHeadsTest extends KernelTestCase
 
     public function testTheSameHeadQueuedAgainKeepsItsTimes(): void
     {
-        $this->heads()->queue('alpha', new ChangeId('7'), new CommitId(self::FIRST), $this->at('10:00'));
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
         $this->heads()->recordPending($this->queued(), $this->at('10:01'));
 
-        $this->heads()->queue('alpha', new ChangeId('7'), new CommitId(self::FIRST), $this->at('10:10'));
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:10'));
 
         $queued = $this->queued();
         self::assertSame(['10:00', '10:01', 1], [$queued->lookAgainAt->format('H:i'), $queued->pendingSince?->format('H:i'), $this->rows()]);
@@ -59,19 +62,19 @@ final class ReviewLaneHeadsTest extends KernelTestCase
 
     public function testANewHeadForAChangeInReviewIsQueuedForTheNextTurn(): void
     {
-        $this->heads()->queue('alpha', new ChangeId('7'), new CommitId(self::FIRST), $this->at('10:00'));
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
         self::assertTrue($this->heads()->takeForReview($this->queued()));
 
-        $this->heads()->queue('alpha', new ChangeId('7'), new CommitId(self::SECOND), $this->at('10:10'));
+        $this->heads()->queue($this->pushed(self::SECOND), $this->at('10:10'));
 
         self::assertSame(self::SECOND, $this->queued()->head);
     }
 
     public function testAReviewDoesNotTakeAHeadThatANewerHeadReplaced(): void
     {
-        $this->heads()->queue('alpha', new ChangeId('7'), new CommitId(self::FIRST), $this->at('10:00'));
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
         $read = $this->queued();
-        $this->heads()->queue('alpha', new ChangeId('7'), new CommitId(self::SECOND), $this->at('10:10'));
+        $this->heads()->queue($this->pushed(self::SECOND), $this->at('10:10'));
 
         self::assertFalse($this->heads()->takeForReview($read));
         self::assertSame(self::SECOND, $this->queued()->head);
@@ -79,7 +82,7 @@ final class ReviewLaneHeadsTest extends KernelTestCase
 
     public function testPendingSinceIsWrittenOnlyWhileItIsEmpty(): void
     {
-        $this->heads()->queue('alpha', new ChangeId('7'), new CommitId(self::FIRST), $this->at('10:00'));
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
         $this->heads()->recordPending($this->queued(), $this->at('10:01'));
 
         $this->heads()->recordPending($this->queued(), $this->at('10:30'));
@@ -89,9 +92,9 @@ final class ReviewLaneHeadsTest extends KernelTestCase
 
     public function testATurnThatReadAReplacedHeadLeavesTheNewerHeadsTimesAlone(): void
     {
-        $this->heads()->queue('alpha', new ChangeId('7'), new CommitId(self::FIRST), $this->at('10:00'));
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
         $read = $this->queued();
-        $this->heads()->queue('alpha', new ChangeId('7'), new CommitId(self::SECOND), $this->at('10:10'));
+        $this->heads()->queue($this->pushed(self::SECOND), $this->at('10:10'));
 
         $this->heads()->recordPending($read, $this->at('10:11'));
         $this->heads()->lookAgainAt($read, $this->at('10:12'));
@@ -102,9 +105,9 @@ final class ReviewLaneHeadsTest extends KernelTestCase
 
     public function testHeadsOfOtherChangesAndProjectsAreQueuedApart(): void
     {
-        $this->heads()->queue('alpha', new ChangeId('7'), new CommitId(self::FIRST), $this->at('10:00'));
-        $this->heads()->queue('alpha', new ChangeId('8'), new CommitId(self::SECOND), $this->at('10:00'));
-        $this->heads()->queue('beta', new ChangeId('7'), new CommitId(self::SECOND), $this->at('10:00'));
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $this->heads()->queue(new PushedHead('alpha', new ChangeId('8'), new CommitId(self::SECOND)), $this->at('10:00'));
+        $this->heads()->queue(new PushedHead('beta', new ChangeId('7'), new CommitId(self::SECOND)), $this->at('10:00'));
 
         self::assertSame([self::FIRST, 3, null], [$this->queued()->head, $this->rows(), $this->heads()->queued('gamma', new ChangeId('7'))]);
     }
@@ -115,9 +118,22 @@ final class ReviewLaneHeadsTest extends KernelTestCase
         new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
     }
 
+    private function heads(): ReviewLaneHeads
+    {
+        return new ReviewLaneHeads($this->manager());
+    }
+
+    private function pushed(string $head): PushedHead
+    {
+        return new PushedHead('alpha', new ChangeId('7'), new CommitId($head));
+    }
+
     private function at(string $time): DateTimeImmutable
     {
-        return new DateTimeImmutable('2026-12-06 '.$time.':00 UTC');
+        $parsed = DateTimeImmutable::createFromFormat('!Y-m-d H:i', '2026-12-06 '.$time, new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $parsed);
+
+        return $parsed;
     }
 
     private function queued(): ReviewLaneHead
@@ -130,12 +146,10 @@ final class ReviewLaneHeadsTest extends KernelTestCase
 
     private function rows(): int
     {
-        return (int) $this->manager()->getConnection()->fetchOne('SELECT COUNT(*) FROM review_lane_head');
-    }
+        $rows = $this->manager()->getConnection()->fetchOne('SELECT COUNT(*) FROM review_lane_head');
+        self::assertIsNumeric($rows);
 
-    private function heads(): ReviewLaneHeads
-    {
-        return new ReviewLaneHeads($this->manager());
+        return (int) $rows;
     }
 
     private function manager(): EntityManagerInterface

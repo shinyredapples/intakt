@@ -7,12 +7,11 @@ namespace Intakt\Core\Lanes\Infrastructure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
-use Doctrine\DBAL\Types\Type;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
-use Intakt\Plugin\Forge\Contract\CommitId;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
 
@@ -27,17 +26,17 @@ final readonly class ReviewLaneHeads
     }
 
     // A head for a change in review has no queued row, because the review took it out, so it is inserted as the change's next turn.
-    public function queue(string $project, ChangeId $change, CommitId $head, DateTimeImmutable $at): void
+    public function queue(PushedHead $pushed, DateTimeImmutable $at): void
     {
-        if ($this->replace($project, $change, $head, $at)) {
+        if ($this->replace($pushed, $at)) {
             return;
         }
 
         try {
-            $this->insert($project, $change, $head, $at);
+            $this->insert($pushed, $at);
         } catch (UniqueConstraintViolationException) {
             // Another turn inserted a head for the change between the update and the insert, so this newer head replaces it.
-            $this->replace($project, $change, $head, $at);
+            $this->replace($pushed, $at);
         }
     }
 
@@ -81,22 +80,27 @@ final readonly class ReviewLaneHeads
     }
 
     // The same head queued again matches no row here and meets the unique index on insert, so it keeps its times: nothing about its CI changed.
-    private function replace(string $project, ChangeId $change, CommitId $head, DateTimeImmutable $at): bool
+    private function replace(PushedHead $pushed, DateTimeImmutable $at): bool
     {
         return 0 < $this->connection()->executeStatement(
             'UPDATE review_lane_head SET head = ?, look_again_at = ?, pending_since = NULL WHERE project = ? AND change_id = ? AND head <> ?',
-            [$head->hash, $at, $project, $change->value, $head->hash],
+            [$pushed->head->hash, $at, $pushed->project, $pushed->change->value, $pushed->head->hash],
             [Types::STRING, self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
         );
     }
 
-    private function insert(string $project, ChangeId $change, CommitId $head, DateTimeImmutable $at): void
+    private function insert(PushedHead $pushed, DateTimeImmutable $at): void
     {
         $this->connection()->insert(
             'review_lane_head',
-            ['id' => Uuid::v7(), 'project' => $project, 'change_id' => $change->value, 'head' => $head->hash, 'look_again_at' => $at, 'pending_since' => null],
+            ['id' => Uuid::v7(), 'project' => $pushed->project, 'change_id' => $pushed->change->value, 'head' => $pushed->head->hash, 'look_again_at' => $at, 'pending_since' => null],
             ['id' => UuidType::NAME, 'project' => Types::STRING, 'change_id' => Types::STRING, 'head' => Types::STRING, 'look_again_at' => self::UTC_INSTANT, 'pending_since' => self::UTC_INSTANT],
         );
+    }
+
+    private function connection(): Connection
+    {
+        return $this->manager->getConnection();
     }
 
     /**
@@ -104,19 +108,13 @@ final readonly class ReviewLaneHeads
      */
     private function headOf(array $row): ReviewLaneHead
     {
-        $platform = $this->connection()->getDatabasePlatform();
-        $instant = Type::getType(self::UTC_INSTANT);
-        $id = Type::getType(UuidType::NAME)->convertToPHPValue($row['id'], $platform);
-        $lookAgainAt = $instant->convertToPHPValue($row['look_again_at'], $platform);
-        $pendingSince = $instant->convertToPHPValue($row['pending_since'], $platform);
+        $connection = $this->connection();
+        $id = $connection->convertToPHPValue($row['id'], UuidType::NAME);
+        $lookAgainAt = $connection->convertToPHPValue($row['look_again_at'], self::UTC_INSTANT);
+        $pendingSince = $connection->convertToPHPValue($row['pending_since'], self::UTC_INSTANT);
         assert($id instanceof Uuid && $lookAgainAt instanceof DateTimeImmutable && (null === $pendingSince || $pendingSince instanceof DateTimeImmutable));
         assert(is_string($row['project']) && is_string($row['change_id']) && is_string($row['head']));
 
         return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince);
-    }
-
-    private function connection(): Connection
-    {
-        return $this->manager->getConnection();
     }
 }

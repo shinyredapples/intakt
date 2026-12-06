@@ -7,7 +7,6 @@ namespace Intakt\Core\Lanes\Domain;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
 
-// What one look at a queued head's CI found.
 enum HeadLook: string
 {
     case Finished = 'finished';

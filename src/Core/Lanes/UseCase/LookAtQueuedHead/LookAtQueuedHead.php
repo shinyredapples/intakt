@@ -14,10 +14,10 @@ use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
 
-// A wait for CI holds nothing (docs/design/05-architecture/08-merge.md): the head stays in its queue with a time to look again, and this step takes no review slot and no lane lock.
+// Takes no review slot and no lane lock, because a wait for CI holds nothing: see docs/design/05-architecture/08-merge.md.
 final readonly class LookAtQueuedHead
 {
-    // The first early re-check of the design's pending-aware backoff; the backoff itself is not built yet.
+    // 30 seconds because it is the first delay of the pending-aware re-checks in docs/design/05-architecture/08-merge.md.
     private const int LOOK_AGAIN_AFTER_SECONDS = 30;
 
     public function __construct(

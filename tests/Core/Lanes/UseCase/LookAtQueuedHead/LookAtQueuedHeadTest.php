@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\HeadLook;
+use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
@@ -32,6 +34,7 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(HeadLook::class)]
 #[UsesClass(ReviewLaneHeads::class)]
 #[UsesClass(ReviewLaneHead::class)]
+#[UsesClass(PushedHead::class)]
 final class LookAtQueuedHeadTest extends KernelTestCase
 {
     private const string HEAD = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -69,7 +72,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         self::assertSame([HeadLook::NoRuns, HeadLook::NoRuns, '10:30:30', null], [$look, $later, $queued->lookAgainAt->format('H:i:s'), $queued->pendingSince]);
     }
 
-    // Forced order: both turns read the row before either wrote, then the pending read lands first and the failed read second.
+    // Both turns read the row before either wrote, because that is the order in which a failed read could clear the other turn's pending read.
     public function testAFailedCiReadKeepsThePendingSinceAnotherTurnRecorded(): void
     {
         $this->queue();
@@ -130,12 +133,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
 
     private function queue(): void
     {
-        $this->heads()->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD), $this->clock->now());
-    }
-
-    private function lookWith(HeadChecks $forge): LookAtQueuedHead
-    {
-        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger());
+        $this->heads()->queue(new PushedHead('alpha', new ChangeId('7'), new CommitId(self::HEAD)), $this->clock->now());
     }
 
     private function answering(CiRunState ...$states): HeadChecks
@@ -146,17 +144,17 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         return $forge;
     }
 
-    private function failing(): HeadChecks
-    {
-        $forge = self::createStub(HeadChecks::class);
-        $forge->method('ciStateOf')->willThrowException(new ForgeReadFailed('The forge did not answer.'));
-
-        return $forge;
-    }
-
     private function ciRun(CiRunState $state): CiRun
     {
-        return new CiRun(new CiRunOrigin('tests', 'pull_request', new ChangeId('7')), $state, new DateTimeImmutable('2026-12-06 09:59:00 UTC'));
+        $startedAt = DateTimeImmutable::createFromFormat('!Y-m-d H:i', '2026-12-06 09:59', new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $startedAt);
+
+        return new CiRun(new CiRunOrigin('tests', 'pull_request', new ChangeId('7')), $state, $startedAt);
+    }
+
+    private function lookWith(HeadChecks $forge): LookAtQueuedHead
+    {
+        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger());
     }
 
     private function queued(): ReviewLaneHead
@@ -169,7 +167,10 @@ final class LookAtQueuedHeadTest extends KernelTestCase
 
     private function rowsIn(string $table): int
     {
-        return (int) $this->manager()->getConnection()->fetchOne(sprintf('SELECT COUNT(*) FROM %s', $table));
+        $rows = $this->manager()->getConnection()->fetchOne(sprintf('SELECT COUNT(*) FROM %s', $table));
+        self::assertIsNumeric($rows);
+
+        return (int) $rows;
     }
 
     private function heads(): ReviewLaneHeads
@@ -180,5 +181,13 @@ final class LookAtQueuedHeadTest extends KernelTestCase
     private function manager(): EntityManagerInterface
     {
         return self::getContainer()->get(EntityManagerInterface::class);
+    }
+
+    private function failing(): HeadChecks
+    {
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willThrowException(new ForgeReadFailed('The forge did not answer.'));
+
+        return $forge;
     }
 }
