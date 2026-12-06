@@ -61,6 +61,14 @@ final class ReadCountingLedger implements Ledger
     }
 
     #[Override]
+    public function newestOfKind(LedgerEventKind $kind): ?RecordedEvent
+    {
+        ++$this->reads;
+
+        return $this->ledger->newestOfKind($kind);
+    }
+
+    #[Override]
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         ++$this->reads;

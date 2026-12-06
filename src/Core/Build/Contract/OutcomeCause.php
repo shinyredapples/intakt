@@ -20,7 +20,7 @@ enum OutcomeCause: string
     public static function ofStop(BuildStopCause $stop): self
     {
         return match ($stop) {
-            BuildStopCause::NoProgress => self::NoProgress,
+            BuildStopCause::NoProgress, BuildStopCause::RepeatedCommand, BuildStopCause::RepeatedError, BuildStopCause::AlternatingActions => self::NoProgress,
             BuildStopCause::RunawayCeiling, BuildStopCause::PerTaskTotal => self::Ceiling,
         };
     }

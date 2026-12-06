@@ -101,6 +101,22 @@ final readonly class DoctrineLedger implements Ledger
         return $record instanceof EventRecord ? $this->eventOf($record) : null;
     }
 
+    // An equality on the kind, because with an IN list the database sorts every matching row before the limit, while the kind and position index lets the query stop at its first row.
+    public function newestOfKind(LedgerEventKind $kind): ?RecordedEvent
+    {
+        $manager = $this->registry->getManager();
+        assert($manager instanceof EntityManagerInterface);
+        $record = $manager->createQueryBuilder()->select('event')->from(EventRecord::class, 'event')
+            ->where('event.kind = :kind')
+            ->setParameter('kind', $kind->value)
+            ->orderBy('event.position', 'DESC')
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
+
+        return $record instanceof EventRecord ? $this->eventOf($record) : null;
+    }
+
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         return $this->recordedEventsOf(['kind' => $kind->value, 'subject' => null]);
