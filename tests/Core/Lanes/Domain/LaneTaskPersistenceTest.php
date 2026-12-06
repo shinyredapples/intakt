@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Lanes\Domain;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
@@ -57,6 +58,22 @@ final class LaneTaskPersistenceTest extends KernelTestCase
         $this->manager()->flush();
 
         self::assertSame('building', $this->reloaded($id)->place());
+    }
+
+    public function testATaskKeepsTheWaitOfItsHeadInFlightAfterItIsLoadedAgain(): void
+    {
+        $id = $this->storedTaskThatIsBuilding();
+        $task = $this->reloaded($id);
+
+        $task->recordTheHeadWait(HeadWait::ForReviewer);
+        $this->manager()->flush();
+
+        self::assertSame(HeadWait::ForReviewer, $this->reloaded($id)->headWait());
+    }
+
+    public function testATaskWithoutAHeadInFlightHasNoHeadWait(): void
+    {
+        self::assertNull($this->reloaded($this->storedTaskThatIsBuilding())->headWait());
     }
 
     public function testATaskIsStoredOncePerProjectAndIssue(): void

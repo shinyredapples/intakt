@@ -72,4 +72,14 @@ final class LaneTask
     {
         return $this->waitsBecause;
     }
+
+    public function recordTheHeadWait(?HeadWait $wait): void
+    {
+        $this->headWait = $wait;
+    }
+
+    public function headWait(): ?HeadWait
+    {
+        return $this->headWait;
+    }
 }

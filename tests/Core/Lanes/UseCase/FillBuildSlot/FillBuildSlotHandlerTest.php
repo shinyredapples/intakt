@@ -828,7 +828,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     // Numbered from 100, so no head in flight is a task the tests pick.
     private function headsInFlight(HeadWait ...$waits): void
     {
-        foreach ($waits as $index => $wait) {
+        foreach (array_values($waits) as $index => $wait) {
             $this->connection()->insert(
                 'lane_task',
                 ['id' => Uuid::v7(), 'project' => 'demo', 'task' => 100 + $index, 'state' => LaneTaskState::Pushed->value, 'head_wait' => $wait->value],
@@ -842,7 +842,12 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
      */
     private function pastTheReviewCap(): array
     {
-        return array_map(boolval(...), $this->connection()->fetchFirstColumn('SELECT past_review_cap FROM build_slot ORDER BY number'));
+        $this->manager()->clear();
+
+        return array_map(
+            static fn (BuildSlot $slot): bool => $slot->isPastTheReviewCap(),
+            $this->manager()->getRepository(BuildSlot::class)->findBy([], ['number' => 'ASC']),
+        );
     }
 
     private function recordStarts(string ...$projects): void

@@ -49,4 +49,9 @@ final readonly class BuildSlot
     {
         return $this->branch;
     }
+
+    public function isPastTheReviewCap(): bool
+    {
+        return $this->pastReviewCap;
+    }
 }

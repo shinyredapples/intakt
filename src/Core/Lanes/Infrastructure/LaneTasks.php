@@ -74,10 +74,9 @@ final readonly class LaneTasks
      */
     public function headsInFlight(): array
     {
-        return array_map(
-            static fn (mixed $wait): HeadWait => HeadWait::from((string) $wait),
-            $this->manager->getConnection()->fetchFirstColumn('SELECT head_wait FROM lane_task WHERE head_wait IS NOT NULL'),
-        );
+        $waits = $this->manager->getConnection()->fetchFirstColumn('SELECT head_wait FROM lane_task WHERE head_wait IS NOT NULL');
+
+        return array_values(array_map(HeadWait::from(...), array_filter($waits, is_string(...))));
     }
 
     // Read from the row, never from the entity manager's copy, because the caller checks what a flush stored.
