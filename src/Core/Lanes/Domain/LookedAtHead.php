@@ -17,7 +17,7 @@ final readonly class LookedAtHead
 
     public function isPendingSince(DateTimeImmutable $at): bool
     {
-        return HeadLook::Pending === $this->look && null !== $this->head->pendingSince && $this->head->pendingSince <= $at;
+        return HeadLook::Pending === $this->look && $this->head->pendingSince instanceof DateTimeImmutable && $this->head->pendingSince <= $at;
     }
 
     // Compared by the entry's id, which every replacement renews, so a newer head of the same change is another entry.

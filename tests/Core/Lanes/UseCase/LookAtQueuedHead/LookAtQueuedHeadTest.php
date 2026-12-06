@@ -57,7 +57,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         $look = $this->lookWith($this->recorded('runs_in_progress.json'))($this->queued());
 
         $queued = $this->queued();
-        self::assertSame([HeadLook::Pending, '10:00:00', '10:00:00'],[$look, $queued->lookAgainAt->format('H:i:s'), $queued->pendingSince?->format('H:i:s')]);
+        self::assertSame([HeadLook::Pending, '10:00:00', '10:00:00'], [$look, $queued->lookAgainAt->format('H:i:s'), $queued->pendingSince?->format('H:i:s')]);
         self::assertSame([0, 0], [$this->rowsIn('build_slot'), $this->rowsIn('lane_task')], 'A pending head takes no slot and starts no lane task.');
         self::assertTrue($this->heads()->takeForReview($queued), 'The pending head is still queued, not taken.');
     }
@@ -120,7 +120,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
 
         $this->lookWith($this->failing())($this->queued());
 
-        self::assertSame(['10:00:00', null],[$this->queued()->lookAgainAt->format('H:i:s'), $this->queued()->pendingSince]);
+        self::assertSame(['10:00:00', null], [$this->queued()->lookAgainAt->format('H:i:s'), $this->queued()->pendingSince]);
     }
 
     public function testAnAnswerAboutAnotherHeadCountsAsNoRead(): void

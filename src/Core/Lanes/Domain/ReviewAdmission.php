@@ -45,7 +45,7 @@ final readonly class ReviewAdmission
      */
     public function waitingApartFrom(array $kept): array
     {
-        return self::headsOf(array_filter(
+        return $this->headsOf(array_filter(
             $this->looked,
             static fn (LookedAtHead $looked): bool => $looked->look->looksAgain() && !$looked->isAmong($kept),
         ));
@@ -56,7 +56,7 @@ final readonly class ReviewAdmission
      */
     private function finished(): array
     {
-        return self::headsOf(array_filter($this->looked, static fn (LookedAtHead $looked): bool => HeadLook::Finished === $looked->look));
+        return $this->headsOf(array_filter($this->looked, static fn (LookedAtHead $looked): bool => HeadLook::Finished === $looked->look));
     }
 
     /**
@@ -64,7 +64,7 @@ final readonly class ReviewAdmission
      *
      * @return list<ReviewLaneHead>
      */
-    private static function headsOf(array $looked): array
+    private function headsOf(array $looked): array
     {
         return array_values(array_map(static fn (LookedAtHead $one): ReviewLaneHead => $one->head, $looked));
     }
@@ -76,7 +76,7 @@ final readonly class ReviewAdmission
     private function pendingLongEnough(): array
     {
         $pendingBefore = $this->now->modify(sprintf('-%d seconds', self::ADMITTED_BY_AGE_AFTER_SECONDS));
-        $aged = self::headsOf(array_filter($this->looked, static fn (LookedAtHead $looked): bool => $looked->isPendingSince($pendingBefore)));
+        $aged = $this->headsOf(array_filter($this->looked, static fn (LookedAtHead $looked): bool => $looked->isPendingSince($pendingBefore)));
         usort($aged, static fn (ReviewLaneHead $one, ReviewLaneHead $other): int => $one->pendingSince <=> $other->pendingSince);
 
         return $aged;
