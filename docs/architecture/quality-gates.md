@@ -143,7 +143,9 @@ Tables count as words but not as paragraphs. A line framed by outer pipes is a t
 
 Only the page's own "In short" heading counts, not one inside a quote, a list item, a code block or a comment. A line that starts with `<!--` is never a heading, also with `## In short` after the comment. The heading may close with hashes after a space (`## In short ##`; `## In short###` is another heading). Only a heading of the page itself, of the same or a higher level, ends the "In short" section.
 
-The reader is not a full CommonMark parser. It does not handle fenced code inside a blockquote, or setext titles (a title underlined with `===` or `---`). Inside list items it handles plain prose, indented or fenced code, headings and HTML comments, and no other nested construct. A heading under an empty marker of a nested list still counts as summary text.
+The reader is not a full CommonMark parser. It does not handle fenced code inside a blockquote, or setext titles (a title underlined with `===` or `---`). Inside list items it handles plain prose, indented or fenced code, headings and HTML comments, and no other nested construct.
+
+It reads one quote inside an item, or one item inside a quote; a quote inside an item inside a quote (`- > - > text`) carried to the next line is out of its scope, so a heading, comment or paragraph there may be read wrongly.
 
 ### Typed objects across module boundaries
 
