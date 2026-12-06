@@ -43,7 +43,7 @@ A fill that finds its slot taken asks no project, so the extra fills ask nothing
 
 `FillBuildSlotHandler` ignores a slot number below 1 or above the count and opens slot 1's row (the admission lock, below) and the slot's own. Each walk over the projects starts only while the slot is free. It orders the projects with a share above 0 by `ShareStanding` over `BuildStarts::thisWeek()` ([Weekly shares](#weekly-shares-and-the-build-start-ledger)) and asks each once for its first pick, `WorkSource::nextWork(project, free, passedOver)` (`UseCase\FillBuildSlot\Walk`).
 
-**Urgent work first.** Projects whose first pick is `TaskPriority::Urgent` (the `priority:urgent` label, carried on `Task::$priority`) are tried first, in standing order among themselves, then the others in standing order. The first project with an eligible task takes the slot, and the walk claims its first pick without asking again. A slot is given out only when a project has eligible work.
+**Urgent work first.** Projects whose current pick is `TaskPriority::Urgent` (the `priority:urgent` label, carried on `Task::$priority`) are tried first, in standing order among themselves, then the others in standing order. The first project with an eligible task takes the slot, and the walk claims its first pick without asking again. A project that steps aside (below) gets a new pick, so its standing follows that pick. A slot is given out only when a project has eligible work.
 
 Each pick goes through T47's order and its checks before a pick (write access, an item changed since its listing, a failure for good). `passedOver` starts with the project's tasks in a place other than `waiting`, so they cost no forge call.
 
@@ -85,7 +85,7 @@ PostgreSQL waits for the admission lock without limit by default. With a `lock_t
 
 ## Weekly shares and the build-start ledger
 
-The weekly shares, the ledger of build starts and the share standing are built (issue #4326, part 1 of #4296), and the fill orders projects by them (issue #4327, part 2 of #4296, see [Build slots](#build-slots)). Reviews and open pull requests do not read them yet.
+The weekly shares, the ledger of build starts and the share standing are built (issue #4326, part 1 of #4296), and the fill orders projects by them (issue #4327, part 2 of #4296, see [Build slots](#build-slots)). Reviews do not read them yet. A rework of an open pull request is a task the fill picks like any other, so its start counts toward its project's share.
 
 **Shares.** A project's `weekly_share` in the project file (a whole number from 0 to 100, 100 when unset) is split off in `config/packages/ai.php`, validated per project by `Infrastructure\WeeklyShareConfiguration::sharesOf()` under a fixed key (so a lone project named `0` is not read as a list) and set as the parameter `intakt.lanes.weekly_shares` (`Contract\LanesServices::WEEKLY_SHARES`), one entry per configured project.
 
