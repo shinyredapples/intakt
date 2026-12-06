@@ -20,7 +20,7 @@ final class Version20261206100000 extends AbstractMigration
     public function up(Schema $schema): void
     {
         $columns = [
-            Column::editor()->setUnquotedName('pending_since')->setTypeName(Types::STRING)->setLength(26)->setNotNull(false)->create(),
+            Column::editor()->setUnquotedName('pending_since')->setTypeName(Types::STRING)->setLength(26)->setDefaultValue('')->create(),
             Column::editor()->setUnquotedName('nudged_at')->setTypeName(Types::STRING)->setLength(26)->setNotNull(false)->create(),
         ];
 

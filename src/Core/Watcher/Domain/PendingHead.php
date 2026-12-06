@@ -36,8 +36,8 @@ final class PendingHead
     #[ORM\Column(options: ['default' => 0])]
     private int $failures;
 
-    #[ORM\Column(name: 'pending_since', length: 26, nullable: true)]
-    private ?string $pendingSince;
+    #[ORM\Column(name: 'pending_since', length: 26, options: ['default' => ''])]
+    private string $pendingSince;
 
     #[ORM\Column(name: 'nudged_at', length: 26, nullable: true)]
     private ?string $nudgedAt;
@@ -58,7 +58,7 @@ final class PendingHead
     public function wait(OpenChange $waiting, DateTimeImmutable $readAgainAt): void
     {
         // Started anew only for another commit, because a listing that touches the same head must not restart its wait for CI.
-        if ($this->head !== $waiting->head->hash || null === $this->pendingSince) {
+        if ($this->head !== $waiting->head->hash) {
             $this->startWait($readAgainAt);
         }
 
@@ -73,7 +73,7 @@ final class PendingHead
     {
         $nudged = null === $this->nudgedAt ? null : $this->parse($this->nudgedAt);
 
-        return new CiWait($this->parse($this->pendingSince ?? $this->readAgainAt), $nudged, $now);
+        return new CiWait($this->parse($this->pendingSince), $nudged, $now);
     }
 
     // False when the head was nudged already, so one nudge is never recorded twice.
