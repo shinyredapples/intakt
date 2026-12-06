@@ -31,11 +31,6 @@ final class StoredRoundFixableByTest extends KernelTestCase
 
     private RoundFixture $fixture;
 
-    protected function setUp(): void
-    {
-        $this->fixture = new RoundFixture(self::getContainer());
-    }
-
     public function testARoundStoredBeforeTheRenameStillLoadsWithAFindingFixableByTheDeveloper(): void
     {
         $id = $this->storedRound(self::VERDICT_STORED_BEFORE_THE_RENAME);
@@ -54,6 +49,11 @@ final class StoredRoundFixableByTest extends KernelTestCase
 
         self::assertIsString($row);
         self::assertStringContainsString('"fixable_by":"developer"', $row);
+    }
+
+    protected function setUp(): void
+    {
+        $this->fixture = new RoundFixture(self::getContainer());
     }
 
     private function storedRound(string $verdictJson): string
