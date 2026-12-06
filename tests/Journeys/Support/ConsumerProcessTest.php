@@ -52,6 +52,27 @@ final class ConsumerProcessTest extends TestCase
         self::assertFalse($consumer->isRunning());
     }
 
+    public function testAnEndedProcessNamesItsExitCodeAndItsErrorOutput(): void
+    {
+        $consumer = ConsumerProcess::startedIn(dirname(__DIR__, 3), ['php', '-r', 'fwrite(STDERR, "stopped on its limit"); exit(3);'], []);
+
+        self::assertNotNull($consumer->endedWithin(30.0));
+        self::assertSame(3, $consumer->exitCode());
+        self::assertSame('stopped on its limit', $consumer->errorOutput());
+    }
+
+    public function testARunningProcessHasNoExitCodeYet(): void
+    {
+        $consumer = ConsumerProcess::startedIn(dirname(__DIR__, 3), ['php', '-r', 'sleep(30);'], []);
+
+        try {
+            self::assertNull($consumer->exitCode());
+        } finally {
+            $consumer->signal(SIGKILL);
+            $consumer->endedWithin(30.0);
+        }
+    }
+
     public function testAConsumerStillRunsBeforeItEnds(): void
     {
         $clock = new MockClock('@1000');

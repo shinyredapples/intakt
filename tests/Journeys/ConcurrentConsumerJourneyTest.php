@@ -217,14 +217,16 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
 
     // On the instance's queue, with the review server's address, because each reviewer lists its tools there before its model call.
     /**
-     * @param list<string> $command
+     * @param list<string>          $command
+     * @param array<string, string> $variables
      */
-    private function startedConsumer(array $command): ConsumerProcess
+    private function startedConsumer(array $command, array $variables = []): ConsumerProcess
     {
         $server = $this->server ?? self::fail('the review server did not start');
 
         $consumer = ConsumerProcess::startedIn(self::ROOT, $command, [
             ...$this->environment(),
+            ...$variables,
             'MESSENGER_TRANSPORT_DSN' => 'doctrine://default',
             'INTAKT_JOURNEY_SCRIPTS' => $this->scriptPath(),
             'REVIEW_MCP_BASE_URL' => $server->address(),
@@ -459,23 +461,44 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         return array_values($workers);
     }
 
-    // Started again by the journey as the entrypoint's loop starts an ended consumer, because under --concurrency the message limit counts the consumer's messages and ends the whole consumer, not one of its workers. The second round is opened only once the limited consumer has ended, so its two calls can run only in workers of the consumer started again.
+    // Started again by the journey as the entrypoint's loop starts an ended consumer, because under --concurrency the message limit counts the consumer's messages and ends the whole consumer, not one of its workers.
     private function replaceAConsumerAtItsMessageLimit(TestContainer $app, ScriptDirectory $scripts): void
     {
         $scripts->arm(self::SHORT_WEIGHT_SECONDS, [$this->approvingAnswer()]);
         $before = count($scripts->calls());
-        $limited = $this->startedConsumer(ConsumerProcess::commandWithMessageLimit(self::CONCURRENCY, self::MESSAGE_LIMIT));
+        // At info level, because only there does its log name the limit it stopped on.
+        $limited = $this->startedConsumer(ConsumerProcess::commandWithMessageLimit(self::CONCURRENCY, self::MESSAGE_LIMIT), ['INTAKT_LOG_LEVEL' => 'info']);
         $cut = $this->openRound($app);
 
-        self::assertNotNull($limited->endedWithin(self::WAIT_SECONDS), 'the consumer did not end on its message limit');
+        $this->assertEndedOnItsMessageLimit($limited);
         self::assertTrue(array_all(array_slice($scripts->calls(), $before), static fn (ScriptedCall $call): bool => null !== $call->endedAt), 'the consumer ended on its limit with a call still open: '.json_encode(array_slice($scripts->calls(), $before), JSON_THROW_ON_ERROR));
 
-        $replacement = $this->startedConsumer(ConsumerProcess::command(self::CONCURRENCY));
-        $this->openRound($app);
-        $this->waitUntil(static fn (): bool => 2 <= count(array_filter(array_slice($scripts->calls(), $before), static fn (ScriptedCall $call): bool => null !== $call->endedAt && $replacement->isWorker($call->pid, $call->processStart))), 'two ended calls in workers of the consumer started again', $scripts);
+        $this->runTheNextRoundInTheConsumerStartedAgain($app, $scripts);
         $database = $this->instanceDatabase($app);
 
         self::assertTrue(array_all($this->reviewersOf($app, $cut), fn (string $reviewer): bool => $database->holdsReviewer($reviewer) || $this->reviewerAnswered($app, $cut, $reviewer)), 'a reviewer of the round the limit cut has neither its verdict nor its message on the transport');
+    }
+
+    // A successful exit whose log names the limit, because a consumer that fails, or ends before it handled a message, must not pass as one that reached its limit.
+    private function assertEndedOnItsMessageLimit(ConsumerProcess $limited): void
+    {
+        self::assertNotNull($limited->endedWithin(self::WAIT_SECONDS), 'the consumer did not end on its message limit');
+        self::assertSame(0, $limited->exitCode(),'the consumer at its message limit did not exit successfully: '.$limited->errorOutput());
+        self::assertStringContainsString(sprintf('Worker stopped due to maximum count of %d messages processed', self::MESSAGE_LIMIT), $limited->errorOutput(), 'the consumer ended, but its log names no message limit');
+    }
+
+    // Only the calls made after the limited consumer ended count, because a call of the round the limit cut may also run in the consumer started again; a verdict of each reviewer of the next round, opened only then, can only come from one of those calls.
+    private function runTheNextRoundInTheConsumerStartedAgain(TestContainer $app, ScriptDirectory $scripts): void
+    {
+        $afterLimit = count($scripts->calls());
+        $replacement = $this->startedConsumer(ConsumerProcess::command(self::CONCURRENCY));
+        $next = $this->openRound($app);
+        $reviewers = $this->reviewersOf($app, $next);
+        $this->waitUntil(fn (): bool => array_all($reviewers, fn (string $reviewer): bool => $this->reviewerAnswered($app, $next, $reviewer)), sprintf('a verdict of each reviewer of round %s', $next), $scripts);
+        $calls = array_slice($scripts->calls(), $afterLimit);
+
+        self::assertGreaterThanOrEqual(count($reviewers), count($calls), 'fewer calls than reviewers after the consumer was started again');
+        self::assertTrue(array_all($calls, static fn (ScriptedCall $call): bool => $replacement->isWorker($call->pid, $call->processStart)), 'a call after the message limit ran outside the workers of the consumer started again: '.json_encode($calls, JSON_THROW_ON_ERROR));
     }
 
     // Its verdict in the ledger, because a reviewer whose message was run no longer has it on the transport.
@@ -490,7 +513,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         });
     }
 
-    // Each is checked to be a worker of one of this test's consumers first, and killWorker() holds its PID through stopped parents up to the kill, so a PID the system gave to another process is never signalled.
+    // Each is checked to be a worker of one of this test's consumers first, and killWorker() holds its PID through stopped parents up to the kill; only the window between its last read and the signal stays open, as journeys.md describes.
     private function killTheWorkersStillInACall(): void
     {
         foreach ($this->scripts?->calls() ?? [] as $call) {

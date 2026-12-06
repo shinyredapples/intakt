@@ -117,6 +117,17 @@ final class ConsumerProcess
         return $this->killRefusal;
     }
 
+    // Null while it runs, so a journey reads it only after the consumer has ended.
+    public function exitCode(): ?int
+    {
+        return $this->process->getExitCode();
+    }
+
+    public function errorOutput(): string
+    {
+        return $this->process->getErrorOutput();
+    }
+
     // Null once it has ended (Process answers so); our own child, so the PID stays ours until this process reaps it.
     public function pid(): ?int
     {
