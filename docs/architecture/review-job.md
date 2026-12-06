@@ -2,7 +2,9 @@
 
 Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (#1862, part 2 of #1840; design: [overview](../design/05-architecture/01-overview.md), [reviews](../design/05-architecture/07-reviews.md)). A review job runs one reviewer in a [job container](job-containers.md) built from [the review job image](job-images.md#the-review-job-image), against a read-only checkout of the exact head, reaching only its vendor through the job's proxy ([Egress](job-containers.md#egress)).
 
-`ReviewerInJob` runs `ReviewJob` for each `claude_code` reviewer on an install whose `INTAKT_CONTAINER_ENGINE` names an engine, on a clone of the head of its own (#2017, part A of #2012). The clone is removed after the job; a removal that fails leaves the clone in place and keeps the job's result and the usage it reported. Every other reviewer, and every reviewer of an install without an engine, reviews in the app's own process. [Where a reviewer runs](review-flow.md#where-a-reviewer-runs) compares the two paths.
+`ReviewerInJob` runs `ReviewJob` for each `claude_code` reviewer on an install whose `INTAKT_CONTAINER_ENGINE` names an engine, on a clone of the head of its own (#2017, part A of #2012). The clone is removed after the job; a removal that fails leaves the clone in place and keeps the job's result and the usage it reported. Every other reviewer, and every reviewer of an install without an engine, reviews in the app's own process.
+
+[Where a reviewer runs](review-flow.md#where-a-reviewer-runs) compares the two paths.
 
 ## In short
 
