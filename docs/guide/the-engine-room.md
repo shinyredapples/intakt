@@ -60,7 +60,11 @@ There are two queues: tasks **waiting to be built** and finished work **waiting 
 
 Planned: within one priority and milestone, a task that more other tasks wait on, counted down the whole chain, goes before an older one; among finished changes waiting for review, the same holds within one priority (the review queue does not look at milestones). For builds it never moves a task ahead of a higher priority or an earlier milestone; for reviews it never moves one ahead of a higher priority. A follow-up made from a reviewer's nice-to-have note joins the next milestone instead of its original's, unless it fixes something that blocked the original or no later milestone is open. That is the default: you can put it on the list of settings the Maintainer may try out within limits you set ([a weekly look at speed and quality](how-intakt-works.md#a-weekly-look-at-speed-and-quality-planned)).
 
-**The review cap** (planned: the rule is written, but the build lane does not use it yet) stops the Developers from running too far ahead: when a few pieces of finished work are already waiting for a reviewer, the Developers pause. Work that waits too long goes stale (main moves on and it needs updating), so building more of it would only create waste. An `urgent` task may still start, one at a time. Only work that is waiting for a reviewer, or being read by one, counts. Work that is waiting for its checks (CI), for a machine to run them, or to be merged doesn't count towards the cap, and neither does work waiting for *you* or on hold, because no reviewer can move it: otherwise the Developers would pause while the reviewers have nothing to read.
+**The review cap** (partly built: the build lane leaves a slot free while it is full, but nothing puts finished work in the review lane yet) stops the Developers from running too far ahead: when a few pieces of finished work with passing checks wait for a reviewer (2 by default), the Developers pause. Waiting work goes stale (main moves on), so building more only creates waste.
+
+An `urgent` task is planned to still start, one at a time; today a full cap holds it too.
+
+Only work waiting for a reviewer, or being read by one, counts (work being read is not counted yet). Work waiting for its checks, with failed checks, waiting to be merged, waiting for *you* or on hold doesn't count, because no reviewer can move it.
 
 **The in-flight limit** is a second bound beside the review cap, set per project. It counts the project's open pull requests, whatever they wait for, also ones a person opened, but not drafts, which is how you park one. When that count reaches the limit, no new task of the project starts. A rework or an update from main still starts, because it finishes work already counted.
 
@@ -259,6 +263,6 @@ While a slot drains, the dashboard says "draining" on that slot; it usually take
 | **Hold** | a pause with a reason, which lifts by itself when the reason is gone |
 | **Hand-over** | the task goes to the Maintainer, which decides what happens next; the second time, it splits the task or, when it cannot, passes it to you (planned) |
 | **Owner cap** | at most a few things wait for you at once, so you're never flooded; more work of that kind waits its turn |
-| **Review cap** (planned) | at most a few pieces of finished work wait for a reviewer (or are being reviewed) before the Developers pause; work waiting for its checks or to be merged doesn't count |
+| **Review cap** (partly built) | at most a few pieces of finished work wait for a reviewer (or are being reviewed) before the Developers pause; work waiting for its checks or to be merged doesn't count |
 | **In-flight limit** | at most this many open pull requests per project, whatever they wait for, before new tasks of the project wait; the number of build slots by default, 0 for no limit |
 | **Parked** | a job that is waiting for something outside (CI, you) and has given its bench back |

@@ -24,9 +24,11 @@ use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
+use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\SlotStillOutranked;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Walk;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
@@ -41,6 +43,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\NullLogger;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Messenger\Exception\RecoverableExceptionInterface;
@@ -67,6 +70,8 @@ use Symfony\Component\Messenger\Exception\RecoverableExceptionInterface;
 #[UsesClass(LaneTaskTransition::class)]
 #[UsesClass(LaneTaskStateMachine::class)]
 #[UsesClass(LaneTaskMarkingStore::class)]
+#[UsesClass(ReviewCapAdmission::class)]
+#[UsesClass(ReviewLaneHeads::class)]
 final class FillBuildSlotHandlerTest extends KernelTestCase
 {
     private const string WEDNESDAY = '2026-12-02 10:00:00';
@@ -263,6 +268,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             32768,
             ['demo' => 100],
             new MockClock($this->utc(self::WEDNESDAY)),
+            $this->reviewCap(),
             HeadsInFlightChecks::off($source, ['demo' => 100]),
         );
 
@@ -718,7 +724,13 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             $this->slotCount,
             $shares,
             $clock,
+            $this->reviewCap(),
             HeadsInFlightChecks::off($source, $shares),
         );
+    }
+
+    private function reviewCap(): ReviewCapAdmission
+    {
+        return new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger());
     }
 }
