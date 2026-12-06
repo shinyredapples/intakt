@@ -540,7 +540,7 @@ final class RecurringP1sTest extends KernelTestCase
     {
         $first = $this->judged($this->completedAt(self::CHANGE, self::HEAD_A, $this->keyedP1()));
         $this->keepVerdictOfFirstRound(EscalationOutcome::Confirmed, $first);
-        $edited = new Finding('A', Severity::P1, 'RecordingBus.php', 3, null, 'The bus drops a message.', FixableBy::Builder, false, null, null);
+        $edited = new Finding('A', Severity::P1, 'RecordingBus.php', 3, null, 'The bus drops a message.', FixableBy::Developer, false, null, null);
 
         $this->judged($this->completedAt(self::CHANGE, self::HEAD_B, $this->repeatedP1($edited)));
 
@@ -551,7 +551,7 @@ final class RecurringP1sTest extends KernelTestCase
     {
         $first = $this->judged($this->completedAt(self::CHANGE, self::HEAD_A, $this->keyedP1()));
         $this->keepVerdictOfFirstRound(EscalationOutcome::Confirmed, $first);
-        $edited = new Finding('A', Severity::P1, 'RecordingBus.php', 3, null, 'The bus drops a message.', FixableBy::Builder, false, null, null);
+        $edited = new Finding('A', Severity::P1, 'RecordingBus.php', 3, null, 'The bus drops a message.', FixableBy::Developer, false, null, null);
         $this->judged($this->completedAt(self::CHANGE, self::HEAD_A, $this->repeatedP1($edited)));
         $this->judged($this->completedAt(self::CHANGE, self::HEAD_B, $this->repeatedP1($edited)));
 
@@ -607,7 +607,7 @@ final class RecurringP1sTest extends KernelTestCase
     // Names a file of the fixture's checkout, so it gets a key.
     private function keyedP1(): Finding
     {
-        return new Finding('A', Severity::P1, 'RecordingBus.php', 3, null, 'The bus loses a message.', FixableBy::Builder, false, null, null);
+        return new Finding('A', Severity::P1, 'RecordingBus.php', 3, null, 'The bus loses a message.', FixableBy::Developer, false, null, null);
     }
 
     // Only this round's reviewer messages, so the rounds started before are not delivered again.
@@ -635,12 +635,12 @@ final class RecurringP1sTest extends KernelTestCase
     // Tied to a requirement, so the goalpost rule lets a new P1 of a later round block.
     private function requiredP1(): Finding
     {
-        return new Finding('A', Severity::P1, 'RecordingBus.php', 3, null, 'The bus loses a message.', FixableBy::Builder, false, 'Every message is delivered.', null);
+        return new Finding('A', Severity::P1, 'RecordingBus.php', 3, null, 'The bus loses a message.', FixableBy::Developer, false, 'Every message is delivered.', null);
     }
 
     private function unkeyedP1(): Finding
     {
-        return new Finding('A', Severity::P1, null, null, null, 'The bus loses a message.', FixableBy::Builder, false, null, null);
+        return new Finding('A', Severity::P1, null, null, null, 'The bus loses a message.', FixableBy::Developer, false, null, null);
     }
 
     // The install's own console command, because the evidence must be what an operator reads from the database the rounds were recorded in.
@@ -657,7 +657,7 @@ final class RecurringP1sTest extends KernelTestCase
     // Under its ledger id and marked as a repeat, because a later round reports an open finding that way and a new id would not reach its judge.
     private function repeatedP1(Finding $finding): Finding
     {
-        return new Finding('F1', $finding->severity, $finding->file, $finding->line, null, $finding->text, FixableBy::Builder, true, null, null);
+        return new Finding('F1', $finding->severity, $finding->file, $finding->line, null, $finding->text, FixableBy::Developer, true, null, null);
     }
 
     // Null leaves the reported findings unset, because that is how a round completed before migration Version20261101120000 looks.

@@ -24,7 +24,7 @@ use Symfony\AI\Platform\StructuredOutput\ResponseFormatFactory;
 #[UsesClass(Evidence::class)]
 final class ReviewerAnswerTest extends TestCase
 {
-    // Taken from main before the answer document existed, because the schema the reviewers get must not change with it; only the gate_gap marker, and then the title and kind, were added since, on purpose.
+    // Taken from main before the answer document existed, because the schema the reviewers get must not change with it; only the gate_gap marker, then the title and kind, and then the drop of the old builder value were made since, on purpose.
     private const string SCHEMA_FROM_MAIN = __DIR__.'/fixtures/verdict-schema.json';
 
     public function testTheVerdictJsonSchemaMatchesTheOneTakenFromMain(): void
@@ -34,9 +34,16 @@ final class ReviewerAnswerTest extends TestCase
         self::assertSame(json_decode((string) file_get_contents(self::SCHEMA_FROM_MAIN), true, flags: JSON_THROW_ON_ERROR), $sent);
     }
 
+    public function testTheReviewerSchemaOffersOnlyTheDeveloperAndTheOwnerAsFixableBy(): void
+    {
+        $schema = new ResponseFormatFactory()->create(ReviewerAnswer::class)['json_schema']['schema'];
+
+        self::assertSame(['developer', 'owner'], $schema['properties']['findings']['items']['properties']['fixable_by']['enum']);
+    }
+
     public function testAnAnswerMapsToAVerdictWithTheSameDecisionFindingsResolvedAndFollowUps(): void
     {
-        $finding = new Finding('a', Severity::P2, 'src/A.php', 7, null, 'Broken.', FixableBy::Builder, false, null, new Evidence('php -l', 'ok'));
+        $finding = new Finding('a', Severity::P2, 'src/A.php', 7, null, 'Broken.', FixableBy::Developer, false, null, new Evidence('php -l', 'ok'));
 
         $verdict = new ReviewerAnswer(Decision::Changes, [$finding], ['b'], ['later'])->toVerdict();
 

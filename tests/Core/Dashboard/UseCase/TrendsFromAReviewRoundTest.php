@@ -105,7 +105,7 @@ final class TrendsFromAReviewRoundTest extends DashboardPageTestCase
     // At its own line, so no two findings share a place and the act list keeps each apart.
     private function finding(string $id, Severity $severity, int $line): Finding
     {
-        return new Finding($id, $severity, 'src/A.php', $line, null, 'Text '.$id, FixableBy::Builder, false, null, null);
+        return new Finding($id, $severity, 'src/A.php', $line, null, 'Text '.$id, FixableBy::Developer, false, null, null);
     }
 
     /**

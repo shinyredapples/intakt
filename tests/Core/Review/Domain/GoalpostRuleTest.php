@@ -77,7 +77,7 @@ final class GoalpostRuleTest extends TestCase
 
     private static function finding(Severity $severity, ?string $requirement = null, bool $regression = false): Finding
     {
-        return new Finding('x', $severity, 'src/A.php', 3, null, 'Text', FixableBy::Builder, false, $requirement, null, $regression);
+        return new Finding('x', $severity, 'src/A.php', 3, null, 'Text', FixableBy::Developer, false, $requirement, null, $regression);
     }
 
     private function verdict(Finding $finding): Verdict
@@ -87,6 +87,6 @@ final class GoalpostRuleTest extends TestCase
 
     private function repeat(string $id, Severity $severity): Finding
     {
-        return new Finding($id, $severity, 'src/A.php', 3, null, 'Text', FixableBy::Builder, true, null, null);
+        return new Finding($id, $severity, 'src/A.php', 3, null, 'Text', FixableBy::Developer, true, null, null);
     }
 }

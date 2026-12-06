@@ -292,8 +292,8 @@ final class BuilderPromptTest extends TestCase
 
     private function rework(): BuildBrief
     {
-        $withEvidence = new Finding($this->plant(10), Severity::P1, $this->plant(11), 3, $this->plant(12), $this->plant(13), FixableBy::Builder, false, $this->plant(14), new Evidence($this->plant(15), $this->plant(16)));
-        $bare = new Finding($this->plant(20), Severity::P2, null, null, null, $this->plant(26), FixableBy::Builder, true, null, null);
+        $withEvidence = new Finding($this->plant(10), Severity::P1, $this->plant(11), 3, $this->plant(12), $this->plant(13), FixableBy::Developer, false, $this->plant(14), new Evidence($this->plant(15), $this->plant(16)));
+        $bare = new Finding($this->plant(20), Severity::P2, null, null, null, $this->plant(26), FixableBy::Developer, true, null, null);
 
         return new BuildBrief($this->plant(1), new Decisions($this->plant(2)), new Rework([$withEvidence, $bare], $this->plant(30), $this->plant(31), [new FailedCheck($this->plant(34))], [new HeadReview($this->plant(32), $this->plant(33))]));
     }

@@ -631,17 +631,17 @@ final class ReviewChangeTest extends KernelTestCase
 
     private function findingAt(string $id, int $line, Severity $severity): Finding
     {
-        return new Finding($id, $severity, 'src/A.php', $line, null, 'Text of '.$id.'.', FixableBy::Builder, false, null, null);
+        return new Finding($id, $severity, 'src/A.php', $line, null, 'Text of '.$id.'.', FixableBy::Developer, false, null, null);
     }
 
     private function finding(string $id, Severity $severity): Finding
     {
-        return new Finding($id, $severity, null, null, null, 'Text of '.$id.'.', FixableBy::Builder, false, null, null);
+        return new Finding($id, $severity, null, null, null, 'Text of '.$id.'.', FixableBy::Developer, false, null, null);
     }
 
     // A quote of code the change does not hold, so the quote check drops it before the judge.
     private function quotingMissingCode(Severity $severity): Finding
     {
-        return new Finding('A', $severity, 'src/Thing.php', 3, null, 'The call to `missingProbeSymbol` needs a guard.', FixableBy::Builder, false, null, null);
+        return new Finding('A', $severity, 'src/Thing.php', 3, null, 'The call to `missingProbeSymbol` needs a guard.', FixableBy::Developer, false, null, null);
     }
 }

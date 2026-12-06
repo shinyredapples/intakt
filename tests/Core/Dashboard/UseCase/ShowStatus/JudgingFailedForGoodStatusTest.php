@@ -184,7 +184,7 @@ final class JudgingFailedForGoodStatusTest extends KernelTestCase
     // A finding for the judge to call, because a round whose reviewers all approve is judged without asking the judge.
     private function panelAskingForChanges(): VerdictPerRole
     {
-        $finding = new Finding('A', Severity::P1, null, null, null, 'Text of A.', FixableBy::Builder, false, null, null);
+        $finding = new Finding('A', Severity::P1, null, null, null, 'Text of A.', FixableBy::Developer, false, null, null);
 
         return new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$finding], [], [])]);
     }

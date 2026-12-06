@@ -268,7 +268,7 @@ final class StoredSessionSummariesTest extends KernelTestCase
         $earlier = $this->startedRound();
         $later = $this->startedRound();
 
-        $this->finish($earlier, new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, 'src/A.php', 3, null, 'New text', FixableBy::Builder, true, null, null)], [], []));
+        $this->finish($earlier, new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, 'src/A.php', 3, null, 'New text', FixableBy::Developer, true, null, null)], [], []));
         $this->finish($later, new Verdict(Decision::Changes, [], [new ResolvedFinding('F1')], []));
 
         $resolved = $this->summaryOf($later['round'])->resolved;
@@ -423,7 +423,7 @@ final class StoredSessionSummariesTest extends KernelTestCase
 
     private function finding(string $id, ?string $text = null): Finding
     {
-        return new Finding($id, Severity::P2, 'src/A.php', 3, null, $text ?? 'Text '.$id, FixableBy::Builder, false, null, null);
+        return new Finding($id, Severity::P2, 'src/A.php', 3, null, $text ?? 'Text '.$id, FixableBy::Developer, false, null, null);
     }
 
     private function completedRound(Verdict $verdict): string

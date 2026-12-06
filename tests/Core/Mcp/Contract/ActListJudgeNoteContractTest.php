@@ -59,8 +59,8 @@ final class ActListJudgeNoteContractTest extends KernelTestCase
         $round = $fixture->start(2);
         $this->roundId = $round->id()->toRfc4122();
         $findings = [
-            new Finding('A', Severity::P1, 'src/Cart.php', 12, null, 'The total skips the discount.', FixableBy::Builder, false, null, null),
-            new Finding('B', Severity::P2, 'src/Cart.php', 40, null, 'The rounding is untested.', FixableBy::Builder, false, null, null),
+            new Finding('A', Severity::P1, 'src/Cart.php', 12, null, 'The total skips the discount.', FixableBy::Developer, false, null, null),
+            new Finding('B', Severity::P2, 'src/Cart.php', 40, null, 'The rounding is untested.', FixableBy::Developer, false, null, null),
         ];
         $vendor = new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, $findings, [], [])]);
         foreach ($fixture->bus->messages as $message) {

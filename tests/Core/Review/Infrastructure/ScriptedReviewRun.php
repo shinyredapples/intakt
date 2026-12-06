@@ -193,7 +193,7 @@ final class ScriptedReviewRun
 
     public function openFinding(string $id, ?string $symbol = null): Finding
     {
-        return new Finding($id, Severity::P2, 'src/A.php', 3, $symbol, 'Text '.$id, FixableBy::Builder, false, null, null);
+        return new Finding($id, Severity::P2, 'src/A.php', 3, $symbol, 'Text '.$id, FixableBy::Developer, false, null, null);
     }
 
     /**

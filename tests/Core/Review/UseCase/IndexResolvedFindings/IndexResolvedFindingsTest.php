@@ -127,7 +127,7 @@ final class IndexResolvedFindingsTest extends KernelTestCase
     public function testAFailedReviewsResolvedIdsAreNotIndexed(): void
     {
         $this->roundReporting([$this->finding('a')]);
-        $failed = new Verdict(Decision::Changes, [new Finding(Verdict::INVALID_OUTPUT, Severity::P1, null, null, null, 'Broken.', FixableBy::Builder, false, null, null)], [new ResolvedFinding('F1')], []);
+        $failed = new Verdict(Decision::Changes, [new Finding(Verdict::INVALID_OUTPUT, Severity::P1, null, null, null, 'Broken.', FixableBy::Developer, false, null, null)], [new ResolvedFinding('F1')], []);
         $second = $this->deliveredRound([self::FIRST => $failed]);
 
         $this->fixture->indexing($this->index)(new IndexResolvedFindings($second));
@@ -272,7 +272,7 @@ final class IndexResolvedFindingsTest extends KernelTestCase
 
     private function finding(string $id, bool $repeat = false): Finding
     {
-        return new Finding($id, Severity::P2, 'src/A.php', 3, null, 'Text '.$id, FixableBy::Builder, $repeat, 'The rule '.$id.'.', new Evidence('probe '.$id, 'output '.$id));
+        return new Finding($id, Severity::P2, 'src/A.php', 3, null, 'Text '.$id, FixableBy::Developer, $repeat, 'The rule '.$id.'.', new Evidence('probe '.$id, 'output '.$id));
     }
 
     /**

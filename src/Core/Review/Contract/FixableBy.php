@@ -6,7 +6,6 @@ namespace Intakt\Core\Review\Contract;
 
 enum FixableBy: string
 {
-    case Builder = 'builder';
     case Developer = 'developer';
     case Owner = 'owner';
 }

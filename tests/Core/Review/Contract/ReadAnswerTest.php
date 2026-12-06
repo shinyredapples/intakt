@@ -43,7 +43,7 @@ final class ReadAnswerTest extends TestCase
             null,
             null,
             'The last item drops out of the total.',
-            FixableBy::Builder,
+            FixableBy::Developer,
             false,
             null,
             null,
@@ -63,7 +63,7 @@ final class ReadAnswerTest extends TestCase
             null,
             null,
             'Broken.',
-            FixableBy::Builder,
+            FixableBy::Developer,
             false,
             null,
             null,
@@ -76,14 +76,14 @@ final class ReadAnswerTest extends TestCase
 
     public function testAFindingRecordedWithoutATitleOrKindReadsAsTheFirstLineOfItsTextAndNoKind(): void
     {
-        $read = ReadFinding::of(new Finding('F1', Severity::P1, null, null, null, "The boundary is off.\nMore.", FixableBy::Builder, false, null, null, title: " \u{00A0}"));
+        $read = ReadFinding::of(new Finding('F1', Severity::P1, null, null, null, "The boundary is off.\nMore.", FixableBy::Developer, false, null, null, title: " \u{00A0}"));
 
         self::assertSame(['The boundary is off.', null], [$read->title, $read->kind]);
     }
 
     public function testAFindingsTitleIsTheFirstLineOfItsText(): void
     {
-        $read = ReadFinding::of(new Finding('F1', Severity::P2, 'src/Cart.php', 3, null, "\n  The boundary is off by one.  \nIt should be inclusive.\n", FixableBy::Builder, false, null, null));
+        $read = ReadFinding::of(new Finding('F1', Severity::P2, 'src/Cart.php', 3, null, "\n  The boundary is off by one.  \nIt should be inclusive.\n", FixableBy::Developer, false, null, null));
 
         self::assertSame('The boundary is off by one.', $read->title);
     }
@@ -125,11 +125,11 @@ final class ReadAnswerTest extends TestCase
 
     private function findingWritten(string $text): Finding
     {
-        return new Finding('F1', Severity::P2, 'src/Cart.php', 3, null, $text, FixableBy::Builder, false, null, null);
+        return new Finding('F1', Severity::P2, 'src/Cart.php', 3, null, $text, FixableBy::Developer, false, null, null);
     }
 
     private function findingReadAs(ReadFinding $read): Finding
     {
-        return new Finding('F1', $read->severity, $read->file, $read->line, null, $read->title, FixableBy::Builder, false, null, null);
+        return new Finding('F1', $read->severity, $read->file, $read->line, null, $read->title, FixableBy::Developer, false, null, null);
     }
 }

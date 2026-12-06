@@ -331,7 +331,7 @@ final class JudgingPublicationTest extends KernelTestCase
     // A finding, so the judge is asked instead of the round being judged without a call.
     private function panel(): VerdictPerRole
     {
-        $finding = new Finding('A', Severity::P1, null, null, null, 'Text of A.', FixableBy::Builder, false, null, null);
+        $finding = new Finding('A', Severity::P1, null, null, null, 'Text of A.', FixableBy::Developer, false, null, null);
 
         return new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$finding], [], [])]);
     }

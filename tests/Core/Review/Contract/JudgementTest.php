@@ -65,6 +65,6 @@ final class JudgementTest extends TestCase
 
     private function finding(string $id, Severity $severity): Finding
     {
-        return new Finding($id, $severity, null, null, null, 'Text.', FixableBy::Builder, false, null, null);
+        return new Finding($id, $severity, null, null, null, 'Text.', FixableBy::Developer, false, null, null);
     }
 }

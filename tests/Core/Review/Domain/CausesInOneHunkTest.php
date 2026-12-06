@@ -110,6 +110,6 @@ final class CausesInOneHunkTest extends TestCase
 
     private function finding(string $id, string $file, ?int $line): Finding
     {
-        return new Finding($id, Severity::P2, $file, $line, null, 'Broken.', FixableBy::Builder, false, null, null);
+        return new Finding($id, Severity::P2, $file, $line, null, 'Broken.', FixableBy::Developer, false, null, null);
     }
 }

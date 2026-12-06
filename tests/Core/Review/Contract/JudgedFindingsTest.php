@@ -60,7 +60,7 @@ final class JudgedFindingsTest extends TestCase
 
     public function testOnlyAP3TheJudgeMarkedRejectIsAmongTheRejected(): void
     {
-        $blocking = new Finding('p2', Severity::P2, null, null, null, 'Text.', FixableBy::Builder, false, null, null);
+        $blocking = new Finding('p2', Severity::P2, null, null, null, 'Text.', FixableBy::Developer, false, null, null);
 
         $judged = JudgedFindings::of($this->marks(['a' => Mark::Reject, 'b' => Mark::Defer, 'c' => Mark::Act, 'p2' => Mark::Reject]), [...$this->findings('a', 'b', 'c', 'unmarked'), $blocking]);
 
@@ -249,9 +249,9 @@ final class JudgedFindingsTest extends TestCase
 
     public function testAProposalABuilderCouldFixMarkedActStaysOnTheActList(): void
     {
-        $judged = JudgedFindings::of($this->marks(['a' => Mark::Act]), [$this->proposal('a', FixableBy::Builder)]);
+        $judged = JudgedFindings::of($this->marks(['a' => Mark::Act]), [$this->proposal('a', FixableBy::Developer)]);
 
-        self::assertEquals([$this->proposal('a', FixableBy::Builder)], $judged->actList);
+        self::assertEquals([$this->proposal('a', FixableBy::Developer)], $judged->actList);
     }
 
     /**
@@ -278,12 +278,12 @@ final class JudgedFindingsTest extends TestCase
 
     private function finding(string $id, Severity $severity): Finding
     {
-        return new Finding($id, $severity, null, null, null, 'Text.', FixableBy::Builder, false, null, null);
+        return new Finding($id, $severity, null, null, null, 'Text.', FixableBy::Developer, false, null, null);
     }
 
     private function gateGap(string $id, Severity $severity): Finding
     {
-        return new Finding($id, $severity, null, null, null, 'The gate misses this case.', FixableBy::Builder, false, 'cs', null, gate_gap: true);
+        return new Finding($id, $severity, null, null, null, 'The gate misses this case.', FixableBy::Developer, false, 'cs', null, gate_gap: true);
     }
 
     private function proposal(string $id, FixableBy $fixableBy): Finding

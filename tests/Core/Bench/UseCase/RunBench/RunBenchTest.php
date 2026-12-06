@@ -194,7 +194,7 @@ final class RunBenchTest extends KernelTestCase
 
     private function findsTheBoundary(): VerdictPerRole
     {
-        return new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'src/shipping.js', 3, null, 'Off by one.', FixableBy::Builder, false, null, null)], [], [])]);
+        return new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'src/shipping.js', 3, null, 'Off by one.', FixableBy::Developer, false, null, null)], [], [])]);
     }
 
     /**

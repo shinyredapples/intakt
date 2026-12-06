@@ -189,6 +189,6 @@ final class BenchResultFileTest extends TestCase
 
     private function finding(string $id, int $line): Finding
     {
-        return new Finding($id, Severity::P1, 'src/shipping.js', $line, null, 'Text of '.$id.'.', FixableBy::Builder, false, null, null);
+        return new Finding($id, Severity::P1, 'src/shipping.js', $line, null, 'Text of '.$id.'.', FixableBy::Developer, false, null, null);
     }
 }

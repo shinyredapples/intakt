@@ -1197,7 +1197,7 @@ final class EscalateRecurringP1Test extends KernelTestCase
     // Names a file of the fixture's checkout, so it gets a key; tied to a requirement, so the goalpost rule keeps it a P1 in later rounds.
     private function keyedP1(): Finding
     {
-        return new Finding('A', Severity::P1, 'RecordingBus.php', 3, null, 'The bus loses a message.', FixableBy::Builder, false, 'Every message is delivered.', null);
+        return new Finding('A', Severity::P1, 'RecordingBus.php', 3, null, 'The bus loses a message.', FixableBy::Developer, false, 'Every message is delivered.', null);
     }
 
     private function completedAt(string $head, Finding ...$findings): string
@@ -1215,18 +1215,18 @@ final class EscalateRecurringP1Test extends KernelTestCase
 
     private function otherP1(): Finding
     {
-        return new Finding('B', Severity::P1, 'VerdictPerRole.php', 5, null, 'The vendor forgets the model.', FixableBy::Builder, false, 'Every model is kept.', null);
+        return new Finding('B', Severity::P1, 'VerdictPerRole.php', 5, null, 'The vendor forgets the model.', FixableBy::Developer, false, 'Every model is kept.', null);
     }
 
     // On a file the diff holds, so its escalation is reviewed, under another key than keyedP1().
     private function secondKeyedP1(): Finding
     {
-        return new Finding('B', Severity::P1, 'RecordingBus.php', 3, null, 'The bus drops its stamps.', FixableBy::Builder, false, 'Every stamp is kept.', null);
+        return new Finding('B', Severity::P1, 'RecordingBus.php', 3, null, 'The bus drops its stamps.', FixableBy::Developer, false, 'Every stamp is kept.', null);
     }
 
     private function repeated(Finding $finding, string $id = 'F1'): Finding
     {
-        return new Finding($id, $finding->severity, $finding->file, $finding->line, null, $finding->text, FixableBy::Builder, true, $finding->requirement, null);
+        return new Finding($id, $finding->severity, $finding->file, $finding->line, null, $finding->text, FixableBy::Developer, true, $finding->requirement, null);
     }
 
     /**

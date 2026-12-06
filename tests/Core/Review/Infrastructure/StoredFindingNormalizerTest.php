@@ -103,9 +103,12 @@ final class StoredFindingNormalizerTest extends TestCase
 
     public function testANewFindingIsStoredWithFixableByDeveloper(): void
     {
-        $written = StoredSerializerFactory::create()->serialize($this->read('developer'), JsonEncoder::FORMAT);
+        $new = new Finding('F1', Severity::P2, 'src/A.php', 7, null, 'Broken.', FixableBy::Developer, false, null, null);
+
+        $written = StoredSerializerFactory::create()->serialize($new, JsonEncoder::FORMAT);
 
         self::assertStringContainsString('"fixable_by":"developer"', $written);
+        self::assertStringNotContainsString('builder', $written);
     }
 
     public function testAFindingFixableByTheOwnerIsWrittenAsTheOwner(): void
@@ -146,6 +149,6 @@ final class StoredFindingNormalizerTest extends TestCase
 
     private function finding(): Finding
     {
-        return new Finding('F1', Severity::P1, 'src/A.php', 7, null, 'Broken.', FixableBy::Builder, false, null, null, merged: new FindingIds('F2'));
+        return new Finding('F1', Severity::P1, 'src/A.php', 7, null, 'Broken.', FixableBy::Developer, false, null, null, merged: new FindingIds('F2'));
     }
 }

@@ -177,7 +177,7 @@ final class EscalationPromptTest extends TestCase
 
     private function finding(?string $file, string $text): Finding
     {
-        return new Finding('f1', Severity::P1, $file, 12, null, $text, FixableBy::Builder, false, null, null);
+        return new Finding('f1', Severity::P1, $file, 12, null, $text, FixableBy::Developer, false, null, null);
     }
 
     private function findingFirst(Finding $finding, string $diff): string
