@@ -47,8 +47,8 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 ## The network is down
 
 - **What you see:** a start is refused ("offline"), or a reviewer shows **Waiting for the network** and its interruptions.
-- **Why:** offline, nothing new starts or counts as failed. Nothing resumes that reviewer yet: its round ends ["no outcome in time"](#the-round-ends-with-no-outcome-in-time).
-- **What to do:** once online, start the review again. Queued reviewers and the watcher retry themselves.
+- **Why:** offline, nothing new starts or counts as failed. Intakt checks the network every 5 seconds while a reviewer waits, and on the first check that passes the reviewer goes on in the same agent conversation.
+- **What to do:** nothing; queued reviewers, the watcher and waiting reviewers go on by themselves once online. On an install from a clone, keep `php bin/console messenger:consume scheduler_resume` running, or a waiting reviewer stays waiting until its round ends ["no outcome in time"](#the-round-ends-with-no-outcome-in-time); `php bin/console intakt:doctor` says when that worker is missing.
 
 ## The round ends with "no outcome in time"
 

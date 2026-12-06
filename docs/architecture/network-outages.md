@@ -11,7 +11,7 @@ A step that ends during a network outage waits for the network instead of failin
 `Budget/Contract/StartGuard::decideRound()` takes no account, because a round starts before any account is picked. `BudgetGuard` answers `StartDecision::Offline` while `Outage/Contract/OutageStatus::isOffline()` is true, else `Start`; holds and halts do not enter it ([Measured use](measured-use.md#cooldowns-shared-holds-and-outage-notices)). Three starts ask it:
 
 - **A review round:** `RunReviewRoundHandler` throws `Budget/Contract/StartRefused` (a `ReportableFailure` carrying the decision) before the round is stored, so nothing is opened or queued.
-- **A queued reviewer:** `ReviewWithReviewerHandler` asks before `ReviewerLeases::take()`, so a refused delivery touches no reviewer row. It queues the same `ReviewWithReviewer` again with a `DelayStamp` of `START_WAIT_SECONDS` (60) and returns. Nothing is thrown, so Messenger's retry, whose delay grows and whose last failure blocks the reviewer, never sees it.
+- **A queued reviewer:** `ReviewWithReviewerHandler` asks before `ReviewerLeases::take()`, so a refused delivery takes no lease. It queues the same `ReviewWithReviewer` again with a `DelayStamp` of `START_WAIT_SECONDS` (60) and returns. Nothing is thrown, so Messenger's retry, whose delay grows and whose last failure blocks the reviewer, never sees it. The one exception is a reviewer in `Interrupted` (a resume refused because the network dropped again before its worker took it): `ReviewerLeases::recordInterruptedAgain()` counts a new interruption on the locked row (`ReviewerMoves::interruptAgain()`: `interruptions` plus one, `outage_began` and `step_interrupted` again, no transition) and queues nothing, so the next passing check resumes it at once instead of after the delay (see [Resuming after the outage](#resuming-after-the-outage)). A reviewer in any other state is left alone.
 - **A watcher round:** `RoundStarts::startFor()` returns without dispatching, so nothing is stored and the head stays due for the next tick. The gate can turn between this question and the round's own: `command.bus` unwraps the handler's own exception (`unwrap_exceptions`, [Conventions](conventions.md)), so the start's refusal reaches `startFor()` as a bare `StartRefused`, which it catches as a wait too, never a head failure (`WatchPullRequestsHandlerTest` drives this through the container's `command.bus`).
 
 A reviewer already running is not asked again, so it runs to its verdict when the network drops (`OfflineStartOrderTest`). The answer is read anew on each question, so starts are allowed again as soon as the network is back, without any clock advance. `intakt:budget:replay` builds its guard with `OnlineThroughTheReplay`, because the network at replay time is not part of the replayed day.
@@ -50,6 +50,18 @@ flowchart TD
     askCut -->|Online| blocked["recordVerdict(): blocked, as before"]
     ask -->|Offline| interrupted["recordInterrupted(): Interrupted, outage_began + step_interrupted"]
     askCut -->|Offline| interrupted
+    interrupted --> poll["ResumeInterruptedStepsHandler, every 5 s, under its lock"]
+    poll -->|"no waiting step and no open outage"| idle["returns without probing"]
+    poll --> check{"Connectivity::reachability()"}
+    check -->|Offline| wait["writes nothing, next poll"]
+    check -->|"Online, outage open"| ended["outage_ended"]
+    check -->|"Online, outage already ended"| dispatch
+    ended --> dispatch["one ResumeInterruptedStep per waiting step"]
+    dispatch --> resumed["ReviewWithReviewer queued + step_resumed, one transaction"]
+    resumed --> gate{"start gate on delivery"}
+    gate -->|Start| take["take(): resume, --resume or exec resume with the stored id"]
+    gate -->|Offline| again["recordInterruptedAgain(): new interruption, nothing queued"]
+    again --> poll
 ```
 
 ## What an interruption records
@@ -99,15 +111,18 @@ Tests of the step: `AgentSessionResumeTest` covers the id and account stored mid
 
 ## Resuming after the outage
 
-`ResumeInterruptedStepsSchedule` (`#[AsSchedule('resume')]`, every 5 seconds, run by `messenger:consume scheduler_resume`, which `docker/entrypoint.sh` starts in the same process as `scheduler_watcher`) sends `ResumeInterruptedSteps`. Its handler in `Core/Watcher/UseCase/ResumeInterruptedSteps`:
+`ResumeInterruptedStepsSchedule` (`#[AsSchedule('resume')]`, every 5 seconds) sends `ResumeInterruptedSteps`. It is run by `messenger:consume scheduler_resume`, which `docker/entrypoint.sh` starts as a process of its own, because a watcher tick waits on the forge for its whole run and would hold the next check back; the doctor checks that process too ([Doctor](doctor.md)). Its handler in `Core/Watcher/UseCase/ResumeInterruptedSteps`:
 
-1. Reads `Review/Contract/InterruptedSteps::waiting()`: the reviewers in `Interrupted` whose current interruption has no `step_resumed` row. With none, it returns without probing, so a healthy install never probes for this task.
-2. Asks `Connectivity::reachability()`. On `Offline` it returns and writes nothing.
-3. On the first passing check it writes one `outage_ended` row (`reachability` online and `since`), then sends one `Review/Contract/ResumeInterruptedStep` per waiting step.
+1. Takes the lock `resume-interrupted-steps` (Symfony Lock, the app's `FlockStore`) without waiting. When another poll holds it, it returns, so two polls never read the same waiting steps.
+2. Reads `Review/Contract/InterruptedSteps::waiting()` (the reviewers in `Interrupted` whose current interruption count has no `step_resumed` row) and `WatcherLedger::outageIsOpen()` (the newest of the `outage_began` and `outage_ended` rows, in append order, is an `outage_began`). With neither, it returns without probing, so a healthy install never probes for this task.
+3. Asks `Connectivity::reachability()`. On `Offline` it returns and writes nothing.
+4. On the first passing check it writes one `outage_ended` row (`reachability` online and `since`) while an outage is open, then sends one `Review/Contract/ResumeInterruptedStep` per waiting step. The outage is read from the ledger and not from the waiting steps, so it also ends when a delivery already finished every interrupted step, and a resume that failed to queue is queued by the next poll without a second `outage_ended`.
 
-`ResumeInterruptedStepHandler` queues the step's `ReviewWithReviewer` and then writes `step_resumed` (`Outage/Contract/StepResumed`: step, session, the interruption count), with the step as the ledger subject. The command has no queue route, so the row exists before the next poll; a step still waiting for its worker is therefore not resumed twice, and one interrupted again gets a new count and its own resume. The worker's `ReviewerLeases::take()` then resumes the stored session as described above.
+`ResumeInterruptedStepHandler` asks again whether the interruption has a `step_resumed` row, then queues the step's `ReviewWithReviewer` and writes `step_resumed` (`Outage/Contract/StepResumed`: step, session, the interruption count, with the step as the ledger subject) in one transaction of the default connection, which also holds the Doctrine queue: either both commit or neither, and the step stays waiting for the next poll. The command has no queue route, so the row exists before the next poll; a step still waiting for its worker is therefore not resumed twice, and one interrupted again gets a new count and its own resume. That includes a resume the start gate refused because the network dropped again before its worker took it (see [Starts wait while offline](#starts-wait-while-offline)). The worker's `ReviewerLeases::take()` then resumes the stored session as described above.
 
-The poll is the only clock: no step waits for a back-off time, no failure or restart is counted, nothing is escalated and no text of the agent is read. The state is derived (an interrupted step exists), so nothing new is stored. `ResumeInterruptedStepsEndToEndTest` drives it with a fake Claude Code CLI: the CLI ends without a result while offline, the reviewer is interrupted with no failure row, the check flips to online, the next poll resumes, and the CLI starts again with `--resume <stored id>` in the same working directory and `HOME`. Codex's `exec resume <id>` form is covered by `CodexSessionTest`. `OfflineStartOrderTest` shows a new reviewer and a new watcher look start on the first passing check without any clock advance.
+The poll is the only clock: no step waits for a back-off time, no failure or restart is counted, nothing is escalated and no text of the agent is read. No table is added: the open outage is read from the ledger, the waiting steps from the reviewer rows and the ledger.
+
+Tests: `ResumeInterruptedStepsEndToEndTest` drives it with a fake Claude Code CLI and a fake Codex CLI. Each CLI ends without a result while offline, and the reviewer is interrupted with no failure row: no `reviewer_failed`, `head_failed` or `head_handed_over`, no pending head with a failure count, no `budget_item_failure` row and no shared hold. The check then flips to online and the next poll queues the resume with no delay. The CLI starts again with `--resume <stored id>` (Claude Code) or `exec ... resume <stored id> <continue prompt>` (Codex), in the same working directory and `HOME`, and the reviewer reaches its verdict with the clock never advanced. `ResumeInterruptedStepsTest` covers the poll without a waiting step, an offline check, one `outage_ended` and one `step_resumed` per step, no double resume, a resume after a new interruption, a resume the start gate refused, an overlapping poll, an outage ended by a delivery, a failed queue, and the 5-second schedule. `OfflineStartOrderTest` shows a new reviewer and a new watcher look start on the first passing check without any clock advance.
 
 ### The build job's contract
 
