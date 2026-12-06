@@ -22,6 +22,7 @@ use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use InvalidArgumentException;
 use NoDiscard;
@@ -55,10 +56,8 @@ final readonly class ReviewJob
 
     private const float CPUS = 2.0;
 
-    // Fixed, because sizing the limits for each review is plan task T60 (#1710).
-    private const int SECONDS = 1800;
-
-    private const int LEFT_BEHIND_AFTER_SECONDS = self::SECONDS + 60;
+    // From the longest limit a job can get, because a file left behind does not tell the limit of its job.
+    private const int LEFT_BEHIND_AFTER_SECONDS = JobReview::LONGEST_SECONDS + 60;
 
     private const string PROMPT_PREFIX = 'review-';
 
@@ -97,11 +96,11 @@ final readonly class ReviewJob
         try {
             $login = $request->login instanceof AccountLogin ? $this->inputFile(self::LOGIN_PREFIX, '', $request->login->token()) : null;
             $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...($login instanceof SplFileObject ? [new JobInput($login->getPathname(), self::LOGIN)] : [])];
-            $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS), $egress);
+            $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, $request->seconds), $egress);
 
             return $this->answerOf($request, $this->ranJob($spec));
         } finally {
-            $this->filesystem->remove(array_map(static fn (SplFileObject $held): string => $held->getPathname(), array_filter([$prompt, $login])));
+            $this->removeInputs(array_filter([$prompt, $login]));
         }
     }
 
@@ -290,5 +289,18 @@ final readonly class ReviewJob
         preg_match_all('/^'.$pattern.'\n/m', $log, $lines);
 
         return $lines[1];
+    }
+
+    // A failed removal is ignored, because an exception thrown here would replace the job's answer or its failure, and with it the usage the job reported; the next review's sweep removes what stays.
+    /**
+     * @param array<SplFileObject> $held
+     */
+    private function removeInputs(array $held): void
+    {
+        try {
+            $this->filesystem->remove(array_map(static fn (SplFileObject $file): string => $file->getPathname(), $held));
+        } catch (IOException) {
+            // Left to removeInputsLeftBehind(), because it removes a review's inputs once the job's time limit has passed.
+        }
     }
 }
