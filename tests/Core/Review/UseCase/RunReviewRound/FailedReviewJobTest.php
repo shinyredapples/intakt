@@ -60,24 +60,6 @@ final class FailedReviewJobTest extends KernelTestCase
     /** @var list<string> */
     private array $commitsInTheClone = [];
 
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->folder = sys_get_temp_dir().'/intakt-failed-review-job-'.bin2hex(random_bytes(6));
-        new Filesystem()->mkdir($this->folder.'/source');
-        $this->git($this->folder.'/source', 'init', '--quiet', '--initial-branch=main');
-        $this->commit("<?php\n");
-        $this->head = $this->commit("<?php\n// changed\n");
-        $this->worktree = $this->folder.'/worktree';
-        $this->git($this->folder.'/source', 'worktree', 'add', '--quiet', '--detach', $this->worktree, $this->head);
-    }
-
-    protected function tearDown(): void
-    {
-        new Filesystem()->remove($this->folder);
-        parent::tearDown();
-    }
-
     public function testAJobWhoseCliFailsRecordsTheReviewerAsFailedInIntaktsWords(): void
     {
         $reviewer = $this->reviewedAfter("claude_code started\nclaude_code exited with 1\n");
@@ -107,9 +89,32 @@ final class FailedReviewJobTest extends KernelTestCase
         self::assertSame(['api.anthropic.com'], [...$this->ran?->egress->hosts ?? []]);
     }
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->folder = sys_get_temp_dir().'/intakt-failed-review-job-'.bin2hex(random_bytes(6));
+        new Filesystem()->mkdir($this->folder.'/source');
+        $this->git($this->folder.'/source', 'init', '--quiet', '--initial-branch=main');
+        $this->commit("<?php\n");
+        $this->head = $this->commit("<?php\n// changed\n");
+        $this->worktree = $this->folder.'/worktree';
+        $this->git($this->folder.'/source', 'worktree', 'add', '--quiet', '--detach', $this->worktree, $this->head);
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->folder);
+        parent::tearDown();
+    }
+
     private function reviewedAfter(string $log, JobEnd $end = new JobEnd(JobCause::Exited, 0)): RoundReviewer
     {
-        $fixture = new RoundFixture(self::getContainer(), checkoutRoot: $this->worktree, engine: new ContainerEngine('docker'), jobReviewer: $this->reviewerOn($this->failing($log, $end)));
+        $fixture = new RoundFixture(
+            self::getContainer(),
+            checkoutRoot: $this->worktree,
+            engine: new ContainerEngine('docker'),
+            jobReviewer: $this->reviewerOn($this->failing($log, $end)),
+        );
         $fixture->startAtHead(RoundFixture::CHANGE, $this->head);
         $fixture->deliver($fixture->bus->messages[0], new AnswerFromJob());
 
