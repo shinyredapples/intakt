@@ -4,15 +4,15 @@
 
 Each task in the build lane is a `lane_task` row moved by the Workflow state machine `lane_task`. `intakt:lanes:fill` queues one `FillBuildSlot` message per build slot for each project with a weekly share above 0.
 
-A queue worker asks those projects for their next task and gives a free slot to an urgent task first, otherwise to the project furthest behind its share in builds started this week, never two slots on one branch. A slot is given out only when a project has eligible work. `intakt:lanes:release` parks a task that cannot start and lets its slot take the next task.
+A queue worker gives a free slot to urgent work first, else to the project furthest behind its weekly share, never two slots on one branch. A pause or a drain gives out no slot, and a full review cap admits one urgent build only. `intakt:lanes:release` parks a task that cannot start and frees its slot.
 
-Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. The review cap and the in-flight limit exist as rules that nothing calls yet.
+Every slot write, its task's move and its ledger charge share one transaction, so a killed consumer leaves nothing half done. Nothing calls the in-flight limit yet.
 
 The `Core/Lanes` module holds the state machine of a task in the build lane (plan T56, issue #4166, part 1 of #1568) and the two admission rules of the build lane: the review cap (issue #2573) and the limit on all heads in flight (issue #2574).
 
-The build slots on Messenger are built (plan T56, issue #4167, part 2 of #1568), and so are the release of a slot whose task cannot start and the recovery of a killed consumer (issue #4168, part 3 of #1568), and urgent work first in the fill (issue #4297).
+The build slots on Messenger are built (plan T56, issue #4167, part 2 of #1568), and so are the release of a slot whose task cannot start and the recovery of a killed consumer (issue #4168, part 3 of #1568), urgent work first in the fill (issue #4297), and the review cap, pause and drain in the fill (issue #1570, part 3 of #338, [below](#review-cap-pause-and-drain)).
 
-The `urgent` exception to the review cap, pause and drain are not built yet, so nothing calls either admission rule today, and no configuration key sets the rules. The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
+The in-flight limit is not built into the fill yet, and no configuration key sets it. The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
 
 ## The task's state machine
 
@@ -83,6 +83,28 @@ Its week tests are the midnight crossing in `testAStartIsChargedToTheWeekWhoseSt
 
 PostgreSQL waits for the admission lock without limit by default. With a `lock_timeout` set, its timeout (SQLSTATE `55P03`) is no `RetryableException` in DBAL, so the handler's immediate retry does not catch it, and Messenger retries the message.
 
+## Review cap, pause and drain
+
+`UseCase\FillBuildSlot\BuildAdmission` decides whether the lane may start a build at all, apart from which task (plan T56, issue #1570, part 3 of #338).
+
+**Pause and drain.** It reads the install-wide holds through `Budget\Contract\Holds::sharedInEffect()`. While `pause` or `drain` is in effect, no slot is given out: the fill asks no project for work and the slot stays free. The failure and budget back-offs do not stop admission. Nothing places a pause or a drain yet (the owner controls, plan T69).
+
+Both stop admission alike. The guard's order (drain before pause, [Measured use](measured-use.md)) only decides which reason the guard gives, and only drain also holds merges there. The fill holds nothing but its own admission: the review lane and merges are not its to stop.
+
+**Review cap.** The cap is the parameter `intakt.lanes.review_cap` (`LanesServices::REVIEW_CAP`, 2 in `config/services.yaml`), not a project-file key; a value below 1 fails the fill with `ReviewCapMustBePositive`. The heads in flight are the `lane_task` rows whose nullable `head_wait` column (migration `Version20261206100000`) holds a `HeadWait` value, read by `LaneTasks::headsInFlight()`. A value outside `HeadWait` fails the fill with a `ValueError` instead of counting as no head.
+
+Nothing writes `head_wait` yet: the review lane (plan T57) records the phase of each pushed head, so until then the cap never fills on an install.
+
+**One urgent build past the cap.** While `ReviewCap::admitsABuildBeside()` refuses, only a `TaskPriority::Urgent` task starts, and only while no slot holds a build already admitted past the cap. Its claim sets the slot's `past_review_cap` column (same migration, false by default), and `BuildSlots::release()` clears it with the slot, so the next urgent task may start past the cap once that build has left its slot.
+
+**Checked twice.** Before a walk, `admitsNoBuild()` (a hold, or a full cap with an urgent build already past it) keeps the fill from asking any project. Inside the claim's transaction, after the admission lock and the claim, `admit()` reads the holds, the heads and the marks again. A refusal is `Claim::Held`: the claim is rolled back, the walk ends and the slot stays free.
+
+The mark is written in that transaction, so an outranked claim rolls it back too. Claims pass the admission lock one at a time (on SQLite, the write lock), so two slots never both pass on one reading of the mark.
+
+Tests, on SQLite: `FillBuildSlotHandlerTest` covers a pause, a drain and both keeping both slots free without asking a project, a pause that ends at that moment, a full cap holding a normal task, a cap one head short of full, heads waiting for CI, a runner or landing not counting, one urgent task past the cap, a second one waiting, the next one after a release, no mark while the cap admits, and an unknown `head_wait`.
+
+Its forced orders are a pause placed between the pick and the claim (`testAPauseRecordedBetweenThePickAndTheClaimRollsTheClaimBack`) and another slot's urgent start past the cap in the same gap (`testTwoUrgentClaimsPastAFullReviewCapStartOnlyTheFirstToCommit`). `FillBuildSlotOnTwoConnectionsTest::testTwoUrgentClaimsPastAFullReviewCapOnTwoConnectionsStartExactlyOne` runs two urgent claims on two connections to one SQLite file.
+
 ## Weekly shares and the build-start ledger
 
 The weekly shares, the ledger of build starts and the share standing are built (issue #4326, part 1 of #4296), and the fill orders projects by them (issue #4327, part 2 of #4296, see [Build slots](#build-slots)). Reviews do not read them yet. A rework of an open pull request is a task the fill picks like any other, so its start counts toward its project's share.
@@ -107,7 +129,7 @@ Tests: `tests/Core/Lanes/Domain/ShareStandingTest.php` (the order, a forced orde
 
 **A task that cannot start never idles its slot** (`docs/design/05-architecture/06-budget-and-model-planner.md`). `intakt:lanes:release <project> <task> <reason>` (`UseCase\ReleaseBuildSlot\ReleaseBuildSlotCommand`) refuses a project that is not configured, a reason that is empty after trimming, and a task no slot holds (`BuildSlots::holding()`), dispatching nothing. Otherwise it dispatches `ReleaseBuildSlot` (project, the slot that holds the task, task, trimmed reason) to the `async` transport. Nothing else calls it yet, because no job starter exists in the lane.
 
-`ReleaseBuildSlotHandler` runs in one `BuildSlots::inOneTransaction()`: first `BuildSlots::release()` empties the slot's task, project and branch, only where the slot still holds that task (its id read by the statement itself, so the write is the transaction's first statement, as the claim is).
+`ReleaseBuildSlotHandler` runs in one `BuildSlots::inOneTransaction()`: first `BuildSlots::release()` empties the slot's task, project and branch and clears its past-the-cap mark, only where the slot still holds that task (its id read by the statement itself, so the write is the transaction's first statement, as the claim is).
 
 Then the task's row is read again under the row lock, and when `park` is enabled it is applied, the reason recorded and the entity manager flushed. The handler then reads the stored place back (`LaneTasks::storedPlaceOf()`), because a flush that matched no row raises nothing.
 
@@ -129,9 +151,9 @@ Anything else (the slot holds another task, the task is not `building`, the park
 
 `HeadWait::holdsTheReviewCap()` is the one home of the review cap's rule. A head waiting for CI, for a CI runner or for the landing step does not count against the cap, because no reviewer can move it and a cap filled with such heads would stop the builders while the review worker has nothing to review. Those heads still count against the in-flight limit, which counts every pushed, unmerged head.
 
-**Review cap.** `Domain\ReviewCap` takes the cap (the number of heads waiting for a reviewer at which builders stop) and refuses a value below 1 with `ReviewCapMustBePositive`. `admitsABuildBeside(list<HeadWait>)` counts the heads in flight that hold the cap and admits a build while that count is below the cap: with a cap of 2, one head in review beside any number of heads waiting for CI, a runner or landing admits a build; two heads waiting for a reviewer stop it.
+**The review cap rule.** `Domain\ReviewCap` takes the cap (the number of heads waiting for a reviewer at which builders stop) and refuses a value below 1 with `ReviewCapMustBePositive`. `admitsABuildBeside(list<HeadWait>)` counts the heads in flight that hold the cap and admits a build while that count is below the cap: with a cap of 2, one head in review beside any number of heads waiting for CI, a runner or landing admits a build; two heads waiting for a reviewer stop it.
 
-**In-flight limit.** `Domain\HeadsInFlightLimit` takes the limit (the number of pushed, unmerged heads at which builders stop) and refuses a value below 1 with `HeadsInFlightLimitMustBePositive`. `HeadsInFlightLimit::twiceThe(ReviewCap)` is the one home of the default, twice the review cap. `admitsABuildBeside(int)` takes the number of pushed, unmerged heads (so heads awaiting owner approval, on hold or queued for rework count too, though they have no `HeadWait` case) and admits a build while that number is below the limit; a negative number is refused with `HeadsInFlightCountMustNotBeNegative`, and a review cap too large to double is refused with `ReviewCapTooLargeToDouble`. For example with a cap of 2 and the default limit of 4, two heads waiting for CI, one waiting for landing and one in review stop a build although the review cap still admits it. Nothing combines the two rules yet; by the design, the build lane will start a fresh build only while both admit it, with two exceptions: one `priority:urgent` build may start past the review cap (the in-flight limit still holds it), and a rework of an open pull request replaces a head already counted, so the in-flight limit does not hold it. The limit is higher than the cap because it bounds a different cost: heads waiting for CI or landing leave the reviewer free, but each needs a CI run and may conflict with the others when they land.
+**In-flight limit.** `Domain\HeadsInFlightLimit` takes the limit (the number of pushed, unmerged heads at which builders stop) and refuses a value below 1 with `HeadsInFlightLimitMustBePositive`. `HeadsInFlightLimit::twiceThe(ReviewCap)` is the one home of the default, twice the review cap. `admitsABuildBeside(int)` takes the number of pushed, unmerged heads (so heads awaiting owner approval, on hold or queued for rework count too, though they have no `HeadWait` case) and admits a build while that number is below the limit; a negative number is refused with `HeadsInFlightCountMustNotBeNegative`, and a review cap too large to double is refused with `ReviewCapTooLargeToDouble`. For example with a cap of 2 and the default limit of 4, two heads waiting for CI, one waiting for landing and one in review stop a build although the review cap still admits it. The fill applies the review cap ([above](#review-cap-pause-and-drain)) but not the in-flight limit yet; by the design, the build lane will start a fresh build only while both admit it, with two exceptions: one `priority:urgent` build may start past the review cap (the in-flight limit still holds it), and a rework of an open pull request replaces a head already counted, so the in-flight limit does not hold it. The limit is higher than the cap because it bounds a different cost: heads waiting for CI or landing leave the reviewer free, but each needs a CI run and may conflict with the others when they land.
 
 Tests: `tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotHandlerTest.php` (two slots in the given order; forced orders where slot 2 picks, records and claims a task between slot 1's pick and its claim, where slot 2 records the task just before slot 1 inserts it, and where a stale pick meets the unique index; two tasks on one pull request's branch; a task the work source does not pick; every slot busy; a slot beyond the count; on SQLite).
 
