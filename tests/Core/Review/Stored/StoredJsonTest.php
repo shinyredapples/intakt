@@ -50,24 +50,23 @@ final class StoredJsonTest extends KernelTestCase
         $stored = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
         $keys = array_keys($stored);
         self::assertSame(['verdict', 'findings', 'resolved', 'follow_ups'], $keys);
-        self::assertStringContainsString('"fixable_by":"builder"', $json);
+        self::assertStringContainsString('"fixable_by":"developer"', $json);
     }
 
-    public function testAVerdictAReviewerGaveForTheDeveloperIsStoredWithTheOldNameARollbackStillReads(): void
+    public function testAVerdictAReviewerGaveForTheDeveloperIsStoredAsDeveloper(): void
     {
-        $json = $this->serializer()->serialize(ReviewerAnswer::fromVerdict(new Verdict(Decision::Changes, [$this->finding()->withFixableBy(FixableBy::Developer)], [], [])), JsonEncoder::FORMAT);
+        $json = $this->serializer()->serialize(ReviewerAnswer::fromVerdict(new Verdict(Decision::Changes, [$this->finding()], [], [])), JsonEncoder::FORMAT);
 
-        self::assertStringContainsString('"fixable_by":"builder"', $json);
-        self::assertStringNotContainsString('"fixable_by":"developer"', $json);
+        self::assertStringContainsString('"fixable_by":"developer"', $json);
+        self::assertStringNotContainsString('"fixable_by":"builder"', $json);
     }
 
-    public function testAStoredDeveloperRowIsWrittenAgainWithTheOldName(): void
+    public function testAStoredBuilderRowIsWrittenAgainAsDeveloper(): void
     {
-        $row = str_replace('"fixable_by":"builder"', '"fixable_by":"developer"', '['.self::TODAYS_FINDING.']');
+        $written = $this->serializer()->serialize($this->serializer()->deserialize('['.self::TODAYS_FINDING.']', Finding::class.'[]', JsonEncoder::FORMAT), JsonEncoder::FORMAT);
 
-        $written = $this->serializer()->serialize($this->serializer()->deserialize($row, Finding::class.'[]', JsonEncoder::FORMAT), JsonEncoder::FORMAT);
-
-        self::assertStringContainsString('"fixable_by":"builder"', $written);
+        self::assertStringContainsString('"fixable_by":"developer"', $written);
+        self::assertStringNotContainsString('"fixable_by":"builder"', $written);
     }
 
     public function testTrackedFindingsWrittenThroughTheSerializerReadBackWithTheirRoundsAndStatus(): void
@@ -118,11 +117,11 @@ final class StoredJsonTest extends KernelTestCase
         self::assertEquals(new Verdict(Decision::Changes, [$this->finding()], [new ResolvedFinding('b')], [new FollowUpNote('later')]), $read->toVerdict());
     }
 
-    public function testEncodingAVerdictGivesTheSameJsonAsBeforeTheAnswerDocument(): void
+    public function testEncodingAVerdictGivesTheJsonOfBeforeTheAnswerDocumentWithTheNewName(): void
     {
         $json = $this->serializer()->serialize(ReviewerAnswer::fromVerdict(new Verdict(Decision::Changes, [$this->finding()], [new ResolvedFinding('b')], [new FollowUpNote('later')])), JsonEncoder::FORMAT);
 
-        self::assertSame(self::VERDICT_FROM_MAIN, $json);
+        self::assertSame(str_replace('"fixable_by":"builder"', '"fixable_by":"developer"', self::VERDICT_FROM_MAIN), $json);
     }
 
     public function testATrackedFindingRowWrittenByJsonEncodeStillReadsBack(): void
@@ -188,13 +187,13 @@ final class StoredJsonTest extends KernelTestCase
         self::assertFalse($read[0]->gate_gap);
     }
 
-    public function testAFindingRowWithMergedIdsWrittenBeforeTheIdsWereOneValueReadsBackAndIsWrittenAgainUnchanged(): void
+    public function testAFindingRowWithMergedIdsWrittenBeforeTheIdsWereOneValueReadsBackAndIsWrittenAgainWithTheNewName(): void
     {
         $row = '[{"id":"a","severity":"P2","file":"src\/A.php","line":7,"symbol":null,"text":"Broken.","fixable_by":"builder","repeat":false,"requirement":null,"evidence":{"probe":"php -l","output":"ok"},"regression":true,"gate_gap":false,"title":null,"kind":null,"merged":["F2","F3"]}]';
 
         $read = $this->serializer()->deserialize($row, Finding::class.'[]', JsonEncoder::FORMAT);
 
-        self::assertSame($row, $this->serializer()->serialize($read, JsonEncoder::FORMAT));
+        self::assertSame(str_replace('"fixable_by":"builder"', '"fixable_by":"developer"', $row), $this->serializer()->serialize($read, JsonEncoder::FORMAT));
     }
 
     public function testAFindingWithATitleAndAKindReadsBackWithBoth(): void
