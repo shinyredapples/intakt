@@ -11,7 +11,9 @@ use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewCap;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
+use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\CapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -40,6 +42,8 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(PushedHead::class)]
 #[UsesClass(HeadWait::class)]
 #[UsesClass(ReviewCapAdmission::class)]
+#[UsesClass(CapAdmission::class)]
+#[UsesClass(BuildSlots::class)]
 #[UsesClass(ReviewCap::class)]
 final class ReviewMarkOrderTest extends KernelTestCase
 {
@@ -70,17 +74,17 @@ final class ReviewMarkOrderTest extends KernelTestCase
         $green = new CiRun($origin, CiRunState::Succeeded, $sameStart ? $red->startedAt : $this->clock->now()->modify('-1 second'));
         $extra = $laterCheck ? [new CiRun(new CiRunOrigin('other', 'pull_request', $change), CiRunState::Succeeded, $this->clock->now())] : [];
         $read = $this->queued();
-        $admission = new ReviewCapAdmission($this->heads(), 1, new NullLogger());
+        $admission = new ReviewCapAdmission($this->heads(), 1, new NullLogger(), new BuildSlots($this->manager()->getConnection()));
         $newer = $this->lookWith($this->answering([$green, ...$extra]));
         $refusedBetween = null;
         $older = $this->lookWith($this->answeringAfter(static function () use ($newer, $read, $admission, &$refusedBetween): void {
             $newer($read);
-            $refusedBetween = !$admission->admitsABuildInto(1);
+            $refusedBetween = CapAdmission::WithinTheCap !== $admission->admissionInto(1);
         }, [$red, ...$extra]));
 
         $older($read);
 
-        self::assertSame([true, false], [$refusedBetween, $admission->admitsABuildInto(1)]);
+        self::assertSame([true, false], [$refusedBetween, CapAdmission::WithinTheCap === $admission->admissionInto(1)]);
     }
 
     protected function setUp(): void

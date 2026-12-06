@@ -25,11 +25,13 @@ use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\CapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\SlotStillOutranked;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\UrgentWork;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Walk;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
@@ -71,6 +73,8 @@ use Symfony\Component\Messenger\Exception\RecoverableExceptionInterface;
 #[UsesClass(LaneTaskStateMachine::class)]
 #[UsesClass(LaneTaskMarkingStore::class)]
 #[UsesClass(ReviewCapAdmission::class)]
+#[UsesClass(CapAdmission::class)]
+#[UsesClass(UrgentWork::class)]
 #[UsesClass(ReviewLaneHeads::class)]
 final class FillBuildSlotHandlerTest extends KernelTestCase
 {
@@ -257,8 +261,9 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     // Slot 32768, because it is the first number a small integer column refuses on PostgreSQL and the configuration sets no such limit.
     public function testASlotNumberedAboveASmallIntegerTakesATask(): void
     {
+        $source = $this->source($this->tasksNumbered(7));
         $handler = new FillBuildSlotHandler(
-            $this->source($this->tasksNumbered(7)),
+            $source,
             $this->slots(),
             $this->tasks(),
             $this->starts(),
@@ -268,6 +273,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             ['demo' => 100],
             new MockClock($this->utc(self::WEDNESDAY)),
             $this->reviewCap(),
+            new UrgentWork($source),
         );
 
         $handler(new FillBuildSlot('demo', 32768));
@@ -504,7 +510,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     public function testTheOnlySlotTakesTheTaskOfTheNewWeeksLeaderWhenTheWeekTurnsDuringThePick(): void
     {
         $clock = new MockClock($this->utc('2026-12-06 23:59:59'));
-        $this->starts()->record('alpha', $clock->now());
+        $this->starts()->record('alpha', 1, $clock->now());
         $byProject = ['alpha' => $this->tasksNumbered(7), 'beta' => $this->tasksNumbered(8)];
         $source = self::createStub(WorkSource::class);
         $source->method('nextWork')->willReturnCallback(static function (string $project) use ($byProject, $clock): WorkPick {
@@ -656,7 +662,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     private function recordStarts(string ...$projects): void
     {
         foreach ($projects as $project) {
-            $this->starts()->record($project, $this->utc(self::WEDNESDAY));
+            $this->starts()->record($project, 1, $this->utc(self::WEDNESDAY));
         }
     }
 
@@ -723,11 +729,12 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             $shares,
             $clock,
             $this->reviewCap(),
+            new UrgentWork($source),
         );
     }
 
     private function reviewCap(): ReviewCapAdmission
     {
-        return new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger());
+        return new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger(), $this->slots());
     }
 }

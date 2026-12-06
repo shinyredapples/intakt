@@ -13,7 +13,9 @@ use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewCap;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
+use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\CapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -47,6 +49,8 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(PushedHead::class)]
 #[UsesClass(HeadWait::class)]
 #[UsesClass(ReviewCapAdmission::class)]
+#[UsesClass(CapAdmission::class)]
+#[UsesClass(BuildSlots::class)]
 #[UsesClass(ReviewCap::class)]
 final class LookAtQueuedHeadTest extends KernelTestCase
 {
@@ -180,7 +184,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
 
         $this->lookWith($this->answering(CiRunState::Failed))($this->queued());
 
-        self::assertTrue(new ReviewCapAdmission($this->heads(), 1, new NullLogger())->admitsABuildInto(1));
+        self::assertSame(CapAdmission::WithinTheCap, $this->admission()->admissionInto(1));
     }
 
     public function testALookThatFindsCiFailedRecordsNoFinishedCiAndNoLookAgainTime(): void
@@ -199,14 +203,14 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         $green = $this->ciRun(CiRunState::Succeeded);
         $red = new CiRun(new CiRunOrigin('late', 'pull_request', new ChangeId('7')), CiRunState::Failed, $this->clock->now());
         $look = $this->lookWith($this->answeringInTurn([$green], [$green, $red]));
-        $admission = new ReviewCapAdmission($this->heads(), 1, new NullLogger());
+        $admission = $this->admission();
         $first = $look($this->queued());
-        $refused = !$admission->admitsABuildInto(1);
+        $refused = CapAdmission::WithinTheCap !== $admission->admissionInto(1);
 
         $second = $look($this->queued());
 
         self::assertSame([HeadLook::Finished, true, HeadLook::Failed, null, [HeadWait::ForCi]], [$first, $refused, $second, $this->queued()->ciFinishedAt, $this->heads()->waits()]);
-        self::assertTrue($admission->admitsABuildInto(1));
+        self::assertSame(CapAdmission::WithinTheCap, $admission->admissionInto(1));
     }
 
     public function testAGreenHeadWhoseLaterLookFindsARunningRerunKeepsHoldingTheReviewCap(): void
@@ -266,7 +270,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         $look = $older($this->queued());
 
         self::assertSame([HeadLook::Failed, '10:00:01', [HeadWait::ForReviewer]], [$look, $this->queued()->ciFinishedAt?->format('H:i:s'), $this->heads()->waits()]);
-        self::assertFalse(new ReviewCapAdmission($this->heads(), 1, new NullLogger())->admitsABuildInto(1));
+        self::assertNotSame(CapAdmission::WithinTheCap, $this->admission()->admissionInto(1));
     }
 
     // Another check's unchanged run is in both reads, because a newest-run order key would let it hide which read is newer.
@@ -401,5 +405,10 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         $forge->method('ciStateOf')->willThrowException(new ForgeReadFailed('The forge did not answer.'));
 
         return $forge;
+    }
+
+    private function admission(): ReviewCapAdmission
+    {
+        return new ReviewCapAdmission($this->heads(), 1, new NullLogger(), new BuildSlots($this->manager()->getConnection()));
     }
 }

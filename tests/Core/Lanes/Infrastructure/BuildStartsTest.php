@@ -29,9 +29,9 @@ final class BuildStartsTest extends KernelTestCase
     public function testStartsAreCountedPerProjectWithinTheWeek(): void
     {
         $at = $this->utc('2026-12-02 10:00:00');
-        $this->starts()->record('alpha', $at);
-        $this->starts()->record('alpha', $at->modify('+1 hour'));
-        $this->starts()->record('beta', $at);
+        $this->starts()->record('alpha', 1, $at);
+        $this->starts()->record('alpha', 2, $at->modify('+1 hour'));
+        $this->starts()->record('beta', 1, $at);
 
         $week = $this->starts()->thisWeek($at);
 
@@ -41,9 +41,9 @@ final class BuildStartsTest extends KernelTestCase
     public function testStartsAreCountedByTheExactName(): void
     {
         $at = $this->utc('2026-12-02 10:00:00');
-        $this->starts()->record('Alpha', $at);
-        $this->starts()->record('alpha', $at);
-        $this->starts()->record('alpha', $at);
+        $this->starts()->record('Alpha', 1, $at);
+        $this->starts()->record('alpha', 1, $at);
+        $this->starts()->record('alpha', 1, $at);
 
         $week = $this->starts()->thisWeek($at);
 
@@ -53,7 +53,7 @@ final class BuildStartsTest extends KernelTestCase
     public function testAProjectNamedWithDigitsIsCountedByItsName(): void
     {
         $at = $this->utc('2026-12-02 10:00:00');
-        $this->starts()->record('7', $at);
+        $this->starts()->record('7', 1, $at);
 
         $week = $this->starts()->thisWeek($at);
 
@@ -62,22 +62,22 @@ final class BuildStartsTest extends KernelTestCase
 
     public function testAStartOfTheWeekBeforeIsNotCountedThisWeek(): void
     {
-        $this->starts()->record('alpha', $this->utc('2026-11-29 23:59:59'));
-        $this->starts()->record('alpha', $this->utc('2026-11-30 00:00:00'));
+        $this->starts()->record('alpha', 1, $this->utc('2026-11-29 23:59:59'));
+        $this->starts()->record('alpha', 1, $this->utc('2026-11-30 00:00:00'));
 
         self::assertSame(1, $this->starts()->thisWeek($this->utc('2026-12-06 23:59:59'))->of('alpha'));
     }
 
     public function testAStartOfTheNextWeekIsNotCountedThisWeek(): void
     {
-        $this->starts()->record('alpha', $this->utc('2026-12-07 00:00:00'));
+        $this->starts()->record('alpha', 1, $this->utc('2026-12-07 00:00:00'));
 
         self::assertSame(0, $this->starts()->thisWeek($this->utc('2026-12-06 23:59:59'))->of('alpha'));
     }
 
     public function testTheWeekIsBoundedInUtcWhateverTheZoneOfTheInstant(): void
     {
-        $this->starts()->record('alpha', $this->utc('2026-11-29 23:30:00')->setTimezone(new DateTimeZone('Europe/Berlin')));
+        $this->starts()->record('alpha', 1, $this->utc('2026-11-29 23:30:00')->setTimezone(new DateTimeZone('Europe/Berlin')));
 
         self::assertSame([1, 0], [
             $this->starts()->thisWeek($this->utc('2026-11-29 23:45:00'))->of('alpha'),
@@ -92,7 +92,7 @@ final class BuildStartsTest extends KernelTestCase
         $claimedAt = $clock->now();
         $clock->sleep(2);
 
-        $this->starts()->record('alpha', $claimedAt);
+        $this->starts()->record('alpha', 1, $claimedAt);
 
         self::assertSame([1, 0], [
             $this->starts()->thisWeek($claimedAt)->of('alpha'),
@@ -106,9 +106,9 @@ final class BuildStartsTest extends KernelTestCase
         $shares = ['alpha' => 50, 'beta' => 50];
 
         $before = ShareStanding::of($shares, $this->starts()->thisWeek($at), ['alpha', 'beta'])->order();
-        $this->starts()->record('alpha', $at);
+        $this->starts()->record('alpha', 1, $at);
         $afterAlpha = ShareStanding::of($shares, $this->starts()->thisWeek($at), ['alpha', 'beta'])->order();
-        $this->starts()->record('beta', $at);
+        $this->starts()->record('beta', 1, $at);
         $afterBeta = ShareStanding::of($shares, $this->starts()->thisWeek($at), ['alpha', 'beta'])->order();
 
         self::assertSame([['alpha', 'beta'], ['beta', 'alpha'], ['alpha', 'beta']], [$before, $afterAlpha, $afterBeta]);

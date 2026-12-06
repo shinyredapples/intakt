@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Lanes\Domain;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Uid\Uuid;
 
@@ -22,6 +23,9 @@ final readonly class BuildStart
         public string $project,
         #[ORM\Column(name: 'started_at', type: 'utc_datetime_immutable')]
         public DateTimeImmutable $startedAt,
+        // Empty on the starts the release before this column recorded, which is how a mark past the review cap tells that release started a build after it.
+        #[ORM\Column(type: Types::BIGINT, nullable: true)]
+        public ?int $slot = null,
     ) {
     }
 }

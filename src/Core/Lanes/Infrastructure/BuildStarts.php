@@ -22,14 +22,17 @@ final readonly class BuildStarts
     ) {
     }
 
-    // A plain insert on the connection, so it joins the caller's transaction and flushes nothing else the entity manager holds.
-    public function record(string $project, DateTimeImmutable $at): void
+    // A plain insert on the connection, so it joins the caller's transaction and flushes nothing else the entity manager holds. The id is returned, because it names this one start where a build past the review cap is marked.
+    public function record(string $project, int $slot, DateTimeImmutable $at): Uuid
     {
+        $id = Uuid::v7();
         $this->manager->getConnection()->insert(
             'build_start',
-            ['id' => Uuid::v7(), 'project' => $project, 'started_at' => $at],
-            ['id' => UuidType::NAME, 'project' => Types::STRING, 'started_at' => self::UTC_INSTANT],
+            ['id' => $id, 'project' => $project, 'slot' => $slot, 'started_at' => $at],
+            ['id' => UuidType::NAME, 'project' => Types::STRING, 'slot' => Types::BIGINT, 'started_at' => self::UTC_INSTANT],
         );
+
+        return $id;
     }
 
     // Counted here, never by GROUP BY, because the column's collation may be case-insensitive and would count Alpha and alpha as one project.

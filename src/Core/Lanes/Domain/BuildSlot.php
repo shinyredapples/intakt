@@ -25,6 +25,9 @@ final readonly class BuildSlot
         private ?string $project = null,
         #[ORM\Column(length: 255, nullable: true)]
         private ?string $branch = null,
+        // The build start of the urgent claim admitted past the review cap, not the task, because the release before this column existed frees and claims a slot again without touching it: only the start this release recorded names one build (Infrastructure\BuildSlots::holdABuildPastTheReviewCap()).
+        #[ORM\Column(name: 'past_review_cap_start', type: 'uuid', nullable: true)]
+        private ?Uuid $pastReviewCapStart = null,
     ) {
     }
 

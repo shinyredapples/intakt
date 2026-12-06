@@ -7,7 +7,7 @@ namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
 
-// One pass of a slot over the projects, in the order of the week's standing: each contender's first pick is asked once, at the start, so the walk knows which projects offer urgent work before it gives the slot to anyone. Each pick keeps the passed-over tasks it was asked with, because only those tell a source that offers a passed-over task again.
+// One pass of a slot over the projects, in the order of the week's standing: each contender's first pick is asked once, at the start, so the walk knows which projects offer urgent work before it gives the slot to anyone. Each pick keeps the passed-over tasks it was asked with, because only those tell a source that offers a passed-over task again. The admission read before the walk stays with it, because a walk past a full review cap asks only for urgent work in every pick it makes.
 final readonly class Walk
 {
     /**
@@ -20,6 +20,7 @@ final readonly class Walk
         public array $contenders,
         private array $firstPicks,
         private array $passedOver,
+        public CapAdmission $admission,
     ) {
     }
 
@@ -52,7 +53,7 @@ final readonly class Walk
         $passed = $this->passedOver;
         $passed[$project] = $passedOver;
 
-        return new self($this->slot, $this->contenders, $firstPicks, $passed);
+        return new self($this->slot, $this->contenders, $firstPicks, $passed, $this->admission);
     }
 
     // Only the projects offering urgent work can outrank an urgent task, because the others wait for it whatever their standing; any other task is checked against every contender. With no urgent contender left (a project whose first pick was normal is offered an urgent task after losing that pick), the list is empty and the urgent task is admitted without asking the standing: this is intended, urgent work wins.
@@ -66,7 +67,7 @@ final readonly class Walk
 
     public function without(string $project): self
     {
-        return new self($this->slot, array_values(array_diff($this->contenders, [$project])), $this->firstPicks, $this->passedOver);
+        return new self($this->slot, array_values(array_diff($this->contenders, [$project])), $this->firstPicks, $this->passedOver, $this->admission);
     }
 
     // Urgent work goes before the share order, because the design gives it the free slot first; the standing order is kept inside each group, so among urgent projects the share still decides.
