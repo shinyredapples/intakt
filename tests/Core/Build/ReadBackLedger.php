@@ -63,6 +63,12 @@ final class ReadBackLedger implements Ledger
     }
 
     #[Override]
+    public function newestOfKinds(LedgerEventKind ...$kinds): ?RecordedEvent
+    {
+        return array_last(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => in_array($recorded->event->kind, $kinds, true))));
+    }
+
+    #[Override]
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         return $this->where(static fn (LedgerEvent $event): bool => $event->kind === $kind && null === $event->subject);

@@ -66,6 +66,14 @@ final class LedgerFailingOnce implements Ledger
     }
 
     #[Override]
+    public function newestOfKinds(LedgerEventKind ...$kinds): ?RecordedEvent
+    {
+        $this->failOnce();
+
+        return $this->ledger->newestOfKinds(...$kinds);
+    }
+
+    #[Override]
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         $this->failOnce();

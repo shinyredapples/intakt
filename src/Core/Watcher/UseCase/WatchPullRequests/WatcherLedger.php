@@ -9,7 +9,10 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Outage\Contract\OutageEnded;
+use Intakt\Core\Outage\Contract\StepResumed;
 use Intakt\Core\Review\Contract\BootOutcome;
+use Intakt\Core\Review\Contract\InterruptedStep;
 use Intakt\Core\Watcher\Contract\FailingMain;
 use Intakt\Core\Watcher\Contract\FailingMains;
 use Intakt\Core\Watcher\Contract\WatcherLineRecorded;
@@ -118,6 +121,32 @@ final readonly class WatcherLedger
         $this->append(LedgerEventKind::HeadBootSkipped, $this->headOf($project, $green) + ['cause' => BootGate::UNTRUSTED_AUTHOR]);
     }
 
+    // Only the newest outage row, because every interruption writes a began row and the resume poll asks every five seconds (maintainer decision 4 of #4362).
+    public function outageIsOpen(): bool
+    {
+        return LedgerEventKind::OutageBegan === $this->ledger->newestOfKinds(LedgerEventKind::OutageBegan, LedgerEventKind::OutageEnded)?->event->kind;
+    }
+
+    public function outageEnded(OutageEnded $ended): void
+    {
+        $this->append(LedgerEventKind::OutageEnded, ['reachability' => $ended->reachability->value, 'since' => $ended->since->format(DATE_ATOM)]);
+    }
+
+    // The step is the subject, so the check below reads one row per waiting step.
+    public function stepResumed(StepResumed $resumed): void
+    {
+        $this->append(LedgerEventKind::StepResumed, ['step' => $resumed->step, 'session' => $resumed->session, 'interruption' => $resumed->interruption], $resumed->step);
+    }
+
+    // A step resumed for this interruption still waits until a worker takes its message, so it must not be sent again; a later interruption is a new one to resume.
+    public function resumeSent(InterruptedStep $step): bool
+    {
+        $newest = $this->ledger->newestOfKindAbout(LedgerEventKind::StepResumed, $step->step);
+        $payload = null === $newest ? null : json_decode($newest->event->payload, true, 512, JSON_THROW_ON_ERROR);
+
+        return is_array($payload) && $step->interruption === ($payload['interruption'] ?? null);
+    }
+
     /**
      * @return array{project: string, main: string, tool_fingerprint: string, state: string, reason: string}
      */
@@ -153,9 +182,9 @@ final readonly class WatcherLedger
     /**
      * @param array<string, mixed> $payload
      */
-    private function append(LedgerEventKind $kind, array $payload): void
+    private function append(LedgerEventKind $kind, array $payload, ?string $subject = null): void
     {
-        $result = $this->ledger->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR)));
+        $result = $this->ledger->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR), $subject));
 
         if (!$result->succeeded()) {
             throw WatcherEventNotRecorded::for($kind->value, (string) $result->failure);

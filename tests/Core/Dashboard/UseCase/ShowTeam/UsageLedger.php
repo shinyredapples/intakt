@@ -80,6 +80,12 @@ final class UsageLedger implements Ledger
     }
 
     #[Override]
+    public function newestOfKinds(LedgerEventKind ...$kinds): ?RecordedEvent
+    {
+        return null;
+    }
+
+    #[Override]
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         return new RecordedEvents([]);

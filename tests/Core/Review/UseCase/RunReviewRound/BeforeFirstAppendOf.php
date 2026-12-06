@@ -73,6 +73,12 @@ final class BeforeFirstAppendOf implements Ledger
     }
 
     #[Override]
+    public function newestOfKinds(LedgerEventKind ...$kinds): ?RecordedEvent
+    {
+        return $this->inner->newestOfKinds(...$kinds);
+    }
+
+    #[Override]
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         return $this->inner->readOfKindWithoutSubject($kind);

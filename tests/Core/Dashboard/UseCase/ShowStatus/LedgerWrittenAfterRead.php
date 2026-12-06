@@ -42,6 +42,11 @@ final class LedgerWrittenAfterRead implements Ledger
         return $this->ledger->newestOfKindAbout($kind, $subject);
     }
 
+    public function newestOfKinds(LedgerEventKind ...$kinds): ?RecordedEvent
+    {
+        return $this->ledger->newestOfKinds(...$kinds);
+    }
+
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         return $this->ledger->readOfKindWithoutSubject($kind);

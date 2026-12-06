@@ -101,6 +101,25 @@ final readonly class DoctrineLedger implements Ledger
         return $record instanceof EventRecord ? $this->eventOf($record) : null;
     }
 
+    public function newestOfKinds(LedgerEventKind ...$kinds): ?RecordedEvent
+    {
+        if ([] === $kinds) {
+            return null;
+        }
+
+        $manager = $this->registry->getManager();
+        assert($manager instanceof EntityManagerInterface);
+        $record = $manager->createQueryBuilder()->select('event')->from(EventRecord::class, 'event')
+            ->where('event.kind IN (:kinds)')
+            ->setParameter('kinds', array_values(array_unique(array_map(static fn (LedgerEventKind $kind): string => $kind->value, $kinds))))
+            ->orderBy('event.position', 'DESC')
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
+
+        return $record instanceof EventRecord ? $this->eventOf($record) : null;
+    }
+
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         return $this->recordedEventsOf(['kind' => $kind->value, 'subject' => null]);

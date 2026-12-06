@@ -63,6 +63,14 @@ final class InMemoryLedger implements Ledger
     }
 
     #[Override]
+    public function newestOfKinds(LedgerEventKind ...$kinds): ?RecordedEvent
+    {
+        $event = array_last(array_values(array_filter($this->events, static fn (LedgerEvent $event): bool => in_array($event->kind, $kinds, true))));
+
+        return $event instanceof LedgerEvent ? new RecordedEvent(Uuid::v7(), $event, new DateTimeImmutable('2026-11-28T12:00:00Z')) : null;
+    }
+
+    #[Override]
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         return new RecordedEvents([]);
