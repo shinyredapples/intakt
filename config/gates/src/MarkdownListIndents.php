@@ -134,15 +134,6 @@ final readonly class MarkdownListIndents
         return substr($this->expanded($line), min($columns, $this->indent($line)));
     }
 
-    /**
-     * @param list<int> $lists
-     */
-    private function interruptsAParagraph(string $line, array $lists): bool
-    {
-        // Four columns past the open item's content is indented code, which cannot interrupt a paragraph, so the line continues it.
-        return $this->indent($line) < $this->innermost($lists) + 4 && 1 === preg_match(self::INTERRUPTING_ITEM, $line);
-    }
-
     // Because CommonMark 2.2 expands a tab to the next multiple of four columns where it sets structure, the indent, the list and quote markers and the gaps after them are expanded.
     public function expanded(string $line): string
     {
@@ -155,5 +146,14 @@ final readonly class MarkdownListIndents
         }
 
         return $columns.substr($line, strlen($prefix));
+    }
+
+    /**
+     * @param list<int> $lists
+     */
+    private function interruptsAParagraph(string $line, array $lists): bool
+    {
+        // Four columns past the open item's content is indented code, which cannot interrupt a paragraph, so the line continues it.
+        return $this->indent($line) < $this->innermost($lists) + 4 && 1 === preg_match(self::INTERRUPTING_ITEM, $line);
     }
 }
