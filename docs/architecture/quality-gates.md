@@ -249,7 +249,9 @@ The rule sends every controller class name, and each `_controller` without `::` 
 
 For each class it answers the class the name reflects to, so a class alias outside `Intakt\` still names the application class it stands for. Only for a class in the `Intakt\` namespace, compared without regard to case, that an attribute import loaded does it load the attribute routes with Symfony's `AttributeRouteControllerLoader` for `prod`. It answers each one's name (as a string, also a numeric one such as `123`), path and `_controller`.
 
-Only a class an attribute import loaded counts as declaring its routes. Symfony's `AttributeClassLoader` records each class it loads as a `ReflectionClassResource` of the route collection. A run of its own before the attribute run answers those classes: `debug:router --help` with the hook `RegistrationGate::READ_IMPORTS` loads the routes once, in the hook, so a PHP route file may declare a function or class.
+Only a class an attribute import loaded counts as declaring its routes. A run of its own before the attribute run answers those classes: `debug:router --help` with the hook `RegistrationGate::READ_IMPORTS` boots the kernel untouched (no `preBoot()`), then wraps every `AttributeClassLoader` in the router's loader resolver and in its `AttributeFileLoader` and `AttributeDirectoryLoader`. The wrapper records the `ReflectionClassResource` classes and the `Route` objects of each load.
+
+The hook then loads the routes once, so a PHP route file may declare a function or class. Only when the kernel's own `boot()` already loaded a collection does it load them again through the wrapped `routing.loader`. An attribute import that reaches no wrapped `AttributeClassLoader` records nothing, so its routes count as configured and the gate refuses them (it fails closed).
 
 A class that is not among them, such as an abstract one, is answered with no routes, so a config route that copies an attribute nobody imports is a finding.
 
@@ -284,7 +286,9 @@ A route whose class the console cannot load gets a finding that asks for an exis
 - an unresolved name outside `Intakt\`, such as an unknown service ID;
 - a route without a `_controller` default.
 
-A config route that repeats the name, path and method of an imported attribute route exactly passes. An attribute import with a `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own. A host, condition or HTTP method that a config import adds is not judged, except a host that holds `{_controller}`, which is refused as above.
+A route with a `_controller` under the name of a route an attribute load gave, whose `Route` object no attribute load gave under that name, replaces it. It is refused whatever it repeats or changes (an exact repeat, another default, the attribute's bare path under a prefixed import), with `Route "x" replaces a route an attribute import loaded under the same name`, but only when no other rule refused it. A second import of the same class gives new objects and replaces nothing.
+
+An attribute import with a `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own. A host, condition or HTTP method that a config import adds is not judged, except a host that holds `{_controller}`, which is refused as above.
 
 These fail the gate:
 
@@ -294,7 +298,7 @@ These fail the gate:
 - a service run that fails, such as a factory that throws, named by the error's class alone: never by a message, which may hold a password, and never by the service ID, which the console resolved from the route's controller, or answers no class for each service, or a service list without a `kernel` class while a route names a class or service;
 - an attribute run that fails, named by its exit code alone (nothing the console printed in that run is repeated, as the change's code may write a configuration value to the error output) or names no kernel class, or one that writes no `classes` list or no `routes` object;
 - a route name or controller that is no UTF-8, because the console prints no JSON then;
-- a run that answers the imported classes without an `unnamed` list.
+- a run that answers the imported classes without an `unnamed` or a `replaced` list.
 
 Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`):
 
@@ -305,9 +309,10 @@ Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fix
 - rejected: a `_controller` that is a closure (also one made from an application method), an object, an array of an object and a method, `null`, a number, a boolean, or an array of anything but two strings, also an object whose JSON form is a function's name, a service ID or two strings, and an enum case;
 - rejected: a copy of an attribute that no import, another environment's import, an import that leaves the class out or an import of only the file's first class loads, and an abstract application class;
 - rejected: a config route whose path is the raw text of an attribute path with a parameter, also one the router cannot resolve;
+- rejected: a config route that replaces an imported attribute route under its name, as an exact repeat, with another default in YAML or PHP config (also after a `boot()` that loaded the routes), or at the attribute's bare path under a prefixed import;
 - rejected without repeating a parameter's value: a resolved path, method or class name;
 - passing: attribute routes only, a numeric attribute route name `123`, an attribute path with a parameter or `%%`, a vendor controller in config, also from an unlisted `container.excluded` service, and one that the factory of a service declared with an application class returns;
-- passing: attributes imported by service, class, folder, symlink, PSR-4, config file and environment, and a vendor controller from the factory of a service declared with an abstract application class;
+- passing: attributes imported by service, class, folder, symlink, PSR-4, config file and environment, a second import of the same class, and a vendor controller from the factory of a service declared with an abstract application class;
 - passing: a function that shares no name, and a PHP route file that declares a function or a class, also imported for one environment;
 - failing: no console, a console that does not boot, one that prints no JSON, a failed route listing or one with no JSON service list, one whose attributes cannot be read, and one whose attribute run fails, each without the console's error output, and a route service whose factory throws, also an unlisted one.
 
