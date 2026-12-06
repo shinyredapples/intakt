@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot;
 
 use Closure;
-use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -133,7 +132,7 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
     public function testAHeadWhoseCiFinishesBetweenTheWalkAndTheClaimRollsTheClaimBackWithNoBuildStart(): void
     {
         $this->queue('alpha', '1');
-        $finishTheHead = fn () => $this->heads()->recordFinished($this->queued('alpha', '1'), new DateTimeImmutable(self::WEDNESDAY));
+        $finishTheHead = fn () => $this->heads()->recordFinished($this->queued('alpha', '1'), new MockClock(self::WEDNESDAY)->now());
 
         $this->fill(1, $this->source(7, $finishTheHead), 1);
 
@@ -151,36 +150,7 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
     private function queueFinished(string $project, string $change): void
     {
         $this->queue($project, $change);
-        $this->heads()->recordFinished($this->queued($project, $change), new DateTimeImmutable(self::WEDNESDAY));
-    }
-
-    private function queue(string $project, string $change): void
-    {
-        $this->heads()->queue(new PushedHead($project, new ChangeId($change), new CommitId(str_repeat($change, 40))), new DateTimeImmutable(self::WEDNESDAY));
-    }
-
-    private function queued(string $project, string $change): ReviewLaneHead
-    {
-        $queued = $this->heads()->queued($project, new ChangeId($change));
-        self::assertInstanceOf(ReviewLaneHead::class, $queued);
-
-        return $queued;
-    }
-
-    private function source(int $number, ?Closure $duringThePick = null, TaskPriority $priority = TaskPriority::Normal): WorkSource
-    {
-        $source = self::createStub(WorkSource::class);
-        $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, PassedOverTasks $passedOver) use ($number, $priority, &$duringThePick): WorkPick {
-            if ($duringThePick instanceof Closure) {
-                $hook = $duringThePick;
-                $duringThePick = null;
-                $hook();
-            }
-
-            return $passedOver->contains($number) ? WorkPick::nothing(NothingPicked::NoTaskReady) : WorkPick::picked(new Task($number, 'Task '.$number, null, null, $priority));
-        });
-
-        return $source;
+        $this->heads()->recordFinished($this->queued($project, $change), new MockClock(self::WEDNESDAY)->now());
     }
 
     private function fill(int $slot, WorkSource $source, int $cap): void
@@ -215,16 +185,45 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
         return (int) $rows;
     }
 
-    private function placeOf(int $number): string
+    private function queue(string $project, string $change): void
     {
-        $this->manager()->clear();
+        $this->heads()->queue(new PushedHead($project, new ChangeId($change), new CommitId(str_repeat($change, 40))), new MockClock(self::WEDNESDAY)->now());
+    }
 
-        return $this->manager()->getRepository(LaneTask::class)->findOneBy(['task' => $number])?->place() ?? 'unseen';
+    private function source(int $number, ?Closure $duringThePick = null, TaskPriority $priority = TaskPriority::Normal): WorkSource
+    {
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, PassedOverTasks $passedOver) use ($number, $priority, &$duringThePick): WorkPick {
+            if ($duringThePick instanceof Closure) {
+                $hook = $duringThePick;
+                $duringThePick = null;
+                $hook();
+            }
+
+            return $passedOver->contains($number) ? WorkPick::nothing(NothingPicked::NoTaskReady) : WorkPick::picked(new Task($number, 'Task '.$number, null, null, $priority));
+        });
+
+        return $source;
     }
 
     private function heads(): ReviewLaneHeads
     {
         return new ReviewLaneHeads($this->manager());
+    }
+
+    private function queued(string $project, string $change): ReviewLaneHead
+    {
+        $queued = $this->heads()->queued($project, new ChangeId($change));
+        self::assertInstanceOf(ReviewLaneHead::class, $queued);
+
+        return $queued;
+    }
+
+    private function placeOf(int $number): string
+    {
+        $this->manager()->clear();
+
+        return $this->manager()->getRepository(LaneTask::class)->findOneBy(['task' => $number])?->place() ?? 'unseen';
     }
 
     private function connection(): Connection
