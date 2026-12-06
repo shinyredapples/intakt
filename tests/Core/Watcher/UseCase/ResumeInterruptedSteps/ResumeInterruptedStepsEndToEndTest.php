@@ -153,7 +153,7 @@ final class ResumeInterruptedStepsEndToEndTest extends KernelTestCase
         self::assertContains(LedgerEventKind::OutageEnded, $this->rounds->ledgerKinds());
         self::assertContains(LedgerEventKind::StepResumed, $this->rounds->ledgerKinds());
 
-        return [$cut, $resumed, (string) $stored->agentSessionId()];
+        return [$cut, $resumed, $stored->agentSessionId()];
     }
 
     // FailedHeads writes head_failed or head_handed_over and counts on the pending head; InstallWideFailures writes an item failure or the shared back-off hold.
