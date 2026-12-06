@@ -57,6 +57,12 @@ Every round you play this way carries a **Replay** label. Its reviewers judged t
 
 The recording lives in its own project, `demo-replay`, and you can play it again from <http://localhost:7781/demo>.
 
+## What runs inside the container
+
+The container runs three processes: the web server, one queue worker and the scheduler. The queue worker handles up to `MESSENGER_CONSUMERS` messages at once (3 by default), each in a helper process of its own, so the three reviewers of a panel work at the same time. Each provider account still takes no more calls at once than its limit allows; a reviewer over it waits and is tried again.
+
+When the queue worker or the scheduler stops, the container starts it again a second later. On `docker stop`, a review still running after 8 seconds is cut off and handed out again later. Details: [the complete reference](../reference/user-manual.md#running-the-container-image).
+
 ## When you are done for the day
 
 To stop the demo, run `docker compose down`. Add `-v` to remove its data too.
