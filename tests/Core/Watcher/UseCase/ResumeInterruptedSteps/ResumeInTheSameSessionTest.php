@@ -152,7 +152,8 @@ final class ResumeInTheSameSessionTest extends KernelTestCase
         [$first, $resumed] = $this->starts($cli);
         self::assertSame([$first['cwd'], $first['home']], [$resumed['cwd'], $resumed['home']]);
         self::assertSame($session, $this->valueOf('claude' === $cli ? '--resume' : 'resume', $resumed['arguments']));
-        self::assertSame(AgentSession::CONTINUE, array_last($resumed['arguments']));        self::assertSame('claude' === $cli ? $this->valueOf('--session-id', $first['arguments']) : self::CODEX_THREAD, $session);
+        self::assertSame(AgentSession::CONTINUE, array_last($resumed['arguments']));
+        self::assertSame('claude' === $cli ? $this->valueOf('--session-id', $first['arguments']) : self::CODEX_THREAD, $session);
     }
 
     #[DataProvider('clis')]

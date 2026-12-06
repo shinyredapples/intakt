@@ -95,7 +95,11 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
     protected function setUp(): void
     {
         $connectivity = new ScriptedConnectivity();
-        $this->fixture = new RoundFixture(self::getContainer(), connectivity: $connectivity, startGate: new ProbedOutageStatus($connectivity));
+        $this->fixture = new RoundFixture(
+            self::getContainer(),
+            connectivity: $connectivity,
+            startGate: new ProbedOutageStatus($connectivity),
+        );
         $this->frozen = $this->fixture->clock->now();
         $this->watcherStarts = new RecordingCommandBus();
         $entities = $this->fixture->entities;
