@@ -68,6 +68,16 @@ final class RecentToolStepsTest extends TestCase
         self::assertSame(BuildStopCause::AlternatingActions, $this->steps('aA', 'bB', 'aA', 'bB', 'aA', 'bB')->stuckPattern());
     }
 
+    public function testSixRunsOfOneCommandWhoseOutputAlternatesIsNoPattern(): void
+    {
+        self::assertNull($this->steps('aA', 'aB', 'aA', 'aB', 'aA', 'aB')->stuckPattern());
+    }
+
+    public function testTwoDifferentCallsAlternatingWithTheSameResultIsAnAlternatingPattern(): void
+    {
+        self::assertSame(BuildStopCause::AlternatingActions, $this->steps('aA', 'bA', 'aA', 'bA', 'aA', 'bA')->stuckPattern());
+    }
+
     public function testTwoActionsAlternatingForFiveStepsIsNoPattern(): void
     {
         self::assertNull($this->steps('cC', 'bB', 'aA', 'bB', 'aA', 'bB')->stuckPattern());

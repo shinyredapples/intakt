@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build;
 
+use Intakt\Core\Build\Domain\BuildStopCause;
+use Intakt\Core\Build\Domain\RecentToolSteps;
 use Intakt\Core\Build\Domain\SessionLog;
 use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
@@ -242,6 +244,34 @@ final class BuildScriptTest extends TestCase
             '/\A\n(?:running|idle)\ncall ([0-9a-f]{40})\nresult ([0-9a-f]{40})\ncall \1\nresult \2\ncall ((?!\1)[0-9a-f]{40})\nresult \2\ncall (?!\1|\3)[0-9a-f]{40}\nresult \2\n\z/',
             (string) file_get_contents($this->history->folder.'/progress'),
         );
+    }
+
+    public function testFourIdenticalBashCallsWhoseMembersComeInAnotherOrderAreARepeatedCommand(): void
+    {
+        // Valid JSON, because the CLI writes it so; the CLI waits for a report of all eight actions, so the order is forced.
+        $this->givenTheCli(<<<'SH'
+            call() {
+                printf '{"type":"assistant","message":{"id":"msg_0%s","content":[{"type":"tool_use","id":"toolu_0%s","name":"Bash","input":%s}]},"uuid":"a%s"}\n' "$1" "$1" "$2" "$1"
+                printf '%s\n' '{"type":"user","message":{"content":[{"tool_use_id":"toolu_0'"$1"'","type":"tool_result","content":"same","is_error":false}]},"uuid":"b'"$1"'"}'
+            }
+            call 1 '{"command":"bin/check","timeout":600000,"env":{"A":"1","B":"2"}}'
+            call 2 '{"timeout":600000,"command":"bin/check","env":{"B":"2","A":"1"}}'
+            call 3 '{"env":{"A":"1","B":"2"},"command":"bin/check","timeout":600000}'
+            call 4 '{ "timeout" : 600000 , "env" : { "B" : "2" , "A" : "1" } , "command" : "bin/check" }'
+            tries=0
+            until [ "$(grep -c . "$INTAKT_JOB_OUTPUT/progress" 2> /dev/null)" = 9 ] || [ "$tries" -ge 100 ]; do
+                tries=$((tries + 1))
+                sleep 0.1
+            done
+            cp "$INTAKT_JOB_OUTPUT/progress" "$RECORD/progress"
+            SH);
+
+        $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        preg_match_all('/^(call|result|error) ([0-9a-f]{40})$/m', (string) file_get_contents($this->history->folder.'/progress'), $found, PREG_SET_ORDER);
+        $entries = array_map(static fn (array $entry): array => [$entry[1], $entry[2]], $found);
+        self::assertCount(8, $entries);
+        self::assertSame(BuildStopCause::RepeatedCommand, RecentToolSteps::paired($entries)->stuckPattern());
     }
 
     public function testAToolResultTheCliIsStillWritingIsNotInTheProgressReport(): void

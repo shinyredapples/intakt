@@ -150,6 +150,7 @@ index($0, "{\"type\":\"assistant\"") != 1 || substr($0, 20, 1) !~ /[,}]/ {
 # The text is taken field by field from the record's JSON, never by matching it as text: for a call the name and input of each tool_use block, for a result the content of each tool_result block and its is_error,
 # so the ids, uuids, usage, time and durations around them never make the same step differ, while every argument inside a tool input, a uuid too, does.
 # A Bash call's description is left out, because it says the same command in other words each time; every other tool's input is kept whole.
+# The members of every object are sorted by name at every level, because the same call can come with its members in another order.
 # A record that cannot be read so is kept as it is, so it differs from every other step: a pattern is missed, never made up.
 # A line that does not end in } is the one the CLI is still writing, and the first line is left out when the stream was longer than the part read, because it was cut.
 steps_filter='
@@ -257,6 +258,31 @@ function without(s, name,    names, values, count, k, kept) {
     }
     return "{" kept "}"
 }
+function canonical(s,    names, values, count, k, j, name, value, kept, c) {
+    c = substr(s, skip(s, 1), 1)
+    if (c != "{" && c != "[") {
+        return s
+    }
+    count = parts(s, c, names, values)
+    if (count < 0) {
+        return s
+    }
+    for (k = 1; k <= count; k++) {
+        name = names[k]
+        value = canonical(values[k])
+        for (j = k - 1; c == "{" && j >= 1 && names[j] > name; j--) {
+            names[j + 1] = names[j]
+            values[j + 1] = values[j]
+        }
+        names[j + 1] = name
+        values[j + 1] = value
+    }
+    kept = ""
+    for (k = 1; k <= count; k++) {
+        kept = kept (k == 1 ? "" : ",") (c == "{" ? names[k] ":" : "") values[k]
+    }
+    return c kept (c == "{" ? "}" : "]")
+}
 function step(line,    blocks, none, count, k, type, input) {
     text = ""
     failed = 0
@@ -268,9 +294,9 @@ function step(line,    blocks, none, count, k, type, input) {
             if (member(blocks[k], "name") == "\"Bash\"") {
                 input = without(input, "description")
             }
-            text = text "call " member(blocks[k], "name") " " input "\n"
+            text = text "call " member(blocks[k], "name") " " canonical(input) "\n"
         } else if (type == "\"tool_result\"") {
-            text = text "result " member(blocks[k], "content") " " member(blocks[k], "is_error") "\n"
+            text = text "result " canonical(member(blocks[k], "content")) " " member(blocks[k], "is_error") "\n"
             if (member(blocks[k], "is_error") == "true") {
                 failed = 1
             }

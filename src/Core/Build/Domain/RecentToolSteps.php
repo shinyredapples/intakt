@@ -76,13 +76,14 @@ final readonly class RecentToolSteps
         return self::SAME_RESULT === count($last) && array_all($last, static fn (ToolStep $step): bool => $step->sameAs($last[0]));
     }
 
+    // The two calls must differ, because one command whose output flips between two values is one action, not two alternating.
     private function alternates(): bool
     {
         $last = array_slice($this->steps, -self::ALTERNATING);
-        if (count($last) < self::ALTERNATING || $last[0]->sameAs($last[1])) {
+        if (count($last) < self::ALTERNATING || $last[0]->call === $last[1]->call) {
             return false;
         }
 
-        return array_all($last, fn ($step, $at) => $step->sameAs($last[$at % 2]));
+        return array_all($last, static fn (ToolStep $step, int $at): bool => $step->sameAs($last[$at % 2]));
     }
 }
