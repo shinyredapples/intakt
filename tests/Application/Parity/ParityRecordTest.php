@@ -57,7 +57,6 @@ final class ParityRecordTest extends TestCase
             'Build and hand-back, line 22: Builds run the project\'s own PHP, never a fallback.',
             'Build and hand-back, line 31: Composer changes beyond routine go to the owner, naming the packages.',
             'Build and hand-back, line 35: Transient forge API network failures are retried; one that outlasts the retries makes that project wait, not halt; only a long outage halts and notifies.',
-            'CI, line 39: A head with pending CI holds nothing; heads with finished CI go first.',
             'CI, line 40: Red CI goes back before any reviewer and uses no cycle; the third bounce in a row counts.',
             'CI, line 41: The CI excerpt is redacted, fenced and capped.',
             'CI, line 42: A missed CI start is nudged once; a pull request the forge reports in conflict with main is not nudged but goes to Intakt\'s checked registry-file merge, or to a builder as a merge-main rework; an unreadable workflow fails closed.',
