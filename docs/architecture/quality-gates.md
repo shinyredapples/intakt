@@ -249,13 +249,17 @@ The rule sends every controller class name, and each `_controller` without `::` 
 
 For each class it answers the class the name reflects to, so a class alias outside `Intakt\` still names the application class it stands for. Only for a class in the `Intakt\` namespace, compared without regard to case, that an attribute import loaded does it load the attribute routes with Symfony's `AttributeRouteControllerLoader` for `prod`. It answers each one's name (as a string, also a numeric one such as `123`), path and `_controller`.
 
-Only a class an attribute import loaded counts as declaring its routes. A run of its own before the attribute run answers those classes: `debug:router --help` with the hook `RegistrationGate::READ_IMPORTS` takes the console's own kernel when `bin/console` holds it, or its `Application`, in a global variable (as Symfony Runtime does) for the same class and environment. Otherwise it boots a kernel of its own, untouched (no `preBoot()`). It then wraps every `AttributeClassLoader` in the router's loader resolver and in its `AttributeFileLoader` and `AttributeDirectoryLoader`. The wrapper records the `ReflectionClassResource` classes and the `Route` objects of each load.
+Only a class an attribute import loaded counts as declaring its routes. A run of its own before the attribute run answers those classes: `debug:router --help` with the hook `RegistrationGate::READ_IMPORTS` takes the console's own kernel when `bin/console` holds it, or its `Application`, in a global variable (as Symfony Runtime does) for the same class and environment. Otherwise it boots a kernel of its own, untouched (no `preBoot()`).
+
+It then wraps every `AttributeClassLoader` in the router's loader resolver and in its `AttributeFileLoader` and `AttributeDirectoryLoader`. The wrapper records the `ReflectionClassResource` classes and the `Route` objects of each load.
 
 The hook then loads the routes once, so a PHP route file may declare a function or class. Only when the kernel's own `boot()` already loaded a collection does it load them again through the wrapped `routing.loader`. An attribute import that reaches no wrapped `AttributeClassLoader` records nothing, so its routes count as configured and the gate refuses them (it fails closed).
 
 The hook records a later load than the one `debug:router` lists, so it also answers the name, order, path, host and defaults of each route it loaded, with every object replaced by a mark that matches anything, since an object is never serialized there. When they differ from the listed routes (`RoutesTheHookLoaded`; a PHP route file required once, a branch on a static), the gate fails closed with `the routes the hook loaded differ from the routes the console lists`.
 
-After a `boot()` that loaded the routes, the hook also compares the collection that boot serves with the reload, inside the hook, where the real values are: the names and their order, and each route's path, host, schemes, methods, requirements, options, condition and defaults. An object equals only an object of the same class (an enum case only itself), never a string, and nothing of it is called or serialized. Any difference fails closed with `the routes a second load gives differ from the routes the kernel's boot() loaded`.
+After a `boot()` that loaded the routes, the hook also compares the collection that boot serves with the reload, inside the hook, where the real values are: the names and their order, and each route's path, host, schemes, methods, requirements, options, condition and defaults.
+
+An object equals only an object of the same class (an enum case only itself), never a string, and nothing of it is called or serialized. Any difference fails closed with `the routes a second load gives differ from the routes the kernel's boot() loaded`.
 
 The console boots its own kernel before the hook runs, so that kernel's `boot()` makes the first load. When `bin/console` keeps it in no global variable, the hook cannot see that load, and a `boot()` that loaded the routes fails closed with `the kernel's boot() loaded the routes in the console's own kernel, which bin/console keeps in no global variable`.
 
@@ -269,7 +273,9 @@ A factory may return another class than its service declares. So the gate builds
 
 A generated lazy proxy answers for the object it wraps. A closure, an object of an anonymous class and a synthetic service (except `kernel`) have no class and method to read attributes of, so their route is a finding that asks for `#[Route]` on a named controller class.
 
-So is a route whose `_controller` default is set but is neither a string nor an array of two strings. The JSON turns an object into whatever it serializes to, which may be a function's name or two strings, so the gate judges the type on the PHP value. The run that answers the imported classes answers the names of those routes too, read from the collection the kernel serves (after a `boot()` that loaded the routes, the one that boot loaded, not the reload), and calls nothing of the value. The finding names only the route, for a vendor's closure too.
+So is a route whose `_controller` default is set but is neither a string nor an array of two strings. The JSON turns an object into whatever it serializes to, which may be a function's name or two strings, so the gate judges the type on the PHP value.
+
+The run that answers the imported classes answers the names of those routes too, read from the collection the kernel serves (after a `boot()` that loaded the routes, the one that boot loaded, not the reload), and calls nothing of the value. The finding names only the route, for a vendor's closure too.
 
 A route whose path or host holds `{_controller}` (also `{!_controller}`, or with an inline requirement or default) is refused whatever its default, because the matcher merges the path's and the host's values over the defaults, so the request can supply the controller. An omitted optional path segment still uses the default. Such a route's default is neither looked up nor built, so a default service that cannot be built does not hide the finding. The finding names only the route.
 
