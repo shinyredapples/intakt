@@ -123,6 +123,10 @@ When the network drops again before a worker takes the resume, the start gate re
 
 A step interrupted after the poll read the outage open, and before it wrote `outage_ended`, still waits, so the next poll checks and resumes it. Tests: `ResumeInterruptedStepsHandlerTest`, `ResumeOnTheDatabaseTest` (the rollback, a refused resume, a flapping network), `ResumeScheduleTest`, `InterruptedReviewersTest`, and `DoctrineLedgerTest` for the one-row read.
 
+`ResumeInTheSameSessionTest` (`persistence` group) runs one reviewer through the real Claude Code and Codex clients on fake CLIs, in a forced order: the network goes while the CLI runs, and a poll while offline starts nothing. The first passing poll starts the CLI once more with `--resume <id>` or `exec ... resume <id>`, in the same working directory and `HOME`. No failure, back-off or install-wide record is written, and the step ends with its verdict.
+
+`PassingCheckReopensStartsTest` puts `ProbedOutageStatus` behind the start gate and never advances the clock: after a step was interrupted offline, a new reviewer and a watcher look are refused, and once the check passes and the poll ends the outage, both start.
+
 ```mermaid
 flowchart TD
     poll["ResumeSchedule: every 5 seconds"] --> lock{"lock free?"}
