@@ -10,6 +10,8 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Outage\Contract\OutageBegan;
 use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Review\Contract\BootOutcome;
 use Intakt\Core\Watcher\Contract\FailingMain;
@@ -115,24 +117,38 @@ final readonly class WatcherLedger
         $this->append(LedgerEventKind::MainBootFailed, ['project' => $key->project, 'main' => $key->main->hash, 'tool_fingerprint' => $key->toolFingerprint, 'reason' => $outcome->reason]);
     }
 
-    // Written on the first passing check because the offline state went on the ledger with the step that met it, and the online state must end it there.
-    public function outageEnded(DateTimeImmutable $now): void
+    // Written on the first passing check because the offline state went on the ledger with the step that met it, and the online state must end it there; it names the outage_began row it ends, so a row begun after the read stays open.
+    public function outageEnded(string $began, DateTimeImmutable $now): void
     {
-        $this->append(LedgerEventKind::OutageEnded, ['reachability' => Reachability::Online->value, 'since' => $now->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM)]);
+        $this->append(LedgerEventKind::OutageEnded, ['reachability' => Reachability::Online->value, 'since' => $now->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM), 'ends' => $began], OutageBegan::SUBJECT);
     }
 
-    // Read from the ledger and not from the waiting steps, because a queued delivery can finish the last interrupted step before a check passes, and the outage it began must still end; both kinds name their reachability, so the newest of them, in append order, is the state.
-    public function outageIsOpen(): bool
+    // Read from the ledger and not from the waiting steps, because a queued delivery can finish the last interrupted step before a check passes, and the outage it began must still end.
+    // The newest outage_began is open until an outage_ended names it, because the ids of two rows written in the same millisecond by two workers do not tell which came first.
+    public function openOutage(): ?string
     {
-        $lines = [...$this->ledger->readOfKindsMentioning(new Mentions('"reachability":'), LedgerEventKind::OutageBegan, LedgerEventKind::OutageEnded)];
-        $newest = array_last($lines);
+        $began = $this->ledger->newestOfKindAbout(LedgerEventKind::OutageBegan, OutageBegan::SUBJECT);
+        if (!$began instanceof RecordedEvent) {
+            return null;
+        }
 
-        return null !== $newest && LedgerEventKind::OutageBegan === $newest->event->kind;
+        $id = $began->id->toRfc4122();
+        $ended = $this->ledger->newestOfKindAbout(LedgerEventKind::OutageEnded, OutageBegan::SUBJECT);
+
+        return $id === $this->endedOutageOf($ended) ? null : $id;
     }
 
     public function headBootSkipped(string $project, HeadDecision $green): void
     {
         $this->append(LedgerEventKind::HeadBootSkipped, $this->headOf($project, $green) + ['cause' => BootGate::UNTRUSTED_AUTHOR]);
+    }
+
+    private function endedOutageOf(?RecordedEvent $ended): ?string
+    {
+        $payload = $ended instanceof RecordedEvent ? json_decode($ended->event->payload, true) : null;
+        $began = is_array($payload) ? ($payload['ends'] ?? null) : null;
+
+        return is_string($began) ? $began : null;
     }
 
     /**
@@ -170,9 +186,9 @@ final readonly class WatcherLedger
     /**
      * @param array<string, mixed> $payload
      */
-    private function append(LedgerEventKind $kind, array $payload): void
+    private function append(LedgerEventKind $kind, array $payload, ?string $subject = null): void
     {
-        $result = $this->ledger->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR)));
+        $result = $this->ledger->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR), $subject));
 
         if (!$result->succeeded()) {
             throw WatcherEventNotRecorded::for($kind->value, (string) $result->failure);

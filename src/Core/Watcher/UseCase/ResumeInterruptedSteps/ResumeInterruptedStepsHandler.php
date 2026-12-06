@@ -55,15 +55,15 @@ final readonly class ResumeInterruptedStepsHandler
     private function resumeOnThePassingCheck(): void
     {
         $waiting = $this->interrupted->waiting();
-        $open = $this->ledger->outageIsOpen();
+        $open = $this->ledger->openOutage();
 
-        if (([] === $waiting && !$open) || Reachability::Offline === $this->connectivity->reachability()) {
+        if (([] === $waiting && null === $open) || Reachability::Offline === $this->connectivity->reachability()) {
             return;
         }
 
         // Before the resumes, so a resume that fails to queue is tried again by the next poll without ending the outage twice.
-        if ($open) {
-            $this->ledger->outageEnded($this->clock->now());
+        if (null !== $open) {
+            $this->ledger->outageEnded($open, $this->clock->now());
         }
 
         $failure = null;

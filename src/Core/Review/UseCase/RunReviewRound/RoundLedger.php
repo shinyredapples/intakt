@@ -142,14 +142,13 @@ final readonly class RoundLedger
         $this->append(LedgerEventKind::ReviewerStopped, new ReviewerStopped(...$this->identify($reviewer)));
     }
 
-    // Both rows for each interrupted step, because the outage is told only by the step that met it; the round is the subject, so a round's rows are read through the index.
+    // Both rows for each interrupted step, because the outage is told only by the step that met it; the step's row has the round as its subject, so a round's rows are read through the index, and the outage's row the subject every outage row shares.
     public function stepInterrupted(RoundReviewer $reviewer, DateTimeImmutable $now): void
     {
         $step = new StepInterrupted($reviewer->id()->toRfc4122(), $reviewer->agentSessionId());
-        $round = $reviewer->round()->id()->toRfc4122();
 
-        $this->append(LedgerEventKind::OutageBegan, OutageBegan::offline($step, $now), $round);
-        $this->append(LedgerEventKind::StepInterrupted, $step, $round);
+        $this->append(LedgerEventKind::OutageBegan, OutageBegan::offline($step, $now), OutageBegan::SUBJECT);
+        $this->append(LedgerEventKind::StepInterrupted, $step, $reviewer->round()->id()->toRfc4122());
     }
 
     // The only trace of a judging that failed for good, because Messenger dispatches its failure message instead of parking it in the failure transport.

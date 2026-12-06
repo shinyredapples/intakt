@@ -72,10 +72,10 @@ flowchart TD
 
 `ReviewerLeases::recordInterrupted()` moves the reviewer to `ReviewerState::Interrupted` through `ReviewerMoves::interrupt()` ([Review rounds](review-rounds.md)). It adds one to `interruptions`, keeps `agentSessionId`, and leaves `restarts` and `failure` as they are. So an outage advances no failure count, grows no back-off, escalates nothing and hands nothing to a person.
 
-In the same transaction `RoundLedger::stepInterrupted()` appends two rows, with the round as their subject:
+In the same transaction `RoundLedger::stepInterrupted()` appends two rows:
 
-- `outage_began` (`Outage/Contract/OutageBegan`): the offline `OutageState`, as `reachability` and `since` (UTC), with the cause `network outage`, the step and the session.
-- `step_interrupted` (`Outage/Contract/StepInterrupted`): the cause, the step and the session.
+- `outage_began` (`Outage/Contract/OutageBegan`): the offline `OutageState`, as `reachability` and `since` (UTC), with the cause `network outage`, the step and the session. Its subject is `outage` (`OutageBegan::SUBJECT`), shared by every outage row.
+- `step_interrupted` (`Outage/Contract/StepInterrupted`): the cause, the step and the session, with the round as its subject.
 
 The step is the reviewer's id; the session is the agent's own opaque id, or `null` when the agent stored none, never a path or a token. `outage_ended` and `step_resumed` are written when the step resumes (see below).
 
@@ -118,9 +118,11 @@ Tests of the step: `AgentSessionResumeTest` covers the id and account stored mid
 `ResumeInterruptedStepsSchedule` (`#[AsSchedule('resume')]`, every 5 seconds) sends `ResumeInterruptedSteps`. It is run by `messenger:consume scheduler_resume`, which `docker/entrypoint.sh` starts as a process of its own, because a watcher tick waits on the forge for its whole run and would hold the next check back; the doctor checks that process too ([Doctor](doctor.md)). Its handler in `Core/Watcher/UseCase/ResumeInterruptedSteps`:
 
 1. Takes the lock `resume-interrupted-steps` (Symfony Lock, the `LockFactory` that `config/services.yaml` wires over the `FlockStore` in `var/locks`) without waiting. When another poll holds it, it returns, so two polls never read the same waiting steps.
-2. Reads `Review/Contract/InterruptedSteps::waiting()` (the reviewers in `Interrupted` whose current interruption count has no `step_resumed` row) and `WatcherLedger::outageIsOpen()` (the newest of the `outage_began` and `outage_ended` rows, in append order, is an `outage_began`). With neither, it returns without probing, so a healthy install never probes for this task.
+2. Reads `Review/Contract/InterruptedSteps::waiting()` (the reviewers in `Interrupted` whose current interruption count has no `step_resumed` row) and `WatcherLedger::openOutage()`. With neither, it returns without probing, so a healthy install never probes for this task.
+
+   `openOutage()` reads two rows through the subject index, never the outage history: the newest `outage_began` and the newest `outage_ended` of the subject `outage`. The outage is open while that `outage_ended` does not name the `outage_began` row, because the ids of two rows written by two workers in the same millisecond do not tell which came first (`OpenOutageTest`).
 3. Asks `Connectivity::reachability()`. On `Offline` it returns and writes nothing.
-4. On the first passing check it writes one `outage_ended` row (`reachability` online and `since`) while an outage is open, then sends one `Review/Contract/ResumeInterruptedStep` per waiting step. The outage is read from the ledger and not from the waiting steps, so it also ends when a delivery already finished every interrupted step, and a resume that failed to queue is queued by the next poll without a second `outage_ended`.
+4. On the first passing check it writes one `outage_ended` row (`reachability` online, `since`, and `ends`, the id of the `outage_began` row it closes, subject `outage`) while an outage is open, then sends one `Review/Contract/ResumeInterruptedStep` per waiting step. The outage is read from the ledger and not from the waiting steps, so it also ends when a delivery already finished every interrupted step, and a resume that failed to queue is queued by the next poll without a second `outage_ended`.
 
    A resume that fails does not stop the others: every waiting step is tried, then the poll raises the first failure, and each failed step stays waiting for the next poll.
 
