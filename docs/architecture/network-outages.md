@@ -122,6 +122,29 @@ When the network drops again before a worker takes the resume, the start gate re
 
 A step interrupted after the poll read the outage open, and before it wrote `outage_ended`, still waits, so the next poll checks and resumes it. Tests: `ResumeInterruptedStepsHandlerTest`, `ResumeOnTheDatabaseTest` (the rollback, a refused resume, a flapping network), `ResumeScheduleTest`, `InterruptedReviewersTest`, and `DoctrineLedgerTest` for the one-row read.
 
+```mermaid
+flowchart TD
+    poll["ResumeSchedule: every 5 seconds"] --> lock{"lock free?"}
+    lock -->|no| none["nothing"]
+    lock -->|yes| read["open outage or waiting steps?"]
+    read -->|neither| none
+    read -->|yes| ask{"isOffline()"}
+    ask -->|Offline| wait["write nothing, wait for the next poll"]
+    ask -->|Online| ended["outage_ended"]
+    ended --> resumed["step_resumed per waiting step"]
+    resumed --> queue["InterruptedSteps::resume(): queue the step"]
+    queue --> take["a worker takes it: same worktree, stored session"]
+```
+
+## The build job's contract
+
+The build job does not exist yet; a later part of #1284 writes it against these rules, which the shared parts already hold. `InterruptedStepContractTest` checks the poll's side.
+
+- **Stored first:** the build job stores its agent session id with the step before the agent starts, so an interruption always finds the id the agent used, or none.
+- **Left as it was:** an interrupted build keeps its work branch and worktree untouched. Nothing cleans, resets or removes them while it waits.
+- **Resumed in place:** the resume runs in that same worktree with the stored id. It is handed back unchanged, `null` when none was stored, and never replaced by a made-up one.
+- **Only the check:** a step is resumed on the passing check, once per interruption, never on a timer and never from the agent's text.
+
 ## What does not happen yet
 
 The dashboard reading `step_interrupted` and `step_resumed`, and the builder's steps, are later parts of #1284. `Core/Budget`'s `OutageWatch` watches usage readings and is unrelated.
