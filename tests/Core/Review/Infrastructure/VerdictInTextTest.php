@@ -36,7 +36,7 @@ final class VerdictInTextTest extends TestCase
 
     public const string ESCAPED_TOKEN = '\u0050LANT-login-token';
 
-    public const string PROPOSAL_ONLY = '{"verdict":"changes","findings":[{"id":"F1","severity":"P1","file":"docs/user/README.md","line":1,"symbol":null,"text":"Split the chapter.","fixable_by":"builder","repeat":false,"requirement":"Proposal: user guide structure","evidence":null,"regression":false,"title":"Split the long chapter","kind":"other"}],"resolved":[],"follow_ups":[]}';
+    public const string PROPOSAL_ONLY = '{"verdict":"changes","findings":[{"id":"F1","severity":"P1","file":"docs/user/README.md","line":1,"symbol":null,"text":"Split the chapter.","fixable_by":"developer","repeat":false,"requirement":"Proposal: user guide structure","evidence":null,"regression":false,"title":"Split the long chapter","kind":"other"}],"resolved":[],"follow_ups":[]}';
 
     #[DataProvider('verdictsQuotingTheLoginEscaped')]
     public function testALoginEscapedInTheVerdictsOwnJsonReachesNoVerdictAndNoExceptionOfItsChain(string $json, ?string $text): void

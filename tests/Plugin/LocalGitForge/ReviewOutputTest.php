@@ -47,7 +47,7 @@ final class ReviewOutputTest extends TestCase
     {
         $output = $this->whenTheReviewIsWritten();
 
-        self::assertSame([['id' => 'F1', 'severity' => 'P1', 'file' => 'src/Feature.php', 'line' => 3, 'symbol' => null, 'text' => 'Missing check.', 'fixable_by' => 'builder', 'merged' => []]], $output['act_list']);
+        self::assertSame([['id' => 'F1', 'severity' => 'P1', 'file' => 'src/Feature.php', 'line' => 3, 'symbol' => null, 'text' => 'Missing check.', 'fixable_by' => 'developer', 'merged' => []]], $output['act_list']);
     }
 
     public function testAnActEntryThatMergesFindingsCarriesTheIdsOfTheMergedFindings(): void

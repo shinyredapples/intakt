@@ -33,6 +33,9 @@ final class StoredJsonTest extends KernelTestCase
     // Written by the stored serializer on main before the answer document existed, so it pins the stored round JSON; the gate_gap marker came after it, in its fixed place after regression, and the title and kind after that, before merged.
     private const string VERDICT_FROM_MAIN = '{"verdict":"changes","findings":[{"id":"a","severity":"P2","file":"src\/A.php","line":7,"symbol":null,"text":"Broken.","fixable_by":"builder","repeat":false,"requirement":null,"evidence":{"probe":"php -l","output":"ok"},"regression":true,"gate_gap":false,"title":null,"kind":null,"merged":[]}],"resolved":["b"],"follow_ups":["later"]}';
 
+    // The same round as written since the fixable-by value was renamed to developer (#4423).
+    private const string VERDICT_WRITTEN_NOW = '{"verdict":"changes","findings":[{"id":"a","severity":"P2","file":"src\/A.php","line":7,"symbol":null,"text":"Broken.","fixable_by":"developer","repeat":false,"requirement":null,"evidence":{"probe":"php -l","output":"ok"},"regression":true,"gate_gap":false,"title":null,"kind":null,"merged":[]}],"resolved":["b"],"follow_ups":["later"]}';
+
     public function testAVerdictWrittenThroughTheSerializerReadsBackEqual(): void
     {
         $verdict = new Verdict(Decision::Changes, [$this->finding()], [new ResolvedFinding('b')], [new FollowUpNote('later')]);
@@ -50,7 +53,37 @@ final class StoredJsonTest extends KernelTestCase
         $stored = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
         $keys = array_keys($stored);
         self::assertSame(['verdict', 'findings', 'resolved', 'follow_ups'], $keys);
-        self::assertStringContainsString('"fixable_by":"builder"', $json);
+        self::assertStringContainsString('"fixable_by":"developer"', $json);
+    }
+
+    public function testAStoredRoundWhoseFindingSaysBuilderReadsBackAsFixableByTheDeveloper(): void
+    {
+        $read = $this->serializer()->deserialize(self::VERDICT_FROM_MAIN, ReviewerAnswer::class, JsonEncoder::FORMAT)->toVerdict();
+
+        self::assertSame(FixableBy::Builder, $read->findings[0]->fixable_by);
+    }
+
+    public function testAStoredRoundWhoseFindingSaysBuilderIsWrittenAgainWithDeveloper(): void
+    {
+        $read = $this->serializer()->deserialize(self::VERDICT_FROM_MAIN, ReviewerAnswer::class, JsonEncoder::FORMAT);
+
+        self::assertSame(self::VERDICT_WRITTEN_NOW, $this->serializer()->serialize($read, JsonEncoder::FORMAT));
+    }
+
+    public function testAStoredRoundWithTheNewDeveloperValueReadsBack(): void
+    {
+        $read = $this->serializer()->deserialize(self::VERDICT_WRITTEN_NOW, ReviewerAnswer::class, JsonEncoder::FORMAT)->toVerdict();
+
+        self::assertEquals(new Verdict(Decision::Changes, [$this->finding()], [new ResolvedFinding('b')], [new FollowUpNote('later')]), $read);
+    }
+
+    public function testAStoredFindingWithAnUnknownFixableByValueFailsToRead(): void
+    {
+        $row = '['.str_replace('"builder"', '"reviewer"', self::TODAYS_FINDING).']';
+
+        $this->expectException(UnexpectedValueException::class);
+
+        $this->serializer()->deserialize($row, Finding::class.'[]', JsonEncoder::FORMAT);
     }
 
     public function testTrackedFindingsWrittenThroughTheSerializerReadBackWithTheirRoundsAndStatus(): void
@@ -105,7 +138,7 @@ final class StoredJsonTest extends KernelTestCase
     {
         $json = $this->serializer()->serialize(ReviewerAnswer::fromVerdict(new Verdict(Decision::Changes, [$this->finding()], [new ResolvedFinding('b')], [new FollowUpNote('later')])), JsonEncoder::FORMAT);
 
-        self::assertSame(self::VERDICT_FROM_MAIN, $json);
+        self::assertSame(self::VERDICT_WRITTEN_NOW, $json);
     }
 
     public function testATrackedFindingRowWrittenByJsonEncodeStillReadsBack(): void
@@ -173,7 +206,7 @@ final class StoredJsonTest extends KernelTestCase
 
     public function testAFindingRowWithMergedIdsWrittenBeforeTheIdsWereOneValueReadsBackAndIsWrittenAgainUnchanged(): void
     {
-        $row = '[{"id":"a","severity":"P2","file":"src\/A.php","line":7,"symbol":null,"text":"Broken.","fixable_by":"builder","repeat":false,"requirement":null,"evidence":{"probe":"php -l","output":"ok"},"regression":true,"gate_gap":false,"title":null,"kind":null,"merged":["F2","F3"]}]';
+        $row = '[{"id":"a","severity":"P2","file":"src\/A.php","line":7,"symbol":null,"text":"Broken.","fixable_by":"developer","repeat":false,"requirement":null,"evidence":{"probe":"php -l","output":"ok"},"regression":true,"gate_gap":false,"title":null,"kind":null,"merged":["F2","F3"]}]';
 
         $read = $this->serializer()->deserialize($row, Finding::class.'[]', JsonEncoder::FORMAT);
 

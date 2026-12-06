@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\Infrastructure;
 
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingIds;
+use Intakt\Core\Review\Contract\FixableBy;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 use Symfony\Component\Serializer\Exception\LogicException;
 use Symfony\Component\Serializer\Exception\UnexpectedValueException;
@@ -27,6 +28,8 @@ final class StoredFindingNormalizer implements NormalizerInterface, Denormalizer
     private const string MERGED = 'merged';
     private const string JUDGE_NOTE = 'judge_note';
     private const string INNER = 'intakt_stored_finding_inner';
+    private const string FIXABLE_BY = 'fixable_by';
+    private const string LEGACY_DEVELOPER = 'builder';
 
     /**
      * @param array<string, mixed> $context
@@ -78,6 +81,11 @@ final class StoredFindingNormalizer implements NormalizerInterface, Denormalizer
         $merged = array_key_exists(self::MERGED, $data) ? $this->idsIn($data[self::MERGED]) : new FindingIds();
         $note = $this->noteIn($data[self::JUDGE_NOTE] ?? null);
         unset($data[self::MERGED], $data[self::JUDGE_NOTE]);
+
+        // Read as the Developer, because rows stored before the rename (#1728, decision 2) say builder; only stored rows may, so a reviewer's answer naming it stays refused.
+        if (self::LEGACY_DEVELOPER === ($data[self::FIXABLE_BY] ?? null)) {
+            $data[self::FIXABLE_BY] = FixableBy::Builder->value;
+        }
 
         $finding = $this->denormalizer->denormalize($data, Finding::class, $format, [...$context, self::INNER => true])->withMerged($merged);
 

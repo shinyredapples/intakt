@@ -15,6 +15,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Symfony\Component\Serializer\Normalizer\AbstractNormalizer;
+use Symfony\Component\Serializer\Normalizer\DenormalizerInterface;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 
 #[CoversClass(StoredFindingNormalizer::class)]
@@ -75,6 +76,38 @@ final class StoredFindingNormalizerTest extends TestCase
 
         self::assertArrayNotHasKey('judge_note', $normalized);
         self::assertSame(['F2'], $normalized['merged']);
+    }
+
+    public function testAFindingIsWrittenAsFixableByTheDeveloper(): void
+    {
+        self::assertSame('developer', $this->normalized([])['fixable_by']);
+    }
+
+    public function testAStoredFindingThatSaysBuilderReadsAsFixableByTheDeveloper(): void
+    {
+        self::assertSame(FixableBy::Builder, $this->denormalized('builder')->fixable_by);
+    }
+
+    public function testAStoredFindingThatSaysDeveloperReadsAsFixableByTheDeveloper(): void
+    {
+        self::assertSame(FixableBy::Builder, $this->denormalized('developer')->fixable_by);
+    }
+
+    public function testAStoredFindingThatSaysOwnerStillReadsAsFixableByTheOwner(): void
+    {
+        self::assertSame(FixableBy::Owner, $this->denormalized('owner')->fixable_by);
+    }
+
+    private function denormalized(string $fixableBy): Finding
+    {
+        $serializer = StoredSerializerFactory::create();
+        self::assertInstanceOf(DenormalizerInterface::class, $serializer);
+
+        $row = ['id' => 'F1', 'severity' => 'P1', 'file' => 'src/A.php', 'line' => 7, 'symbol' => null, 'text' => 'Broken.', 'fixable_by' => $fixableBy, 'repeat' => false, 'requirement' => null, 'evidence' => null];
+        $finding = $serializer->denormalize($row, Finding::class, JsonEncoder::FORMAT);
+        self::assertInstanceOf(Finding::class, $finding);
+
+        return $finding;
     }
 
     /**
