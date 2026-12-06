@@ -14,6 +14,9 @@ use PHPUnit\Framework\TestCase;
 final class OutcomeCauseTest extends TestCase
 {
     #[TestWith([BuildStopCause::NoProgress, OutcomeCause::NoProgress])]
+    #[TestWith([BuildStopCause::RepeatedCommand, OutcomeCause::NoProgress])]
+    #[TestWith([BuildStopCause::RepeatedError, OutcomeCause::NoProgress])]
+    #[TestWith([BuildStopCause::AlternatingActions, OutcomeCause::NoProgress])]
     #[TestWith([BuildStopCause::RunawayCeiling, OutcomeCause::Ceiling])]
     #[TestWith([BuildStopCause::PerTaskTotal, OutcomeCause::Ceiling])]
     public function testAStopCauseMapsToTheCauseOfTheOutcomeItEnded(BuildStopCause $stop, OutcomeCause $expected): void

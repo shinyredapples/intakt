@@ -25,6 +25,7 @@ final readonly class BuildObservation
             $this->untrusted->contentFingerprint,
             $this->untrusted->failingTests,
             $this->untrusted->checkRunning,
+            $this->untrusted->steps,
         );
     }
 }
