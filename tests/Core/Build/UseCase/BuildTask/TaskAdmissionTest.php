@@ -85,6 +85,26 @@ final class TaskAdmissionTest extends TestCase
         self::assertSame('issue 7 of project "alpha" is split into parts, which are built in its place', $task);
     }
 
+    public function testAReworkIsAdmittedWithTheTaskItWasGivenWithoutReadingTheIssueAgain(): void
+    {
+        $issues = self::createStub(IssueReads::class);
+        $issues->method('readOpen')->willThrowException(new ForgeRateLimited(new DateTimeImmutable('2026-12-02T10:00:00Z')));
+        $split = self::createStub(SplitUmbrellas::class);
+        $split->method('of')->willReturn(new UmbrellaTasks());
+        $given = Issues::task(7);
+
+        $task = new TaskAdmission($issues, $split, new OpenPullRequestOfTask($this->ledger, $this->listing()))->reworkOf($this->request(), $given);
+
+        self::assertSame($given, $task);
+    }
+
+    public function testAReworkOfAnUmbrellaIsRefused(): void
+    {
+        $task = $this->admission($this->listing(), new UmbrellaTasks(7))->reworkOf($this->request(), Issues::task(7));
+
+        self::assertSame('issue 7 of project "alpha" is split into parts, which are built in its place', $task);
+    }
+
     protected function setUp(): void
     {
         $this->ledger = new ReadBackLedger(new InMemoryLedger());

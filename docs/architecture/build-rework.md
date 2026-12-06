@@ -1,14 +1,18 @@
-# Rework decision
+# Rework of a sent-back pull request
 
-Issues #4394 and #4395, parts 1 and 2 of #1817. `intakt:build:rework <project> <number>` decides whether a pull request this install opened may be reworked, counts the accepted runs per pull request, records every decision in the ledger and, for an accepted one, assembles the builder's input (see [The builder input](#the-builder-input)).
+Issues #4394, #4395 and #4396, parts 1 to 3 of #1817. `intakt:build:rework <project> <number> --remote=<remote> --directory=<folder> --image=<image>` decides whether a pull request this install opened may be reworked, counts the accepted runs per pull request and records every decision in the ledger. For an accepted one it assembles the builder's input (see [The builder input](#the-builder-input)), builds on the pull request's branch and pushes the new head to it (see [The rework run](#the-rework-run)).
 
-It starts no build: the build steps and the push to the same pull request are a later part. Nothing here merges, reviews, labels or schedules anything, and no model takes part.
+Nothing here opens a pull request, merges, reviews, labels or schedules anything; the command runs only when an operator starts it.
 
 ## The door
 
-`UseCase/ReworkPullRequest/ReworkPullRequestCommand` is an invokable command with the arguments `project` and `number` (an integer). It hands `ReworkRequest(project, number)` to `DecideRework::decide()` and prints one decision line, which an accepted decision follows with the input lines of [The builder input](#the-builder-input):
+`UseCase/ReworkPullRequest/ReworkPullRequestCommand` is an invokable command whose `#[MapInput]` object `ReworkPullRequestInput` holds the arguments `project` and `number` (an integer) and the options `remote`, `directory` and `image`, which mean what they mean for `intakt:build:task`. A missing or empty option prints `The --<option> option is required.` and exits with 1 before the decision, so a run that cannot start uses up no counted run.
 
-- `rework accepted: run <n> of 3`, exit 0 when the input that follows it was assembled (below);
+For the same reason a `<remote>` that `PushRemoteCheck::failureOfRemote(<project>, <remote>)` refuses (a project with a `github` entry and a remote that is not its https URL) prints `rework not built: <refusal>` before the decision and records nothing.
+
+It hands `ReworkRequest(project, number)` to `DecideRework::decide()` and prints one decision line, which an accepted decision follows with the input lines of [The builder input](#the-builder-input) and the step lines of [The rework run](#the-rework-run):
+
+- `rework accepted: run <n> of 3`;
 - `rework refused (<reason>): <reason in words>`, exit 1, the reason a `Domain/ReworkRefusal` value;
 - `rework not decided: <message>`, exit 1, when the forge cannot be read (`ForgeReadFailed`, `ForgeRateLimited`), the pull request closed or moved to another head during the decision, the decision lock is held or the ledger refuses the row (`ReworkNotDecided`). Nothing is recorded then, because every decision is one row.
 
@@ -41,9 +45,10 @@ A round still queued for publication asks for nothing yet and hides no round pub
 
 ## The builder input
 
-After the accepted line, `AssembleReworkInput::assemble()` builds a `BuildBrief` whose `Rework` holds what #4395 D2 names. It reads and records only: no job runs and nothing is pushed.
+After the accepted line, `AssembleReworkInput::assemble()` returns a `ReworkInput`: the task, the pull request's branch and a `Rework` that holds what #4395 D2 names. It reads and records only; [the rework run](#the-rework-run) builds and pushes.
 
-- **Task:** `TaskOfChange` finds the task through the newest passed `pull_request` step row of `build_step_ended` that names the project and the pull request, then reads the open issue through `IssueReads::readOpen()`; the text is its title, a blank line and its body. No such row, or an issue that is closed, ends as `rework input not assembled`.
+- **Task:** `TaskOfChange` finds the task through the newest passed `pull_request` step row of `build_step_ended` that names the project and the pull request, then reads the open issue (`ListedIssue`) through `IssueReads::readOpen()`. No such row, or an issue that is closed, ends as `rework input not assembled`.
+- **Branch:** `BranchOfChange` takes the `branch` of the newest of this install's own `change_opened` rows of the project that names the pull request (`ChangeAddress::sameChange()`). No such row, or a newest one without a branch (also when an older row names one), ends as `rework input not assembled` with `No branch is recorded for pull request <n> ...`.
 - **Act list:** the Review contract `HeadActList::of()`, answered by `Review/Infrastructure/StoredHeadActList`: the act list of `ReviewRounds::latestJudgedAt()` for exactly that head, as `StoredFindings::actListOf()` reads it. A head Intakt never reviewed has none.
 - **Other reviews:** `Forge/Contract/HeadReviews::writtenOn()`, answered by `GitHubChangeReads`. It lists `GET /pulls/{n}/reviews` and keeps the reviews whose `commit_id` is the head, and `GET /pulls/{n}/comments` and keeps the line comments whose `commit_id` is the head; a review or comment of an older head, or of a deleted account, is left out.
   - Each line comment is written as `On <path> line <n>:` (or `On <path>:` for a comment on the whole file) and its text, and joins its review (`pull_request_review_id`) only when the same account wrote both (logins compared without case), so a review with an empty summary still counts through its line comments.
@@ -57,7 +62,26 @@ After the accepted line, `AssembleReworkInput::assemble()` builds a `BuildBrief`
 
 `Rework` carries the act list, the published text, `failedChecks` and `otherReviews`; the CI excerpt stays null here. `BuilderPrompt` fences the reviews under `UntrustedSource::OtherReviews` and the check names under `CheckNames`, through `PromptCut::fenced()`, beside the act list and the published text.
 
-The command prints `rework input assembled: <n> findings in the act list, <n> other reviews, <n> failed checks`; with `-v` it prints the rendered prompt too, as raw output (`OutputInterface::OUTPUT_RAW`, so a reviewer's `<info>` stays text) with each control byte other than a line break or tab shown as `\xNN` and each C1 control as `\u{NN}`. The failures (`ForgeReadFailed`, `ForgeRateLimited`, `ChangeNotFound`, `ReworkInputNotAssembled`) print `rework input not assembled: <message>` and exit 1; the accepted decision stays recorded.
+The command prints `rework input assembled: <n> findings in the act list, <n> other reviews, <n> failed checks`; with `-v` it prints the rendered prompt too (of `ReworkInput::brief()`: the task's title, a blank line, its body, the `TaskKind` of its labels and the `Rework`, the brief the build job gets), as raw output (`OutputInterface::OUTPUT_RAW`, so a reviewer's `<info>` stays text) with each control byte other than a line break or tab shown as `\xNN` and each C1 control as `\u{NN}`.
+
+The failures (`ForgeReadFailed`, `ForgeRateLimited`, `ChangeNotFound`, `ReworkInputNotAssembled`) print `rework input not assembled: <message>` and exit 1; the accepted decision stays recorded, and no step runs.
+
+## The rework run
+
+After the input lines, the command calls `BuildTask::rework()` with a `BuildTaskRequest` of the project, the task's number, `<remote>`, the input's branch, `<folder>`, `<image>` and the decision's head (`ReworkDecision::$change`), with the input's task and its `Rework` (#4396).
+
+The task, the branch and the head come from the input and the decision, never from the operator or a later read, because both were made for exactly this head of this pull request: the clone is made only when the branch is still at that head, and the build job's brief and the `-v` preview come from the same task.
+
+The run takes the steps of `intakt:build:task` (task, mirror, clone, build job, hand-back check, pre-push check, push), on the pull request's branch, with the `Rework` in the build job's brief, and ends at the signed push; it has no pull request step ([A rework run](build-task.md#a-rework-run)).
+
+The command prints `<step> passed` for each step that passed, then:
+
+- `rework pushed: the new head is on <branch>, the branch of pull request <n>`, exit 0;
+- `<step> failed: <message>`, exit 1, the message escaped for the console formatter;
+- `build_job asked: the task is parked until its question is answered`, exit 0, never the question;
+- `rework not built: <message>`, exit 1, for a step the ledger did not record (`BuildStepNotRecorded`), after the accepted decision was counted; the same line for a remote outside the configured repository is printed before the decision, which records nothing then.
+
+The decision and the input stay recorded whatever the run does, and a run that failed counts as a run.
 
 ## Counting
 
@@ -67,7 +91,7 @@ Then `ReworkRuns::countOf()` counts the `rework_accepted` rows of this pull requ
 
 `ReworkRuns::subjectOf()` is `rework-` and the SHA-256 of the pull request's canonical address (`ChangeAddress::canonical()`), so the count follows the pull request, not the project name and number: a project pointed at another repository starts a new count, and another spelling of the same address shares it. Every row about a listed pull request carries it as its subject.
 
-A `not_open` row carries `ReworkRequest::key()` instead, `rework-` and the SHA-256 of the length-prefixed project, the project and the number. Refusals are not counted, and a run counts an accepted decision: a later part makes a run happen.
+A `not_open` row carries `ReworkRequest::key()` instead, `rework-` and the SHA-256 of the length-prefixed project, the project and the number. Refusals are not counted, and a run counts an accepted decision, whether its rework run then pushes or fails.
 
 ## The ledger
 
@@ -76,13 +100,17 @@ Each decision is one row, and an assembled input adds one more, so a ledger that
 - `rework_accepted`: `run`, the run number.
 - `rework_refused`: `reason`, the `ReworkRefusal` value.
 - `rework_input_assembled`: the counts `act_list`, `other_reviews` and `failed_checks`, never the texts, which are outside text. Appended with the pull request's rework subject after the accepted decision, so a failed append makes the command fail with `ReworkInputNotAssembled`.
-- `task_needs_person`: `reason` (`run_limit_reached`) and `runs`. It is the owner notice and the refusal at once: `ReworkRuns::recordLimitReached()` appends it for the first refusal at the limit, while no row of that kind has the pull request's subject, and a `rework_refused` row for every later one, so a fifth request gives no second notice.
+- `task_needs_person`: `reason` (`run_limit_reached`), `cause` (`review_cycles`) and `runs`. It is the owner notice and the refusal at once: `ReworkRuns::recordLimitReached()` appends it for the first refusal at the limit, while no row of that kind has the pull request's subject, and a `rework_refused` row for every later one, so a fifth request gives no second notice.
+
+The rework run then appends the rows of a build run: one `build_step_ended` per step with a run id of its own, the push's `push_intended` and `branch_pushed` (or `push_refused`), and no `change_intended` or `change_opened`. Its passed `push` row holds `branch` and `head` and no `next` ([The ledger](build-task.md#the-ledger)).
 
 ## The test environment
 
 `tests/Core/Build/services.yaml` gives `DecideRework` the local git forge's listing, `tests/Core/Build/LocalOpenChanges`, as its `OpenChanges`: every change a `change_opened` row of the project records is open. It gives `SentBackHead` `tests/Core/Build/RecordedCiRuns` as its `HeadChecks`, because the local git forge runs no CI.
 
 `tests/Core/Build/RecordedChangeThread` serves the published text and the reviews of a head from the file `REWORK_THREAD` names, and the task comes from the issue recording `BUILD_RECORDING` names (`RecordedIssues`). `tests/Core/Build/RecordedCiRuns` serves the file `REWORK_RECORDING` names: a map from head to its CI runs, each with `name`, `change` (the pull request of a `pull_request` run, or null for a `push` run), `state` and `created_at`. The opening check reads the install's own ledger in every environment.
+
+The rework run's build and check jobs get `ScriptedJobRunner`, which serves the folder `BUILD_JOB_OUTPUT` names, as for `intakt:build:task` ([Build task](build-task.md#the-door)).
 
 Tests, the first two in the `persistence` group:
 
@@ -91,11 +119,17 @@ Tests, the first two in the `persistence` group:
 - The same file: a limit row the ledger refused leaving nothing; refusals not counted; other pull requests and projects apart; a project pointed at another repository; a head that moved or a pull request that closed while its CI was read; a forge or ledger failure and a held lock recording nothing.
 - The same file: the input's counts and ledger row, a head Intakt never reviewed, another reviewer's text reaching the rendered prompt only between its fence lines (also a forged closing marker), a refusal assembling nothing, a task the ledger cannot name and an input the ledger refuses.
 - The same file: a failed check named once (also a failed push and pull request run of one workflow) and a passed rerun not, the decision's failed check kept though a rerun passes before the input is assembled, and a preview that shows markup as text and escapes control bytes.
+- The same file, the run: an accepted rework cloning and pushing the pull request's branch with no pull request step, the job's prompt with the reviews fenced, the `-v` preview of a `bug` task equal to the job's prompt, a refused push, a refused decision or an unassembled input starting no build.
+- The same file, the run's input: the newest opening naming the branch, one without a branch (also after an older one that names one), each missing option and a remote outside the configured repository refused before any decision is recorded (and the configured one going on), the clone asked for the decision's head, and the job briefed with the assembled task though the issue was edited after it.
+- The same file: the issue read once, and a branch name holding console tags printed as its text.
+- `ReworkPushesOnTheContainerTest.php` (`persistence`): the container's command with a project file of its own, `ScriptedJobRunner`, a local git remote and its own signing key and mirrors, taking a sent-back head to a new signed head on the same branch with one `change_opened` row, and recording its steps up to a `push` row without `next`.
+- `tests/Core/Build/UseCase/BuildTask/BuildTaskTest.php`: the rework run on a local git remote ([Build task](build-task.md#a-rework-run)).
 - `tests/Core/Review/Infrastructure/StoredHeadActListTest.php` (`persistence`): the act list of exactly the head's latest judged round. `tests/Core/Build/Domain/BuilderPromptTest.php`: the new fences.
 - `tests/Plugin/GitHubForge/GitHubChangeReadsTest.php`: reviews of other heads, empty ones, deleted accounts, accounts without write access and Intakt's own marked ones left out (with Intakt's line comments on them), a writer's line comment on such a review kept under the writer, a writer or another App quoting a marker kept.
 - The same file: another trusted account's line comment on a writer's review read under its own author, and a comment whose login differs only in case joined to its review.
 - The same file: line comments read with their review, path and line, one of another commit left out and one whose review is on an older head read alone, an unanswered trust check leaving that author out (not asked again when a later answer would pass), paging of both listings by `Link` (a full tenth page that names no next one is complete) and its limit, and the failures of both reads.
 - `OpenedByThisInstallTest.php` (not in the group): through `GitHubChangeOpener` over a scripted GitHub, a `PATCH` of a pull request already open under the shared App is no local creation, and a `POST` then a `PATCH` by the same install is.
-- `ReworkOnTheContainerTest.php`: the container's command on `change_opened` rows, the recorded CI runs and the SQLite ledger, and the prompt `tests/Core/Build/ScriptedJobRunner` receives as a build job's `/input/prompt.md` input when given the brief the container assembled, holding another reviewer's text only inside its fence. Its rows carry hosted addresses: the local opener (`tests/Core/Build/LocalChangeOpening`) writes `project:branch` ids, which have no number, so an install on the local git forge can never resolve a pull request number and every request there ends as `not_open`.
+- `ReworkOnTheContainerTest.php`: the container's command on `change_opened` rows, the recorded CI runs and the SQLite ledger, and the prompt `tests/Core/Build/ScriptedJobRunner` receives as a build job's `/input/prompt.md` input when given the brief the container assembled, holding another reviewer's text only inside its fence. The same file: the container's command starting the rework run of the task the pull request step's row names.
+- The same file's rows carry hosted addresses: the local opener (`tests/Core/Build/LocalChangeOpening`) writes `project:branch` ids, which have no number, so an install on the local git forge can never resolve a pull request number and every request there ends as `not_open`.
 - `tests/Core/Review/Infrastructure/StoredChangeRequestsTest.php`, also a round still queued for publication asking for nothing, and a published send-back that still asks while a later approval of the head awaits publication.
 - `tests/Plugin/Forge/Contract/CiRunOriginTest.php`: which events make a run without a pull request an unnamed pull request run.
