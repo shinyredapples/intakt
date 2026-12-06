@@ -26,7 +26,7 @@ flowchart TD
   r -- yes --> s{Small enough to build<br/>and review in one go?}
   s -- too big --> split[Split into smaller tasks]
   s -- yes --> q[Joins the queue]
-  q --> order[Order today: tasks with an open pull request first,<br/>then the others,<br/>each group by priority (urgent first),<br/>then the milestone due first]
+  q --> order[Order today: tasks with an open pull request first,<br/>then the others,<br/>each group by priority (urgent first),<br/>then pull requests: sent back, needing main, the rest;<br/>new tasks: the milestone due first]
 ```
 
 Intakt does not yet take tasks from the queue on its own, but you can already look at the queue: the console command `intakt:queue:show`, with the project's name, lists the tasks in the order of the last box, then the tasks held back, each with the reason. A task with an open pull request, also one found only by its branch, stands in the first group and is marked `(rework of #<pull request>)`. If Intakt could not read the whole list of open tasks, it shows no order at all and says so, because an order made from part of the list could put the wrong task first.
@@ -139,7 +139,7 @@ flowchart TD
 - **A finding keeps its name:** each finding gets a short id (F1, F2, ...). Each next round, reviewers see the open findings (the Technical writer only those on docs pages) and say which are fixed; a problem still there keeps its id.
 - **All reviewers at once:** the core panel reads the same version at once, so the Developer gets every finding in one go.
 - **Evidence beats opinion:** a reviewer will be able to run a small test against the change and attach the result (planned: today reviewers run nothing).
-- **Second chances, but not endless ones:** if the same serious problem comes back twice, a stronger model builds the fix (planned: today a confirmed escalation only changes what `intakt:build:tier` and `intakt:build:model` choose, because no rework build asks them yet); a third time, the Maintainer decides (planned).
+- **Second chances, but not endless ones:** if the same serious problem comes back twice, a stronger model builds the fix (planned: today a confirmed escalation only changes what `intakt:build:tier` and `intakt:build:model` choose, because builds route by labels only); a third time, the Maintainer decides (planned).
 - **Re-planned:** if a task keeps getting sent back, it is re-planned rather than handed to you: split into smaller tasks, or, the first time it reaches the Maintainer, also made clearer or tried once more with a stronger model.
 - **When you are asked:** only in four cases: a product choice is needed, the reviewers disagree about what the task asks for, a serious problem touches security, secrets or data integrity, or the task cannot be split and either still fails after its last try with a stronger model or has reached the Maintainer a second time (planned).
 - **A third send-back (planned):** the third time one task is sent back, it is split into smaller tasks instead of being tried again, or, when it cannot be split, made clearer or tried once more with a stronger model if this is its first time with the Maintainer, or handed to you if it is the second, and this happens only once per task.

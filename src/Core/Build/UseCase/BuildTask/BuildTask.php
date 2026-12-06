@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
+use Closure;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\BuildFacts;
@@ -11,6 +12,7 @@ use Intakt\Core\Build\Contract\BuildRouting;
 use Intakt\Core\Build\Contract\BuildRoutingNotConfigured;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\Decisions;
+use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Build\Domain\BugReport;
 use Intakt\Core\Build\Domain\BuildQuestion;
@@ -23,6 +25,7 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\BuildCheckoutFailed;
+use Intakt\Core\Git\Contract\ObjectIdMalformed;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\PushedBranch;
 use Intakt\Core\HandBack\Contract\AcceptedHandBack;
@@ -73,15 +76,42 @@ final readonly class BuildTask
     #[NoDiscard('the outcome says which step the run stopped at')]
     public function run(BuildTaskRequest $request): BuildTaskOutcome
     {
-        // Before anything is read, recorded or pushed, because a remote outside the configured repository makes every later step act on two repositories.
+        $this->refuseAnotherRemote($request);
+
+        return $this->started($request, BuildRun::startedFor($request), fn (): ListedIssue|string => $this->admission->taskOf($request));
+    }
+
+    // The same steps on the pull request's branch, ending at the push, because the open pull request takes the new head and is the one reworked (#4396, D3).
+    /**
+     * @throws BuildStepNotRecorded
+     * @throws PushRemoteRefused
+     */
+    #[NoDiscard('the outcome says which step the rework stopped at')]
+    public function rework(BuildTaskRequest $request, ListedIssue $task, Rework $rework): BuildTaskOutcome
+    {
+        $this->refuseAnotherRemote($request);
+
+        return $this->started($request, BuildRun::reworking($request, $rework), fn (): ListedIssue|string => $this->admission->reworkOf($request, $task));
+    }
+
+    // Before anything is read, recorded or pushed, because a remote outside the configured repository makes every later step act on two repositories.
+    private function refuseAnotherRemote(BuildTaskRequest $request): void
+    {
         $refusal = $this->remoteCheck->failureOf($request);
 
         if (null !== $refusal) {
             throw PushRemoteRefused::because($refusal);
         }
+    }
 
-        $run = BuildRun::startedFor($request);
-        $task = $this->startInOrder($run, $request);
+    /**
+     * @param Closure(): (ListedIssue|string) $admitted
+     *
+     * @throws BuildStepNotRecorded
+     */
+    private function started(BuildTaskRequest $request, BuildRun $run, Closure $admitted): BuildTaskOutcome
+    {
+        $task = $this->startInOrder($run, $admitted);
 
         if (!$task instanceof ListedIssue) {
             return new BuildTaskOutcome(BuildStep::Task, $task, null);
@@ -92,9 +122,11 @@ final readonly class BuildTask
 
     // Under a lock of the task from the issue read until its row is recorded, because the task page takes the run whose task row comes last in the ledger as the run started last, so a run that started earlier must not record its task row after a later one; taken without waiting, so a stalled holder never blocks the next run, and a run that cannot take it records its failed task row outside the lock and runs no other step, which is right even when the holder records its task row afterwards, because the page then shows the holder, the run that goes on.
     /**
+     * @param Closure(): (ListedIssue|string) $admitted
+     *
      * @throws BuildStepNotRecorded
      */
-    private function startInOrder(BuildRun $run, BuildTaskRequest $request): ListedIssue|string
+    private function startInOrder(BuildRun $run, Closure $admitted): ListedIssue|string
     {
         $lock = $this->locks->createLock($run->startLockKey(), ttl: null);
 
@@ -111,7 +143,7 @@ final readonly class BuildTask
         }
 
         try {
-            $task = $this->admission->taskOf($request);
+            $task = $admitted();
             $this->record($run, EndedStep::of(BuildStep::Task, $task instanceof ListedIssue ? null : $task));
 
             return $task;
@@ -135,9 +167,9 @@ final readonly class BuildTask
     private function runSteps(BuildTaskRequest $request, BuildRun $run, ListedIssue $task): BuildTaskOutcome
     {
         $results = [];
+        $steps = $run->stepsAfterTheTask();
 
-        // From the second step on, because startInOrder() reads and records the first, the task, which the other steps need.
-        foreach (array_slice(BuildStep::cases(), 1) as $step) {
+        foreach ($steps as $step) {
             $result = match ($step) {
                 BuildStep::Mirror => $this->updateMirror($request),
                 BuildStep::Clone => $this->makeClone($request),
@@ -166,7 +198,7 @@ final readonly class BuildTask
             }
         }
 
-        return new BuildTaskOutcome(array_last(BuildStep::cases()), null, $task);
+        return new BuildTaskOutcome(array_last($steps) ?? BuildStep::Task, null, $task);
     }
 
     private function updateMirror(BuildTaskRequest $request): ?string
@@ -183,8 +215,8 @@ final readonly class BuildTask
     private function makeClone(BuildTaskRequest $request): ?string
     {
         try {
-            $this->checkout->makeClone($request->project, $request->branch, $request->directory);
-        } catch (BuildCheckoutFailed $failure) {
+            $this->checkout->makeClone($request->project, $request->cloned(), $request->directory);
+        } catch (BuildCheckoutFailed|ObjectIdMalformed $failure) {
             return $failure->getMessage();
         }
 
@@ -377,10 +409,10 @@ final readonly class BuildTask
     // The earlier jobs read just before this one starts, so the per-task total counts every job the ledger holds for the task by then.
     private function jobOf(BuildTaskRequest $request, BuildRun $run, ListedIssue $task): BuildJob
     {
-        // No paths and no setback, because a first build has no file forecast and no earlier round.
+        // No paths and no setback, because a build has no file forecast and the rework, the only earlier round it knows, goes into the brief.
         $labels = new Labels(...$task->labels);
         $choice = $this->routing->tierFor($request->project, BuildFacts::fromLabels($labels, new Paths()));
-        $brief = new BuildBrief($task->title."\n\n".$task->body, new Decisions(), null, TaskKind::fromLabels($labels));
+        $brief = new BuildBrief($task->title."\n\n".$task->body, new Decisions(), $run->rework, TaskKind::fromLabels($labels));
 
         return new BuildJob($request->project, $request->directory, $request->branch, $brief, $choice->tier, $request->image, $this->earlierJobs->of($run));
     }

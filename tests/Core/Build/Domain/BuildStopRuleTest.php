@@ -11,7 +11,9 @@ use Intakt\Core\Build\Domain\BuildProgress;
 use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\BuildStopRule;
 use Intakt\Core\Build\Domain\BuildWatch;
+use Intakt\Core\Build\Domain\RecentToolSteps;
 use Intakt\Core\Build\Domain\TaskSoFar;
+use Intakt\Core\Build\Domain\ToolStep;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -24,6 +26,8 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(BuildProgress::class)]
 #[UsesClass(BuildStopCause::class)]
 #[UsesClass(TaskSoFar::class)]
+#[UsesClass(RecentToolSteps::class)]
+#[UsesClass(ToolStep::class)]
 final class BuildStopRuleTest extends TestCase
 {
     private const int ALLOWANCE = 1_000;
@@ -625,6 +629,80 @@ final class BuildStopRuleTest extends TestCase
         self::assertSame(BuildStopCause::RunawayCeiling, $this->rule->stopCause($onTheClock));
     }
 
+    public function testABuildOverItsAllowanceStuckInAPatternStopsBeforeItsIdleTimeIsOver(): void
+    {
+        $watch = $this->rule->startWatching($this->limits(), $this->progress(1_200), $this->nothingEarlier());
+
+        $this->clock->sleep(self::LOOK_SECONDS);
+        $watch = $this->rule->observe($watch, $this->stuck(1_300));
+
+        self::assertSame(BuildStopCause::RepeatedCommand, $this->rule->stopCause($watch));
+    }
+
+    public function testABuildStuckInAPatternRightAfterAContentChangeStillStops(): void
+    {
+        $watch = $this->rule->startWatching($this->limits(), $this->progress(1_200), $this->nothingEarlier());
+
+        $this->clock->sleep(self::LOOK_SECONDS);
+        $watch = $this->rule->observe($watch, new BuildProgress(1_300, 'b', [], false, $this->repeatedSteps()));
+
+        self::assertSame(BuildStopCause::RepeatedCommand, $this->rule->stopCause($watch));
+    }
+
+    public function testABuildWhoseCheckRunsIsNeverStoppedForAStuckPattern(): void
+    {
+        $watch = $this->rule->startWatching($this->limits(), $this->progress(1_200), $this->nothingEarlier());
+
+        $this->clock->sleep(self::IDLE_SECONDS * 2);
+        $watch = $this->rule->observe($watch, $this->stuckWhileChecking(1_300));
+
+        self::assertNull($this->rule->stopCause($watch));
+    }
+
+    public function testABuildUnderItsAllowanceIsNeverStoppedForAStuckPattern(): void
+    {
+        $watch = $this->rule->startWatching($this->limits(), $this->progress(100), $this->nothingEarlier());
+
+        $this->clock->sleep(self::LOOK_SECONDS);
+        $watch = $this->rule->observe($watch, $this->stuck(900));
+
+        self::assertNull($this->rule->stopCause($watch));
+    }
+
+    public function testThePerTaskTotalAndTheCeilingWinOverAStuckPattern(): void
+    {
+        $watch = $this->rule->startWatching($this->limits(), $this->progress(1_200), $this->nothingEarlier());
+        $continuation = $this->rule->startWatching($this->limits(), $this->progress(1_200), new TaskSoFar(0, self::TASK_TOTAL - 1_300));
+
+        $this->clock->sleep(self::LOOK_SECONDS);
+        $ceiling = $this->rule->observe($watch, $this->stuck(self::CEILING));
+        $total = $this->rule->observe($continuation, $this->stuck(1_300));
+
+        self::assertSame([BuildStopCause::RunawayCeiling, BuildStopCause::PerTaskTotal], [$this->rule->stopCause($ceiling), $this->rule->stopCause($total)]);
+    }
+
+    public function testARefusedLookDuringARunningCheckDoesNotStopTheBuildForTheStepsOfTheLookBefore(): void
+    {
+        $watch = $this->rule->startWatching($this->limits(), $this->progress(1_200), $this->nothingEarlier());
+
+        $this->clock->sleep(self::LOOK_SECONDS);
+        $watch = $this->rule->observe($watch, $this->stuckWhileChecking(1_300));
+        $this->clock->sleep(self::LOOK_SECONDS);
+
+        self::assertNull($this->rule->stopCause($this->rule->observeNothing($watch)));
+    }
+
+    public function testAReadableLookAfterARefusedOneThatShowsAStuckPatternStopsTheBuild(): void
+    {
+        $watch = $this->rule->startWatching($this->limits(), $this->progress(1_200), $this->nothingEarlier());
+
+        $this->clock->sleep(self::LOOK_SECONDS);
+        $watch = $this->rule->observeNothing($this->rule->observe($watch, $this->stuckWhileChecking(1_300)));
+        $this->clock->sleep(self::LOOK_SECONDS);
+
+        self::assertSame(BuildStopCause::RepeatedCommand, $this->rule->stopCause($this->rule->observe($watch, $this->stuck(1_300))));
+    }
+
     protected function setUp(): void
     {
         $this->clock = new MockClock('2026-11-25 10:00:00 UTC');
@@ -657,5 +735,20 @@ final class BuildStopRuleTest extends TestCase
     private function checking(int $tokens): BuildProgress
     {
         return new BuildProgress($tokens, 'a', [], true);
+    }
+
+    private function stuck(int $tokens): BuildProgress
+    {
+        return new BuildProgress($tokens, 'a', [], false, $this->repeatedSteps());
+    }
+
+    private function stuckWhileChecking(int $tokens): BuildProgress
+    {
+        return new BuildProgress($tokens, 'a', [], true, $this->repeatedSteps());
+    }
+
+    private function repeatedSteps(): RecentToolSteps
+    {
+        return new RecentToolSteps(array_fill(0, 4, new ToolStep('a', 'A', false)));
     }
 }

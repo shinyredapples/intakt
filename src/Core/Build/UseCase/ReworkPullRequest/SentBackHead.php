@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
 use Intakt\Core\Build\Contract\FailedCheck;
+use Intakt\Core\Build\Contract\SentBackHeads;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -17,7 +18,7 @@ use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 
 // Only the pull request's current head counts, because a red run or a review of an older head says nothing about the work that is there now.
-final readonly class SentBackHead
+final readonly class SentBackHead implements SentBackHeads
 {
     public function __construct(
         private HeadChecks $checks,
@@ -36,6 +37,11 @@ final readonly class SentBackHead
         $names = array_unique(array_map(static fn (CiRun $run): string => $run->origin->name, $this->failedRunsOf($project, $change)));
 
         return array_map(static fn (string $name): FailedCheck => new FailedCheck($name), array_values($names));
+    }
+
+    public function isSentBack(string $project, OpenChange $change): bool
+    {
+        return [] !== $this->failedChecksOf($project, $change) || $this->isAskedToChange($project, $change);
     }
 
     /**
