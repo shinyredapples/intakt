@@ -32,11 +32,8 @@ What the guide covers today, feature by feature; the parts marked planned arrive
 - Taking tasks from GitHub issues: the code that chooses the next task exists, and running builds from it is planned; so far only `intakt:queue:show` ([Showing the queue of tasks](#showing-the-queue-of-tasks)) and `intakt:umbrellas:close` ([Closing finished umbrellas](#closing-finished-umbrellas)) read it. It considers an open issue with the project's eligibility label (`intakt`, unless the project's `watch` section names another `eligibility_label`), applied by an account with write access, and passes over one that also has the `idea` label. Before it picks a task it asks GitHub again whether the issue's author and its last editor still have write access, and it passes over a task when either has lost it. It picks nothing in a round where that check fails, where the stored state cannot be read, or where the issue changed since it was listed in a way that steers the queue; the reason goes to the log. A task marked failed for good, and every task that waits for it, is never picked, and neither is a task that was split into parts ([Sizing a new task](#sizing-a-new-task)). Today `Waits for #n` holds a task while the named issue is open. A wait on a trusted pull request (one whose author and last editor both have write access) holds the task while the tasks that pull request closes are open, or, when the pull request names no task it closes, while the pull request itself is open; a wait on any other pull request holds nothing. Holding a task until a waited-for pull request is merged into main is planned. Intakt will learn whether a waited-for issue is closed only from the one list of open issues and pull requests it reads each round (a list that comes back incomplete releases no wait), never by reading each waited-for issue on its own. The one exception is a waited-for pull request: once a complete list no longer shows it open, Intakt reads that pull request once by its number to learn whether it merged; only a merge releases the wait, a failed read is tried again the next round, and after three failures in a row at most once a day, a pull request found open again keeps the wait and is watched in the listing as before, and while a pull request closed without a merge still holds a wait it is read again at most once a day. A worker with no room for new work will ask GitHub nothing, so routine reads do not use up GitHub's hourly allowance (see the [design](../design/05-architecture/03-choosing-work.md)).
 - Running builds on their own (the build lane) is planned. Its review cap is in use: a build slot stays free while the finished work with green CI waiting for a reviewer, across all projects, reaches the cap (2 by default, the `intakt.lanes.review_cap` parameter in `config/services.yaml`).
 
-  Work that waits for CI, whose CI failed, that waits for a CI runner or to be merged does not count, so Developers will not wait while no review is due. Work being reviewed will count once reviews take work from the review lane, and until the planned urgent exception exists an urgent build waits too.
-
-  Its limit on all work in flight exists as code too: every pushed piece of work not merged yet counts, whatever it waits for, and Developers will wait when that count reaches the limit, by default twice the review cap, so merge conflicts and CI load stay bounded.
-
-  Two exceptions are planned, not built: one urgent build will be able to start past the review cap but not past this limit, and a rework of an open pull request will not be held by it, because it replaces work already counted (see [The build lane's review cap and in-flight limit](../architecture/lanes.md)).
+  Work that waits for CI, whose CI failed, that waits for a CI runner or to be merged does not count, so Developers will not wait while no review is due. Work being reviewed will count once reviews take work from the review lane, and until the planned urgent exception exists an urgent build waits too ([The build lane](../architecture/lanes.md)).
+- Holding a project's new tasks at its limit on open pull requests when a build slot is filled; reworks and merges of main still start (see [The in-flight limit](#the-in-flight-limit)).
 - A queue for the review lane is planned: its store exists as code, one pushed head per project and change, and a step that puts a head whose CI is pending or unreadable back to look again 30 seconds later, without taking a review slot. Nothing calls it yet, so the watcher still starts reviews as before (see [The review lane's queue](../architecture/lanes.md#the-review-lanes-queue)).
 - Looking at projects, reviews, the page of one review and the steps of one task in the browser (see [below](#the-dashboard)); the button that starts the next round of a change is described [below](#the-dashboard)
 - Connecting an agent through MCP: the owner's server answers `list_projects`, `review_status`, `review_verdicts` and `review_act_list`, serves a round's findings, and starts a review of a branch with `start_review` when the owner's token is sent and writes are allowed (see [Connecting an agent through MCP](mcp.md)); starting a review of a pull request is planned
@@ -1542,6 +1539,26 @@ A project without `weekly_share` has 100. Shares are weights: 60 and 40 give alp
 Any other value stops Intakt from starting, with `The weekly share of this project (weekly_share) must be a whole number from 0 to 100, for example 40; 0 starts no build for it.`
 
 The share is read and checked at start. A project named with digits only (for example `0`) is read by that name, also when it is the only project.
+
+### The in-flight limit
+
+Each project can cap its open pull requests with `heads_in_flight`, a whole number of 0 or more, in the same file. Run `php bin/console cache:clear` after a change:
+
+```yaml
+projects:
+    alpha:
+        heads_in_flight: 4
+```
+
+A project without `heads_in_flight` has the number of build slots (`intakt.build.slots`) as its limit; 0 turns the limit off. While the project's open pull requests reach the limit, a free build slot starts no new task of it and goes to another project; a rework and a merge of main still start.
+
+The count takes every open pull request of the project, whoever opened it and whatever its branch is named. Drafts are not counted, so turn a pull request into a draft to park it. When the count cannot be read, no new task of the project starts, unless the limit is 0.
+
+A free build slot takes a first count of every project after asking for work, also of one with no task ready or a weekly share of 0. A project that count let through may be counted again before one of its new tasks starts. Counts are read only while at least one project has a weekly share above 0, because otherwise no slot asks for work.
+
+Only a count that could be read is recorded in the ledger as `heads_in_flight_counted`, also with the limit at 0, and the project page shows the newest one against the limit, for example `3 of 4 open pull requests`, or `3 open pull requests, no limit`. To go back to the earlier default, set the limit to twice the review cap.
+
+Any other value stops Intakt from starting, with `The limit on open pull requests of this project (heads_in_flight) must be a whole number of 0 or more, for example 4; 0 turns the limit off, and leaving it out sets it to the build slots.`
 
 ### The check before a push
 

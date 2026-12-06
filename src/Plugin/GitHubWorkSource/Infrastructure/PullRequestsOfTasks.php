@@ -102,6 +102,17 @@ final readonly class PullRequestsOfTasks
         return ['reworks' => $reworks, 'all' => ['of' => $pullRequests, 'closedBy' => $closedBy]];
     }
 
+    /**
+     * @return list<BranchPullRequest>
+     *
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    public function openOf(string $project, IntakePlan $plan): array
+    {
+        return $this->allOpenOf($project, $plan);
+    }
+
     // Checked against the tick's complete listing, because pages that shift while they are read can skip a pull request, and a skipped one would let its task be built afresh.
     /**
      * @return list<BranchPullRequest>

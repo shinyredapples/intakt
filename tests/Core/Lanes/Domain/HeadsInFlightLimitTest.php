@@ -7,17 +7,15 @@ namespace Intakt\Tests\Core\Lanes\Domain;
 use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Domain\HeadsInFlightCountMustNotBeNegative;
 use Intakt\Core\Lanes\Domain\HeadsInFlightLimit;
-use Intakt\Core\Lanes\Domain\HeadsInFlightLimitMustBePositive;
+use Intakt\Core\Lanes\Domain\HeadsInFlightLimitMustNotBeNegative;
 use Intakt\Core\Lanes\Domain\ReviewCap;
-use Intakt\Core\Lanes\Domain\ReviewCapTooLargeToDouble;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(HeadsInFlightLimit::class)]
-#[CoversClass(HeadsInFlightLimitMustBePositive::class)]
+#[CoversClass(HeadsInFlightLimitMustNotBeNegative::class)]
 #[CoversClass(HeadsInFlightCountMustNotBeNegative::class)]
-#[CoversClass(ReviewCapTooLargeToDouble::class)]
 #[UsesClass(HeadWait::class)]
 #[UsesClass(ReviewCap::class)]
 final class HeadsInFlightLimitTest extends TestCase
@@ -25,7 +23,7 @@ final class HeadsInFlightLimitTest extends TestCase
     public function testTheLimitHoldsABuilderWhenHeadsWaitingForCiOrLandingFillItBelowTheReviewCap(): void
     {
         $cap = new ReviewCap(2);
-        $limit = HeadsInFlightLimit::twiceThe($cap);
+        $limit = new HeadsInFlightLimit(4);
         $headsInFlight = [HeadWait::ForCi, HeadWait::ForCi, HeadWait::ForLanding, HeadWait::InReview];
 
         self::assertTrue($cap->admitsABuildBeside($headsInFlight));
@@ -53,45 +51,34 @@ final class HeadsInFlightLimitTest extends TestCase
         self::assertTrue($limit->admitsABuildBeside(0));
     }
 
-    public function testTheDefaultLimitIsTwiceTheReviewCap(): void
+    public function testALimitOfZeroAdmitsABuildAtAnyCountOfHeads(): void
     {
-        $limit = HeadsInFlightLimit::twiceThe(new ReviewCap(3));
+        $limit = new HeadsInFlightLimit(0);
 
-        self::assertSame(6, $limit->heads);
+        self::assertTrue($limit->isOff());
+        self::assertTrue($limit->admitsABuildBeside(0));
+        self::assertTrue($limit->admitsABuildBeside(PHP_INT_MAX));
     }
 
-    public function testALimitOfOneHeadIsAccepted(): void
+    public function testALimitOfOneHeadIsOn(): void
     {
         $limit = new HeadsInFlightLimit(1);
 
-        self::assertSame(1, $limit->heads);
-    }
-
-    public function testALimitOfNoHeadIsRefused(): void
-    {
-        try {
-            new HeadsInFlightLimit(0);
-        } catch (HeadsInFlightLimitMustBePositive $refused) {
-            self::assertSame('The limit on heads in flight must allow at least one head, 0 given.', $refused->getMessage());
-
-            return;
-        }
-
-        self::fail('A limit of no head was accepted.');
+        self::assertFalse($limit->isOff());
+        self::assertFalse($limit->admitsABuildBeside(1));
     }
 
     public function testANegativeLimitIsRefused(): void
     {
-        $this->expectException(HeadsInFlightLimitMustBePositive::class);
+        try {
+            new HeadsInFlightLimit(-1);
+        } catch (HeadsInFlightLimitMustNotBeNegative $refused) {
+            self::assertSame('The limit on heads in flight must be 0 (off) or more, -1 given.', $refused->getMessage());
 
-        new HeadsInFlightLimit(-1);
-    }
+            return;
+        }
 
-    public function testADefaultTooLargeToHoldIsRefusedAsADomainError(): void
-    {
-        $this->expectException(ReviewCapTooLargeToDouble::class);
-
-        HeadsInFlightLimit::twiceThe(new ReviewCap(intdiv(PHP_INT_MAX, 2) + 1));
+        self::fail('A negative limit was accepted.');
     }
 
     public function testANegativeCountOfHeadsInFlightIsRefused(): void

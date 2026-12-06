@@ -25,6 +25,8 @@ final class RecordedPullRequestBranches implements PullRequestBranches
     // The body a pull request has when the branches are read, when a test edits it after the issue listing; the listed body otherwise.
     /** @var array<int, string> */
     public array $bodyOf = [];
+    /** @var list<int> */
+    public array $drafts = [];
     public ?ForgeReadFailed $failure = null;
     public ?Closure $during = null;
 
@@ -56,6 +58,6 @@ final class RecordedPullRequestBranches implements PullRequestBranches
         $pulls = array_filter($this->issues->lastListed, fn (ListedIssue $issue): bool => $issue->isPullRequest && !in_array($issue->number, $this->leftOut, true));
         ksort($pulls);
 
-        return array_values(array_map(fn (ListedIssue $pull): BranchPullRequest => new BranchPullRequest($pull->number, $this->branchOf[$pull->number] ?? 'chore/tidy-up', $pull->author, $this->updatedAtOf[$pull->number] ?? $pull->updatedAt, $this->bodyOf[$pull->number] ?? $pull->body, 'https://github.com/acme/app/pull/'.$pull->number, new CommitId(str_repeat('a', 40))), $pulls));
+        return array_values(array_map(fn (ListedIssue $pull): BranchPullRequest => new BranchPullRequest($pull->number, $this->branchOf[$pull->number] ?? 'chore/tidy-up', $pull->author, $this->updatedAtOf[$pull->number] ?? $pull->updatedAt, $this->bodyOf[$pull->number] ?? $pull->body, 'https://github.com/acme/app/pull/'.$pull->number, new CommitId(str_repeat('a', 40)), in_array($pull->number, $this->drafts, true)), $pulls));
     }
 }
