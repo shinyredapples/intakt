@@ -45,7 +45,7 @@ While the recording plays, a caption bar at the bottom of every page says what i
 2. The reviewers read it.
 3. The first findings come in.
 4. The owl weighs them.
-5. The round is judged, with its list of what to fix.
+5. The round is checked, with its list of what to fix.
 
 On a desktop you can pause the caption. It closes by itself eight seconds after the last stage, or you can close it.
 

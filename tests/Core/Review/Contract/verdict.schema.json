@@ -55,6 +55,7 @@
                         "type": "string",
                         "enum": [
                             "builder",
+                            "developer",
                             "owner"
                         ]
                     },

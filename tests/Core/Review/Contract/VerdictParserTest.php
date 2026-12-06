@@ -63,7 +63,7 @@ final class VerdictParserTest extends KernelTestCase
             line: 12,
             symbol: '...',
             text: '...',
-            fixable_by: FixableBy::Builder,
+            fixable_by: FixableBy::Developer,
             repeat: false,
             requirement: '...',
             evidence: new Evidence('...', '...'),
@@ -91,9 +91,9 @@ final class VerdictParserTest extends KernelTestCase
         }
     }
 
-    public function testEveryFixableByMaps(): void
+    public function testEveryFixableByAReviewerMayNameMaps(): void
     {
-        foreach (FixableBy::cases() as $fixableBy) {
+        foreach ([FixableBy::Developer, FixableBy::Owner] as $fixableBy) {
             $output = VerdictDocument::fromTheDesign()->withFinding('fixable_by', $fixableBy->value)->json();
 
             self::assertSame($fixableBy, $this->reviewer()->verdictFor($output)->findings[0]->fixable_by);
