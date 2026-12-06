@@ -1910,6 +1910,26 @@ final class BuildTaskTest extends TestCase
         self::assertSame($moved, $this->remoteTip());
     }
 
+    // Regression: the branch goes while the build job runs and a mirror refresh prunes it before the hand-back check, so the check reads no pushed branch at all.
+    public function testAReworkWhoseBranchWasDeletedAndPrunedFromTheMirrorBeforeTheHandBackCheckPushesNothingAndDoesNotRecreateTheBranch(): void
+    {
+        $ledger = new InMemoryLedger();
+        $this->sentBack($ledger);
+        $request = $this->reworkRequest();
+        $before = count($ledger->kinds());
+        $this->runner = $this->runnerAfterWhich($this->reworkingRunner(), function () use ($request): void {
+            $this->git(['update-ref', '-d', 'refs/heads/feat/task'], $this->remote->path);
+            $this->checkout()->refreshMirror($request->project, $request->remote);
+        });
+
+        $outcome = $this->reworkOf($ledger)->rework($request, Issues::task(7), $this->reworkInput());
+
+        self::assertSame(BuildStep::HandBackCheck, $outcome->last);
+        self::assertStringContainsString('not on the sent-back head', (string) $outcome->failure);
+        self::assertNull($this->remoteTip());
+        self::assertNotContains(LedgerEventKind::PushIntended, array_slice($ledger->kinds(), $before));
+    }
+
     // Regression: the branch moved after the decision accepted its head and before the clone, so feedback on that head must not reach a build of the later one.
     public function testAReworkWhoseBranchMovedAfterItsHeadWasAcceptedEndsAtTheCloneStepAndStartsNoBuildJob(): void
     {

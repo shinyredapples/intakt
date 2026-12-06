@@ -67,6 +67,22 @@ final class PushBranchLeaseTest extends TestCase
         self::assertNull($this->scenario->remoteTip());
     }
 
+    public function testAHeadCheckedOnABaseThatIsGoneFromTheRemoteIsRefusedAndTheBranchIsNotRecreated(): void
+    {
+        $push = $this->scenario->push();
+        $first = $this->branchOf($push->push($this->scenario->request()));
+        $next = $this->scenario->commitOnTheBranch('d.txt', "four\n");
+        $this->scenario->deleteRemoteBranch();
+
+        $this->expectExceptionObject(BranchNotPushed::because('the remote branch '.PushScenario::BRANCH.' moved since the hand-back was checked'));
+
+        try {
+            (void) $push->push($this->scenario->request($first->head, $next));
+        } finally {
+            self::assertNull($this->scenario->remoteTip());
+        }
+    }
+
     public function testAHeadOnTopOfThePushedOneIsPushedWhenTheBranchStaysPut(): void
     {
         $push = $this->scenario->push();
