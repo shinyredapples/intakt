@@ -86,9 +86,10 @@ final readonly class GitHubIssueHistories implements IssueHistories
             throw new ForgeReadFailed(sprintf('GitHub changed #%d after it was listed, so its history may be of other text and labels.', $number));
         }
 
+        $editor = $this->lastEditorOf($issue);
         [$applied, $removed] = $this->labelEventsOf($issue);
 
-        return new IssueHistory($this->lastEditorOf($issue), $applied, $this->bodyOf($issue), $this->currentLabelsOf($issue), $removed);
+        return new IssueHistory($editor, $applied, $this->bodyOf($issue), $this->currentLabelsOf($issue), $removed);
     }
 
     /**
