@@ -27,7 +27,7 @@ final readonly class Walk
     /**
      * @return list<string>
      */
-    public function urgentFirst(): array
+    private function urgentFirst(): array
     {
         return [...$this->urgentContenders(), ...array_values(array_diff($this->contenders, $this->urgentContenders()))];
     }
