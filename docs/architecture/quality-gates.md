@@ -347,7 +347,7 @@ Command service "x" of <Class> is tagged console.command with the command "n", w
 Command service "x" of <Class> is tagged console.command with a command name that is not a string (int). Declare the name in #[AsCommand(name: ...)] or its aliases, and remove it from config or write it there as a string that matches.
 ```
 
-A console that does not boot or prints no JSON fails the gate, named as for routes: by its nonzero exit code alone. A run reading the attributes that exits nonzero fails it too, named by that exit code alone, and one that writes no answer or no attribute names fails it with a fixed message.
+A console that does not boot or prints no JSON fails the gate, named as for routes: by its nonzero exit code alone. A run reading the attributes that exits nonzero fails it too, named by that exit code (with only PHP's own `Cannot redeclare` or `Cannot declare` error added, as for routes), and one that writes no answer or no attribute names fails it with a fixed message.
 
 Tests in `tests/Gates/RegistrationGateTest.php`:
 
