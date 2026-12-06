@@ -50,7 +50,7 @@ final class RepeatedChangeTest extends TestCase
 
     public function testRunsWhereOnlyOneRaisesAFalseAlarmDoNotAgree(): void
     {
-        $alarm = new RunVerdict(true, [], [], [new Finding('F1', Severity::P2, 'src/total.js', 4, null, 'Wrong.', FixableBy::Developer, false, null, null)], [], null);
+        $alarm = new RunVerdict(true, [], [], [new Finding('F1', Severity::P2, 'src/total.js', 4, null, 'Wrong.', FixableBy::Builder, false, null, null)], [], null);
 
         $change = new RepeatedChange('round-total', [$this->benchRun(Decision::Approve, $this->caught([])), $this->benchRun(Decision::Approve, $alarm)]);
 

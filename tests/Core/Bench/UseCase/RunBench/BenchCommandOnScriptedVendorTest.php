@@ -178,7 +178,7 @@ final class BenchCommandOnScriptedVendorTest extends KernelTestCase
     {
         $planted = Expectations::fromJson(new Filesystem()->readFile(self::FIXTURES.'/bench/free-shipping/expectations.json'))->defects[0];
 
-        return new VerdictPerRole([self::CORRECTNESS => new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, $planted->file, $planted->from, null, 'Off by one.', FixableBy::Developer, false, null, null)], [], [])]);
+        return new VerdictPerRole([self::CORRECTNESS => new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, $planted->file, $planted->from, null, 'Off by one.', FixableBy::Builder, false, null, null)], [], [])]);
     }
 
     // The demo project's roles and tiers, so the reviewers are named here as in the README's table.

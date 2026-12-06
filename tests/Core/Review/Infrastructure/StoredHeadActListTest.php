@@ -68,7 +68,7 @@ final class StoredHeadActListTest extends KernelTestCase
 
     private function changes(): Verdict
     {
-        return new Verdict(Decision::Changes, [new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Developer, false, null, null)], [], []);
+        return new Verdict(Decision::Changes, [new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Builder, false, null, null)], [], []);
     }
 
     // Published as PublishVerdictHandler records a write the forge took, because only a published round asks for changes.

@@ -64,7 +64,7 @@ final class ReviewReportTest extends TestCase
 
     public function testAnActEntryThatMergesFindingsNamesTheIdsOfTheMergedFindings(): void
     {
-        $merged = new Finding('F1', Severity::P1, 'src/Feature.php', 3, null, 'Missing check.', FixableBy::Developer, false, null, null)->withMerged(new FindingIds('F2', 'F4'));
+        $merged = new Finding('F1', Severity::P1, 'src/Feature.php', 3, null, 'Missing check.', FixableBy::Builder, false, null, null)->withMerged(new FindingIds('F2', 'F4'));
         $review = $this->review(Decision::Changes);
 
         $lines = $this->report()->asLines(new ChangeReview($review->roundId, $review->round, $review->decision, $review->verdicts, [$merged], $review->tokens, $review->cost, $review->reasons));
@@ -272,7 +272,7 @@ final class ReviewReportTest extends TestCase
 
     private function noted(string $note): Finding
     {
-        return new Finding('F1', Severity::P1, 'src/Feature.php', 3, null, 'Missing check.', FixableBy::Developer, false, null, null)->withJudgeNote($note);
+        return new Finding('F1', Severity::P1, 'src/Feature.php', 3, null, 'Missing check.', FixableBy::Builder, false, null, null)->withJudgeNote($note);
     }
 
     private function reviewOf(Finding $entry): ChangeReview
@@ -289,7 +289,7 @@ final class ReviewReportTest extends TestCase
 
     private function review(Decision $decision, ?RoundTokens $tokens = null, ?Cost $cost = null): ChangeReview
     {
-        $finding = new Finding('F1', Severity::P1, 'src/Feature.php', 3, null, 'Missing check.', FixableBy::Developer, false, null, null);
+        $finding = new Finding('F1', Severity::P1, 'src/Feature.php', 3, null, 'Missing check.', FixableBy::Builder, false, null, null);
         $verdicts = [
             new PanelVerdict(Tier::Strong, new Verdict(Decision::Changes, [$finding], [], [])),
             new PanelVerdict(Tier::Standard, new Verdict(Decision::Approve, [], [], [])),

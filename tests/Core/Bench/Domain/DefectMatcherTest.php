@@ -63,7 +63,7 @@ final class DefectMatcherTest extends TestCase
 
     public static function finding(?string $file, ?int $line): Finding
     {
-        return new Finding('F1', Severity::P2, $file, $line, null, 'Something is wrong.', FixableBy::Developer, false, null, null);
+        return new Finding('F1', Severity::P2, $file, $line, null, 'Something is wrong.', FixableBy::Builder, false, null, null);
     }
 
     private function defect(): PlantedDefect

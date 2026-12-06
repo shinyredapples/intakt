@@ -88,8 +88,8 @@ final class MergedActEntryPageTest extends WebTestCase
     // One change flagged at two lines of one hunk differs in place, so only the judge's link makes it one entry (decision D3 of #2334).
     public function testTwoReviewersReportingOneCauseInOneHunkShowOneEntryWithTheHigherSeverityInTheConsoleTheJsonAndOnThePage(): void
     {
-        $first = new Finding('A', Severity::P1, 'src/discount.js', 12, null, 'The discount now starts above 100.', FixableBy::Developer, false, null, null);
-        $second = new Finding('B', Severity::P2, 'src/discount.js', 14, null, 'An order of exactly 100 lost its discount.', FixableBy::Developer, false, null, null);
+        $first = new Finding('A', Severity::P1, 'src/discount.js', 12, null, 'The discount now starts above 100.', FixableBy::Builder, false, null, null);
+        $second = new Finding('B', Severity::P2, 'src/discount.js', 14, null, 'An order of exactly 100 lost its discount.', FixableBy::Builder, false, null, null);
         $judgement = new Judgement([new JudgedFinding('F1', Mark::Act), new JudgedFinding('F2', Mark::Act, 'F1')]);
 
         $review = $this->reviewed([$second, $first], $judgement, self::DISCOUNT_DIFF);
@@ -104,8 +104,8 @@ final class MergedActEntryPageTest extends WebTestCase
 
     public function testTwoFindingsTheJudgeLinksInTwoHunksStayTwoEntries(): void
     {
-        $first = new Finding('A', Severity::P1, 'src/discount.js', 12, null, 'Text of A.', FixableBy::Developer, false, null, null);
-        $second = new Finding('B', Severity::P2, 'src/discount.js', 41, null, 'Text of B.', FixableBy::Developer, false, null, null);
+        $first = new Finding('A', Severity::P1, 'src/discount.js', 12, null, 'Text of A.', FixableBy::Builder, false, null, null);
+        $second = new Finding('B', Severity::P2, 'src/discount.js', 41, null, 'Text of B.', FixableBy::Builder, false, null, null);
 
         $review = $this->reviewed([$first, $second], new Judgement([new JudgedFinding('F1', Mark::Act), new JudgedFinding('F2', Mark::Act, 'F1')]), self::DISCOUNT_DIFF);
         $page = $this->browser->request('GET', '/reviews/'.$review->roundId.'/record');
@@ -129,8 +129,8 @@ final class MergedActEntryPageTest extends WebTestCase
     // The symbol is place, because only a quote is checked against the change, so a finding with an absent symbol and no quote must reach the judge.
     public function testAFindingQuotingAnAbsentNameShowsItsReasonAndOneWithOnlyAnAbsentSymbolIsJudged(): void
     {
-        $dropped = new Finding('A', Severity::P2, 'src/A.php', 9, null, 'Call `ghostName` first.', FixableBy::Developer, false, null, null);
-        $judged = new Finding('B', Severity::P1, 'src/B.php', 12, 'ghostSymbol', 'Take the lock first.', FixableBy::Developer, false, null, null);
+        $dropped = new Finding('A', Severity::P2, 'src/A.php', 9, null, 'Call `ghostName` first.', FixableBy::Builder, false, null, null);
+        $judged = new Finding('B', Severity::P1, 'src/B.php', 12, 'ghostSymbol', 'Take the lock first.', FixableBy::Builder, false, null, null);
         $review = $this->reviewed([$dropped, $judged]);
 
         $page = $this->browser->request('GET', '/reviews/'.$review->roundId.'/record');
@@ -155,7 +155,7 @@ final class MergedActEntryPageTest extends WebTestCase
 
     private function findingAt(string $id, Severity $severity): Finding
     {
-        return new Finding($id, $severity, 'src/A.php', 7, null, 'Text of '.$id.'.', FixableBy::Developer, false, null, null);
+        return new Finding($id, $severity, 'src/A.php', 7, null, 'Text of '.$id.'.', FixableBy::Builder, false, null, null);
     }
 
     /**

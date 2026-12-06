@@ -64,13 +64,13 @@ final class TechnicalWriterLaneTest extends KernelTestCase
 
     public function testAProposalOfTheTechnicalWriterIsRecordedAsAnOwnersP3(): void
     {
-        $proposal = new Finding('F1', Severity::P1, 'docs/user/README.md', 1, null, 'Split the chapter.', FixableBy::Developer, false, 'Proposal: user guide structure', null);
+        $proposal = new Finding('F1', Severity::P1, 'docs/user/README.md', 1, null, 'Split the chapter.', FixableBy::Builder, false, 'Proposal: user guide structure', null);
 
         $this->deliverAll(new Verdict(Decision::Changes, [$proposal], [], []));
 
         $stored = array_map(static fn ($tracked): array => [$tracked->latest->severity, $tracked->latest->fixable_by], $this->fixture->storedFindings(RoundFixture::CHANGE));
         self::assertContains([Severity::P3, FixableBy::Owner], $stored);
-        self::assertNotContains([Severity::P1, FixableBy::Developer], $stored);
+        self::assertNotContains([Severity::P1, FixableBy::Builder], $stored);
     }
 
     public function testTheTechnicalWriterIsGivenOnlyTheOpenFindingsOnPagesAndCannotCloseOneOnCode(): void
@@ -104,7 +104,7 @@ final class TechnicalWriterLaneTest extends KernelTestCase
 
     public function testAFindingOfTheTechnicalWriterWithoutAFileStoresNothing(): void
     {
-        $this->deliverAll(new Verdict(Decision::Changes, [new Finding('X', Severity::P1, null, null, null, 'Wrong.', FixableBy::Developer, false, 'SOLID', null)], [], []));
+        $this->deliverAll(new Verdict(Decision::Changes, [new Finding('X', Severity::P1, null, null, null, 'Wrong.', FixableBy::Builder, false, 'SOLID', null)], [], []));
 
         self::assertSame([], $this->fixture->storedFindings(RoundFixture::CHANGE));
         self::assertSame(self::OFF_THE_PAGES, $this->writersFailure());
@@ -133,17 +133,17 @@ final class TechnicalWriterLaneTest extends KernelTestCase
      */
     public static function repeatsThatDropTheOwnerRouting(): iterable
     {
-        yield 'no proposal marker, builder' => ['SOLID', FixableBy::Developer];
+        yield 'no proposal marker, builder' => ['SOLID', FixableBy::Builder];
         yield 'no proposal marker, owner' => ['SOLID', FixableBy::Owner];
-        yield 'no requirement, builder' => [null, FixableBy::Developer];
+        yield 'no requirement, builder' => [null, FixableBy::Builder];
         yield 'proposal marker kept, owner' => ['Proposal: user guide structure', FixableBy::Owner];
-        yield 'proposal marker kept, builder' => ['Proposal: user guide structure', FixableBy::Developer];
+        yield 'proposal marker kept, builder' => ['Proposal: user guide structure', FixableBy::Builder];
     }
 
     #[DataProvider('repeatsThatDropTheOwnerRouting')]
     public function testARepeatOfAnOpenOwnerProposalKeepsItsOwnerRoutingWhateverTheModelWrote(?string $requirement, FixableBy $fixableBy): void
     {
-        $this->deliverAll(new Verdict(Decision::Changes, [new Finding('X', Severity::P1, 'docs/user/cart.md', 1, null, 'Split the chapter.', FixableBy::Developer, false, 'Proposal: user guide structure', null)], [], []));
+        $this->deliverAll(new Verdict(Decision::Changes, [new Finding('X', Severity::P1, 'docs/user/cart.md', 1, null, 'Split the chapter.', FixableBy::Builder, false, 'Proposal: user guide structure', null)], [], []));
         $this->startRound();
 
         $this->deliverAll(new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'docs/user/cart.md', 1, null, 'Split the chapter now.', $fixableBy, true, $requirement, null)], [], []));
@@ -154,10 +154,10 @@ final class TechnicalWriterLaneTest extends KernelTestCase
 
     public function testARepeatOfACodeReviewerKeepsTheOwnerRoutingOfAnOpenProposal(): void
     {
-        $this->deliverAll(new Verdict(Decision::Changes, [new Finding('X', Severity::P1, 'docs/user/cart.md', 1, null, 'Split the chapter.', FixableBy::Developer, false, 'Proposal: user guide structure', null)], [], []));
+        $this->deliverAll(new Verdict(Decision::Changes, [new Finding('X', Severity::P1, 'docs/user/cart.md', 1, null, 'Split the chapter.', FixableBy::Builder, false, 'Proposal: user guide structure', null)], [], []));
         $this->startRound();
 
-        $this->deliverAll(new Verdict(Decision::Approve, [], [], []), new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'docs/user/cart.md', 1, null, 'Split it now.', FixableBy::Developer, true, 'SOLID', null)], [], []));
+        $this->deliverAll(new Verdict(Decision::Approve, [], [], []), new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'docs/user/cart.md', 1, null, 'Split it now.', FixableBy::Builder, true, 'SOLID', null)], [], []));
 
         self::assertSame([[Severity::P3, FixableBy::Owner, true]], array_map(static fn (TrackedFinding $tracked): array => [$tracked->latest->severity, $tracked->latest->fixable_by, $tracked->latest->proposesToOwner()], $this->fixture->storedFindings(RoundFixture::CHANGE)));
     }
@@ -175,7 +175,7 @@ final class TechnicalWriterLaneTest extends KernelTestCase
         $this->deliverAll(new Verdict(Decision::Approve, [], [], []), new Verdict(Decision::Changes, [$this->blockingAt('docs/user/cart.md')], [], []));
         $this->startRound();
 
-        $this->deliverAll(new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'docs/user/cart.md', 1, null, 'Split the chapter.', FixableBy::Developer, true, 'Proposal: user guide structure', null)], [], []));
+        $this->deliverAll(new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'docs/user/cart.md', 1, null, 'Split the chapter.', FixableBy::Builder, true, 'Proposal: user guide structure', null)], [], []));
 
         self::assertSame(self::REPEATED_PROPOSAL, $this->writersFailure());
     }
@@ -185,7 +185,7 @@ final class TechnicalWriterLaneTest extends KernelTestCase
         $this->deliverAll(new Verdict(Decision::Approve, [], [], []), new Verdict(Decision::Changes, [$this->blockingAt('docs/user/cart.md')], [], []));
         $this->startRound();
 
-        $this->deliverAll(new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'src/Cart.php', 1, null, 'Still wrong.', FixableBy::Developer, true, 'SOLID', null)], [], []));
+        $this->deliverAll(new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'src/Cart.php', 1, null, 'Still wrong.', FixableBy::Builder, true, 'SOLID', null)], [], []));
 
         self::assertSame(self::OFF_THE_PAGES, $this->writersFailure());
         self::assertSame(['docs/user/cart.md'], array_map(static fn (TrackedFinding $tracked): ?string => $tracked->latest->file, $this->fixture->storedFindings(RoundFixture::CHANGE)));
@@ -204,7 +204,7 @@ final class TechnicalWriterLaneTest extends KernelTestCase
         $this->deliverAll(new Verdict(Decision::Approve, [], [], []), new Verdict(Decision::Changes, [$this->blockingAt('docs/user/cart.md')], [], []));
         $this->startRound();
 
-        $this->deliverAll(new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'docs/user/cart.md', 1, null, 'Still wrong.', FixableBy::Developer, true, 'SOLID', null)], [], []));
+        $this->deliverAll(new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'docs/user/cart.md', 1, null, 'Still wrong.', FixableBy::Builder, true, 'SOLID', null)], [], []));
 
         self::assertNull($this->writersFailure());
         self::assertSame(['F1'], $this->stillOpen());
@@ -218,7 +218,7 @@ final class TechnicalWriterLaneTest extends KernelTestCase
 
     private function blockingAt(string $file): Finding
     {
-        return new Finding('X', Severity::P1, $file, 1, null, 'Wrong.', FixableBy::Developer, false, 'SOLID', null);
+        return new Finding('X', Severity::P1, $file, 1, null, 'Wrong.', FixableBy::Builder, false, 'SOLID', null);
     }
 
     private function startRound(): void

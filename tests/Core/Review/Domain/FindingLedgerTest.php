@@ -54,7 +54,7 @@ final class FindingLedgerTest extends TestCase
             12,
             null,
             'A large cart loses its discount.',
-            FixableBy::Developer,
+            FixableBy::Builder,
             false,
             null,
             null,
@@ -286,7 +286,7 @@ final class FindingLedgerTest extends TestCase
      */
     public static function failedReviews(): iterable
     {
-        yield 'a recorded invalid output' => [new Verdict(Decision::Changes, [new Finding(Verdict::INVALID_OUTPUT, Severity::P1, null, null, null, 'Broken.', FixableBy::Developer, false, null, null)], [], [])];
+        yield 'a recorded invalid output' => [new Verdict(Decision::Changes, [new Finding(Verdict::INVALID_OUTPUT, Severity::P1, null, null, null, 'Broken.', FixableBy::Builder, false, null, null)], [], [])];
         yield 'incomplete stream' => [Verdict::incompleteStream('the stream ended.', new Evidence('the call to anthropic, model big', 'cut by: platform'))];
         yield 'unread approval' => [Verdict::unreadApproval()];
         yield 'no tools' => [Verdict::noTools()];
@@ -464,6 +464,6 @@ final class FindingLedgerTest extends TestCase
 
     private function finding(string $id, bool $repeat = false, Severity $severity = Severity::P2): Finding
     {
-        return new Finding($id, $severity, 'src/A.php', 3, null, 'Text '.$id, FixableBy::Developer, $repeat, null, null);
+        return new Finding($id, $severity, 'src/A.php', 3, null, 'Text '.$id, FixableBy::Builder, $repeat, null, null);
     }
 }

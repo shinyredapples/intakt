@@ -605,8 +605,8 @@ final class ReviewersAgreeTest extends TestCase
     public function testFindingsThatDifferInSeverityOrFileAreNotLinked(): void
     {
         $text = 'The total skips the discount.';
-        $lessUrgent = new Finding('F2', Severity::P2, 'src/Cart.php', 3, null, $text, FixableBy::Developer, false, null, null);
-        $elsewhere = new Finding('F3', Severity::P1, 'src/Order.php', 3, null, $text, FixableBy::Developer, false, null, null);
+        $lessUrgent = new Finding('F2', Severity::P2, 'src/Cart.php', 3, null, $text, FixableBy::Builder, false, null, null);
+        $elsewhere = new Finding('F3', Severity::P1, 'src/Order.php', 3, null, $text, FixableBy::Builder, false, null, null);
 
         self::assertSame([], iterator_to_array(new ReviewersAgree()->sameCauses([$this->findingAt('F1', 3, $text), $lessUrgent, $elsewhere])));
     }
@@ -620,7 +620,7 @@ final class ReviewersAgreeTest extends TestCase
 
     private function findingAt(string $id, int $line, string $text): Finding
     {
-        return new Finding($id, Severity::P1, 'src/Cart.php', $line, null, $text, FixableBy::Developer, false, null, null);
+        return new Finding($id, Severity::P1, 'src/Cart.php', $line, null, $text, FixableBy::Builder, false, null, null);
     }
 
     private function approval(): Verdict
@@ -645,7 +645,7 @@ final class ReviewersAgreeTest extends TestCase
             line: 12,
             symbol: null,
             text: $text,
-            fixable_by: FixableBy::Developer,
+            fixable_by: FixableBy::Builder,
             repeat: false,
             requirement: null,
             evidence: null,

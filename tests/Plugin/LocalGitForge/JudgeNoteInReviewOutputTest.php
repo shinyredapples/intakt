@@ -98,8 +98,8 @@ final class JudgeNoteInReviewOutputTest extends KernelTestCase
     private function reviewersReporting(Severity $second): Vendor
     {
         return new VerdictPerRole([
-            'Look at part 1.' => new Verdict(Decision::Changes, [new Finding('A', Severity::P1, 'src/A.php', 7, null, 'Text of A.', FixableBy::Developer, false, null, null)], [], []),
-            'Look at part 2.' => new Verdict(Decision::Changes, [new Finding('B', $second, 'src/A.php', 9, null, 'Text of B.', FixableBy::Developer, false, null, null)], [], []),
+            'Look at part 1.' => new Verdict(Decision::Changes, [new Finding('A', Severity::P1, 'src/A.php', 7, null, 'Text of A.', FixableBy::Builder, false, null, null)], [], []),
+            'Look at part 2.' => new Verdict(Decision::Changes, [new Finding('B', $second, 'src/A.php', 9, null, 'Text of B.', FixableBy::Builder, false, null, null)], [], []),
         ]);
     }
 

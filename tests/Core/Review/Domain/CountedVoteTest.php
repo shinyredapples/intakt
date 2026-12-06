@@ -92,7 +92,7 @@ final class CountedVoteTest extends TestCase
 
     public function testARepeatOfAShownIdIsFoundUnderThatIdThoughAnotherReviewersTextWasKept(): void
     {
-        $repeat = new Finding('F4', Severity::P3, null, null, null, 'My words.', FixableBy::Developer, true, null, null);
+        $repeat = new Finding('F4', Severity::P3, null, null, null, 'My words.', FixableBy::Builder, true, null, null);
 
         $vote = $this->countedShowing(['F4'], [$this->finding('F4', Severity::P3, 'Other words.')], ['F4' => Mark::Act])->of($this->changes($repeat));
 
@@ -101,8 +101,8 @@ final class CountedVoteTest extends TestCase
 
     public function testADeferredRepeatCountsAsApprovalThoughAFindingOfTheSameTextIsOnTheActList(): void
     {
-        $repeat = new Finding('F1', Severity::P3, null, null, null, 'Rename the helper.', FixableBy::Developer, true, null, null);
-        $another = new Finding('F2', Severity::P3, null, null, null, 'Rename the helper.', FixableBy::Developer, false, null, null);
+        $repeat = new Finding('F1', Severity::P3, null, null, null, 'Rename the helper.', FixableBy::Builder, true, null, null);
+        $another = new Finding('F2', Severity::P3, null, null, null, 'Rename the helper.', FixableBy::Builder, false, null, null);
 
         $vote = $this->countedShowing(['F1'], [$repeat, $another], ['F1' => Mark::Defer, 'F2' => Mark::Act])->of($this->changes($repeat));
 
@@ -111,7 +111,7 @@ final class CountedVoteTest extends TestCase
 
     public function testARepeatNamingAnIdNotShownIsMatchedByItsPlaceAndText(): void
     {
-        $guessed = new Finding('F1', Severity::P3, 'src/A.php', 7, null, 'One.', FixableBy::Developer, true, null, null);
+        $guessed = new Finding('F1', Severity::P3, 'src/A.php', 7, null, 'One.', FixableBy::Builder, true, null, null);
         $reported = [$this->finding('F1', Severity::P3, 'Other.'), $this->finding('F2', Severity::P3, 'One.')];
 
         $vote = $this->counted($reported, ['F1' => Mark::Defer, 'F2' => Mark::Act])->of($this->changes($guessed));
@@ -204,8 +204,8 @@ final class CountedVoteTest extends TestCase
 
     public function testADeferredP3CountsAsApprovalThoughAnotherReviewersP3OfTheSameTextCitingAnotherRequirementIsOnTheActList(): void
     {
-        $deferred = new Finding('A', Severity::P3, 'src/A.php', 5, null, 'Rename the helper.', FixableBy::Developer, false, 'Local cleanup', null);
-        $acted = new Finding('B', Severity::P3, 'src/A.php', 5, null, 'Rename the helper.', FixableBy::Developer, false, 'Required naming rule', null);
+        $deferred = new Finding('A', Severity::P3, 'src/A.php', 5, null, 'Rename the helper.', FixableBy::Builder, false, 'Local cleanup', null);
+        $acted = new Finding('B', Severity::P3, 'src/A.php', 5, null, 'Rename the helper.', FixableBy::Builder, false, 'Required naming rule', null);
         $vote = $this->counted([$deferred->withId('F1'), $acted->withId('F2')], ['F1' => Mark::Defer, 'F2' => Mark::Act]);
 
         self::assertSame(Decision::Approve, $vote->of($this->changes($deferred)));
@@ -214,8 +214,8 @@ final class CountedVoteTest extends TestCase
 
     public function testADeferredP3CountsAsApprovalThoughAnotherReviewersP3DifferingOnlyInEvidenceIsOnTheActList(): void
     {
-        $deferred = new Finding('a', Severity::P3, 'src/A.php', 5, null, 'Handle an empty result.', FixableBy::Developer, false, null, null);
-        $acted = new Finding('b', Severity::P3, 'src/A.php', 5, null, 'Handle an empty result.', FixableBy::Developer, false, null, new Evidence('EmptyResultTest.php', 'Expected [] but got null'));
+        $deferred = new Finding('a', Severity::P3, 'src/A.php', 5, null, 'Handle an empty result.', FixableBy::Builder, false, null, null);
+        $acted = new Finding('b', Severity::P3, 'src/A.php', 5, null, 'Handle an empty result.', FixableBy::Builder, false, null, new Evidence('EmptyResultTest.php', 'Expected [] but got null'));
 
         [$first, $second, $vote] = $this->countedFromLedger($deferred, $acted);
 
@@ -225,8 +225,8 @@ final class CountedVoteTest extends TestCase
 
     public function testADeferredP3CountsAsApprovalThoughAnotherReviewersP3DifferingOnlyInRegressionIsOnTheActList(): void
     {
-        $deferred = new Finding('a', Severity::P3, 'src/A.php', 5, null, 'Handle an empty result.', FixableBy::Developer, false, null, null);
-        $acted = new Finding('b', Severity::P3, 'src/A.php', 5, null, 'Handle an empty result.', FixableBy::Developer, false, null, null, true);
+        $deferred = new Finding('a', Severity::P3, 'src/A.php', 5, null, 'Handle an empty result.', FixableBy::Builder, false, null, null);
+        $acted = new Finding('b', Severity::P3, 'src/A.php', 5, null, 'Handle an empty result.', FixableBy::Builder, false, null, null, true);
 
         [$first, $second, $vote] = $this->countedFromLedger($deferred, $acted);
 
@@ -286,7 +286,7 @@ final class CountedVoteTest extends TestCase
 
     private function finding(string $id, Severity $severity, string $text): Finding
     {
-        return new Finding($id, $severity, 'src/A.php', 7, null, $text, FixableBy::Developer, false, null, null);
+        return new Finding($id, $severity, 'src/A.php', 7, null, $text, FixableBy::Builder, false, null, null);
     }
 
     /**
