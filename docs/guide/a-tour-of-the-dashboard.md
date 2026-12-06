@@ -245,7 +245,7 @@ On a wide screen the Timeline and the Live log sit side by side, and on a very w
 
 ## Waiting on you
 
-This is the only column that needs you. Its cards and the notifications on your phone are planned: today no card waits in it, and what waits for you (usage outages and handed-over tasks) is listed on the Waiting on you page (below). Once they come, a card here and a notification on your phone are the same thing: each card was sent to you once, and nothing is sent that has no card. Each card says exactly what to do, with a link: the label to add, the text to post, the setting to change. Typical cards:
+This is the only column that needs you. Its cards and phone notifications are planned: today what waits for you (usage outages and handed-over tasks) is listed on the Waiting on you page. A card here and a phone notification will be the same thing: each card is sent once, nothing without a card. Each card says what to do, with a link: the label to add, the text to post, the setting to change. Typical cards:
 - a question a Developer asked;
 - a plan to approve;
 - a change to the project's rules that only you may approve;
@@ -256,15 +256,15 @@ This is the only column that needs you. Its cards and the notifications on your 
 
 Anything Intakt or its Maintainer can settle never shows up here.
 
-**The Waiting on you page.** **Waiting on you** in the menu opens a page with the octopus waiting at the top and how many things need you, then one card each, oldest first. Today it lists two kinds: a usage outage, when Intakt has not been able to read how much of an AI account's limit is used for 3 hours, and a handed-over task, when a pull request had its 3 rework runs and the task needs a person.
+**The Waiting on you page.** **Waiting on you** in the menu opens a page with the octopus waiting at the top and how many things need you, then one card each, oldest first. Today it lists two kinds: a usage outage, when Intakt has not read an AI account's usage for 3 hours, and a handed-over task, when a pull request used its 3 rework runs.
 
-A hand-over card shows the Developer (the beaver) and names the issue, its project and why it was handed over. It says that Intakt labelled the issue `intakt:needs-you` and commented once, but only after both are written; until then it says the hand-over is not finished, and the next rework request of that pull request finishes it. The card leaves when the task is built again.
+A hand-over card shows the Developer (the beaver), the issue, its project and the reason. It says the issue was labelled `intakt:needs-you` and commented on only once both are written; until then it says the hand-over is not finished, which the pull request's next rework request completes. It leaves when the task is built again.
 
-An outage card shows the Maintainer (the tortoise, with its name written beside it), says what is wrong, how long it has waited and what happens meanwhile (at most one call at a time starts on that account, and none while one of its windows stands at its limit, so builds queue), and offers one tap with a line saying what happens next: **Open the provider's status page** (or **See the queue on the board**, for a provider without one).
+An outage card shows the Maintainer (the tortoise, with its name written beside it), says what is wrong, how long it has waited and what happens meanwhile (builds queue), and offers one tap with a line saying what happens next: **Open the provider's status page** (or **See the queue on the board**, for a provider without one).
 
-You do not need to do anything else: readings usually come back by themselves, and the card says it leaves when they do. On a wide screen the button sits beside the words; on a narrower one it comes last. Once a newer reading of the account arrives, the item leaves the open page by itself; without live updates, it goes when the page next loads.
+Readings usually come back by themselves, and the card says it leaves when they do. A newer reading of the account removes the item from the open page by itself, or on the next load without live updates.
 
-If saving that end fails, the reading is not kept either, so the item stays and the next reading ends it. It stays off even if that reading is removed later, because Intakt keeps when the outage ended (only an outage that ended before Intakt kept these ends can come back). When nothing waits, the page says **Nothing needs you**. The cards of the other kinds above arrive later, and so does answering an item on the page itself.
+If saving that end fails, the reading is not kept either, so the item stays and the next reading ends it. It stays off even if that reading is removed later, because Intakt keeps when the outage ended. When nothing waits, the page says **Nothing needs you**. The cards of the other kinds above arrive later, and so does answering an item on the page itself.
 
 Two short panels sit beside the list on a wide screen and under it on a smaller one. **Meanwhile** shows what Intakt is doing while it waits for you: each review running now, with how long it has run and a link to watch it. Building tasks will show there too, later. **You handled today** lists what left the list today, with the time it left.
 
@@ -276,7 +276,7 @@ The review page keeps to one message. Its main view shows the task, the owl's ca
 
 ## Alerts and notifications
 
-Every event that might need attention is sorted by one question: who can act on it. The diagram, the delivery record and the fallback notifier below are planned; today a usage outage only appears on the Waiting on you page, and a handed-over task appears there and gets a label and one comment on its issue.
+Every event that might need attention is sorted by one question: who can act on it. The diagram, the delivery record and the fallback notifier below are planned; today outages and hand-overs appear on the Waiting on you page, and a hand-over also labels its issue and comments once.
 
 ```mermaid
 flowchart TD
