@@ -670,7 +670,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertSame([true, false], $this->pastTheReviewCap());
     }
 
-    // The walk's pick, the pass-over pick, the pick that offers task 7 again and ends the pass-over, and the urgent pick that ends the turn.
+    // Four picks, because a short listing costs one pick per normal task: the walk's, the pass-over's, the one offering task 7 again that ends the pass-over, and the urgent pick that ends the turn.
     public function testAQueueListedShortUnderAFullReviewCapLeavesTheSlotFreeOnceTheSourceOffersAPassedOverTaskAgain(): void
     {
         $this->headsInFlight(HeadWait::ForReviewer, HeadWait::InReview);
@@ -1039,7 +1039,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         );
     }
 
-    // What the release before the mark does when a build ends and its slot takes a task: it frees the slot and claims it, leaving the mark as it is, and records a start naming no slot.
+    // Written as plain statements, because the release before the mark frees and claims a slot without touching the mark, and records a start naming no slot; this release's methods would clear the mark.
     private function olderReleaseStarts(int $slot, int $task): void
     {
         $this->connection()->executeStatement('UPDATE build_slot SET task = NULL, project = NULL, branch = NULL WHERE number = ?', [$slot]);
