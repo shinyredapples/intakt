@@ -8,7 +8,9 @@ use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\OutageNotice;
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Dashboard\Domain\Character;
+use Intakt\Core\Dashboard\Domain\HandOverItem;
 use Intakt\Core\Dashboard\Domain\WaitingItem;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -16,10 +18,26 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(WaitingItem::class)]
+#[UsesClass(HandOverItem::class)]
+#[UsesClass(OutcomeCause::class)]
 #[UsesClass(OutageNotice::class)]
 #[UsesClass(Account::class)]
 final class WaitingItemTest extends TestCase
 {
+    public function testAHandOverItemNamesItsTaskProjectAndCauseAndWaitsSinceItsHandOver(): void
+    {
+        $since = new DateTimeImmutable('2026-11-02T09:00:00+00:00');
+
+        $item = WaitingItem::ofHandOver(new HandOverItem('alpha', 7, OutcomeCause::ReviewCycles, $since));
+
+        self::assertSame(['Issue 7 of alpha was handed over to you (review_cycles)', 'alpha', $since, null, Character::Developer], [$item->lead, $item->project, $item->since, $item->link, $item->character]);
+    }
+
+    public function testAnOutageItemBelongsToNoProject(): void
+    {
+        self::assertNull(WaitingItem::ofOutage($this->outage(), null)->project);
+    }
+
     public function testAnOutageItemLinksToTheStatusPageItIsGiven(): void
     {
         $item = WaitingItem::ofOutage($this->outage(), 'https://status.example');

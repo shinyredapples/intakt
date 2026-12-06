@@ -13,7 +13,7 @@ Your first live review ran on one key. Now you want the real setup: two labs on 
 | `anthropic` | Claude through the API | `ANTHROPIC_API_KEY` |
 | `openai` | GPT through the API | `OPENAI_API_KEY` |
 | `openai_compatible` | any endpoint that speaks the OpenAI API, Hugging Face among them | `OPENAI_COMPATIBLE_BASE_URL` and `OPENAI_COMPATIBLE_API_KEY` |
-| `claude_code` | a reviewer or the judge on a Claude subscription | `CLAUDE_CODE_OAUTH_TOKEN` |
+| `claude_code` | a reviewer or the verdict step on a Claude subscription | `CLAUDE_CODE_OAUTH_TOKEN` |
 | `codex` | a reviewer on a Codex subscription | a login file, see the reference |
 
 A provider without its key is switched off, and Intakt still starts. Step 3 of the setup wizard, **Add an AI account**, lists each one, for example: Provider "openai" is disabled: set OPENAI_API_KEY to enable it.
