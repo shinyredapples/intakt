@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
+use Intakt\Core\Build\Contract\BuildStep;
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\UseCase\BuildTask\AcceptedChange;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
+use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
 use Intakt\Core\Build\UseCase\BuildTask\PushStep;
 use Intakt\Core\Git\Contract\BranchNotPushed;
 use Intakt\Core\Git\Contract\BranchPush;
@@ -14,9 +17,6 @@ use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\BuildCheckoutFailed;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
-use Intakt\Core\Build\Contract\BuildStep;
-use Intakt\Core\Build\Contract\OutcomeCause;
-use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
 use Intakt\Core\Git\Contract\MainConflicts;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\PushedBranch;

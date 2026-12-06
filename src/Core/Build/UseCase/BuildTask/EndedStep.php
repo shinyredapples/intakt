@@ -51,7 +51,14 @@ final readonly class EndedStep
     // The check job's seconds only for a pre-push check whose job ran, so the per-task count of full check runs reads them from the ledger.
     public static function ofPrePushCheck(PrePushResult $checked): self
     {
-        return new self(BuildStep::PrePushCheck, null === $checked->failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $checked->failure, null, checkSeconds: $checked->checkSeconds, cause: $checked->cause);
+        return new self(
+            BuildStep::PrePushCheck,
+            null === $checked->failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed,
+            $checked->failure,
+            null,
+            checkSeconds: $checked->checkSeconds,
+            cause: $checked->cause,
+        );
     }
 
     // For a head the checks refused, because a refused bundle and a check job's verdict are one outcome for a reader: the checks did not pass.
@@ -67,11 +74,11 @@ final readonly class EndedStep
 
     public static function of(BuildStep $step, ?string $failure, ?BuildStopCause $stopCause = null): self
     {
-        return new self($step, null === $failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $failure, $stopCause, cause: null === $stopCause ? null : OutcomeCause::ofStop($stopCause));
+        return new self($step, null === $failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $failure, $stopCause, cause: $stopCause instanceof BuildStopCause ? OutcomeCause::ofStop($stopCause) : null);
     }
 
     public static function ofBuildJob(?string $failure, BuildJobOutcome $job): self
     {
-        return new self(BuildStep::BuildJob, null === $failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $failure, $job->stopCause, $job->usage, cause: null === $job->stopCause ? null : OutcomeCause::ofStop($job->stopCause));
+        return new self(BuildStep::BuildJob, null === $failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $failure, $job->stopCause, $job->usage, cause: $job->stopCause instanceof BuildStopCause ? OutcomeCause::ofStop($job->stopCause) : null);
     }
 }

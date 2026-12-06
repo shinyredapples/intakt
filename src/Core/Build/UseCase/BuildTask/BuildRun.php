@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -28,7 +29,7 @@ final readonly class BuildRun
     // Because the task's title and body and a parked question are untrusted text, the payload names the task by its number only; check_seconds only in the row of a pre-push check whose job ran, so its presence is what marks a full check run.
     public function stepPayload(EndedStep $ended): string
     {
-        $cause = null === $ended->cause ? [] : ['cause' => $ended->cause->value];
+        $cause = $ended->cause instanceof OutcomeCause ? ['cause' => $ended->cause->value] : [];
         $checked = null === $ended->checkSeconds ? [] : ['check_seconds' => $ended->checkSeconds];
 
         return json_encode([
