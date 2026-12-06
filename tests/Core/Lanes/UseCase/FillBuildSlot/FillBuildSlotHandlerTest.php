@@ -16,6 +16,7 @@ use Intakt\Core\Lanes\Domain\BuildStart;
 use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
+use Intakt\Core\Lanes\Domain\ProjectsWithAShare;
 use Intakt\Core\Lanes\Domain\ShareStanding;
 use Intakt\Core\Lanes\Domain\WeeklyStarts;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
@@ -27,9 +28,11 @@ use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\SlotStillOutranked;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\Walk;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
+use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
@@ -46,6 +49,9 @@ use Symfony\Component\Messenger\Exception\RecoverableExceptionInterface;
 #[CoversClass(FillBuildSlotHandler::class)]
 #[CoversClass(Claim::class)]
 #[CoversClass(SlotStillOutranked::class)]
+#[CoversClass(Walk::class)]
+#[CoversClass(ProjectsWithAShare::class)]
+#[UsesClass(Task::class)]
 #[CoversClass(BuildSlots::class)]
 #[CoversClass(LaneTasks::class)]
 #[CoversClass(BuildSlot::class)]
@@ -307,7 +313,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertEquals([8], $this->heldBySlots());
     }
 
-    public function testTheSlotStopsAtTheFirstProjectThatOffersAnEligibleTaskAndAsksNoLaterProject(): void
+    public function testEachContenderIsAskedOnceInAWalkAndItsFirstPickIsClaimedWithoutAskingAgain(): void
     {
         $this->recordStarts('beta');
         $asked = [];
@@ -320,8 +326,129 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
 
         $this->fillAmong(1, $source, ['alpha' => 50, 'beta' => 50]);
 
-        self::assertSame(['alpha'], $asked);
+        self::assertSame(['alpha', 'beta'], $asked);
         self::assertEquals([7], $this->heldBySlots());
+    }
+
+    public function testAFillOfASlotAlreadyTakenAsksNoProjectForWork(): void
+    {
+        $shares = ['alpha' => 50, 'beta' => 50];
+        $this->fillAmong(1, $this->sourceByProject(['alpha' => $this->tasksNumbered(7)]), $shares);
+        $asked = [];
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static function (string $project) use (&$asked): WorkPick {
+            $asked[] = $project;
+
+            return WorkPick::picked(new Task(8, 'Task', null, null));
+        });
+
+        $this->fillAmong(1, $source, $shares);
+
+        self::assertSame([], $asked);
+        self::assertEquals([7], $this->heldBySlots());
+    }
+
+    public function testAnUrgentTaskOfTheProjectAheadOfItsShareTakesTheFreeSlotBeforeTheProjectBehind(): void
+    {
+        $this->recordStarts('alpha', 'alpha');
+
+        $this->fillAmong(1, $this->sourceByProject(['alpha' => [$this->urgent(7)], 'beta' => $this->tasksNumbered(8)]), ['alpha' => 50, 'beta' => 50]);
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame([3, 0], $this->startsThisWeekOf('alpha', 'beta'));
+    }
+
+    public function testAHighPriorityTaskOfTheProjectAheadOfItsShareWaitsForTheShareOrder(): void
+    {
+        $this->recordStarts('alpha', 'alpha');
+
+        $this->fillAmong(1, $this->sourceByProject(['alpha' => [new Task(7, 'Task 7', null, null, TaskPriority::High)], 'beta' => $this->tasksNumbered(8)]), ['alpha' => 50, 'beta' => 50]);
+
+        self::assertEquals([8], $this->heldBySlots());
+        self::assertSame([2, 1], $this->startsThisWeekOf('alpha', 'beta'));
+    }
+
+    public function testTwoProjectsOfferingUrgentTasksAreOrderedByTheirShareStanding(): void
+    {
+        $this->recordStarts('alpha', 'alpha');
+
+        $this->fillAmong(1, $this->sourceByProject(['alpha' => [$this->urgent(7)], 'beta' => [$this->urgent(8)], 'gamma' => $this->tasksNumbered(9)]), ['alpha' => 50, 'beta' => 50, 'gamma' => 50]);
+
+        self::assertEquals([8], $this->heldBySlots());
+    }
+
+    public function testTwoSlotsTakeTheUrgentTaskFirstAndThenTheShareOrder(): void
+    {
+        $this->recordStarts('alpha', 'alpha');
+        $byProject = ['alpha' => [$this->urgent(7), new Task(9, 'Task 9', null, null)], 'beta' => $this->tasksNumbered(8, 10)];
+
+        $this->fillAmong(1, $this->sourceByProject($byProject), ['alpha' => 50, 'beta' => 50]);
+        $this->fillAmong(2, $this->sourceByProject($byProject), ['alpha' => 50, 'beta' => 50]);
+
+        self::assertEquals([7, 8], $this->heldBySlots());
+        self::assertSame([3, 1], $this->startsThisWeekOf('alpha', 'beta'));
+    }
+
+    // Forced order: another slot takes alpha's urgent task 7 after the walk asked alpha and before it claims, so alpha's next task is normal work and must not take the slot while beta still offers urgent work, although alpha stands ahead of beta.
+    public function testAProjectWhoseUrgentTaskAnotherSlotTookLeavesTheSlotToTheProjectStillOfferingUrgentWork(): void
+    {
+        $this->recordStarts('beta', 'beta');
+        $slotTwoTakesSeven = function (): void {
+            $this->fillAmong(2, $this->sourceByProject(['alpha' => [$this->urgent(7)]]), ['alpha' => 100]);
+        };
+
+        $this->fillAmong(1, $this->sourceByProject(['alpha' => [$this->urgent(7), new Task(9, 'Task 9', null, null)], 'beta' => [$this->urgent(8)]], $slotTwoTakesSeven), ['alpha' => 50, 'beta' => 50]);
+
+        self::assertEquals([8, 7], $this->heldBySlots());
+        self::assertSame(['building', 'unseen', 'building'], $this->placesOf(7, 9, 8));
+    }
+
+    // Forced order: as above, but beta offers only normal work, so alpha's next task competes in the share order and takes the slot, because alpha still stands ahead.
+    public function testAProjectWhoseUrgentTaskAnotherSlotTookTakesTheSlotWithItsNextTaskWhenNoOtherUrgentWorkWaits(): void
+    {
+        $this->recordStarts('beta', 'beta');
+        $slotTwoTakesSeven = function (): void {
+            $this->fillAmong(2, $this->sourceByProject(['alpha' => [$this->urgent(7)]]), ['alpha' => 100]);
+        };
+
+        $this->fillAmong(1, $this->sourceByProject(['alpha' => [$this->urgent(7), new Task(9, 'Task 9', null, null)], 'beta' => $this->tasksNumbered(8)], $slotTwoTakesSeven), ['alpha' => 50, 'beta' => 50]);
+
+        self::assertEquals([9, 7], $this->heldBySlots());
+    }
+
+    // Slot 2 holds alpha's branch, so alpha's urgent task 8 on the same branch is lost at every claim; each walk picks it again, so alpha must step aside for beta's urgent task within the walk instead of outranking the slot walk after walk.
+    public function testAnUrgentTaskOnABranchAnotherSlotHoldsLeavesTheSlotToAnotherProjectsUrgentTask(): void
+    {
+        $this->recordStarts('beta', 'beta');
+        $this->fillAmong(2, $this->sourceByProject(['alpha' => [new Task(7, 'Task 7', 17, 'feat/shared')]]), ['alpha' => 50, 'beta' => 50]);
+
+        $this->fillAmong(1, $this->sourceByProject(['alpha' => [new Task(8, 'Task 8', 18, 'feat/shared', TaskPriority::Urgent), new Task(9, 'Task 9', null, null)], 'beta' => [$this->urgent(10)]]), ['alpha' => 50, 'beta' => 50]);
+
+        self::assertEquals([10, 7], $this->heldBySlots());
+    }
+
+    // As above, but slot 3 holds beta's branch too, so beta's urgent task is lost as well and alpha's next normal task takes the slot once no urgent work is left.
+    public function testAProjectWhoseUrgentTaskIsBlockedTakesTheSlotWithItsNextTaskOnceNoUrgentWorkIsLeft(): void
+    {
+        $this->slotCount = 3;
+        $this->recordStarts('beta', 'beta');
+        $this->fillAmong(2, $this->sourceByProject(['alpha' => [new Task(7, 'Task 7', 17, 'feat/shared')]]), ['alpha' => 50, 'beta' => 50]);
+        $this->fillAmong(3, $this->sourceByProject(['beta' => [new Task(11, 'Task 11', 21, 'feat/held')]]), ['alpha' => 50, 'beta' => 50]);
+
+        $this->fillAmong(1, $this->sourceByProject(['alpha' => [new Task(8, 'Task 8', 18, 'feat/shared', TaskPriority::Urgent), new Task(9, 'Task 9', null, null)], 'beta' => [new Task(10, 'Task 10', 20, 'feat/held', TaskPriority::Urgent)]]), ['alpha' => 50, 'beta' => 50]);
+
+        self::assertEquals([9, 7, 11], $this->heldBySlots());
+    }
+
+    // As two tests above, with projects named by digits: PHP keys them as integers, so stepping aside must keep each pick with its own project.
+    public function testAProjectNamedWithDigitsThatStepsAsideLeavesTheSlotToTheOtherProjectsUrgentTask(): void
+    {
+        $this->recordStarts('8', '8');
+        $this->fillAmong(2, $this->sourceByProject(['7' => [new Task(7, 'Task 7', 17, 'feat/shared')]]), ['7' => 50, '8' => 50]);
+
+        $this->fillAmong(1, $this->sourceByProject(['7' => [new Task(8, 'Task 8', 18, 'feat/shared', TaskPriority::Urgent), new Task(9, 'Task 9', null, null)], '8' => [$this->urgent(10)]]), ['7' => 50, '8' => 50]);
+
+        self::assertEquals([10, 7], $this->heldBySlots());
     }
 
     public function testAProjectNamedWithDigitsIsAskedByItsName(): void
@@ -390,15 +517,23 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertSame(1, $this->starts()->thisWeek($clock->now())->of('alpha'));
     }
 
-    // Forced order: after every pick, other slots that were freed and filled again commit a start of the picked project, so each walk's claim is outranked; the fill must give the message back while both projects still have work, not acknowledge it with the slot free.
+    // Forced order: once a walk has asked both projects, other slots that were freed and filled again commit two starts of the project the walk asked first, so each walk's claim is outranked; the fill must give the message back while both projects still have work, not acknowledge it with the slot free.
     public function testAFillOutrankedInEveryWalkIsGivenBackToMessengerWithTheSlotFree(): void
     {
         $byProject = ['alpha' => $this->tasksNumbered(7), 'beta' => $this->tasksNumbered(8)];
         $walks = 0;
+        $askedFirst = '';
         $source = self::createStub(WorkSource::class);
-        $source->method('nextWork')->willReturnCallback(function (string $project) use ($byProject, &$walks): WorkPick {
+        $source->method('nextWork')->willReturnCallback(function (string $project) use ($byProject, &$walks, &$askedFirst): WorkPick {
+            if ('' === $askedFirst) {
+                $askedFirst = $project;
+
+                return WorkPick::picked($byProject[$project][0]);
+            }
+
             ++$walks;
-            $this->starts()->record($project, $this->utc(self::WEDNESDAY));
+            $this->recordStarts($askedFirst, $askedFirst);
+            $askedFirst = '';
 
             return WorkPick::picked($byProject[$project][0]);
         });
@@ -428,6 +563,11 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     private function fill(int $slot, array $order): void
     {
         $this->fillFrom($slot, $this->source($this->tasksNumbered(...$order)));
+    }
+
+    private function urgent(int $number): Task
+    {
+        return new Task($number, 'Task '.$number, null, null, TaskPriority::Urgent);
     }
 
     /**
