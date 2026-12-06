@@ -2,7 +2,9 @@
 
 ## In short
 
-While the network is offline, the start gate answers `offline` to a new review round, a queued reviewer and a watcher round; steps already running go on (#4360). The watcher looks at no heads, and failed head steps record nothing (#4361). A reviewer step ending without a result is interrupted, not failed (#2839). An outage is a wait: it counts no failure, grows no back-off and asks no one. The first passing check of a five-second poll resumes each interrupted step (#4451).
+While the network is offline, the start gate answers `offline` to a new review round, a queued reviewer and a watcher round; steps already running go on (#4360). The watcher looks at no heads, and failed head steps record nothing (#4361). A reviewer step ending without a result is interrupted, not failed (#2839).
+
+An outage is a wait: it counts no failure, grows no back-off and asks no one. The first passing check of a five-second poll resumes each interrupted step (#4451).
 
 A step that ends during a network outage waits for the network instead of failing (#2839, part 3 of #2678). Today the one step classified this way is a reviewer's review; the builder's steps come with later parts of #1284.
 
