@@ -7,13 +7,13 @@ namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
 
-// One pass of a slot over the projects: each contender's first pick is asked once, at the start, so the walk knows which projects offer urgent work before it gives the slot to anyone.
+// One pass of a slot over the projects, in the order of the week's standing: each contender's first pick is asked once, at the start, so the walk knows which projects offer urgent work before it gives the slot to anyone. Each pick keeps the passed-over tasks it was asked with, because only those tell a source that offers a passed-over task again.
 final readonly class Walk
 {
     /**
-     * @param list<string>                       $contenders in the order of the week's standing
+     * @param list<string>                       $contenders
      * @param array<int|string, ?Task>           $firstPicks
-     * @param array<int|string, PassedOverTasks> $passedOver what each first pick was asked with
+     * @param array<int|string, PassedOverTasks> $passedOver
      */
     public function __construct(
         public int $slot,
@@ -23,7 +23,7 @@ final readonly class Walk
     ) {
     }
 
-    // Urgent work goes before the share order, and among projects offering it the standing still decides.
+    // Urgent work goes before the share order, because the design gives it the free slot first; the standing order is kept inside each group, so among urgent projects the share still decides.
     /**
      * @return list<string>
      */
@@ -48,7 +48,7 @@ final readonly class Walk
         return !$task->isUrgent() && array_any($this->urgentContenders(), static fn (string $urgent): bool => $urgent !== $project);
     }
 
-    // An urgent task is admitted when its project is furthest behind among the projects offering urgent work; any other task among every contender.
+    // Only the projects offering urgent work can outrank an urgent task, because the others wait for it whatever their standing; any other task is checked against every contender.
     /**
      * @return list<string>
      */

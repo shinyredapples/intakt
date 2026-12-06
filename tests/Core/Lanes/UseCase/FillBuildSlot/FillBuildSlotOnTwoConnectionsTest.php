@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot;
 
 use Closure;
-use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\RetryableException;
@@ -247,7 +246,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $this->handlerAmongTwoProjectsOn($this->first, $this->sourceByProject($byProject, $slotTwoFills))(new FillBuildSlot('alpha', 1));
 
         self::assertEquals([8, 7], $this->heldBySlots());
-        self::assertSame(['3', '1'], $this->startsOn($this->first, 'alpha', 'beta'));
+        self::assertSame([3, 1], $this->startsOn($this->first, 'alpha', 'beta'));
     }
 
     // Forced order: both projects offer urgent work and stand level. Slot 2 takes alpha's urgent task 7 and commits its start after slot 1 asked alpha and before slot 1 claims, so slot 1's claim of alpha's next urgent task 9 is outranked among the urgent projects and slot 1 takes beta's urgent task 8.
@@ -264,7 +263,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
 
         self::assertEquals([8, 7], $this->heldBySlots());
         self::assertSame('waiting', $this->first->fetchOne('SELECT state FROM lane_task WHERE task = 9'));
-        self::assertSame(['1', '1'], $this->startsOn($this->first, 'alpha', 'beta'));
+        self::assertSame([1, 1], $this->startsOn($this->first, 'alpha', 'beta'));
     }
 
     protected function tearDown(): void
@@ -367,17 +366,17 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $this->second->fetchOne('SELECT COUNT(*) FROM build_slot');
     }
 
-    private function urgent(int $number): Task
-    {
-        return new Task($number, 'Task '.$number, null, null, TaskPriority::Urgent);
-    }
-
     private function recordStartsOn(Connection $connection, string ...$projects): void
     {
         $starts = new BuildStarts($this->managerOn($connection));
         foreach ($projects as $project) {
-            $starts->record($project, new DateTimeImmutable(self::WEDNESDAY));
+            $starts->record($project, new MockClock(self::WEDNESDAY)->now());
         }
+    }
+
+    private function urgent(int $number): Task
+    {
+        return new Task($number, 'Task '.$number, null, null, TaskPriority::Urgent);
     }
 
     // The hook runs once, before the first answer of any project, because that is the gap another slot can fill in production.
@@ -412,11 +411,13 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
     }
 
     /**
-     * @return list<mixed>
+     * @return list<int>
      */
     private function startsOn(Connection $connection, string ...$projects): array
     {
-        return array_map(static fn (string $project): mixed => (string) $connection->fetchOne('SELECT COUNT(*) FROM build_start WHERE project = ?', [$project]), $projects);
+        $week = new BuildStarts($this->managerOn($connection))->thisWeek(new MockClock(self::WEDNESDAY)->now());
+
+        return array_values(array_map($week->of(...), $projects));
     }
 
     private function managerOn(Connection $connection): EntityManagerInterface
