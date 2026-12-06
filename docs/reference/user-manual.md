@@ -2208,7 +2208,7 @@ A running build shows progress when a commit changes content (spaces, blank line
 
 The job writes both into a small `progress` report every 10 seconds; a report that is missing or could not be taken counts as no progress. The Developer could change the report, but a forged report can only affect the Developer's own build: it can delay that build's stop, or make it stop early by hiding progress. The stop is recorded only when the session was still running when Intakt stopped it.
 
-A build over its allowance that is stuck in a pattern stops at the next look, without waiting for the idle limit: the same command with the same result four times in a row (`repeated_command`), the same error three times in a row, whatever the commands were (`repeated_error`), or two steps taking turns for six steps (`alternating_actions`). Each counts as no progress (`cause: no_progress`).
+A build over its allowance that is stuck in a pattern stops at the next look, without waiting for the idle limit: the same command with the same result four times in a row (`repeated_command`), the same error three times in a row, whatever the commands were (`repeated_error`), or two different commands taking turns for six steps (`alternating_actions`; one command whose result flips is none). Each counts as no progress (`cause: no_progress`).
 
 The job writes a fingerprint of each of the session's last 12 tool calls and results into its `progress` report, never their text; a `Bash` command counts as the same whatever description the session gave it. While a command runs, no pattern stops the build, and a look whose output could not be read never stops it for a pattern.
 
