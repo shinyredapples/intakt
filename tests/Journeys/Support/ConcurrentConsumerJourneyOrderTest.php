@@ -112,6 +112,14 @@ final class ConcurrentConsumerJourneyOrderTest extends TestCase
         return $taken;
     }
 
+    private function aHeldPlace(): SemaphoreInterface
+    {
+        $place = $this->semaphores->createSemaphore(VendorAccountLimit::semaphoreKey(Provider::Anthropic), self::CAP);
+        $place->acquire();
+
+        return $place;
+    }
+
     /**
      * @return list<Envelope>
      */
@@ -125,14 +133,6 @@ final class ConcurrentConsumerJourneyOrderTest extends TestCase
         }
 
         return $taken;
-    }
-
-    private function aHeldPlace(): SemaphoreInterface
-    {
-        $place = $this->semaphores->createSemaphore(VendorAccountLimit::semaphoreKey(Provider::Anthropic), self::CAP);
-        $place->acquire();
-
-        return $place;
     }
 
     // From an alarm, because the journey's code waits on its own real clock, and the workers must finish while it waits, not before it looks.
