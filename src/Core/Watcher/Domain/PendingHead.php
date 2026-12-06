@@ -25,7 +25,7 @@ final class PendingHead
     private readonly string $change;
 
     #[ORM\Column(length: 64)]
-    private string $head = '';
+    private string $head;
 
     #[ORM\Column(name: 'updated_at', length: 26)]
     private string $updatedAt;
@@ -37,10 +37,10 @@ final class PendingHead
     private int $failures;
 
     #[ORM\Column(name: 'pending_since', length: 26, nullable: true)]
-    private ?string $pendingSince = null;
+    private ?string $pendingSince;
 
     #[ORM\Column(name: 'nudged_at', length: 26, nullable: true)]
-    private ?string $nudgedAt = null;
+    private ?string $nudgedAt;
 
     public function __construct(
         #[ORM\Id]
@@ -50,6 +50,8 @@ final class PendingHead
         DateTimeImmutable $readAgainAt,
     ) {
         $this->change = $waiting->id->value;
+        $this->head = $waiting->head->hash;
+        $this->startWait($readAgainAt);
         $this->wait($waiting, $readAgainAt);
     }
 
@@ -57,8 +59,7 @@ final class PendingHead
     {
         // Started anew only for another commit, because a listing that touches the same head must not restart its wait for CI.
         if ($this->head !== $waiting->head->hash || null === $this->pendingSince) {
-            $this->pendingSince = self::momentOf($readAgainAt);
-            $this->nudgedAt = null;
+            $this->startWait($readAgainAt);
         }
 
         $this->head = $waiting->head->hash;
@@ -116,6 +117,12 @@ final class PendingHead
     public function openChange(): OpenChange
     {
         return new OpenChange(new ChangeId($this->change), new CommitId($this->head), $this->parse($this->updatedAt));
+    }
+
+    private function startWait(DateTimeImmutable $since): void
+    {
+        $this->pendingSince = self::momentOf($since);
+        $this->nudgedAt = null;
     }
 
     private function parse(string $moment): DateTimeImmutable
