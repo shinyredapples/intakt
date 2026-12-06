@@ -21,6 +21,7 @@ use Intakt\Plugin\GitHubWorkSource\Domain\ProjectHeldByAnotherWriter;
 use Intakt\Plugin\GitHubWorkSource\Domain\QueuedIssue;
 use Intakt\Plugin\GitHubWorkSource\Domain\QueueOrder;
 use Intakt\Plugin\GitHubWorkSource\Domain\Vouching;
+use Intakt\Plugin\GitHubWorkSource\Domain\WaitingTasks;
 use Intakt\Plugin\WorkSource\Contract\HeldTask;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;
@@ -63,11 +64,13 @@ final readonly class GitHubWorkSource implements WorkSource
         // In the pick's tick, so an umbrella closes on its own once its last part is closed; each close is logged, and a refused one is tried on the next tick.
         $this->umbrellas->closeFinished($project, $plan);
 
-        if ([] === $plan->ready) {
+        // Passed over before any read, because a read about a task this tick will not pick could only end the tick for nothing.
+        $ready = array_values(array_filter($plan->ready, static fn (QueuedIssue $issue): bool => !$passedOver->contains($issue->number())));
+        if ([] === $ready) {
             return WorkPick::nothing(NothingPicked::NoTaskReady);
         }
 
-        $reworks = $this->reworksOrNone($project, $plan, $plan->ready);
+        $reworks = $this->reworksOrNone($project, $plan, $ready);
         if (null === $reworks) {
             return WorkPick::nothing(NothingPicked::ListingIncomplete);
         }
@@ -78,12 +81,7 @@ final readonly class GitHubWorkSource implements WorkSource
         }
 
         // The order is taken from the reworks read now, because a pull request found only by its branch is not in the plan's order.
-        $candidates = array_values(array_filter(
-            QueueOrder::of($plan->ready, $kinds),
-            static fn (QueuedIssue $issue): bool => !$passedOver->contains($issue->number()),
-        ));
-
-        return $this->firstStillPickable($project, $plan, $candidates);
+        return $this->firstStillPickable($project, $plan, QueueOrder::of($ready, $kinds, $this->waitingBehind($plan, $reworks)));
     }
 
     public function queue(string $project): WorkQueue
@@ -98,13 +96,14 @@ final readonly class GitHubWorkSource implements WorkSource
             return WorkQueue::incomplete();
         }
 
-        $kinds = $this->kindsOrNone($project, $reworks);
+        // Only the ready tasks are ranked, because a held task is not ordered.
+        $kinds = $this->kindsOrNone($project, array_intersect_key($reworks, array_flip(array_map(static fn (QueuedIssue $issue): int => $issue->number(), $plan->ready))));
         if (null === $kinds) {
             return WorkQueue::incomplete();
         }
 
         return WorkQueue::listed(
-            array_map(fn (QueuedIssue $issue): Task => $this->taskOf($issue, $reworks), QueueOrder::of($plan->ready, $kinds)),
+            array_map(fn (QueuedIssue $issue): Task => $this->taskOf($issue, $reworks), QueueOrder::of($plan->ready, $kinds, $this->waitingBehind($plan, $reworks))),
             array_map(fn (HeldIssue $held): HeldTask => new HeldTask($this->taskOf($held->issue, $reworks), $held->reason), $plan->held),
         );
     }
@@ -171,6 +170,17 @@ final readonly class GitHubWorkSource implements WorkSource
 
             return null;
         }
+    }
+
+    // The pull requests read now go first, because one found only by its branch is not in the plan.
+    /**
+     * @param array<int, BranchPullRequest> $reworks
+     *
+     * @return array<int, int>
+     */
+    private function waitingBehind(IntakePlan $plan, array $reworks): array
+    {
+        return WaitingTasks::behind($plan->openTasks(), array_map(static fn (BranchPullRequest $pull): int => $pull->number, $reworks) + $plan->pullRequests);
     }
 
     /**

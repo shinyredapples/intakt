@@ -70,9 +70,48 @@ final class QueueOrderTest extends TestCase
         self::assertSame([3, 5, 9], $order);
     }
 
-    private function task(int $number, string $priority = 'priority:normal'): QueuedIssue
+    public function testWorkOnOpenPullRequestsOfOneKindAndPriorityIgnoresTheMilestone(): void
     {
-        $listed = Issues::task($number, ['intakt', $priority]);
+        $order = $this->order(
+            [$this->task(2, due: '2026-12-15T08:00:00Z'), $this->task(1, due: '2027-01-15T08:00:00Z')],
+            [1 => OpenPullRequestWork::Other, 2 => OpenPullRequestWork::Other],
+        );
+
+        self::assertSame([1, 2], $order);
+    }
+
+    public function testNewTasksOfOnePriorityStillGoByTheirMilestoneDueDate(): void
+    {
+        $order = $this->order([$this->task(1, due: '2027-01-15T08:00:00Z'), $this->task(2, due: '2026-12-15T08:00:00Z')], []);
+
+        self::assertSame([2, 1], $order);
+    }
+
+    public function testOfOneKindAndPriorityThePullRequestMoreOpenTasksWaitOnGoesFirst(): void
+    {
+        $order = $this->order(
+            [$this->task(1), $this->task(2)],
+            [1 => OpenPullRequestWork::MergeOfMain, 2 => OpenPullRequestWork::MergeOfMain],
+            [1 => 1, 2 => 3],
+        );
+
+        self::assertSame([2, 1], $order);
+    }
+
+    public function testTheKindGoesBeforeTheOpenTasksWaitingOnIt(): void
+    {
+        $order = $this->order(
+            [$this->task(1), $this->task(2)],
+            [1 => OpenPullRequestWork::SentBackRework, 2 => OpenPullRequestWork::Other],
+            [2 => 5],
+        );
+
+        self::assertSame([1, 2], $order);
+    }
+
+    private function task(int $number, string $priority = 'priority:normal', ?string $due = null): QueuedIssue
+    {
+        $listed = Issues::task($number, ['intakt', $priority], null === $due ? [] : ['due' => $due]);
         $history = new IssueHistory('ana', [new LabelApplication('intakt', 'ana'), new LabelApplication($priority, 'ana')], '', new IssueLabels('intakt', $priority));
         $row = new QueuedIssue(new ItemReading($listed, [], [], []));
 
@@ -82,11 +121,12 @@ final class QueueOrderTest extends TestCase
     /**
      * @param list<QueuedIssue>               $tasks
      * @param array<int, OpenPullRequestWork> $kinds
+     * @param array<int, int>                 $waiting
      *
      * @return list<int>
      */
-    private function order(array $tasks, array $kinds): array
+    private function order(array $tasks, array $kinds, array $waiting = []): array
     {
-        return array_map(static fn (QueuedIssue $task): int => $task->number(), QueueOrder::of($tasks, $kinds));
+        return array_map(static fn (QueuedIssue $task): int => $task->number(), QueueOrder::of($tasks, $kinds, $waiting));
     }
 }

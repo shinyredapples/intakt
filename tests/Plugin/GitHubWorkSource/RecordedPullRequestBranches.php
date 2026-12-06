@@ -6,6 +6,7 @@ namespace Intakt\Tests\Plugin\GitHubWorkSource;
 
 use Closure;
 use DateTimeImmutable;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Contract\BranchPullRequest;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
@@ -55,6 +56,6 @@ final class RecordedPullRequestBranches implements PullRequestBranches
         $pulls = array_filter($this->issues->lastListed, fn (ListedIssue $issue): bool => $issue->isPullRequest && !in_array($issue->number, $this->leftOut, true));
         ksort($pulls);
 
-        return array_values(array_map(fn (ListedIssue $pull): BranchPullRequest => new BranchPullRequest($pull->number, $this->branchOf[$pull->number] ?? 'chore/tidy-up', $pull->author, $this->updatedAtOf[$pull->number] ?? $pull->updatedAt, $this->bodyOf[$pull->number] ?? $pull->body), $pulls));
+        return array_values(array_map(fn (ListedIssue $pull): BranchPullRequest => new BranchPullRequest($pull->number, $this->branchOf[$pull->number] ?? 'chore/tidy-up', $pull->author, $this->updatedAtOf[$pull->number] ?? $pull->updatedAt, $this->bodyOf[$pull->number] ?? $pull->body, 'https://github.com/acme/app/pull/'.$pull->number, new CommitId(str_repeat('a', 40))), $pulls));
     }
 }

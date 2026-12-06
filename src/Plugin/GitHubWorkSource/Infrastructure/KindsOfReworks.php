@@ -5,23 +5,24 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubWorkSource\Infrastructure;
 
 use Intakt\Core\Build\Contract\SentBackHeads;
-use Intakt\Core\Review\Contract\ChangeAddress;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
-use Intakt\Plugin\Forge\Contract\OpenChanges;
+use Intakt\Plugin\GitHubForge\Contract\BaseConflicts;
 use Intakt\Plugin\GitHubForge\Contract\BranchPullRequest;
 use Intakt\Plugin\GitHubWorkSource\Domain\OpenPullRequestWork;
 
-// Read for the tasks that have an open pull request only, and never kept, because a push or a review changes the answer between two ticks. A merge of main is not told apart yet: no forge read says that a head only needs main merged, so such a head counts as other work.
+// Read for the tasks that have an open pull request only, on the head the branch listing showed, and never kept, because a push, a review or a move of main changes the answer between two ticks. No open-pull-request listing of its own, because that is the watcher's routine listing, which the budget reserve paces.
 final readonly class KindsOfReworks
 {
     public function __construct(
-        private OpenChanges $changes,
         private SentBackHeads $sentBack,
+        private BaseConflicts $conflicts,
     ) {
     }
 
+    // A sent-back head is not asked whether it conflicts, because its rework goes first either way.
     /**
      * @param array<int, BranchPullRequest> $reworks
      *
@@ -32,21 +33,10 @@ final readonly class KindsOfReworks
      */
     public function of(string $project, array $reworks): array
     {
-        if ([] === $reworks) {
-            return [];
-        }
-
-        $open = $this->changes->listOpen($project, null)->changes();
-        $kinds = [];
-        foreach ($reworks as $task => $pull) {
-            $change = array_find($open, static fn (OpenChange $change): bool => (string) $pull->number === ChangeAddress::pullRequestNumber($change->id->value));
-            if (!$change instanceof OpenChange) {
-                throw new ForgeReadFailed(sprintf('The forge does not list open pull request #%d, so its work cannot be ranked.', $pull->number));
-            }
-
-            $kinds[$task] = $this->sentBack->isSentBack($project, $change) ? OpenPullRequestWork::SentBackRework : OpenPullRequestWork::Other;
-        }
-
-        return $kinds;
+        return array_map(fn (BranchPullRequest $pull): OpenPullRequestWork => match (true) {
+            $this->sentBack->isSentBack($project, new OpenChange(new ChangeId($pull->url), $pull->head, $pull->updatedAt)) => OpenPullRequestWork::SentBackRework,
+            $this->conflicts->conflictsWithBase($project, $pull) => OpenPullRequestWork::MergeOfMain,
+            default => OpenPullRequestWork::Other,
+        }, $reworks);
     }
 }
