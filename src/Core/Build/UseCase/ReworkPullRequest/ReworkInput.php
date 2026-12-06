@@ -11,13 +11,14 @@ use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 
-// The task, the pull request's branch and what the builder is to fix, because the rework run builds that task on that branch with it.
+// The task, the pull request's branch, what the builder is to fix and the head it was decided and assembled for, because the rework run builds that task on that branch from that head with it.
 final readonly class ReworkInput
 {
     public function __construct(
         public ListedIssue $task,
         public string $branch,
         public Rework $rework,
+        public string $head,
     ) {
     }
 

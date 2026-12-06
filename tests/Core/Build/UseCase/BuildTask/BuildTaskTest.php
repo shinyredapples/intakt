@@ -2086,6 +2086,12 @@ final class BuildTaskTest extends TestCase
         return $this->taskOf($ledger, [Issues::task(7)]);
     }
 
+    // At the remote's tip when the rework is asked for, because that is the head its decision accepted.
+    private function reworkRequest(): BuildTaskRequest
+    {
+        return new BuildTaskRequest('alpha', 7, $this->remote->path, 'feat/task', $this->clone, self::IMAGE, $this->remoteTip());
+    }
+
     private function reworkInput(): Rework
     {
         return new Rework([], null, "feat: task 7\n\nThe first text.", [new FailedCheck('ci')], [new HeadReview('carol', 'Please rename the class.')]);
@@ -2288,12 +2294,6 @@ final class BuildTaskTest extends TestCase
     private function request(int $issue, string $remote): BuildTaskRequest
     {
         return new BuildTaskRequest('alpha', $issue, $remote, 'feat/task', $this->clone, self::IMAGE);
-    }
-
-    // At the remote's tip when the rework is asked for, because that is the head its decision accepted.
-    private function reworkRequest(): BuildTaskRequest
-    {
-        return new BuildTaskRequest('alpha', 7, $this->remote->path, 'feat/task', $this->clone, self::IMAGE, $this->remoteTip());
     }
 
     private function remoteTip(): ?string

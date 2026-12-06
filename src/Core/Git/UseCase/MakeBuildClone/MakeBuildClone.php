@@ -43,7 +43,7 @@ final readonly class MakeBuildClone
      * @throws RepositoryAttributesRefused
      * @throws ExceptionInterface
      */
-    public function make(string $project, TaskBranch $branch, string $directory, ?string $head = null): void
+    public function make(string $project, TaskBranch $branch, string $directory): void
     {
         $mirror = $this->existingMirror($project, $directory);
         $main = $this->mainOf($mirror, $directory);
@@ -63,7 +63,7 @@ final readonly class MakeBuildClone
                 $this->startAtMain($directory, $task, $main);
             }
 
-            $this->requireHead($directory, $task, $head);
+            $this->requireHead($directory, $task, $branch->head);
             $this->addSource($directory, $mirror, $source);
             $this->checkOut($directory);
             // Boundary: removes the half-made clone and rethrows, because a clone that failed half-way must never be taken for a build clone.

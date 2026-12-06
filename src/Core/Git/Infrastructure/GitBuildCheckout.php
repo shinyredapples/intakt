@@ -55,10 +55,10 @@ final readonly class GitBuildCheckout implements BuildCheckout
     }
 
     #[Override]
-    public function makeClone(string $project, string $branch, string $directory, ?string $head = null): void
+    public function makeClone(string $project, string|BranchHead $branch, string $directory): void
     {
         try {
-            $this->clones->make($project, new TaskBranch($branch), $directory, $head);
+            $this->clones->make($project, $branch instanceof BranchHead ? new TaskBranch($branch->branch, head: $branch->commit) : new TaskBranch($branch), $directory);
         } catch (ProcessFailure $stopped) {
             throw BuildCheckoutFailed::stopped($stopped);
         } catch (IOException|RepositoryAttributesRefused|ReportableFailure $failure) {

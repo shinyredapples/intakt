@@ -28,8 +28,16 @@ final readonly class TaskAdmission
         return $task instanceof ListedIssue ? $this->withoutOpenPullRequest($request, $task) : $task;
     }
 
+    // The task the rework was assembled with, never the issue read again, so the brief and the check use the text the input was assembled and shown with; the read still refuses a task that is closed or split since.
+    public function reworkOf(BuildTaskRequest $request, ListedIssue $task): ListedIssue|string
+    {
+        $read = $this->reworkedTaskOf($request);
+
+        return $read instanceof ListedIssue ? $task : $read;
+    }
+
     // Without the open pull request check, because a rework builds the task again for exactly its open pull request.
-    public function reworkedTaskOf(BuildTaskRequest $request): ListedIssue|string
+    private function reworkedTaskOf(BuildTaskRequest $request): ListedIssue|string
     {
         try {
             $issue = $this->issues->readOpen($request->project, $request->issue);

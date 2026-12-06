@@ -60,6 +60,7 @@ use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
+use Intakt\Core\Git\Contract\BranchHead;
 use Intakt\Core\Git\Contract\BranchPush;
 use Intakt\Core\Git\Contract\BranchPushRequest;
 use Intakt\Core\Git\Contract\BuildCheckout;
@@ -968,14 +969,6 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         return $issues;
     }
 
-    private function repositories(): ConfiguredRepositories
-    {
-        $repositories = self::createStub(ConfiguredRepositories::class);
-        $repositories->method('nameOf')->willReturn($this->configuredRepository);
-
-        return $repositories;
-    }
-
     private function headActList(): HeadActList
     {
         $acts = self::createStub(HeadActList::class);
@@ -1042,9 +1035,9 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $builds = new RunBuildJob($tiers, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $runner, new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->folder.'/prompts', new RecordedBuildStops(), new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()));
         $checkout = self::createStub(BuildCheckout::class);
         $checkout->method('mirrorOf')->willReturn($this->folder);
-        $checkout->method('makeClone')->willReturnCallback(function (string $project, string $branch, string $directory, ?string $head = null): void {
-            $this->clonedBranch = $branch;
-            $this->clonedHead = $head;
+        $checkout->method('makeClone')->willReturnCallback(function (string $project, string|BranchHead $branch): void {
+            $this->clonedBranch = $branch instanceof BranchHead ? $branch->branch : $branch;
+            $this->clonedHead = $branch instanceof BranchHead ? $branch->commit : null;
         });
         $checks = self::createStub(HandBackChecks::class);
         $checks->method('check')->willReturn(new AcceptedHandBack(null, str_repeat('d', 40), 0));
@@ -1075,6 +1068,14 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $branches->method('openChange')->willReturnCallback(static fn (): never => self::fail('a rework opened a pull request'));
 
         return $branches;
+    }
+
+    private function repositories(): ConfiguredRepositories
+    {
+        $repositories = self::createStub(ConfiguredRepositories::class);
+        $repositories->method('nameOf')->willReturn($this->configuredRepository);
+
+        return $repositories;
     }
 
     /**

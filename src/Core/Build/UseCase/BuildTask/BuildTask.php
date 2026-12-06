@@ -25,6 +25,7 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\BuildCheckoutFailed;
+use Intakt\Core\Git\Contract\ObjectIdMalformed;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\PushedBranch;
 use Intakt\Core\HandBack\Contract\AcceptedHandBack;
@@ -89,7 +90,7 @@ final readonly class BuildTask
     {
         $this->refuseAnotherRemote($request);
 
-        return $this->started($request, BuildRun::reworking($request, $rework), fn (): ListedIssue|string => $this->admitted($request, $task));
+        return $this->started($request, BuildRun::reworking($request, $rework), fn (): ListedIssue|string => $this->admission->reworkOf($request, $task));
     }
 
     // Before anything is read, recorded or pushed, because a remote outside the configured repository makes every later step act on two repositories.
@@ -100,14 +101,6 @@ final readonly class BuildTask
         if (null !== $refusal) {
             throw PushRemoteRefused::because($refusal);
         }
-    }
-
-    // The task the caller read when it assembled the rework, never the issue read again, so the brief and the check build on the text the rework was assembled and shown with; the read still refuses a task that is closed or split since.
-    private function admitted(BuildTaskRequest $request, ListedIssue $task): ListedIssue|string
-    {
-        $read = $this->admission->reworkedTaskOf($request);
-
-        return $read instanceof ListedIssue ? $task : $read;
     }
 
     /**
@@ -221,8 +214,8 @@ final readonly class BuildTask
     private function makeClone(BuildTaskRequest $request): ?string
     {
         try {
-            $this->checkout->makeClone($request->project, $request->branch, $request->directory, $request->head);
-        } catch (BuildCheckoutFailed $failure) {
+            $this->checkout->makeClone($request->project, $request->cloned(), $request->directory);
+        } catch (BuildCheckoutFailed|ObjectIdMalformed $failure) {
             return $failure->getMessage();
         }
 

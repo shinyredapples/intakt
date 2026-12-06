@@ -137,17 +137,6 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         return CompiledContainers::beside(self::createKernel()->getCacheDir(), 'rework-push');
     }
 
-    /**
-     * @param array<string, string> $variables
-     */
-    private function setVariables(array $variables): void
-    {
-        foreach ($variables as $name => $value) {
-            $this->saved[$name] = [$_SERVER[$name] ?? null, $_ENV[$name] ?? null];
-            $_SERVER[$name] = $_ENV[$name] = $value;
-        }
-    }
-
     // A commit on top of the sent-back head, bundled against main as docker/job/build.sh bundles it, and a passed check, because the scripted runner serves one folder to the build job and the check job alike.
     private function scriptTheJobs(): void
     {
@@ -162,6 +151,17 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         $files->dumpFile($this->folder.'/output/'.RunCheckJob::RESULT, "passed\n");
         $files->dumpFile($this->folder.'/output/'.RunCheckJob::LOG, "ok\n");
         $files->remove($job);
+    }
+
+    /**
+     * @param array<string, string> $variables
+     */
+    private function setVariables(array $variables): void
+    {
+        foreach ($variables as $name => $value) {
+            $this->saved[$name] = [$_SERVER[$name] ?? null, $_ENV[$name] ?? null];
+            $_SERVER[$name] = $_ENV[$name] = $value;
+        }
     }
 
     // Shaped as PushRecords records the first build's opening and BuildRun its pull request step, with a hosted address, because the local opener writes `project:branch` ids, which have no number.

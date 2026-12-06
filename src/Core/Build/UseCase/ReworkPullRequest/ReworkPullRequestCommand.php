@@ -103,7 +103,7 @@ final readonly class ReworkPullRequestCommand
             $io->writeln($this->terminalSafe($this->prompt->textFor($assembled->brief())), OutputInterface::OUTPUT_RAW);
         }
 
-        return $this->built($io, $input, $assembled, $decision->change);
+        return $this->built($io, $input, $assembled);
     }
 
     private function summaryOf(Rework $rework): string
@@ -122,9 +122,9 @@ final readonly class ReworkPullRequestCommand
     }
 
     // The task, the branch and the head the input and the decision name, never ones the operator types or a later read, because the decision and the input were made for exactly this head of this pull request (#4396, D3).
-    private function built(SymfonyStyle $io, ReworkPullRequestInput $input, ReworkInput $assembled, OpenChange $change): int
+    private function built(SymfonyStyle $io, ReworkPullRequestInput $input, ReworkInput $assembled): int
     {
-        $request = new BuildTaskRequest($input->project, $assembled->task->number, (string) $input->remote, $assembled->branch, (string) $input->directory, (string) $input->image, $change->head->hash);
+        $request = new BuildTaskRequest($input->project, $assembled->task->number, (string) $input->remote, $assembled->branch, (string) $input->directory, (string) $input->image, $assembled->head);
 
         try {
             $outcome = $this->builds->rework($request, $assembled->task, $assembled->rework);

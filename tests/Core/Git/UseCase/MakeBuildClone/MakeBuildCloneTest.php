@@ -99,7 +99,7 @@ final class MakeBuildCloneTest extends TestCase
         $task = $this->givenABranch('feat/task', 'b.txt');
         $this->givenTheMirror();
 
-        $this->buildClones()->make('alpha', new TaskBranch('feat/task'), $this->clone, $task);
+        $this->buildClones()->make('alpha', new TaskBranch('feat/task', head: $task), $this->clone);
 
         self::assertSame($task, $this->inTheClone('rev-parse', 'HEAD'));
     }
@@ -115,7 +115,7 @@ final class MakeBuildCloneTest extends TestCase
         $this->expectExceptionObject(BuildCloneNotMade::at($this->clone, sprintf('the branch feat/task is at %s, not at the head %s the build was asked to start at', $moved, $asked)));
 
         try {
-            $this->buildClones()->make('alpha', new TaskBranch('feat/task'), $this->clone, $asked);
+            $this->buildClones()->make('alpha', new TaskBranch('feat/task', head: $asked), $this->clone);
         } finally {
             self::assertDirectoryDoesNotExist($this->clone);
         }
@@ -127,7 +127,7 @@ final class MakeBuildCloneTest extends TestCase
 
         $this->expectException(BuildCloneNotMade::class);
 
-        $this->buildClones()->make('alpha', new TaskBranch('feat/gone'), $this->clone, str_repeat('a', 40));
+        $this->buildClones()->make('alpha', new TaskBranch('feat/gone', head: str_repeat('a', 40)), $this->clone);
     }
 
     public function testTheBuildCloneNamesNoRemoteAndLeavesNoFetchHead(): void
