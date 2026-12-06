@@ -29,6 +29,8 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
         ?MockHttpClient $scripted = null,
         /** @var WeakMap<object, mixed> */
         private WeakMap $scriptedResponses = new WeakMap(),
+        // The review server's MCP URL, because a reviewer lists and calls its tools there through this client, and those requests must reach the server, not the script.
+        private string $reviewServer = '',
     ) {
         $this->scripted = $scripted ?? new MockHttpClient($this->answer(...));
     }
@@ -39,7 +41,7 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
     #[Override]
     public function request(string $method, string $url, array $options = []): ResponseInterface
     {
-        if ('' === $this->directory) {
+        if ('' === $this->directory || ('' !== $this->reviewServer && $url === $this->reviewServer)) {
             return $this->inner->request($method, $url, $options);
         }
 
@@ -77,7 +79,7 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
     #[Override]
     public function withOptions(array $options): static
     {
-        return new self($this->inner->withOptions($options), $this->clock, $this->directory, $this->kept, $this->scripted->withOptions($options), $this->scriptedResponses);
+        return new self($this->inner->withOptions($options), $this->clock, $this->directory, $this->kept, $this->scripted->withOptions($options), $this->scriptedResponses, $this->reviewServer);
     }
 
     // Passed on to the real client, since this decorator took over its kernel.reset tag; the kept script is left alone on purpose.
