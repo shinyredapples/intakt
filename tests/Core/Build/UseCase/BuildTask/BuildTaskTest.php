@@ -1800,7 +1800,7 @@ final class BuildTaskTest extends TestCase
         $ledger = new InMemoryLedger();
         $sentBack = $this->sentBack($ledger);
 
-        (void) $this->reworkOf($ledger)->rework($this->request(7, $this->remote->path), $this->reworkInput());
+        (void) $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
 
         self::assertSame($sentBack, $this->jobStartedAt);
     }
@@ -1810,7 +1810,7 @@ final class BuildTaskTest extends TestCase
         $ledger = new InMemoryLedger();
         $sentBack = $this->sentBack($ledger);
 
-        $outcome = $this->reworkOf($ledger)->rework($this->request(7, $this->remote->path), $this->reworkInput());
+        $outcome = $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
 
         self::assertSame([BuildStep::Push, null, false], [$outcome->last, $outcome->failure, $outcome->parked()]);
         self::assertSame([BuildStep::Task, BuildStep::Mirror, BuildStep::Clone, BuildStep::BuildJob, BuildStep::HandBackCheck, BuildStep::PrePushCheck, BuildStep::Push], $outcome->passedSteps());
@@ -1826,7 +1826,7 @@ final class BuildTaskTest extends TestCase
         $this->sentBack($ledger);
         $before = count($this->stepsIn($ledger));
 
-        (void) $this->reworkOf($ledger)->rework($this->request(7, $this->remote->path), $this->reworkInput());
+        (void) $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
 
         $rows = array_slice($this->stepsIn($ledger), $before);
         self::assertSame(['task', 'mirror', 'clone', 'build_job', 'hand_back_check', 'pre_push_check', 'push'], array_column($rows, 'step'));
@@ -1841,7 +1841,7 @@ final class BuildTaskTest extends TestCase
         $ledger = new InMemoryLedger();
         $this->sentBack($ledger);
 
-        (void) $this->reworkOf($ledger)->rework($this->request(7, $this->remote->path), $this->reworkInput());
+        (void) $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
 
         self::assertMatchesRegularExpression('/<<<UNTRUSTED other reviews (fence-[0-9a-f]{16})>>>\ncarol wrote:\nPlease rename the class\.\n<<<END \1>>>/', $this->jobPrompt);
         self::assertStringContainsString('Task 7', $this->jobPrompt);
@@ -1853,7 +1853,7 @@ final class BuildTaskTest extends TestCase
         $sentBack = $this->sentBack($ledger);
         $this->checkRunner = $this->checkLeaving([RunCheckJob::RESULT => "failed 2\n", RunCheckJob::LOG => "tests failed\n"]);
 
-        $outcome = $this->reworkOf($ledger)->rework($this->request(7, $this->remote->path), $this->reworkInput());
+        $outcome = $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
 
         self::assertSame([BuildStep::PrePushCheck, 'the check command failed (exit code 2)'], [$outcome->last, $outcome->failure]);
         self::assertSame($sentBack, $this->remoteTip());
@@ -1869,7 +1869,7 @@ final class BuildTaskTest extends TestCase
             $moved = $this->moveTheRemoteBranch();
         });
 
-        $outcome = $this->reworkOf($ledger)->rework($this->request(7, $this->remote->path), $this->reworkInput());
+        $outcome = $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
 
         self::assertSame([BuildStep::PrePushCheck, 'the bundle is not a fast-forward of the pushed branch, or does not start on main before the first push'], [$outcome->last, $outcome->failure]);
         self::assertSame($moved, $this->remoteTip());
@@ -1885,10 +1885,37 @@ final class BuildTaskTest extends TestCase
             $moved = '' === $moved ? $this->moveTheRemoteBranch() : $moved;
         });
 
-        $outcome = $this->reworkOf($ledger)->rework($this->request(7, $this->remote->path), $this->reworkInput());
+        $outcome = $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
 
         self::assertSame([BuildStep::Push, 'The branch was not pushed: the remote branch feat/task moved since the hand-back was checked'], [$outcome->last, $outcome->failure]);
         self::assertSame($moved, $this->remoteTip());
+    }
+
+    // Regression: the branch moved after the decision accepted its head and before the clone, so feedback on that head must not reach a build of the later one.
+    public function testAReworkWhoseBranchMovedAfterItsHeadWasAcceptedEndsAtTheCloneStepAndStartsNoBuildJob(): void
+    {
+        $ledger = new InMemoryLedger();
+        $accepted = $this->sentBack($ledger);
+        $request = $this->reworkRequest();
+        $moved = $this->moveTheRemoteBranch();
+
+        $outcome = $this->reworkOf($ledger)->rework($request, Issues::task(7), $this->reworkInput());
+
+        self::assertSame([BuildStep::Clone, ''], [$outcome->last, $this->jobStartedAt]);
+        self::assertStringContainsString(sprintf('the branch feat/task is at %s, not at the head %s the build was asked to start at', $moved, $accepted), (string) $outcome->failure);
+        self::assertSame($moved, $this->remoteTip());
+        self::assertDirectoryDoesNotExist($this->clone);
+    }
+
+    public function testAReworkBriefsTheBuildJobWithTheTaskItWasGivenNotTheIssueReadAgain(): void
+    {
+        $ledger = new InMemoryLedger();
+        $this->sentBack($ledger);
+        $assembled = Issues::task(7, with: ['body' => 'The body the rework was assembled with.']);
+
+        (void) $this->reworkOf($ledger)->rework($this->reworkRequest(), $assembled, $this->reworkInput());
+
+        self::assertStringContainsString('The body the rework was assembled with.', $this->jobPrompt);
     }
 
     public function testAReworkWhileAnotherRunOfTheTaskIsStartingFailsAtTheTaskStepAndRunsNoOtherStep(): void
@@ -1897,7 +1924,7 @@ final class BuildTaskTest extends TestCase
         self::assertTrue($other->acquire(false));
         $ledger = new InMemoryLedger();
 
-        $outcome = $this->taskOf($ledger, [Issues::task(7)])->rework($this->request(7, $this->remote->path), $this->reworkInput());
+        $outcome = $this->taskOf($ledger, [Issues::task(7)])->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
 
         self::assertSame([BuildStep::Task, BuildTask::START_BUSY], [$outcome->last, $outcome->failure]);
         self::assertSame(['task'], array_column($this->stepsIn($ledger), 'step'));
@@ -1907,7 +1934,7 @@ final class BuildTaskTest extends TestCase
     {
         $ledger = new InMemoryLedger();
 
-        $outcome = $this->taskOf($ledger, [])->rework($this->request(7, $this->remote->path), $this->reworkInput());
+        $outcome = $this->taskOf($ledger, [])->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
 
         self::assertSame([BuildStep::Task, 'project "alpha" has no open issue 7'], [$outcome->last, $outcome->failure]);
         self::assertDirectoryDoesNotExist($this->mirrors);
@@ -2261,6 +2288,12 @@ final class BuildTaskTest extends TestCase
     private function request(int $issue, string $remote): BuildTaskRequest
     {
         return new BuildTaskRequest('alpha', $issue, $remote, 'feat/task', $this->clone, self::IMAGE);
+    }
+
+    // At the remote's tip when the rework is asked for, because that is the head its decision accepted.
+    private function reworkRequest(): BuildTaskRequest
+    {
+        return new BuildTaskRequest('alpha', 7, $this->remote->path, 'feat/task', $this->clone, self::IMAGE, $this->remoteTip());
     }
 
     private function remoteTip(): ?string

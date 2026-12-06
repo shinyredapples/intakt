@@ -85,11 +85,11 @@ final readonly class BuildTask
      * @throws PushRemoteRefused
      */
     #[NoDiscard('the outcome says which step the rework stopped at')]
-    public function rework(BuildTaskRequest $request, Rework $rework): BuildTaskOutcome
+    public function rework(BuildTaskRequest $request, ListedIssue $task, Rework $rework): BuildTaskOutcome
     {
         $this->refuseAnotherRemote($request);
 
-        return $this->started($request, BuildRun::reworking($request, $rework), fn (): ListedIssue|string => $this->admission->reworkedTaskOf($request));
+        return $this->started($request, BuildRun::reworking($request, $rework), fn (): ListedIssue|string => $this->admitted($request, $task));
     }
 
     // Before anything is read, recorded or pushed, because a remote outside the configured repository makes every later step act on two repositories.
@@ -100,6 +100,14 @@ final readonly class BuildTask
         if (null !== $refusal) {
             throw PushRemoteRefused::because($refusal);
         }
+    }
+
+    // The task the caller read when it assembled the rework, never the issue read again, so the brief and the check build on the text the rework was assembled and shown with; the read still refuses a task that is closed or split since.
+    private function admitted(BuildTaskRequest $request, ListedIssue $task): ListedIssue|string
+    {
+        $read = $this->admission->reworkedTaskOf($request);
+
+        return $read instanceof ListedIssue ? $task : $read;
     }
 
     /**
@@ -213,7 +221,7 @@ final readonly class BuildTask
     private function makeClone(BuildTaskRequest $request): ?string
     {
         try {
-            $this->checkout->makeClone($request->project, $request->branch, $request->directory);
+            $this->checkout->makeClone($request->project, $request->branch, $request->directory, $request->head);
         } catch (BuildCheckoutFailed $failure) {
             return $failure->getMessage();
         }

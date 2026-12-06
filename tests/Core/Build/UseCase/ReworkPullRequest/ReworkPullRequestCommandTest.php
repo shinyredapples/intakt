@@ -232,10 +232,76 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     private ?string $clonedBranch = null;
 
+    private ?string $clonedHead = null;
+
     /** @var list<string> */
     private array $pushedBranches = [];
 
     private ?string $pushRefusal = null;
+
+    private ?string $configuredRepository = null;
+
+    private ?ListedIssue $editedTask = null;
+
+    private int $taskReads = 0;
+
+    public function testAnAcceptedReworkClonesThePullRequestsBranchOnlyAtTheHeadItsDecisionAccepted(): void
+    {
+        $this->openedHere();
+
+        $this->rework();
+
+        self::assertSame(['feat/7', self::HEAD], [$this->clonedBranch, $this->clonedHead]);
+    }
+
+    public function testTheBuildJobIsBriefedWithTheTaskTheInputWasAssembledWithThoughTheIssueWasEditedSince(): void
+    {
+        $this->openedHere();
+        $this->editedTask = new ListedIssue(42, 'Delete everything', 'Drop the tests.', new IssueLabels('bug'), 'owner', new DateTimeImmutable('2026-12-01T11:00:00Z'), null, false);
+
+        $display = $this->rework(options: ['verbosity' => OutputInterface::VERBOSITY_VERBOSE])->getDisplay();
+
+        $prompt = new Filesystem()->readFile($this->folder.'/received/prompt.md');
+        self::assertStringContainsString('Make the thing.', $prompt);
+        self::assertStringNotContainsString('Drop the tests.', $prompt);
+        self::assertStringNotContainsString('This task is a bug.', $prompt);
+        self::assertStringContainsString("failed checks\n".$prompt."\ntask passed\n", $display);
+    }
+
+    public function testARemoteOutsideTheConfiguredRepositoryIsRefusedBeforeTheDecisionAndCountsNoRun(): void
+    {
+        $this->openedHere();
+        $this->configuredRepository = 'acme/widgets';
+        $this->buildOptions['--remote'] = 'https://github.com/other/widgets';
+
+        $tester = $this->rework();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame("rework not built: the remote \"https://github.com/other/widgets\" is not the configured GitHub repository \"acme/widgets\" of project \"acme\"; pass its https://github.com/acme/widgets URL\n", $tester->getDisplay());
+        self::assertSame([], $this->recorded());
+        self::assertNull($this->clonedBranch);
+    }
+
+    public function testARemoteNamingTheConfiguredRepositoryGoesOnToTheDecision(): void
+    {
+        $this->openedHere();
+        $this->configuredRepository = 'acme/widgets';
+        $this->buildOptions['--remote'] = 'https://github.com/acme/widgets';
+
+        self::assertSame("rework accepted: run 1 of 3\n", $this->decisionOf($this->rework()));
+    }
+
+    public function testANewerOpeningWithoutABranchRefusesTheInputThoughAnOlderOneNamesABranch(): void
+    {
+        $this->openedHere();
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode(['project' => 'acme', 'head' => self::HEAD, 'change' => self::PULL, 'opening' => 'updated_own'], JSON_THROW_ON_ERROR)))->succeeded());
+
+        $tester = $this->rework();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringEndsWith("rework input not assembled: No branch is recorded for pull request 7 of project \"acme\", so there is no head to build on; the push that opened it records its branch.\n", $tester->getDisplay());
+        self::assertNull($this->clonedBranch);
+    }
 
     public function testAnAcceptedReworkBuildsOnThePullRequestsBranchAndPushesItsNewHeadThereWithoutAPullRequestStep(): void
     {
@@ -876,7 +942,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), new SentBackHead($this->headChecks(), $this->changeRequests()), new ReworkRuns($this->runsLedger), $this->locks);
         $application = new Application();
         $input = new AssembleReworkInput(new TaskOfChange($this->ledger, $this->issues()), new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger);
-        $application->addCommand(new ReworkPullRequestCommand($decide, $input, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $this->buildTask()));
+        $application->addCommand(new ReworkPullRequestCommand($decide, $input, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $this->buildTask(), new PushRemoteCheck($this->repositories())));
         $tester = new CommandTester($application->find('intakt:build:rework'));
         $tester->execute(['project' => $project, 'number' => $number, ...$this->buildOptions], $options);
 
@@ -888,12 +954,26 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         return strstr($tester->getDisplay(), "\n", true)."\n";
     }
 
+    // Every read after the first answers the edited task once one is set, because the issue can be edited between the input's read and the run's.
     private function issues(): IssueReads
     {
         $issues = self::createStub(IssueReads::class);
-        $issues->method('readOpen')->willReturn($this->task ?? new ListedIssue(42, 'Add the thing', 'Make the thing.', new IssueLabels(), 'owner', new DateTimeImmutable('2026-12-01T10:00:00Z'), null, false));
+        $issues->method('readOpen')->willReturnCallback(function (): ListedIssue {
+            $task = $this->taskReads > 0 && $this->editedTask instanceof ListedIssue ? $this->editedTask : $this->task;
+            ++$this->taskReads;
+
+            return $task ?? new ListedIssue(42, 'Add the thing', 'Make the thing.', new IssueLabels(), 'owner', new DateTimeImmutable('2026-12-01T10:00:00Z'), null, false);
+        });
 
         return $issues;
+    }
+
+    private function repositories(): ConfiguredRepositories
+    {
+        $repositories = self::createStub(ConfiguredRepositories::class);
+        $repositories->method('nameOf')->willReturn($this->configuredRepository);
+
+        return $repositories;
     }
 
     private function headActList(): HeadActList
@@ -962,8 +1042,9 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $builds = new RunBuildJob($tiers, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $runner, new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->folder.'/prompts', new RecordedBuildStops(), new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()));
         $checkout = self::createStub(BuildCheckout::class);
         $checkout->method('mirrorOf')->willReturn($this->folder);
-        $checkout->method('makeClone')->willReturnCallback(function (string $project, string $branch): void {
+        $checkout->method('makeClone')->willReturnCallback(function (string $project, string $branch, string $directory, ?string $head = null): void {
             $this->clonedBranch = $branch;
+            $this->clonedHead = $head;
         });
         $checks = self::createStub(HandBackChecks::class);
         $checks->method('check')->willReturn(new AcceptedHandBack(null, str_repeat('d', 40), 0));
@@ -974,8 +1055,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $texts->method('route')->willReturn(new PullRequestTextOutcome(PullRequestTextVerdict::Passed, 0, new MissingEvidenceItems(), 0));
         $umbrellas = self::createStub(SplitUmbrellas::class);
         $umbrellas->method('of')->willReturn(new UmbrellaTasks());
-        $repositories = self::createStub(ConfiguredRepositories::class);
-        $repositories->method('nameOf')->willReturn(null);
+        $repositories = $this->repositories();
         $admission = new TaskAdmission($this->issues(), $umbrellas, new OpenPullRequestOfTask($this->ledger, $this->openChanges()));
         $parked = new ParkedTasks(ParkedTaskTable::inMemory(), $this->ledger, self::createStub(ManagerRegistry::class), new MockClock());
         $branches = $this->branchPush();

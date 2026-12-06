@@ -11,6 +11,7 @@ use Intakt\Core\Build\UseCase\BuildTask\BuildStepNotRecorded;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskOutcome;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
+use Intakt\Core\Build\UseCase\BuildTask\PushRemoteCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PushRemoteRefused;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
@@ -31,16 +32,17 @@ final readonly class ReworkPullRequestCommand
         private AssembleReworkInput $input,
         private BuilderPrompt $prompt,
         private BuildTask $builds,
+        private PushRemoteCheck $remotes,
     ) {
     }
 
     public function __invoke(SymfonyStyle $io, #[MapInput] ReworkPullRequestInput $input): int
     {
         // Before the decision, because an accepted decision counts a run, and a run that cannot start must not use one up.
-        $missing = $this->missingOptionOf($input);
+        $refusal = $this->refusalOf($input);
 
-        if (null !== $missing) {
-            $io->writeln(sprintf('The --%s option is required.', $missing));
+        if (null !== $refusal) {
+            $io->writeln($refusal);
 
             return Command::FAILURE;
         }
@@ -65,15 +67,18 @@ final readonly class ReworkPullRequestCommand
         return $this->assembled($io, $input, $decision);
     }
 
-    private function missingOptionOf(ReworkPullRequestInput $input): ?string
+    private function refusalOf(ReworkPullRequestInput $input): ?string
     {
         foreach (['remote' => $input->remote, 'directory' => $input->directory, 'image' => $input->image] as $name => $value) {
             if (null === $value || '' === $value) {
-                return $name;
+                return sprintf('The --%s option is required.', $name);
             }
         }
 
-        return null;
+        $remote = $this->remotes->failureOfRemote($input->project, (string) $input->remote);
+
+        // Escaped, because the refusal quotes the remote the operator typed, which can hold "<".
+        return null === $remote ? null : 'rework not built: '.OutputFormatter::escape(PushRemoteRefused::because($remote)->getMessage());
     }
 
     // After the accepted line, which keeps its text, so a failure here leaves the decision recorded and says only that no input exists.
@@ -98,7 +103,7 @@ final readonly class ReworkPullRequestCommand
             $io->writeln($this->terminalSafe($this->prompt->textFor($assembled->brief())), OutputInterface::OUTPUT_RAW);
         }
 
-        return $this->built($io, $input, $assembled);
+        return $this->built($io, $input, $assembled, $decision->change);
     }
 
     private function summaryOf(Rework $rework): string
@@ -116,13 +121,13 @@ final readonly class ReworkPullRequestCommand
         );
     }
 
-    // The task and the branch the input names, never ones the operator types, because the decision and the input were made for exactly this pull request (#4396, D3).
-    private function built(SymfonyStyle $io, ReworkPullRequestInput $input, ReworkInput $assembled): int
+    // The task, the branch and the head the input and the decision name, never ones the operator types or a later read, because the decision and the input were made for exactly this head of this pull request (#4396, D3).
+    private function built(SymfonyStyle $io, ReworkPullRequestInput $input, ReworkInput $assembled, OpenChange $change): int
     {
-        $request = new BuildTaskRequest($input->project, $assembled->task->number, (string) $input->remote, $assembled->branch, (string) $input->directory, (string) $input->image);
+        $request = new BuildTaskRequest($input->project, $assembled->task->number, (string) $input->remote, $assembled->branch, (string) $input->directory, (string) $input->image, $change->head->hash);
 
         try {
-            $outcome = $this->builds->rework($request, $assembled->rework);
+            $outcome = $this->builds->rework($request, $assembled->task, $assembled->rework);
         } catch (BuildStepNotRecorded|PushRemoteRefused $failure) {
             $io->writeln('rework not built: '.$failure->getMessage());
 

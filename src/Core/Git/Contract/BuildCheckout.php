@@ -18,10 +18,11 @@ interface BuildCheckout
      */
     public function refreshMirror(string $project, string $remote): void;
 
+    // With a head, the clone is made only when the branch is at exactly that commit, because a rework must build on the head its decision accepted.
     /**
      * @throws BuildCheckoutFailed
      */
-    public function makeClone(string $project, string $branch, string $directory): void;
+    public function makeClone(string $project, string $branch, string $directory, ?string $head = null): void;
 
     /**
      * @throws BuildCheckoutFailed

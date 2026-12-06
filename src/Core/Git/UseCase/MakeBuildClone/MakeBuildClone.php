@@ -43,7 +43,7 @@ final readonly class MakeBuildClone
      * @throws RepositoryAttributesRefused
      * @throws ExceptionInterface
      */
-    public function make(string $project, TaskBranch $branch, string $directory): void
+    public function make(string $project, TaskBranch $branch, string $directory, ?string $head = null): void
     {
         $mirror = $this->existingMirror($project, $directory);
         $main = $this->mainOf($mirror, $directory);
@@ -63,6 +63,7 @@ final readonly class MakeBuildClone
                 $this->startAtMain($directory, $task, $main);
             }
 
+            $this->requireHead($directory, $task, $head);
             $this->addSource($directory, $mirror, $source);
             $this->checkOut($directory);
             // Boundary: removes the half-made clone and rethrows, because a clone that failed half-way must never be taken for a build clone.
@@ -222,6 +223,20 @@ final readonly class MakeBuildClone
     private function startAtMain(string $directory, string $task, string $main): void
     {
         $this->mustRun($this->hardened->call($directory, 'update-ref', $task, $main), $directory);
+    }
+
+    // Read in the clone after the fetch, because the mirror can move between a read there and the fetch, and a build asked to start at one head must never start at a later one.
+    private function requireHead(string $directory, string $task, ?string $head): void
+    {
+        if (null === $head) {
+            return;
+        }
+
+        $held = trim($this->mustRun($this->hardened->call($directory, 'rev-parse', '--verify', '--end-of-options', $task.'^{commit}'), $directory));
+
+        if ($held !== $head) {
+            throw BuildCloneNotMade::at($directory, sprintf('the branch %s is at %s, not at the head %s the build was asked to start at', substr($task, strlen(self::BRANCHES)), $held, $head));
+        }
     }
 
     private function addSource(string $directory, string $mirror, ?string $source): void
