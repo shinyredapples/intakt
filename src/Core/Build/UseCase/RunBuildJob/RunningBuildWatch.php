@@ -67,19 +67,19 @@ final class RunningBuildWatch implements JobWatcher
         }
     }
 
-    // The first cause found is kept, because the look that asked to wind down is the one the signal answers.
-    private function stopsHere(): bool
-    {
-        $this->cause ??= $this->rule->stopCause($this->watch);
-
-        return $this->cause instanceof BuildStopCause;
-    }
-
     private function progressIn(JobOutput $soFar): BuildProgress
     {
         $usage = $this->sessionLog->usageIn($soFar->contents(RunBuildJob::USAGE) ?? '');
         $tokens = $usage->usage?->total() ?? 0;
 
         return $this->observer->observeRunning($soFar, $usage, $this->watch->latest->contentFingerprint)->progress($tokens);
+    }
+
+    // The first cause found is kept, because the look that asked to wind down is the one the signal answers.
+    private function stopsHere(): bool
+    {
+        $this->cause ??= $this->rule->stopCause($this->watch);
+
+        return $this->cause instanceof BuildStopCause;
     }
 }

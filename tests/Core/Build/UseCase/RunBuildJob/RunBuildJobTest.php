@@ -1122,7 +1122,7 @@ final class RunBuildJobTest extends TestCase
             $stopped = false;
             foreach ($looks as [$seconds, $files]) {
                 $this->clock->sleep($seconds);
-                $answers[] = $windDown = null === $files ? $watcher->shouldWindDownSeeingNothing() : $watcher->shouldWindDown(OutputFiles::of($files));
+                $answers[] = $windDown = $this->asks($watcher, $files);
                 if ($windDown && $signalTaken) {
                     $watcher->signalled();
                     $stopped = true;
@@ -1136,6 +1136,14 @@ final class RunBuildJobTest extends TestCase
         $outcome = $this->useCase($runner, new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->run($this->job());
 
         return [$outcome, $answers];
+    }
+
+    /**
+     * @param array<string, string>|null $files
+     */
+    private function asks(JobWatcher $watcher, ?array $files): bool
+    {
+        return null === $files ? $watcher->shouldWindDownSeeingNothing() : $watcher->shouldWindDown(OutputFiles::of($files));
     }
 
     private function jobEndFailure(string $kind): DockerEngineFailed|JobEventNotRecorded

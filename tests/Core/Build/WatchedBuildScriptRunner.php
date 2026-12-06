@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build;
 
-use Intakt\Core\Job\Contract\JobOutput;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEnd;
+use Intakt\Core\Job\Contract\JobOutput;
 use Intakt\Core\Job\Contract\JobOutputRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
@@ -94,13 +94,12 @@ final class WatchedBuildScriptRunner implements JobRunner
             $soFar = null;
         }
 
-        if (1 !== preg_match(self::COMMITTED, $soFar instanceof JobOutput ? $soFar->contents('progress') ?? '' : ($this->reportPast($output)))) {
+        if (1 !== preg_match(self::COMMITTED, $this->reportIn($soFar, $output))) {
             return false;
         }
 
         $this->clock->sleep($this->secondsPerLook);
-        $this->refusedLooks += $soFar instanceof JobOutput ? 0 : 1;
-        $this->looks[] = $windDown = $soFar instanceof JobOutput ? $watcher->shouldWindDown($soFar) : $watcher->shouldWindDownSeeingNothing();
+        $this->looks[] = $windDown = $this->asks($watcher, $soFar);
 
         if ($windDown) {
             $this->script?->signal(SIGUSR1);
@@ -110,11 +109,26 @@ final class WatchedBuildScriptRunner implements JobRunner
         return $windDown;
     }
 
-    // Read past the runner's bounds only to time a refused look after the commit, as a readable one is timed; the watcher never sees it.
-    private function reportPast(string $output): string
+    // A refused output's report is read past the runner's bounds, because its look must still come after the commit as a readable one does; the watcher never sees it.
+    private function reportIn(?JobOutput $soFar, string $output): string
     {
+        if ($soFar instanceof JobOutput) {
+            return $soFar->contents('progress') ?? '';
+        }
+
         $report = is_file($output.'/progress') ? file_get_contents($output.'/progress') : false;
 
         return false === $report ? '' : $report;
+    }
+
+    private function asks(JobWatcher $watcher, ?JobOutput $soFar): bool
+    {
+        if ($soFar instanceof JobOutput) {
+            return $watcher->shouldWindDown($soFar);
+        }
+
+        ++$this->refusedLooks;
+
+        return $watcher->shouldWindDownSeeingNothing();
     }
 }
