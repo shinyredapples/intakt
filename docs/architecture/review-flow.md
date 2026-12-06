@@ -80,7 +80,7 @@ The output limit above and its retry at twice the limit are only for providers t
 
 An `approve` from a `claude_code` reviewer in a review job counts only when the job CLI's own events show a successful `Read` of a regular file of the head (`SymfonyAiVendor::jobReadOrRefused()`, see [Review job](review-job.md)); otherwise it is `Verdict::unreadApproval()` (`tests/Plugin/SymfonyAiVendor/JobReviewVendorTest.php`).
 
-A job that fails (no image or CLI, a refusal, out of memory, out of time, a CLI that exits non-zero or without reporting how it exited, an output the runner cannot read) reaches `ReviewWithReviewerHandler` as `Review\Contract\ReviewJobFailed`, which `SymfonyAiVendor::jobVerdictOn()` passes through untyped after leaving the call unsettled (a failure after the CLI keeps the usage it reported, as before).
+A job that fails (no image or CLI, a refusal, out of memory, out of time, a CLI that exits non-zero or without reporting how it exited, an output the runner cannot read) reaches `ReviewWithReviewerHandler` as `Review\Contract\ReviewJobFailed`, which `SymfonyAiVendor::jobVerdictOn()` passes through untyped. Before the exception reaches the handler, usage the CLI reported settles the call; a call with no reported usage, or a failure before the CLI ran, stays unsettled.
 
 The handler records `reviewer_failed` with the exception's fixed words (`ReviewJobFailed::keySafeInWords()`, never the CLI's own text, which can echo a key), also while the network reads offline, because a job that ran and failed is no interruption; it never approves (`ReviewInJobOrInProcessTest`, `ReviewJobFailedTest`, `JobReviewVendorTest`).
 

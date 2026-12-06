@@ -129,7 +129,7 @@ Locks are short-lived: a job that waits for something outside (CI, you) gives it
 
   A review never changes company halfway: if a limit or a temporary error cuts it off before the reviewer starts answering, it starts again from the beginning, on its own company if that has room again, else on the substitute. If it is cut off while the answer is being written, the review ends blocked, because a half-written answer cannot be picked up again.
 
-  If the answer breaks off on its own, the same reviewer is asked once more from the beginning, without streaming the answer; if that is cut too, the review ends blocked. A reviewer whose AI company cannot be reached is also asked once more, then fails.
+  If the answer breaks off on its own, the same reviewer is asked once more from the beginning, without streaming the answer; if that is cut too, the review ends blocked. A reviewer whose AI company cannot be reached is also asked once more, then fails. A reviewer in its own review job is not asked again then: when its AI tool stops with an error after losing its company, the job fails and so does the reviewer, at once.
 
   A reviewer that asks for changes, or says it is blocked, without naming a single problem gets one more chance, and fails if it names none again.
 - A **stand-in** is something else: a cheaper reviewer on an in-between version while a company's allowance is tight. The usual reviewer still reviews the final version, so a stand-in never has the last word.

@@ -31,7 +31,7 @@ So a healthy tick probes once for the watcher's own check; each round start also
 
 A reviewer step counts as interrupted only when both signals hold: the agent ended without a result, and `Connectivity::reachability()` ([Connectivity check](outage.md)) reports `Reachability::Offline` right after. The exception's class and the agent's own text never decide it.
 
-The rule lives in `ReviewWithReviewerHandler`, and only `isOffline()` there asks `Connectivity`. An agent ends without a result in two ways:
+The rule lives in `ReviewWithReviewerHandler`, and only `isOffline()` there asks `Connectivity`. A failed review job (`Review\Contract\ReviewJobFailed`) never takes either path below: it has its own catch and fails the reviewer without asking `Connectivity`. Two paths check connectivity, one for each way an agent ends without a result:
 
 - `Vendor::review()` throws something the typed catches do not take, and the handler's last catch (`Throwable`) calls `recordEndedWithoutResult()`. The typed catches keep their own outcomes: a rate limit or a busy account queues the reviewer again, `NoProviderLeft` blocks it, a full account moves it to another account, and `VerdictUnreadable` fails it, because the agent did answer.
 - `Review\Contract\ReviewJobFailed`, a [review job](review-job.md) that failed, also fails the reviewer as **Failed** with the exception's fixed words, without asking `isOffline()`, because the job ran and gave no answer, so it is no interruption (`ReviewInJobOrInProcessTest`, `FailedReviewJobTest`).
