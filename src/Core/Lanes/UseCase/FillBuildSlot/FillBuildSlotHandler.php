@@ -119,7 +119,7 @@ final readonly class FillBuildSlotHandler
         return [];
     }
 
-    // Every contender is asked once before any claim, because only its pick tells whether it offers urgent work. Its open pull requests are counted here too, whatever it offers, because the project page shows the newest count, and a project with no new task ready (or its limit off) would otherwise keep showing none or an old total.
+    // Every contender is asked once before any claim, because only its pick tells whether it offers urgent work.
     /**
      * @param list<string> $order
      */
@@ -127,15 +127,27 @@ final readonly class FillBuildSlotHandler
     {
         $firstPicks = [];
         $passedOver = [];
-        $heldAtTheLimit = [];
 
         foreach ($order as $project) {
             $passedOver[$project] = new PassedOverTasks(...$this->tasks->notWaiting($project));
             $firstPicks[$project] = $this->workSource->nextWork($project, WorkerState::Free, $passedOver[$project])->task;
+        }
+
+        return new Walk($slot, $order, $firstPicks, $passedOver, $this->openPullRequestsCounted());
+    }
+
+    // Counted after every pick, so a pull request opened while a later contender was asked still holds the new task it brings to the limit. Every configured project is counted, a weekly share of 0 or a limit of 0 too, whatever it offers, because the project page shows the newest count and would otherwise keep showing none or an old total.
+    /**
+     * @return array<int|string, bool>
+     */
+    private function openPullRequestsCounted(): array
+    {
+        $heldAtTheLimit = [];
+        foreach (array_map(strval(...), array_keys($this->shares)) as $project) {
             $heldAtTheLimit[$project] = $this->headsInFlight->holdsNewTasksOf($project);
         }
 
-        return new Walk($slot, $order, $firstPicks, $passedOver, $heldAtTheLimit);
+        return $heldAtTheLimit;
     }
 
     // An outranked claim hands every contender still in the walk to the next walk, because each of them still has work that the newer standing must order again.
