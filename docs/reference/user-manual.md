@@ -765,7 +765,7 @@ A failed run is never reused, only the latest pass is kept, and a pass counts on
 For example:
 
 ```
-{"static":["cs","rector",...,"ratchet","docs","workflows","left-undone","ignored","ai-pins"],"order":["cs","phpstan","rector",...,"container","ratchet","docs","workflows","left-undone","ignored","routes","registration","ai-pins"]}
+{"static":["cs","rector",...,"ratchet","docs","workflows","left-undone","ignored","ai-pins","addresses"],"order":["cs","phpstan","rector",...,"container","ratchet","docs","workflows","left-undone","ignored","routes","registration","ai-pins","addresses"]}
 ```
 
 With any other argument beside it, `bin/check` runs no gate: it prints an `error` line with its usage and exits with 2. A normal `bin/check` run is unchanged: it still starts the static gates before the gates that run your change's code.
@@ -900,6 +900,24 @@ A failure names the exit code when the console exited with a nonzero one; no tex
 ## When `bin/check` reports an event subscriber
 
 Listeners are declared with Symfony's attributes, so the `architecture` gate refuses a class in `src/` that implements `EventSubscriberInterface`, and an interface in `src/` that extends it, with the finding `... should not implement Symfony\Component\EventDispatcher\EventSubscriberInterface because listeners use Symfony's attributes: declare each listener method with #[AsEventListener] instead of implementing EventSubscriberInterface`. Remove the interface and `getSubscribedEvents()`, and put `#[AsEventListener(event: ..., method: ..., priority: ...)]` on the class or the method, keeping the event and priority it subscribed with. Run `php bin/console debug:event-dispatcher <event>` to see the order afterwards. The rule judges named classes and interfaces in `src/`; an anonymous class (`new class implements EventSubscriberInterface`) is a known gap the rule does not check.
+
+## When `bin/check` reports a machine address
+
+The `addresses` gate of `bin/check` (also with `--fast`) reads every tracked file and every untracked file that `.gitignore` does not exclude, skipping binary files and reading a symlink's target, not following it. It refuses a private network address (the RFC 1918 IPv4 ranges) and an absolute path into a Linux host's home, service, add-on software or root-user directory. Each finding names the file, the line and the address, then says how to comply.
+
+Replace the address with `localhost`, loopback, a documentation address (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` or `2001:db8::/32`), or a relative path.
+
+Markdown emphasis does not hide a path. An `_` that opens it, as in `_/tmp/x_`, counts as no path character. A run of `_` right after a refused root closes emphasis wherever it opened, also at the end of an italic phrase, while `/srv_cache` names another directory.
+
+A path starts anywhere except inside a longer path or URL. A letter, a digit, `_`, `.`, `-`, `~` or `/` right before a root means it does not start a path, with two exceptions: the `-` of a shell default value (`${NAME:-` or `${NAME-`) starts one, and so does an earlier absolute path on the line that leads to it and that Linux resolves to `/` (such as `//`, `/./`, `/tmp/../` or `"/tmp/a b/../../`).
+
+So `root` in `mysql://root@db/app` is no path, but a `file://` or `file://localhost` path is (also with an extra `/`), and so is a path with `//` or `/tmp/../` before its root.
+
+An address passes inside a word (after or before a letter or digit), but not between the `_` of Markdown emphasis. Only in a `.php` file's code is a quoted string right after the `.` operator no path (not in a comment, heredoc or backtick command).
+
+The gate allows the exact container paths of the project's CI image only as a whole shell word (followed by the line end, whitespace, one of `,;)]}>`, or, in `--tmpfs <path>:<options>`, `:` and CI mount options separated by single commas). It exempts its own two test files.
+
+A symlink target passes that allowlist only when the whole target is such a path; any other target, such as an ordinary relative link, passes when it holds no refused address or path. An absolute target is also checked with `.`, `..` and repeated `/` resolved, as Linux reads it.
 
 ## When `bin/check` reports a Symfony AI version that is not pinned
 
@@ -2104,7 +2122,7 @@ It prints each step that passed (`task passed`, `mirror passed`, `clone passed`,
 
 It stops at the first step that fails, prints that step and its reason, exits with 1 and runs no later step; nothing is retried. Each step is recorded in the ledger as a `build_step_ended` event with an id of the run (the same for every step of one run), the step and whether it passed or failed, or `asked` for the build job of a parked task.
 
-The event also holds `stop_cause`, which for the build job of a stopped session names why it was stopped (`no_progress`, `runaway_ceiling` or `per_task_total`) and is null otherwise, and `usage`, which for the build job holds the tokens the session spent, read from its log, and is null otherwise (see [What a build spent](#what-a-build-spent); `php bin/console intakt:ledger:events` shows both).
+The event also holds `stop_cause`, which for the build job of a stopped session names why it was stopped (`no_progress`, `repeated_command`, `repeated_error`, `alternating_actions`, `runaway_ceiling` or `per_task_total`) and is null otherwise, and `usage`, which for the build job holds the tokens the session spent, read from its log, and is null otherwise (see [What a build spent](#what-a-build-spent); `php bin/console intakt:ledger:events` shows both).
 
 A row that records why a build did not end in a merge also holds `cause`: `no_progress`, `ceiling`, `failed_checks`, `conflict` or `question` (see [Outcome causes](../architecture/outcome-causes.md)). Other rows have no `cause` key.
 
@@ -2243,6 +2261,10 @@ Intakt also gives the build session a tool time limit: one command the Developer
 A running build shows progress when a commit changes content (spaces, blank lines and where a line breaks do not count, a line moved to another place does) and while a command the Developer started runs, a long check or test run included. A process it left in the background stops counting once it is older than the tool time limit.
 
 The job writes both into a small `progress` report every 10 seconds; a report that is missing or could not be taken counts as no progress. The Developer could change the report, but a forged report can only affect the Developer's own build: it can delay that build's stop, or make it stop early by hiding progress. The stop is recorded only when the session was still running when Intakt stopped it.
+
+A build over its allowance that is stuck in a pattern stops at the next look, without waiting for the idle limit: the same command with the same result four times in a row (`repeated_command`), the same error three times in a row, whatever the commands were (`repeated_error`), or two different commands taking turns for six steps (`alternating_actions`; one command whose result flips is none). Each counts as no progress (`cause: no_progress`).
+
+The job writes a fingerprint of each of the session's last 12 tool calls and results into its `progress` report, never their text; a `Bash` command counts as the same whatever description the session gave it. While a command runs, no pattern stops the build, and a look whose output could not be read never stops it for a pattern.
 
 The ceiling (`runaway_ceiling`) and the per-task total (`per_task_total`) stop a build the same way, whatever its progress. Both hold on Intakt's own clock: one build stops after 3300 seconds, 300 past its session's own cut, and a task once its builds' time reaches its total.
 
