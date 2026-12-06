@@ -73,6 +73,26 @@ final class VendorAccountLimitTest extends TestCase
         self::assertSame('again', $limit->run(Provider::Anthropic, static fn (): string => 'again'));
     }
 
+    public function testAPlaceHeldUnderTheAccountsSemaphoreKeyCountsAgainstItsCap(): void
+    {
+        $semaphores = new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore())));
+        $held = $semaphores->createSemaphore(VendorAccountLimit::semaphoreKey(Provider::Anthropic), 1);
+        self::assertTrue($held->acquire());
+
+        $this->expectException(VendorAccountBusy::class);
+
+        new VendorAccountLimit($semaphores, 1)->run(Provider::Anthropic, static fn (): string => 'ran');
+    }
+
+    public function testAPlaceHeldUnderAnotherAccountsSemaphoreKeyLeavesTheCapAlone(): void
+    {
+        $semaphores = new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore())));
+        $held = $semaphores->createSemaphore(VendorAccountLimit::semaphoreKey(Provider::OpenAi), 1);
+        self::assertTrue($held->acquire());
+
+        self::assertSame('ran', new VendorAccountLimit($semaphores, 1)->run(Provider::Anthropic, static fn (): string => 'ran'));
+    }
+
     private function limit(int $parallelCalls): VendorAccountLimit
     {
         return new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), $parallelCalls);

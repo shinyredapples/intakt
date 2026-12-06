@@ -51,7 +51,6 @@ final class ParityRecordTest extends TestCase
     {
         self::assertSame([
             'Intake and shaping, line 10: A task waits until every `Waits for #n` issue is closed; a line naming the task\'s own pull request is no wait, and a pull request target counts as the task it closes for that task\'s failure and stall, but releases only on that pull request\'s confirmed merge into main.',
-            'Intake and shaping, line 11: Open pull request work goes before new tasks.',
             'Intake and shaping, line 12: Projects get free slots in share order; urgent work first; a project at share 0 is paused for builds and reviews.',
             'Build and hand-back, line 20: Builder and reviewer egress is limited to an allowlist; the vendor login is unreadable to the model\'s commands.',
             'Build and hand-back, line 22: Builds run the project\'s own PHP, never a fallback.',
@@ -76,7 +75,6 @@ final class ParityRecordTest extends TestCase
             'Planning and budget, line 63: A budget back-off and a pause still merge fully approved heads; a drain and a crash back-off stop merges too.',
             'Planning and budget, line 65: The owner\'s ceiling override expires and keeps a crash back-off.',
             'Planning and budget, line 66: The cheaper tier starts; a label, a sensitive path or an earlier failure starts strong; a P1 raises the next rework.',
-            'Planning and budget, line 67: No progress for the set time stops a build with its commits kept; the runaway cap stops it regardless.',
             'Merge and protection, line 70: The merge is a fast-forward of exactly the reviewed head; main moving after the checks fails it; a lost push response stays covered.',
             'Merge and protection, line 71: A crash after publishing, closing or cleaning up never publishes twice.',
             'Merge and protection, line 74: Only the owner\'s approval of exactly this head counts; Intakt never submits a review.',

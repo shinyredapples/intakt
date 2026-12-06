@@ -60,7 +60,7 @@ It turns any other `RetryableExceptionInterface` (such as a `ServerException`) i
 
 `VendorAccountLimit` is keyed by the provider that answers, so a substitute counts against its own provider's limit and not the tier's, and every account of a provider shares one limit, since the account is chosen only inside the call. It is a Symfony Semaphore over a `LockStore` on a `LockFactory` with a `FlockStore` in `var/locks` (in the test environment `%kernel.cache_dir%/locks`, one per test worker), because the other Semaphore store needs Redis and every worker runs on this host.
 
-At the limit (`intakt.vendor_account_parallel_calls` in `config/services.yaml`, 3) it throws `Plugin/Vendor/Contract/VendorAccountBusy` before reserving any usage, and the place is released when the review ends or fails.
+The semaphore's key is `VendorAccountLimit::semaphoreKey(<provider>)` (`vendor-account-<provider value>`), public so the concurrent consumer journey holds places of the same semaphore. At the limit (`intakt.vendor_account_parallel_calls` in `config/services.yaml`, 3) it throws `Plugin/Vendor/Contract/VendorAccountBusy` before reserving any usage, and the place is released when the review ends or fails.
 
 `SymfonyAiVendor` turns `EveryAccountCoolingDown` into `ProviderRateLimited` with its wait (the exception stays its cause, so `AccountLimitedVendor` reads that wait, which includes a pinned router provider's pause, before the model's own windows), `EveryProviderOut` into `Plugin/Vendor/Contract/NoProviderLeft` (the message is the reason) and an `AuthenticationException`, `EveryKeyRejected` included, into `ProviderRejectedTheKey` (no provider text).
 

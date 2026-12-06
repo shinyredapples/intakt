@@ -110,7 +110,6 @@
       "8fa4d97a19b3e7b4": 449,
       "a3055bd5d11a33e4": 222,
       "accae0230c17803e": 113,
-      "bd1fbdb0bbc4899c": 145,
       "d1c6a2fe22ad88b7": 114
     },
     "docs/architecture/builder-prompt.md": {
@@ -326,7 +325,6 @@
       "1853c04664427499": 96,
       "27afcd2444deffed": 106,
       "883d850862af852c": 86,
-      "c066b7bc1dc8d59e": 97,
       "f3df73a54e0e7ebe": 111
     },
     "docs/architecture/disk-floors.md": {
@@ -512,11 +510,8 @@
       "32bc1148b2bf74b8": 81,
       "61c8d30a3246b523": 421,
       "76054240e2f97580": 81,
-      "8ed664d78ccb90f1": 161,
       "96119f20c233b456": 228,
-      "b70ebbb241270c03": 167,
-      "cb972aaec1562a8e": 113,
-      "e559caa464ffca25": 123
+      "cb972aaec1562a8e": 113
     },
     "docs/architecture/ledger.md": {
       "0830a07c3aa8baf7": 168,
@@ -1466,7 +1461,6 @@
       "21a93a682eccfa8f": 144,
       "465790c65e4701a5": 391,
       "5abfdf3047688310": 151,
-      "795f686eb3f70b32": 81,
       "b4c4c4e76c1754ee": 158
     },
     "docs/guide/how-intakt-works.md": {
@@ -1492,8 +1486,7 @@
     "docs/guide/running-one-task.md": {
       "1fcea9f54a4d0474": 148,
       "268e4aeaae367087": 83,
-      "355924bb4400ba61": 112,
-      "f9eca19a29c3a89e": 112
+      "355924bb4400ba61": 112
     },
     "docs/guide/setting-up-intakt.md": {
       "56c77452647b529e": 205,
@@ -1617,8 +1610,7 @@
       "487a064c4a33816c": 136,
       "5eafdd35c99c09de": 88,
       "caef69a23a31f071": 82,
-      "e5f8dad2de7c9b72": 97,
-      "eba5e5a6cc1179b1": 85
+      "e5f8dad2de7c9b72": 97
     },
     "docs/hackathon.md": {
       "0e525ffbe5a8b0bd": 81,
@@ -1920,7 +1912,6 @@
       "77bdc86b0a6d9a71": 264,
       "78d30f0d21766d13": 111,
       "7aad081053e458c4": 157,
-      "7bec560200bf5089": 576,
       "7c866a8897cdf755": 168,
       "7ea05e0a24eefe88": 637,
       "7eaa9ecd0d1fa15b": 103,
@@ -2110,15 +2101,15 @@
     "docs/guide/how-intakt-works.md": 4438,
     "docs/guide/steering-intakt.md": 2381,
     "docs/guide/symfony-in-intakt.md": 2648,
-    "docs/guide/the-engine-room.md": 6190,
+    "docs/guide/the-engine-room.md": 6188,
     "docs/guide/the-journey-of-a-task.md": 5354,
     "docs/guide/why-isnt-anything-happening.md": 2943,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4955,
     "docs/guide/writing-a-good-task.md": 2396,
-    "docs/guide/your-data.md": 1518,
+    "docs/guide/your-data.md": 1516,
     "docs/user/06-trends-and-status.md": 1668,
-    "docs/user/08-when-something-goes-wrong.md": 2685,
+    "docs/user/08-when-something-goes-wrong.md": 2681,
     "docs/user/09-running-it-for-a-team.md": 1503,
-    "docs/user/README.md": 2474
+    "docs/user/README.md": 2473
   }
 }

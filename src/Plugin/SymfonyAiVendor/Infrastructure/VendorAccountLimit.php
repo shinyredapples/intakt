@@ -24,6 +24,12 @@ final readonly class VendorAccountLimit
     ) {
     }
 
+    // Public, because a journey holds places of the same semaphore to fill an account's cap.
+    public static function semaphoreKey(Provider $account): string
+    {
+        return 'vendor-account-'.$account->value;
+    }
+
     /**
      * @template T
      *
@@ -35,7 +41,7 @@ final readonly class VendorAccountLimit
      */
     public function run(Provider $account, Closure $call): mixed
     {
-        $semaphore = $this->semaphores->createSemaphore('vendor-account-'.$account->value, $this->parallelCalls, ttlInSecond: self::CALL_CEILING_SECONDS);
+        $semaphore = $this->semaphores->createSemaphore(self::semaphoreKey($account), $this->parallelCalls, ttlInSecond: self::CALL_CEILING_SECONDS);
 
         if (!$semaphore->acquire()) {
             throw VendorAccountBusy::at($account->value);

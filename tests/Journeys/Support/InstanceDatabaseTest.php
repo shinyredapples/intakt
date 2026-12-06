@@ -8,13 +8,17 @@ use ArrayIterator;
 use ArrayObject;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerRateLimited;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use RecursiveArrayIterator;
+use RuntimeException;
 use stdClass;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection as QueueConnection;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Stamp\ErrorDetailsStamp;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Messenger\Transport\Serialization\Serializer;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
@@ -148,6 +152,78 @@ final class InstanceDatabaseTest extends KernelTestCase
         $this->connection->executeStatement('UPDATE messenger_messages SET body = ?', [json_encode(['X-Message-Stamp-'.RedeliveryStamp::class => '[]', 'type' => ArrayObject::class], JSON_THROW_ON_ERROR)]);
 
         self::assertSame([1, 0, 0], [$this->records()->queued(stdClass::class), $this->records()->retried(stdClass::class), $this->records()->queued(ArrayObject::class)]);
+    }
+
+    public function testAMessageRetriedAfterTheFailureIsRetriedAfterIt(): void
+    {
+        $this->queue->send(new Envelope(new ReviewWithReviewer('current-reviewer'), [new RedeliveryStamp(1), ErrorDetailsStamp::create(ReviewerRateLimited::after(null))]));
+
+        self::assertTrue($this->records()->reviewerRetriedAfter('current-reviewer', ReviewerRateLimited::class));
+    }
+
+    public function testARetryOfAnotherReviewerDoesNotCountForTheCurrentOne(): void
+    {
+        $this->queue->send(new Envelope(new ReviewWithReviewer('earlier-round-reviewer'), [new RedeliveryStamp(1), ErrorDetailsStamp::create(ReviewerRateLimited::after(null))]));
+
+        self::assertFalse($this->records()->reviewerRetriedAfter('current-reviewer', ReviewerRateLimited::class));
+    }
+
+    public function testARetryAfterAnotherFailureDoesNotCount(): void
+    {
+        $this->queue->send(new Envelope(new ReviewWithReviewer('current-reviewer'), [new RedeliveryStamp(1), ErrorDetailsStamp::create(new RuntimeException('another failure'))]));
+
+        self::assertFalse($this->records()->reviewerRetriedAfter('current-reviewer', ReviewerRateLimited::class));
+    }
+
+    public function testARetryWithoutARecordedFailureDoesNotCount(): void
+    {
+        $this->queue->send(new Envelope(new ReviewWithReviewer('current-reviewer'), [new RedeliveryStamp(1)]));
+
+        self::assertFalse($this->records()->reviewerRetriedAfter('current-reviewer', ReviewerRateLimited::class));
+    }
+
+    public function testAFailureStampWithoutARedeliveryIsNotARetry(): void
+    {
+        $this->queue->send(new Envelope(new ReviewWithReviewer('current-reviewer'), [ErrorDetailsStamp::create(ReviewerRateLimited::after(null))]));
+
+        self::assertFalse($this->records()->reviewerRetriedAfter('current-reviewer', ReviewerRateLimited::class));
+    }
+
+    public function testAMessageWrittenWithHeadersIsRetriedAfterItsRecordedFailure(): void
+    {
+        $this->headerQueue()->send(new Envelope(new ReviewWithReviewer('current-reviewer'), [new RedeliveryStamp(1), ErrorDetailsStamp::create(ReviewerRateLimited::after(null))]));
+
+        self::assertTrue(new InstanceDatabase($this->connection, Serializer::create())->reviewerRetriedAfter('current-reviewer', ReviewerRateLimited::class));
+    }
+
+    public function testAReviewersMessageOnTheQueueHoldsThatReviewer(): void
+    {
+        $this->queue->send(new Envelope(new ReviewWithReviewer('current-reviewer')));
+
+        self::assertTrue($this->records()->holdsReviewer('current-reviewer'));
+    }
+
+    public function testAnotherReviewersMessageDoesNotHoldTheCurrentOne(): void
+    {
+        $this->queue->send(new Envelope(new ReviewWithReviewer('earlier-round-reviewer')));
+
+        self::assertFalse($this->records()->holdsReviewer('current-reviewer'));
+    }
+
+    public function testAReviewersMessageInTheFailureQueueDoesNotHoldIt(): void
+    {
+        new DoctrineTransport(new QueueConnection(['queue_name' => 'failed'], $this->connection), $this->serializer)->send(new Envelope(new ReviewWithReviewer('current-reviewer')));
+
+        self::assertFalse($this->records()->holdsReviewer('current-reviewer'));
+    }
+
+    // Still held once a consumer took it, because a consumer killed before it settled the message leaves the row on the queue until it is handed out again.
+    public function testAReviewersMessageHandedToAConsumerStillHoldsIt(): void
+    {
+        $this->queue->send(new Envelope(new ReviewWithReviewer('current-reviewer')));
+        iterator_to_array($this->queue->get());
+
+        self::assertTrue($this->records()->holdsReviewer('current-reviewer'));
     }
 
     protected function setUp(): void

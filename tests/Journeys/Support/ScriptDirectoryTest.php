@@ -29,6 +29,32 @@ final class ScriptDirectoryTest extends TestCase
         self::assertSame([1, 2], [$scripts->callStarted(), $scripts->callStarted()]);
     }
 
+    public function testAHeldDirectoryStaysHeldUntilItIsReleased(): void
+    {
+        $scripts = $this->scripts();
+        $scripts->hold();
+        $whileHeld = $scripts->isHeld();
+        $scripts->release();
+
+        self::assertSame([true, false], [$whileHeld, $scripts->isHeld()]);
+    }
+
+    public function testTheHoldMarkerIsNoRecordedCall(): void
+    {
+        $scripts = $this->scripts();
+        $scripts->hold();
+
+        self::assertSame([], $scripts->calls());
+    }
+
+    public function testAReleaseWithoutAHoldLeavesTheDirectoryUnheld(): void
+    {
+        $scripts = $this->scripts();
+        $scripts->release();
+
+        self::assertFalse($scripts->isHeld());
+    }
+
     public function testACallSkipsANumberWhoseStartFileAppearedMeanwhile(): void
     {
         $scripts = $this->scripts();

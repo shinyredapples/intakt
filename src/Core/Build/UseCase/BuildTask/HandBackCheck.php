@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
+use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Git\Contract\BranchHead;
 use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\BuildCheckoutFailed;
@@ -30,18 +31,18 @@ final readonly class HandBackCheck
     }
 
     // The accepted hand-back for the push, otherwise the refusal's fixed text or the failure's message, never anything of the bundle, because what the build handed back is untrusted.
-    public function check(BuildTaskRequest $request, string $bundle): AcceptedHandBack|string
+    public function check(BuildTaskRequest $request, string $bundle): AcceptedHandBack|EndedStep|string
     {
-        return $this->files->check($request, $bundle, fn (HandBack $handBack): AcceptedHandBack|string => $this->acceptedOf($request, $handBack));
+        return $this->files->check($request, $bundle, fn (HandBack $handBack): AcceptedHandBack|EndedStep|string => $this->acceptedOf($request, $handBack));
     }
 
-    private function acceptedOf(BuildTaskRequest $request, HandBack $handBack): AcceptedHandBack|string
+    private function acceptedOf(BuildTaskRequest $request, HandBack $handBack): AcceptedHandBack|EndedStep|string
     {
         try {
             $result = $this->checks->check($handBack);
 
             if ($result instanceof RefusedHandBack) {
-                return $result->reason();
+                return EndedStep::ofFailedChecks(BuildStep::HandBackCheck, $result->reason());
             }
 
             $this->checkout->takeCheckedHead($request->project, new BranchHead($request->branch, $result->head), $request->directory);
