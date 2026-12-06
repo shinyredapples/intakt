@@ -41,17 +41,6 @@ final class ReviewerAnswerTest extends TestCase
         self::assertSame(['developer', 'owner'], $this->at($sent, 'json_schema', 'schema', 'properties', 'findings', 'items', 'properties', 'fixable_by', 'enum'));
     }
 
-    private function at(mixed $node, string ...$keys): mixed
-    {
-        foreach ($keys as $key) {
-            self::assertIsArray($node);
-            self::assertArrayHasKey($key, $node);
-            $node = $node[$key];
-        }
-
-        return $node;
-    }
-
     public function testAnAnswerMapsToAVerdictWithTheSameDecisionFindingsResolvedAndFollowUps(): void
     {
         $finding = new Finding('a', Severity::P2, 'src/A.php', 7, null, 'Broken.', FixableBy::Developer, false, null, new Evidence('php -l', 'ok'));
@@ -68,5 +57,16 @@ final class ReviewerAnswerTest extends TestCase
         $verdict = new ReviewerAnswer(Decision::Blocked, [$finding], [], [])->toVerdict();
 
         self::assertSame([Verdict::NO_TOOLS], [...$verdict->claimedFailureIds()]);
+    }
+
+    private function at(mixed $node, string ...$keys): mixed
+    {
+        foreach ($keys as $key) {
+            self::assertIsArray($node);
+            self::assertArrayHasKey($key, $node);
+            $node = $node[$key];
+        }
+
+        return $node;
     }
 }
