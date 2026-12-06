@@ -25,8 +25,8 @@ use Intakt\Tests\Journeys\Support\ScriptDirectory;
 use Intakt\Tests\Journeys\Support\ScriptedCall;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Group;
+use Symfony\Bundle\FrameworkBundle\Test\TestContainer;
 use Symfony\Component\Clock\MonotonicClock;
-use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
@@ -61,7 +61,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         $this->step('create the database', $this->createTheDatabase(...));
         $this->step('seed the sample project', $this->seedTheSampleProject(...));
         $scripts = $this->step('arm the scripted vendor', $this->armTheScriptedVendor(...));
-        $app = $this->step('boot a kernel on the instance', fn (): ContainerInterface => $this->dashboardWith($this->environment())->getContainer());
+        $app = $this->step('boot a kernel on the instance', $this->bootAKernelOnTheInstance(...));
         $this->step('start the review server', function (): void {
             $this->server = ReviewServer::start();
         });
@@ -155,6 +155,14 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         return ['content_type' => 'text/event-stream', 'body' => $body];
     }
 
+    // The browser's container is the test container, so the journey reaches the bus, the semaphores and the database connection it needs.
+    private function bootAKernelOnTheInstance(): TestContainer
+    {
+        $container = $this->dashboardWith($this->environment())->getContainer();
+
+        return $container instanceof TestContainer ? $container : self::fail('the kernel of the journey has no test container');
+    }
+
     // On the instance's queue, with the review server's address, because each reviewer lists its tools there before its model call.
     private function startTheConsumer(): void
     {
@@ -169,7 +177,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     }
 
     // Messenger runs the first message of a class alone until it knows the class does not batch, so the reviewers of the consumer's first round run one after the other.
-    private function runTheFirstRound(ContainerInterface $app, ScriptDirectory $scripts): void
+    private function runTheFirstRound(TestContainer $app, ScriptDirectory $scripts): void
     {
         $this->openRound($app);
         $calls = $this->endedCalls($scripts, 2);
@@ -178,7 +186,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     }
 
     // Number null, so each round is the change's next one.
-    private function openRound(ContainerInterface $app): string
+    private function openRound(TestContainer $app): string
     {
         $round = new RequestedRound(SampleRepository::BRANCH, null, new ChangeSource($this->directory.'/sample', SampleRepository::BASE));
         $bus = $app->get(MessageBusInterface::class);
@@ -214,7 +222,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         }
     }
 
-    private function reviewersOfOneRoundOverlap(ContainerInterface $app, ScriptDirectory $scripts): void
+    private function reviewersOfOneRoundOverlap(TestContainer $app, ScriptDirectory $scripts): void
     {
         $before = count($scripts->calls());
         $this->openRound($app);
@@ -228,7 +236,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     }
 
     // Every place but one held by the journey, so the two reviewers compete for the last one; whichever wins, the other is refused and queued again while the winning call runs for the script's weight.
-    private function holdTheAccountCap(ContainerInterface $app, ScriptDirectory $scripts): void
+    private function holdTheAccountCap(TestContainer $app, ScriptDirectory $scripts): void
     {
         $held = $this->allPlacesButOne($app);
         $database = $this->instanceDatabase($app);
@@ -253,13 +261,13 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     /**
      * @return list<SemaphoreInterface>
      */
-    private function allPlacesButOne(ContainerInterface $app): array
+    private function allPlacesButOne(TestContainer $app): array
     {
         $cap = $app->getParameter(SymfonyAiVendorServices::ACCOUNT_PARALLEL_CALLS);
         $semaphores = $app->get(SemaphoreFactory::class);
         $held = [];
 
-        for ($place = 1; $place < (is_int($cap) ? $cap : self::fail('the account cap is not a number')); ++$place) {
+        for ($place = 1; $place < $cap; ++$place) {
             $held[] = $semaphore = $semaphores->createSemaphore(VendorAccountLimit::semaphoreKey(Provider::Anthropic), $cap);
             self::assertTrue($semaphore->acquire(), 'the journey could not hold a place of the account semaphore');
         }
@@ -267,7 +275,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         return $held;
     }
 
-    private function instanceDatabase(ContainerInterface $app): InstanceDatabase
+    private function instanceDatabase(TestContainer $app): InstanceDatabase
     {
         $path = $app->get(Connection::class)->getParams()['path'] ?? null;
 
