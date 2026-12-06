@@ -32,6 +32,7 @@ use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\SlotStillOutranked;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\UrgentWork;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Walk;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
@@ -64,6 +65,7 @@ use ValueError;
 #[CoversClass(Claim::class)]
 #[CoversClass(SlotStillOutranked::class)]
 #[CoversClass(Walk::class)]
+#[CoversClass(UrgentWork::class)]
 #[CoversClass(ProjectsWithAShare::class)]
 #[UsesClass(Task::class)]
 #[UsesClass(WorkQueue::class)]
@@ -269,8 +271,9 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     // Slot 32768, because it is the first number a small integer column refuses on PostgreSQL and the configuration sets no such limit.
     public function testASlotNumberedAboveASmallIntegerTakesATask(): void
     {
+        $source = $this->source($this->tasksNumbered(7));
         $handler = new FillBuildSlotHandler(
-            $this->source($this->tasksNumbered(7)),
+            $source,
             $this->slots(),
             $this->tasks(),
             $this->starts(),
@@ -280,6 +283,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             ['demo' => 100],
             new MockClock($this->utc(self::WEDNESDAY)),
             $this->admission(),
+            new UrgentWork($source),
         );
 
         $handler(new FillBuildSlot('demo', 32768));
@@ -651,7 +655,19 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
 
         self::assertSame([2, 1], [$asked, $listed]);
         self::assertSame([], $this->heldBySlots());
-        self::assertSame(0, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM lane_task WHERE task < 100'));
+        self::assertSame([], $this->connection()->fetchFirstColumn('SELECT task FROM lane_task WHERE task < 100'));
+    }
+
+    public function testAnUrgentTaskOnABranchAnotherSlotHoldsAtAFullReviewCapLeavesTheSlotToTheProjectsNextUrgentTask(): void
+    {
+        $this->fillFrom(2, $this->source([new Task(5, 'Rework', 50, 'feat/shared')]));
+        $this->headsInFlight(HeadWait::ForReviewer, HeadWait::InReview);
+
+        $this->fillFrom(1, $this->source([new Task(7, 'Rework', 70, 'issue/7'), new Task(8, 'Urgent rework', 50, 'feat/shared', TaskPriority::Urgent), $this->urgent(9)]));
+
+        self::assertEquals([9, 5], $this->heldBySlots());
+        self::assertSame(['unseen', 'waiting', 'building'], $this->placesOf(7, 8, 9));
+        self::assertSame([true, false], $this->pastTheReviewCap());
     }
 
     public function testAQueueListedShortUnderAFullReviewCapLeavesTheSlotFreeAfterOneMorePick(): void
@@ -1047,6 +1063,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             $shares,
             $clock,
             $this->admission(),
+            new UrgentWork($source),
         );
     }
 

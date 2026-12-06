@@ -48,6 +48,7 @@ final readonly class FillBuildSlotHandler
         private array $shares,
         private ClockInterface $clock,
         private BuildAdmission $admission,
+        private UrgentWork $urgentWork,
     ) {
     }
 
@@ -136,13 +137,16 @@ final readonly class FillBuildSlotHandler
         return new Walk($slot, $order, $firstPicks, $passedOver);
     }
 
-    // An outranked claim hands every contender still in the walk to the next walk, because each of them still has work that the newer standing must order again.
+    // An outranked claim hands every contender still in the walk to the next walk, because each of them still has work that the newer standing must order again. A task the full review cap refused hands the project's turn to its urgent work, which alone may still start past the cap.
     /**
      * @return Walk|list<string>
      */
     private function afterTheTurnOf(string $project, Walk $walk): Walk|array
     {
         $claim = $this->fillFromTheProject($project, $walk);
+        if (Claim::Capped === $claim) {
+            $claim = $this->fillWithUrgentWorkOf($project, $walk);
+        }
 
         return match (true) {
             $claim instanceof Walk => $claim,
@@ -158,8 +162,6 @@ final readonly class FillBuildSlotHandler
         $passedOver = $walk->passedOverBy($project);
         $task = $walk->firstPickOf($project);
 
-        $onlyUrgent = false;
-
         while ($this->slots->isFree($walk->slot)) {
             // A source that offers a passed-over task again would loop for ever, so the project offers nothing instead.
             if (!$task instanceof Task || $passedOver->contains($task->number)) {
@@ -170,48 +172,25 @@ final readonly class FillBuildSlotHandler
                 return $walk->steppingAside($project, $task, $passedOver);
             }
 
-            $claim = $this->capRefuses($task) ? Claim::Capped : $this->claimed(new FillBuildSlot($project, $walk->slot), $task, $walk);
-            // A normal task offered while only urgent work is looked for is one the queue did not list, so the project offers no urgent work.
-            if (Claim::Capped === $claim && $onlyUrgent) {
-                return Claim::Lost;
-            }
-
-            if (Claim::Capped === $claim) {
-                $onlyUrgent = true;
-                $passedOver = $this->passingOverNormalWorkOf($project, $passedOver->with($task->number));
-            } elseif (Claim::Lost === $claim) {
-                $passedOver = $passedOver->with($task->number);
-            } else {
+            $claim = $this->claimed(new FillBuildSlot($project, $walk->slot), $task, $walk);
+            if (Claim::Lost !== $claim) {
                 return $claim;
             }
 
+            $passedOver = $passedOver->with($task->number);
             $task = $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task;
         }
 
         return Claim::Taken;
     }
 
-    // Read outside the claim, so a full cap records and claims no normal task; the claim's refusal() still decides under the admission lock.
-    private function capRefuses(Task $task): bool
-    {
-        return !$task->isUrgent() && $this->admission->admitsOnlyUrgentWork();
-    }
-
-    // One listing of the queue passes over every normal task at once, so the next pick is the project's urgent work (still through nextWork() and its checks), and a full cap costs one listing and one pick per project instead of a pick and a record per task. A listing that came back short passes over nothing more, and the normal task picked again ends the project's turn.
-    private function passingOverNormalWorkOf(string $project, PassedOverTasks $passedOver): PassedOverTasks
-    {
-        foreach ($this->workSource->queue($project)->ready() as $task) {
-            if (!$task->isUrgent()) {
-                $passedOver = $passedOver->with($task->number);
-            }
-        }
-
-        return $passedOver;
-    }
-
-    // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal.
+    // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal. The cap is read before the record, so a full cap records and claims no normal task; refusal() still decides under the admission lock.
     private function claimed(FillBuildSlot $fill, Task $task, Walk $walk): Claim
     {
+        if ($this->admission->refusesAtTheCap($task)) {
+            return Claim::Capped;
+        }
+
         $this->tasks->record($fill->project, $task->number);
         $claim = Claim::Lost;
 
@@ -272,5 +251,27 @@ final readonly class FillBuildSlotHandler
         $this->starts->record($project, $at);
 
         return true;
+    }
+
+    // The tasks passed over are read again, as a walk reads them, so the tasks other slots took during the turn are skipped too. An urgent task never steps aside and the cap never refuses it as Capped (a full cap with its one urgent build already past it gives Held), so only a lost claim moves on to the project's next urgent task.
+    private function fillWithUrgentWorkOf(string $project, Walk $walk): Claim
+    {
+        $passedOver = $this->urgentWork->passingOverNormalWorkOf($project, new PassedOverTasks(...$this->tasks->notWaiting($project)));
+
+        while ($this->slots->isFree($walk->slot)) {
+            $task = $this->urgentWork->nextOf($project, $passedOver);
+            if (!$task instanceof Task) {
+                return Claim::Lost;
+            }
+
+            $claim = $this->claimed(new FillBuildSlot($project, $walk->slot), $task, $walk);
+            if (Claim::Lost !== $claim) {
+                return $claim;
+            }
+
+            $passedOver = $passedOver->with($task->number);
+        }
+
+        return Claim::Taken;
     }
 }

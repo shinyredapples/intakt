@@ -27,6 +27,7 @@ use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\BuildAdmission;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\UrgentWork;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
@@ -49,6 +50,7 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(BuildSlots::class)]
 #[UsesClass(LaneTasks::class)]
 #[UsesClass(BuildAdmission::class)]
+#[UsesClass(UrgentWork::class)]
 #[UsesClass(ReviewCap::class)]
 #[UsesClass(BuildStarts::class)]
 #[UsesClass(BuildSlot::class)]
@@ -112,7 +114,7 @@ final class FillBuildSlotLockOrderTest extends KernelTestCase
     {
         $manager = new EntityManager($connection, $this->manager()->getConfiguration());
 
-        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, self::getContainer()->get('state_machine.lane_task'), 2, ['demo' => 100], new MockClock(), new BuildAdmission(new HoldsInMemory(new MockClock()), new BuildSlots($connection), new LaneTasks($manager), 2));
+        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, self::getContainer()->get('state_machine.lane_task'), 2, ['demo' => 100], new MockClock(), new BuildAdmission(new HoldsInMemory(new MockClock()), new BuildSlots($connection), new LaneTasks($manager), 2), new UrgentWork($source));
     }
 
     // From the transaction's first statement on, because the deadlock depends on what the transaction holds when it first waits, not on what it does later.

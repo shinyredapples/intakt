@@ -28,6 +28,7 @@ use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\BuildAdmission;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\UrgentWork;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Walk;
@@ -56,6 +57,7 @@ use Symfony\Component\Workflow\WorkflowInterface;
 #[CoversClass(BuildSlots::class)]
 #[CoversClass(LaneTasks::class)]
 #[CoversClass(BuildAdmission::class)]
+#[UsesClass(UrgentWork::class)]
 #[UsesClass(ReviewCap::class)]
 #[UsesClass(PassedOverTasks::class)]
 #[UsesClass(BuildSlot::class)]
@@ -352,7 +354,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         });
         $interleaved->method('apply')->willReturnCallback($workflow->apply(...));
 
-        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $interleaved, 2, ['demo' => 100], new MockClock(), new BuildAdmission(new HoldsInMemory(new MockClock()), new BuildSlots($connection), new LaneTasks($manager), 2));
+        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $interleaved, 2, ['demo' => 100], new MockClock(), new BuildAdmission(new HoldsInMemory(new MockClock()), new BuildSlots($connection), new LaneTasks($manager), 2), new UrgentWork($source));
     }
 
     /**
@@ -445,7 +447,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $workflow = self::getContainer()->get('state_machine.lane_task');
         self::assertInstanceOf(WorkflowInterface::class, $workflow);
 
-        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $workflow, 2, ['alpha' => 50, 'beta' => 50], new MockClock(self::WEDNESDAY), new BuildAdmission(new HoldsInMemory(new MockClock()), new BuildSlots($connection), new LaneTasks($manager), 2));
+        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $workflow, 2, ['alpha' => 50, 'beta' => 50], new MockClock(self::WEDNESDAY), new BuildAdmission(new HoldsInMemory(new MockClock()), new BuildSlots($connection), new LaneTasks($manager), 2), new UrgentWork($source));
     }
 
     /**

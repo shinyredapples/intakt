@@ -22,6 +22,7 @@ use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\BuildAdmission;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\UrgentWork;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlot;
@@ -59,6 +60,7 @@ use Symfony\Component\Workflow\WorkflowInterface;
 #[UsesClass(ReleaseBuildSlot::class)]
 #[UsesClass(LaneTasks::class)]
 #[UsesClass(BuildAdmission::class)]
+#[UsesClass(UrgentWork::class)]
 #[UsesClass(ReviewCap::class)]
 #[UsesClass(BuildSlot::class)]
 #[UsesClass(Branch::class)]
@@ -273,7 +275,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
 
     private function handlerFor(EntityManagerInterface $manager, WorkSource $source, WorkflowInterface $workflow): FillBuildSlotHandler
     {
-        return new FillBuildSlotHandler($source, new BuildSlots($manager->getConnection()), new LaneTasks($manager), new BuildStarts($manager), $manager, $workflow, 2, ['demo' => 100], new MockClock(), new BuildAdmission(new HoldsInMemory(new MockClock()), new BuildSlots($manager->getConnection()), new LaneTasks($manager), 2));
+        return new FillBuildSlotHandler($source, new BuildSlots($manager->getConnection()), new LaneTasks($manager), new BuildStarts($manager), $manager, $workflow, 2, ['demo' => 100], new MockClock(), new BuildAdmission(new HoldsInMemory(new MockClock()), new BuildSlots($manager->getConnection()), new LaneTasks($manager), 2), new UrgentWork($source));
     }
 
     /**
