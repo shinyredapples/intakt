@@ -44,7 +44,7 @@ use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
-// The whole path of one step through an outage, on real clients and fake CLIs, in the order the test forces: the network goes while the CLI runs, the CLI ends without a result, a poll asks while still offline, the network returns, the next poll resumes.
+// Steps called in a fixed order, because a resume depends on the order of the CLI's end, the probes and the poll, and repeated runs would only find that order by chance; real clients run fake CLIs, so the command a resume starts is the one an install starts.
 #[Group('persistence')]
 #[CoversClass(ResumeInterruptedStepsHandler::class)]
 #[CoversClass(ReviewWithReviewerHandler::class)]
@@ -86,7 +86,7 @@ final class ResumeInTheSameSessionTest extends KernelTestCase
 
     PHP_WRAP;
 
-    // As the Claude Code fake, with the CLI's first event, its resume subcommand and its error text for an unknown thread.
+    // Writes the recorded first event before it ends, because the Codex client reads the session id from that event while the CLI runs.
     private const string FAKE_CODEX = <<<'PHP_WRAP'
     #!/usr/bin/env php
     <?php
@@ -217,28 +217,6 @@ final class ResumeInTheSameSessionTest extends KernelTestCase
         return $message->reviewerId;
     }
 
-    private function resume(string $cli): void
-    {
-        $this->fixture->connectivity->answer = Reachability::Online;
-        $this->poll();
-        $this->fixture->deliver($this->fixture->bus->messages[1], $this->agent($cli, static function (): void {}));
-    }
-
-    private function poll(): void
-    {
-        $container = self::getContainer();
-        $handler = new ResumeInterruptedStepsHandler(
-            new WatcherLedger($container->get(Ledger::class)),
-            new InterruptedReviewers($this->fixture->entities, $this->fixture->bus),
-            $this->fixture->connectivity,
-            new LockFactory(new InMemoryStore()),
-            $container->get(Connection::class),
-            $this->fixture->clock,
-        );
-
-        $handler();
-    }
-
     /**
      * @param Closure(): void $whileRunning
      */
@@ -258,6 +236,34 @@ final class ResumeInTheSameSessionTest extends KernelTestCase
         return 'claude' === $cli ? $this->root.'/home' : $this->root.'/codex/homes/team';
     }
 
+    // The install-wide tables too, because FailedHeads hands a head's failure on to InstallWideFailures, which writes there and not to the ledger.
+    private function assertNothingCountsAsAFailure(): void
+    {
+        $connection = $this->fixture->entities->getConnection();
+
+        foreach ([LedgerEventKind::HeadFailed, LedgerEventKind::HeadHandedOver, LedgerEventKind::ReviewerFailed] as $failure) {
+            self::assertNotContains($failure, $this->fixture->ledgerKinds());
+        }
+
+        self::assertEquals(0, $connection->fetchOne('SELECT COUNT(*) FROM budget_item_failure'));
+        self::assertEquals(0, $connection->fetchOne('SELECT COUNT(*) FROM budget_shared_hold'));
+    }
+
+    private function poll(): void
+    {
+        $container = self::getContainer();
+        $handler = new ResumeInterruptedStepsHandler(
+            new WatcherLedger($container->get(Ledger::class)),
+            new InterruptedReviewers($this->fixture->entities, $this->fixture->bus),
+            $this->fixture->connectivity,
+            new LockFactory(new InMemoryStore()),
+            $container->get(Connection::class),
+            $this->fixture->clock,
+        );
+
+        $handler();
+    }
+
     /**
      * @return list<array{cwd: string, home: string, arguments: list<string>}>
      */
@@ -272,6 +278,13 @@ final class ResumeInTheSameSessionTest extends KernelTestCase
         return $starts;
     }
 
+    private function resume(string $cli): void
+    {
+        $this->fixture->connectivity->answer = Reachability::Online;
+        $this->poll();
+        $this->fixture->deliver($this->fixture->bus->messages[1], $this->agent($cli, static function (): void {}));
+    }
+
     /**
      * @param list<string> $arguments
      */
@@ -281,18 +294,5 @@ final class ResumeInTheSameSessionTest extends KernelTestCase
         self::assertIsInt($at);
 
         return $arguments[$at + 1];
-    }
-
-    // No head failure, no hand-over, no reviewer failure, no install-wide failure row and no install-wide hold.
-    private function assertNothingCountsAsAFailure(): void
-    {
-        $connection = $this->fixture->entities->getConnection();
-
-        foreach ([LedgerEventKind::HeadFailed, LedgerEventKind::HeadHandedOver, LedgerEventKind::ReviewerFailed] as $failure) {
-            self::assertNotContains($failure, $this->fixture->ledgerKinds());
-        }
-
-        self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM budget_item_failure'));
-        self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM budget_shared_hold'));
     }
 }

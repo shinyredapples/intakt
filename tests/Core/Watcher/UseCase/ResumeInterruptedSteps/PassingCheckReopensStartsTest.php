@@ -42,7 +42,7 @@ use Psr\Log\NullLogger;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
-// One outage on the production start gate, which asks the same check the resume poll asks, with the clock frozen: a step ends offline, starts are refused, the check passes, and both kinds of start go ahead on that answer alone.
+// The production start gate over the check the resume poll asks, with the clock never advanced, because a start that reopened on a timer instead of on the passing check would then stay refused.
 #[Group('persistence')]
 #[CoversClass(ProbedOutageStatus::class)]
 #[CoversClass(ResumeInterruptedStepsHandler::class)]
@@ -118,14 +118,6 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         self::assertContains(LedgerEventKind::OutageBegan, $this->fixture->ledgerKinds());
     }
 
-    // The first answer online is the one the resume poll reads; the poll ends the outage on it, and no start waits for any timer.
-    private function theCheckPasses(): void
-    {
-        $this->fixture->connectivity->answer = Reachability::Online;
-        $this->poll();
-        self::assertContains(LedgerEventKind::OutageEnded, $this->fixture->ledgerKinds());
-    }
-
     private function poll(): void
     {
         $container = self::getContainer();
@@ -139,6 +131,14 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         );
 
         $handler();
+    }
+
+    // Polled on the first answer online, because the poll and never a timer ends the outage, so a start that waited for anything more would still be refused here.
+    private function theCheckPasses(): void
+    {
+        $this->fixture->connectivity->answer = Reachability::Online;
+        $this->poll();
+        self::assertContains(LedgerEventKind::OutageEnded, $this->fixture->ledgerKinds());
     }
 
     private function watcherLooks(): void
