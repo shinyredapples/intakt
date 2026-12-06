@@ -15,7 +15,7 @@ final readonly class RoutesUseTheirAttributes
      * @param array<int|string, string> $classOfService
      * @param array<mixed>              $attributeRoutes
      * @param list<string>              $functions
-     * @param list<string>              $imported  names of the routes that are the very objects an attribute import produced
+     * @param list<string>              $imported
      */
     public function __construct(private array $classOfService, private array $attributeRoutes, private array $functions, private array $imported)
     {
