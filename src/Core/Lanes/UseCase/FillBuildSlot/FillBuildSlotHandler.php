@@ -205,12 +205,6 @@ final readonly class FillBuildSlotHandler
         return $claim;
     }
 
-    // Only once the claim committed, so a claim rolled back or lost never leaves a build behind. A worker that stops between the commit and this send leaves the slot held without a build.
-    private function startTheBuild(FillBuildSlot $fill, Task $task): void
-    {
-        $this->bus->dispatch(new BuildClaimedTask($fill->project, $task->number, $fill->slot, $task->reworkBranch));
-    }
-
     // The admission lock comes first, so a claim never holds a branch's unique index entry while it waits for the admission row: otherwise slot 1, whose own row is the admission row, could wait on that entry while its holder waits on slot 1, a deadlock. On SQLite the lock writes nothing, so the claim is still the first statement and takes the write lock that keeps another slot's commit from landing between the read of the task and the claim. Both come before any plain read, so the standing is read after the claim before it committed. Anything but Taken rolls the slot's claim back.
     private function startHoldingTheSlot(FillBuildSlot $fill, Task $task, Walk $walk): Claim
     {
@@ -250,5 +244,11 @@ final readonly class FillBuildSlotHandler
         $this->starts->record($project, $at);
 
         return true;
+    }
+
+    // Only once the claim committed, so a claim rolled back or lost never leaves a build behind. A worker that stops between the commit and this send leaves the slot held without a build.
+    private function startTheBuild(FillBuildSlot $fill, Task $task): void
+    {
+        $this->bus->dispatch(new BuildClaimedTask($fill->project, $task->number, $fill->slot, $task->reworkBranch));
     }
 }

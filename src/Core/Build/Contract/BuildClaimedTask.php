@@ -13,7 +13,7 @@ final readonly class BuildClaimedTask implements CommandMessage
         public string $project,
         public int $issue,
         public int $slot,
-        // The head branch of the task's open pull request; null for a fresh build, whose branch the build names.
+        // Null for a fresh build, because only a rework has a branch already: the head branch of its open pull request.
         public ?string $pullRequestBranch,
     ) {
     }

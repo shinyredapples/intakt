@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
+use ArrayObject;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
@@ -210,8 +211,8 @@ final class BuildClaimedTaskHandlerTest extends TestCase
     /** @var list<array{string, string}> */
     private array $clonedInto = [];
 
-    /** @var list<string> */
-    private array $jobImages = [];
+    /** @var ArrayObject<int, string> */
+    private ArrayObject $jobImages;
 
     public function testAClaimedTaskRecordsTheSameStepsInTheLedgerAsABuildStartedByHand(): void
     {
@@ -228,9 +229,10 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $this->handler(new InMemoryLedger())(new BuildClaimedTask('alpha', 7, 2, null));
 
         self::assertSame(['https://github.com/acme/alpha'], $this->mirroredFrom);
-        self::assertSame('intakt/issue-7', $this->clonedInto[0][0] ?? null);
-        self::assertMatchesRegularExpression('#^'.preg_quote($this->folder, '#').'/builds/slot-2-issue-7-[0-9a-f]{12}$#', $this->clonedInto[0][1] ?? '');
-        self::assertSame(['intakt-job/alpha:review'], $this->jobImages);
+        [$branch, $folder] = $this->clonedInto[0] ?? ['', ''];
+        self::assertSame('intakt/issue-7', $branch);
+        self::assertMatchesRegularExpression('#^'.preg_quote($this->folder, '#').'/builds/slot-2-issue-7-[0-9a-f]{12}$#', $folder);
+        self::assertSame(['intakt-job/alpha:review'], $this->jobImages->getArrayCopy());
     }
 
     public function testAClaimedReworkIsBuiltOnItsPullRequestsBranch(): void
@@ -316,6 +318,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::PULL_REQUEST_TEXT, "feat: task 7\n");
         $this->locks = new LockFactory(new InMemoryStore());
         $this->log = new BufferingLogger();
+        $this->jobImages = new ArrayObject();
     }
 
     protected function tearDown(): void
@@ -393,16 +396,13 @@ final class BuildClaimedTaskHandlerTest extends TestCase
 
     private function imageRecordingRunner(): JobRunner
     {
-        $scripted = new ScriptedJobRunner($this->folder.'/output');
-        $images = &$this->jobImages;
-
-        return new class($scripted, $images) implements JobRunner {
+        return new readonly class(new ScriptedJobRunner($this->folder.'/output'), $this->jobImages) implements JobRunner {
             /**
-             * @param list<string> $images
+             * @param ArrayObject<int, string> $images
              */
             public function __construct(
-                private readonly ScriptedJobRunner $scripted,
-                private array &$images,
+                private ScriptedJobRunner $scripted,
+                private ArrayObject $images,
             ) {
             }
 
