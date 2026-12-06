@@ -1180,8 +1180,9 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $application = new Application();
         $tasks = new TaskOfChange($this->ledger, $this->issues());
         $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger);
+        $build = $this->buildTask();
         $handOver = new HandOverTask($this->handOverLedger ?? $this->ledger, $this->labels, $this->comments, $this->locks, $this->repositories());
-        $application->addCommand(new ReworkPullRequestCommand($decide, $input, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $this->buildTask(), new PushRemoteCheck($this->repositories()), $tasks, $handOver, new UnfinishedHandOvers($this->handOverLedger ?? $this->ledger)));
+        $application->addCommand(new ReworkPullRequestCommand($decide, $input, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $build, new PushRemoteCheck($this->repositories()), $tasks, $handOver, new UnfinishedHandOvers($this->handOverLedger ?? $this->ledger)));
         $tester = new CommandTester($application->find('intakt:build:rework'));
         $tester->execute(['project' => $project, 'number' => $number, ...$this->buildOptions], $options);
 

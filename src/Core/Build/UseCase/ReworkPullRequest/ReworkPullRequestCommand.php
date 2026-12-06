@@ -72,7 +72,12 @@ final readonly class ReworkPullRequestCommand
 
         if ($decision->refusal instanceof ReworkRefusal) {
             $io->writeln(sprintf('rework refused (%s): %s', $decision->refusal->value, $decision->refusal->inWords($input->number, DecideRework::MAX_RUNS)));
-            $this->handedOver($io, $request, $decision, $completed);
+            $handOver = $this->handOverAtTheLimit($io, $request, $decision);
+
+            // Not reported twice, because this request already completed and reported this hand-over first.
+            if ($handOver instanceof HandedOverTask && !in_array($handOver->key(), $completed, true)) {
+                $this->reportedHandOver($io, $handOver);
+            }
 
             return Command::FAILURE;
         }
@@ -82,9 +87,9 @@ final readonly class ReworkPullRequestCommand
         return $this->assembled($io, $input, $decision);
     }
 
-    // Before any check of the request, because a hand-over that stopped halfway must be finished even when the pull request is no longer open or has nothing left to rework (#4503, D1). Null when one stopped again, so the request ends there and the next one tries again first.
+    // Before any check of the request, because a hand-over that stopped halfway must be finished even when the pull request is no longer open or has nothing left to rework (#4503, D1). The keys of the hand-overs it completed, or null when one stopped again, so the request ends there and the next one tries again first.
     /**
-     * @return ?list<string> the keys of the hand-overs this request completed
+     * @return ?list<string>
      */
     private function completedUnfinishedHandOvers(SymfonyStyle $io, ReworkPullRequestInput $input): ?array
     {
@@ -131,13 +136,10 @@ final readonly class ReworkPullRequestCommand
     }
 
     // On every refusal at the limit, not only the first, because a stop between the limit's notice and the hand-over leaves it to the next request, which only completes it.
-    /**
-     * @param list<string> $completed
-     */
-    private function handedOver(SymfonyStyle $io, ReworkRequest $request, ReworkDecision $decision, array $completed): void
+    private function handOverAtTheLimit(SymfonyStyle $io, ReworkRequest $request, ReworkDecision $decision): ?HandedOverTask
     {
         if (ReworkRefusal::RunLimitReached !== $decision->refusal || !$decision->change instanceof OpenChange) {
-            return;
+            return null;
         }
 
         $task = $this->tasks->numberOf($request->project, $decision->change);
@@ -145,15 +147,10 @@ final readonly class ReworkPullRequestCommand
         if (null === $task) {
             $io->writeln(sprintf('not handed over: no build of this install names the task of pull request %d', $request->number));
 
-            return;
+            return null;
         }
 
-        $handOver = new HandedOverTask($request->project, $task, OutcomeCause::ReviewCycles, $decision->change->id->value, $decision->change->head->hash);
-
-        // Not reported twice, because this request already completed and reported this hand-over first.
-        if (!in_array($handOver->key(), $completed, true)) {
-            $this->reportedHandOver($io, $handOver);
-        }
+        return new HandedOverTask($request->project, $task, OutcomeCause::ReviewCycles, $decision->change->id->value, $decision->change->head->hash);
     }
 
     // After the accepted line, which keeps its text, so a failure here leaves the decision recorded and says only that no input exists.

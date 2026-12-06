@@ -164,6 +164,15 @@ final class HandOverTaskTest extends TestCase
         self::assertSame([['alpha', 7, HandOverTask::LABEL]], $this->labels->added);
     }
 
+    public function testAProjectNamingNoRepositoryLeavesTheRefusalToTheLabelWrite(): void
+    {
+        $this->configured = null;
+
+        $this->handOver->handOver($this->task());
+
+        self::assertSame([['alpha', 7, HandOverTask::LABEL]], $this->labels->added);
+    }
+
     public function testAnAddressThatNamesNoGitHubRepositoryIsNotWrittenToTheProjectsRepository(): void
     {
         $this->expectException(TaskNotHandedOver::class);
