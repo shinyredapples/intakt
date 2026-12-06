@@ -20,7 +20,7 @@ final class LaneTask
     #[ORM\Column(name: 'waits_because', type: Types::TEXT, nullable: true)]
     private ?string $waitsBecause = null;
 
-    // Null means no head in flight, and stays null until the review lane records the phase of each pushed head; the build lane only reads it for the review cap.
+    // Nullable, because the column stays null until the review lane records the phase of each pushed head (plan T57), and null counts as no head in flight for the review cap.
     #[ORM\Column(name: 'head_wait', length: 16, nullable: true, enumType: HeadWait::class)]
     private ?HeadWait $headWait = null;
 
