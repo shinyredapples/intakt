@@ -18,6 +18,8 @@ final readonly class HealthWorkerUpdates
 {
     // A prefix, because Symfony names the transport of each schedule "scheduler_" and the schedule's name.
     private const string SCHEDULER = 'scheduler_';
+    // Left out, because its poll runs every five seconds and a forge check of up to 15 seconds would hold back the next resume.
+    private const string RESUME = 'scheduler_resume';
     private const string KEY = 'health-pushed';
     private const string LOCK = 'dashboard.health-push';
     // As long as the forge verdict is kept, so a push at most once a minute across every consumer still carries each new forge check.
@@ -36,7 +38,9 @@ final readonly class HealthWorkerUpdates
     #[AsEventListener(WorkerMessageFailedEvent::class)]
     public function afterMessage(AbstractWorkerMessageEvent $event): void
     {
-        if (!str_starts_with($event->getReceiverName(), self::SCHEDULER)) {
+        $receiver = $event->getReceiverName();
+
+        if (!str_starts_with($receiver, self::SCHEDULER) || self::RESUME === $receiver) {
             return;
         }
 

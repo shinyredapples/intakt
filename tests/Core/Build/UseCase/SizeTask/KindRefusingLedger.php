@@ -53,6 +53,12 @@ final class KindRefusingLedger implements Ledger
     }
 
     #[Override]
+    public function newestOfKind(LedgerEventKind $kind): ?RecordedEvent
+    {
+        return $this->ledger->newestOfKind($kind);
+    }
+
+    #[Override]
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         return $this->ledger->readOfKindWithoutSubject($kind);

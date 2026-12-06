@@ -183,6 +183,11 @@ scheduler_watcher() {
     exec php bin/console messenger:consume scheduler_watcher scheduler_retention --memory-limit="${WORKER_MEMORY_CEILING_MB}M" --time-limit=3600 --quiet
 }
 
+# Its own consumer, because a watcher tick can take longer than the resume poll's five seconds and would hold back the resume of steps an outage interrupted.
+scheduler_resume() {
+    exec php bin/console messenger:consume scheduler_resume --memory-limit="${WORKER_MEMORY_CEILING_MB}M" --time-limit=3600 --quiet
+}
+
 declare -A running=()
 
 start() {
@@ -271,6 +276,7 @@ for _ in $(seq "$MESSENGER_CONSUMERS"); do
     start async
 done
 start scheduler_watcher
+start scheduler_resume
 
 # A poll instead of wait -n, which blocks on the live children once it has forgotten a dead one; the second is also the pause before an ended consumer starts again, and it runs as a job, so the TERM trap runs at once instead of after it.
 while :; do

@@ -14,6 +14,7 @@ use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRoundHandler;
+use Intakt\Core\Review\UseCase\RunReviewRound\StartGateWait;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\DiscardedRounds;
@@ -38,6 +39,7 @@ use Psr\Log\NullLogger;
 #[CoversClass(BudgetGuard::class)]
 #[CoversClass(ReviewWithReviewerHandler::class)]
 #[CoversClass(RunReviewRoundHandler::class)]
+#[CoversClass(StartGateWait::class)]
 #[CoversClass(RoundStarts::class)]
 #[CoversClass(StartRefused::class)]
 #[UsesClass(StartDecision::class)]
@@ -82,7 +84,7 @@ final class OfflineStartOrderTest extends KernelTestCase
 
         $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole());
 
-        self::assertSame([null, ReviewWithReviewerHandler::START_WAIT_SECONDS * 1000], $this->fixture->bus->delays);
+        self::assertSame([null, StartGateWait::START_WAIT_SECONDS * 1000], $this->fixture->bus->delays);
         self::assertSame($this->fixture->bus->messages[0], $this->fixture->bus->messages[1]);
         $stored = $this->fixture->round($round->id()->toRfc4122())->reviewers()[0];
         self::assertNull($stored->failure());

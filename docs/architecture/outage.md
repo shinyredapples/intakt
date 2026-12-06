@@ -1,6 +1,6 @@
 # Connectivity check and outage state
 
-`Core/Outage` answers one question: can this machine reach the outside at all? It tells a lost network apart from one host's outage. The classification of an interrupted reviewer and the start gate ask it ([Network outages](network-outages.md)).
+`Core/Outage` answers one question: can this machine reach the outside at all? It tells a lost network apart from one host's outage. The classification of an interrupted reviewer, the start gate and the resume poll ask it ([Network outages](network-outages.md)).
 
 ## The check
 
@@ -17,10 +17,10 @@ The hosts come from the existing configuration, not from a setting of their own:
 
 ## The outage state
 
-`OutageState` (in `Core/Outage/Domain/`) is a recorded online or offline `Reachability` with the time it began, kept in UTC. Plain code writes it and no model reads it. It has no table: an interrupted step writes the offline state into its `outage_began` ledger row (`OutageBegan::offline()`).
+`OutageState` (in `Core/Outage/Domain/`) is a recorded online or offline `Reachability` with the time it began, kept in UTC. Plain code writes it and no model reads it. It has no table: an interrupted step writes the offline state into its `outage_began` ledger row (`OutageBegan::offline()`), and the resume poll writes the online state into an `outage_ended` row (`OutageEnded::online()`). An outage is open while the newest ended row does not name the newest began row ([Resume on the passing check](network-outages.md#resume-on-the-passing-check)).
 
-`OutageStatus::isOffline()` (in `Core/Outage/Contract/`) is what the start gate reads. Its implementation, `ProbedOutageStatus`, is true exactly when `Connectivity::reachability()` answers `Offline`, asked anew on each call. It does not read the `outage_began` rows, because nothing writes `outage_ended` yet, so a status read from the ledger would stay offline for good after the first outage.
+`OutageStatus::isOffline()` (in `Core/Outage/Contract/`) is what the start gate reads. Its implementation, `ProbedOutageStatus`, is true exactly when `Connectivity::reachability()` answers `Offline`, asked anew on each call. It does not read the outage rows, because `outage_ended` lands only on a resume poll after the network is back, and a start must not wait for that poll.
 
-The watcher asks `Connectivity` once at the start of each tick and again for each head whose step fails ([Network outages](network-outages.md#the-watcher-waits-while-offline)); each due head's round start asks the start gate, and each reviewer delivery asks again. Online, the first probe that answers ends the question; offline, every probe must fail first, each within its timeout (`intakt.outage.probe_timeout`), which delays only starts that are refused anyway.
+The watcher asks `Connectivity` once at the start of each tick and again for each head whose step fails ([Network outages](network-outages.md#the-watcher-waits-while-offline)); each due head's round start asks the start gate, and each reviewer delivery asks again. The resume poll asks once, only while an outage is open or a step waits. Online, the first probe that answers ends the question; offline, every probe must fail first, each within its timeout (`intakt.outage.probe_timeout`), which delays only starts that are refused anyway.
 
 `Core/Budget`'s `OutageWatch` is a different thing: it watches the age of usage readings, not the network.
