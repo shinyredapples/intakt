@@ -80,6 +80,10 @@ final class MachineAddressLinesTest extends TestCase
         yield 'parent segments after a path in Markdown emphasis' => ['_/tmp/x/../../srv/example_', 'machine path /srv/example_'];
         yield 'a bare root in Markdown emphasis' => ['The service directory is _/srv_.', 'machine path /srv_'];
         yield 'a bare root in strong Markdown emphasis' => ['The home directory is __/home__.', 'machine path /home__'];
+        yield 'a bare root of an empty file authority in Markdown emphasis' => ['The service directory is _file:///srv_.', 'machine path /srv_'];
+        yield 'a bare root after a local file host in Markdown emphasis' => ['The service directory is _file://localhost/srv_.', 'machine path /srv_'];
+        yield 'a bare root after a local file host and a dot in Markdown emphasis' => ['The service directory is _file://localhost/./srv_.', 'machine path /srv_'];
+        yield 'a bare root after a name with a plus sign in Markdown emphasis' => ['The service directory is _/tmp/build+cache/../../srv_.', 'machine path /srv_'];
     }
 
     #[DataProvider('refusedPhpLines')]
