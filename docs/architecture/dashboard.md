@@ -144,7 +144,9 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   `/reviews` and a review have no item and are reached from the board (its review list link and its cards) and from the projects.
 
-  Pages under a project keep Projects current (decision D3 of #2184). A review page always sets `rail_section` to `projects`. `/reviews` does when its `project` parameter is exactly the name of a listed project: `ListReviewsController` passes it as `project_trail` only when `FilterProjects::names()` holds it, compared strictly, and passes those names as `project_names`, so the shell's filter reads them only once. So a project named `0` counts, and an unknown name, whose filter shows All projects, marks nothing and has no breadcrumb. The unfiltered `/reviews` marks no item.
+  Pages under a project keep Projects current (decision D3 of #2184). A review page always sets `rail_section` to `projects`. `/reviews` does when its `project` parameter is exactly the name of a listed project: `ListReviewsController` passes it as `project_trail` only when `FilterProjects::names()` holds it, compared strictly. So a project named `0` counts, and an unknown name, whose filter shows All projects, marks nothing and has no breadcrumb. The unfiltered `/reviews` marks no item.
+
+  The controller also passes those names as `project_names`, so the shell's filter does not read them a second time.
 
   The filter also lists a project with only build work, so such a project with no configuration gets the breadcrumb and the Projects mark though `/projects` does not list it (a configured project with only build work gets a card too).
 
@@ -250,7 +252,9 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   Apart from a `FormIsRefused`, the page never shows the exception message or a trace, also in debug mode.
 
-  The shell reads the ledger for the project filter's `filter_projects()` and for the handed-over tasks of the You count, which `WaitingCount` logs and counts as none when the read fails, and the ledger may be what failed. So the controller reads the names itself through `FilterProjects` and passes them as `project_names`, which `base.html.twig` prefers to `filter_projects()`. When that read fails it logs a warning and the filter offers only All projects, so the shell still renders. The demo caption reads the ledger too, so `error.html.twig` empties the `tour` block and the page has no caption (#2058).
+  The shell reads the ledger for the handed-over tasks of the You count, which `WaitingCount` logs and counts as none when the read fails.
+
+  It also reads the ledger for the project filter's `filter_projects()`, and the ledger may be what failed. So the controller reads the names itself through `FilterProjects` and passes them as `project_names`, which `base.html.twig` prefers to `filter_projects()`. When that read fails it logs a warning and the filter offers only All projects, so the shell still renders. The demo caption reads the ledger too, so `error.html.twig` empties the `tour` block and the page has no caption (#2058).
 
   **Routes outside the dashboard (#2419):** a request that matched a route whose name does not start with `DashboardRoutes::PREFIX` (the `/mcp/owner` and `/mcp/review` endpoints) is answered through the framework's `error_renderer` in the requested format, with the status and headers kept. Its 5xx is logged as `A request failed, reference {reference}.`. A request with no matched route (404, 405) stays on the dashboard's page.
 

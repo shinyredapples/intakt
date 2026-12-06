@@ -312,7 +312,6 @@
     "docs/architecture/development-diagnostics.md": {
       "a89cfd2b69adddc9": 514,
       "a8f4c5a489acc3ad": 96,
-      "b62a80a36d7b7998": 203,
       "d064326c93fc7a53": 418
     },
     "docs/architecture/development-setup.md": {
@@ -2094,7 +2093,7 @@
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1516,
     "docs/user/06-trends-and-status.md": 1668,
-    "docs/user/08-when-something-goes-wrong.md": 2675,
+    "docs/user/08-when-something-goes-wrong.md": 2674,
     "docs/user/09-running-it-for-a-team.md": 1503,
     "docs/user/README.md": 2463
   }
