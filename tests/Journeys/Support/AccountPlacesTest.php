@@ -104,7 +104,7 @@ final class AccountPlacesTest extends TestCase
         $this->queue->send(new Envelope(new ReviewWithReviewer('first-reviewer')));
         $this->queue->send(new Envelope(new ReviewWithReviewer('second-reviewer')));
 
-        return [...$this->queue->get(), ...$this->queue->get()];
+        return array_values([...$this->queue->get(), ...$this->queue->get()]);
     }
 
     private function accountPlaces(ClockInterface $clock): AccountPlaces

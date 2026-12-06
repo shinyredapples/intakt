@@ -48,7 +48,7 @@ final readonly class QuietQueue
             $this->clock->sleep(min(self::POLL_SECONDS, $left));
         }
 
-        // A real clock can still sleep past the deadline, and an empty queue seen after it is no answer within the budget.
+        // Checked again, because a real clock can still sleep past the deadline and an empty queue seen after it is no answer within the budget.
         if ($this->seconds() > $until) {
             throw new QueueStayedBusy($this->budgetSeconds);
         }
