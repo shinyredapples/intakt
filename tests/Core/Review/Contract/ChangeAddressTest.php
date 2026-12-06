@@ -35,6 +35,17 @@ final class ChangeAddressTest extends TestCase
         self::assertNull(ChangeAddress::pullRequestNumber('https://example.com/acme/widgets/pull/7'));
     }
 
+    public function testTheRepositoryOfAGitHubPullRequestAddressIsItsOwnerAndNameInLowerCase(): void
+    {
+        self::assertSame('acme/widgets', ChangeAddress::repository('HTTPS://GitHub.com/Acme/Widgets/pull/7/'));
+    }
+
+    public function testAnAddressThatIsNotAGitHubPullRequestHasNoRepository(): void
+    {
+        self::assertNull(ChangeAddress::repository('https://example.com/acme/widgets/pull/7'));
+        self::assertNull(ChangeAddress::repository('https://github.com/acme/../pull/12'));
+    }
+
     public function testAnAddressTheCanonicalFormLeavesAloneHasNoPullRequestNumber(): void
     {
         self::assertNull(ChangeAddress::pullRequestNumber('https://github.com/acme/../pull/12'));

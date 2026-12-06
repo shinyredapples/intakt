@@ -23,6 +23,7 @@ final readonly class WaitingPageReading
      */
     public function __construct(
         private OwnerNotices $notices,
+        private LedgerHandedOverTasks $handOvers,
         private LedgerReviewPages $pages,
         private ClockInterface $clock,
         #[Autowire(param: DashboardServices::STATUS_PAGES)]
@@ -38,15 +39,22 @@ final readonly class WaitingPageReading
         return new WaitingPage($this->items($ofToday), $this->meanwhile(), $this->handledToday($ofToday));
     }
 
+    // Oldest first across both kinds, so the item that waits longest leads the page.
     /**
      * @return list<WaitingItem>
      */
     private function items(OwnerNoticesOfTheDay $ofToday): array
     {
-        return array_map(
-            fn (OutageNotice $notice): WaitingItem => WaitingItem::ofOutage($notice, $this->statusPages[$notice->account->provider->value] ?? null),
-            $ofToday->waitingOldestFirst,
-        );
+        $items = [
+            ...array_map(
+                fn (OutageNotice $notice): WaitingItem => WaitingItem::ofOutage($notice, $this->statusPages[$notice->account->provider->value] ?? null),
+                $ofToday->waitingOldestFirst,
+            ),
+            ...array_map(WaitingItem::ofHandOver(...), $this->handOvers->stillWaiting()),
+        ];
+        usort($items, static fn (WaitingItem $one, WaitingItem $other): int => $one->since <=> $other->since);
+
+        return $items;
     }
 
     /**
