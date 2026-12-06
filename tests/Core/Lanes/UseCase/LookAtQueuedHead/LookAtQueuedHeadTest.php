@@ -1,0 +1,243 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead;
+
+use DateTimeImmutable;
+use DateTimeZone;
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Lanes\Domain\HeadLook;
+use Intakt\Core\Lanes\Domain\PushedHead;
+use Intakt\Core\Lanes\Domain\ReviewLaneHead;
+use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CiRun;
+use Intakt\Plugin\Forge\Contract\CiRunOrigin;
+use Intakt\Plugin\Forge\Contract\CiRunState;
+use Intakt\Plugin\Forge\Contract\CiState;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\HeadChecks;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
+use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
+use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Support\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\NullLogger;
+use Symfony\Component\Clock\MockClock;
+
+#[Group('persistence')]
+#[CoversClass(LookAtQueuedHead::class)]
+#[CoversClass(HeadLook::class)]
+#[CoversClass(CiState::class)]
+#[UsesClass(GitHubCiRuns::class)]
+#[UsesClass(GitHubMoments::class)]
+#[UsesClass(RepositoryAddress::class)]
+#[UsesClass(ReviewLaneHeads::class)]
+#[UsesClass(ReviewLaneHead::class)]
+#[UsesClass(PushedHead::class)]
+final class LookAtQueuedHeadTest extends KernelTestCase
+{
+    // The recorded GitHub answers' head, because the mapping keeps only the runs of the head it was asked about.
+    private const string HEAD = '1111111111111111111111111111111111111111';
+
+    private MockClock $clock;
+
+    public function testAPendingHeadGoesBackToItsQueueWithALookAgainTimeAndHoldsNothing(): void
+    {
+        $this->queue();
+
+        $look = $this->lookWith($this->recorded('runs_in_progress.json'))($this->queued());
+
+        $queued = $this->queued();
+        self::assertSame([HeadLook::Pending, '10:00:30', '10:00:00'], [$look, $queued->lookAgainAt->format('H:i:s'), $queued->pendingSince?->format('H:i:s')]);
+        self::assertSame([0, 0], [$this->rowsIn('build_slot'), $this->rowsIn('lane_task')], 'A pending head takes no slot and starts no lane task.');
+        self::assertTrue($this->heads()->takeForReview($queued), 'The pending head is still queued, not taken.');
+    }
+
+    public function testAQueuedRunCountsAsPending(): void
+    {
+        $this->queue();
+
+        self::assertSame(HeadLook::Pending, $this->lookWith($this->answering(CiRunState::Queued))($this->queued()));
+    }
+
+    public function testAnUnreplacedCancelledRunIsPendingAndLooksAgain(): void
+    {
+        $this->queue();
+
+        $look = $this->lookWith($this->recorded('runs_cancelled.json'))($this->queued());
+
+        self::assertSame([HeadLook::Pending, '10:00:30', '10:00:00'], [$look, $this->queued()->lookAgainAt->format('H:i:s'), $this->queued()->pendingSince?->format('H:i:s')]);
+    }
+
+    public function testAQueuedRunThatANewerGreenRunOfTheSameOriginReplacedHoldsTheHeadNoLonger(): void
+    {
+        $this->queue();
+
+        $look = $this->lookWith($this->recorded('runs_queued_and_newer_green.json'))($this->queued());
+
+        self::assertSame([HeadLook::Finished, null], [$look, $this->queued()->pendingSince]);
+    }
+
+    public function testAHeadWithoutRunsGetsALookAgainTimeAndNoPendingSinceAlsoThirtyMinutesLater(): void
+    {
+        $this->queue();
+        $look = $this->lookWith($this->answering())($this->queued());
+        $this->clock->sleep(30 * 60);
+
+        $later = $this->lookWith($this->answering())($this->queued());
+
+        $queued = $this->queued();
+        self::assertSame([HeadLook::NoRuns, HeadLook::NoRuns, '10:30:30', null], [$look, $later, $queued->lookAgainAt->format('H:i:s'), $queued->pendingSince]);
+    }
+
+    // Both turns read the row before either wrote, because that is the order in which a failed read could clear the other turn's pending read.
+    public function testAFailedCiReadKeepsThePendingSinceAnotherTurnRecorded(): void
+    {
+        $this->queue();
+        $readByA = $this->queued();
+        $readByB = $this->queued();
+        $this->lookWith($this->answering(CiRunState::Unfinished))($readByA);
+        $this->clock->sleep(60);
+
+        $look = $this->lookWith($this->failing())($readByB);
+
+        $queued = $this->queued();
+        self::assertSame([HeadLook::Unread, '10:00:00', '10:01:30'], [$look, $queued->pendingSince?->format('H:i:s'), $queued->lookAgainAt->format('H:i:s')]);
+    }
+
+    public function testAFailedCiReadOfAFreshHeadLeavesPendingSinceEmpty(): void
+    {
+        $this->queue();
+
+        $this->lookWith($this->failing())($this->queued());
+
+        self::assertSame(['10:00:30', null], [$this->queued()->lookAgainAt->format('H:i:s'), $this->queued()->pendingSince]);
+    }
+
+    public function testAnAnswerAboutAnotherHeadCountsAsNoRead(): void
+    {
+        $this->queue();
+        $other = new CiState(new CommitId('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'), [$this->ciRun(CiRunState::Unfinished)]);
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willReturn($other);
+
+        $look = $this->lookWith($forge)($this->queued());
+
+        self::assertSame([HeadLook::Unread, null], [$look, $this->queued()->pendingSince]);
+    }
+
+    public function testAHeadWithFinishedCiKeepsItsTimes(): void
+    {
+        $this->queue();
+
+        $look = $this->lookWith($this->answering(CiRunState::Succeeded))($this->queued());
+
+        self::assertSame([HeadLook::Finished, '10:00:00', null], [$look, $this->queued()->lookAgainAt->format('H:i:s'), $this->queued()->pendingSince]);
+    }
+
+    public function testAFailedRunFinishesTheHeadWhileAnotherStillRuns(): void
+    {
+        $this->queue();
+
+        self::assertSame(HeadLook::Finished, $this->lookWith($this->answering(CiRunState::Failed, CiRunState::Unfinished))($this->queued()));
+    }
+
+    protected function setUp(): void
+    {
+        EmptyDatabase::in(self::getContainer());
+        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+        $this->clock = new MockClock('2026-12-06 10:00:00 UTC');
+    }
+
+    private function queue(): void
+    {
+        $this->heads()->queue(new PushedHead('alpha', new ChangeId('7'), new CommitId(self::HEAD)), $this->clock->now());
+    }
+
+    private function answering(CiRunState ...$states): HeadChecks
+    {
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willReturn(new CiState(new CommitId(self::HEAD), array_values(array_map($this->ciRun(...), $states))));
+
+        return $forge;
+    }
+
+    // Replays what GitHub answered through the real mapping, so the fold sees the runs a live read would give.
+    private function recorded(string $runs): HeadChecks
+    {
+        $head = new CommitId(self::HEAD);
+        $answers = ['workflow_runs' => $this->fixture($runs), 'check_suites' => $this->fixture('suites_none.json')];
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willReturn(new CiState($head, new GitHubCiRuns(new GitHubMoments(), new MockClock('2026-11-25 10:00:00 UTC'))->ofHead(new RepositoryAddress('acme', 'widgets'), $head, $answers)));
+
+        return $forge;
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function fixture(string $name): array
+    {
+        $content = file_get_contents(dirname(__DIR__, 4).'/Plugin/GitHubForge/Fixtures/'.$name);
+        self::assertIsString($content);
+        $answer = json_decode($content, true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($answer);
+
+        return $answer;
+    }
+
+    private function ciRun(CiRunState $state): CiRun
+    {
+        $startedAt = DateTimeImmutable::createFromFormat('!Y-m-d H:i', '2026-12-06 09:59', new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $startedAt);
+
+        return new CiRun(new CiRunOrigin('tests', 'pull_request', new ChangeId('7')), $state, $startedAt);
+    }
+
+    private function lookWith(HeadChecks $forge): LookAtQueuedHead
+    {
+        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger());
+    }
+
+    private function queued(): ReviewLaneHead
+    {
+        $queued = $this->heads()->queued('alpha', new ChangeId('7'));
+        self::assertInstanceOf(ReviewLaneHead::class, $queued);
+
+        return $queued;
+    }
+
+    private function rowsIn(string $table): int
+    {
+        $rows = $this->manager()->getConnection()->fetchOne(sprintf('SELECT COUNT(*) FROM %s', $table));
+        self::assertIsNumeric($rows);
+
+        return (int) $rows;
+    }
+
+    private function heads(): ReviewLaneHeads
+    {
+        return new ReviewLaneHeads($this->manager());
+    }
+
+    private function manager(): EntityManagerInterface
+    {
+        return self::getContainer()->get(EntityManagerInterface::class);
+    }
+
+    private function failing(): HeadChecks
+    {
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willThrowException(new ForgeReadFailed('The forge did not answer.'));
+
+        return $forge;
+    }
+}

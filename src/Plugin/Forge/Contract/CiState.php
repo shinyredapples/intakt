@@ -25,4 +25,14 @@ final readonly class CiState
     {
         return [] === $this->runs;
     }
+
+    // Dropped because a newer run of the same origin on the same head replaced it, see docs/design/05-architecture/08-merge.md.
+    public function withoutReplacedRuns(): self
+    {
+        $runs = $this->runs;
+        $kept = array_filter($runs, static fn (CiRun $run): bool => !in_array($run->state, [CiRunState::Cancelled, CiRunState::Queued], true)
+            || !array_any($runs, static fn (CiRun $other): bool => $other->isNewerRunOf($run)));
+
+        return new self($this->head, array_values($kept));
+    }
 }

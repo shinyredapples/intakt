@@ -1,7 +1,7 @@
 #!/bin/sh
 # The review job's command: one reviewer reads a read-only checkout of the exact head and reaches only its vendor through the job's proxy.
 # Usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file>]
-# Refuses with exit 1, before the CLI runs, a login for codex or one that cannot be read, a git older than 2.40, a checkout that is a link or writable, carries a repository setting a clone does not write,
+# Refuses with exit 1, before the CLI runs, a login that cannot be read, a git older than 2.40, a checkout that is a link or writable, carries a repository setting a clone does not write,
 # is not at <head> or differs from it, a job without the proxy, HOME or the CLI, and an answer file or a checkout it cannot open; otherwise runs the provider's CLI (claude_code or codex) in the checkout.
 # Also exits with 1 before the CLI runs when the log or its start line cannot be written, and after it when its exit line cannot.
 # Writes review.log (refusals, '<provider> started' just before the CLI, the CLI's errors, '<provider> exited with <status>') and answer (the CLI's standard output) into INTAKT_JOB_OUTPUT.
@@ -238,6 +238,13 @@ drop_the_images_logins() {
     fi
 }
 
+# Codex reads its login from auth.json in its home, so the login goes into a folder of its own in the job's work area, for the owner alone and never into an argument or the environment.
+# A folder that exists already is refused, because it may hold files or a link the job did not write.
+place_the_codex_login() {
+    codex_home="${TMPDIR:-/work}/codex-home"
+    (umask 077 && mkdir -- "$codex_home" && printf '%s' "$token" > "$codex_home/auth.json") 2>> "$log" || refuse 'the codex login cannot be placed'
+}
+
 # Only reads of the checkout for Claude Code, and no settings, so neither the head's settings nor a hook can give it more. dontAsk refuses whatever the
 # allow rule does not name, a committed link out of the checkout included, because the CLI checks the place a link leads to as well; the deny rules
 # name where the login is (its file, the CLI's environment) and what else the job holds, so no read of them works whatever another rule allows.
@@ -257,6 +264,15 @@ run_claude_code() {
 
 # Codex enables its shell and other tools by default, so each is switched off by name, as for the in-process Codex reviewer.
 run_codex() {
+    # Into the CLI's environment alone, as for Claude Code; a key of the image is dropped before, because it would win over the login.
+    if [ -n "$login" ]; then
+        CODEX_HOME="$codex_home" run_codex_cli
+    else
+        run_codex_cli
+    fi
+}
+
+run_codex_cli() {
     codex exec --json --sandbox read-only --ephemeral --ignore-user-config --ignore-rules \
         --disable shell_tool --disable unified_exec --disable apps --disable plugins --disable browser_use \
         --disable in_app_browser --disable computer_use --disable multi_agent --disable image_generation \
@@ -282,6 +298,8 @@ prepare_the_cli() {
         drop_the_images_logins
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
         export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
+    elif [ -n "$login" ]; then
+        unset OPENAI_API_KEY CODEX_API_KEY OPENAI_BASE_URL CODEX_HOME
     fi
 }
 
@@ -294,9 +312,6 @@ esac
 if [ ! -f "$prompt" ] || [ ! -r "$prompt" ]; then
     refuse 'the prompt cannot be read'
 fi
-if [ "$#" -eq 6 ] && [ "$provider" != claude_code ]; then
-    refuse 'a login is for claude_code only'
-fi
 if [ "$#" -eq 6 ] && { [ ! -f "$login" ] || [ ! -r "$login" ] || [ ! -s "$login" ]; }; then
     refuse 'the login cannot be read'
 fi
@@ -308,6 +323,9 @@ require_the_head
 require_no_change
 if [ -n "$login" ]; then
     read_the_login
+    if [ "$provider" = codex ]; then
+        place_the_codex_login
+    fi
 fi
 
 prepare_the_cli

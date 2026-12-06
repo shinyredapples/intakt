@@ -79,6 +79,10 @@ final class ReviewJobTest extends TestCase
 
     private const string CLAUDE_ANSWER = '{"type":"result","subtype":"success","is_error":false,"result":"{\"verdict\":\"approve\"}"}';
 
+    private const string CODEX_ANSWER = "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}\n{\"type\":\"turn.completed\",\"usage\":{}}\n";
+
+    private const string CODEX_LOGIN = '{"OPENAI_API_KEY":null,"tokens":{"id_token":"PLANT-codex-id","access_token":"PLANT-codex-access","refresh_token":"PLANT-codex-refresh","account_id":"acc-1"},"last_refresh":"2026-12-01T00:00:00Z"}';
+
     private string $folder = '';
 
     private ?JobSpec $ran = null;
@@ -570,7 +574,6 @@ final class ReviewJobTest extends TestCase
     public static function loginsOfAnotherProvider(): iterable
     {
         yield 'a codex login for a claude_code reviewer' => [new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), Provider::Codex];
-        yield 'a codex login for a codex reviewer' => [new ResolvedModel(Provider::Codex, 'gpt-5.5'), Provider::Codex];
         yield 'a claude_code login for a codex reviewer' => [new ResolvedModel(Provider::Codex, 'gpt-5.5'), Provider::ClaudeCode];
     }
 
@@ -580,6 +583,46 @@ final class ReviewJobTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', $model, 'prompt', new AccountLogin(new Account($account, Account::DEFAULT), 'PLANT-login-token'));
+    }
+
+    public function testACodexLoginIsAReadOnlyInputOfItsOwnAndOnlyItsPathReachesTheCommand(): void
+    {
+        $staged = '';
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use (&$staged): JobResult {
+            $this->ran = $spec;
+            $staged = (string) file_get_contents($spec->inputs[2]->hostPath);
+
+            return $this->answered(self::CODEX_ANSWER, 'codex');
+        });
+
+        (void) $this->useCase($runner)->run($this->requestWithCodexLogin());
+
+        self::assertSame(self::CODEX_LOGIN, $staged);
+        self::assertSame(ReviewJob::LOGIN, $this->ran?->inputs[2]->containerPath);
+        self::assertSame([ReviewJob::PROMPT, 'codex', 'gpt-5.5', ReviewJob::LOGIN], array_slice([...$this->ran->command], 6));
+        self::assertStringNotContainsString('PLANT-codex', implode(' ', [...$this->ran->command]));
+    }
+
+    public function testACodexAnswerQuotingOneTokenOfTheLoginComesOutRedacted(): void
+    {
+        $answer = "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"it is PLANT-codex-access and PLANT-codex-refresh\"}}\n{\"type\":\"turn.completed\",\"usage\":{}}\n";
+
+        $reviewed = $this->reviews($this->answered($answer, 'codex'))->run($this->requestWithCodexLogin());
+
+        self::assertSame('it is [redacted] and [redacted]', $reviewed->text);
+    }
+
+    public function testACodexRefusalQuotingOneTokenOfTheLoginComesOutRedacted(): void
+    {
+        $refused = '';
+        try {
+            (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 1), new JobOutput(new JobOutputFile(ReviewJob::LOG, "refused: Bearer PLANT-codex-id here\n"))))->run($this->requestWithCodexLogin());
+        } catch (ReviewJobFailure $failure) {
+            $refused = $failure->getMessage();
+        }
+
+        self::assertSame('The review job refused to run the reviewer: Bearer [redacted] here.', $refused);
     }
 
     public function testACliThatExitedWithAFailingStatusFailsWhateverItsAnswerSays(): void
@@ -741,6 +784,11 @@ final class ReviewJobTest extends TestCase
     private function requestWithLogin(): ReviewJobRequest
     {
         return new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), 'PLANT-prompt', new AccountLogin(new Account(Provider::ClaudeCode, Account::DEFAULT), 'PLANT-login-token'));
+    }
+
+    private function requestWithCodexLogin(): ReviewJobRequest
+    {
+        return new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::Codex, 'gpt-5.5'), 'PLANT-prompt', new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), self::CODEX_LOGIN));
     }
 
     /**
