@@ -158,42 +158,42 @@ final class InstanceDatabaseTest extends KernelTestCase
     {
         $this->queue->send(new Envelope(new ReviewWithReviewer('current-reviewer'), [new RedeliveryStamp(1), ErrorDetailsStamp::create(ReviewerRateLimited::after(null))]));
 
-        self::assertTrue($this->records()->retriedAfter(new ReviewWithReviewer('current-reviewer'), ReviewerRateLimited::class));
+        self::assertTrue($this->records()->reviewerRetriedAfter('current-reviewer',ReviewerRateLimited::class));
     }
 
     public function testARetryOfAnotherReviewerDoesNotCountForTheCurrentOne(): void
     {
         $this->queue->send(new Envelope(new ReviewWithReviewer('earlier-round-reviewer'), [new RedeliveryStamp(1), ErrorDetailsStamp::create(ReviewerRateLimited::after(null))]));
 
-        self::assertFalse($this->records()->retriedAfter(new ReviewWithReviewer('current-reviewer'), ReviewerRateLimited::class));
+        self::assertFalse($this->records()->reviewerRetriedAfter('current-reviewer',ReviewerRateLimited::class));
     }
 
     public function testARetryAfterAnotherFailureDoesNotCount(): void
     {
         $this->queue->send(new Envelope(new ReviewWithReviewer('current-reviewer'), [new RedeliveryStamp(1), ErrorDetailsStamp::create(new RuntimeException('another failure'))]));
 
-        self::assertFalse($this->records()->retriedAfter(new ReviewWithReviewer('current-reviewer'), ReviewerRateLimited::class));
+        self::assertFalse($this->records()->reviewerRetriedAfter('current-reviewer',ReviewerRateLimited::class));
     }
 
     public function testARetryWithoutARecordedFailureDoesNotCount(): void
     {
         $this->queue->send(new Envelope(new ReviewWithReviewer('current-reviewer'), [new RedeliveryStamp(1)]));
 
-        self::assertFalse($this->records()->retriedAfter(new ReviewWithReviewer('current-reviewer'), ReviewerRateLimited::class));
+        self::assertFalse($this->records()->reviewerRetriedAfter('current-reviewer',ReviewerRateLimited::class));
     }
 
     public function testAFailureStampWithoutARedeliveryIsNotARetry(): void
     {
         $this->queue->send(new Envelope(new ReviewWithReviewer('current-reviewer'), [ErrorDetailsStamp::create(ReviewerRateLimited::after(null))]));
 
-        self::assertFalse($this->records()->retriedAfter(new ReviewWithReviewer('current-reviewer'), ReviewerRateLimited::class));
+        self::assertFalse($this->records()->reviewerRetriedAfter('current-reviewer',ReviewerRateLimited::class));
     }
 
     public function testAMessageWrittenWithHeadersIsRetriedAfterItsRecordedFailure(): void
     {
         $this->headerQueue()->send(new Envelope(new ReviewWithReviewer('current-reviewer'), [new RedeliveryStamp(1), ErrorDetailsStamp::create(ReviewerRateLimited::after(null))]));
 
-        self::assertTrue(new InstanceDatabase($this->connection, Serializer::create())->retriedAfter(new ReviewWithReviewer('current-reviewer'), ReviewerRateLimited::class));
+        self::assertTrue(new InstanceDatabase($this->connection, Serializer::create())->reviewerRetriedAfter('current-reviewer',ReviewerRateLimited::class));
     }
 
     protected function setUp(): void

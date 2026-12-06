@@ -6,6 +6,7 @@ namespace Intakt\Tests\Journeys\Support;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use JsonException;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
@@ -46,16 +47,17 @@ final readonly class InstanceDatabase
         return count(array_filter($this->queuedRows(), static fn (array $row): bool => $row['type'] === $message && $row['redelivered']));
     }
 
-    // Equal, not only of the same class, so a retry of another reviewer's message never counts for this one; the failure is the one Messenger recorded on the retry, so a retry for another reason does not count either.
+    // Matched by the reviewer's id, not only by the class, so a retry of another reviewer's message never counts for this one; the failure is the one Messenger recorded on the retry, so a retry for another reason does not count either.
     /**
      * @param class-string<Throwable> $failure
      */
-    public function retriedAfter(object $message, string $failure): bool
+    public function reviewerRetriedAfter(string $reviewerId, string $failure): bool
     {
         foreach ($this->connection->fetchAllAssociative('SELECT body, headers FROM messenger_messages WHERE queue_name = ?', [self::QUEUE]) as $row) {
             $envelope = $this->decoded(is_string($row['body']) ? $row['body'] : throw new UnexpectedValueException('A queued message has a body that is not text.'), $this->headers($row['headers']));
+            $message = $envelope->getMessage();
 
-            if ($envelope->getMessage() == $message && $envelope->last(RedeliveryStamp::class) instanceof StampInterface && $envelope->last(ErrorDetailsStamp::class)?->getExceptionClass() === $failure) {
+            if ($message instanceof ReviewWithReviewer && $message->reviewerId === $reviewerId &&$envelope->last(RedeliveryStamp::class) instanceof StampInterface && $envelope->last(ErrorDetailsStamp::class)?->getExceptionClass() === $failure) {
                 return true;
             }
         }

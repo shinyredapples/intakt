@@ -11,7 +11,6 @@ use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\StartReview;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerRateLimited;
-use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\SeedSampleProject\SampleProject;
 use Intakt\Core\Review\UseCase\SeedSampleProject\SampleRepository;
 use Intakt\Plugin\SymfonyAiVendor\Contract\SymfonyAiVendorServices;
@@ -261,22 +260,6 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         self::assertGreaterThanOrEqual($first->endedAt, $second->startedAt, 'the call over the cap started before the winning call ended');
     }
 
-    // A ReviewerRateLimited comes from a busy account or from the provider's rate limit, and the scripted vendor never limits; the caller also sees only the winning call started, so the refused reviewer made no call of its own.
-    private function aReviewerOfTheRoundWasRefused(TestContainer $app, InstanceDatabase $database, string $round): bool
-    {
-        return array_any($this->reviewersOf($app, $round), static fn (string $reviewer): bool => $database->retriedAfter(new ReviewWithReviewer($reviewer), ReviewerRateLimited::class));
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function reviewersOf(TestContainer $app, string $round): array
-    {
-        $ids = $app->get(Connection::class)->fetchFirstColumn('SELECT id FROM round_reviewer WHERE round_id = ?', [Uuid::fromString($round)], [UuidType::NAME]);
-
-        return array_map(static fn (mixed $id): string => is_string($id) ? Uuid::fromString($id)->toRfc4122() : self::fail('a reviewer of the round has no id'), $ids);
-    }
-
     // Each place already held is released before a failed acquire fails the step, so a broken run never keeps the account's places filled until their TTL ends.
     /**
      * @return list<SemaphoreInterface>
@@ -306,6 +289,22 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         $path = $app->get(Connection::class)->getParams()['path'] ?? null;
 
         return InstanceDatabase::at(is_string($path) ? $path : self::fail('the instance database is no SQLite file'), $app->get(SerializerInterface::class));
+    }
+
+    // A ReviewerRateLimited comes from a busy account or from the provider's rate limit, and the scripted vendor never limits; the caller also sees only the winning call started, so the refused reviewer made no call of its own.
+    private function aReviewerOfTheRoundWasRefused(TestContainer $app, InstanceDatabase $database, string $round): bool
+    {
+        return array_any($this->reviewersOf($app, $round), static fn (string $reviewer): bool => $database->reviewerRetriedAfter($reviewer, ReviewerRateLimited::class));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function reviewersOf(TestContainer $app, string $round): array
+    {
+        $ids = $app->get(Connection::class)->fetchFirstColumn('SELECT id FROM round_reviewer WHERE round_id = ?', [Uuid::fromString($round)], [UuidType::NAME]);
+
+        return array_map(static fn (mixed $id): string => is_string($id) ? Uuid::fromString($id)->toRfc4122() : self::fail('a reviewer of the round has no id'), $ids);
     }
 
     // Stopped as an install stops it, killed only when it outlives the wait, because a process left behind fails the journeys gate.
