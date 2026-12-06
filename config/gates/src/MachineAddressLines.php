@@ -91,10 +91,10 @@ final readonly class MachineAddressLines
     // Because Linux skips `.` segments and repeated separators and climbs at `..`, while the raw text stays checked as well.
     private function resolved(): string
     {
-        return str_starts_with($this->text, '/') ? self::resolvedPath($this->text) : $this->text;
+        return str_starts_with($this->text, '/') ? $this->resolvedPath($this->text) : $this->text;
     }
 
-    private static function resolvedPath(string $absolutePath): string
+    private function resolvedPath(string $absolutePath): string
     {
         $segments = [];
 
@@ -229,7 +229,7 @@ final readonly class MachineAddressLines
             return false;
         }
 
-        return '/' === self::resolvedPath($run[0]);
+        return '/' === $this->resolvedPath($run[0]);
     }
 
     private function isContainerPath(string $path, string $after, string $before): bool
