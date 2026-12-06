@@ -118,22 +118,6 @@ final readonly class FillBuildSlotHandler
         return [];
     }
 
-    // A walk goes on without a project found empty, or with a project stepped aside; a taken slot ends the fill and an outranked claim leaves the contenders to the next walk.
-    /**
-     * @return Walk|list<string>
-     */
-    private function afterTheTurnOf(string $project, Walk $walk): Walk|array
-    {
-        $claim = $this->fillFromTheProject($project, $walk);
-
-        return match (true) {
-            $claim instanceof Walk => $claim,
-            Claim::Lost === $claim => $walk->without($project),
-            Claim::Taken === $claim => [],
-            Claim::Outranked === $claim => $walk->contenders,
-        };
-    }
-
     // Every contender is asked once before any claim, because only its pick tells whether it offers urgent work.
     /**
      * @param list<string> $order
@@ -149,6 +133,22 @@ final readonly class FillBuildSlotHandler
         }
 
         return new Walk($slot, $order, $firstPicks, $passedOver);
+    }
+
+    // An outranked claim hands every contender still in the walk to the next walk, because each of them still has work that the newer standing must order again.
+    /**
+     * @return Walk|list<string>
+     */
+    private function afterTheTurnOf(string $project, Walk $walk): Walk|array
+    {
+        $claim = $this->fillFromTheProject($project, $walk);
+
+        return match (true) {
+            $claim instanceof Walk => $claim,
+            Claim::Lost === $claim => $walk->without($project),
+            Claim::Taken === $claim => [],
+            Claim::Outranked === $claim => $walk->contenders,
+        };
     }
 
     // A slot that another worker filled meanwhile counts as taken, so no other project is asked for it. The walk's first pick is claimed first, so the work source is not asked twice for it. A project left with normal work while another still offers urgent work steps aside within this walk: a new walk would pick its lost urgent task again (a held branch keeps losing it) and never reach the other project.
