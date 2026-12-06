@@ -21,7 +21,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   Two keys are read apart, as the array reader did. A `verdict_received` whose `mode` is unknown or not a string is read again without it as `Live`, so its reviewer still shows as answered. `LedgerPayloads::ofWithout()` does this, leaving a key unread through `AbstractNormalizer::IGNORED_ATTRIBUTES`.
 
-  The other is `judge_done`, read for its marks without `findings` and `dropped`. `LedgerPayloads::entriesOf()` deserializes their entries one by one into `JudgeDoneFinding`. It leaves out an unreadable entry (no `text`, an unknown `severity`, a number too large to encode again), while its id keeps the verdict step's call, so the round stays judged.
+  The other is `judge_done`, read for its marks without `findings` and `dropped`. `LedgerPayloads::entriesOf()` deserializes their entries one by one: `findings` into `JudgeDoneFinding`, `dropped` into `DroppedFinding`. It leaves out an unreadable entry (no `text`, an unknown `severity`, a number too large to encode again), while its id keeps the verdict step's call, so the round stays judged.
 
   A `review_started` row's `replay_factor` (written only by a demo replay) is read on its own into `Infrastructure/ReplayedStart`. A factor that does not read leaves the round readable without one (see Replay mark below).
 
@@ -37,7 +37,9 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   Each `Domain/ReviewedRound` makes a `Domain/ReviewSummary` (#2217, part 1 of #2210, decisions D1 and D2 in part). It carries the `round` id, `project`, `reviewers`, `startedAt` and `state`: `judged` once a `judge_done` row of the round has readable marks, else `in progress`. Its `change` and round `number` come from the start, empty and null for a start written before the ledger recorded them.
 
-  Its `outcome` is a `Domain/ReviewOutcome` from `ReviewOutcome::of()`, the vocabulary the review page uses. Failed is a round whose verdict step failed or whose reviewers all failed. Blocked is a round that ended without an outcome in time. Otherwise, a judged ending included, it is Approved, Changes requested or Blocked from the decision `ChangeDecision` gives a judged round with a recorded quorum. It is null for a round not judged or started without a quorum.
+  Its `outcome` is a `Domain/ReviewOutcome` from `ReviewOutcome::of()`, the vocabulary the review page uses. Its rules apply in order. First, a recorded ending gives Failed when the verdict step failed and Blocked when no outcome came in time; a judged ending gives neither.
+
+  Next, a judged round whose reviewers all failed is Failed. Otherwise it is Approved, Changes requested or Blocked from the decision `ChangeDecision` gives a judged round with a recorded quorum. It is null for a round not judged or started without a quorum.
 
   Its `findingCount` is the number of the round's `RoundFinding` rows once judged, so a finding an act entry stands for is not counted again. A round judged before finding text was recorded counts the ids the verdict step marked. It is null while the round is not judged, so 0 means a judged round without findings.
 
