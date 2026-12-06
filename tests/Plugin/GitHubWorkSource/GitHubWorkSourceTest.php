@@ -641,6 +641,72 @@ final class GitHubWorkSourceTest extends KernelTestCase
         self::assertSame('GitHub answered 502 to a read.', $log['context']['reason'] ?? null);
     }
 
+    public function testTheOpenPullRequestsCountedLeaveOutDraftsAndCountThoseAPersonOpened(): void
+    {
+        $this->branches->drafts = [13];
+        $this->reads->lists([Issues::task(7), Issues::pullRequest(12, 'Closes #7'), Issues::pullRequest(13, ''), Issues::pullRequest(14, '', 'someone-without-access')]);
+
+        self::assertSame(2, $this->source()->openPullRequestCount('alpha'));
+    }
+
+    public function testAPersonsPullRequestOnATaskShapedBranchOfAnUnlabelledIssueIsCounted(): void
+    {
+        $this->branches->branchOf = [12 => 'fix/7-typo'];
+        $this->reads->lists([Issues::task(7, []), Issues::pullRequest(12, '', 'someone-without-access')]);
+
+        self::assertSame(1, $this->source()->openPullRequestCount('alpha'));
+    }
+
+    public function testAPullRequestForAnIssueLabelledIdeaIsCounted(): void
+    {
+        $this->branches->branchOf = [12 => 'feat/7'];
+        $this->reads->lists([Issues::task(7, ['intakt', 'idea']), Issues::pullRequest(12, 'Closes #7')]);
+
+        self::assertSame(1, $this->source()->openPullRequestCount('alpha'));
+    }
+
+    public function testADraftPullRequestIsNotCountedEvenOnTheBranchOfAnUnlabelledIssue(): void
+    {
+        $this->branches->branchOf = [12 => 'feat/7', 13 => 'feat/8'];
+        $this->branches->drafts = [12];
+        $this->reads->lists([Issues::task(7, []), Issues::task(8, []), Issues::pullRequest(12, ''), Issues::pullRequest(13, '')]);
+
+        self::assertSame(1, $this->source()->openPullRequestCount('alpha'));
+    }
+
+    public function testNoOpenPullRequestCountsZero(): void
+    {
+        $this->reads->lists([Issues::task(7)]);
+
+        self::assertSame(0, $this->source()->openPullRequestCount('alpha'));
+    }
+
+    public function testABranchReadThatFailsCountsNoOpenPullRequests(): void
+    {
+        $this->branches->failure = new ForgeReadFailed('GitHub answered 502 to a read.');
+        $this->reads->lists([Issues::task(7), Issues::pullRequest(12, '')]);
+
+        self::assertNull($this->source()->openPullRequestCount('alpha'));
+        self::assertSame('GitHub answered 502 to a read.', $this->onlyLog()['context']['reason'] ?? null);
+    }
+
+    public function testAPullRequestTheBranchReadLeavesOutCountsNoOpenPullRequests(): void
+    {
+        $this->branches->leftOut = [12];
+        $this->reads->lists([Issues::task(7), Issues::pullRequest(12, '')]);
+
+        self::assertNull($this->source()->openPullRequestCount('alpha'));
+    }
+
+    public function testAListingThatCameBackShortCountsNoOpenPullRequests(): void
+    {
+        $this->reads->lists([Issues::task(7), Issues::pullRequest(12, '')]);
+        $this->historyFailure = new ForgeReadFailed('GitHub answered 502 to a read of the history.');
+
+        self::assertNull($this->source()->openPullRequestCount('alpha'));
+        self::assertSame(0, $this->branches->reads);
+    }
+
     public function testABranchReadThatFailsShowsNoQueue(): void
     {
         $this->branches->failure = new ForgeReadFailed('GitHub answered 502 to a read.');
