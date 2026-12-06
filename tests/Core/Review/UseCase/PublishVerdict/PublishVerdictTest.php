@@ -724,7 +724,7 @@ final class PublishVerdictTest extends KernelTestCase
         $roundId = $this->publishRoundJudgedOn(['Look at part 1.' => $this->changes(
             $this->placed('F1', Severity::P2, "The new line drops\nthe old guard."),
             $this->unplaced('F2', Severity::P1, 'The task asks for a test.'),
-            new Finding('F3', Severity::P2, 'README.md', null, null, 'The guide still names the old flag.', FixableBy::Builder, false, null, null),
+            new Finding('F3', Severity::P2, 'README.md', null, null, 'The guide still names the old flag.', FixableBy::Developer, false, null, null),
         )]);
 
         self::assertSame([
@@ -1341,7 +1341,7 @@ final class PublishVerdictTest extends KernelTestCase
 
     private function placed(string $id, Severity $severity, string $text): Finding
     {
-        return new Finding($id, $severity, 'src/Thing.php', 3, null, $text, FixableBy::Builder, false, null, null);
+        return new Finding($id, $severity, 'src/Thing.php', 3, null, $text, FixableBy::Developer, false, null, null);
     }
 
     private function changes(Finding ...$findings): Verdict
@@ -1358,7 +1358,7 @@ final class PublishVerdictTest extends KernelTestCase
 
     private function unplaced(string $id, Severity $severity, string $text): Finding
     {
-        return new Finding($id, $severity, null, null, null, $text, FixableBy::Builder, false, null, null);
+        return new Finding($id, $severity, null, null, null, $text, FixableBy::Developer, false, null, null);
     }
 
     /**

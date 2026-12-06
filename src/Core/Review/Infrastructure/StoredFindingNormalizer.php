@@ -46,11 +46,6 @@ final class StoredFindingNormalizer implements NormalizerInterface, Denormalizer
             throw new LogicException(sprintf('A "%s" did not normalize to an array.', Finding::class));
         }
 
-        // Written with the old name until every release a rollback can reach reads the new one, so a round written now still loads after a rollback.
-        if (FixableBy::Developer->value === ($normalized[self::FIXABLE_BY] ?? null)) {
-            $normalized[self::FIXABLE_BY] = FixableBy::Builder->value;
-        }
-
         if ($this->writes(self::MERGED, $context)) {
             $normalized[self::MERGED] = [...$data->merged];
         }

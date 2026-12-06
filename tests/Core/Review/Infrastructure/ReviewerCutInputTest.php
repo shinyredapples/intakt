@@ -99,7 +99,7 @@ final class ReviewerCutInputTest extends WebTestCase
 
         yield 'only P3 findings' => [1, [], VerdictDocument::fromTheDesign()->withFinding('severity', 'P3')->json()];
         yield 'a P2 without a requirement, lowered to a P3 in the second round' => [2, [], $unresolved->withFinding('severity', 'P2')->withFinding('requirement', null)->json()];
-        yield 'an open P3 repeated under a higher severity' => [2, [new Finding('F1', Severity::P3, null, null, null, 'Earlier.', FixableBy::Builder, false, null, null)], $unresolved->withFinding('id', 'F1')->withFinding('repeat', true)->json()];
+        yield 'an open P3 repeated under a higher severity' => [2, [new Finding('F1', Severity::P3, null, null, null, 'Earlier.', FixableBy::Developer, false, null, null)], $unresolved->withFinding('id', 'F1')->withFinding('repeat', true)->json()];
     }
 
     public function testAnApprovalOfADiffAtTheCeilingStaysApprove(): void

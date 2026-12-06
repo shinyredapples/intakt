@@ -93,12 +93,19 @@ final class StoredFindingNormalizerTest extends TestCase
         self::assertSame(FixableBy::Owner, $this->read('owner')->fixable_by);
     }
 
-    public function testAStoredBuilderRowWrittenAgainStillSaysBuilder(): void
+    public function testAStoredBuilderRowWrittenAgainSaysDeveloper(): void
     {
         $written = StoredSerializerFactory::create()->serialize($this->read('builder'), JsonEncoder::FORMAT);
 
-        self::assertStringContainsString('"fixable_by":"builder"', $written);
-        self::assertStringNotContainsString('"fixable_by":"developer"', $written);
+        self::assertStringContainsString('"fixable_by":"developer"', $written);
+        self::assertStringNotContainsString('"fixable_by":"builder"', $written);
+    }
+
+    public function testANewFindingIsStoredWithFixableByDeveloper(): void
+    {
+        $written = StoredSerializerFactory::create()->serialize($this->read('developer'), JsonEncoder::FORMAT);
+
+        self::assertStringContainsString('"fixable_by":"developer"', $written);
     }
 
     public function testAFindingFixableByTheOwnerIsWrittenAsTheOwner(): void

@@ -86,7 +86,7 @@ final class ReviewerPromptEscalationsTest extends TestCase
      */
     private function userTexts(array $escalations): array
     {
-        $open = [new Finding('F1', Severity::P1, 'src/A.php', 3, null, 'The bus loses a message.', FixableBy::Builder, false, null, null)];
+        $open = [new Finding('F1', Severity::P1, 'src/A.php', 3, null, 'The bus loses a message.', FixableBy::Developer, false, null, null)];
         $brief = new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', "diff --git a/src/A.php b/src/A.php\n"), $open, 2, $escalations);
         $messages = RemembersNothing::prompt()->messagesFor(new ReviewerConversation('Look at it.', new UuidV7()), $brief, new Checkout(__DIR__));
 

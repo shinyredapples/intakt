@@ -36,7 +36,7 @@ final class ReviewerAnswerTest extends TestCase
 
     public function testAnAnswerMapsToAVerdictWithTheSameDecisionFindingsResolvedAndFollowUps(): void
     {
-        $finding = new Finding('a', Severity::P2, 'src/A.php', 7, null, 'Broken.', FixableBy::Builder, false, null, new Evidence('php -l', 'ok'));
+        $finding = new Finding('a', Severity::P2, 'src/A.php', 7, null, 'Broken.', FixableBy::Developer, false, null, new Evidence('php -l', 'ok'));
 
         $verdict = new ReviewerAnswer(Decision::Changes, [$finding], ['b'], ['later'])->toVerdict();
 

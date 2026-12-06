@@ -278,7 +278,7 @@ final class OnePerPlaceTest extends TestCase
 
     public function testAChainOfLinksEachWithinTheNearbyLinesKeepsTheFarFindingAsItsOwnEntryWithItsText(): void
     {
-        $reported = [$this->finding('F1', 'src/New.php', 3), $this->finding('F2', 'src/New.php', 8), new Finding('F3', Severity::P2, 'src/New.php', 13, null, 'Far defect.', FixableBy::Builder, false, null, null)];
+        $reported = [$this->finding('F1', 'src/New.php', 3), $this->finding('F2', 'src/New.php', 8), new Finding('F3', Severity::P2, 'src/New.php', 13, null, 'Far defect.', FixableBy::Developer, false, null, null)];
 
         $act = new OnePerPlace()->actList($reported, ['F1', 'F2', 'F3'], ['F2' => 'F1', 'F3' => 'F2']);
 
@@ -345,11 +345,11 @@ final class OnePerPlaceTest extends TestCase
 
     private function finding(string $id, ?string $file, ?int $line): Finding
     {
-        return new Finding($id, Severity::P2, $file, $line, null, 'Broken.', FixableBy::Builder, false, null, null);
+        return new Finding($id, Severity::P2, $file, $line, null, 'Broken.', FixableBy::Developer, false, null, null);
     }
 
     private function atLineSeven(string $id, string $text): Finding
     {
-        return new Finding($id, Severity::P2, 'src/A.php', 7, null, $text, FixableBy::Builder, false, null, null);
+        return new Finding($id, Severity::P2, 'src/A.php', 7, null, $text, FixableBy::Developer, false, null, null);
     }
 }

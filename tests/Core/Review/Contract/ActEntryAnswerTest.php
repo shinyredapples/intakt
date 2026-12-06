@@ -57,6 +57,6 @@ final class ActEntryAnswerTest extends TestCase
 
     private function finding(): Finding
     {
-        return new Finding('F1', Severity::P1, 'src/A.php', 7, null, 'Broken.', FixableBy::Builder, false, null, null);
+        return new Finding('F1', Severity::P1, 'src/A.php', 7, null, 'Broken.', FixableBy::Developer, false, null, null);
     }
 }

@@ -30,7 +30,7 @@ final class OwnerProposalsTest extends TestCase
 
     public function testAProposalIsTheOwnersToDecide(): void
     {
-        $finding = new Finding('F1', Severity::P2, 'docs/user/cart.md', 3, null, 'Split the chapter.', FixableBy::Builder, false, 'Proposal: user guide structure', null);
+        $finding = new Finding('F1', Severity::P2, 'docs/user/cart.md', 3, null, 'Split the chapter.', FixableBy::Developer, false, 'Proposal: user guide structure', null);
 
         self::assertTrue($this->applied($this->verdictWith($finding))->findings[0]->proposesToOwner());
     }

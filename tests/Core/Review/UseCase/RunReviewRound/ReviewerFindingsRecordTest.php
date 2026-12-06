@@ -126,7 +126,7 @@ final class ReviewerFindingsRecordTest extends KernelTestCase
 
     private function finding(string $id, bool $repeat = false, Severity $severity = Severity::P2): Finding
     {
-        return new Finding($id, $severity, 'src/A.php', 3, null, 'Text '.$id, FixableBy::Builder, $repeat, null, null);
+        return new Finding($id, $severity, 'src/A.php', 3, null, 'Text '.$id, FixableBy::Developer, $repeat, null, null);
     }
 
     private function changes(Finding ...$findings): Verdict

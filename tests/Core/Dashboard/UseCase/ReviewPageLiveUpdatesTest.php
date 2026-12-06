@@ -1334,7 +1334,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
     {
         $this->givenARunningRound();
         $page = $this->browser->request('GET', '/reviews/round-1/record');
-        $answer = ReadAnswer::of(new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'src/Cart.php', 12, null, 'Boundary', FixableBy::Builder, false, null, null)], [], []));
+        $answer = ReadAnswer::of(new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'src/Cart.php', 12, null, 'Boundary', FixableBy::Developer, false, null, null)], [], []));
 
         $updated = $this->replaced($page, $this->stream('reviewer_asked_again', ['round' => 'round-1', 'reviewer' => 'round-1-correctness', 'try' => 'try-2'])
             .$this->stream('answer_read', ['round' => 'round-1', 'reviewer' => 'round-1-correctness', 'answer' => $answer]));
@@ -1357,7 +1357,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
             12,
             null,
             'The last item drops out of the total.',
-            FixableBy::Builder,
+            FixableBy::Developer,
             false,
             null,
             null,
@@ -1388,7 +1388,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
     {
         $this->givenARunningRound();
         $page = $this->browser->request('GET', '/reviews/round-1/record');
-        $answer = ReadAnswer::of(new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, null, null, null, 'Missing changelog', FixableBy::Builder, false, null, null)], [], []));
+        $answer = ReadAnswer::of(new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, null, null, null, 'Missing changelog', FixableBy::Developer, false, null, null)], [], []));
 
         $updated = $this->replaced($page, $this->stream('answer_read', ['round' => 'round-1', 'reviewer' => 'round-1-correctness', 'answer' => $answer]));
 
@@ -1399,7 +1399,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
     {
         $this->givenARunningRound();
         $page = $this->browser->request('GET', '/reviews/round-1/record');
-        $answer = ReadAnswer::of(new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, null, null, null, 'the amount is **greater than** 100 in `<b>total()`', FixableBy::Builder, false, null, null)], [], []));
+        $answer = ReadAnswer::of(new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, null, null, null, 'the amount is **greater than** 100 in `<b>total()`', FixableBy::Developer, false, null, null)], [], []));
 
         $updated = $this->replaced($page, $this->stream('answer_read', ['round' => 'round-1', 'reviewer' => 'round-1-correctness', 'answer' => $answer]));
 
@@ -1412,7 +1412,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
     {
         $this->givenARunningRound();
         $page = $this->browser->request('GET', '/reviews/round-1/record');
-        $answer = ReadAnswer::of(new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, null, null, null, 'Update **'.str_repeat('word ', 32).'here**.', FixableBy::Builder, false, null, null)], [], []));
+        $answer = ReadAnswer::of(new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, null, null, null, 'Update **'.str_repeat('word ', 32).'here**.', FixableBy::Developer, false, null, null)], [], []));
 
         $updated = $this->replaced($page, $this->stream('answer_read', ['round' => 'round-1', 'reviewer' => 'round-1-correctness', 'answer' => $answer]));
 
@@ -1428,7 +1428,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
 
         foreach (['**', '__', '*', '_'] as $mark) {
             foreach (range(144, 152) as $length) {
-                $answer = ReadAnswer::of(new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, null, null, null, 'Update '.$mark.'the '.str_repeat('x', $length).$mark.' before shipping.', FixableBy::Builder, false, null, null)], [], []));
+                $answer = ReadAnswer::of(new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, null, null, null, 'Update '.$mark.'the '.str_repeat('x', $length).$mark.' before shipping.', FixableBy::Developer, false, null, null)], [], []));
 
                 $updated = $this->replaced($page, $this->stream('answer_read', ['round' => 'round-1', 'reviewer' => 'round-1-correctness', 'answer' => $answer]));
 
@@ -1442,7 +1442,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
     {
         $this->givenARunningRound();
         $page = $this->browser->request('GET', '/reviews/round-1/record');
-        $answer = ReadAnswer::of(new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, null, null, null, str_repeat('a ', 75).'skip *Test.php files', FixableBy::Builder, false, null, null)], [], []));
+        $answer = ReadAnswer::of(new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, null, null, null, str_repeat('a ', 75).'skip *Test.php files', FixableBy::Developer, false, null, null)], [], []));
 
         $updated = $this->replaced($page, $this->stream('answer_read', ['round' => 'round-1', 'reviewer' => 'round-1-correctness', 'answer' => $answer]));
 
@@ -1455,7 +1455,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/reviews/round-1/record');
 
         foreach (['Copy *.php…', 'Match **kwargs…', 'Use _private and more…', 'Copy *.php and *.twig…'] as $written) {
-            $answer = ReadAnswer::of(new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, null, null, null, $written, FixableBy::Builder, false, null, null)], [], []));
+            $answer = ReadAnswer::of(new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, null, null, null, $written, FixableBy::Developer, false, null, null)], [], []));
 
             $updated = $this->replaced($page, $this->stream('answer_read', ['round' => 'round-1', 'reviewer' => 'round-1-correctness', 'answer' => $answer]));
 
@@ -1514,7 +1514,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
     {
         $this->givenARunningRoundWithTheSummary(new SessionSummary([], Cost::inUsd(0.1), new Paths(), [], [], [], false));
         $page = $this->browser->request('GET', '/reviews/round-1/record');
-        $reported = new Finding('F7', Severity::P2, 'src/A.php', 3, null, 'Name it.', FixableBy::Builder, false, null, null);
+        $reported = new Finding('F7', Severity::P2, 'src/A.php', 3, null, 'Name it.', FixableBy::Developer, false, null, null);
 
         $updated = $this->replaced($page, $this->stream('summary_changed', ['round' => 'round-1', 'summary' => new SessionSummary([], Cost::none(), new Paths(), [], [$reported], [], false)]));
 
@@ -1566,7 +1566,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
 
     private function longFinding(): Finding
     {
-        return new Finding('F1', Severity::P2, 'src/discount.js', 3, null, str_repeat('The discount is applied twice when the cart holds a voucher. ', 6), FixableBy::Builder, false, null, null);
+        return new Finding('F1', Severity::P2, 'src/discount.js', 3, null, str_repeat('The discount is applied twice when the cart holds a voucher. ', 6), FixableBy::Developer, false, null, null);
     }
 
     private function findingIdFixture(string $name): string

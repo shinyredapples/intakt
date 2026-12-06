@@ -70,7 +70,7 @@ final class SettledFindingBriefingTest extends KernelTestCase
     public function testTheNextRoundsReviewerIsBriefedOnTheFindingTheJudgeRejected(): void
     {
         $fixture = new RoundFixture(self::getContainer(), checkoutRoot: $this->checkout);
-        $first = $this->roundReporting($fixture, new Finding('A', Severity::P3, self::FILE, 2, null, 'run() catches every Throwable.', FixableBy::Builder, false, null, null));
+        $first = $this->roundReporting($fixture, new Finding('A', Severity::P3, self::FILE, 2, null, 'run() catches every Throwable.', FixableBy::Developer, false, null, null));
 
         $fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Reject, null, 'The worker boundary must survive any failure.')])))(new JudgeRound($first));
         foreach ($fixture->settlements->messages as $settle) {

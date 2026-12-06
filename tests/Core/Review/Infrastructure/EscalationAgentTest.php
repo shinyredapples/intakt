@@ -149,6 +149,6 @@ final class EscalationAgentTest extends TestCase
 
     private function request(string $diff): EscalationRequest
     {
-        return new EscalationRequest(new Finding('F1', Severity::P1, 'src/Bus.php', 3, null, 'The bus loses a message.', FixableBy::Builder, true, null, null), $diff);
+        return new EscalationRequest(new Finding('F1', Severity::P1, 'src/Bus.php', 3, null, 'The bus loses a message.', FixableBy::Developer, true, null, null), $diff);
     }
 }

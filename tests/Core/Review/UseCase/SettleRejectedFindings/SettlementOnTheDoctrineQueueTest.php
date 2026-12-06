@@ -94,8 +94,8 @@ final class SettlementOnTheDoctrineQueueTest extends KernelTestCase
 
     private function roundReportingTwoP3s(): string
     {
-        $first = new Finding('A', Severity::P3, 'RecordingBus.php', 3, null, 'The bus keeps every message.', FixableBy::Builder, false, null, null);
-        $second = new Finding('A', Severity::P3, 'RecordingBus.php', 5, null, 'The bus never forgets.', FixableBy::Builder, false, null, null);
+        $first = new Finding('A', Severity::P3, 'RecordingBus.php', 3, null, 'The bus keeps every message.', FixableBy::Developer, false, null, null);
+        $second = new Finding('A', Severity::P3, 'RecordingBus.php', 5, null, 'The bus never forgets.', FixableBy::Developer, false, null, null);
         $round = $this->fixture->start(1);
         $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$first, $second], [], [])]));
 

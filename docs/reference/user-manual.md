@@ -1741,7 +1741,7 @@ Intakt keeps a list of the findings of a change across its review rounds. Each n
 
 Each reviewer's verdict, the findings of a round and this list are kept in the database as JSON with snake_case field names (such as `fixable_by` and `follow_ups`). Verdicts and findings stored by an earlier version of Intakt use the same fields and read back with the values they were stored with, so updating Intakt needs no step to convert them. A field added later reads back with its default: a finding stored before the `gate_gap` field existed reads back with `gate_gap` false, meaning the reviewer did not mark it as a gap in a check, and one stored before the `title` and `kind` fields existed reads back with both `null`, because they are not filled in afterwards.
 
-A finding stored with `fixable_by` `builder` reads back as fixable by the developer, the same as one stored with `developer`. Intakt still stores `builder` for the developer, so going back to an earlier version keeps every row readable.
+A finding stored with `fixable_by` `builder` reads back as fixable by the developer, the same as one stored with `developer`. Intakt stores `developer` for every new finding. A version that reads both values (the one that added the reading) loads the new rows; an earlier version does not, so going back past it leaves the new rows unreadable.
 
 ## Sorting findings with the judge
 

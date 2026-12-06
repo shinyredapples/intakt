@@ -582,8 +582,8 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
     {
         $round = new RoundFixture(self::getContainer())->start(1);
         $ledger = new InMemoryLedger();
-        $p1 = new Finding('F1', Severity::P1, 'RecordingBus.php', 3, null, 'Text of F1.', FixableBy::Builder, false, null, null);
-        $p3 = new Finding('F2', Severity::P3, 'RecordingBus.php', 3, null, 'Text of F2.', FixableBy::Builder, false, null, null);
+        $p1 = new Finding('F1', Severity::P1, 'RecordingBus.php', 3, null, 'Text of F1.', FixableBy::Developer, false, null, null);
+        $p3 = new Finding('F2', Severity::P3, 'RecordingBus.php', 3, null, 'Text of F2.', FixableBy::Developer, false, null, null);
 
         $this->roundLedger($ledger)->judgeDone($round, JudgedFindings::of(new Judgement([]), [$p1, $p3]), []);
 
@@ -693,7 +693,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
     {
         $round = new RoundFixture(self::getContainer())->start(1);
         $ledger = new InMemoryLedger();
-        $keyed = new Finding('F2', Severity::P1, null, null, null, 'Released early in RoundFixture.php.', FixableBy::Builder, false, null, null);
+        $keyed = new Finding('F2', Severity::P1, null, null, null, 'Released early in RoundFixture.php.', FixableBy::Developer, false, null, null);
         $findings = [$this->findingAt('F1', Severity::P1, 7), $keyed, $this->findingAt('F3', Severity::P2, 9)];
 
         $this->roundLedger($ledger)->judgeDone($round, JudgedFindings::of(new Judgement([]), $findings), []);
@@ -814,7 +814,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
 
     private function findingAt(string $id, Severity $severity, int $line): Finding
     {
-        return new Finding($id, $severity, 'src/A.php', $line, null, 'Text of '.$id.'.', FixableBy::Builder, false, null, null);
+        return new Finding($id, $severity, 'src/A.php', $line, null, 'Text of '.$id.'.', FixableBy::Developer, false, null, null);
     }
 
     // At line 7, the place of every titled finding here, so two of them merge into one act entry.
@@ -827,7 +827,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
             7,
             null,
             'Text of '.$id.'.',
-            FixableBy::Builder,
+            FixableBy::Developer,
             false,
             null,
             null,

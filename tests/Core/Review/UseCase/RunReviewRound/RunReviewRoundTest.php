@@ -195,7 +195,7 @@ final class RunReviewRoundTest extends KernelTestCase
             line: 12,
             symbol: null,
             text: 'The total adds the discount.',
-            fixable_by: FixableBy::Builder,
+            fixable_by: FixableBy::Developer,
             repeat: false,
             requirement: 'Storytelling',
             evidence: null,
