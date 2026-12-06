@@ -10,4 +10,5 @@ enum Claim: string
     case Lost = 'lost';
     case Outranked = 'outranked';
     case Held = 'held';
+    case Capped = 'capped';
 }

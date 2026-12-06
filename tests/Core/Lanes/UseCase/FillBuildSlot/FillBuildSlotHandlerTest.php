@@ -8,6 +8,7 @@ use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Budget\Contract\SharedHold;
@@ -719,6 +720,66 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->expectException(ValueError::class);
 
         $this->fill(1, [7]);
+    }
+
+    public function testAnUrgentTaskBehindANormalReworkStartsPastAFullReviewCap(): void
+    {
+        $this->headsInFlight(HeadWait::ForReviewer, HeadWait::InReview);
+
+        $this->fillFrom(1, $this->source([new Task(7, 'Rework', 70, 'issue/7'), $this->urgent(8)]));
+
+        self::assertEquals([8], $this->heldBySlots());
+        self::assertSame(['waiting', 'building'], $this->placesOf(7, 8));
+        self::assertSame([true], $this->pastTheReviewCap());
+    }
+
+    public function testAFullReviewCapRefusingEveryTaskOfAProjectLeavesTheSlotToAnUrgentTaskBehindAnotherProjectsFirstPick(): void
+    {
+        $this->headsInFlight(HeadWait::ForReviewer, HeadWait::InReview);
+        $this->recordStarts('beta');
+
+        $this->fillAmong(1, $this->sourceByProject(['alpha' => $this->tasksNumbered(7, 8), 'beta' => [...$this->tasksNumbered(9), $this->urgent(10)]]), ['alpha' => 50, 'beta' => 50]);
+
+        self::assertEquals([10], $this->heldBySlots());
+        self::assertSame([true], $this->pastTheReviewCap());
+    }
+
+    // An image rolled back to the release before the mark existed frees slot 1 without clearing it; that empty slot must not use up the one urgent build past the cap.
+    public function testAMarkLeftOnAFreedSlotDoesNotHoldTheNextUrgentTaskAtTheReviewCap(): void
+    {
+        $this->headsInFlight(HeadWait::ForReviewer, HeadWait::InReview);
+        $this->fillFrom(1, $this->source([$this->urgent(7)]));
+        $this->connection()->executeStatement('UPDATE build_slot SET task = NULL, project = NULL, branch = NULL WHERE number = 1');
+
+        $this->fillFrom(2, $this->source([$this->urgent(7), $this->urgent(8)]));
+
+        self::assertEquals([8], $this->heldBySlots());
+    }
+
+    public function testAClaimClearsAMarkLeftOnItsFreedSlot(): void
+    {
+        $this->slots()->open(1);
+        $this->connection()->executeStatement('UPDATE build_slot SET past_review_cap = ? WHERE number = 1', [true], [Types::BOOLEAN]);
+
+        $this->fill(1, [7]);
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame([false], $this->pastTheReviewCap());
+    }
+
+    // Forced order: the owner drains after slot 1's walk asked for task 7 and before its claim, so the claim must read the holds again under the admission lock, and slot 2 then asks for nothing.
+    public function testADrainRecordedBetweenThePickAndTheClaimRollsTheClaimBackAndKeepsBothSlotsFree(): void
+    {
+        $drainedNow = function (): void {
+            $this->hold(SharedHold::Drain);
+        };
+
+        $this->fillFrom(1, $this->source($this->tasksNumbered(7, 8), $drainedNow));
+        $this->fillFrom(2, $this->source($this->tasksNumbered(7, 8)));
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame(['waiting', 'unseen'], $this->placesOf(7, 8));
+        self::assertSame([0], $this->startsThisWeekOf('demo'));
     }
 
     protected function setUp(): void

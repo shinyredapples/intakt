@@ -103,13 +103,17 @@ Nothing writes `head_wait` yet (`LaneTask::recordTheHeadWait()` has no caller ou
 
 **One urgent build past the cap.** While `ReviewCap::admitsABuildBeside()` refuses, only a `TaskPriority::Urgent` task starts, and only while no slot holds a build already admitted past the cap. Its claim sets the slot's `past_review_cap` column (same migration, false by default), and `BuildSlots::release()` clears it with the slot, so the next urgent task may start past the cap once that build has left its slot.
 
-**Checked twice.** Before a walk, `admitsNoBuild()` (a hold, or a full cap with an urgent build already past it) keeps the fill from asking any project. Inside the claim's transaction, after the admission lock and the claim, `admit()` reads the holds, the heads and the marks again. A refusal is `Claim::Held`: the claim is rolled back, the walk ends and the slot stays free.
+Only a slot that holds a task counts its mark, and every claim clears the mark first. The release before this column existed frees a slot without clearing it, so after a rollback of the image and a new upgrade an empty slot never uses up the urgent exception.
+
+**Checked twice.** Before a walk, `admitsNoBuild()` (a hold, or a full cap with an urgent build already past it) keeps the fill from asking any project. Inside the claim's transaction, after the admission lock and the claim, `refusal()` reads the holds, the heads and the marks again. A hold gives `Claim::Held`: the claim is rolled back, the walk ends and the slot stays free.
+
+A full cap gives `Claim::Capped` for that task only: the claim is rolled back and the task is passed over like a lost claim, so the project's next pick, or the next project, is tried. An urgent task behind a normal rework, in the same project or another, still starts past the cap.
 
 The mark is written in that transaction, so an outranked claim rolls it back too. Claims pass the admission lock one at a time (on SQLite, the write lock), so two slots never both pass on one reading of the mark.
 
-Tests, on SQLite: `FillBuildSlotHandlerTest` covers a pause, a drain and both keeping both slots free without asking a project, a pause that ends at that moment, a full cap holding a normal task, a cap one head short of full, heads waiting for CI, a runner or landing not counting, one urgent task past the cap, a second one waiting, the next one after a release, no mark while the cap admits, and an unknown `head_wait`.
+Tests, on SQLite: `FillBuildSlotHandlerTest` covers a pause, a drain and both keeping both slots free without asking a project, a pause that ends at that moment, a full cap holding a normal task, a cap one head short of full, heads waiting for CI, a runner or landing not counting, one urgent task past the cap, an urgent task behind a normal rework in the same project or behind another project's first pick, a second one waiting, the next one after a release, a mark left on a freed slot, no mark while the cap admits, and an unknown `head_wait`.
 
-Its forced orders are a pause placed between the pick and the claim (`testAPauseRecordedBetweenThePickAndTheClaimRollsTheClaimBack`) and another slot's urgent start past the cap in the same gap (`testTwoUrgentClaimsPastAFullReviewCapStartOnlyTheFirstToCommit`). `FillBuildSlotOnTwoConnectionsTest::testTwoUrgentClaimsPastAFullReviewCapOnTwoConnectionsStartExactlyOne` runs two urgent claims on two connections to one SQLite file.
+Its forced orders are a pause placed between the pick and the claim (`testAPauseRecordedBetweenThePickAndTheClaimRollsTheClaimBack`), a drain placed in the same gap, after which slot 2 asks for nothing either (`testADrainRecordedBetweenThePickAndTheClaimRollsTheClaimBackAndKeepsBothSlotsFree`), and another slot's urgent start past the cap in the same gap (`testTwoUrgentClaimsPastAFullReviewCapStartOnlyTheFirstToCommit`). `FillBuildSlotOnTwoConnectionsTest::testTwoUrgentClaimsPastAFullReviewCapOnTwoConnectionsStartExactlyOne` runs two urgent claims on two connections to one SQLite file.
 
 ## Weekly shares and the build-start ledger
 

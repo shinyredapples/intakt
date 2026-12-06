@@ -31,6 +31,9 @@ final readonly class FillBuildSlotHandler
 {
     private const int CLAIMS_REFUSED_AT_MOST = 3;
 
+    // A task the review cap refuses is passed over like a lost one, so the project's urgent work further down its list can still start past the cap.
+    private const array CLAIMS_PASSING_THE_TASK_OVER = [Claim::Lost, Claim::Capped];
+
     /**
      * @param array<int|string, int> $shares
      */
@@ -146,7 +149,7 @@ final readonly class FillBuildSlotHandler
 
         return match (true) {
             $claim instanceof Walk => $claim,
-            Claim::Lost === $claim => $walk->without($project),
+            Claim::Lost === $claim, Claim::Capped === $claim => $walk->without($project),
             Claim::Taken === $claim, Claim::Held === $claim => [],
             Claim::Outranked === $claim => $walk->contenders,
         };
@@ -169,7 +172,7 @@ final readonly class FillBuildSlotHandler
             }
 
             $claim = $this->claimed(new FillBuildSlot($project, $walk->slot), $task, $walk);
-            if (Claim::Lost !== $claim) {
+            if (!in_array($claim, self::CLAIMS_PASSING_THE_TASK_OVER, true)) {
                 return $claim;
             }
 
@@ -207,8 +210,9 @@ final readonly class FillBuildSlotHandler
             return Claim::Lost;
         }
 
-        if (!$this->admission->admit($fill->slot, $task)) {
-            return Claim::Held;
+        $refusal = $this->admission->refusal($fill->slot, $task);
+        if ($refusal instanceof Claim) {
+            return $refusal;
         }
 
         $laneTask = $this->tasks->locked($fill->project, $task->number);

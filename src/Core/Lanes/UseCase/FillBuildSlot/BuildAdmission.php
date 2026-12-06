@@ -30,30 +30,30 @@ final readonly class BuildAdmission
         $this->cap = new ReviewCap($reviewCap);
     }
 
-    // Read before a walk, so a lane that can admit nothing asks no project for work; admit() decides again under the admission lock.
+    // Read before a walk, so a lane that can admit nothing asks no project for work; refusal() decides again under the admission lock.
     public function admitsNoBuild(): bool
     {
         return $this->isHeld() || (!$this->cap->admitsABuildBeside($this->tasks->headsInFlight()) && $this->slots->holdABuildPastTheReviewCap());
     }
 
-    // Called inside the claim's transaction after the admission lock, so two slots never pass on one reading; the mark of an urgent build past the cap is written in that transaction and rolled back with the claim.
-    public function admit(int $slot, Task $task): bool
+    // Called inside the claim's transaction after the admission lock, so two slots never pass on one reading; the mark of an urgent build past the cap is written in that transaction and rolled back with the claim. Null admits the task. Held stops every slot, while Capped refuses only this task, because urgent work further down a project's list may still start past the cap.
+    public function refusal(int $slot, Task $task): ?Claim
     {
         if ($this->isHeld()) {
-            return false;
+            return Claim::Held;
         }
 
         if ($this->cap->admitsABuildBeside($this->tasks->headsInFlight())) {
-            return true;
+            return null;
         }
 
         if (!$task->isUrgent() || $this->slots->holdABuildPastTheReviewCap()) {
-            return false;
+            return Claim::Capped;
         }
 
         $this->slots->markPastTheReviewCap($slot);
 
-        return true;
+        return null;
     }
 
     // Pause and drain stop admission alike, because which of them wins only decides the reason the guard gives; the back-offs are the start guard's to apply.
