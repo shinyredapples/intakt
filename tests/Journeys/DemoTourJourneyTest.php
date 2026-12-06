@@ -93,7 +93,7 @@ final class DemoTourJourneyTest extends JourneyTestCase
     private function readTheClosedFindingsOfRound2(KernelBrowser $dashboard): void
     {
         $record = $dashboard->request('GET', '/reviews/'.self::SECOND.'/record');
-        self::assertSame('The reviewers reported no findings, so the judge had nothing to mark.', $record->filter('#round-'.self::SECOND.'-judged')->text());
+        self::assertSame('The reviewers reported no findings, so the Code reviewers\' verdict step had nothing to mark.', $record->filter('#round-'.self::SECOND.'-judged')->text());
 
         $page = $dashboard->request('GET', '/reviews/'.self::SECOND);
 
