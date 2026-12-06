@@ -26,28 +26,19 @@ final readonly class RecentToolSteps
     {
     }
 
-    // A step is a call and the result right after it; anything else breaks the run, so only the steps after the last break count, and a call still waiting for its result means the session moved on: a misread report can only make a session look less stuck.
+    // Read back from the newest entry (each a kind, call, result or error, and a fingerprint), because a step is a call and the result right after it and anything else breaks the run: only the steps after the last break count, and a call still waiting for its result means the session moved on, so a misread report can only make a session look less stuck.
     /**
-     * @param list<array{string, string}> $entries each a kind (call, result or error) and a fingerprint
+     * @param list<array{string, string}> $entries
      */
     #[NoDiscard]
     public static function paired(array $entries): self
     {
         $steps = [];
-        $call = null;
-        foreach ($entries as [$kind, $fingerprint]) {
-            if ('call' === $kind) {
-                $steps = null === $call ? $steps : [];
-                $call = $fingerprint;
-
-                continue;
-            }
-
-            $steps = null === $call ? [] : [...$steps, new ToolStep($call, $fingerprint, 'error' === $kind)];
-            $call = null;
+        for ($at = count($entries) - 1; $at > 0 && count($steps) < self::LONGEST && self::pairs($entries[$at - 1], $entries[$at]); $at -= 2) {
+            array_unshift($steps, new ToolStep($entries[$at - 1][1], $entries[$at][1], 'error' === $entries[$at][0]));
         }
 
-        return new self(null === $call ? array_slice($steps, -self::LONGEST) : []);
+        return new self($steps);
     }
 
     // The same failure checked first, because it is the shortest run and a run of the same error is also a run of the same result.
@@ -60,6 +51,15 @@ final readonly class RecentToolSteps
             $this->alternates() => BuildStopCause::AlternatingActions,
             default => null,
         };
+    }
+
+    /**
+     * @param array{string, string} $call
+     * @param array{string, string} $result
+     */
+    private static function pairs(array $call, array $result): bool
+    {
+        return 'call' === $call[0] && 'call' !== $result[0];
     }
 
     private function repeated(int $times): ?ToolStep

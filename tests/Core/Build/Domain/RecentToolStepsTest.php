@@ -102,7 +102,7 @@ final class RecentToolStepsTest extends TestCase
         self::assertCount(RecentToolSteps::LONGEST, RecentToolSteps::paired($entries)->steps);
     }
 
-    // Each step is written as its call and its result, with ! for the same error as result.
+    // Two letters a step, its call and its result, because the patterns read best as such a row; ! stands for an error result.
     private function steps(string ...$steps): RecentToolSteps
     {
         return new RecentToolSteps(array_values(array_map(static fn (string $step): ToolStep => new ToolStep($step[0], $step[1], '!' === $step[1]), $steps)));

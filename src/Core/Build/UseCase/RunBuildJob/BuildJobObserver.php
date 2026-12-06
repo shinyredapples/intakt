@@ -19,7 +19,7 @@ final readonly class BuildJobObserver
     // In the exact form build.sh writes, because anything else is the builder's: the content fingerprint, empty while the branch changes no content, then whether a command of the session runs.
     private const string PROGRESS_REPORT = '/\A((?:[0-9a-f]{40}|[0-9a-f]{64})?)\n(running|idle)\n\z/';
 
-    // In the exact form build.sh writes: one line for each of the session's last tool calls and results, oldest first, each its kind and the fingerprint of its text, two lines for each step the watch reads.
+    // In the exact form build.sh writes, because anything else is the builder's: one line for each of the session's last tool calls and results, two for each step the watch reads.
     private const string ACTIONS_REPORT = '/\A(?:(?:call|result|error) (?:[0-9a-f]{40}|[0-9a-f]{64})\n){0,'.(2 * RecentToolSteps::LONGEST).'}\z/';
 
     public function __construct(
