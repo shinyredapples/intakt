@@ -34,7 +34,7 @@ final class RegistrationGateTest extends SandboxTestCase
     private const string ENDPOINT = 'Intakt\Core\Probe\UseCase\ShowProbe\Endpoint';
     private const string MARKER = 'markeroftheenvironment';
     private const string RELOAD_DIFFERS = 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: the routes the hook loaded differ from the routes the console lists, so which of them attribute imports loaded cannot be told';
-    private const string REPLACEMENT ='Route "probe_show_probe" replaces a route an attribute import loaded under the same name, so it is registered in config whatever it repeats or changes: remove the route from config, or give it a name of its own.';
+    private const string REPLACEMENT = 'Route "probe_show_probe" replaces a route an attribute import loaded under the same name, so it is registered in config whatever it repeats or changes: remove the route from config, or give it a name of its own.';
 
     public function testRoutesRegisteredWithTheRouteAttributePassTheGate(): void
     {

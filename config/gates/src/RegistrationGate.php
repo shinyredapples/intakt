@@ -230,7 +230,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
     private const string OBJECT = "\0object";
 
-    private const string UNREADABLE ='the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: ';
+    private const string UNREADABLE = 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: ';
 
     public function name(): string
     {
