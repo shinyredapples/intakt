@@ -9,9 +9,15 @@ use Intakt\Core\Dashboard\Infrastructure\LivePageRendering;
 use Intakt\Core\Dashboard\Infrastructure\ProjectCards;
 use Intakt\Core\Dashboard\Infrastructure\ProjectPaths;
 use Intakt\Core\Dashboard\UseCase\ShowProject\ShowProjectController;
+use Intakt\Core\Lanes\Contract\OpenPullRequestCounts;
+use Intakt\Core\Lanes\Contract\OpenPullRequests;
+use Intakt\Core\Lanes\Infrastructure\LedgerOpenPullRequestCounts;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\NullLogger;
 
 // The test environment has no hub key, so the page without live updates is the one under test here; the pushed update is in ProjectDetailLiveUpdatesTest.
 #[CoversClass(ShowProjectController::class)]
@@ -19,6 +25,8 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(LivePageRendering::class)]
 #[UsesClass(ProjectCards::class)]
 #[UsesClass(ProjectCard::class)]
+#[UsesClass(LedgerOpenPullRequestCounts::class)]
+#[UsesClass(OpenPullRequests::class)]
 final class ShowProjectControllerTest extends DashboardPageTestCase
 {
     /**
@@ -108,6 +116,46 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
         self::assertSame($address, $link);
         self::assertResponseIsSuccessful();
         self::assertSame($name, $page->filter('h1')->text());
+    }
+
+    public function testTheProjectPageSaysInOneLineHowManyPullRequestsAreOpenAgainstTheLimit(): void
+    {
+        $this->ledger->startRound('round-1', 'alpha');
+        $this->ledger->append(new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, '{"project":"alpha","open":1,"limit":1,"held":true}', 'alpha'));
+
+        $page = $this->browser->request('GET', '/projects/alpha');
+
+        self::assertSame('1 of 1 open pull requests: new tasks wait', $page->filter('.psum p.open-pulls')->text());
+    }
+
+    public function testTheProjectPageSaysTheOpenPullRequestsAreNotCountedBeforeAFillCountedThem(): void
+    {
+        $this->ledger->startRound('round-1', 'alpha');
+
+        $page = $this->browser->request('GET', '/projects/alpha');
+
+        self::assertSame('Open pull requests not counted yet, limit 1', $page->filter('.psum p.open-pulls')->text());
+    }
+
+    public function testTheProjectPageSaysHowManyPullRequestsAreOpenWhenTheLimitIsOff(): void
+    {
+        $this->ledger->startRound('round-1', 'alpha');
+        $this->ledger->append(new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, '{"project":"alpha","open":5,"limit":0,"held":false}', 'alpha'));
+        self::getContainer()->set(OpenPullRequestCounts::class, new LedgerOpenPullRequestCounts($this->ledger, new NullLogger(), ['alpha' => 0], 1));
+
+        $page = $this->browser->request('GET', '/projects/alpha');
+
+        self::assertSame('5 open pull requests, no limit', $page->filter('.psum p.open-pulls')->text());
+    }
+
+    public function testTheProjectPageSaysNoLimitBeforeAFillCountedTheOpenPullRequests(): void
+    {
+        $this->ledger->startRound('round-1', 'alpha');
+        self::getContainer()->set(OpenPullRequestCounts::class, new LedgerOpenPullRequestCounts($this->ledger, new NullLogger(), ['alpha' => 0], 1));
+
+        $page = $this->browser->request('GET', '/projects/alpha');
+
+        self::assertSame('Open pull requests not counted yet, no limit', $page->filter('.psum p.open-pulls')->text());
     }
 
     public function testTheProjectPageListsTheTiersOfTheProject(): void

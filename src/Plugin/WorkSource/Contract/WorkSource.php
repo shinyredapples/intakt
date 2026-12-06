@@ -17,6 +17,9 @@ interface WorkSource
     // Null when the listing came back short, because a report counted over part of it would hold the wrong number of tasks behind a hand-over.
     public function openWork(string $project): ?OpenWork;
 
+    // Every open pull request of the project but drafts, the only ones left out, also one a person opened, because each needs CI and may conflict when it lands. Null when the listing came back short, because a count over part of it would let a fresh build start past the limit on heads in flight.
+    public function openPullRequestCount(string $project): ?int;
+
     // Holds the tasks that wait on this one with the reason, because building on a missing base wastes the build.
     public function failedForGood(string $project, int $number, string $reason): void;
 }

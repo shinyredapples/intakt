@@ -252,8 +252,9 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     // Slot 32768, because it is the first number a small integer column refuses on PostgreSQL and the configuration sets no such limit.
     public function testASlotNumberedAboveASmallIntegerTakesATask(): void
     {
+        $source = $this->source($this->tasksNumbered(7));
         $handler = new FillBuildSlotHandler(
-            $this->source($this->tasksNumbered(7)),
+            $source,
             $this->slots(),
             $this->tasks(),
             $this->starts(),
@@ -262,6 +263,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             32768,
             ['demo' => 100],
             new MockClock($this->utc(self::WEDNESDAY)),
+            HeadsInFlightChecks::off($source, ['demo' => 100]),
         );
 
         $handler(new FillBuildSlot('demo', 32768));
@@ -716,6 +718,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             $this->slotCount,
             $shares,
             $clock,
+            HeadsInFlightChecks::off($source, $shares),
         );
     }
 }

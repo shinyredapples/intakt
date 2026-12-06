@@ -125,6 +125,26 @@ final readonly class GitHubWorkSource implements WorkSource
         }
     }
 
+    // From the branch listing checked against the tick's complete listing, so a pull request the pages skipped makes the count unknown instead of lower.
+    public function openPullRequestCount(string $project): ?int
+    {
+        $plan = $this->listing->planOf($project);
+        if (!$plan instanceof IntakePlan) {
+            return null;
+        }
+
+        try {
+            $open = $this->pullRequests->openOf($project, $plan);
+        } catch (ForgeReadFailed|ForgeRateLimited $failure) {
+            $this->logger->warning('The open pull requests of project {project} could not be counted: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return null;
+        }
+
+        // Only a draft is left out, because a draft is how the owner parks a pull request; whoever opened one and whatever its branch, it is a head in flight.
+        return count(array_filter($open, static fn (BranchPullRequest $pull): bool => !$pull->draft));
+    }
+
     public function failedForGood(string $project, int $number, string $reason): void
     {
         $this->store->failForGood($project, $number, $reason);

@@ -81,6 +81,8 @@ Only a `200` (or a `304` to a validator) is read: any other status, also another
 
 Each `BranchPullRequest` also carries `html_url` as `url` and `head.sha` as `head` (issue #4459), so the pick ranks the work on that head without another listing. A pull request listed without an `html_url` fails with `ForgeReadFailed` too, and a `head.sha` that is no full commit id fails with `GitHub listed a pull request whose "head.sha" is no commit id.`.
 
+It carries GitHub's `draft` flag as `draft` too (issue #4460), because the in-flight limit leaves drafts out; a pull request listed without a boolean `draft` fails with `GitHub listed a pull request without "draft".`.
+
 `Contract\BaseConflicts::conflictsWithBase(project, BranchPullRequest)` (issue #4459, part 1 of #4417) answers whether a listed pull request's head conflicts with its base, for the pick order ([Work intake](work-intake.md)). `GitHubPullRequestBranches` reads `GET /repos/{owner}/{name}/pulls/{number}` with the same calls and failure rules and answers `true` for `"mergeable": false`.
 
 An answer whose `state` is not `open` (the pull request closed after the listing, keeping its head and its last `mergeable`) fails with `GitHub no longer shows pull request #<n> open, ...`, and one without a `state` with `GitHub listed a pull request without "state".`.
