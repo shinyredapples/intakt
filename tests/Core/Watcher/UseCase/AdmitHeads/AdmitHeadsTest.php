@@ -46,24 +46,6 @@ final class AdmitHeadsTest extends TestCase
         self::assertEquals(new DateTimeImmutable('2026-11-02T10:01:00+00:00'), $decision->readAgainAt);
     }
 
-    public function testAHeadWhoseCiHasBeenPendingForThirtyMinutesStartsARoundAndSaysSoInTheLog(): void
-    {
-        $clock = new MockClock('2026-11-02T10:15:00+00:00');
-        $decision = new AdmitHeads($this->forge, new AdmissionDecision(), $clock, $this->log)('demo', $this->change('1', 'a'));
-
-        self::assertTrue($decision->startsRound());
-        self::assertNull($decision->readAgainAt);
-        self::assertTrue($this->log->logged[0][1]['admitted_by_age']);
-    }
-
-    public function testAPendingHeadYoungerThanThirtyMinutesCarriesItsAgeAndIsNotLoggedAsAdmittedByAge(): void
-    {
-        $decision = ($this->admit)('demo', $this->change('1', 'a'));
-
-        self::assertEquals(new DateTimeImmutable('2026-11-02T09:45:00+00:00'), $decision->pendingSince);
-        self::assertFalse($this->log->logged[0][1]['admitted_by_age']);
-    }
-
     public function testAGreenHeadIsAdmittedWithoutAReadAgainMoment(): void
     {
         $decision = ($this->admit)('demo', $this->change('2', 'b'));

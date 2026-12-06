@@ -37,16 +37,10 @@ final readonly class AdmitHeads
             throw new ForgeReadFailed('The forge answered the CI state of another head.');
         }
 
-        $now = $this->clock->now();
-        $admission = $this->decision->admissionAt($ci, $now);
-        $byAge = HeadAdmission::Green === $admission && HeadAdmission::Pending === $this->decision->admissionOf($ci);
-        $this->logger->info('Decided a head from its CI.', ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash, 'admission' => $admission->value, 'admitted_by_age' => $byAge]);
+        $admission = $this->decision->admissionOf($ci);
+        $this->logger->info('Decided a head from its CI.', ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash, 'admission' => $admission->value]);
 
-        if (HeadAdmission::Pending !== $admission) {
-            return new HeadDecision($change, $admission);
-        }
-
-        return new HeadDecision($change, $admission, $this->readAgainAt(), null, $this->decision->pendingSince($ci));
+        return new HeadDecision($change, $admission, HeadAdmission::Pending === $admission ? $this->readAgainAt() : null);
     }
 
     private function readAgainAt(): DateTimeImmutable

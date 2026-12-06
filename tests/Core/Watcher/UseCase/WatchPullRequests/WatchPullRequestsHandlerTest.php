@@ -366,10 +366,10 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
         $this->clock->modify('+61 seconds');
         // The listing goes on, because the pause starts between the listing and the CI reads of this tick.
-        $this->checks->pausedUntil = $this->clock->now()->modify('+5 minutes');
+        $this->checks->pausedUntil = $this->clock->now()->modify('+30 minutes');
         $this->tick();
 
-        $this->clock->modify('+4 minutes');
+        $this->clock->modify('+29 minutes');
         $this->tick();
         $readBeforeTheReset = count($this->checks->asked);
         $this->clock->modify('+61 seconds');
