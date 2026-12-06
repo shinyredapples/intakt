@@ -34,8 +34,8 @@ final class AsyncConsumerMemoryLimitTest extends TestCase
             $transport->send(new Envelope(new PlayDemoRun('')));
         }
 
-        preg_match('/^async\(\) \{\n.*?^\}/ms', (string) file_get_contents($root.'/docker/entrypoint.sh'), $async);
-        self::assertArrayHasKey(0, $async);
+        $found = preg_match('/^async\(\) \{\n.*?^\}/ms', (string) file_get_contents($root.'/docker/entrypoint.sh'), $async);
+        self::assertSame(1, $found);
 
         new Process(['bash', '-c', $async[0]."\nasync"], $root, [
             'MESSENGER_CONSUMERS' => '3',
