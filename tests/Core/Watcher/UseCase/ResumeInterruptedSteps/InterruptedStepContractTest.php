@@ -6,10 +6,8 @@ namespace Intakt\Tests\Core\Watcher\UseCase\ResumeInterruptedSteps;
 
 use DateTimeImmutable;
 use Doctrine\DBAL\DriverManager;
-use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Outage\Contract\Reachability;
-use Intakt\Core\Outage\Domain\OutageState;
 use Intakt\Core\Review\Contract\InterruptedStep;
 use Intakt\Core\Watcher\UseCase\ResumeInterruptedSteps\ResumeInterruptedStepsHandler;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
@@ -22,10 +20,9 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
-// The contract between the resume poll and any step that can be interrupted, the build job included: what a step stores, and what the poll hands back.
+// Shared by every interruptible step because the build job will rely on exactly what the poll hands back, so it is pinned here before that job exists.
 #[CoversClass(ResumeInterruptedStepsHandler::class)]
 #[UsesClass(InterruptedStep::class)]
-#[UsesClass(OutageState::class)]
 #[UsesClass(WatcherLedger::class)]
 final class InterruptedStepContractTest extends TestCase
 {
