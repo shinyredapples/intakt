@@ -370,6 +370,11 @@ final class DashboardLedger implements Ledger
         $this->add(LedgerEventKind::HeadHandedOver, $this->headFailure($project, $change, $head) + ['failures' => 4]);
     }
 
+    public function handOverTask(string $project, int $task, string $cause): void
+    {
+        $this->add(LedgerEventKind::TaskHandedOver, ['project' => $project, 'task' => (string) $task, 'cause' => $cause]);
+    }
+
     public function keepHeadPending(string $project, string $change, string $head): void
     {
         $this->add(LedgerEventKind::HeadPending, ['project' => $project, 'change' => $change, 'head' => $head, 'read_again_at' => '2026-10-28T12:01:00+00:00']);

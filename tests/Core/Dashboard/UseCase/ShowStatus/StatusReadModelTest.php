@@ -597,6 +597,13 @@ final class StatusReadModelTest extends TestCase
         self::assertSame([], $project['guard_decisions']);
     }
 
+    public function testAHandedOverTaskIsANeedsYouItemWithItsCause(): void
+    {
+        $this->ledger->handOverTask('alpha', 42, 'review_cycles');
+
+        self::assertSame([['task' => 42, 'cause' => 'review_cycles']], $this->projectOf($this->read(), 'alpha')['needs_you']);
+    }
+
     public function testAFailureCauseIsRedactedBeforeItIsReported(): void
     {
         $this->ledger->failHead('alpha', '10', 1);

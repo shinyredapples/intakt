@@ -19,6 +19,9 @@ use Intakt\Core\Dashboard\Infrastructure\LedgerWaitingHeads;
 use Intakt\Core\Dashboard\Infrastructure\ParkedQuestionTexts;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Core\Watcher\Contract\WatcherServices;
@@ -60,7 +63,7 @@ final readonly class ProjectStatuses
             'build_lane' => $this->buildLane($this->buildSteps->in($events)),
             'guard_decisions' => $this->guardDecisions($this->waitingHeads->in($events), $failing),
             'waiting_for_owner' => $this->waitingForOwner($board),
-            'needs_you' => $this->needsYou($failing),
+            'needs_you' => $this->needsYou($failing, $events),
             'last_outcomes' => $this->lastOutcomes($board),
         ];
 
@@ -168,12 +171,38 @@ final readonly class ProjectStatuses
      *
      * @return array<string, list<array<string, mixed>>>
      */
-    private function needsYou(array $failing): array
+    private function needsYou(array $failing, RecordedEvents $events): array
     {
-        $items = [];
+        $items = $this->handedOverTasks($events);
 
         foreach (array_filter($failing, static fn (FailingHead $head): bool => $head->handedOver) as $head) {
             $items[$head->project][] = ['change' => $head->change, 'cause' => $this->redactor->redact($head->fault->cause), 'failures' => $head->fault->failures];
+        }
+
+        return $items;
+    }
+
+    // One item per task, from its first hand-over row, because a retried hand-over appends none and the item stays until a person acts.
+    /**
+     * @return array<string, list<array<string, mixed>>>
+     */
+    private function handedOverTasks(RecordedEvents $events): array
+    {
+        $items = [];
+
+        foreach ($events as $recorded) {
+            if (LedgerEventKind::TaskHandedOver !== $recorded->event->kind) {
+                continue;
+            }
+
+            $fields = PayloadFields::of($recorded);
+            $project = $fields->text('project');
+            $task = $fields->text('task');
+            $cause = $fields->text('cause');
+
+            if (null !== $project && null !== $task && ctype_digit($task) && null !== $cause) {
+                $items[$project][] = ['task' => (int) $task, 'cause' => $cause];
+            }
         }
 
         return $items;
