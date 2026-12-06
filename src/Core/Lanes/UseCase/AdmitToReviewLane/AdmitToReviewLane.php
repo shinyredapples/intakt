@@ -33,8 +33,10 @@ final readonly class AdmitToReviewLane
      */
     public function __invoke(int $freeSlots): array
     {
+        $looked = $this->lookAtDueHeads($this->clock->now());
+        // Read after the CI reads, because they can take long: a head that reached 30 minutes during them is admitted, and a look-again time is never already past.
         $now = $this->clock->now();
-        $admission = new ReviewAdmission($this->lookAtDueHeads($now), $now);
+        $admission = new ReviewAdmission($looked, $now);
         $lookAgainAt = $now->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SECONDS));
         $lock = $this->locks->createLock(self::LANE_LOCK);
 

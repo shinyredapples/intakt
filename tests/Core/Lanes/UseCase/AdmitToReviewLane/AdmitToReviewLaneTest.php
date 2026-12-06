@@ -160,6 +160,26 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame([['beta'], self::NEWER_HEAD], [$this->projectsOf($taken), $this->queued('alpha')?->head]);
     }
 
+    public function testAHeadThatReachesThirtyMinutesPendingDuringASlowReadIsAdmitted(): void
+    {
+        $this->queue('alpha');
+        $this->admitWith($this->recorded(['alpha' => 'runs_in_progress.json']))(0);
+        $this->clock->sleep(30 * 60 - 1);
+
+        $taken = $this->admitWith($this->slowRead('runs_in_progress.json', 1))(1);
+
+        self::assertSame(['alpha'], $this->projectsOf($taken));
+    }
+
+    public function testAWaitingHeadLooksAgainThirtySecondsAfterASlowReadEnded(): void
+    {
+        $this->queue('alpha');
+
+        $taken = $this->admitWith($this->slowRead('runs_in_progress.json', 31))(1);
+
+        self::assertSame([[], '10:01:01'], [$taken, $this->queued('alpha')?->lookAgainAt->format('H:i:s')]);
+    }
+
     public function testAHeadNotDueYetIsNotRead(): void
     {
         $this->queue('alpha');
@@ -185,6 +205,18 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     {
         $forge = self::createStub(HeadChecks::class);
         $forge->method('ciStateOf')->willReturnCallback(fn (string $project): CiState => $this->recordedState($runsByProject[$project]));
+
+        return $forge;
+    }
+
+    private function slowRead(string $runs, int $seconds): HeadChecks
+    {
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willReturnCallback(function () use ($runs, $seconds): CiState {
+            $this->clock->sleep($seconds);
+
+            return $this->recordedState($runs);
+        });
 
         return $forge;
     }
