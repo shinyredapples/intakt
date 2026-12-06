@@ -986,7 +986,7 @@ final class DocsGateTest extends SandboxTestCase
         $paragraphs = [];
 
         for ($index = 0; $index < $kept + $rewritten; ++$index) {
-            $paragraphs[] = $this->words(76, ($index < $kept ? 'kept' : 'new').chr(97 + $index));
+            $paragraphs[] = $this->words(76, ($index < $kept ? 'kept' : 'new').str_repeat('x', $index + 1));
         }
 
         return implode("\n\n", $paragraphs)."\n";
