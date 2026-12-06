@@ -23,7 +23,7 @@ final class WatchedBuildScriptRunner implements JobRunner
 {
     private const string SCRIPT = __DIR__.'/../../../docker/job/build.sh';
 
-    private const string COMMITTED = '/\A[0-9a-f]{40}\nidle\n\z/';
+    private const string COMMITTED = '/\A[0-9a-f]{40}\nidle\n(?:(?:call|result|error) [0-9a-f]{40}\n)*\z/';
 
     /** @var list<bool> */
     public array $looks = [];

@@ -18,6 +18,7 @@ final readonly class UntrustedBuildFigures
         public string $contentFingerprint,
         public array $failingTests,
         public bool $checkRunning,
+        public RecentToolSteps $steps = new RecentToolSteps(),
     ) {
     }
 }

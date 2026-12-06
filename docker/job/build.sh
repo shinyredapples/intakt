@@ -6,7 +6,7 @@
 # Each of the session's tool calls may run up to <tool time limit seconds>, so the builder's own bin/check ends inside its call instead of going to the background.
 # The builder's bin/check runs <gates at once> gates at the same time, a count the orchestrator hands over only when it is below what bin/check picks from the job's limits; when it is empty, INTAKT_GATE_SLOTS is left as the job's environment has it (unset unless the image sets it), so bin/check uses the job's limits (its CPUs and memory) to size its gates at once itself.
 # The session ends at its turn limit, when the allowance is used up or when the orchestrator stops it with SIGUSR1, and the script outlives it, so what it committed before is still bundled.
-# Writes build.log, usage.log (the id and usage of each of the session's messages), progress (the session's progress while it runs), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file) and question.json (only when QUESTION.json is a regular file) into INTAKT_JOB_OUTPUT.
+# Writes build.log, usage.log (the id and usage of each of the session's messages), progress (the session's progress and fingerprints of its last tool calls and results while it runs), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file) and question.json (only when QUESTION.json is a regular file) into INTAKT_JOB_OUTPUT.
 set -u
 
 # The orchestrator's watch sends SIGUSR1 to end the session of a build that makes no progress; trapped from the start, because the signal must end the session only, never this script, which still bundles what the session committed.
@@ -145,6 +145,226 @@ index($0, "{\"type\":\"assistant\"") != 1 || substr($0, 20, 1) !~ /[,}]/ {
     }
     print line
     fflush()
+}'
+# Keeps the last 12 tool calls and tool results of the stream's end, for the actions part of the progress report below: it writes the text of each to its own numbered file in the folder it is given and prints its kind (call, result or error), oldest first.
+# The text is taken field by field from the record's JSON, never by matching it as text: for a call the name and input of each tool_use block, for a result the content of each tool_result block and its is_error,
+# so the ids, uuids, usage, time and durations around them never make the same step differ, while every argument inside a tool input, a uuid too, does.
+# A Bash call's description is left out, because it says the same command in other words each time; every other tool's input is kept whole.
+# The members of every object are sorted by name at every level, because the same call can come with its members in another order.
+# They are sorted by merging and joined by halves, because a tool result can hold tens of thousands of blocks, and sorting by insertion or appending them one by one takes time that grows with their square.
+# A record that cannot be read so is kept as it is, so it differs from every other step: a pattern is missed, never made up.
+# A line that does not end in } is the one the CLI is still writing, and the first line is left out when the stream was longer than the part read, because it was cut.
+steps_filter='
+function blank(c) {
+    return c == " " || c == "\t" || c == "\r" || c == "\n"
+}
+function skip(s, i) {
+    while (blank(substr(s, i, 1))) {
+        i++
+    }
+    return i
+}
+function after(s, i,    n, c, depth) {
+    n = length(s)
+    c = substr(s, i, 1)
+    if (c != "\"" && c != "{" && c != "[") {
+        while (i <= n && index(",:}] \t\r\n", substr(s, i, 1)) == 0) {
+            i++
+        }
+        return i
+    }
+    depth = 0
+    for (; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (c == "\"") {
+            for (i++; i <= n && (c = substr(s, i, 1)) != "\""; i++) {
+                if (c == "\\") {
+                    i++
+                }
+            }
+            if (i > n) {
+                return 0
+            }
+        } else if (c == "{" || c == "[") {
+            depth++
+        } else if (c == "}" || c == "]") {
+            depth--
+        }
+        if (depth == 0) {
+            return i + 1
+        }
+    }
+    return 0
+}
+function parts(s, open, names, values,    shut, i, e, count) {
+    split("", names)
+    split("", values)
+    shut = open == "{" ? "}" : "]"
+    i = skip(s, 1)
+    if (substr(s, i, 1) != open) {
+        return -1
+    }
+    i = skip(s, i + 1)
+    if (substr(s, i, 1) == shut) {
+        return 0
+    }
+    for (count = 1; ; count++) {
+        names[count] = ""
+        if (open == "{") {
+            e = after(s, i)
+            if (substr(s, i, 1) != "\"" || e <= i) {
+                return -1
+            }
+            names[count] = substr(s, i, e - i)
+            i = skip(s, e)
+            if (substr(s, i, 1) != ":") {
+                return -1
+            }
+            i = skip(s, i + 1)
+        }
+        e = after(s, i)
+        if (e <= i) {
+            return -1
+        }
+        values[count] = substr(s, i, e - i)
+        i = skip(s, e)
+        if (substr(s, i, 1) == shut) {
+            return count
+        }
+        if (substr(s, i, 1) != ",") {
+            return -1
+        }
+        i = skip(s, i + 1)
+    }
+}
+function member(s, name,    names, values, count, k) {
+    count = parts(s, "{", names, values)
+    for (k = 1; k <= count; k++) {
+        if (names[k] == "\"" name "\"") {
+            return values[k]
+        }
+    }
+    return ""
+}
+function without(s, name,    names, values, count, k, kept) {
+    count = parts(s, "{", names, values)
+    if (count < 0) {
+        return s
+    }
+    kept = ""
+    for (k = 1; k <= count; k++) {
+        if (names[k] != "\"" name "\"") {
+            kept = kept (kept == "" ? "" : ",") names[k] ":" values[k]
+        }
+    }
+    return "{" kept "}"
+}
+function sorted(names, values, count,    width, low, middle, high, a, b, k, spare, other) {
+    for (width = 1; width < count; width *= 2) {
+        for (low = 1; low <= count; low += 2 * width) {
+            middle = low + width > count + 1 ? count + 1 : low + width
+            high = low + 2 * width > count + 1 ? count + 1 : low + 2 * width
+            a = low
+            b = middle
+            for (k = low; k < high; k++) {
+                if (a < middle && (b >= high || names[a] <= names[b])) {
+                    spare[k] = names[a]
+                    other[k] = values[a++]
+                } else {
+                    spare[k] = names[b]
+                    other[k] = values[b++]
+                }
+            }
+        }
+        for (k = 1; k <= count; k++) {
+            names[k] = spare[k]
+            values[k] = other[k]
+        }
+    }
+}
+function joined(names, values, from, to, object,    middle) {
+    if (from == to) {
+        return (object ? names[from] ":" : "") values[from]
+    }
+    middle = int((from + to) / 2)
+    return joined(names, values, from, middle, object) "," joined(names, values, middle + 1, to, object)
+}
+function canonical(s,    names, values, count, k, c) {
+    c = substr(s, skip(s, 1), 1)
+    if (c != "{" && c != "[") {
+        return s
+    }
+    count = parts(s, c, names, values)
+    if (count < 0) {
+        return s
+    }
+    if (count == 0) {
+        return c (c == "{" ? "}" : "]")
+    }
+    for (k = 1; k <= count; k++) {
+        values[k] = canonical(values[k])
+    }
+    if (c == "{") {
+        sorted(names, values, count)
+    }
+    return c joined(names, values, 1, count, c == "{") (c == "{" ? "}" : "]")
+}
+function step(line,    blocks, none, count, k, type, input) {
+    text = ""
+    failed = 0
+    count = parts(member(member(line, "message"), "content"), "[", none, blocks)
+    for (k = 1; k <= count; k++) {
+        type = member(blocks[k], "type")
+        if (type == "\"tool_use\"") {
+            input = member(blocks[k], "input")
+            if (member(blocks[k], "name") == "\"Bash\"") {
+                input = without(input, "description")
+            }
+            text = text "call " member(blocks[k], "name") " " canonical(input) "\n"
+        } else if (type == "\"tool_result\"") {
+            text = text "result " canonical(member(blocks[k], "content")) " " member(blocks[k], "is_error") "\n"
+            if (member(blocks[k], "is_error") == "true") {
+                failed = 1
+            }
+        }
+    }
+    if (text == "") {
+        text = line
+    }
+}
+function keep(kind,    at) {
+    at = count % 12
+    kinds[at] = kind
+    texts[at] = $0
+    lines[at] = NR
+    count++
+}
+{
+    read += length($0) + 1
+}
+substr($0, length($0)) != "}" {
+    next
+}
+index($0, "{\"type\":\"assistant\"") == 1 && $0 ~ /[{,]"type":"tool_use"/ {
+    keep("call")
+    next
+}
+index($0, "{\"type\":\"user\"") == 1 && $0 ~ /[{,]"type":"tool_result"/ {
+    keep("result")
+}
+END {
+    written = 0
+    for (n = count > 12 ? count - 12 : 0; n < count; n++) {
+        at = n % 12
+        if (lines[at] == 1 && read > bound) {
+            continue
+        }
+        step(texts[at])
+        written++
+        printf "%s", text > (folder "/actions." written)
+        close(folder "/actions." written)
+        print (kinds[at] == "result" && failed ? "error" : kinds[at])
+    }
 }'
 # The only folders commands are looked up in after the session, because the builder can change files in any folder of the PATH the job starts with that it can write, such as a relative entry or one in HOME.
 system_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -324,13 +544,28 @@ exec 5>&-
 # so a long check or test run is progress, and a process the builder left in the background stops counting once no tool call can still wait on it.
 # The report reads the builder's clone and processes, so the builder can change or stop it, and the orchestrator takes it as figures the builder could forge: they can only delay the no-progress stop of its own build.
 # In a session of its own with the system folders as its PATH and git bounded, as the bundle step is; a report that could not be taken is replaced by one with the last fingerprint reported and no command running, because a stale report would show a command that ended as still running, and the report is replaced by a rename, so the orchestrator never reads one half written.
+# Its further lines are the actions: for each of the session's last 12 tool calls and results in the stream, oldest first, a line of its kind and git's hash of its text, read from at most the stream's last 4 MiB, so the watch sees a session stuck in a pattern.
+# They are read before the second line and published in the same file, because a watch that read them from a file of their own could pair new actions with an older idle line while a check has started: a stuck pattern the check already broke would stop it.
+# Hashes only, because the tool results must not leave the job; actions that could not be taken are left out, which shows no pattern.
+# The builder can change the stream too, so forged actions can only stop its own build early, as hiding progress can.
 # It reports only while this script runs, because a script killed before it ends the reporter would otherwise leave it running outside the container, as in the tests.
 # A process's age is told by the start /proc gives it against the start of an awk run for the purpose, both in clock ticks of 100 a second (USER_HZ, fixed for user space), because /proc/uptime can count from another start in a container.
 reporter=''
 if [ -n "$usage_awk" ] && [ -r /proc/self/stat ]; then
     PATH="$system_path" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null setsid sh -c '
-        git="$1" timeout="$2" awk="$3" base="$4" branch="$5" session="$6" limit="$7" work="$8" out="$9" script="${10}"
+        git="$1" timeout="$2" awk="$3" base="$4" branch="$5" session="$6" limit="$7" work="$8" out="$9" script="${10}" stream="${11}" steps="${12}"
         last=""
+        bound=4194304
+        actions() {
+            "$timeout" -k 1 20 tail -c "$((bound + 1))" -- "$stream" 2> /dev/null | LC_ALL=C "$timeout" -k 1 20 "$awk" -v bound="$bound" -v folder="$work" "$steps" > "$work/actions.kinds" 2> /dev/null || return 1
+            : > "$work/progress.actions" || return 1
+            at=0
+            while IFS= read -r kind; do
+                at=$((at + 1))
+                hash="$("$timeout" -k 1 20 "$git" hash-object --no-filters --stdin < "$work/actions.$at")" || return 1
+                printf "%s %s\n" "$kind" "$hash" >> "$work/progress.actions" || return 1
+            done < "$work/actions.kinds"
+        }
         stripped() {
             case "$1" in
                 *[!0]*) "$timeout" -k 1 20 "$git" cat-file blob "$1" > "$work/progress.blob" 2> /dev/null || return 1;;
@@ -374,14 +609,15 @@ if [ -n "$usage_awk" ] && [ -r /proc/self/stat ]; then
                     break
                 fi
             done
-            printf "%s\n%s\n" "$fingerprint" "$command" > "$out/progress.next" && mv -f -- "$out/progress.next" "$out/progress" || return 1
+            { printf "%s\n%s\n" "$fingerprint" "$command" && cat -- "$work/progress.actions"; } > "$out/progress.next" && mv -f -- "$out/progress.next" "$out/progress" || return 1
             last="$fingerprint"
         }
         while kill -0 "$script" 2> /dev/null; do
+            actions || : > "$work/progress.actions"
             report || { printf "%s\nidle\n" "$last" > "$out/progress.next" && mv -f -- "$out/progress.next" "$out/progress"; }
             sleep 10
         done
-    ' reporter "$bundle_git" "$bundle_timeout" "$usage_awk" "$base" "$branch" "$session" "$tool_time_limit" "${TMPDIR:-/work}" "$output" "$$" < /dev/null > /dev/null 2>&1 7<&- &
+    ' reporter "$bundle_git" "$bundle_timeout" "$usage_awk" "$base" "$branch" "$session" "$tool_time_limit" "${TMPDIR:-/work}" "$output" "$$" "$stream" "$steps_filter" < /dev/null > /dev/null 2>&1 7<&- &
     reporter=$!
 fi
 # The allowance ends the session only, never this script, so a cut session still reaches the bundle below; the watchdog is in a session of its own too, so its sleep goes with it.
