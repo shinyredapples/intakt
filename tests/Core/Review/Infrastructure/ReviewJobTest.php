@@ -570,7 +570,6 @@ final class ReviewJobTest extends TestCase
     public static function loginsOfAnotherProvider(): iterable
     {
         yield 'a codex login for a claude_code reviewer' => [new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), Provider::Codex];
-        yield 'a codex login for a codex reviewer' => [new ResolvedModel(Provider::Codex, 'gpt-5.5'), Provider::Codex];
         yield 'a claude_code login for a codex reviewer' => [new ResolvedModel(Provider::Codex, 'gpt-5.5'), Provider::ClaudeCode];
     }
 
@@ -580,6 +579,15 @@ final class ReviewJobTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', $model, 'prompt', new AccountLogin(new Account($account, Account::DEFAULT), 'PLANT-login-token'));
+    }
+
+    public function testARequestTakesACodexLoginForACodexReviewerAndRedactsIt(): void
+    {
+        $login = new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), 'PLANT-login-token');
+
+        $request = new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::Codex, 'gpt-5.5'), 'prompt', $login);
+
+        self::assertStringNotContainsString('PLANT-login-token', $request->withoutLogin('x PLANT-login-token y'));
     }
 
     public function testACliThatExitedWithAFailingStatusFailsWhateverItsAnswerSays(): void
