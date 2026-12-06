@@ -45,9 +45,7 @@ final readonly class MachineAddressLines
     private const string LOCAL_AUTHORITY = '~(?:://|\bfile://localhost)/*$~i';
 
     // Because `file://localhost/` names this machine, the path after `localhost` resolves like an empty authority.
-    private const string LOCAL_FILE_HOST = '~^//localhost(?=/)~i';
-
-    private const string FILE_SCHEME = '~\bfile:$~i';
+    private const string LOCAL_FILE_HOST = '~\bfile:\K//localhost(?=/)~i';
 
     public function __construct(private string $text, private string $path)
     {
@@ -220,7 +218,7 @@ final readonly class MachineAddressLines
     // Because Linux reads `/tmp/../`, `/./` or `//` before a root as the root itself, an absolute run that resolves to `/` starts the path.
     private function startsAPath(string $line, int $offset): bool
     {
-        $before = substr($line, 0, $offset);
+        $before = (string) preg_replace(self::LOCAL_FILE_HOST, '//', substr($line, 0, $offset));
 
         if ('' === $before || 1 === preg_match(self::LOCAL_AUTHORITY, $before) || 1 !== preg_match(self::PATH_RUN, $before, $run) || '' === $run[0]) {
             return true;
@@ -230,13 +228,7 @@ final readonly class MachineAddressLines
 
         foreach ($slashes[0] as [, $start]) {
             $earlier = substr($before, $start);
-            $local = 1 === preg_match(self::FILE_SCHEME, substr($before, 0, $start)) && 1 === preg_match(self::LOCAL_FILE_HOST, $earlier);
-
-            if ($local) {
-                $earlier = (string) preg_replace(self::LOCAL_FILE_HOST, '', $earlier);
-            }
-
-            $authority = !$local && $start > 0 && ':' === $before[$start - 1] && 1 === preg_match(self::URL_AUTHORITY, $earlier);
+            $authority = $start > 0 && ':' === $before[$start - 1] && 1 === preg_match(self::URL_AUTHORITY, $earlier);
 
             if (!$authority && '/' === $this->resolvedPath($earlier)) {
                 return true;
