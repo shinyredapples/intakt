@@ -5,12 +5,65 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Build\UseCase\ReworkPullRequest;
 
 use DateTimeImmutable;
+use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Contract\ResolvedModel;
+use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Build\Contract\BuildBrief;
+use Intakt\Core\Build\Contract\BuildRouting;
 use Intakt\Core\Build\Contract\Decisions;
 use Intakt\Core\Build\Contract\FailedCheck;
 use Intakt\Core\Build\Contract\Rework;
+use Intakt\Core\Build\Contract\SplitUmbrellas;
+use Intakt\Core\Build\Contract\TierChoice;
+use Intakt\Core\Build\Contract\TierReason;
+use Intakt\Core\Build\Contract\UmbrellaTasks;
 use Intakt\Core\Build\Domain\BuilderPrompt;
+use Intakt\Core\Build\Domain\BuildLimits;
+use Intakt\Core\Build\Domain\BuildStopRule;
+use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\ReworkRefusal;
+use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
+use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
+use Intakt\Core\Build\UseCase\BuildTask\BuildTaskOutcome;
+use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
+use Intakt\Core\Build\UseCase\BuildTask\HandBackCheck;
+use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
+use Intakt\Core\Build\UseCase\BuildTask\OpenPullRequestOfTask;
+use Intakt\Core\Build\UseCase\BuildTask\ParkedTasks;
+use Intakt\Core\Build\UseCase\BuildTask\PrePushCheck;
+use Intakt\Core\Build\UseCase\BuildTask\PullRequestStep;
+use Intakt\Core\Build\UseCase\BuildTask\PullRequestTextCheck;
+use Intakt\Core\Build\UseCase\BuildTask\PushRemoteCheck;
+use Intakt\Core\Build\UseCase\BuildTask\PushStep;
+use Intakt\Core\Build\UseCase\BuildTask\TaskAdmission;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\BranchOfChange;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkInput;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkPullRequestInput;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
+use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
+use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
+use Intakt\Core\Build\UseCase\RunBuildJob\GitStream;
+use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
+use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
+use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
+use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
+use Intakt\Core\Git\Contract\BranchPush;
+use Intakt\Core\Git\Contract\BranchPushRequest;
+use Intakt\Core\Git\Contract\BuildCheckout;
+use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\Git\Contract\PushedBranch;
+use Intakt\Core\Git\Contract\RefusedPush;
+use Intakt\Core\HandBack\Contract\AcceptedHandBack;
+use Intakt\Core\HandBack\Contract\CheckJobOutcome;
+use Intakt\Core\HandBack\Contract\CheckJobs;
+use Intakt\Core\HandBack\Contract\CheckVerdict;
+use Intakt\Core\HandBack\Contract\HandBackChecks;
+use Intakt\Core\HandBack\Contract\MissingEvidenceItems;
+use Intakt\Core\HandBack\Contract\PullRequestTextOutcome;
+use Intakt\Core\HandBack\Contract\PullRequestTextRound;
+use Intakt\Core\HandBack\Contract\PullRequestTextVerdict;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\AssembleReworkInput;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\DecideRework;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\OpenedByThisInstall;
@@ -55,20 +108,28 @@ use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChangeListing;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Intakt\Plugin\Forge\Contract\Opening;
+use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\IssueLabels;
 use Intakt\Plugin\GitHubForge\Contract\IssueReads;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
+use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Build\ParkedTaskTable;
+use Intakt\Tests\Core\Build\ScriptedJobRunner;
+use Intakt\Tests\Core\Build\UseCase\BuildTask\NoRegressionTests;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\NullLogger;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
@@ -85,6 +146,16 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(AssembleReworkInput::class)]
 #[CoversClass(TaskOfChange::class)]
 #[CoversClass(ReworkInputNotAssembled::class)]
+#[CoversClass(BranchOfChange::class)]
+#[CoversClass(ReworkInput::class)]
+#[CoversClass(ReworkPullRequestInput::class)]
+#[UsesClass(BuildTask::class)]
+#[UsesClass(BuildRun::class)]
+#[UsesClass(BuildTaskRequest::class)]
+#[UsesClass(BuildTaskOutcome::class)]
+#[UsesClass(TaskAdmission::class)]
+#[UsesClass(ScriptedJobRunner::class)]
+#[UsesClass(RunBuildJob::class)]
 #[UsesClass(BuilderPrompt::class)]
 #[UsesClass(BuildBrief::class)]
 #[UsesClass(Rework::class)]
@@ -118,6 +189,8 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
     private const string HEAD = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     private const string OTHER_HEAD = 'cccccccccccccccccccccccccccccccccccccccc';
+    private const string SCRIPT = __DIR__.'/../../../../../docker/job/build.sh';
+    private const string PRECHECK = __DIR__.'/../../../../../docker/job/precheck.sh';
 
     private Ledger $ledger;
     private Ledger $runsLedger;
@@ -149,6 +222,114 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     private array $acts = [];
 
     private ?string $taskNumber = '42';
+
+    private string $folder;
+
+    /** @var array<string, string> */
+    private array $buildOptions = [];
+
+    private ?string $clonedBranch = null;
+
+    /** @var list<string> */
+    private array $pushedBranches = [];
+
+    private ?string $pushRefusal = null;
+
+    public function testAnAcceptedReworkBuildsOnThePullRequestsBranchAndPushesItsNewHeadThereWithoutAPullRequestStep(): void
+    {
+        $this->openedHere();
+
+        $tester = $this->rework();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode());
+        self::assertStringEndsWith("rework input assembled: 0 findings in the act list, 0 other reviews, 1 failed checks\ntask passed\nmirror passed\nclone passed\nbuild_job passed\nhand_back_check passed\npre_push_check passed\npush passed\nrework pushed: the new head is on feat/7, the branch of pull request 7\n", $tester->getDisplay());
+        self::assertSame(['feat/7', ['feat/7']], [$this->clonedBranch, $this->pushedBranches]);
+        self::assertSame(['task', 'mirror', 'clone', 'build_job', 'hand_back_check', 'pre_push_check', 'push'], $this->stepsOfTask('42'));
+    }
+
+    public function testTheBuildJobOfAnAcceptedReworkIsToldWhatToFixWithTheReviewsInsideTheirFence(): void
+    {
+        $this->openedHere();
+        $this->reviews = [new HeadReview('carol', 'Please rename the class.')];
+
+        $this->rework();
+
+        $prompt = new Filesystem()->readFile($this->folder.'/received/prompt.md');
+        self::assertMatchesRegularExpression('/<<<UNTRUSTED other reviews (fence-[0-9a-f]{16})>>>\ncarol wrote:\nPlease rename the class\.\n<<<END \1>>>/', $prompt);
+        self::assertStringContainsString('Add the thing', $prompt);
+    }
+
+    public function testAReworkWhosePushIsRefusedSaysSoAndFails(): void
+    {
+        $this->openedHere();
+        $this->pushRefusal = 'the remote refused the push';
+
+        $tester = $this->rework();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringEndsWith("pre_push_check passed\npush failed: the remote refused the push\n", $tester->getDisplay());
+    }
+
+    public function testARefusedReworkStartsNoBuild(): void
+    {
+        $this->listRedPullRequest();
+        $this->opened(self::PULL, Opening::Updated);
+
+        $this->rework();
+
+        self::assertSame([null, []], [$this->clonedBranch, $this->stepsOfTask('42')]);
+    }
+
+    public function testAReworkWhoseInputWasNotAssembledStartsNoBuild(): void
+    {
+        $this->taskNumber = null;
+        $this->openedHere();
+
+        $this->rework();
+
+        self::assertSame([null, []], [$this->clonedBranch, $this->stepsOfTask('42')]);
+    }
+
+    public function testAPullRequestWhoseOpeningNamesNoBranchGetsNoInputAndNoBuild(): void
+    {
+        $this->listRedPullRequest();
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode(['project' => 'acme', 'head' => self::HEAD, 'change' => self::PULL, 'opening' => 'created'], JSON_THROW_ON_ERROR)))->succeeded());
+        $this->pullRequestStepEnded(self::PULL, 'acme');
+
+        $tester = $this->rework();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringEndsWith("rework input not assembled: No branch is recorded for pull request 7 of project \"acme\", so there is no head to build on; the push that opened it records its branch.\n", $tester->getDisplay());
+        self::assertNull($this->clonedBranch);
+    }
+
+    public function testTheNewestOpeningOfThePullRequestNamesTheBranchTheReworkBuildsOn(): void
+    {
+        $this->openedHere();
+        $payload = ['project' => 'acme', 'branch' => 'feat/7-renamed', 'head' => self::HEAD, 'change' => 'https://github.com/ACME/widgets/pull/7', 'opening' => 'updated_own'];
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
+        $other = ['project' => 'acme', 'branch' => 'feat/8', 'head' => self::HEAD, 'change' => 'https://github.com/acme/widgets/pull/8', 'opening' => 'created'];
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode($other, JSON_THROW_ON_ERROR)))->succeeded());
+
+        $this->rework();
+
+        self::assertSame('feat/7-renamed', $this->clonedBranch);
+    }
+
+    #[TestWith(['--remote'])]
+    #[TestWith(['--directory'])]
+    #[TestWith(['--image'])]
+    public function testAMissingBuildOptionIsRefusedBeforeAnyDecisionIsRecorded(string $option): void
+    {
+        $this->openedHere();
+        unset($this->buildOptions[$option]);
+
+        $tester = $this->rework();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame(sprintf("The %s option is required.\n", $option), $tester->getDisplay());
+        self::assertSame([], $this->recorded());
+    }
 
     public function testAPullRequestOfAnotherAuthorIsRefusedWithItsReason(): void
     {
@@ -480,9 +661,9 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $tester = $this->rework();
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode());
-        self::assertSame("rework accepted: run 1 of 3\nrework input assembled: 1 findings in the act list, 1 other reviews, 1 failed checks\n", $tester->getDisplay());
+        self::assertStringStartsWith("rework accepted: run 1 of 3\nrework input assembled: 1 findings in the act list, 1 other reviews, 1 failed checks\ntask passed\n", $tester->getDisplay());
         self::assertSame(['1', '1', '1', self::PULL, self::HEAD], $this->fieldsOfLastRow('act_list', 'other_reviews', 'failed_checks', 'change', 'head'));
-        self::assertSame(LedgerEventKind::ReworkInputAssembled, array_last([...$this->ledger->readInOrder()])?->event->kind);
+        self::assertSame(LedgerEventKind::ReworkInputAssembled, array_last($this->rowsBeforeTheBuild())?->event->kind);
     }
 
     public function testAHeadIntaktNeverReviewedGetsAnInputWithoutAnActList(): void
@@ -548,7 +729,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $this->openedHere();
         $failing = new InMemoryLedger(0);
-        $input = new AssembleReworkInput(new TaskOfChange($this->ledger, $this->issues()), $this->headActList(), $this->headReviews(), $this->changeTexts(), $failing);
+        $input = new AssembleReworkInput(new TaskOfChange($this->ledger, $this->issues()), new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $failing);
 
         $change = $this->change(self::PULL, self::HEAD);
 
@@ -602,6 +783,36 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         EmptyDatabase::rowsIn(self::getContainer());
         $this->ledger = $this->runsLedger = self::getContainer()->get(Ledger::class);
         $this->locks = new LockFactory(new InMemoryStore());
+        $this->folder = sys_get_temp_dir().'/intakt-rework-command-'.bin2hex(random_bytes(6));
+        $files = new Filesystem();
+        $files->mkdir([$this->folder.'/clone', $this->folder.'/received']);
+        $files->dumpFile($this->folder.'/output/'.RunBuildJob::BUNDLE, 'BUNDLE');
+        $files->dumpFile($this->folder.'/output/'.RunBuildJob::PULL_REQUEST_TEXT, "feat: the thing\n");
+        $this->buildOptions = ['--remote' => 'remote', '--directory' => $this->folder.'/clone', '--image' => 'intakt-job-acme:1'];
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->folder);
+        parent::tearDown();
+    }
+
+    /**
+     * @return list<?string>
+     */
+    private function stepsOfTask(string $task): array
+    {
+        $steps = [];
+
+        foreach ($this->ledger->readOfKind(LedgerEventKind::BuildStepEnded) as $recorded) {
+            $fields = PayloadFields::of($recorded);
+
+            if ($task === $fields->text('task') && 'run-1' !== $fields->text('run')) {
+                $steps[] = $fields->text('step');
+            }
+        }
+
+        return $steps;
     }
 
     private function finding(string $id): Finding
@@ -668,12 +879,58 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), new SentBackHead($this->headChecks(), $this->changeRequests()), new ReworkRuns($this->runsLedger), $this->locks);
         $application = new Application();
-        $input = new AssembleReworkInput(new TaskOfChange($this->ledger, $this->issues()), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger);
-        $application->addCommand(new ReworkPullRequestCommand($decide, $input, new BuilderPrompt(new Fence(), new PromptCut(new Fence()))));
+        $input = new AssembleReworkInput(new TaskOfChange($this->ledger, $this->issues()), new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger);
+        $application->addCommand(new ReworkPullRequestCommand($decide, $input, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $this->buildTask()));
         $tester = new CommandTester($application->find('intakt:build:rework'));
-        $tester->execute(['project' => $project, 'number' => $number], $options);
+        $tester->execute(['project' => $project, 'number' => $number, ...$this->buildOptions], $options);
 
         return $tester;
+    }
+
+    // The build's own steps behind doubles of their contracts, because BuildTaskTest proves them on git; here only what the command hands the build and what it reports count.
+    private function buildTask(): BuildTask
+    {
+        $routing = self::createStub(BuildRouting::class);
+        $routing->method('tierFor')->willReturn(new TierChoice(Tier::Standard, TierReason::Default));
+        $tiers = self::createStub(TierResolver::class);
+        $tiers->method('resolve')->willReturn(new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
+        $runner = new ScriptedJobRunner($this->folder.'/output', $this->folder.'/received');
+        $builds = new RunBuildJob($tiers, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $runner, new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->folder.'/prompts', new RecordedBuildStops(), new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()));
+        $checkout = self::createStub(BuildCheckout::class);
+        $checkout->method('mirrorOf')->willReturn($this->folder);
+        $checkout->method('makeClone')->willReturnCallback(function (string $project, string $branch): void {
+            $this->clonedBranch = $branch;
+        });
+        $checks = self::createStub(HandBackChecks::class);
+        $checks->method('check')->willReturn(new AcceptedHandBack(null, str_repeat('d', 40), 0));
+        $checkJobs = self::createStub(CheckJobs::class);
+        $checkJobs->method('run')->willReturn(new CheckJobOutcome(CheckVerdict::Passed, log: "ok\n"));
+        $files = new HandBackFile($checkout, new Filesystem(), $this->folder.'/hand-backs');
+        $texts = self::createStub(PullRequestTextRound::class);
+        $texts->method('route')->willReturn(new PullRequestTextOutcome(PullRequestTextVerdict::Passed, 0, new MissingEvidenceItems(), 0));
+        $umbrellas = self::createStub(SplitUmbrellas::class);
+        $umbrellas->method('of')->willReturn(new UmbrellaTasks());
+        $repositories = self::createStub(ConfiguredRepositories::class);
+        $repositories->method('nameOf')->willReturn(null);
+        $admission = new TaskAdmission($this->issues(), $umbrellas, new OpenPullRequestOfTask($this->ledger, $this->openChanges()));
+        $parked = new ParkedTasks(ParkedTaskTable::inMemory(), $this->ledger, self::createStub(ManagerRegistry::class), new MockClock());
+        $branches = $this->branchPush();
+
+        return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($checkout, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $this->ledger, new PushRemoteCheck($repositories), new LockFactory(new InMemoryStore()));
+    }
+
+    // Keeps the branch each push names and fails a test that opens a pull request, because a rework pushes to the one that is open.
+    private function branchPush(): BranchPush
+    {
+        $branches = self::createStub(BranchPush::class);
+        $branches->method('push')->willReturnCallback(function (BranchPushRequest $request): PushedBranch|RefusedPush {
+            $this->pushedBranches[] = $request->branch;
+
+            return null === $this->pushRefusal ? new PushedBranch(str_repeat('e', 40), 'refs/heads/main', changeRecords: 0) : new RefusedPush($this->pushRefusal);
+        });
+        $branches->method('openChange')->willReturnCallback(static fn (): never => self::fail('a rework opened a pull request'));
+
+        return $branches;
     }
 
     private function decisionOf(CommandTester $tester): string
@@ -768,10 +1025,19 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
      */
     private function fieldsOfLastRow(string ...$names): array
     {
-        $last = array_last([...$this->ledger->readInOrder()]);
+        $last = array_last($this->rowsBeforeTheBuild());
         self::assertInstanceOf(RecordedEvent::class, $last);
         $fields = PayloadFields::of($last);
 
         return array_map($fields->text(...), array_values($names));
+    }
+
+    // Without the step rows of the build that follows an assembled input, because the decision and the input come before them; the build's other rows go to the push and text doubles.
+    /**
+     * @return list<RecordedEvent>
+     */
+    private function rowsBeforeTheBuild(): array
+    {
+        return array_values(array_filter([...$this->ledger->readInOrder()], static fn (RecordedEvent $recorded): bool => LedgerEventKind::BuildStepEnded !== $recorded->event->kind));
     }
 }
