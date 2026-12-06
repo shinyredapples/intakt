@@ -11,7 +11,7 @@ Issues #4434 and #4435, parts 1 and 2 of #1571. Every outcome that is not a merg
 Three groups produce causes:
 
 1. **Build steps** (built).
-2. **The rework run limit** (built): the review cycles cause, with `task_needs_person`.
+2. **The rework run limit** (built): the review cycles cause, with `task_needs_person`, then the hand-over of the task ([Hand-overs](hand-overs.md)).
 3. **The owner ask for protected paths** (built): the protected paths cause, with `owner_asked`.
 
 ## Build steps

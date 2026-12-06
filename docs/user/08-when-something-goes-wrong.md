@@ -4,7 +4,7 @@
 
 ## A review that will not finish
 
-It is Friday afternoon. A review started half an hour ago, and one reviewer still shows as running. Most surprises in Intakt show a reason on screen. This chapter lists the common ones: what you see, why, and what to do.
+It is Friday afternoon. A review started half an hour ago, and one reviewer still shows as running. This chapter lists common surprises: what you see, why, and what to do.
 
 ## First steps
 
@@ -18,7 +18,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 - **What you see:** a task has no pull request, or its pull request is not merged.
 - **Why:** each such outcome records a cause: `no_progress` or `ceiling` (over its allowance), `failed_checks` (a refused bundle, a failed check, or a bug fix without a working regression test), `conflict` (with main), `question`, `review_cycles` (all rework runs used) or `protected_paths` (waits for the owner). A failed clone, a mirror failure or a refused push records none.
-- **What to do:** run `php bin/console intakt:ledger:events` and read `cause` in the failed step's `build_step_ended` row, the `asked` build step before `task_parked`, `task_needs_person` or `owner_asked`.
+- **What to do:** a task out of rework runs gets the label `intakt:needs-you` and one comment; **You** lists it with its cause. Else run `php bin/console intakt:ledger:events` and read `cause` in the failed step's `build_step_ended` row, the `asked` build step before `task_parked`, `task_needs_person` or `owner_asked`.
 
 ## Intakt stops at start with "not a log level"
 
@@ -86,7 +86,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 - **What you see:** reviews stall, or the Projects page shows a red broken count beside **Health**.
 - **Why:** a part of Intakt itself is broken: the web server, the live-update hub, the GitHub connection or an account's Codex login.
 - **What to do:**
-  1. Open **Projects**, then **Health**. The broken count on Projects comes from Intakt's last background check (opening Health does not update it), so it can be a minute old; before the first check it shows none.
+  1. Open **Projects**, then **Health**. The broken count on Projects comes from Intakt's last background check, so it can be a minute old; before the first check it shows none.
   2. Read the red rows first. Each gives the cause, since when it fails, and a fix when there is one. For the server and GitHub rows, **See it on the board** shows the server figures, also on a phone.
   3. Fix it as the row says; the row turns back once the part answers. While a project is watched, the page refreshes itself about once a minute. With none watched, Health is fresh each time you load it, and the count on Projects updates with the next background job.
   4. A fixed login turns grey, never green: the page makes no model call, so it cannot prove it works. A login the AI vendor refused stays red while Intakt waits to try again, then turns grey, and red again if that try is refused.
@@ -157,7 +157,7 @@ More cases, and the exact wording of every reason, are in the [complete referenc
 
 ## Trying the install the way a stranger does
 
-`bin/install-check` runs, in a temporary folder, every command of the README's install block as written, including its `git clone` (of the repository you name). Then it plays the demo run in a browser and checks every dashboard page. When the clone has `bin/journey-check`, it removes the played run and, if that worked, walks the journeys. A `cd` carries to the next README line. Its commands never see your checkout, your keys or a GitHub token.
+`bin/install-check` runs, in a temporary folder, every command of the README's install block as written, including its `git clone`. Then it plays the demo run in a browser and checks every dashboard page. When the clone has `bin/journey-check`, it removes the played run and, if that worked, walks the journeys. A `cd` carries to the next README line. Its commands never see your checkout, your keys or a GitHub token.
 
 When you have set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, it also runs one review with that key: it writes the key to the clone's `.env.local` and starts the container again, as the README's key path does.
 

@@ -2110,7 +2110,7 @@ The mirror refresh before the job, the regression tests of a bug and the pull re
 
 ### Deciding a rework
 
-`php bin/console intakt:build:rework <project> <pull request number>` decides whether a pull request may be reworked, and records the decision in the ledger. It starts no build, and nothing runs it on its own yet. It merges, reviews and labels nothing.
+`php bin/console intakt:build:rework <project> <pull request number>` decides whether a pull request may be reworked, and records the decision in the ledger. It starts no build, and nothing runs it on its own yet. It merges and reviews nothing; at the run limit it hands the task over (below).
 
 It accepts only an open pull request that this install's own push created, as its ledger records; the forge's author is not enough, since another install of the same App shares it. A pull request that was already open under the App when this install's push wrote to it (recorded as `updated_own`) does not count, also when this install's own earlier push stopped before it recorded the creation.
 
@@ -2137,6 +2137,10 @@ A review of an older head is left out, and so is a review by Intakt's own App th
 If the task or the forge cannot be read, or the ledger refuses the `rework_input_assembled` row, it prints `rework input not assembled: <message>` and exits with 1; the decision stays recorded. The ledger gets a `rework_input_assembled` row with the counts only. Nothing here starts a build or pushes.
 
 The run limit is checked only after the other checks pass. Only accepted decisions count as runs, per pull request address, so a project pointed at another repository starts a new count. After the third, every further request is refused with `run_limit_reached`. The first such refusal is recorded as the notice that the task needs a person, one notice for the owner.
+
+Each refusal at the limit then hands the task over: it labels the task's issue `intakt:needs-you`, posts one comment there and lists the task on Waiting on you, on the board's Needs you card and in `needs_you` of `intakt:status`.
+
+It prints `handed over: issue <n> is labelled intakt:needs-you and waits for you`, or `not handed over:` and the reason, for example when no build of this install names the task of the pull request. A later refusal finishes a hand-over that stopped half-way and never posts a second comment or lists the task twice. The item leaves once a build step of the task is recorded again.
 
 When the forge cannot be read, the pull request closed or got another head while it was checked, another decision of the same pull request is running or the ledger refuses the record, it prints `rework not decided: <message>`, exits with 1 and records nothing. See [Rework decision](../architecture/build-rework.md).
 
