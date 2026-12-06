@@ -338,7 +338,6 @@
     },
     "docs/architecture/doctor.md": {
       "3dcceeb6073080c7": 261,
-      "a6c5978e311111c8": 370,
       "b3ec4d89b6c1bd6d": 92,
       "db34807af7e21179": 259,
       "e177888ec2dae84c": 98
@@ -2121,7 +2120,7 @@
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1516,
     "docs/user/06-trends-and-status.md": 1668,
-    "docs/user/08-when-something-goes-wrong.md": 2685,
+    "docs/user/08-when-something-goes-wrong.md": 2681,
     "docs/user/09-running-it-for-a-team.md": 1503,
     "docs/user/README.md": 2474
   }
