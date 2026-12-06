@@ -173,7 +173,12 @@ final class FailedReviewJobTest extends KernelTestCase
 
     private function reviewedIn(JobRunner $runner, Reachability $network = Reachability::Online): RoundReviewer
     {
-        $fixture = new RoundFixture(self::getContainer(), checkoutRoot: $this->folder.'/checkout', engine: new ContainerEngine('docker'), jobReviewer: $this->reviewerInJob($runner));
+        $fixture = new RoundFixture(
+            self::getContainer(),
+            checkoutRoot: $this->folder.'/checkout',
+            engine: new ContainerEngine('docker'),
+            jobReviewer: $this->reviewerInJob($runner),
+        );
         $fixture->connectivity->answer = $network;
         $fixture->startAtHead(RoundFixture::CHANGE, $this->head);
         $message = $fixture->bus->messages[0];
