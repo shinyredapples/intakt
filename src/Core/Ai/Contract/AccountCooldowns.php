@@ -19,11 +19,11 @@ interface AccountCooldowns
     // Apart from coolDown(), because only a subscription plan's limit without a reset waits for the plan's measured reset (issue #1749); an outage keeps its short pause.
     public function coolDownUntilPlanResets(Account $account): void;
 
-    // Apart from coolDown(), because a transient failure pauses the account like a limit without a reset, but the provider is out rather than busy (isCoolingDownOnlyAfterFailures()).
+    // Apart from coolDown(), because a transient failure pauses the account like a limit without a reset, but the provider is out rather than busy (isEveryCoolingAccountLimited()).
     public function coolDownAfterAFailure(Account $account): void;
 
-    // True when an account of the provider cools down and every one that cools, apart from a rejected key, does so after a transient failure, so a provider selection can tell an outage from a rate limit.
-    public function isCoolingDownOnlyAfterFailures(Provider $provider): bool;
+    // True only when an account of the provider cools down and every one that cools, apart from a rejected key, carries the marker of a provider's limit; any doubt answers false, so a provider selection never calls an outage a rate limit.
+    public function isEveryCoolingAccountLimited(Provider $provider): bool;
 
     // A rejected key is remembered with its cooldown, because a wait for an account that rejected its key brings nothing back; it is reported to the owner once, because only the owner can fix it.
     public function coolDownRejected(Account $account): void;

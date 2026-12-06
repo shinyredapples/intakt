@@ -27,6 +27,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Cache\CacheItemInterface;
+use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\NullLogger;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\ClockInterface;
@@ -572,42 +574,81 @@ final class AccountCooldownWindowsTest extends TestCase
         self::assertSame([['error', 'An account error was not reported.'], ['error', 'An account error was not reported.']], array_map(static fn (array $log): array => [$log[0], $log[1]], $logs));
     }
 
-    public function testAProviderWhoseOnlyCoolingAccountFailedTransientlyIsCoolingDownOnlyAfterFailures(): void
+    public function testAProviderWhoseOnlyCoolingAccountFailedTransientlyIsNotLimited(): void
     {
         $cooldowns = $this->cooldowns();
 
         $cooldowns->coolDownAfterAFailure($this->default());
 
-        self::assertTrue($cooldowns->isCoolingDownOnlyAfterFailures(Provider::Anthropic));
+        self::assertFalse($cooldowns->isEveryCoolingAccountLimited(Provider::Anthropic));
         self::assertEqualsWithDelta(60, $this->secondsUntilFree($this->default()), 1);
     }
 
+    public function testAProviderWhoseOnlyCoolingAccountWasLimitedIsLimited(): void
+    {
+        $cooldowns = $this->cooldowns();
+
+        $cooldowns->coolDown($this->default(), 300);
+
+        self::assertTrue($cooldowns->isEveryCoolingAccountLimited(Provider::Anthropic));
+    }
+
+    public function testAProviderWhoseOnlyCoolingAccountWasLimitedUntilThePlanResetsIsLimited(): void
+    {
+        $cooldowns = $this->cooldowns();
+
+        $cooldowns->coolDownUntilPlanResets($this->default());
+
+        self::assertTrue($cooldowns->isEveryCoolingAccountLimited(Provider::Anthropic));
+    }
+
     // Read while the cooldown's ledger record is written, because that is the first moment another worker can see the saved window.
-    public function testAnotherWorkerThatSeesAFailuresCooldownAlsoSeesItsCause(): void
+    public function testAnotherWorkerThatSeesALimitsCooldownAlsoSeesItsMarker(): void
     {
         $locks = new LockFactory(new InMemoryStore());
         $reader = $this->cooldownsWith($locks, $this->ledger);
         $seen = [];
         $ledger = self::createStub(Ledger::class);
         $ledger->method('append')->willReturnCallback(function () use ($reader, &$seen): AppendResult {
-            $seen = [$reader->isCoolingDown($this->default()), $reader->isCoolingDownOnlyAfterFailures(Provider::Anthropic)];
+            $seen = [$reader->isCoolingDown($this->default()), $reader->isEveryCoolingAccountLimited(Provider::Anthropic)];
 
             return AppendResult::appended(Uuid::v7());
         });
 
-        $this->cooldownsWith($locks, $ledger)->coolDownAfterAFailure($this->default());
+        $this->cooldownsWith($locks, $ledger)->coolDown($this->default(), 300);
 
         self::assertSame([true, true], $seen);
     }
 
-    public function testAProviderWithALimitedAccountBesideAFailedOneIsNotCoolingDownOnlyAfterFailures(): void
+    public function testALimitWhoseMarkerTheCacheRefusesIsNotReadAsALimit(): void
+    {
+        $cooldowns = $this->cooldownsOn($this->poolRefusing('-limited-'));
+
+        $cooldowns->coolDown($this->default(), 300);
+
+        self::assertTrue($cooldowns->isCoolingDown($this->default()));
+        self::assertFalse($cooldowns->isEveryCoolingAccountLimited(Provider::Anthropic));
+    }
+
+    // Every named item is refused and only the window's hashed key is kept, because a window saved without any cause beside it must read as an outage (review finding F1).
+    public function testAFailureWhoseCauseTheCacheCannotKeepIsNotReadAsALimit(): void
+    {
+        $cooldowns = $this->cooldownsOn($this->poolRefusing('-'));
+
+        $cooldowns->coolDownAfterAFailure($this->default());
+
+        self::assertTrue($cooldowns->isCoolingDown($this->default()));
+        self::assertFalse($cooldowns->isEveryCoolingAccountLimited(Provider::Anthropic));
+    }
+
+    public function testAProviderWithAFailedAccountBesideALimitedOneIsNotLimited(): void
     {
         $cooldowns = $this->cooldowns();
 
         $cooldowns->coolDownAfterAFailure($this->default());
         $cooldowns->coolDown($this->team(), 300);
 
-        self::assertFalse($cooldowns->isCoolingDownOnlyAfterFailures(Provider::Anthropic));
+        self::assertFalse($cooldowns->isEveryCoolingAccountLimited(Provider::Anthropic));
     }
 
     public function testAFailureWhileALimitRunsKeepsTheLimitAsTheCause(): void
@@ -617,22 +658,47 @@ final class AccountCooldownWindowsTest extends TestCase
         $cooldowns->coolDown($this->default(), 300);
         $cooldowns->coolDownAfterAFailure($this->default());
 
-        self::assertFalse($cooldowns->isCoolingDownOnlyAfterFailures(Provider::Anthropic));
+        self::assertTrue($cooldowns->isEveryCoolingAccountLimited(Provider::Anthropic));
     }
 
-    public function testAProviderWithoutACoolingAccountIsNotCoolingDownOnlyAfterFailures(): void
+    // A marker that outlives its window in the cache names the old window's end, so the failure's window that follows reads as no limit.
+    public function testAMarkerLeftFromAnEarlierWindowDoesNotMarkALaterFailure(): void
     {
-        self::assertFalse($this->cooldowns()->isCoolingDownOnlyAfterFailures(Provider::Anthropic));
+        $cooldowns = $this->cooldowns();
+        $cooldowns->coolDown($this->default(), 300);
+        $marker = $this->pool->getItem('account-cooldown-limited-'.$this->default()->key());
+        $this->pool->deleteItem(sha1('account-cooldown-'.$this->default()->key()));
+
+        $cooldowns->coolDownAfterAFailure($this->default());
+        $this->pool->save($marker->expiresAfter(3600));
+
+        self::assertTrue($cooldowns->isCoolingDown($this->default()));
+        self::assertFalse($cooldowns->isEveryCoolingAccountLimited(Provider::Anthropic));
     }
 
-    public function testARejectedKeyBesideAFailedAccountLeavesTheProviderCoolingDownOnlyAfterFailures(): void
+    public function testAProviderWithoutACoolingAccountIsNotLimited(): void
+    {
+        self::assertFalse($this->cooldowns()->isEveryCoolingAccountLimited(Provider::Anthropic));
+    }
+
+    public function testARejectedKeyBesideALimitedAccountLeavesTheProviderLimited(): void
     {
         $cooldowns = $this->cooldowns();
 
-        $cooldowns->coolDownAfterAFailure($this->default());
+        $cooldowns->coolDown($this->default(), 300);
         $cooldowns->coolDownRejected($this->team());
 
-        self::assertTrue($cooldowns->isCoolingDownOnlyAfterFailures(Provider::Anthropic));
+        self::assertTrue($cooldowns->isEveryCoolingAccountLimited(Provider::Anthropic));
+    }
+
+    public function testAProviderWhoseEveryKeyWasRejectedIsNotLimited(): void
+    {
+        $cooldowns = $this->cooldowns();
+
+        $cooldowns->coolDownRejected($this->default());
+        $cooldowns->coolDownRejected($this->team());
+
+        self::assertFalse($cooldowns->isEveryCoolingAccountLimited(Provider::Anthropic));
     }
 
     public function testAProviderWithoutAccountsHasNothingToWaitFor(): void
@@ -685,6 +751,21 @@ final class AccountCooldownWindowsTest extends TestCase
     private function cooldownsWith(LockFactory $locks, Ledger $ledger): AccountCooldownWindows
     {
         return new AccountCooldownWindows($this->readings, $this->pool, $locks, new NativeClock(), $ledger, new NullLogger(), StoredSerializerFactory::create(), $this->accounts());
+    }
+
+    private function cooldownsOn(CacheItemPoolInterface $pool): AccountCooldownWindows
+    {
+        return new AccountCooldownWindows($this->readings, $pool, new LockFactory(new InMemoryStore()), new NativeClock(), $this->ledger, new NullLogger(), StoredSerializerFactory::create(), $this->accounts());
+    }
+
+    // Saves every other item in the test's pool, so the window itself is kept and only the named items are refused.
+    private function poolRefusing(string $keyPart): CacheItemPoolInterface
+    {
+        $pool = self::createStub(CacheItemPoolInterface::class);
+        $pool->method('getItem')->willReturnCallback($this->pool->getItem(...));
+        $pool->method('save')->willReturnCallback(fn (CacheItemInterface $item): bool => !str_contains($item->getKey(), $keyPart) && $this->pool->save($item));
+
+        return $pool;
     }
 
     /**

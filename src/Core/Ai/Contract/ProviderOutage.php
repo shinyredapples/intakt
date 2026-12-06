@@ -34,7 +34,7 @@ final readonly class ProviderOutage
         return new self($provider, sprintf('for %d s', $seconds), $seconds);
     }
 
-    // Apart from coolingDown(), because a provider whose calls failed transiently is out, not busy, and a caller that cannot wait must not call it rate limited.
+    // For every wait not shown to be a provider's limit (AccountCooldowns::isEveryCoolingAccountLimited()), mostly calls that failed transiently, because such a provider is out, not busy, and a caller that cannot wait must not call it rate limited.
     public static function coolingDownAfterFailures(Provider $provider, int $seconds): self
     {
         return new self($provider, sprintf('for %d s', $seconds), $seconds, true);

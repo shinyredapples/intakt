@@ -29,7 +29,7 @@ final class EveryAccountCoolingDown extends RuntimeException
         return $out;
     }
 
-    // Apart from a limit, because a provider whose calls failed transiently is out, not busy, and a caller that cannot wait must not call it rate limited (ProviderOutage::coolingDownAfterFailures()).
+    // For every wait not shown to be a provider's limit (AccountCooldowns::isEveryCoolingAccountLimited()), mostly calls that failed transiently, because such a provider is out, not busy, and a caller that cannot wait must not call it rate limited (ProviderOutage::coolingDownAfterFailures()).
     public static function afterFailures(Provider $provider, int $seconds): self
     {
         $out = new self($provider, $seconds);

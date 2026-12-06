@@ -66,23 +66,17 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         $this->coolDownLimited($account, $this->secondsUntilSpentWindowResets($account) ?? self::SECONDS_WITHOUT_RESET);
     }
 
-    // The marker ends with the window it was saved for, so a later limit on the account is never read as a failure; one refused beside a running window marks nothing, because that window keeps its own cause.
+    // Saves no cause, because only a provider's limit is marked, so a failure is never read as a limit whatever the cache keeps.
     public function coolDownAfterAFailure(Account $account): void
     {
-        $this->coolDownFor($account, self::SECONDS_WITHOUT_RESET, function (DateTimeImmutable $until) use ($account): void {
-            try {
-                $this->pool->save($this->pool->getItem($this->failureKey($account))->set(true)->expiresAt($until));
-                // Boundary: logs the unsaved marker, because the provider's own error must still reach the caller; the account then reads as limited, which only a caller that cannot wait treats apart.
-            } catch (Throwable $unsaved) {
-                $this->logger->warning('The cause of the cooldown of account {account} could not be saved.', ['account' => $account->key(), 'exception' => $unsaved]);
-            }
+        $this->coolDownFor($account, self::SECONDS_WITHOUT_RESET, static function (): void {
         });
     }
 
-    public function isCoolingDownOnlyAfterFailures(Provider $provider): bool
+    public function isEveryCoolingAccountLimited(Provider $provider): bool
     {
         $causes = array_filter(array_map(
-            fn (string $name): ?bool => $this->causeOfCooldown(new Account($provider, $name)),
+            fn (string $name): ?bool => $this->isLimitedCooldown(new Account($provider, $name)),
             $this->accounts[$provider->value] ?? [],
         ), is_bool(...));
 
@@ -168,11 +162,22 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         return 0 < $longest ? $longest : null;
     }
 
-    // A failure marker left from a window that ended at this instant is dropped, so the new window is read as the limit it is.
+    // The marker holds the end of the window it was saved for and is read only while that same window runs, so a marker left from an earlier window never marks a later failure; a refused or failed save leaves the window unmarked, which reads as an outage, never as a limit.
     private function coolDownLimited(Account $account, int $resetInSeconds): void
     {
-        $this->coolDownFor($account, $resetInSeconds, function () use ($account): void {
-            $this->pool->deleteItem($this->failureKey($account));
+        $this->coolDownFor($account, $resetInSeconds, function (DateTimeImmutable $until) use ($account): void {
+            try {
+                $saved = $this->pool->save($this->pool->getItem($this->limitedKey($account))->set($until->getTimestamp())->expiresAt($until));
+                // Boundary: logs the unsaved marker, because the provider's own limit must still reach the caller; the window then reads as an outage, the less specific but true reason.
+            } catch (Throwable $unsaved) {
+                $this->logger->warning('The cause of the cooldown of account {account} could not be saved.', ['account' => $account->key(), 'exception' => $unsaved]);
+
+                return;
+            }
+
+            if (!$saved) {
+                $this->logger->warning('The cause of the cooldown of account {account} could not be saved.', ['account' => $account->key()]);
+            }
         });
     }
 
@@ -182,10 +187,10 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         return self::LIMITER.'-rejected-'.$account->key();
     }
 
-    // Named apart from the rejection, because a rejected key cools down too but is no transient failure.
-    private function failureKey(Account $account): string
+    // Named apart from the rejection, because a rejected key cools down too but is no provider limit.
+    private function limitedKey(Account $account): string
     {
-        return self::LIMITER.'-failed-'.$account->key();
+        return self::LIMITER.'-limited-'.$account->key();
     }
 
     // The cause is written under the limiter's lock with the window it belongs to, and only when this call saved a new one, so another worker never reads the window without its cause and a caller never marks a window that already ran.
@@ -238,19 +243,22 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         return new RateLimiterFactory($config, new CacheStorage($pool), $locks);
     }
 
-    // True after a transient failure, false for a limit, null for an account that is free or whose key was rejected; the window and its cause are read under the lock they are written under, so both belong to the same cooldown.
-    private function causeOfCooldown(Account $account): ?bool
+    // True only for a window whose marker names its own end, false for any other cooling window, null for an account that is free or whose key was rejected; the window and its marker are read under the lock they are written under, so both belong to the same cooldown.
+    private function isLimitedCooldown(Account $account): ?bool
     {
         if ($this->isRejected($account)) {
             return null;
         }
 
         return $this->underTheWindowsLock($account, function () use ($account): ?bool {
-            if (0 < $this->windowsEndingAt($this->clock->now(), $this->pool, null)->create($account->key())->consume(0)->getRemainingTokens()) {
+            $window = $this->windowsEndingAt($this->clock->now(), $this->pool, null)->create($account->key())->consume(0);
+            if (0 < $window->getRemainingTokens()) {
                 return null;
             }
 
-            return $this->pool->getItem($this->failureKey($account))->isHit();
+            $marker = $this->pool->getItem($this->limitedKey($account));
+
+            return $marker->isHit() && $marker->get() === $window->getRetryAfter()->getTimestamp();
         });
     }
 

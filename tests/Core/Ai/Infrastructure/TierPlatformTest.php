@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Ai\Infrastructure;
 
 use ArrayObject;
+use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
@@ -16,24 +17,35 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierProviderDisabled;
 use Intakt\Core\Ai\Contract\TierRequest;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
+use Intakt\Core\Ai\Infrastructure\AccountCooldownWindows;
 use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
 use Intakt\Core\Ai\Infrastructure\TierPlatform;
+use Intakt\Core\Budget\Contract\MeasuredUse;
+use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
+use Intakt\Tests\Support\StoredSerializerFactory;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Cache\CacheItemInterface;
+use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\NullLogger;
 use Symfony\AI\Platform\Model;
 use Symfony\AI\Platform\PlatformInterface;
 use Symfony\AI\Platform\PlatformOptions;
 use Symfony\AI\Platform\Result\DeferredResult;
 use Symfony\AI\Platform\Test\MockPlatformFactory;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\ErrorHandler\BufferingLogger;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[CoversClass(TierPlatform::class)]
 #[CoversClass(EveryProviderOut::class)]
 #[CoversClass(ProviderOutage::class)]
+#[UsesClass(AccountCooldownWindows::class)]
 #[UsesClass(ConfiguredTierResolver::class)]
 #[UsesClass(EveryAccountCoolingDown::class)]
 #[UsesClass(EveryKeyRejected::class)]
@@ -187,6 +199,49 @@ final class TierPlatformTest extends TestCase
         }
     }
 
+    public function testATierWithoutSubstitutesWhoseProviderWasLimitedWaitsAsALimit(): void
+    {
+        $windows = $this->windowsOn(new ArrayAdapter());
+        $windows->coolDown(new Account(Provider::Anthropic, Account::DEFAULT), 300);
+
+        try {
+            $this->tierPlatform($windows)->answering('alpha', Tier::Strong);
+            self::fail('A provider whose every account is limited was chosen.');
+        } catch (EveryAccountCoolingDown $out) {
+            self::assertFalse($out->isAfterFailures);
+        }
+    }
+
+    // The window is cleared on the second look at the rejection, which comes after the wait was read and before the cause is, so the wait and the cause see different moments (review finding F2).
+    public function testATierWithoutSubstitutesWhoseFailuresCooldownEndsBetweenTheWaitAndTheCauseIsNotALimit(): void
+    {
+        $windows = $this->windowsOn($this->poolEndingTheWindowBeforeTheCauseIsRead());
+        $windows->coolDownAfterAFailure(new Account(Provider::Anthropic, Account::DEFAULT));
+
+        try {
+            $this->tierPlatform($windows)->answering('alpha', Tier::Strong);
+            self::fail('A provider whose account cooled down was chosen on a stale wait.');
+        } catch (EveryAccountCoolingDown $out) {
+            self::assertTrue($out->isAfterFailures);
+        }
+    }
+
+    public function testATierWhoseProviderWasLimitedBesideDisabledSubstitutesEndsAsARateLimitedOutage(): void
+    {
+        $windows = $this->windowsOn(new ArrayAdapter());
+        $windows->coolDown(new Account(Provider::Anthropic, Account::DEFAULT), 300);
+
+        self::assertTrue($this->outageOfTheOnlyUsableProvider($windows)->isRateLimited());
+    }
+
+    public function testATierWhoseFailuresCooldownEndsBetweenTheWaitAndTheCauseIsAnOutageThatIsNotRateLimited(): void
+    {
+        $windows = $this->windowsOn($this->poolEndingTheWindowBeforeTheCauseIsRead());
+        $windows->coolDownAfterAFailure(new Account(Provider::Anthropic, Account::DEFAULT));
+
+        self::assertFalse($this->outageOfTheOnlyUsableProvider($windows)->isRateLimited());
+    }
+
     public function testACallGoesToTheProviderOfTheModelItIsGiven(): void
     {
         $answer = $this->tierPlatform()->invoke(new ResolvedModel(Provider::OpenAi, 'sub-openai'), TierRequest::of('review'))->asText();
@@ -296,6 +351,42 @@ final class TierPlatformTest extends TestCase
         $cooldowns->method('isEveryAccountRejected')->willReturnCallback(static fn (Provider $provider): bool => in_array($provider, $providers, true));
 
         return $cooldowns;
+    }
+
+    private function windowsOn(CacheItemPoolInterface $pool): AccountCooldownWindows
+    {
+        return new AccountCooldownWindows(self::createStub(MeasuredUse::class), $pool, new LockFactory(new InMemoryStore()), new NativeClock(), new InMemoryLedger(), new NullLogger(), StoredSerializerFactory::create(), [Provider::Anthropic->value => [Account::DEFAULT]]);
+    }
+
+    // The account's only rejection read before the wait is the selection's own; the second is the cause read's, taken just before it looks at the window.
+    private function poolEndingTheWindowBeforeTheCauseIsRead(): CacheItemPoolInterface
+    {
+        $cache = new ArrayAdapter();
+        $rejectionReads = 0;
+        $pool = self::createStub(CacheItemPoolInterface::class);
+        $pool->method('getItem')->willReturnCallback(static function (string $key) use ($cache, &$rejectionReads): CacheItemInterface {
+            if (str_contains($key, '-rejected-') && 2 === ++$rejectionReads) {
+                $cache->clear();
+            }
+
+            return $cache->getItem($key);
+        });
+        $pool->method('save')->willReturnCallback($cache->save(...));
+
+        return $pool;
+    }
+
+    private function outageOfTheOnlyUsableProvider(AccountCooldowns $cooldowns): ProviderOutage
+    {
+        try {
+            $this->tierPlatform($cooldowns, disabled: ['openai' => 'disabled', 'openai_compatible' => 'disabled'])->answering('gamma', Tier::Strong);
+            self::fail('A tier whose only usable provider cooled down was answered.');
+        } catch (EveryProviderOut $out) {
+            $cooling = array_values(array_filter($out->outages, static fn (ProviderOutage $outage): bool => Provider::Anthropic === $outage->provider));
+            self::assertCount(1, $cooling);
+
+            return $cooling[0];
+        }
     }
 
     /**

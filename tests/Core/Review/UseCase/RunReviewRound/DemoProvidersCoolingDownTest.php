@@ -129,7 +129,7 @@ final class DemoProvidersCoolingDownTest extends KernelTestCase
         $resolver = new ConfiguredTierResolver([SampleChange::PROJECT => ['tiers' => ['standard' => ['provider' => Provider::Anthropic->value, 'model' => 'big']]]], []);
         $cooldowns = self::createStub(AccountCooldowns::class);
         $cooldowns->method('secondsUntilAnAccountIsFree')->willReturn(60);
-        $cooldowns->method('isCoolingDownOnlyAfterFailures')->willReturn($afterFailures);
+        $cooldowns->method('isEveryCoolingAccountLimited')->willReturn(!$afterFailures);
         $out = null;
         try {
             new TierPlatform($resolver, new ServiceLocator([]), $cooldowns, new NullLogger())->answering(SampleChange::PROJECT, Tier::from('standard'));

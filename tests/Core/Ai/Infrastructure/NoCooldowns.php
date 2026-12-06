@@ -29,7 +29,7 @@ final readonly class NoCooldowns implements AccountCooldowns
     }
 
     #[Override]
-    public function isCoolingDownOnlyAfterFailures(Provider $provider): bool
+    public function isEveryCoolingAccountLimited(Provider $provider): bool
     {
         return false;
     }

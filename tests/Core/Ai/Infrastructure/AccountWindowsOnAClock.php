@@ -27,7 +27,7 @@ final class AccountWindowsOnAClock implements AccountCooldowns
     /**
      * @var array<string, DateTimeImmutable>
      */
-    private array $failedUntil = [];
+    private array $limitedUntil = [];
 
     /**
      * @param array<string, list<string>> $accounts
@@ -39,12 +39,9 @@ final class AccountWindowsOnAClock implements AccountCooldowns
     #[Override]
     public function coolDown(Account $account, ?int $resetInSeconds): void
     {
-        if ($this->isCoolingDown($account)) {
-            return;
+        if ($this->start($account, $resetInSeconds ?? self::SECONDS_WITHOUT_RESET)) {
+            $this->limitedUntil[$account->key()] = $this->ends[$account->key()];
         }
-
-        $this->ends[$account->key()] = $this->clock->now()->modify(sprintf('+%d seconds', $resetInSeconds ?? self::SECONDS_WITHOUT_RESET));
-        unset($this->failedUntil[$account->key()]);
     }
 
     #[Override]
@@ -56,29 +53,25 @@ final class AccountWindowsOnAClock implements AccountCooldowns
     #[Override]
     public function coolDownAfterAFailure(Account $account): void
     {
-        if ($this->isCoolingDown($account)) {
-            return;
-        }
-
-        $this->coolDown($account, null);
-        $this->failedUntil[$account->key()] = $this->ends[$account->key()];
+        $this->start($account, self::SECONDS_WITHOUT_RESET);
     }
 
+    // Like the real store, only a limit's own window counts as limited, so a marker never outlives the window it was set for.
     #[Override]
-    public function isCoolingDownOnlyAfterFailures(Provider $provider): bool
+    public function isEveryCoolingAccountLimited(Provider $provider): bool
     {
         $cooling = array_values(array_filter(
             array_map(static fn (string $name): Account => new Account($provider, $name), $this->accounts[$provider->value] ?? []),
             fn (Account $account): bool => $this->isCoolingDown($account) && !$this->isRejected($account),
         ));
 
-        return [] !== $cooling && array_all($cooling, fn (Account $account): bool => ($this->failedUntil[$account->key()] ?? null) > $this->clock->now());
+        return [] !== $cooling && array_all($cooling, fn (Account $account): bool => ($this->limitedUntil[$account->key()] ?? null)?->getTimestamp() === $this->ends[$account->key()]->getTimestamp());
     }
 
     #[Override]
     public function coolDownRejected(Account $account): void
     {
-        $this->coolDown($account, null);
+        $this->start($account, self::SECONDS_WITHOUT_RESET);
         $this->rejectedUntil[$account->key()] = $this->ends[$account->key()];
     }
 
@@ -130,5 +123,16 @@ final class AccountWindowsOnAClock implements AccountCooldowns
         $waits = array_map(fn (string $name): int => $this->secondsUntilFree(new Account($provider, $name)), $this->accounts[$provider->value] ?? []);
 
         return [] === $waits ? 0 : min($waits);
+    }
+
+    private function start(Account $account, int $seconds): bool
+    {
+        if ($this->isCoolingDown($account)) {
+            return false;
+        }
+
+        $this->ends[$account->key()] = $this->clock->now()->modify(sprintf('+%d seconds', $seconds));
+
+        return true;
     }
 }
