@@ -248,6 +248,46 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         self::assertSame(['unseen'], $this->placesOf(7));
     }
 
+    public function testAPullRequestOpenedWhileALaterProjectIsCountedHoldsTheNewTaskOfAProjectItBringsToTheLimit(): void
+    {
+        $open = 1;
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturn(WorkPick::picked($this->fresh(7)));
+        $source->method('openPullRequestCount')->willReturnCallback(static function (string $project) use (&$open): int {
+            if ('beta' === $project) {
+                $open = 2;
+            }
+
+            return $open;
+        });
+        $this->shares = ['alpha' => 100, 'beta' => 0];
+
+        $this->fill(1, $source, ['alpha' => 2, 'beta' => 0]);
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame(['unseen'], $this->placesOf(7));
+    }
+
+    public function testANewTaskOfAProjectWithTheLimitOffStartsWithoutASecondCount(): void
+    {
+        $this->shares = ['alpha' => 100, 'beta' => 0];
+
+        $this->fill(1, $this->source(['alpha' => [$this->fresh(7)]], ['alpha' => 5, 'beta' => 0]), ['alpha' => 0, 'beta' => 0]);
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame(['alpha', 'beta'], $this->counted);
+    }
+
+    public function testANewTaskOfAProjectCountedBeforeAnotherIsCountedAgainBeforeItStarts(): void
+    {
+        $this->shares = ['alpha' => 100, 'beta' => 0];
+
+        $this->fill(1, $this->source(['alpha' => [$this->fresh(7)]], ['alpha' => 1, 'beta' => 0]), ['alpha' => 2, 'beta' => 0]);
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame(['alpha', 'beta', 'alpha'], $this->counted);
+    }
+
     public function testTheProjectPageReadsTheNewestCountAgainstTheLimitConfiguredNow(): void
     {
         $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 1]), ['demo' => 2]);

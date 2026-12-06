@@ -151,7 +151,9 @@ GitHub's work source reads it from the branch listing checked against the tick's
 
 **The hold.** `UseCase\FillBuildSlot\HeadsInFlightCheck` holds fresh builds only (`Task::$reworkOf` null): a rework or a merge of main replaces a head already counted, so it starts at the limit.
 
-`FillBuildSlotHandler` asks it once per configured project in each walk of a free slot, after every contender's first pick and whatever the project offers (`Walk::holdsNewTasksOf()`), so a pull request opened while a later contender was asked still counts, and a project with no task ready or a weekly share of 0 still records its count; the answer is applied only to a new task.
+`FillBuildSlotHandler` asks it once per configured project in each walk of a free slot, after every contender's first pick and whatever the project offers (`Walk::holdsNewTasksOf()`), so a pull request opened while a later contender was asked still counts, and a project with no task ready or a weekly share of 0 still records its count; the answer is applied only to a new task. With every share at 0 there are no contenders, so no walk runs and nothing is counted.
+
+A project counted before another in the walk is counted again (`HeadsInFlightCheck::stillHoldsNewTasksOf()`) just before a new task of it is claimed, so a pull request opened while a later project was counted still holds it. The last project counted (`Walk::countedLast()`) and a project with the limit off are not counted twice.
 
 With the limit off it still counts and records, so the project page has a current total, but it never holds, also when the count is null.
 
@@ -171,7 +173,7 @@ The count is read before the admission lock, not under it: a start does not open
 
 `tests/Core/Lanes/UseCase/ReleaseBuildSlot/ReleaseBuildSlotCommandTest.php`, and `tests/Core/Lanes/UseCase/KilledLaneConsumerTest.php` (a forked consumer killed with SIGKILL inside a claim, after a commit, inside a release and while the release queues its fill, also on a Doctrine transport on the consumer's own connection, then the message handled again; on a SQLite file).
 
-The in-flight limit, in forced order on SQLite (`tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotAtTheHeadsInFlightLimitTest.php`): at the limit a free slot with only new tasks starts nothing and records the limit as the reason; a rework and a merge of main still start; 0 starts new tasks at any count, an unreadable one included, and records each count read; unset equals the build slots; an unreadable count holds new tasks; a held project leaves the slot to another.
+The in-flight limit, in forced order on SQLite (`tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotAtTheHeadsInFlightLimitTest.php`): at the limit a free slot with only new tasks starts nothing and records the limit as the reason; a rework and a merge of main still start; 0 starts new tasks at any count, an unreadable one included, and records each count read; unset equals the build slots; an unreadable count holds new tasks; a held project leaves the slot to another; a pull request opened while a later project is counted holds the earlier project's new task.
 
 A negative or non-whole limit stops the boot (`tests/Core/Lanes/Infrastructure/HeadsInFlightConfigurationTest.php`, `tests/Application/ProjectTiersTest.php`).
 

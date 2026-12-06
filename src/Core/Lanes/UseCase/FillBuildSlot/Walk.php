@@ -30,6 +30,11 @@ final readonly class Walk
         return $this->heldAtTheLimit[$project] ?? false;
     }
 
+    public function countedLast(string $project): bool
+    {
+        return (string) array_key_last($this->heldAtTheLimit) === $project;
+    }
+
     public function nextContender(): ?string
     {
         return $this->urgentFirst()[0] ?? null;

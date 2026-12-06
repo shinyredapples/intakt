@@ -48,4 +48,10 @@ final readonly class HeadsInFlightCheck
 
         return $counted->holdsNewTasks();
     }
+
+    // A limit of 0 never holds, so its count is not read a second time in one walk.
+    public function stillHoldsNewTasksOf(string $project): bool
+    {
+        return !$this->counts->limitOf($project)->isOff() && $this->holdsNewTasksOf($project);
+    }
 }
