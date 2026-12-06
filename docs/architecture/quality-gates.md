@@ -123,11 +123,11 @@ A key allows only the first paragraph with that text on its page, so a copy on t
 
 A missing `ratchet/docs/cleanup.json` fails (`ratchet/docs/cleanup.json: missing; this list of oversized paragraphs and pages may only shrink, restore it from the target branch`). A list of only `cleanup.json` is valid and allows nothing.
 
-A file fails as `<file>: malformed, expected <shape>` instead of an error when it holds invalid JSON, a JSON list where an object belongs, an unknown member, a key that is not 16 lowercase hex characters, a count that is not a positive whole number, a `cleanup` that is not `#<number>`, or no entries at all (delete a file with no entries left). A file whose path is not `ratchet/docs/<page>.md.json` is malformed too.
+A file fails as `<file>: malformed, expected <shape>` instead of an error when it holds invalid JSON, a JSON list where an object belongs, an unknown member, a key that is not 16 lowercase hex characters, a count that is not a positive whole number, a `cleanup` that is not `#<number>`, a `pages` member that is `null`, or no entries at all (delete a file with no entries left). A file whose path is not `ratchet/docs/<page>.md.json` is malformed too.
 
 On every valid list, also without git and while the target branch has no list, `UnneededDocsEntries` fails each stale entry, naming the page's file: a key no longer on its page, a paragraph within the limit, a page entry outside `docs/user/` and `docs/guide/` or within the page limit, and a ceiling above the current words (`lists <m> words but has <n>; lower it to <n>`).
 
-A page that no longer exists fails with `delete this file, or move it to the new path of the page if it was renamed`. The gate compares by page path, so entries in the moved file still count as new against the target branch's list.
+A page that no longer exists fails with `delete this file, or move it to the new path of the page if it was renamed`. Before the comparison below, each page that `git diff --find-renames` reports as renamed since the merge base takes its target branch entries to its new path (`DocsRatchetList::withRenamedPages()`, unless the target branch already lists that path), so a page renamed together with its file passes. A file moved to another page that was not renamed counts as new.
 
 With git, the list is compared with the list at the merge base with the target branch (`--base`, files found with `git ls-tree` and read with `git show`, compared by `DocsListGrowth`). A paragraph key or a page the target branch does not list, which includes every entry of a new file, fails. So do a ceiling above the target branch's and a `cleanup` other than the target branch's. Each finding names the file of its page.
 
