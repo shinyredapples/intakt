@@ -670,6 +670,6 @@ final class CodexReviewerTest extends KernelTestCase
 
     private function openFinding(string $id): Finding
     {
-        return new Finding($id, Severity::P2, null, null, null, 'Earlier.', FixableBy::Developer, false, null, null);
+        return new Finding($id, Severity::P2, null, null, null, 'Earlier.', FixableBy::Builder, false, null, null);
     }
 }

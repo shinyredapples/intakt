@@ -168,7 +168,7 @@ final class JudgeRoundTest extends KernelTestCase
 
     public function testAGateGapP3TheJudgeMarksActIsRecordedAsAFollowUpAndNotOnTheActList(): void
     {
-        $gateGap = new Finding('A', Severity::P3, null, null, null, 'The cs gate misses this case.', FixableBy::Developer, false, 'cs', null, gate_gap: true);
+        $gateGap = new Finding('A', Severity::P3, null, null, null, 'The cs gate misses this case.', FixableBy::Builder, false, 'cs', null, gate_gap: true);
         $round = $this->roundReporting([$gateGap, $this->finding('B', Severity::P3)]);
 
         $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act), new JudgedFinding('F2', Mark::Act)])))($this->judgingOf($round));
@@ -178,7 +178,7 @@ final class JudgeRoundTest extends KernelTestCase
 
     public function testAReviewerWhoseOnlyFindingIsAGateGapP3TheJudgeMarksActVotesApprove(): void
     {
-        $round = $this->roundReporting([new Finding('A', Severity::P3, null, null, null, 'The cs gate misses this case.', FixableBy::Developer, false, 'cs', null, gate_gap: true)]);
+        $round = $this->roundReporting([new Finding('A', Severity::P3, null, null, null, 'The cs gate misses this case.', FixableBy::Builder, false, 'cs', null, gate_gap: true)]);
 
         $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act)])))($this->judgingOf($round));
 
@@ -187,7 +187,7 @@ final class JudgeRoundTest extends KernelTestCase
 
     public function testAGateGapP1TheJudgeMarksActStaysOnTheActListAndItsReviewerVotesChanges(): void
     {
-        $round = $this->roundReporting([new Finding('A', Severity::P1, null, null, null, 'The cs gate misses this case.', FixableBy::Developer, false, null, null, gate_gap: true)]);
+        $round = $this->roundReporting([new Finding('A', Severity::P1, null, null, null, 'The cs gate misses this case.', FixableBy::Builder, false, null, null, gate_gap: true)]);
 
         $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act)])))($this->judgingOf($round));
 
@@ -395,7 +395,7 @@ final class JudgeRoundTest extends KernelTestCase
         $round = $this->fixture->start(2);
         $vendor = new VerdictPerRole([
             'Look at part 1.' => new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []),
-            'Look at part 2.' => new Verdict(Decision::Changes, [new Finding('A', Severity::P1, null, null, null, 'Another defect.', FixableBy::Developer, false, null, null)], [], []),
+            'Look at part 2.' => new Verdict(Decision::Changes, [new Finding('A', Severity::P1, null, null, null, 'Another defect.', FixableBy::Builder, false, null, null)], [], []),
         ]);
         foreach ($this->fixture->bus->messages as $message) {
             $this->fixture->deliver($message, $vendor);
@@ -716,7 +716,7 @@ final class JudgeRoundTest extends KernelTestCase
         $first = $this->fixture->start(1);
         $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => $this->forTheModel('A')]));
         $this->fixture->start(1);
-        $repeat = new Finding('F1', Severity::P1, null, null, null, 'Text of A, again.', FixableBy::Developer, true, null, null);
+        $repeat = new Finding('F1', Severity::P1, null, null, null, 'Text of A, again.', FixableBy::Builder, true, null, null);
         $this->fixture->deliver($this->fixture->bus->messages[1], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$repeat], [], [])]));
         $judge = new ScriptedJudgement(new Judgement([]));
 
@@ -786,7 +786,7 @@ final class JudgeRoundTest extends KernelTestCase
 
     public function testAFindingWithoutAQuoteAndASymbolAbsentFromTheChangeReachesTheJudge(): void
     {
-        $finding = new Finding('A', Severity::P1, 'src/Thing.php', 1, 'grepName', 'The command is built from user input.', FixableBy::Developer, false, null, null);
+        $finding = new Finding('A', Severity::P1, 'src/Thing.php', 1, 'grepName', 'The command is built from user input.', FixableBy::Builder, false, null, null);
         $round = $this->roundReporting([$finding]);
         $judge = new ScriptedJudgement(new Judgement([]));
 
@@ -847,7 +847,7 @@ final class JudgeRoundTest extends KernelTestCase
 
     public function testAFindingWithoutAQuoteAndASymbolAbsentFromTheChangeIsNotStoredAsDropped(): void
     {
-        $round = $this->roundReporting([new Finding('A', Severity::P1, 'src/Thing.php', 1, 'grepName', 'The command is built from user input.', FixableBy::Developer, false, null, null)]);
+        $round = $this->roundReporting([new Finding('A', Severity::P1, 'src/Thing.php', 1, 'grepName', 'The command is built from user input.', FixableBy::Builder, false, null, null)]);
 
         $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
 
@@ -1018,18 +1018,18 @@ final class JudgeRoundTest extends KernelTestCase
     // At one place, so a finding that is dropped would otherwise be merged with the other.
     private function quoting(string $id, Severity $severity, string $text): Finding
     {
-        return new Finding($id, $severity, 'src/Thing.php', 1, null, $text, FixableBy::Developer, false, null, null);
+        return new Finding($id, $severity, 'src/Thing.php', 1, null, $text, FixableBy::Builder, false, null, null);
     }
 
     private function atLine(string $id, Severity $severity, int $line): Finding
     {
-        return new Finding($id, $severity, 'src/Thing.php', $line, null, 'Text of '.$id.'.', FixableBy::Developer, false, null, null);
+        return new Finding($id, $severity, 'src/Thing.php', $line, null, 'Text of '.$id.'.', FixableBy::Builder, false, null, null);
     }
 
     // One wording at any line, because reviewers who share a defect cite neighboring lines of it.
     private function sharedAt(string $id, int $line): Finding
     {
-        return new Finding($id, Severity::P1, 'src/Thing.php', $line, null, 'The total skips the discount.', FixableBy::Developer, false, null, null);
+        return new Finding($id, Severity::P1, 'src/Thing.php', $line, null, 'The total skips the discount.', FixableBy::Builder, false, null, null);
     }
 
     /**
@@ -1131,7 +1131,7 @@ final class JudgeRoundTest extends KernelTestCase
 
     private function finding(string $id, Severity $severity): Finding
     {
-        return new Finding($id, $severity, null, null, null, 'Text of '.$id.'.', FixableBy::Developer, false, null, null);
+        return new Finding($id, $severity, null, null, null, 'Text of '.$id.'.', FixableBy::Builder, false, null, null);
     }
 
     // With a second reviewer who approves, because reviewers who disagree send every finding to the model, while one lone reviewer agrees with itself.

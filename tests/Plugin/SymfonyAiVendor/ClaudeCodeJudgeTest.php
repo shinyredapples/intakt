@@ -156,6 +156,6 @@ final class ClaudeCodeJudgeTest extends KernelTestCase
 
     private function finding(string $id, Severity $severity): Finding
     {
-        return new Finding($id, $severity, null, null, null, 'A finding.', FixableBy::Developer, false, null, null);
+        return new Finding($id, $severity, null, null, null, 'A finding.', FixableBy::Builder, false, null, null);
     }
 }

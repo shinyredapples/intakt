@@ -25,10 +25,10 @@ $kernel = new Kernel('test', false);
 $kernel->boot();
 $container = $kernel->getContainer()->get('test.service_container');
 
-$finding = static fn (string $id, Severity $severity): Finding => new Finding($id, $severity, null, null, null, 'Text of '.$id.'.', FixableBy::Developer, false, null, null);
+$finding = static fn (string $id, Severity $severity): Finding => new Finding($id, $severity, null, null, null, 'Text of '.$id.'.', FixableBy::Builder, false, null, null);
 
 // One wording in the file the fixture's change touches (one hunk, lines 1 to 9), because reviewers who share a defect cite neighboring lines of it.
-$sharedAt = static fn (string $id, int $line): Finding => new Finding($id, Severity::P1, 'src/Thing.php', $line, null, 'The total skips the discount.', FixableBy::Developer, false, null, null);
+$sharedAt = static fn (string $id, int $line): Finding => new Finding($id, Severity::P1, 'src/Thing.php', $line, null, 'The total skips the discount.', FixableBy::Builder, false, null, null);
 
 // Two reviewers answer per role prompt and a scripted model counts its calls, because the probe runs offline and must show whether the verdict step asked a model at all.
 $cases = [

@@ -119,7 +119,7 @@ final class ReviewPageWithoutHubTest extends DashboardPageTestCase
         $this->ledger->startRoundOf('feat/thing', 'round-1', 1);
         $this->ledger->judgeFindings('round-1', ['F1' => 'act']);
         $this->ledger->startRoundOf('feat/thing', 'round-2', 2);
-        $finding = new Finding('F1', Severity::P2, 'src/A.php', 1, null, 'Fix it.', FixableBy::Developer, false, null, null);
+        $finding = new Finding('F1', Severity::P2, 'src/A.php', 1, null, 'Fix it.', FixableBy::Builder, false, null, null);
         $summaries = self::createStub(SessionSummaries::class);
         $summaries->method('ofRound')->willReturn(new SessionSummary([], Cost::none(), new Paths(), [$finding], [], [], false));
         self::getContainer()->set(SessionSummaries::class, $summaries);

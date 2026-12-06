@@ -122,7 +122,7 @@ final class LoopReviewCommentTest extends TestCase
     public function testAMajorityApprovalBesideAStoredReservedIdVoteIsPublishedAsChangesWhileAnotherReviewersP1IsOpen(): void
     {
         $legacy = new Verdict(Decision::Changes, Verdict::noTools()->findings, [], []);
-        $openP1 = new Finding('F1', Severity::P1, 'src/Cart.php', 42, null, 'The discount is applied twice.', FixableBy::Developer, false, null, null);
+        $openP1 = new Finding('F1', Severity::P1, 'src/Cart.php', 42, null, 'The discount is applied twice.', FixableBy::Builder, false, null, null);
         $decision = new ChangeDecision()->of(QuorumPolicy::Majority, [
             new PanelVerdict(Tier::Strong, $legacy),
             new PanelVerdict(Tier::Strong, new Verdict(Decision::Approve, [$openP1], [], [])),
@@ -135,7 +135,7 @@ final class LoopReviewCommentTest extends TestCase
 
     private function commentOn(string $file, string $text, ?int $line = 3): string
     {
-        $finding = new Finding('F1', Severity::P2, $file, $line, null, $text, FixableBy::Developer, false, null, null);
+        $finding = new Finding('F1', Severity::P2, $file, $line, null, $text, FixableBy::Builder, false, null, null);
 
         return new LoopReviewComment(new CommitId(self::HEAD), Decision::Changes, [$finding], 's')->text();
     }

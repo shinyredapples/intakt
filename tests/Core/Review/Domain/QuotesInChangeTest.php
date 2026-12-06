@@ -542,6 +542,6 @@ final class QuotesInChangeTest extends TestCase
 
     private function finding(string $text, ?string $symbol = null): Finding
     {
-        return new Finding('F1', Severity::P1, 'src/orders.js', 2, $symbol, $text, FixableBy::Developer, false, null, null);
+        return new Finding('F1', Severity::P1, 'src/orders.js', 2, $symbol, $text, FixableBy::Builder, false, null, null);
     }
 }

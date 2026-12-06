@@ -93,7 +93,7 @@ final class SessionSummaryPageTest extends DashboardPageTestCase
             12,
             null,
             'Read the status per push. It is cached.',
-            FixableBy::Developer,
+            FixableBy::Builder,
             false,
             null,
             null,
@@ -110,7 +110,7 @@ final class SessionSummaryPageTest extends DashboardPageTestCase
 
     public function testAFindingWhoseTitleIsOnlyANoBreakSpaceKeepsItsWholeText(): void
     {
-        $blank = new Finding('F1', Severity::P1, null, null, null, 'Take the lock first.', FixableBy::Developer, false, null, null, title: "\u{00A0}");
+        $blank = new Finding('F1', Severity::P1, null, null, null, 'Take the lock first.', FixableBy::Builder, false, null, null, title: "\u{00A0}");
         $this->givenTheRunningRoundRecorded(new SessionSummary([], Cost::none(), new Paths(), [$blank], [], [], false));
 
         $crawler = $this->browser->request('GET', '/reviews/round-2/record');
@@ -278,7 +278,7 @@ final class SessionSummaryPageTest extends DashboardPageTestCase
 
     private function finding(string $id, Severity $severity, string $text): Finding
     {
-        return new Finding($id, $severity, 'src/PushGate.php', 12, null, $text, FixableBy::Developer, false, null, null);
+        return new Finding($id, $severity, 'src/PushGate.php', 12, null, $text, FixableBy::Builder, false, null, null);
     }
 
     /**

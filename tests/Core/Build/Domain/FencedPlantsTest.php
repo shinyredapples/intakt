@@ -123,7 +123,7 @@ final class FencedPlantsTest extends TestCase
 
     public function testThePlantsAreEveryTextOfNestedObjectsAndListsButNoEnumOrNumber(): void
     {
-        $finding = new Finding('PLANT-2', Severity::P1, 'PLANT-3', 7, null, 'PLANT-4', FixableBy::Developer, false, null, null);
+        $finding = new Finding('PLANT-2', Severity::P1, 'PLANT-3', 7, null, 'PLANT-4', FixableBy::Builder, false, null, null);
         $brief = new BuildBrief('PLANT-1', new Decisions('PLANT-5'), new Rework([$finding], null, 'PLANT-6'));
 
         $plants = FencedPlants::plantsIn($brief);

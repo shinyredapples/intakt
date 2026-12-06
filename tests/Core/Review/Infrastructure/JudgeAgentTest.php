@@ -238,7 +238,7 @@ final class JudgeAgentTest extends KernelTestCase
 
     private function finding(string $id, string $file, Severity $severity = Severity::P3): Finding
     {
-        return new Finding($id, $severity, $file, 3, null, 'Text '.$id, FixableBy::Developer, false, null, null);
+        return new Finding($id, $severity, $file, 3, null, 'Text '.$id, FixableBy::Builder, false, null, null);
     }
 
     private function ask(JudgeRequest $request, string $answer): Judgement

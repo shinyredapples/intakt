@@ -75,8 +75,8 @@ final class VerdictTest extends TestCase
 
     public function testAReviewersBlockedVerdictOfOnlyP3FindingsMayCountAsApprovalBecauseItIsRecordedAsChanges(): void
     {
-        $blocked = new Verdict(Decision::Blocked, [new Finding('A', Severity::P3, null, null, null, 'Text.', FixableBy::Developer, false, null, null)], [], []);
-        $withAP2 = new Verdict(Decision::Blocked, [new Finding('A', Severity::P2, null, null, null, 'Text.', FixableBy::Developer, false, null, null)], [], []);
+        $blocked = new Verdict(Decision::Blocked, [new Finding('A', Severity::P3, null, null, null, 'Text.', FixableBy::Builder, false, null, null)], [], []);
+        $withAP2 = new Verdict(Decision::Blocked, [new Finding('A', Severity::P2, null, null, null, 'Text.', FixableBy::Builder, false, null, null)], [], []);
 
         self::assertSame([true, false], [$blocked->mayCountAsApproval(), $withAP2->mayCountAsApproval()]);
     }
@@ -201,7 +201,7 @@ final class VerdictTest extends TestCase
 
     private function changes(Severity ...$severities): Verdict
     {
-        return new Verdict(Decision::Changes, array_map(static fn (Severity $severity): Finding => new Finding('A', $severity, null, null, null, 'Text.', FixableBy::Developer, false, null, null), array_values($severities)), [], []);
+        return new Verdict(Decision::Changes, array_map(static fn (Severity $severity): Finding => new Finding('A', $severity, null, null, null, 'Text.', FixableBy::Builder, false, null, null), array_values($severities)), [], []);
     }
 
     private function finding(): Finding
@@ -213,7 +213,7 @@ final class VerdictTest extends TestCase
             line: 12,
             symbol: null,
             text: 'The total adds the discount.',
-            fixable_by: FixableBy::Developer,
+            fixable_by: FixableBy::Builder,
             repeat: false,
             requirement: 'Storytelling',
             evidence: null,

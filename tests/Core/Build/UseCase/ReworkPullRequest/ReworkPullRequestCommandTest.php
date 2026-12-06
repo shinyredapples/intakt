@@ -927,7 +927,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     private function finding(string $id): Finding
     {
-        return new Finding($id, Severity::P1, 'src/A.php', 3, null, 'Fix the thing.', FixableBy::Developer, false, 'R1', null);
+        return new Finding($id, Severity::P1, 'src/A.php', 3, null, 'Fix the thing.', FixableBy::Builder, false, 'R1', null);
     }
 
     private function listRedPullRequest(): void

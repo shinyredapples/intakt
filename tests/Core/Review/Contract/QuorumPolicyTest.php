@@ -39,7 +39,7 @@ final class QuorumPolicyTest extends TestCase
     {
         $approve = Decision::Approve;
         $changes = Decision::Changes;
-        $invalid = new Verdict($changes, [new Finding(Verdict::INVALID_OUTPUT, Severity::P1, null, null, null, 'Broken.', FixableBy::Developer, false, null, null)], [], []);
+        $invalid = new Verdict($changes, [new Finding(Verdict::INVALID_OUTPUT, Severity::P1, null, null, null, 'Broken.', FixableBy::Builder, false, null, null)], [], []);
 
         yield 'all is met by a panel of one approval' => [QuorumPolicy::All, [self::vote(Tier::Standard, $approve)], true];
         yield 'all is not met by a panel of one that asks for changes' => [QuorumPolicy::All, [self::vote(Tier::Standard, $changes)], false];

@@ -40,7 +40,7 @@ final class FindingKeysTest extends TestCase
 
     public function testTheFileFieldOfAFindingIsAFileItNames(): void
     {
-        $finding = new Finding('F1', Severity::P1, 'src/A.php', 3, null, 'The lock is released too early.', FixableBy::Developer, false, null, null);
+        $finding = new Finding('F1', Severity::P1, 'src/A.php', 3, null, 'The lock is released too early.', FixableBy::Builder, false, null, null);
 
         $before = $this->keyOf($finding);
         $this->write('src/A.php', "<?php // edited\n");
@@ -502,11 +502,11 @@ final class FindingKeysTest extends TestCase
 
     private function finding(string $text): Finding
     {
-        return new Finding('F1', Severity::P1, null, null, null, $text, FixableBy::Developer, false, null, null);
+        return new Finding('F1', Severity::P1, null, null, null, $text, FixableBy::Builder, false, null, null);
     }
 
     private function findingAt(string $file, string $text): Finding
     {
-        return new Finding('F1', Severity::P1, $file, null, null, $text, FixableBy::Developer, false, null, null);
+        return new Finding('F1', Severity::P1, $file, null, null, $text, FixableBy::Builder, false, null, null);
     }
 }

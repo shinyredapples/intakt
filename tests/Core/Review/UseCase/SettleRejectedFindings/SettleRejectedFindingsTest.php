@@ -101,7 +101,7 @@ final class SettleRejectedFindingsTest extends KernelTestCase
 
     public function testAP1TheJudgeMarksRejectStaysOnTheActListAndIsNotSettled(): void
     {
-        $round = $this->roundReporting(new Finding('A', Severity::P1, self::FILE, 3, null, 'The bus loses a message.', FixableBy::Developer, false, null, null));
+        $round = $this->roundReporting(new Finding('A', Severity::P1, self::FILE, 3, null, 'The bus loses a message.', FixableBy::Builder, false, null, null));
 
         $this->judgedWith($round, new JudgedFinding('F1', Mark::Reject, null, 'Not a bug.'));
 
@@ -263,7 +263,7 @@ final class SettleRejectedFindingsTest extends KernelTestCase
 
     private function p3(?string $file): Finding
     {
-        return new Finding('A', Severity::P3, $file, null === $file ? null : 3, null, 'The bus keeps every message.', FixableBy::Developer, false, null, null);
+        return new Finding('A', Severity::P3, $file, null === $file ? null : 3, null, 'The bus keeps every message.', FixableBy::Builder, false, null, null);
     }
 
     private function roundReporting(Finding ...$findings): string
@@ -293,7 +293,7 @@ final class SettleRejectedFindingsTest extends KernelTestCase
 
     private function keyedP1(): Finding
     {
-        return new Finding('A', Severity::P1, self::FILE, 3, null, 'The bus loses a message.', FixableBy::Developer, false, 'Every message is delivered.', null);
+        return new Finding('A', Severity::P1, self::FILE, 3, null, 'The bus loses a message.', FixableBy::Builder, false, 'Every message is delivered.', null);
     }
 
     private function reviewedAt(string $head, Finding $finding): string
@@ -312,7 +312,7 @@ final class SettleRejectedFindingsTest extends KernelTestCase
 
     private function recurrenceOf(Finding $keyed): Finding
     {
-        return new Finding('F1', Severity::P1, self::FILE, 3, null, $keyed->text, FixableBy::Developer, true, $keyed->requirement, null);
+        return new Finding('F1', Severity::P1, self::FILE, 3, null, $keyed->text, FixableBy::Builder, true, $keyed->requirement, null);
     }
 
     private function judgedWithoutMarks(string $round): void

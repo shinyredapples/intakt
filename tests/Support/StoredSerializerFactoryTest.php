@@ -82,7 +82,7 @@ final class StoredSerializerFactoryTest extends KernelTestCase
     // A finding with merged ids, because only the stored finding normalizer keeps them.
     public function testTheFactoryWritesAFindingWithMergedIdsAsTheContainersStoredSerializerDoes(): void
     {
-        $finding = new Finding('F1', Severity::P1, 'src/A.php', 7, null, 'Broken.', FixableBy::Developer, false, null, null, merged: new FindingIds('F2'));
+        $finding = new Finding('F1', Severity::P1, 'src/A.php', 7, null, 'Broken.', FixableBy::Builder, false, null, null, merged: new FindingIds('F2'));
         $stored = self::getContainer()->get('serializer.stored');
         self::assertInstanceOf(SerializerInterface::class, $stored);
 

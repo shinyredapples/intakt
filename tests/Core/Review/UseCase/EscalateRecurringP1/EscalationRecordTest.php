@@ -134,7 +134,7 @@ final class EscalationRecordTest extends KernelTestCase
     // Names a file of the fixture's checkout, so it gets a key, and is tied to a requirement, so the goalpost rule keeps it a P1 in later rounds.
     private function p1(string $id, int $line, string $text): Finding
     {
-        return new Finding($id, Severity::P1, 'RecordingBus.php', $line, null, $text, FixableBy::Developer, str_starts_with($id, 'F'), 'Every message is delivered.', null);
+        return new Finding($id, Severity::P1, 'RecordingBus.php', $line, null, $text, FixableBy::Builder, str_starts_with($id, 'F'), 'Every message is delivered.', null);
     }
 
     private function ledgerEvents(): string

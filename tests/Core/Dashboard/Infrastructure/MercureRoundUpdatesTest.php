@@ -720,7 +720,7 @@ final class MercureRoundUpdatesTest extends TestCase
 
     private function readAnswer(string $title): ReadAnswer
     {
-        return ReadAnswer::of(new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'src/Cart.php', 12, null, $title, FixableBy::Developer, false, null, null)], [], []));
+        return ReadAnswer::of(new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'src/Cart.php', 12, null, $title, FixableBy::Builder, false, null, null)], [], []));
     }
 
     /**

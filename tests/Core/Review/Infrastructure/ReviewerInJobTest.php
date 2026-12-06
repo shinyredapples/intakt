@@ -332,7 +332,7 @@ final class ReviewerInJobTest extends TestCase
 
             throw ReviewJobFailure::withoutResult();
         });
-        $open = new Finding('F1', Severity::P1, 'src/Cart.php', 3, null, 'The bus loses a message.', FixableBy::Developer, false, null, null);
+        $open = new Finding('F1', Severity::P1, 'src/Cart.php', 3, null, 'The bus loses a message.', FixableBy::Builder, false, null, null);
         $brief = new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', 'diff'), [$open], 2, ['F1' => new EscalationVerdict(EscalationOutcome::Rejected, 'The retry in send() delivers it.')]);
 
         try {
