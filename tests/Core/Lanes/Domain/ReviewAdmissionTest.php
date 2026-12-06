@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\Domain;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedAtHead;
 use Intakt\Core\Lanes\Domain\ReviewAdmission;
@@ -90,16 +91,24 @@ final class ReviewAdmissionTest extends TestCase
         self::assertSame(['pending', 'no-runs', 'unread'], $this->changesOf($admission->waitingApartFrom([$kept->head])));
     }
 
-    private function admissionOf(LookedAtHead ...$looked): ReviewAdmission
-    {
-        return new ReviewAdmission(array_values($looked), new DateTimeImmutable(self::NOW.' UTC'));
-    }
-
     private function looked(string $change, HeadLook $look, ?string $pendingSince = null): LookedAtHead
     {
-        $since = null === $pendingSince ? null : new DateTimeImmutable($pendingSince.' UTC');
+        $since = null === $pendingSince ? null : $this->at($pendingSince);
 
-        return new LookedAtHead(new ReviewLaneHead(Uuid::v7(), 'alpha', $change, str_repeat('1', 40), new DateTimeImmutable('2026-12-06 09:00:00 UTC'), $since), $look);
+        return new LookedAtHead(new ReviewLaneHead(Uuid::v7(), 'alpha', $change, str_repeat('1', 40), $this->at('2026-12-06 09:00:00'), $since), $look);
+    }
+
+    private function at(string $moment): DateTimeImmutable
+    {
+        $at = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $moment, new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $at);
+
+        return $at;
+    }
+
+    private function admissionOf(LookedAtHead ...$looked): ReviewAdmission
+    {
+        return new ReviewAdmission(array_values($looked), $this->at(self::NOW));
     }
 
     /**

@@ -12,8 +12,9 @@ final readonly class ReviewAdmission
     // 30 minutes because it is the set time the design names for admission by age.
     private const int ADMITTED_BY_AGE_AFTER_SECONDS = 30 * 60;
 
+    // The looked-at heads come in the queue's order, so finished heads keep it.
     /**
-     * @param list<LookedAtHead> $looked in the order the queue gave them
+     * @param list<LookedAtHead> $looked
      */
     public function __construct(
         private array $looked,

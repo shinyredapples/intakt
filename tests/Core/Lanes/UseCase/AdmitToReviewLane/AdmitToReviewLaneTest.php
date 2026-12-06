@@ -176,11 +176,6 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->locks = new LockFactory(new InMemoryStore());
     }
 
-    private function queue(string $project): void
-    {
-        $this->heads()->queue(new PushedHead($project, new ChangeId('7'), new CommitId(self::HEAD)), $this->clock->now());
-    }
-
     /**
      * @param array<string, string> $runsByProject
      */
@@ -212,6 +207,11 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertIsArray($answer);
 
         return $answer;
+    }
+
+    private function queue(string $project): void
+    {
+        $this->heads()->queue(new PushedHead($project, new ChangeId('7'), new CommitId(self::HEAD)), $this->clock->now());
     }
 
     private function admitWith(HeadChecks $forge): AdmitToReviewLane

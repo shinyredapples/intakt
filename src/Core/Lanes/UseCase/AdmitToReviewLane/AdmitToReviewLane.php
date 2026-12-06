@@ -29,7 +29,7 @@ final readonly class AdmitToReviewLane
     }
 
     /**
-     * @return list<ReviewLaneHead> the heads taken for review, at most one per free slot
+     * @return list<ReviewLaneHead>
      */
     public function __invoke(int $freeSlots): array
     {
@@ -65,6 +65,23 @@ final readonly class AdmitToReviewLane
         );
     }
 
+    /**
+     * @param list<ReviewLaneHead> $waiting
+     */
+    private function lookAgainLater(array $waiting): void
+    {
+        $at = $this->lookAgainAt();
+
+        foreach ($waiting as $head) {
+            $this->heads->lookAgainAt($head, $at);
+        }
+    }
+
+    private function lookAgainAt(): DateTimeImmutable
+    {
+        return $this->clock->now()->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SECONDS));
+    }
+
     // A head replaced since its look is not taken, so its slot goes to the next head in the order instead of staying idle.
     /**
      * @param list<ReviewLaneHead> $order
@@ -86,22 +103,5 @@ final readonly class AdmitToReviewLane
         }
 
         return $taken;
-    }
-
-    /**
-     * @param list<ReviewLaneHead> $waiting
-     */
-    private function lookAgainLater(array $waiting): void
-    {
-        $at = $this->lookAgainAt();
-
-        foreach ($waiting as $head) {
-            $this->heads->lookAgainAt($head, $at);
-        }
-    }
-
-    private function lookAgainAt(): DateTimeImmutable
-    {
-        return $this->clock->now()->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SECONDS));
     }
 }
