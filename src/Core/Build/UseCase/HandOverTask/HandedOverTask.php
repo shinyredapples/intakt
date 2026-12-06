@@ -47,13 +47,13 @@ final readonly class HandedOverTask
             ? [$this->project, (string) $this->task, $this->change, $this->head]
             : [$this->project, (string) $this->task, $this->buildStep];
 
-        return 'task-hand-over-'.self::hashOf($parts);
+        return 'task-hand-over-'.$this->hashOf($parts);
     }
 
     // One per task, not per key, because every hand-over of a task decides against the same rows: the task's newest build step and the hand-over recorded since.
     public function lockName(): string
     {
-        return 'task-hand-over-lock-'.self::hashOf([$this->project, (string) $this->task]);
+        return 'task-hand-over-lock-'.$this->hashOf([$this->project, (string) $this->task]);
     }
 
     public function keyedOn(string $buildStep): self
@@ -64,7 +64,7 @@ final readonly class HandedOverTask
     /**
      * @param list<string> $parts
      */
-    private static function hashOf(array $parts): string
+    private function hashOf(array $parts): string
     {
         return hash('sha256', implode('', array_map(static fn (string $part): string => strlen($part).':'.$part, $parts)));
     }
