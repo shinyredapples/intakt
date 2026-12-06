@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\UseCase\AdmitToReviewLane;
 
-use Doctrine\DBAL\Exception as DatabaseFailure;
+use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -97,7 +97,7 @@ final class AdmitToReviewLaneOnSqliteTest extends KernelTestCase
         try {
             $admit($freeSlots);
             self::fail('The refused write should fail the admission.');
-        } catch (DatabaseFailure $refused) {
+        } catch (Exception $refused) {
             self::assertStringContainsString('refused', $refused->getMessage());
         }
     }
