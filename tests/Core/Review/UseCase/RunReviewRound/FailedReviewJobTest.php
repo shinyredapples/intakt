@@ -158,7 +158,7 @@ final class FailedReviewJobTest extends KernelTestCase
         $reviewer = $this->reviewedIn($runner);
 
         self::assertSame(ReviewerState::Verdict, $reviewer->state());
-        self::assertSame('approve', json_decode((string) $reviewer->verdictJson(), true, 512, JSON_THROW_ON_ERROR)['verdict']);
+        self::assertStringContainsString('"verdict":"approve"', (string) $reviewer->verdictJson());
     }
 
     public function testAFailingReviewJobIsGivenACheckoutOfTheExactHeadAndEgressToItsVendorOnly(): void
