@@ -2,7 +2,7 @@
 
 ## In short
 
-While the network is offline, the start gate answers `offline` to a new review round, a queued reviewer and a watcher round; steps already running go on (#4360). The watcher looks at no heads, and failed head steps record nothing (#4361). A reviewer step ending without a result is interrupted, not failed (#2839).
+While the network is offline, the start gate answers `offline` to a new review round, a queued reviewer and a watcher round; steps already running go on (#4360). The watcher looks at no heads, and failed head steps record nothing (#4361). A reviewer step ending without a result is interrupted, not failed (#2839); a review job that failed or timed out still fails it (#4512).
 
 An outage is a wait: it counts no failure, grows no back-off and asks no one. The first passing check of a five-second poll resumes each interrupted step (#4451).
 
@@ -29,11 +29,11 @@ So a healthy tick probes once for the watcher's own check; each round start also
 
 ## The classification
 
-A reviewer step counts as interrupted only when both signals hold: the agent ended without a result, and `Connectivity::reachability()` ([Connectivity check](outage.md)) reports `Reachability::Offline` right after. The exception's class and the agent's own text never decide it.
+A reviewer step counts as interrupted only when both signals hold: the agent ended without a result, and `Connectivity::reachability()` ([Connectivity check](outage.md)) reports `Reachability::Offline` right after. Beyond the typed catches below, the exception's class and the agent's own text never decide it.
 
 The rule lives in `ReviewWithReviewerHandler`, and only `isOffline()` there asks `Connectivity`. An agent ends without a result in two ways:
 
-- `Vendor::review()` throws something the typed catches do not take, and the handler's last catch (`Throwable`) calls `recordEndedWithoutResult()`. The typed catches keep their own outcomes: a rate limit or a busy account queues the reviewer again, `NoProviderLeft` blocks it, a full account moves it to another account, and `VerdictUnreadable` fails it, because the agent did answer.
+- `Vendor::review()` throws something the typed catches do not take, and the handler's last catch (`Throwable`) calls `recordEndedWithoutResult()`. The typed catches keep their own outcomes: a rate limit or a busy account queues the reviewer again, `NoProviderLeft` blocks it, a full account moves it to another account, `VerdictUnreadable` fails it, because the agent did answer, and `ReviewJobFailed` fails it in its fixed words, because Intakt saw its review job fail or time out.
 - `Vendor::review()` returns Intakt's own blocked verdict for a cut stream (`Verdict::isCutBeforeItsResult()`). `SymfonyAiVendor` turns a Claude Code or Codex CLI that exits before its final result into that verdict. Online, it is recorded as before.
 
 "Ended without a result" means any throw from `Vendor::review()` that the typed catches do not take, including one before the agent starts (for example a refused usage reservation), so an interruption does not prove that an agent ran. Telling the two apart needs a new signal on the `Vendor` contract, which belongs to the watcher and resume part of #1284.
@@ -46,6 +46,7 @@ flowchart TD
     brief --> call["Vendor::review()"]
     call -->|result| verdict["recordVerdict(): Verdict"]
     call -->|"rate limit, busy, no provider, account out, unreadable"| own["their own outcome, as before"]
+    call -->|"failed or timed-out review job"| jobFailed["recordFailure(): Failed in fixed words"]
     call -->|"any other throw"| ask{"isOffline()"}
     call -->|"cut-stream verdict"| askCut{"isOffline()"}
     ask -->|Online| failed["recordFailure(): Failed, reviewer_failed"]

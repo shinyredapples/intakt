@@ -32,6 +32,7 @@ use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
 use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Core\Review\Infrastructure\ReviewJobImages;
 use Intakt\Core\Review\Infrastructure\ReviewJobStage;
+use Intakt\Core\Review\Infrastructure\UnreadableJobAnswer;
 use Intakt\Tests\Core\Job\OutputFiles;
 use InvalidArgumentException;
 use Override;
@@ -326,7 +327,7 @@ final class ReviewJobTest extends TestCase
         try {
             (void) $this->reviews(new JobResult($end, $output))->run($this->request());
             self::fail('A job that was cut off was taken as an answer.');
-        } catch (ReviewJobFailure $failure) {
+        } catch (ReviewJobFailure|UnreadableJobAnswer $failure) {
             self::assertSame(ReviewJobStage::AfterTheCli, $failure->stage);
             self::assertSame([100, 20], [$failure->usage[0]->getPromptTokens(), $failure->usage[0]->getCompletionTokens()]);
         }
@@ -394,7 +395,7 @@ final class ReviewJobTest extends TestCase
         try {
             (void) $this->reviews(new JobResult($end, $output))->run($this->request());
             self::fail('A job that was cut off was taken as an answer.');
-        } catch (ReviewJobFailure $failure) {
+        } catch (ReviewJobFailure|UnreadableJobAnswer $failure) {
             self::assertSame([[100, 20, 40], [300, 7, null]], array_map(static fn (TokenUsageInterface $usage): array => [$usage->getPromptTokens(), $usage->getCompletionTokens(), $usage->getCachedTokens()], $failure->usage));
         }
     }
@@ -407,7 +408,7 @@ final class ReviewJobTest extends TestCase
         try {
             (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 137), $output))->run($this->request());
             self::fail('A job that was cut off was taken as an answer.');
-        } catch (ReviewJobFailure $failure) {
+        } catch (ReviewJobFailure|UnreadableJobAnswer $failure) {
             self::assertSame('The review job ended with 137 and may have run the reviewer\'s CLI claude_code.', $failure->getMessage());
             self::assertSame(ReviewJobStage::AfterTheCli, $failure->stage);
             self::assertSame([100, 20], [$failure->usage[0]->getPromptTokens(), $failure->usage[0]->getCompletionTokens()]);
@@ -540,12 +541,12 @@ final class ReviewJobTest extends TestCase
         $arguments = ini_set('zend.exception_ignore_args', '0');
         try {
             (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), $output))->run($this->requestWithLogin());
-        } catch (ReviewJobFailure $failure) {
+        } catch (UnreadableJobAnswer $failure) {
         } finally {
             ini_set('zend.exception_ignore_args', (string) $arguments);
         }
 
-        self::assertInstanceOf(ReviewJobFailure::class, $failure);
+        self::assertInstanceOf(UnreadableJobAnswer::class, $failure);
         self::assertStringNotContainsString('PLANT-login', print_r($failure->getTrace(), true));
     }
 
@@ -670,7 +671,7 @@ final class ReviewJobTest extends TestCase
     {
         $output = OutputFiles::of([ReviewJob::LOG => "claude_code exited with 0\n"]);
 
-        $this->expectException(ReviewJobFailure::class);
+        $this->expectException(UnreadableJobAnswer::class);
         $this->expectExceptionMessageIsOrContains('The reviewer\'s CLI claude_code gave no answer the review job can read.');
 
         (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), $output))->run($this->request());
