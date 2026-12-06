@@ -23,15 +23,6 @@ final readonly class Walk
     ) {
     }
 
-    // Urgent work goes before the share order, because the design gives it the free slot first; the standing order is kept inside each group, so among urgent projects the share still decides.
-    /**
-     * @return list<string>
-     */
-    private function urgentFirst(): array
-    {
-        return [...$this->urgentContenders(), ...array_values(array_diff($this->contenders, $this->urgentContenders()))];
-    }
-
     public function nextContender(): ?string
     {
         return $this->urgentFirst()[0] ?? null;
@@ -71,6 +62,15 @@ final readonly class Walk
     public function without(string $project): self
     {
         return new self($this->slot, array_values(array_diff($this->contenders, [$project])), $this->firstPicks, $this->passedOver);
+    }
+
+    // Urgent work goes before the share order, because the design gives it the free slot first; the standing order is kept inside each group, so among urgent projects the share still decides.
+    /**
+     * @return list<string>
+     */
+    private function urgentFirst(): array
+    {
+        return [...$this->urgentContenders(), ...array_values(array_diff($this->contenders, $this->urgentContenders()))];
     }
 
     /**
