@@ -22,9 +22,11 @@ use Intakt\Tests\Support\ScriptedConnectivity;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(ResumeInterruptedStepsHandler::class)]
 #[CoversClass(WatcherLedger::class)]
@@ -53,11 +55,39 @@ final class ResumeInterruptedStepsHandlerTest extends TestCase
     public function testAfterTheOutageEndedAPollWithoutAWaitingStepAsksNoCheck(): void
     {
         $this->outageBegan();
-        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::OutageEnded, '{}'))->succeeded());
+        $this->poll();
 
         $this->poll();
 
-        self::assertSame(0, $this->connectivity->asked);
+        self::assertSame(1, $this->connectivity->asked);
+    }
+
+    public function testAnEndedRowNamingAnOlderOutageLeavesTheNewestOneOpen(): void
+    {
+        $this->outageBegan();
+        $older = new WatcherLedger($this->ledger)->openOutage();
+        $this->outageBegan();
+        self::assertNotNull($older);
+
+        new WatcherLedger($this->ledger)->outageEnded($older, OutageEnded::online(new DateTimeImmutable(self::NOW)));
+
+        self::assertNotNull(new WatcherLedger($this->ledger)->openOutage());
+    }
+
+    public function testAnOutageCommittedBetweenThePollsLastReadAndItsWriteStaysOpen(): void
+    {
+        $this->outageBegan();
+        $clock = $this->createStub(ClockInterface::class);
+        $clock->method('now')->willReturnCallback(function (): DateTimeImmutable {
+            $this->outageBegan();
+
+            return new DateTimeImmutable(self::NOW);
+        });
+
+        $this->poll(clock: $clock);
+
+        self::assertSame([LedgerEventKind::OutageBegan, LedgerEventKind::OutageBegan, LedgerEventKind::OutageEnded], $this->ledger->kinds());
+        self::assertNotNull(new WatcherLedger($this->ledger)->openOutage());
     }
 
     public function testWhileTheCheckFailsNothingIsWrittenOrResumedAndNothingCounts(): void
@@ -81,7 +111,7 @@ final class ResumeInterruptedStepsHandlerTest extends TestCase
         $this->poll();
 
         self::assertSame([LedgerEventKind::OutageBegan, LedgerEventKind::OutageEnded], $this->ledger->kinds());
-        self::assertSame(['reachability' => 'online', 'since' => self::NOW], $this->ledger->payloads()[1]);
+        self::assertSame(['outage' => Uuid::v5(Uuid::fromString(Uuid::NAMESPACE_OID), '0')->toRfc4122(), 'reachability' => 'online', 'since' => self::NOW], $this->ledger->payloads()[1]);
     }
 
     public function testTheFirstPassingCheckResumesEveryWaitingStepOnceEachWithAStepResumedRow(): void
@@ -185,7 +215,7 @@ final class ResumeInterruptedStepsHandlerTest extends TestCase
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::OutageBegan, '{}', 'round-1'))->succeeded());
     }
 
-    private function poll(?Connectivity $connectivity = null): void
+    private function poll(?Connectivity $connectivity = null, ?ClockInterface $clock = null): void
     {
         $handler = new ResumeInterruptedStepsHandler(
             new WatcherLedger($this->ledger),
@@ -193,7 +223,7 @@ final class ResumeInterruptedStepsHandlerTest extends TestCase
             $connectivity ?? $this->connectivity,
             $this->locks,
             DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]),
-            new MockClock(new DateTimeImmutable('2026-12-06T10:00:00+00:00')),
+            $clock ?? new MockClock(new DateTimeImmutable(self::NOW)),
         );
 
         $handler();

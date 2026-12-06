@@ -58,9 +58,23 @@ final class ResumeOnTheDatabaseTest extends KernelTestCase
 
         $this->poll();
 
-        self::assertSame([null, null, 60_000, null], $this->fixture->bus->delays);
+        self::assertSame([null, null, null], $this->fixture->bus->delays);
         self::assertSame(ReviewerState::Interrupted, $this->fixture->reviewer($id)->state());
         self::assertSame(2, $this->fixture->reviewer($id)->interruptions());
+    }
+
+    public function testAFlappingNetworkLeavesNoDelayedCopyOfAnInterruptedReviewer(): void
+    {
+        $this->interruptOneReviewer();
+
+        foreach ([1, 2, 3] as $flap) {
+            $this->fixture->network->offline = false;
+            $this->poll();
+            $this->fixture->network->offline = true;
+            $this->fixture->deliver($this->fixture->bus->messages[$flap], new EndsMidStep(static function (): void {}));
+        }
+
+        self::assertSame([null, null, null, null], $this->fixture->bus->delays);
     }
 
     public function testAResumeStillInTheQueueIsNotSentAgain(): void

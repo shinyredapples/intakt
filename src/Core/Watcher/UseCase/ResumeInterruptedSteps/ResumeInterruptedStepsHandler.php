@@ -86,8 +86,9 @@ final readonly class ResumeInterruptedStepsHandler
             return;
         }
 
+        // Names the outage it ends, because a database that reads only committed rows lets a reviewer commit a newer began row between that read and this write, and the newer outage must stay open.
         if ($outage instanceof Uuid) {
-            $this->ledger->outageEnded(OutageEnded::online($this->clock->now()));
+            $this->ledger->outageEnded($outage, OutageEnded::online($this->clock->now()));
         }
 
         foreach ($waiting as $step) {
