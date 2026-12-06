@@ -76,7 +76,6 @@ final class ParityRecordTest extends TestCase
             'Planning and budget, line 63: A budget back-off and a pause still merge fully approved heads; a drain and a crash back-off stop merges too.',
             'Planning and budget, line 65: The owner\'s ceiling override expires and keeps a crash back-off.',
             'Planning and budget, line 66: The cheaper tier starts; a label, a sensitive path or an earlier failure starts strong; a P1 raises the next rework.',
-            'Planning and budget, line 67: No progress for the set time stops a build with its commits kept; the runaway cap stops it regardless.',
             'Merge and protection, line 70: The merge is a fast-forward of exactly the reviewed head; main moving after the checks fails it; a lost push response stays covered.',
             'Merge and protection, line 71: A crash after publishing, closing or cleaning up never publishes twice.',
             'Merge and protection, line 74: Only the owner\'s approval of exactly this head counts; Intakt never submits a review.',
