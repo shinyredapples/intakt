@@ -285,7 +285,9 @@ final class BuildScriptTest extends TestCase
             static fn (array $record): string => json_encode($record, JSON_THROW_ON_ERROR)."\n",
             [$call, $wide, $call, $result, $call, $result, $call, $result, $call, $result],
         )));
-        preg_match("/^steps_filter='\n(.*?\n})'$/ms", (string) file_get_contents(self::SCRIPT), $filter);
+        if (1 !== preg_match("/^steps_filter='\n(.*?\n})'$/ms", (string) file_get_contents(self::SCRIPT), $filter)) {
+            throw new RuntimeException('The script holds no steps filter.');
+        }
 
         // The reporter's own limit of 20 seconds, so a filter that outlasts it fails here as it loses the steps there.
         $run = new Process(
