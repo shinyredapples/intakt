@@ -166,6 +166,56 @@ final class AdmissionDecisionTest extends TestCase
         self::assertSame(['3', '1', '2', '4'], $this->ids($ordered));
     }
 
+    public function testAHeadPendingForThirtyMinutesIsAdmittedByAge(): void
+    {
+        $ci = $this->ciOf($this->ciRun(CiRunState::Unfinished, 0));
+
+        self::assertSame(HeadAdmission::Green, new AdmissionDecision()->admissionAt($ci, new DateTimeImmutable('2026-11-02T10:30:00+00:00')));
+    }
+
+    public function testAHeadPendingForJustUnderThirtyMinutesStillWaits(): void
+    {
+        $ci = $this->ciOf($this->ciRun(CiRunState::Unfinished, 0));
+
+        self::assertSame(HeadAdmission::Pending, new AdmissionDecision()->admissionAt($ci, new DateTimeImmutable('2026-11-02T10:29:59+00:00')));
+    }
+
+    public function testTheOldestUnfinishedRunDecidesTheAgeOfAHead(): void
+    {
+        $ci = $this->ciOf($this->ciRun(CiRunState::Succeeded, 0), $this->ciRun(CiRunState::Queued, 20), $this->ciRun(CiRunState::Unfinished, 5, new CiRunOrigin('lint', 'push', new ChangeId('7'))));
+
+        self::assertEquals(new DateTimeImmutable('2026-11-02T10:05:00+00:00'), new AdmissionDecision()->pendingSince($ci));
+        self::assertSame(HeadAdmission::Green, new AdmissionDecision()->admissionAt($ci, new DateTimeImmutable('2026-11-02T10:35:00+00:00')));
+    }
+
+    public function testAHeadWithNoRunsIsNeverAdmittedByAge(): void
+    {
+        self::assertSame(HeadAdmission::Pending, new AdmissionDecision()->admissionAt($this->ciOf(), new DateTimeImmutable('2027-01-01T00:00:00+00:00')));
+    }
+
+    public function testRedCiIsNotAdmittedByAge(): void
+    {
+        $ci = $this->ciOf($this->ciRun(CiRunState::Unfinished, 0), $this->ciRun(CiRunState::Failed, 1));
+
+        self::assertSame(HeadAdmission::Red, new AdmissionDecision()->admissionAt($ci, new DateTimeImmutable('2026-11-02T12:00:00+00:00')));
+    }
+
+    public function testTheOlderOfTwoPendingHeadsComesFirstAndFinishedHeadsStayAheadOfBoth(): void
+    {
+        $ordered = new AdmissionDecision()->order([
+            $this->decided('1', HeadAdmission::Pending, '2026-11-02T10:20:00+00:00'),
+            $this->decided('2', HeadAdmission::Pending, '2026-11-02T10:05:00+00:00'),
+            $this->decided('3', HeadAdmission::Green),
+        ]);
+
+        self::assertSame(['3', '2', '1'], $this->ids($ordered));
+    }
+
+    private function ciOf(CiRun ...$runs): CiState
+    {
+        return new CiState(new CommitId(str_repeat('a', 40)), array_values($runs));
+    }
+
     private function admission(CiRunState ...$states): HeadAdmission
     {
         return $this->admissionOfRuns(...array_map(fn (CiRunState $state): CiRun => $this->ciRun($state, 0), $states));
@@ -183,9 +233,9 @@ final class AdmissionDecisionTest extends TestCase
         return new AdmissionDecision()->admissionOf(new CiState(new CommitId(str_repeat('a', 40)), array_values($runs)));
     }
 
-    private function decided(string $id, HeadAdmission $admission): HeadDecision
+    private function decided(string $id, HeadAdmission $admission, ?string $pendingSince = null): HeadDecision
     {
-        return new HeadDecision(new OpenChange(new ChangeId($id), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-11-02T10:00:00+00:00')), $admission);
+        return new HeadDecision(new OpenChange(new ChangeId($id), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-11-02T10:00:00+00:00')), $admission, null, null, null === $pendingSince ? null : new DateTimeImmutable($pendingSince));
     }
 
     /**

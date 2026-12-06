@@ -16,6 +16,8 @@ final readonly class HeadDecision
         public ?DateTimeImmutable $readAgainAt = null,
         // Only a head sent back by the boot gate has one, because it carries the reason shown for it.
         public ?FailedBoot $failedBoot = null,
+        // Only a pending head has one, to order the pending heads oldest first.
+        public ?DateTimeImmutable $pendingSince = null,
     ) {
     }
 
