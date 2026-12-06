@@ -185,14 +185,14 @@ final class BuildScriptTest extends TestCase
             $this->outputFile('usage.log'),
         );
         self::assertStringNotContainsString('SYNTHETIC_PRIVATE', $this->outputFile('build.log'));
-        // Without the progress and actions reports, because their reporter writes them at any time while the session runs; the kill waits for the first, so the folder always holds one.
-        self::assertSame(['build.log', 'usage.log'], array_values(array_diff((array) scandir($this->output), ['.', '..', 'progress', 'progress.next', 'actions', 'actions.next'])));
-        self::assertStringNotContainsString('SYNTHETIC_PRIVATE', (string) @file_get_contents($this->output.'/actions'));
+        // Without the progress report, because its reporter writes it at any time while the session runs; the kill waits for it, so the folder always holds one.
+        self::assertSame(['build.log', 'usage.log'], array_values(array_diff((array) scandir($this->output), ['.', '..', 'progress', 'progress.next'])));
+        self::assertStringNotContainsString('SYNTHETIC_PRIVATE', (string) @file_get_contents($this->output.'/progress'));
     }
 
-    public function testTheActionsReportHoldsAFingerprintOfEachToolCallAndResultAndNeverTheirText(): void
+    public function testTheProgressReportHoldsAFingerprintOfEachToolCallAndResultAndNeverTheirText(): void
     {
-        // The CLI waits for a report of all six lines before it ends, so the order is forced; the second and third steps differ from the first only in their ids, uuids, usage and duration.
+        // The CLI waits for a report of all six actions before it ends, so the order is forced; the second and third steps differ from the first only in their ids, uuids, usage and duration.
         $this->givenTheCli(<<<'SH'
             step() {
                 printf '{"type":"assistant","message":{"id":"msg_0%s","type":"message","role":"assistant","content":[{"type":"tool_use","id":"toolu_0%s","name":"Bash","input":{"command":"SYNTHETIC_PRIVATE_CALL"}}],"usage":{"input_tokens":%s,"output_tokens":1,"cache_creation":{"ephemeral_5m_input_tokens":0}}},"session_id":"5e55","uuid":"a%s"}\n' "$1" "$1" "$1" "$1"
@@ -202,37 +202,65 @@ final class BuildScriptTest extends TestCase
             step 2 SYNTHETIC_PRIVATE_RESULT false
             step 3 SYNTHETIC_PRIVATE_FAILURE true
             tries=0
-            until [ "$(grep -c . "$INTAKT_JOB_OUTPUT/actions" 2> /dev/null)" = 6 ] || [ "$tries" -ge 100 ]; do
+            until [ "$(grep -c . "$INTAKT_JOB_OUTPUT/progress" 2> /dev/null)" = 7 ] || [ "$tries" -ge 100 ]; do
                 tries=$((tries + 1))
                 sleep 0.1
             done
-            cp "$INTAKT_JOB_OUTPUT/actions" "$RECORD/actions"
+            cp "$INTAKT_JOB_OUTPUT/progress" "$RECORD/progress"
             SH);
 
         $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
 
-        $report = (string) file_get_contents($this->history->folder.'/actions');
-        self::assertMatchesRegularExpression('/\Acall ([0-9a-f]{40})\nresult ([0-9a-f]{40})\ncall \1\nresult \2\ncall \1\nerror (?!\2)[0-9a-f]{40}\n\z/', $report);
+        $report = (string) file_get_contents($this->history->folder.'/progress');
+        self::assertMatchesRegularExpression('/\A\n(?:running|idle)\ncall ([0-9a-f]{40})\nresult ([0-9a-f]{40})\ncall \1\nresult \2\ncall \1\nerror (?!\2)[0-9a-f]{40}\n\z/', $report);
         self::assertStringNotContainsString('SYNTHETIC_PRIVATE', $report.$this->outputFile('build.log'));
     }
 
-    public function testAToolResultTheCliIsStillWritingIsNotInTheActionsReport(): void
+    public function testTheSameBashCommandWithAnotherDescriptionIsTheSameStepAndAnotherUuidInAToolInputIsAnother(): void
+    {
+        // Each record is valid JSON, as the CLI writes it; the CLI waits for a report of all eight actions.
+        $this->givenTheCli(<<<'SH'
+            call() {
+                printf '{"type":"assistant","message":{"id":"msg_0%s","content":[{"type":"tool_use","id":"toolu_0%s","name":"%s","input":%s}]},"uuid":"a%s"}\n' "$1" "$1" "$2" "$3" "$1"
+                printf '%s\n' '{"type":"user","message":{"content":[{"tool_use_id":"toolu_0'"$1"'","type":"tool_result","content":"the same \"output\" {","is_error":false}]},"uuid":"b'"$1"'"}'
+            }
+            call 1 Bash '{"command":"pwd","description":"Check the folder"}'
+            call 2 Bash '{"description":"Check the folder again","command":"pwd"}'
+            call 3 mcp__records__read '{"uuid":"aaaa-1"}'
+            call 4 mcp__records__read '{"uuid":"aaaa-2"}'
+            tries=0
+            until [ "$(grep -c . "$INTAKT_JOB_OUTPUT/progress" 2> /dev/null)" = 9 ] || [ "$tries" -ge 100 ]; do
+                tries=$((tries + 1))
+                sleep 0.1
+            done
+            cp "$INTAKT_JOB_OUTPUT/progress" "$RECORD/progress"
+            SH);
+
+        $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertMatchesRegularExpression(
+            '/\A\n(?:running|idle)\ncall ([0-9a-f]{40})\nresult ([0-9a-f]{40})\ncall \1\nresult \2\ncall ((?!\1)[0-9a-f]{40})\nresult \2\ncall (?!\1|\3)[0-9a-f]{40}\nresult \2\n\z/',
+            (string) file_get_contents($this->history->folder.'/progress'),
+        );
+    }
+
+    public function testAToolResultTheCliIsStillWritingIsNotInTheProgressReport(): void
     {
         $this->givenTheCli(<<<'SH'
             printf '{"type":"assistant","message":{"id":"msg_01","content":[{"type":"tool_use","id":"toolu_01","name":"Bash","input":{"command":"ls"}}]}}\n'
             printf '{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_01","type":"tool_result","content":"half'
             tries=0
-            until [ -f "$INTAKT_JOB_OUTPUT/actions" ] && [ -f "$INTAKT_JOB_OUTPUT/progress" ] || [ "$tries" -ge 100 ]; do
+            until [ "$(grep -c . "$INTAKT_JOB_OUTPUT/progress" 2> /dev/null)" -ge 2 ] || [ "$tries" -ge 100 ]; do
                 tries=$((tries + 1))
                 sleep 0.1
             done
             sleep 1.5
-            cp "$INTAKT_JOB_OUTPUT/actions" "$RECORD/actions"
+            cp "$INTAKT_JOB_OUTPUT/progress" "$RECORD/progress"
             SH);
 
         $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
 
-        self::assertMatchesRegularExpression('/\Acall [0-9a-f]{40}\n\z/', (string) file_get_contents($this->history->folder.'/actions'));
+        self::assertMatchesRegularExpression('/\A\n(?:running|idle)\ncall [0-9a-f]{40}\n\z/', (string) file_get_contents($this->history->folder.'/progress'));
     }
 
     public function testTheProgressReporterOfAKilledScriptEndsByItselfSoNoProcessOfTheJobIsLeftRunning(): void

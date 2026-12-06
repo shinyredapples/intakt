@@ -6,7 +6,7 @@
 # Each of the session's tool calls may run up to <tool time limit seconds>, so the builder's own bin/check ends inside its call instead of going to the background.
 # The builder's bin/check runs <gates at once> gates at the same time, a count the orchestrator hands over only when it is below what bin/check picks from the job's limits; when it is empty, INTAKT_GATE_SLOTS is left as the job's environment has it (unset unless the image sets it), so bin/check uses the job's limits (its CPUs and memory) to size its gates at once itself.
 # The session ends at its turn limit, when the allowance is used up or when the orchestrator stops it with SIGUSR1, and the script outlives it, so what it committed before is still bundled.
-# Writes build.log, usage.log (the id and usage of each of the session's messages), progress (the session's progress while it runs), actions (fingerprints of the session's last tool calls and results while it runs), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file) and question.json (only when QUESTION.json is a regular file) into INTAKT_JOB_OUTPUT.
+# Writes build.log, usage.log (the id and usage of each of the session's messages), progress (the session's progress and fingerprints of its last tool calls and results while it runs), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file) and question.json (only when QUESTION.json is a regular file) into INTAKT_JOB_OUTPUT.
 set -u
 
 # The orchestrator's watch sends SIGUSR1 to end the session of a build that makes no progress; trapped from the start, because the signal must end the session only, never this script, which still bundles what the session committed.
@@ -146,21 +146,144 @@ index($0, "{\"type\":\"assistant\"") != 1 || substr($0, 20, 1) !~ /[,}]/ {
     print line
     fflush()
 }'
-# Keeps the last 12 tool calls and tool results of the stream's end, for the actions report below: it writes the text of each to its own numbered file in the folder it is given and prints its kind (call, result or error), oldest first.
-# The text is the whole record without what differs between two runs of the same call (the ids and uuids of the message, the call and the session, the time, the usage and the durations), so the same call with the same result gives the same text.
-# A key is matched only after { or , and with its quote unescaped, because a quote inside a JSON string is always escaped, so a tool input or result can never be taken for one; anything else that differs only makes two steps differ, so a pattern is missed, never made up.
+# Keeps the last 12 tool calls and tool results of the stream's end, for the actions part of the progress report below: it writes the text of each to its own numbered file in the folder it is given and prints its kind (call, result or error), oldest first.
+# The text is taken field by field from the record's JSON, never by matching it as text: for a call the name and input of each tool_use block, for a result the content of each tool_result block and its is_error,
+# so the ids, uuids, usage, time and durations around them never make the same step differ, while every argument inside a tool input, a uuid too, does.
+# A Bash call's description is left out, because it says the same command in other words each time; every other tool's input is kept whole.
+# A record that cannot be read so is kept as it is, so it differs from every other step: a pattern is missed, never made up.
 # A line that does not end in } is the one the CLI is still writing, and the first line is left out when the stream was longer than the part read, because it was cut.
 steps_filter='
-function keep(kind,    s, at) {
-    s = $0
-    gsub(/[{,]"usage":\{[^{}]*(\{[^{}]*\}[^{}]*)*\}/, ",", s)
-    gsub(/[{,]"(id|tool_use_id|parent_tool_use_id)":"(msg|toolu|srvtoolu)_[A-Za-z0-9_-]*"/, ",", s)
-    gsub(/[{,]"(uuid|session_id)":"[0-9A-Fa-f-]*"/, ",", s)
-    gsub(/[{,]"timestamp":"[0-9TZ:.+-]*"/, ",", s)
-    gsub(/[{,]"(durationMs|duration_ms|durationSeconds)":[0-9.]*/, ",", s)
+function blank(c) {
+    return c == " " || c == "\t" || c == "\r" || c == "\n"
+}
+function skip(s, i) {
+    while (blank(substr(s, i, 1))) {
+        i++
+    }
+    return i
+}
+function after(s, i,    n, c, depth) {
+    n = length(s)
+    c = substr(s, i, 1)
+    if (c != "\"" && c != "{" && c != "[") {
+        while (i <= n && index(",:}] \t\r\n", substr(s, i, 1)) == 0) {
+            i++
+        }
+        return i
+    }
+    depth = 0
+    for (; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (c == "\"") {
+            for (i++; i <= n && (c = substr(s, i, 1)) != "\""; i++) {
+                if (c == "\\") {
+                    i++
+                }
+            }
+            if (i > n) {
+                return 0
+            }
+        } else if (c == "{" || c == "[") {
+            depth++
+        } else if (c == "}" || c == "]") {
+            depth--
+        }
+        if (depth == 0) {
+            return i + 1
+        }
+    }
+    return 0
+}
+function parts(s, open, names, values,    shut, i, e, count) {
+    split("", names)
+    split("", values)
+    shut = open == "{" ? "}" : "]"
+    i = skip(s, 1)
+    if (substr(s, i, 1) != open) {
+        return -1
+    }
+    i = skip(s, i + 1)
+    if (substr(s, i, 1) == shut) {
+        return 0
+    }
+    for (count = 1; ; count++) {
+        names[count] = ""
+        if (open == "{") {
+            e = after(s, i)
+            if (substr(s, i, 1) != "\"" || e <= i) {
+                return -1
+            }
+            names[count] = substr(s, i, e - i)
+            i = skip(s, e)
+            if (substr(s, i, 1) != ":") {
+                return -1
+            }
+            i = skip(s, i + 1)
+        }
+        e = after(s, i)
+        if (e <= i) {
+            return -1
+        }
+        values[count] = substr(s, i, e - i)
+        i = skip(s, e)
+        if (substr(s, i, 1) == shut) {
+            return count
+        }
+        if (substr(s, i, 1) != ",") {
+            return -1
+        }
+        i = skip(s, i + 1)
+    }
+}
+function member(s, name,    names, values, count, k) {
+    count = parts(s, "{", names, values)
+    for (k = 1; k <= count; k++) {
+        if (names[k] == "\"" name "\"") {
+            return values[k]
+        }
+    }
+    return ""
+}
+function without(s, name,    names, values, count, k, kept) {
+    count = parts(s, "{", names, values)
+    if (count < 0) {
+        return s
+    }
+    kept = ""
+    for (k = 1; k <= count; k++) {
+        if (names[k] != "\"" name "\"") {
+            kept = kept (kept == "" ? "" : ",") names[k] ":" values[k]
+        }
+    }
+    return "{" kept "}"
+}
+function step(line,    blocks, none, count, k, type, input) {
+    text = ""
+    failed = 0
+    count = parts(member(member(line, "message"), "content"), "[", none, blocks)
+    for (k = 1; k <= count; k++) {
+        type = member(blocks[k], "type")
+        if (type == "\"tool_use\"") {
+            input = member(blocks[k], "input")
+            if (member(blocks[k], "name") == "\"Bash\"") {
+                input = without(input, "description")
+            }
+            text = text "call " member(blocks[k], "name") " " input "\n"
+        } else if (type == "\"tool_result\"") {
+            text = text "result " member(blocks[k], "content") " " member(blocks[k], "is_error") "\n"
+            if (member(blocks[k], "is_error") == "true") {
+                failed = 1
+            }
+        }
+    }
+    if (text == "") {
+        text = line
+    }
+}
+function keep(kind,    at) {
     at = count % 12
     kinds[at] = kind
-    texts[at] = s
+    texts[at] = $0
     lines[at] = NR
     count++
 }
@@ -175,7 +298,7 @@ index($0, "{\"type\":\"assistant\"") == 1 && $0 ~ /[{,]"type":"tool_use"/ {
     next
 }
 index($0, "{\"type\":\"user\"") == 1 && $0 ~ /[{,]"type":"tool_result"/ {
-    keep($0 ~ /[{,]"is_error":true/ ? "error" : "result")
+    keep("result")
 }
 END {
     written = 0
@@ -184,10 +307,11 @@ END {
         if (lines[at] == 1 && read > bound) {
             continue
         }
+        step(texts[at])
         written++
-        printf "%s", texts[at] > (folder "/actions." written)
+        printf "%s", text > (folder "/actions." written)
         close(folder "/actions." written)
-        print kinds[at]
+        print (kinds[at] == "result" && failed ? "error" : kinds[at])
     }
 }'
 # The only folders commands are looked up in after the session, because the builder can change files in any folder of the PATH the job starts with that it can write, such as a relative entry or one in HOME.
@@ -368,9 +492,10 @@ exec 5>&-
 # so a long check or test run is progress, and a process the builder left in the background stops counting once no tool call can still wait on it.
 # The report reads the builder's clone and processes, so the builder can change or stop it, and the orchestrator takes it as figures the builder could forge: they can only delay the no-progress stop of its own build.
 # In a session of its own with the system folders as its PATH and git bounded, as the bundle step is; a report that could not be taken is replaced by one with the last fingerprint reported and no command running, because a stale report would show a command that ended as still running, and the report is replaced by a rename, so the orchestrator never reads one half written.
-# Before each report it writes the actions report: for each of the session's last 12 tool calls and results in the stream, oldest first, a line of its kind and git's hash of its text, read from at most the stream's last 4 MiB, so the watch sees a session stuck in a pattern.
-# Hashes only, because the tool results must not leave the job; one that could not be taken is replaced by an empty one, which shows no pattern, and it is replaced by a rename like the progress report.
-# The builder can change the stream too, so a forged actions report can only stop its own build early, as hiding progress can.
+# Its further lines are the actions: for each of the session's last 12 tool calls and results in the stream, oldest first, a line of its kind and git's hash of its text, read from at most the stream's last 4 MiB, so the watch sees a session stuck in a pattern.
+# They are read before the second line and published in the same file, because a watch that read them from a file of their own could pair new actions with an older idle line while a check has started: a stuck pattern the check already broke would stop it.
+# Hashes only, because the tool results must not leave the job; actions that could not be taken are left out, which shows no pattern.
+# The builder can change the stream too, so forged actions can only stop its own build early, as hiding progress can.
 # It reports only while this script runs, because a script killed before it ends the reporter would otherwise leave it running outside the container, as in the tests.
 # A process's age is told by the start /proc gives it against the start of an awk run for the purpose, both in clock ticks of 100 a second (USER_HZ, fixed for user space), because /proc/uptime can count from another start in a container.
 reporter=''
@@ -381,14 +506,13 @@ if [ -n "$usage_awk" ] && [ -r /proc/self/stat ]; then
         bound=4194304
         actions() {
             "$timeout" -k 1 20 tail -c "$((bound + 1))" -- "$stream" 2> /dev/null | LC_ALL=C "$timeout" -k 1 20 "$awk" -v bound="$bound" -v folder="$work" "$steps" > "$work/actions.kinds" 2> /dev/null || return 1
-            : > "$out/actions.next" || return 1
+            : > "$work/progress.actions" || return 1
             at=0
             while IFS= read -r kind; do
                 at=$((at + 1))
                 hash="$("$timeout" -k 1 20 "$git" hash-object --no-filters --stdin < "$work/actions.$at")" || return 1
-                printf "%s %s\n" "$kind" "$hash" >> "$out/actions.next" || return 1
+                printf "%s %s\n" "$kind" "$hash" >> "$work/progress.actions" || return 1
             done < "$work/actions.kinds"
-            mv -f -- "$out/actions.next" "$out/actions"
         }
         stripped() {
             case "$1" in
@@ -433,11 +557,11 @@ if [ -n "$usage_awk" ] && [ -r /proc/self/stat ]; then
                     break
                 fi
             done
-            printf "%s\n%s\n" "$fingerprint" "$command" > "$out/progress.next" && mv -f -- "$out/progress.next" "$out/progress" || return 1
+            { printf "%s\n%s\n" "$fingerprint" "$command" && cat -- "$work/progress.actions"; } > "$out/progress.next" && mv -f -- "$out/progress.next" "$out/progress" || return 1
             last="$fingerprint"
         }
         while kill -0 "$script" 2> /dev/null; do
-            actions || { : > "$out/actions.next" && mv -f -- "$out/actions.next" "$out/actions"; }
+            actions || : > "$work/progress.actions"
             report || { printf "%s\nidle\n" "$last" > "$out/progress.next" && mv -f -- "$out/progress.next" "$out/progress"; }
             sleep 10
         done

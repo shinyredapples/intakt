@@ -94,14 +94,21 @@ final class BuildJobObserverTest extends TestCase
     {
         $report = 'call '.str_repeat('a', 40)."\nresult ".str_repeat('b', 64)."\ncall ".str_repeat('c', 40)."\nerror ".str_repeat('d', 40)."\n";
 
-        self::assertEquals([new ToolStep(str_repeat('a', 40), str_repeat('b', 64), false), new ToolStep(str_repeat('c', 40), str_repeat('d', 40), true)], $this->observedRunning([RunBuildJob::ACTIONS => $report])->untrusted->steps->steps);
+        self::assertEquals([new ToolStep(str_repeat('a', 40), str_repeat('b', 64), false), new ToolStep(str_repeat('c', 40), str_repeat('d', 40), true)], $this->observedRunning([RunBuildJob::PROGRESS => "\nidle\n".$report])->untrusted->steps->steps);
+    }
+
+    public function testTheStepsAndTheRunningCommandOfOneReportAreReadTogether(): void
+    {
+        $untrusted = $this->observedRunning([RunBuildJob::PROGRESS => str_repeat('e', 40)."\nrunning\ncall ".str_repeat('a', 40)."\nresult ".str_repeat('b', 40)."\n"])->untrusted;
+
+        self::assertEquals([str_repeat('e', 40), true, [new ToolStep(str_repeat('a', 40), str_repeat('b', 40), false)]], [$untrusted->contentFingerprint, $untrusted->checkRunning, $untrusted->steps->steps]);
     }
 
     public function testAnActionsReportOfTwelveLinesIsRead(): void
     {
         $report = str_repeat('call '.str_repeat('a', 40)."\nresult ".str_repeat('b', 40)."\n", 6);
 
-        self::assertCount(6, $this->observedRunning([RunBuildJob::ACTIONS => $report])->untrusted->steps->steps);
+        self::assertCount(6, $this->observedRunning([RunBuildJob::PROGRESS => "\nidle\n".$report])->untrusted->steps->steps);
     }
 
     #[TestWith(['thirteen lines', "call aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nresult bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nresult bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nresult bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nresult bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nresult bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nresult bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nresult bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nresult bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nresult bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nresult bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\ncall aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nresult bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"])]
@@ -110,19 +117,26 @@ final class BuildJobObserverTest extends TestCase
     #[TestWith(['an uppercase fingerprint', "call AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nresult bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"])]
     #[TestWith(['no final line break', "call aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nresult bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"])]
     #[TestWith(['tool output', "call aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nresult bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nPASSED\n"])]
-    public function testAMalformedActionsReportShowsNoSteps(string $form, string $report): void
+    public function testMalformedActionsInTheProgressReportShowNoStepsAndNoRunningCommand(string $form, string $report): void
     {
-        self::assertSame([], $this->observedRunning([RunBuildJob::ACTIONS => $report])->untrusted->steps->steps, $form);
+        $untrusted = $this->observedRunning([RunBuildJob::PROGRESS => "\nrunning\n".$report])->untrusted;
+
+        self::assertSame([[], false], [$untrusted->steps->steps, $untrusted->checkRunning], $form);
     }
 
-    public function testARunningJobWithoutAnActionsReportShowsNoSteps(): void
+    public function testAProgressReportWithoutActionsShowsNoSteps(): void
+    {
+        self::assertSame([], $this->observedRunning([RunBuildJob::PROGRESS => "\nidle\n"])->untrusted->steps->steps);
+    }
+
+    public function testARunningJobWithoutAProgressReportShowsNoSteps(): void
     {
         self::assertSame([], $this->observedRunning([])->untrusted->steps->steps);
     }
 
-    public function testAJobThatEndedShowsNoStepsWhateverItsActionsReportSays(): void
+    public function testAJobThatEndedShowsNoStepsWhateverItsProgressReportSays(): void
     {
-        self::assertSame([], $this->observed([RunBuildJob::ACTIONS => 'call '.str_repeat('a', 40)."\nresult ".str_repeat('b', 40)."\n"])->untrusted->steps->steps);
+        self::assertSame([], $this->observed([RunBuildJob::PROGRESS => "\nidle\ncall ".str_repeat('a', 40)."\nresult ".str_repeat('b', 40)."\n"])->untrusted->steps->steps);
     }
 
     protected function setUp(): void
