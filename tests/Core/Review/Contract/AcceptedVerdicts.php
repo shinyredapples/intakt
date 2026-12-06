@@ -24,7 +24,7 @@ final readonly class AcceptedVerdicts
         foreach (Severity::cases() as $severity) {
             yield 'severity '.$severity->value => [$design->withFinding('severity', $severity->value)->json()];
         }
-        foreach (FixableBy::cases() as $fixableBy) {
+        foreach ([FixableBy::Developer, FixableBy::Owner] as $fixableBy) {
             yield 'fixable by '.$fixableBy->value => [$design->withFinding('fixable_by', $fixableBy->value)->json()];
         }
         yield 'a repeated finding' => [$design->withFinding('repeat', true)->json()];

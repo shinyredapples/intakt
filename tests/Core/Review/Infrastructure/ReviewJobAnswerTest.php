@@ -9,7 +9,7 @@ use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
 use Intakt\Core\Review\Infrastructure\ReportedUsage;
 use Intakt\Core\Review\Infrastructure\ReviewJob;
 use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
-use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
+use Intakt\Core\Review\Infrastructure\UnreadableJobAnswer;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -20,7 +20,7 @@ use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 #[CoversClass(ReviewJobAnswer::class)]
 #[CoversClass(ClaudeCodeJobEvents::class)]
 #[CoversClass(ReportedUsage::class)]
-#[CoversClass(ReviewJobFailure::class)]
+#[CoversClass(UnreadableJobAnswer::class)]
 #[UsesClass(ReviewJob::class)]
 final class ReviewJobAnswerTest extends TestCase
 {
@@ -51,7 +51,7 @@ final class ReviewJobAnswerTest extends TestCase
         try {
             ReviewJobAnswer::read(Provider::ClaudeCode, $output, strval(...));
             self::fail('A failed answer was taken as one.');
-        } catch (ReviewJobFailure $failure) {
+        } catch (UnreadableJobAnswer $failure) {
             self::assertSame([[100, 20]], array_map(static fn (TokenUsageInterface $part): array => [$part->getPromptTokens(), $part->getCompletionTokens()], $failure->usage));
         }
     }
@@ -91,7 +91,7 @@ final class ReviewJobAnswerTest extends TestCase
     #[DataProvider('unreadableClaudeCodeAnswers')]
     public function testAClaudeCodeAnswerThatIsNoSuccessfulResultIsRefused(string $output): void
     {
-        $this->expectException(ReviewJobFailure::class);
+        $this->expectException(UnreadableJobAnswer::class);
         $this->expectExceptionMessageIsOrContains('The reviewer\'s CLI claude_code gave no answer the review job can read.');
 
         ReviewJobAnswer::read(Provider::ClaudeCode, $output, strval(...));
@@ -131,12 +131,12 @@ final class ReviewJobAnswerTest extends TestCase
         $arguments = ini_set('zend.exception_ignore_args', '0');
         try {
             ReviewJobAnswer::read(Provider::ClaudeCode, $output, static fn (string $text): string => str_replace($plant, '[redacted]', $text));
-        } catch (ReviewJobFailure $failure) {
+        } catch (UnreadableJobAnswer $failure) {
         } finally {
             ini_set('zend.exception_ignore_args', (string) $arguments);
         }
 
-        self::assertInstanceOf(ReviewJobFailure::class, $failure);
+        self::assertInstanceOf(UnreadableJobAnswer::class, $failure);
         self::assertSame(15, $failure->usage[0]->getPromptTokens());
         self::assertStringNotContainsString('LANT-review-login', print_r($failure->getTrace(), true));
     }
@@ -157,7 +157,7 @@ final class ReviewJobAnswerTest extends TestCase
     #[DataProvider('unreadableCodexAnswers')]
     public function testACodexAnswerThatIsNoCompletedTurnWithAMessageIsRefused(string $output): void
     {
-        $this->expectException(ReviewJobFailure::class);
+        $this->expectException(UnreadableJobAnswer::class);
         $this->expectExceptionMessageIsOrContains('The reviewer\'s CLI codex gave no answer the review job can read.');
 
         ReviewJobAnswer::read(Provider::Codex, $output, strval(...));
@@ -165,7 +165,7 @@ final class ReviewJobAnswerTest extends TestCase
 
     public function testAnAnswerOfAProviderWithoutAReviewerCliIsRefused(): void
     {
-        $this->expectException(ReviewJobFailure::class);
+        $this->expectException(UnreadableJobAnswer::class);
 
         ReviewJobAnswer::read(Provider::Anthropic, '{"type":"result","is_error":false,"result":"looks fine"}', strval(...));
     }
@@ -294,7 +294,7 @@ final class ReviewJobAnswerTest extends TestCase
 
     public function testACutOffLastLineStillRefusesTheAnswer(): void
     {
-        $this->expectException(ReviewJobFailure::class);
+        $this->expectException(UnreadableJobAnswer::class);
 
         ReviewJobAnswer::read(Provider::ClaudeCode, '{"type":"result","is_error":false,"result":"fine"}'."\n".'{"type":"assis', strval(...));
     }
@@ -391,7 +391,7 @@ final class ReviewJobAnswerTest extends TestCase
     {
         try {
             ReviewJobAnswer::read($provider, $output, strval(...));
-        } catch (ReviewJobFailure) {
+        } catch (UnreadableJobAnswer) {
             return true;
         }
 

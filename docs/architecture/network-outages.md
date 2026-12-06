@@ -2,7 +2,7 @@
 
 ## In short
 
-While the network is offline, the start gate answers `offline` to a new review round, a queued reviewer and a watcher round; steps already running go on (#4360). The watcher looks at no heads, and failed head steps record nothing (#4361). A reviewer step ending without a result is interrupted, not failed (#2839).
+While the network is offline, the start gate answers `offline` to a new review round, a queued reviewer and a watcher round; steps already running go on (#4360). The watcher looks at no heads, and failed head steps record nothing (#4361). A reviewer step ending without a result is interrupted, not failed (#2839); a review job that failed or timed out still fails it (#4512).
 
 An outage is a wait: it counts no failure, grows no back-off and asks no one. The first passing check of a five-second poll resumes each interrupted step (#4451).
 
@@ -29,11 +29,11 @@ So a healthy tick probes once for the watcher's own check; each round start also
 
 ## The classification
 
-A reviewer step counts as interrupted only when both signals hold: the agent ended without a result, and `Connectivity::reachability()` ([Connectivity check](outage.md)) reports `Reachability::Offline` right after. The exception's class and the agent's own text never decide it.
+A reviewer step counts as interrupted only when both signals hold: the agent ended without a result, and `Connectivity::reachability()` ([Connectivity check](outage.md)) reports `Reachability::Offline` right after. Beyond the typed catches below, the exception's class and the agent's own text never decide it.
 
 The rule lives in `ReviewWithReviewerHandler`, and only `isOffline()` there asks `Connectivity`. An agent ends without a result in two ways:
 
-- `Vendor::review()` throws something the typed catches do not take, and the handler's last catch (`Throwable`) calls `recordEndedWithoutResult()`. The typed catches keep their own outcomes: a rate limit or a busy account queues the reviewer again, `NoProviderLeft` blocks it, a full account moves it to another account, and `VerdictUnreadable` fails it, because the agent did answer.
+- `Vendor::review()` throws something the typed catches do not take, and the handler's last catch (`Throwable`) calls `recordEndedWithoutResult()`. The typed catches keep their own outcomes: a rate limit or a busy account queues the reviewer again, `NoProviderLeft` blocks it, a full account moves it to another account, `VerdictUnreadable` fails it, because the agent did answer, and `ReviewJobFailed` fails it in its fixed words, because Intakt saw its review job fail or time out.
 - `Vendor::review()` returns Intakt's own blocked verdict for a cut stream (`Verdict::isCutBeforeItsResult()`). `SymfonyAiVendor` turns a Claude Code or Codex CLI that exits before its final result into that verdict. Online, it is recorded as before.
 
 "Ended without a result" means any throw from `Vendor::review()` that the typed catches do not take, including one before the agent starts (for example a refused usage reservation), so an interruption does not prove that an agent ran. Telling the two apart needs a new signal on the `Vendor` contract, which belongs to the watcher and resume part of #1284.
@@ -46,6 +46,7 @@ flowchart TD
     brief --> call["Vendor::review()"]
     call -->|result| verdict["recordVerdict(): Verdict"]
     call -->|"rate limit, busy, no provider, account out, unreadable"| own["their own outcome, as before"]
+    call -->|"failed or timed-out review job"| jobFailed["recordFailure(): Failed in fixed words"]
     call -->|"any other throw"| ask{"isOffline()"}
     call -->|"cut-stream verdict"| askCut{"isOffline()"}
     ask -->|Online| failed["recordFailure(): Failed, reviewer_failed"]
@@ -121,6 +122,34 @@ A database that reads only committed rows, such as PostgreSQL, can take a newer 
 When the network drops again before a worker takes the resume, the start gate refuses it. For an interrupted reviewer, `StartGateWait` then calls `ReviewerLeases::recordInterruptedAgain()`: on the locked row, the interruption count goes up by one and `outage_began` and `step_interrupted` are written. The message is not queued again with the gate's delay, so a flapping network leaves no delayed copies; the next passing poll resumes the new interruption.
 
 A step interrupted after the poll read the outage open, and before it wrote `outage_ended`, still waits, so the next poll checks and resumes it. Tests: `ResumeInterruptedStepsHandlerTest`, `ResumeOnTheDatabaseTest` (the rollback, a refused resume, a flapping network), `ResumeScheduleTest`, `InterruptedReviewersTest`, and `DoctrineLedgerTest` for the one-row read.
+
+```mermaid
+flowchart TD
+    poll["ResumeSchedule: every 5 seconds"] --> lock{"lock free?"}
+    lock -->|no| none["nothing"]
+    lock -->|yes| read["open outage or waiting steps?"]
+    read -->|neither| none
+    read -->|yes| ask{"Connectivity::reachability()"}
+    ask -->|Offline| wait["write nothing, wait for the next poll"]
+    ask -->|Online| again{"outage state unchanged?"}
+    again -->|no| none
+    again -->|yes| open{"an outage is open?"}
+    open -->|yes| ended["outage_ended"]
+    open -->|no| each
+    ended --> each["for each waiting step"]
+    each --> queue["InterruptedSteps::resume(): queue the step"]
+    queue --> resumed["step_resumed"]
+    resumed --> take["a worker takes it: same worktree, stored session"]
+```
+
+## The build job's contract
+
+The build job does not exist yet; a later part of #1284 writes it against these rules, which the shared parts already hold. `InterruptedStepContractTest` checks the poll's side.
+
+- **Stored first:** the build job stores its agent session id with the step before the agent starts, so an interruption always finds the id the agent used, or none.
+- **Left as it was:** an interrupted build keeps its work branch and worktree untouched. Nothing cleans, resets or removes them while it waits.
+- **Resumed in place:** the resume runs in that same worktree with the stored id. It is handed back unchanged, `null` when none was stored, and never replaced by a made-up one.
+- **Only the check:** a step is resumed on the passing check, once per interruption, never on a timer and never from the agent's text.
 
 ## What does not happen yet
 
