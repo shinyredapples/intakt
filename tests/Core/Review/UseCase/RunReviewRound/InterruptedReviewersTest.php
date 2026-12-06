@@ -50,11 +50,6 @@ final class InterruptedReviewersTest extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer());
     }
 
-    private function reviewers(): InterruptedReviewers
-    {
-        return new InterruptedReviewers($this->fixture->entities, $this->fixture->bus);
-    }
-
     // The agent stores its session and the network goes while it runs, as in OutageInterruptionTest, so the reviewer ends interrupted.
     private function interruptOneReviewer(): string
     {
@@ -68,5 +63,10 @@ final class InterruptedReviewersTest extends KernelTestCase
         }));
 
         return $id;
+    }
+
+    private function reviewers(): InterruptedReviewers
+    {
+        return new InterruptedReviewers($this->fixture->entities, $this->fixture->bus);
     }
 }

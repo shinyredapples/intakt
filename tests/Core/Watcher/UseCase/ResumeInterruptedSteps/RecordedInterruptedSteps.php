@@ -8,7 +8,7 @@ use Intakt\Core\Review\Contract\InterruptedStep;
 use Intakt\Core\Review\Contract\InterruptedSteps;
 use Override;
 
-// Stands in for Review's reviewers: a test lists the waiting steps, and the resumed list shows each resume sent.
+// Records each resume instead of queueing it, because the handler test must see what was sent without a database or a worker.
 final class RecordedInterruptedSteps implements InterruptedSteps
 {
     /** @var list<InterruptedStep> */

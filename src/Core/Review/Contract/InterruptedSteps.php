@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Contract;
 
-// The watcher resumes the steps once the network is back, and only Review knows which reviewers wait and how to deliver one again.
+// A contract, because the watcher resumes the steps once the network is back, while only Review knows which reviewers wait and how to deliver one again.
 interface InterruptedSteps
 {
     /**

@@ -181,7 +181,7 @@ final class ResumeInterruptedStepsHandlerTest extends TestCase
             $this->connectivity,
             $this->locks,
             DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]),
-            new MockClock(new DateTimeImmutable(self::NOW)),
+            new MockClock(new DateTimeImmutable('2026-12-06T10:00:00+00:00')),
         );
 
         $handler();

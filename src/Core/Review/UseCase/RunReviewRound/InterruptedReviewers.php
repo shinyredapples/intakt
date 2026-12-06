@@ -27,7 +27,7 @@ final readonly class InterruptedReviewers implements InterruptedSteps
     {
         $reviewers = $this->entities->getRepository(RoundReviewer::class)->findBy(['state' => ReviewerState::Interrupted]);
 
-        return array_values(array_map(static fn (RoundReviewer $reviewer): InterruptedStep => new InterruptedStep($reviewer->id()->toRfc4122(), $reviewer->agentSessionId(), $reviewer->interruptions()), $reviewers));
+        return array_map(static fn (RoundReviewer $reviewer): InterruptedStep => new InterruptedStep($reviewer->id()->toRfc4122(), $reviewer->agentSessionId(), $reviewer->interruptions()), $reviewers);
     }
 
     // The message a queued reviewer gets, because taking an interrupted reviewer already resumes it on its locked row, with its session and no restart used.
