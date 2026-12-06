@@ -13,7 +13,7 @@ It is for developers who let an AI agent write code and want a second opinion be
 
 ## The cast
 
-You will meet these characters on the dashboard, each where its job happens.
+You will meet these characters on the dashboard. Each one stands where its job happens.
 
 - <picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/images/mascot/octopus-conducting-dark-144.webp"><img src="../../assets/images/mascot/octopus-conducting-light-144.webp" alt="The octopus with its baton" width="48" height="48"></picture> **The octopus.** Conducts. It runs the review and shows up when nothing else is happening.
 - <picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/images/characters/code_reviewer-dark.webp"><img src="../../assets/images/characters/code_reviewer-light.webp" alt="A meerkat with a magnifying glass" width="48" height="48"></picture> **The meerkat, code reviewer.** Reads your change and reports what is wrong with it.
@@ -26,7 +26,7 @@ You will meet these characters on the dashboard, each where its job happens.
 ## The chapters
 
 1. [Meet Intakt](01-meet-intakt.md): what one review does, and why you might trust it.
-2. [The first five minutes](02-the-first-five-minutes.md): start Intakt, see what runs inside, replay a review, no key needed.
+2. [The first five minutes](02-the-first-five-minutes.md): start Intakt and watch a recorded review, no key needed.
 3. [Your first real review](03-your-first-real-review.md): add a key and watch the reviewers at work.
 4. [Reading the verdict](04-reading-the-verdict.md): the owl's call, the list To fix, and what a finding tells you.
 5. [Let your agent drive](05-let-your-agent-drive.md): Claude Code starts the review, fixes, and asks again.

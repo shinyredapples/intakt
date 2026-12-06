@@ -63,6 +63,22 @@ final class EntrypointProcessesTest extends TestCase
         self::assertContains('--concurrency=2', $this->childArguments()[$async]);
     }
 
+    public function testTheOneAsyncConsumerFetchesOneMessageAtATimeSoALimitHidesNoMessageItNeverStarted(): void
+    {
+        $this->startEntrypoint();
+        $async = (int) array_search('async', $this->waitForProcesses(['web' => 1, 'async' => 1, 'scheduler_watcher' => 1]), true);
+
+        self::assertContains('--fetch-size=1', $this->childArguments()[$async]);
+    }
+
+    public function testNoAsyncConsumerStartsWhenTheConsumerCountIsZero(): void
+    {
+        $this->startEntrypoint(environment: ['MESSENGER_CONSUMERS' => '0']);
+        $processes = $this->waitForProcesses(['web' => 1, 'scheduler_watcher' => 1]);
+
+        self::assertSame(['web' => 1, 'scheduler_watcher' => 1], array_count_values($processes));
+    }
+
     public function testTheSchedulerConsumerHandlesOneMessageAtATime(): void
     {
         $this->startEntrypoint();

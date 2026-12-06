@@ -58,7 +58,7 @@ final class ConsumerProcess
      */
     public static function command(int $concurrency): array
     {
-        return ['php', 'bin/console', 'messenger:consume', 'async', '--concurrency='.$concurrency, '--memory-limit='.self::MEMORY_LIMIT_MB.'M', '--time-limit=3600', '--quiet'];
+        return ['php', 'bin/console', 'messenger:consume', 'async', '--concurrency='.$concurrency, '--fetch-size=1', '--memory-limit='.self::MEMORY_LIMIT_MB.'M', '--time-limit=3600', '--quiet'];
     }
 
     // Beside the entrypoint's options, because the image sets no message limit and a journey sets a low one only to see a consumer end on it.
