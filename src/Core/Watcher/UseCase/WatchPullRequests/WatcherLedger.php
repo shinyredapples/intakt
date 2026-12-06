@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Review\Contract\BootOutcome;
 use Intakt\Core\Watcher\Contract\FailingMain;
 use Intakt\Core\Watcher\Contract\FailingMains;
@@ -111,6 +113,12 @@ final readonly class WatcherLedger
     public function mainBootFailed(BootKey $key, BootOutcome $outcome): void
     {
         $this->append(LedgerEventKind::MainBootFailed, ['project' => $key->project, 'main' => $key->main->hash, 'tool_fingerprint' => $key->toolFingerprint, 'reason' => $outcome->reason]);
+    }
+
+    // The first passing check ends the outage, as the online state; the offline state was written by the step that met it.
+    public function outageEnded(DateTimeImmutable $now): void
+    {
+        $this->append(LedgerEventKind::OutageEnded, ['reachability' => Reachability::Online->value, 'since' => $now->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM)]);
     }
 
     public function headBootSkipped(string $project, HeadDecision $green): void

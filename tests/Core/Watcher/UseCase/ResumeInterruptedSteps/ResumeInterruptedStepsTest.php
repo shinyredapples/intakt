@@ -1,0 +1,142 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Watcher\UseCase\ResumeInterruptedSteps;
+
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Outage\Contract\Reachability;
+use Intakt\Core\Outage\Contract\StepResumed;
+use Intakt\Core\Review\Contract\InterruptedStep;
+use Intakt\Core\Review\Infrastructure\ResumedInterruptions;
+use Intakt\Core\Review\Infrastructure\StoredInterruptedSteps;
+use Intakt\Core\Review\UseCase\ResumeInterruptedStep\ResumeInterruptedStepHandler;
+use Intakt\Core\Watcher\UseCase\ResumeInterruptedSteps\ResumeInterruptedSteps;
+use Intakt\Core\Watcher\UseCase\ResumeInterruptedSteps\ResumeInterruptedStepsHandler;
+use Intakt\Core\Watcher\UseCase\ResumeInterruptedSteps\ResumeInterruptedStepsSchedule;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
+use Intakt\Tests\Support\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Scheduler\RecurringMessage;
+
+#[Group('persistence')]
+#[CoversClass(ResumeInterruptedStepsHandler::class)]
+#[CoversClass(ResumeInterruptedStepsSchedule::class)]
+#[CoversClass(ResumeInterruptedStepHandler::class)]
+#[CoversClass(StoredInterruptedSteps::class)]
+#[CoversClass(ResumedInterruptions::class)]
+#[UsesClass(WatcherLedger::class)]
+#[UsesClass(InterruptedStep::class)]
+#[UsesClass(StepResumed::class)]
+#[UsesClass(ResumeInterruptedSteps::class)]
+#[UsesClass(ResumeFixture::class)]
+final class ResumeInterruptedStepsTest extends KernelTestCase
+{
+    private RoundFixture $rounds;
+    private ResumeFixture $task;
+
+    public function testThePollDoesNotProbeWhenNoStepIsInterrupted(): void
+    {
+        $this->rounds->start(1);
+
+        $this->task->poll();
+
+        self::assertSame(0, $this->rounds->connectivity->asked);
+        self::assertSame([], $this->kindsAfterStart());
+    }
+
+    public function testAnOfflineProbeResumesNothingAndWritesNoLedgerRow(): void
+    {
+        $this->interruptOne();
+        $before = $this->rounds->ledgerKinds();
+        $this->rounds->connectivity->answer = Reachability::Offline;
+
+        $this->task->poll();
+
+        self::assertSame($before, $this->rounds->ledgerKinds());
+        self::assertCount(1, $this->rounds->bus->messages);
+    }
+
+    public function testTheFirstPassingCheckWritesOutageEndedOnceAndStepResumedPerStep(): void
+    {
+        $id = $this->interruptOne();
+        $this->rounds->connectivity->answer = Reachability::Online;
+
+        $this->task->poll();
+
+        $kinds = $this->rounds->ledgerKinds();
+        self::assertSame(1, count(array_keys($kinds, LedgerEventKind::OutageEnded, true)));
+        self::assertSame(1, count(array_keys($kinds, LedgerEventKind::StepResumed, true)));
+        self::assertSame($id, $this->rounds->bus->messages[1]->reviewerId);
+        self::assertCount(2, $this->rounds->bus->messages);
+    }
+
+    public function testAStepWaitingForItsWorkerIsNotResumedAgainByTheNextPoll(): void
+    {
+        $this->interruptOne();
+        $asked = $this->rounds->connectivity->asked;
+        $this->rounds->connectivity->answer = Reachability::Online;
+
+        $this->task->poll();
+        $this->task->poll();
+        $this->task->poll();
+
+        $kinds = $this->rounds->ledgerKinds();
+        self::assertSame(1, count(array_keys($kinds, LedgerEventKind::OutageEnded, true)));
+        self::assertCount(2, $this->rounds->bus->messages);
+        self::assertSame($asked + 1, $this->rounds->connectivity->asked);
+    }
+
+    public function testAStepInterruptedAgainAfterItsResumeIsResumedAgain(): void
+    {
+        $id = $this->interruptOne();
+        $this->rounds->connectivity->answer = Reachability::Online;
+        $this->task->poll();
+        $this->rounds->connectivity->answer = Reachability::Offline;
+        $this->rounds->deliver($this->rounds->bus->messages[1], new InterruptingVendor());
+        $this->rounds->connectivity->answer = Reachability::Online;
+        self::assertSame(2, $this->rounds->reviewer($id)->interruptions());
+
+        $this->task->poll();
+
+        self::assertCount(3, $this->rounds->bus->messages);
+        self::assertSame(2, count(array_keys($this->rounds->ledgerKinds(), LedgerEventKind::StepResumed, true)));
+    }
+
+    public function testTheScheduleSendsOneResumeTaskAtItsInterval(): void
+    {
+        $schedule = new ResumeInterruptedStepsSchedule()->getSchedule();
+
+        $messages = $schedule->getRecurringMessages();
+
+        self::assertCount(1, $messages);
+        self::assertInstanceOf(RecurringMessage::class, $messages[0]);
+    }
+
+    protected function setUp(): void
+    {
+        $this->rounds = new RoundFixture(self::getContainer());
+        $this->task = new ResumeFixture($this->rounds);
+    }
+
+    private function interruptOne(): string
+    {
+        $this->rounds->start(1);
+        $id = $this->rounds->bus->messages[0]->reviewerId;
+        $this->rounds->connectivity->answer = Reachability::Offline;
+        $this->rounds->deliver($this->rounds->bus->messages[0], new InterruptingVendor());
+
+        return $id;
+    }
+
+    /**
+     * @return list<LedgerEventKind>
+     */
+    private function kindsAfterStart(): array
+    {
+        return array_values(array_filter($this->rounds->ledgerKinds(), static fn (LedgerEventKind $kind): bool => LedgerEventKind::OutageEnded === $kind || LedgerEventKind::StepResumed === $kind));
+    }
+}
