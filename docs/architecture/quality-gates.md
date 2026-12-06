@@ -286,7 +286,9 @@ A route whose class the console cannot load gets a finding that asks for an exis
 - an unresolved name outside `Intakt\`, such as an unknown service ID;
 - a route without a `_controller` default.
 
-A route with a `_controller` under the name of a route an attribute load gave, whose `Route` object no attribute load gave under that name, replaces it. It is refused whatever it repeats or changes (an exact repeat, another default, the attribute's bare path under a prefixed import), with `Route "x" replaces a route an attribute import loaded under the same name`, but only when no other rule refused it. A second import of the same class gives new objects and replaces nothing.
+A route with a `_controller` under the name of a route an attribute load gave, whose `Route` object no attribute load gave under that name, replaces it. It is refused whatever it repeats or changes (an exact repeat, another default, the attribute's bare path under a prefixed import), with `Route "x" replaces a route an attribute import loaded under the same name`, but only when no other rule refused it.
+
+A second import of the same class gives new objects and replaces nothing.
 
 An attribute import with a `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own. A host, condition or HTTP method that a config import adds is not judged, except a host that holds `{_controller}`, which is refused as above.
 
