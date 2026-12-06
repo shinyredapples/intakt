@@ -23,6 +23,8 @@ flowchart TD
 | **The branch archive** | the last commit of every branch Intakt deleted, one small repository per project | the commits are gone for good: it is part of the backup and is not rebuilt from GitHub |
 | **Caches** | images and downloads | nothing: rebuilt, just slower once |
 
+**Getting a deleted branch back:** `bin/console intakt:branches:restore <project> <branch>` pushes its last kept commit back under the same name, never over a branch that exists.
+
 **What is not in Intakt:** your code, issues, pull requests, reviews and approvals all live on GitHub (or Gitea). Intakt never holds the only copy of anything of yours.
 
 ## What Intakt keeps and for how long
@@ -68,14 +70,14 @@ A new version of Intakt may change how its database is laid out. It does that by
 
 The steps above are how you upgrade today. Planned: Intakt updates itself, with the old and the new version running side by side on the same data for a while, and running jobs finish on the version they started on ([draining and updates](the-engine-room.md#draining-and-updates)). A new version then only adds data the old one ignores, so going back to the old version needs no copy and loses nothing recorded since. Each version says which older versions it can be installed from directly; that range is its rollback window, and every version in it is tested on the data the new one writes before the new one is published. An install older than that takes the versions in between first, one full update at a time, so it never goes back to a version that was not tested.
 
-Planned: a version that changes stored data so the old version could not read it says so, and only that kind of update pauses all work while it switches. Such an update first copies the data, and if it fails before work resumes, Intakt goes back to the old version on that copy. So its rollback window is empty, but it still says which older versions it can be installed from: an install older than that takes the versions in between first, then this one.
+Planned: a version that changes stored data so the old version could not read it says so, and only that kind of update pauses all work while it switches. Such an update first copies the data, and if it fails before work resumes, Intakt goes back to the old version on that copy. Its rollback window is empty; an install older than its stated range takes the versions in between first.
 
 Intakt's own changes are checked this way: the version before it writes data, the new version starts on a copy of that data and must read the same, and the version before it starts again on the untouched original. A change is checked before it is merged when it touches the database migrations (`migrations/`), a stored class, the image's own build files (the `Dockerfile` at the top of the repository and anything under `docker/`) or the locked dependencies (`composer.lock`). An ordinary change to the application also rebuilds the image, but that alone does not run the check before merge. Every change, including that one, is checked on the main branch right after it is merged.
 
 ## Moving to another machine
 
 1. Pause Intakt and wait until nothing is running.
-2. Stop the old container (`docker stop intakt`), so nothing writes to the volume while you copy it and the pause can't run out and start new work.
+2. Stop the old container (`docker stop intakt`), so nothing writes to the volume while you copy it and the pause cannot run out.
 3. Copy the data volume to the new machine.
 4. Start Intakt there with the same volume; it picks up where it stopped.
 5. Remove the old container, so two copies never run against the same repositories.
@@ -84,7 +86,7 @@ Intakt's own changes are checked this way: the version before it writes data, th
 
 1. Pause Intakt; let running jobs finish.
 2. Stop and remove the container, and delete the data volume (and its backups, if you no longer want them).
-3. On GitHub, uninstall and delete Intakt's App, so nothing holds access to your repositories any more.
+3. On GitHub, uninstall and delete Intakt's App.
 4. Log out the AI subscriptions or revoke the API keys you gave it.
 
 Branches Intakt created and pull requests it opened stay on GitHub until you delete them; its comments stay too, signed by its App.

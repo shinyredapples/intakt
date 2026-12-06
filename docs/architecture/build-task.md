@@ -71,6 +71,8 @@ A run whose steps all pass ends after the pull request, with `last` the `pull_re
 
 One run builds one task, so a run for an issue that already has an open pull request of this install is refused at the `task` step (#2299).
 
+A later run's build job counts the earlier ones: just before the job starts, `BuildTask` reads `EarlierBuildJobs::of(<the run>)` and hands the `TaskSoFar` to the job on `BuildJob::$earlier`, which the watch adds to the job's own time and tokens for the per-task total ([Earlier build jobs](build-allowance.md#earlier-build-jobs)).
+
 `OpenPullRequestOfTask` reads, in one `Ledger::readOfKindsMentioning()` in ledger order, the task's `build_step_ended` events (the task as the payload spells it) and the `branch_pushed` events (`"head":`); the decoded `project`, `task`, `step` and `outcome` decide. It takes the `change` of every passed `pull_request` event of the task, of any earlier run.
 
 It also takes the pushes of every passed `push` event of the task: its `branch` and `head`. A row recorded before the push row named both is tied to the project's `branch_pushed` events since the previous step row of its run, only those of its `branch` when it names one. Its own push is among them, because the run records the step as soon as the push returns.
