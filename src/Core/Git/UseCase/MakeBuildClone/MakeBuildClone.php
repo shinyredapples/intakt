@@ -60,9 +60,11 @@ final readonly class MakeBuildClone
             if ($this->mirrorHolds($mirror, $task)) {
                 $this->fetch($directory, $mirror, '+'.$task.':'.$task);
             } else {
+                $this->refuseAMissingBranchAskedToStartAtAHead($directory, $task, $branch->head);
                 $this->startAtMain($directory, $task, $main);
             }
 
+            $this->requireHead($directory, $task, $branch->head);
             $this->addSource($directory, $mirror, $source);
             $this->checkOut($directory);
             // Boundary: removes the half-made clone and rethrows, because a clone that failed half-way must never be taken for a build clone.
@@ -219,9 +221,31 @@ final readonly class MakeBuildClone
         return $this->run($this->inMirror($mirror, ['show-ref', '--verify', '--quiet', $ref]))->isSuccessful();
     }
 
+    // Because a branch asked for a head must exist: one deleted after main took that head would come back from main and pass.
+    private function refuseAMissingBranchAskedToStartAtAHead(string $directory, string $task, ?string $head): void
+    {
+        if (null !== $head) {
+            throw BuildCloneNotMade::at($directory, sprintf('the mirror holds no branch %s at the head %s the build was asked to start at', substr($task, strlen(self::BRANCHES)), $head));
+        }
+    }
+
     private function startAtMain(string $directory, string $task, string $main): void
     {
         $this->mustRun($this->hardened->call($directory, 'update-ref', $task, $main), $directory);
+    }
+
+    // Read in the clone after the fetch, because the mirror can move before it, and a build must never start at a later head.
+    private function requireHead(string $directory, string $task, ?string $head): void
+    {
+        if (null === $head) {
+            return;
+        }
+
+        $held = trim($this->mustRun($this->hardened->call($directory, 'rev-parse', '--verify', '--end-of-options', $task.'^{commit}'), $directory));
+
+        if ($held !== $head) {
+            throw BuildCloneNotMade::at($directory, sprintf('the branch %s is at %s, not at the head %s the build was asked to start at', substr($task, strlen(self::BRANCHES)), $held, $head));
+        }
     }
 
     private function addSource(string $directory, string $mirror, ?string $source): void

@@ -10,10 +10,14 @@ use Intakt\Core\Build\Contract\FailedCheck;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\ReworkRefusal;
+use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
+use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\AssembleReworkInput;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\BranchOfChange;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\DecideRework;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\OpenedByThisInstall;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkDecision;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkInput;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkPullRequestCommand;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRequest;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRuns;
@@ -31,6 +35,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Infrastructure\StoredChangeRequests;
 use Intakt\Core\Review\Infrastructure\StoredHeadActList;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -50,6 +55,8 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\SharedLockInterface;
 
 // On the container and its SQLite ledger, with the local git forge's listing of the change_opened rows and the recorded CI runs the install's test environment serves, so the wiring an install runs decides and counts.
 #[Group('persistence')]
@@ -75,6 +82,10 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(Decisions::class)]
 #[UsesClass(Rework::class)]
 #[UsesClass(FailedCheck::class)]
+#[UsesClass(BranchOfChange::class)]
+#[UsesClass(ReworkInput::class)]
+#[UsesClass(BuildTask::class)]
+#[UsesClass(BuildRun::class)]
 final class ReworkOnTheContainerTest extends KernelTestCase
 {
     private const array VARIABLES = ['REWORK_RECORDING' => 'rework-ci-runs.json', 'REWORK_THREAD' => 'rework-thread.json', 'BUILD_RECORDING' => 'rework-issues.json'];
@@ -84,6 +95,8 @@ final class ReworkOnTheContainerTest extends KernelTestCase
 
     /** @var array<string, mixed> */
     private array $savedEnv = [];
+
+    private ?SharedLockInterface $startLock = null;
 
     public function testARecordedPullRequestOfAnotherAuthorIsRefusedWithItsReason(): void
     {
@@ -119,11 +132,21 @@ final class ReworkOnTheContainerTest extends KernelTestCase
     {
         $tester = $this->rework(7);
 
-        self::assertSame("rework accepted: run 1 of 3\nrework input assembled: 0 findings in the act list, 1 other reviews, 1 failed checks\n", $tester->getDisplay());
+        self::assertStringStartsWith("rework accepted: run 1 of 3\nrework input assembled: 0 findings in the act list, 1 other reviews, 1 failed checks\n", $tester->getDisplay());
         $rows = [...$this->ledger()->readOfKind(LedgerEventKind::ReworkInputAssembled)];
         self::assertCount(1, $rows);
         $fields = PayloadFields::of($rows[0]);
         self::assertSame(['0', '1', '1'], [$fields->text('act_list'), $fields->text('other_reviews'), $fields->text('failed_checks')]);
+    }
+
+    // Only to the task step, because setUp() holds task 42's start lock; BuildTaskTest proves the later steps on git.
+    public function testTheContainersCommandStartsTheReworkRunOfThePullRequestsTask(): void
+    {
+        $display = $this->rework(7)->getDisplay();
+
+        self::assertStringEndsWith("failed checks\ntask failed: another run of this task is starting\n", $display);
+        $rows = array_values(array_filter([...$this->ledger()->readOfKind(LedgerEventKind::BuildStepEnded)], static fn (RecordedEvent $recorded): bool => 'run-1' !== PayloadFields::of($recorded)->text('run')));
+        self::assertSame([['42', 'task', 'failed']], array_map(static fn (RecordedEvent $recorded): array => [PayloadFields::of($recorded)->text('task'), PayloadFields::of($recorded)->text('step'), PayloadFields::of($recorded)->text('outcome')], $rows));
     }
 
     public function testAnotherReviewersTextReachesTheContainersPromptOnlyInsideItsFence(): void
@@ -165,6 +188,11 @@ final class ReworkOnTheContainerTest extends KernelTestCase
 
         self::bootKernel();
         EmptyDatabase::rowsIn(self::getContainer());
+        // Held for the whole test, so an accepted rework ends at its task step instead of reaching for a remote.
+        $locks = self::getContainer()->get(LockFactory::class);
+        self::assertInstanceOf(LockFactory::class, $locks);
+        $this->startLock = $locks->createLock(new BuildRun('acme', 42, 'held')->startLockKey(), ttl: null);
+        self::assertTrue($this->startLock->acquire(false));
         $this->opened(7, 'a', Opening::Created);
         $this->opened(8, 'b', Opening::Updated);
         $this->opened(9, 'c', Opening::Created);
@@ -172,6 +200,8 @@ final class ReworkOnTheContainerTest extends KernelTestCase
 
     protected function tearDown(): void
     {
+        $this->startLock?->release();
+
         foreach (array_keys(self::VARIABLES) as $name) {
             unset($_SERVER[$name], $_ENV[$name]);
 
@@ -201,7 +231,7 @@ final class ReworkOnTheContainerTest extends KernelTestCase
     {
         $kernel = self::$kernel ?? self::bootKernel();
         $tester = new CommandTester(new Application($kernel)->find('intakt:build:rework'));
-        $tester->execute(['project' => 'acme', 'number' => (string) $number], $verbose ? ['verbosity' => OutputInterface::VERBOSITY_VERBOSE] : []);
+        $tester->execute(['project' => 'acme', 'number' => (string) $number, '--remote' => sys_get_temp_dir().'/intakt-rework-remote', '--directory' => sys_get_temp_dir().'/intakt-rework-clone', '--image' => 'intakt-job-acme:1'], $verbose ? ['verbosity' => OutputInterface::VERBOSITY_VERBOSE] : []);
 
         return $tester;
     }
@@ -218,7 +248,7 @@ final class ReworkOnTheContainerTest extends KernelTestCase
         self::assertInstanceOf(BuilderPrompt::class, $prompts);
         $decision = $decide->decide($request);
         self::assertInstanceOf(OpenChange::class, $decision->change);
-        $brief = $assemble->assemble($request, $decision->change, $decision->failedChecks);
+        $brief = $assemble->assemble($request, $decision->change, $decision->failedChecks)->brief();
 
         $folder = sys_get_temp_dir().'/intakt-rework-job-'.bin2hex(random_bytes(6));
         $files = new Filesystem();

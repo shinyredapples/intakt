@@ -67,19 +67,39 @@ final readonly class PullRequestsOfTasks
      */
     public function allOf(string $project, IntakePlan $plan, array $tasks): array
     {
+        return $this->reworksAndAllOf($project, $plan, $tasks)['all'];
+    }
+
+    // Both from one read, because the queue ranks by the waits on every pull request a task has now and shows the lowest as its rework, and a second read would ask the forge twice per pull request.
+    /**
+     * @param list<QueuedIssue> $tasks
+     *
+     * @return array{reworks: array<int, BranchPullRequest>, all: array{of: array<int, list<int>>, closedBy: array<int, list<int>>}}
+     *
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     * @throws TrustNotChecked
+     */
+    public function reworksAndAllOf(string $project, IntakePlan $plan, array $tasks): array
+    {
         $open = $this->allOpenOf($project, $plan);
         $historyOf = $this->trustedHistoryReadOncePerPullRequest($project);
+        $reworks = [];
         $pullRequests = [];
         $closedBy = [];
         foreach ($tasks as $task) {
-            $found = array_filter($this->candidatesOf($task->number(), $plan, $open), $this->countsFor($task->number(), $plan, $historyOf));
+            $found = array_values(array_filter($this->candidatesOf($task->number(), $plan, $open), $this->countsFor($task->number(), $plan, $historyOf)));
+            if ([] !== $found) {
+                $reworks[$task->number()] = $found[0];
+            }
+
             foreach ($found as $pull) {
                 $pullRequests[$task->number()][] = $pull->number;
                 $closedBy[$pull->number] ??= $this->references->closedBy($historyOf($pull)->body ?? '');
             }
         }
 
-        return ['of' => $pullRequests, 'closedBy' => $closedBy];
+        return ['reworks' => $reworks, 'all' => ['of' => $pullRequests, 'closedBy' => $closedBy]];
     }
 
     // Checked against the tick's complete listing, because pages that shift while they are read can skip a pull request, and a skipped one would let its task be built afresh.
