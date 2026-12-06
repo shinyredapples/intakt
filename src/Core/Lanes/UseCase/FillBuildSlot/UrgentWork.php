@@ -33,6 +33,14 @@ final readonly class UrgentWork
         return $passedOver;
     }
 
+    // Null when the project offers no urgent task: a normal task here is one the listing did not hold, and a passed-over task offered again would loop for ever.
+    public function nextOf(string $project, PassedOverTasks $passedOver): ?Task
+    {
+        $task = $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task;
+
+        return true === $task?->isUrgent() && !$passedOver->contains($task->number) ? $task : null;
+    }
+
     // A listing comes back short when a held task's pull request cannot be read, which says nothing about the ready tasks, so the picks pass over the normal ones in memory only, one pick each, until the source offers urgent work, nothing, or a task already passed over.
     private function passingOverNormalPicksOf(string $project, PassedOverTasks $passedOver): PassedOverTasks
     {
@@ -43,13 +51,5 @@ final readonly class UrgentWork
         }
 
         return $passedOver;
-    }
-
-    // Null when the project offers no urgent task: a normal task here is one the listing did not hold, and a passed-over task offered again would loop for ever.
-    public function nextOf(string $project, PassedOverTasks $passedOver): ?Task
-    {
-        $task = $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task;
-
-        return true === $task?->isUrgent() && !$passedOver->contains($task->number) ? $task : null;
     }
 }
