@@ -17,7 +17,7 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 ## Why a build did not end in a pull request
 
 - **What you see:** a task has no pull request and the failure line alone does not tell you why.
-- **Why:** each build outcome that is not a merge records a cause. Four are built: `no_progress` and `ceiling` (a build stopped over its allowance), `failed_checks` (a refused bundle or a check that did not pass) and `conflict` (the branch conflicts with main, at the check or the push). A fifth, `question`, marks a task parked on a question.
+- **Why:** each build outcome that is not a merge records a cause. Five causes are recorded: `no_progress` and `ceiling` (a build stopped over its allowance), `failed_checks` (a refused bundle, a check that did not pass, or a bug fix without a regression test that fails on the old code), `conflict` (the branch conflicts with main, at the check or the push) and `question` (a task parked on a question).
 - **What to do:** run `php bin/console intakt:ledger:events` and find the `cause` in the `build_step_ended` row: for stops, failed checks and a conflict, in the row of the step that failed; for a question, in the `asked` build step just before `task_parked`. A failed clone, a mirror failure or a refused push records no cause.
 
 ## Intakt stops at start with "not a log level"

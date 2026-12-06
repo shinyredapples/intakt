@@ -122,7 +122,7 @@ final readonly class PrePushCheck
 
             $failure = $this->unprovenBy($runs);
 
-            return new PrePushResult($failure, null === $failure ? $runs : null);
+            return null === $failure ? new PrePushResult(null, $runs) : new PrePushResult($failure, null, cause: OutcomeCause::FailedChecks);
         }
 
         return new PrePushResult(null, null);

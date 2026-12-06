@@ -22,7 +22,7 @@ Each cause is set where the step produces the outcome, never guessed from the st
 |---|---|---|
 | `no_progress` | `OutcomeCause::ofStop()` for `BuildStopCause::NoProgress`, in `EndedStep::of()` and `ofBuildJob()` | `build_job` |
 | `ceiling` | the same mapping for `RunawayCeiling` and `PerTaskTotal` | `build_job` |
-| `failed_checks` | `HandBackCheck` for a refused bundle; `PrePushCheck` for a check job verdict that is not a pass or a conflict (`not-merged`, `not-applied`, `no-result`, failed) and for a refused hand-back | `hand_back_check`, `pre_push_check` |
+| `failed_checks` | `HandBackCheck` for a refused bundle; `PrePushCheck` for a check job verdict that is not a pass or a conflict (`not-merged`, `not-applied`, `no-result`, failed), for a refused hand-back, and for a bug head that adds no regression test or whose new test also passes on the base | `hand_back_check`, `pre_push_check` |
 | `conflict` | `PushStep` when the push reports `MainConflicts`; `PrePushCheck` for the `conflicts-with-main` check verdict | `push`, `pre_push_check` |
 | `question` | `ParkedTasks`, in the `asked` row written before `task_parked` | `build_job` |
 
