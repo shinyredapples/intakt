@@ -35,6 +35,13 @@ final class AdmissionDecisionTest extends TestCase
         self::assertSame(HeadAdmission::Pending, $this->admission(CiRunState::Succeeded, CiRunState::Unfinished));
     }
 
+    public function testAHeadWhoseRunHasGoneOnForADayStaysPendingSoItNeverReachesTheBootGate(): void
+    {
+        $run = new CiRun(new CiRunOrigin('checks', 'push', null), CiRunState::Unfinished, new DateTimeImmutable('2026-11-01T10:00:00+00:00'));
+
+        self::assertSame(HeadAdmission::Pending, new AdmissionDecision()->admissionOf(new CiState(new CommitId(str_repeat('a', 40)), [$run])));
+    }
+
     public function testAHeadWithoutRunsYetIsPending(): void
     {
         self::assertSame(HeadAdmission::Pending, $this->admission());
