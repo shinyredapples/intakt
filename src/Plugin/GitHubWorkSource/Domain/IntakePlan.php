@@ -41,6 +41,17 @@ final readonly class IntakePlan
         return [...$this->ready, ...array_map(static fn (HeldIssue $held): QueuedIssue => $held->issue, $this->held)];
     }
 
+    // An open task the listing shows without the eligibility label: the owner took it off, which parks its pull request where it stands.
+    /**
+     * @return list<int>
+     */
+    public function parkedTasks(): array
+    {
+        $tasks = array_map(static fn (QueuedIssue $task): int => $task->number(), $this->openTasks());
+
+        return array_values(array_diff($this->open, $tasks, $this->openPullRequests));
+    }
+
     // An open pull request stands for every task it is a pull request of (`$pullRequests['of']` maps each task to its open pull requests, by keyword or by branch), because waiting on it is waiting on them; those come from the pull requests read now with their authors' trust and branches, as the queue reads them, and not from the plan, whose closing links keep the trust of their listing. A pull request the later read found counts as one even when the listing did not show it open, because it may have opened or reopened after the listing. A task never waits on itself, so a wait on a pull request of the waiting task itself, one that closes it by keyword in the history just read (`$pullRequests['closedBy']`), is no wait at all, also when it closes other tasks too, as the queue ignores it; one that only sits on the waiting task's branch still stands for the other tasks it is a pull request of.
     /**
      * @param array{of: array<int, list<int>>, closedBy: array<int, list<int>>} $pullRequests

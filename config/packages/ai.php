@@ -39,6 +39,7 @@ use Intakt\Core\Disk\Infrastructure\DiskConfiguration;
 use Intakt\Core\Git\Contract\GitServices;
 use Intakt\Core\Git\Infrastructure\ProtectedPathsConfiguration;
 use Intakt\Core\Lanes\Contract\LanesServices;
+use Intakt\Core\Lanes\Infrastructure\HeadsInFlightConfiguration;
 use Intakt\Core\Lanes\Infrastructure\WeeklyShareConfiguration;
 use Intakt\Core\Maintainer\Contract\MaintainerServices;
 use Intakt\Core\Maintainer\Infrastructure\MaintainerConfiguration;
@@ -125,6 +126,7 @@ return static function (ContainerConfigurator $container): void {
     $reviewJobs = [];
     $sizeLimits = [];
     $weeklyShares = [];
+    $headsInFlight = [];
     $modes = [];
     $watches = [];
     $builds = [];
@@ -164,6 +166,12 @@ return static function (ContainerConfigurator $container): void {
             if (is_array($project) && array_key_exists(WeeklyShareConfiguration::KEY, $project)) {
                 $weeklyShares[$key] = $project[WeeklyShareConfiguration::KEY];
                 unset($project[WeeklyShareConfiguration::KEY]);
+                $contentProjects[$name] = $project;
+            }
+
+            if (is_array($project) && array_key_exists(HeadsInFlightConfiguration::KEY, $project)) {
+                $headsInFlight[$key] = $project[HeadsInFlightConfiguration::KEY];
+                unset($project[HeadsInFlightConfiguration::KEY]);
                 $contentProjects[$name] = $project;
             }
 
@@ -239,6 +247,8 @@ return static function (ContainerConfigurator $container): void {
     $projectSizeLimits = ReviewSizeLimitConfiguration::limitsOf(array_keys($projects), $sizeLimits);
     // A project without the setting reads the default, so every configured project has a share.
     $projectWeeklyShares = WeeklyShareConfiguration::sharesOf(array_keys($projects), $weeklyShares);
+    // A project without the setting reads null, which the lane takes as its build slots.
+    $projectHeadsInFlight = HeadsInFlightConfiguration::limitsOf(array_keys($projects), $headsInFlight);
     /** @var array<string, array{mode: string}> $projectModes */
     $projectModes = new Processor()->processConfiguration(new ProjectModeConfiguration(), [['projects' => $keyedByName($modes)]])['projects'];
     /** @var array<string, array{repository: string, base: string, task: string, github?: string, eligibility_label: string}> $projectWatches */
@@ -428,6 +438,7 @@ return static function (ContainerConfigurator $container): void {
     $container->parameters()->set(ReviewServices::JOB_IMAGES, ReviewJobConfiguration::imagesOf($projectReviewJobs));
     $container->parameters()->set(BuildServices::ROUTING, array_map(static fn (array $project): array => $project['build'], $projectBuilds));
     $container->parameters()->set(LanesServices::WEEKLY_SHARES, $projectWeeklyShares);
+    $container->parameters()->set(LanesServices::HEADS_IN_FLIGHT, $projectHeadsInFlight);
     $container->parameters()->set(WatcherServices::PROJECTS, $projectWatches);
     $container->parameters()->set(BranchCleanupServices::PROJECTS, $projectBranchCleanups);
     $container->parameters()->set(GitServices::PROTECTED_PATHS, array_map(static fn (array $project): array => $project['protected_paths'], $projectProtectedPaths));

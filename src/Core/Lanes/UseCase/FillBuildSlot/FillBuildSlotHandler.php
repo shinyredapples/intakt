@@ -47,6 +47,7 @@ final readonly class FillBuildSlotHandler
         #[Autowire(param: LanesServices::WEEKLY_SHARES)]
         private array $shares,
         private ClockInterface $clock,
+        private HeadsInFlightCheck $headsInFlight,
     ) {
     }
 
@@ -156,6 +157,7 @@ final readonly class FillBuildSlotHandler
     {
         $passedOver = $walk->passedOverBy($project);
         $task = $walk->firstPickOf($project);
+        $heldAtTheLimit = null;
 
         while ($this->slots->isFree($walk->slot)) {
             // A source that offers a passed-over task again would loop for ever, so the project offers nothing instead.
@@ -165,6 +167,11 @@ final readonly class FillBuildSlotHandler
 
             if ($walk->holdsUrgentWorkOfAnother($project, $task)) {
                 return $walk->steppingAside($project, $task, $passedOver);
+            }
+
+            // Counted once per turn and only for a new task, because each count is a forge read; the order puts work on open pull requests first, so behind a held new task only new tasks wait.
+            if (HeadsInFlightCheck::startsANewTask($task) && ($heldAtTheLimit ??= $this->headsInFlight->holdsNewTasksOf($project))) {
+                return Claim::Lost;
             }
 
             $claim = $this->claimed(new FillBuildSlot($project, $walk->slot), $task, $walk);

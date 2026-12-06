@@ -137,7 +137,7 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches, B
             throw new ForgeReadFailed('GitHub listed a pull request without a number.');
         }
 
-        return new BranchPullRequest($number, $this->text($pull, 'head', 'ref'), $this->text($pull, 'user', 'login'), $this->moments->parse($this->text($pull, 'updated_at')), $this->bodyOf($pull), $this->text($pull, 'html_url'), $this->headOf($pull));
+        return new BranchPullRequest($number, $this->text($pull, 'head', 'ref'), $this->text($pull, 'user', 'login'), $this->moments->parse($this->text($pull, 'updated_at')), $this->bodyOf($pull), $this->text($pull, 'html_url'), $this->headOf($pull), $this->draftOf($pull));
     }
 
     private function bearer(): string
@@ -179,6 +179,17 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches, B
         $body = array_key_exists('body', $pull) ? ($pull['body'] ?? '') : null;
 
         return is_string($body) ? $body : throw new ForgeReadFailed('GitHub listed a pull request without "body".');
+    }
+
+    // Required, because a pull request whose flag cannot be read would be left out of the heads in flight or counted by a guess.
+    /**
+     * @param array<mixed> $pull
+     */
+    private function draftOf(array $pull): bool
+    {
+        $draft = $pull['draft'] ?? null;
+
+        return is_bool($draft) ? $draft : throw new ForgeReadFailed('GitHub listed a pull request without "draft".');
     }
 
     /**

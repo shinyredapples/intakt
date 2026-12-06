@@ -1,0 +1,295 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot;
+
+use Doctrine\DBAL\Connection;
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Lanes\Contract\OpenPullRequests;
+use Intakt\Core\Lanes\Domain\Branch;
+use Intakt\Core\Lanes\Domain\BuildSlot;
+use Intakt\Core\Lanes\Domain\BuildStart;
+use Intakt\Core\Lanes\Domain\HeadsInFlightLimit;
+use Intakt\Core\Lanes\Domain\LaneTask;
+use Intakt\Core\Lanes\Domain\LaneTaskState;
+use Intakt\Core\Lanes\Domain\LaneTaskTransition;
+use Intakt\Core\Lanes\Domain\ProjectsWithAShare;
+use Intakt\Core\Lanes\Domain\ShareStanding;
+use Intakt\Core\Lanes\Domain\WeeklyStarts;
+use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Lanes\Infrastructure\BuildStarts;
+use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
+use Intakt\Core\Lanes\Infrastructure\LaneTasks;
+use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
+use Intakt\Core\Lanes\Infrastructure\LedgerOpenPullRequestCounts;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\HeadsInFlightCheck;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\Walk;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Plugin\WorkSource\Contract\NothingPicked;
+use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
+use Intakt\Plugin\WorkSource\Contract\Task;
+use Intakt\Plugin\WorkSource\Contract\WorkerState;
+use Intakt\Plugin\WorkSource\Contract\WorkPick;
+use Intakt\Plugin\WorkSource\Contract\WorkSource;
+use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
+use Intakt\Tests\Support\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\ErrorHandler\BufferingLogger;
+
+#[Group('persistence')]
+#[CoversClass(FillBuildSlotHandler::class)]
+#[CoversClass(HeadsInFlightCheck::class)]
+#[CoversClass(LedgerOpenPullRequestCounts::class)]
+#[CoversClass(OpenPullRequests::class)]
+#[UsesClass(HeadsInFlightLimit::class)]
+#[UsesClass(Claim::class)]
+#[UsesClass(Walk::class)]
+#[UsesClass(ProjectsWithAShare::class)]
+#[UsesClass(Task::class)]
+#[UsesClass(BuildSlots::class)]
+#[UsesClass(LaneTasks::class)]
+#[UsesClass(BuildSlot::class)]
+#[UsesClass(Branch::class)]
+#[UsesClass(BuildStarts::class)]
+#[UsesClass(BuildStart::class)]
+#[UsesClass(ShareStanding::class)]
+#[UsesClass(WeeklyStarts::class)]
+#[UsesClass(PassedOverTasks::class)]
+#[UsesClass(FillBuildSlot::class)]
+#[UsesClass(LaneTask::class)]
+#[UsesClass(LaneTaskState::class)]
+#[UsesClass(LaneTaskTransition::class)]
+#[UsesClass(LaneTaskStateMachine::class)]
+#[UsesClass(LaneTaskMarkingStore::class)]
+final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
+{
+    private const string WEDNESDAY = '2026-12-02 10:00:00';
+
+    private InMemoryLedger $ledger;
+    private BufferingLogger $logger;
+    /** @var list<string> */
+    private array $counted = [];
+
+    public function testAtTheLimitAFreeSlotWithOnlyNewTasksReadyStartsNothingAndRecordsTheLimitAsTheReason(): void
+    {
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7), $this->fresh(8)]], ['demo' => 2]), ['demo' => 2]);
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame(['unseen', 'unseen'], $this->placesOf(7, 8));
+        self::assertSame(['{"project":"demo","open":2,"limit":2,"held":true}'], $this->recordedCounts());
+        self::assertSame([['info', 'No new task of project {project} starts: {open} open pull requests reach its limit of {limit}.', ['project' => 'demo', 'open' => 2, 'limit' => 2]]], $this->logger->cleanLogs());
+    }
+
+    public function testAtTheLimitAReworkAndAMergeOfMainStillStartAndTheNewTaskBehindThemWaits(): void
+    {
+        // As the work source orders them: the rework of a sent-back head, then the merge of main, then the new task.
+        $source = $this->source(['demo' => [$this->onPullRequest(7, 12), $this->onPullRequest(8, 13), $this->fresh(9)]], ['demo' => 2]);
+
+        foreach ([1, 2, 3] as $slot) {
+            $this->fill($slot, $source, ['demo' => 2], 3);
+        }
+
+        self::assertEquals([7, 8], $this->heldBySlots());
+        self::assertSame(['building', 'building', 'unseen'], $this->placesOf(7, 8, 9));
+        self::assertSame(['demo'], $this->counted);
+    }
+
+    public function testAReworkStartsAtTheLimitWithoutCountingTheOpenPullRequests(): void
+    {
+        $this->fill(1, $this->source(['demo' => [$this->onPullRequest(7, 12)]], ['demo' => 5]), ['demo' => 2]);
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame([], $this->counted);
+    }
+
+    public function testBelowTheLimitANewTaskStartsAndTheCountIsRecorded(): void
+    {
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 1]), ['demo' => 2]);
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame(['{"project":"demo","open":1,"limit":2,"held":false}'], $this->recordedCounts());
+    }
+
+    public function testALimitOfZeroStartsANewTaskAtAnyCountOfOpenPullRequests(): void
+    {
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => PHP_INT_MAX]), ['demo' => 0]);
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame([], $this->counted);
+        self::assertSame([], $this->recordedCounts());
+    }
+
+    public function testAnUnsetLimitHoldsNewTasksOnceTheOpenPullRequestsReachTheBuildSlots(): void
+    {
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 3]), [], 3);
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame(['{"project":"demo","open":3,"limit":3,"held":true}'], $this->recordedCounts());
+    }
+
+    public function testAnUnsetLimitStartsANewTaskBelowTheBuildSlots(): void
+    {
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 2]), [], 3);
+
+        self::assertEquals([7], $this->heldBySlots());
+    }
+
+    public function testACountTheWorkSourceCannotReadHoldsNewTasks(): void
+    {
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => null]), ['demo' => 2]);
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame([], $this->recordedCounts());
+        self::assertSame([['warning', 'No new task of project {project} starts: its open pull requests could not be counted against its limit of {limit}.', ['project' => 'demo', 'limit' => 2]]], $this->logger->cleanLogs());
+    }
+
+    public function testAProjectAtItsLimitLeavesTheSlotToTheNewTaskOfAProjectBelowItsOwn(): void
+    {
+        $source = $this->source(['alpha' => [$this->fresh(7)], 'beta' => [$this->fresh(8)]], ['alpha' => 2, 'beta' => 0]);
+
+        $this->fill(1, $source, ['alpha' => 2, 'beta' => 2], 2, ['alpha' => 50, 'beta' => 50]);
+
+        self::assertEquals([8], $this->heldBySlots());
+        self::assertSame(['beta'], $this->startedProjects());
+    }
+
+    public function testTheProjectPageReadsTheNewestCountAgainstTheLimitConfiguredNow(): void
+    {
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 1]), ['demo' => 2]);
+        $this->fill(2, $this->source(['demo' => [$this->fresh(8)]], ['demo' => 2]), ['demo' => 2]);
+
+        $counts = $this->counts(['demo' => 3], 2)->of('demo');
+
+        self::assertSame([3, 2], [$counts->limit, $counts->open]);
+        self::assertFalse($counts->holdNewTasks());
+        self::assertNull($this->counts(['demo' => 3], 2)->of('other')->open);
+    }
+
+    protected function setUp(): void
+    {
+        EmptyDatabase::in(self::getContainer());
+        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+        $this->ledger = new InMemoryLedger();
+        $this->logger = new BufferingLogger();
+    }
+
+    // The buffer prints what is left when it is destroyed, and only the tests that name a log assert it.
+    protected function tearDown(): void
+    {
+        $this->logger->cleanLogs();
+        parent::tearDown();
+    }
+
+    private function fresh(int $number): Task
+    {
+        return new Task($number, 'Task '.$number, null, null);
+    }
+
+    private function onPullRequest(int $number, int $pullRequest): Task
+    {
+        return new Task($number, 'Task '.$number, $pullRequest, 'fix/'.$number);
+    }
+
+    /**
+     * @param array<int|string, list<Task>> $byProject
+     * @param array<int|string, ?int>       $open
+     */
+    private function source(array $byProject, array $open): WorkSource
+    {
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, PassedOverTasks $passedOver) use ($byProject): WorkPick {
+            $next = array_find($byProject[$project] ?? [], static fn (Task $task): bool => !$passedOver->contains($task->number));
+
+            return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
+        });
+        $source->method('openPullRequestCount')->willReturnCallback(function (string $project) use ($open): ?int {
+            $this->counted[] = $project;
+
+            return $open[$project] ?? null;
+        });
+
+        return $source;
+    }
+
+    /**
+     * @param array<int|string, ?int> $limits
+     * @param array<int|string, int>  $shares
+     */
+    private function fill(int $slot, WorkSource $source, array $limits, int $slots = 2, array $shares = ['demo' => 100]): void
+    {
+        new FillBuildSlotHandler(
+            $source,
+            new BuildSlots($this->connection()),
+            new LaneTasks($this->manager()),
+            new BuildStarts($this->manager()),
+            $this->manager(),
+            self::getContainer()->get('state_machine.lane_task'),
+            $slots,
+            $shares,
+            new MockClock(self::WEDNESDAY.' UTC'),
+            new HeadsInFlightCheck($source, $this->counts($limits, $slots), $this->logger),
+        )(new FillBuildSlot('demo', $slot));
+    }
+
+    /**
+     * @param array<int|string, ?int> $limits
+     */
+    private function counts(array $limits, int $slots): LedgerOpenPullRequestCounts
+    {
+        return new LedgerOpenPullRequestCounts($this->ledger, $this->logger, $limits, $slots);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function recordedCounts(): array
+    {
+        return array_values(array_map(static fn (RecordedEvent $recorded): string => $recorded->event->payload, iterator_to_array($this->ledger->readOfKindAbout(LedgerEventKind::HeadsInFlightCounted, 'demo'), false)));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function placesOf(int ...$numbers): array
+    {
+        $this->manager()->clear();
+
+        return array_values(array_map(fn (int $number): string => $this->manager()->getRepository(LaneTask::class)->findOneBy(['task' => $number])?->place() ?? 'unseen', $numbers));
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function heldBySlots(): array
+    {
+        return $this->connection()->fetchFirstColumn('SELECT l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number');
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function startedProjects(): array
+    {
+        return array_values(array_map(strval(...), $this->connection()->fetchFirstColumn('SELECT project FROM build_start ORDER BY project')));
+    }
+
+    private function connection(): Connection
+    {
+        return $this->manager()->getConnection();
+    }
+
+    private function manager(): EntityManagerInterface
+    {
+        return self::getContainer()->get(EntityManagerInterface::class);
+    }
+}

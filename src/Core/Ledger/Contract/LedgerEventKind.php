@@ -76,4 +76,5 @@ enum LedgerEventKind: string
     case ReworkRefused = 'rework_refused';
     case TaskNeedsPerson = 'task_needs_person';
     case ReworkInputAssembled = 'rework_input_assembled';
+    case HeadsInFlightCounted = 'heads_in_flight_counted';
 }

@@ -20,6 +20,7 @@ use Intakt\Plugin\GitHubWorkSource\Domain\OpenPullRequestWork;
 use Intakt\Plugin\GitHubWorkSource\Domain\ProjectHeldByAnotherWriter;
 use Intakt\Plugin\GitHubWorkSource\Domain\QueuedIssue;
 use Intakt\Plugin\GitHubWorkSource\Domain\QueueOrder;
+use Intakt\Plugin\GitHubWorkSource\Domain\TaskBranchName;
 use Intakt\Plugin\GitHubWorkSource\Domain\Vouching;
 use Intakt\Plugin\GitHubWorkSource\Domain\WaitingTasks;
 use Intakt\Plugin\WorkSource\Contract\HeldTask;
@@ -123,6 +124,28 @@ final readonly class GitHubWorkSource implements WorkSource
 
             return null;
         }
+    }
+
+    // From the branch listing checked against the tick's complete listing, so a pull request the pages skipped makes the count unknown instead of lower.
+    public function openPullRequestCount(string $project): ?int
+    {
+        $plan = $this->listing->planOf($project);
+        if (!$plan instanceof IntakePlan) {
+            return null;
+        }
+
+        try {
+            $open = $this->pullRequests->openOf($project, $plan);
+        } catch (ForgeReadFailed|ForgeRateLimited $failure) {
+            $this->logger->warning('The open pull requests of project {project} could not be counted, so no new task of it starts: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return null;
+        }
+
+        // Parked only by its task's branch, because a person's pull request that closes an unlabeled issue is still a head in flight.
+        $parked = $plan->parkedTasks();
+
+        return count(array_filter($open, static fn (BranchPullRequest $pull): bool => !$pull->draft && !array_any($parked, static fn (int $task): bool => TaskBranchName::names($pull->branch, $task))));
     }
 
     public function failedForGood(string $project, int $number, string $reason): void

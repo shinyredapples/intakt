@@ -31,6 +31,7 @@ use Intakt\Core\Git\Contract\GitServices;
 use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Lanes\Domain\ShareStanding;
 use Intakt\Core\Lanes\Domain\WeeklyStarts;
+use Intakt\Core\Lanes\Infrastructure\LedgerOpenPullRequestCounts;
 use Intakt\Core\Review\Contract\PanelNotConfigured;
 use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Core\Review\Infrastructure\ConfiguredPanels;
@@ -252,6 +253,26 @@ final class ProjectTiersTest extends KernelTestCase
 
         self::assertContains(['projects', 'alpha', 'protected_paths'], $container->getParameter(DashboardServices::PROJECT_FILE_KEYS));
         self::assertEquals([new ProjectOverride('alpha', 'config/**')], $container->get(InstallSettings::class)->inForce()->protectedFiles->overrides);
+    }
+
+    public function testEachProjectsHeadsInFlightLimitReachesTheLanesAndAProjectWithoutOneIsLeftToTheBuildSlots(): void
+    {
+        file_put_contents($this->file, "projects:\n    beta:\n        heads_in_flight: 0\n        tiers:\n            strong: { provider: openai, model: other }\n    gamma:\n        tiers:\n            strong: { provider: openai, model: other }\n");
+
+        $container = $this->bootedContainer();
+
+        self::assertSame(['beta' => 0, 'gamma' => null], $container->getParameter(LanesServices::HEADS_IN_FLIGHT));
+        self::assertSame($container->getParameter(BuildServices::SLOTS), $container->get(LedgerOpenPullRequestCounts::class)->limitOf('gamma')->heads);
+    }
+
+    public function testANegativeHeadsInFlightLimitStopsTheBoot(): void
+    {
+        file_put_contents($this->file, "projects:\n    beta:\n        heads_in_flight: -1\n        tiers:\n            strong: { provider: openai, model: other }\n");
+
+        $this->expectException(LoaderLoadException::class);
+        $this->expectExceptionMessageMatches('/heads_in_flight/');
+
+        $this->bootedContainer();
     }
 
     public function testAWeeklyShareAboveTheWholeWeekStopsTheBoot(): void

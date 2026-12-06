@@ -8,4 +8,5 @@ namespace Intakt\Core\Lanes\Contract;
 final readonly class LanesServices
 {
     public const string WEEKLY_SHARES = 'intakt.lanes.weekly_shares';
+    public const string HEADS_IN_FLIGHT = 'intakt.lanes.heads_in_flight';
 }
