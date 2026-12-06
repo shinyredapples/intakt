@@ -11,12 +11,16 @@ use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\ChangeRound;
 use Intakt\Core\Review\Domain\ReviewRound;
+use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
+use Intakt\Core\Review\Infrastructure\StoredFindingNormalizer;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Symfony\Component\Serializer\SerializerInterface;
 use Symfony\Component\Uid\Uuid;
@@ -24,6 +28,11 @@ use Symfony\Component\Uid\UuidV7;
 
 #[Group('persistence')]
 #[CoversClass(StoredVerdicts::class)]
+#[UsesClass(ReviewRound::class)]
+#[UsesClass(RoundReviewer::class)]
+#[UsesClass(ChangeRound::class)]
+#[UsesClass(ReviewerAnswer::class)]
+#[UsesClass(StoredFindingNormalizer::class)]
 final class StoredRoundFixableByTest extends KernelTestCase
 {
     // Kept as main's stored serializer wrote it, because the rows an install already holds say builder until #4423 renamed the value.
@@ -45,7 +54,7 @@ final class StoredRoundFixableByTest extends KernelTestCase
         $verdict = new Verdict(Decision::Changes, [new Finding('a', Severity::P2, 'src/A.php', 7, null, 'Broken.', FixableBy::Builder, false, null, null)], [], []);
         $id = $this->storedRound($this->serializer()->serialize(ReviewerAnswer::fromVerdict($verdict), JsonEncoder::FORMAT));
 
-        $row = $this->fixture->entities->getConnection()->fetchOne('SELECT verdict FROM round_reviewer WHERE round_id = ?', [Uuid::fromString($id)->toBinary()]);
+        $row = $this->fixture->entities->getConnection()->fetchOne('SELECT verdict FROM round_reviewer WHERE round_id = ?', [Uuid::fromString($id)], [UuidType::NAME]);
 
         self::assertIsString($row);
         self::assertStringContainsString('"fixable_by":"developer"', $row);
