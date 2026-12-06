@@ -208,6 +208,8 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
 
     private BuildLimits $limits;
 
+    private CheckJobs $checkJobs;
+
     public function testABuildJobThatEndsWithAQuestionParksTheTaskWithItsAskedStepAndRunsNoLaterStep(): void
     {
         $outcome = $this->buildTask()->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
@@ -455,11 +457,9 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         $checks->method('check')->willReturn(new AcceptedHandBack(null, str_repeat('a', 40), 0));
         $jobs = self::createStub(CheckJobs::class);
         $jobs->method('run')->willReturn(new CheckJobOutcome(CheckVerdict::ConflictsWithMain));
+        $this->checkJobs = $jobs;
 
-        (void) $this->buildTask(
-            checks: $checks,
-            jobs: $jobs,
-        )->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
+        (void) $this->buildTask(checks: $checks)->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
 
         $payload = $this->connection()->fetchOne("SELECT payload FROM ledger_event WHERE kind = 'build_step_ended' ORDER BY position DESC LIMIT 1");
         self::assertIsString($payload);
@@ -471,6 +471,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         $this->stops = new RecordedBuildStops();
         $this->clock = new MockClock('2026-11-28 10:00:00 UTC');
         $this->limits = new BuildLimits(1, 1, 1, 1, 3000);
+        $this->checkJobs = self::createStub(CheckJobs::class);
         $this->folder = sys_get_temp_dir().'/intakt-build-task-parks-'.bin2hex(random_bytes(6));
         new Filesystem()->mkdir($this->folder.'/clone');
         // A bundle and a text beside the question, because a question ends the build whatever else the job left.
@@ -512,7 +513,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         return [$row['step'], $row['outcome'], $row['stop_cause']];
     }
 
-    private function buildTask(?ListedIssue $task = null, ?JobRunner $runner = null, ?HandBackChecks $checks = null, ?CheckJobs $jobs = null): BuildTask
+    private function buildTask(?ListedIssue $task = null, ?JobRunner $runner = null, ?HandBackChecks $checks = null): BuildTask
     {
         $reads = self::createStub(IssueReads::class);
         $reads->method('readOpen')->willReturn($task ?? Issues::task(7));
@@ -528,7 +529,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         $umbrellas = self::createStub(SplitUmbrellas::class);
         $umbrellas->method('of')->willReturn(new UmbrellaTasks());
 
-        return new BuildTask(new TaskAdmission($reads, $umbrellas, new OpenPullRequestOfTask($this->ledger(), self::createStub(OpenChanges::class))), $checkout, $routing, $builds, new HandBackCheck($checkout, $checks ?? self::createStub(HandBackChecks::class), $files), new PrePushCheck($jobs ?? self::createStub(CheckJobs::class), $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($checkout, self::createStub(PullRequestTextRound::class)), new PushStep(self::createStub(BranchPush::class), $checkout), $parked, new PullRequestStep(self::createStub(BranchPush::class), $checkout), $this->ledger(), new PushRemoteCheck(self::createStub(ConfiguredRepositories::class)), new LockFactory(new InMemoryStore()));
+        return new BuildTask(new TaskAdmission($reads, $umbrellas, new OpenPullRequestOfTask($this->ledger(), self::createStub(OpenChanges::class))), $checkout, $routing, $builds, new HandBackCheck($checkout, $checks ?? self::createStub(HandBackChecks::class), $files), new PrePushCheck($this->checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($checkout, self::createStub(PullRequestTextRound::class)), new PushStep(self::createStub(BranchPush::class), $checkout), $parked, new PullRequestStep(self::createStub(BranchPush::class), $checkout), $this->ledger(), new PushRemoteCheck(self::createStub(ConfiguredRepositories::class)), new LockFactory(new InMemoryStore()));
     }
 
     private function question(): string

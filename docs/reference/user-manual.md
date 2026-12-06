@@ -2051,7 +2051,9 @@ It prints each step that passed (`task passed`, `mirror passed`, `clone passed`,
 
 It stops at the first step that fails, prints that step and its reason, exits with 1 and runs no later step; nothing is retried. Each step is recorded in the ledger as a `build_step_ended` event with an id of the run (the same for every step of one run), the step and whether it passed or failed, or `asked` for the build job of a parked task.
 
-The event also holds `stop_cause`, which for the build job of a stopped session names why it was stopped (`no_progress`, `runaway_ceiling` or `per_task_total`) and is null otherwise, `cause`, present only in a row that records why a build did not end in a merge (`no_progress`, `ceiling`, `failed_checks`, `conflict` or `question`; see [Outcome causes](../architecture/outcome-causes.md)), and `usage`, which for the build job holds the tokens the session spent, read from its log, and is null otherwise (see [What a build spent](#what-a-build-spent); `php bin/console intakt:ledger:events` shows both).
+The event also holds `stop_cause`, which for the build job of a stopped session names why it was stopped (`no_progress`, `runaway_ceiling` or `per_task_total`) and is null otherwise, and `usage`, which for the build job holds the tokens the session spent, read from its log, and is null otherwise (see [What a build spent](#what-a-build-spent); `php bin/console intakt:ledger:events` shows both).
+
+A row that records why a build did not end in a merge also holds `cause`: `no_progress`, `ceiling`, `failed_checks`, `conflict` or `question` (see [Outcome causes](../architecture/outcome-causes.md)). Other rows have no `cause` key.
 
 A passed `push` event also holds `branch` and `head`, the branch and the signed head it pushed, and a passed `pull_request` event holds `change`, the pull request it opened.
 
