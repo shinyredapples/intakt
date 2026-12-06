@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Infrastructure;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
@@ -46,6 +47,21 @@ final readonly class ReviewLaneHeads
         return false === $row ? null : $this->headOf($row);
     }
 
+    // Oldest look-again time first, so a head that has waited longest is looked at first.
+    /**
+     * @return list<ReviewLaneHead>
+     */
+    public function due(DateTimeImmutable $at): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            'SELECT id, project, change_id, head, look_again_at, pending_since FROM review_lane_head WHERE look_again_at <= ? ORDER BY look_again_at, id',
+            [$at],
+            [self::UTC_INSTANT],
+        );
+
+        return array_map($this->headOf(...), $rows);
+    }
+
     // Written only while empty, so a later turn, whatever its read found, never moves the first pending read.
     public function recordPending(ReviewLaneHead $queued, DateTimeImmutable $at): void
     {
@@ -74,6 +90,19 @@ final readonly class ReviewLaneHeads
             [$queued->id],
             [UuidType::NAME],
         );
+    }
+
+    // One transaction, so a write that fails part way leaves every head of the turn as it was, and the next turn can try again.
+    /**
+     * @template T
+     *
+     * @param Closure(): T $writes
+     *
+     * @return T
+     */
+    public function inOneTransaction(Closure $writes): mixed
+    {
+        return $this->connection()->transactional(static fn (): mixed => $writes());
     }
 
     private function tryToQueue(PushedHead $pushed, DateTimeImmutable $at, int $attempt): bool
