@@ -141,7 +141,7 @@ A hand-over item is a card with the Developer (a beaver, with its name "Develope
 - A first line naming the task, its project and why it was handed over ("Issue 7 of alpha was handed over to you (review_cycles)").
 - A line with the project's name and how long it has waited.
 - What happens meanwhile (Intakt stopped working on the task, labelled the issue and commented once why; a person decides what happens next).
-- One button, "See the task on the board", which opens the board with the task's cards.
+- One button, "See the task on the board", which opens the general board at `/?board=1`, where the task's cards are if it still has any.
 
 A hand-over item leaves the page when the task is built again.
 
