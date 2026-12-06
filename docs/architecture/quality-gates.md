@@ -123,13 +123,17 @@ A key allows only the first paragraph with that text on its page, so a copy on t
 
 A missing `ratchet/docs/cleanup.json` fails (`ratchet/docs/cleanup.json: missing; this list of oversized paragraphs and pages may only shrink, restore it from the target branch`). A list of only `cleanup.json` is valid and allows nothing.
 
-A file fails as `<file>: malformed, expected <shape>` instead of an error when it holds invalid JSON, a JSON list where an object belongs, an unknown member, a key that is not 16 lowercase hex characters, a count that is not a positive whole number, a `cleanup` that is not `#<number>`, a `pages` member that is `null`, or no entries at all (delete a file with no entries left). A file whose path is not `ratchet/docs/<page>.md.json` is malformed too, and so is a symbolic link under `ratchet/docs/`, in the tree and on the target branch.
+A file fails as `<file>: malformed, expected <shape>` instead of an error when it holds invalid JSON, a JSON list where an object belongs, an unknown member, a key that is not 16 lowercase hex characters, a count that is not a positive whole number, a `cleanup` that is not `#<number>`, a `pages` member that is `null`, or no entries at all (delete a file with no entries left). A file whose path is not `ratchet/docs/<page>.md.json` is malformed too.
+
+A symbolic link under `ratchet/docs/` reads as an empty file, so it is malformed in the tree and on the target branch alike.
 
 On every valid list, also without git and while the target branch has no list, `UnneededDocsEntries` fails each stale entry, naming the page's file: a key no longer on its page, a paragraph within the limit, a page entry outside `docs/user/` and `docs/guide/` or within the page limit, and a ceiling above the current words (`lists <m> words but has <n>; lower it to <n>`).
 
 A page that no longer exists fails with `delete this file, or move it to the new path of the page if it was renamed`.
 
-Before the comparison below, `DocsRenamedPages` finds renamed pages by their moved files, not by git's rename detection, so a move that is not yet staged or that also shortens the page counts too. A page listed on the target branch counts as renamed when it is gone from the tree and from the list, and a new file names a page the target branch has neither listed nor as a file. That file may hold only keys and a page entry of the old file. Its old entries then move to the new path (`DocsRatchetList::withRenamedPages()`), so a page renamed together with its file passes.
+Before the comparison below, `DocsRenamedPages` finds renamed pages by their moved files, not by git's rename detection, so a move that is not yet staged or that also shortens the page counts too.
+
+A page listed on the target branch counts as renamed when it is gone from the tree and from the list, and a new file names a page the target branch has neither listed nor as a file. That file may hold only keys and a page entry of the old file. Its old entries then move to the new path (`DocsRatchetList::withRenamedPages()`), so a page renamed together with its file passes.
 
 A file moved to a page that existed on the target branch, or from a page that still exists, counts as new. So does a file carrying a key its old file lacked.
 
