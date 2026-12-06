@@ -31,12 +31,12 @@ final readonly class TaskOfChange
      * @throws ForgeRateLimited
      * @throws ReworkInputNotAssembled
      */
-    public function textOf(ReworkRequest $request, OpenChange $change): string
+    public function taskOf(ReworkRequest $request, OpenChange $change): ListedIssue
     {
         $number = $this->numberOf($request->project, $change);
         $task = null === $number ? null : $this->issues->readOpen($request->project, $number);
 
-        return $task instanceof ListedIssue ? $task->title."\n\n".$task->body : throw ReworkInputNotAssembled::noTask($request);
+        return $task instanceof ListedIssue ? $task : throw ReworkInputNotAssembled::noTask($request);
     }
 
     // The newest matching row, because a later run of the task is the one that last opened or updated the pull request.
