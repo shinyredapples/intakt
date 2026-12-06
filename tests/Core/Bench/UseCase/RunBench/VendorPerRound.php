@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Bench\UseCase\RunBench;
 
-use Intakt\Core\Review\Contract\VerdictStepRequest;
-use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Review\Contract\ReviewRequest;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Override;

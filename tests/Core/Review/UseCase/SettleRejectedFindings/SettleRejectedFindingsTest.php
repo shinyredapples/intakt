@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\SettleRejectedFindings;
 
-use Intakt\Core\Review\Contract\DecidedFinding;
-use Intakt\Core\Review\Contract\RoundDecided;
-use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Memory\Contract\CodeSnapshot;
 use Intakt\Core\Memory\Contract\MemoryIndex;
 use Intakt\Core\Memory\Contract\ProjectMemoryNeedsEmbeddingModel;
@@ -16,14 +13,17 @@ use Intakt\Core\Memory\Contract\SettledQuery;
 use Intakt\Core\Memory\Infrastructure\MemoryDocuments;
 use Intakt\Core\Memory\Infrastructure\StoreMemoryIndex;
 use Intakt\Core\Memory\Infrastructure\StoreProjectMemory;
+use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\EscalationOutcome;
 use Intakt\Core\Review\Contract\EscalationVerdict;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Mark;
+use Intakt\Core\Review\Contract\RoundDecided;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Infrastructure\CheckedOutFile;
 use Intakt\Core\Review\Infrastructure\SettledCode;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1;

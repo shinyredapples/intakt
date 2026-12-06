@@ -11,9 +11,9 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 final readonly class VerdictStepDone
 {
     /**
-     * @param list<\Intakt\Core\Review\Contract\VerdictStepDoneFinding>  $findings
-     * @param list<DroppedFinding>    $dropped
-     * @param array<string, Decision> $votes
+     * @param list<VerdictStepDoneFinding> $findings
+     * @param list<DroppedFinding>         $dropped
+     * @param array<string, Decision>      $votes
      */
     public function __construct(
         public string $round,

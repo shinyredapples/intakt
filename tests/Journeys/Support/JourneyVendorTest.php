@@ -4,13 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Journeys\Support;
 
-use Intakt\Core\Review\Contract\DecidedFinding;
-use Intakt\Core\Review\Contract\VerdictStepCall;
-use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
+use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
@@ -20,6 +18,8 @@ use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\ReviewChange;
 
-use Intakt\Core\Review\Contract\VerdictStepDone;
 use Closure;
 use DateTimeImmutable;
 use Generator;
@@ -30,6 +29,7 @@ use Intakt\Core\Review\Contract\RoundCostList;
 use Intakt\Core\Review\Contract\RoundCosts;
 use Intakt\Core\Review\Contract\RoundTokens;
 use Intakt\Core\Review\Contract\VerdictReceived;
+use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenUsageRow;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageSettled;

@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
-use Intakt\Core\Review\Infrastructure\VerdictStepAgent;
-use Intakt\Core\Review\Infrastructure\VerdictStepPrompt;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\EnabledAccounts;
 use Intakt\Core\Ai\Contract\Provider;
@@ -31,6 +29,8 @@ use Intakt\Core\Review\Infrastructure\ReviewerStopping;
 use Intakt\Core\Review\Infrastructure\ReviewerToolboxFactory;
 use Intakt\Core\Review\Infrastructure\StopRequests;
 use Intakt\Core\Review\Infrastructure\StreamingFallbacks;
+use Intakt\Core\Review\Infrastructure\VerdictStepAgent;
+use Intakt\Core\Review\Infrastructure\VerdictStepPrompt;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\SeedSampleProject\SampleProject;

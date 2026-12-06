@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\SettleRejectedFindings;
 
-use Intakt\Core\Review\Contract\VerdictStepCall;
-use Intakt\Core\Review\Contract\DecidedFindings;
-use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Memory\Contract\CodeSnapshot;
 use Intakt\Core\Platform\Contract\Redactor;
+use Intakt\Core\Review\Contract\DecidedFinding;
+use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\SettledCode;
 use Symfony\Component\Messenger\MessageBusInterface;

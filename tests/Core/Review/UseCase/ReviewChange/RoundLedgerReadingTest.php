@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\ReviewChange;
 
-use Intakt\Core\Review\Contract\VerdictStepDone;
-use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Closure;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Contract\Cost;
@@ -21,6 +19,8 @@ use Intakt\Core\Review\Contract\RoundCost;
 use Intakt\Core\Review\Contract\RoundCostList;
 use Intakt\Core\Review\Contract\RoundTokens;
 use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\VerdictStepDone;
+use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Intakt\Core\Review\UseCase\ReviewChange\ReviewerFigures;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;

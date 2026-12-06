@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Infrastructure;
 
-use Intakt\Core\Review\Contract\VerdictStepDone;
-use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Dashboard\Domain\JudgeCall;
@@ -42,6 +40,8 @@ use Intakt\Core\Review\Contract\RoundEndings;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictReceived;
+use Intakt\Core\Review\Contract\VerdictStepDone;
+use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // Collected per round and joined at the end, because a reviewer's, the judge's or a call's event says nothing about where its round's start sits in the ledger; excluded from the container because LedgerReviewPages builds one per read.
@@ -285,7 +285,7 @@ final class LedgerRounds
     }
 
     /**
-     * @param list<\Intakt\Core\Review\Contract\VerdictStepDoneFinding> $findings
+     * @param list<VerdictStepDoneFinding> $findings
      *
      * @return list<RoundFinding>
      */

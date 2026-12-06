@@ -4,9 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Mcp\Contract;
 
-use Intakt\Core\Review\Contract\VerdictStepCall;
-use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Review\Contract\ChangeReviews;
+use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
@@ -14,6 +13,7 @@ use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\Panels;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
 use Intakt\Kernel;
 use Intakt\Tests\Core\Git\TemporaryRepository;

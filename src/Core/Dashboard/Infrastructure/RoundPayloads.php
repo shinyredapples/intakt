@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Infrastructure;
 
-use Intakt\Core\Review\Contract\VerdictStepDone;
-use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\RoundPlace;
 use Intakt\Core\Dashboard\Domain\RoundSource;
@@ -23,6 +21,8 @@ use Intakt\Core\Review\Contract\ReviewerStarted;
 use Intakt\Core\Review\Contract\ReviewerStopped;
 use Intakt\Core\Review\Contract\ReviewStarted;
 use Intakt\Core\Review\Contract\VerdictReceived;
+use Intakt\Core\Review\Contract\VerdictStepDone;
+use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageSettled;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageStarted;
@@ -60,7 +60,7 @@ final readonly class RoundPayloads
     }
 
     /**
-     * @return list<\Intakt\Core\Review\Contract\VerdictStepDoneFinding>|null
+     * @return list<VerdictStepDoneFinding>|null
      */
     // Null when the row recorded no findings, so the page can tell a round judged before the text was recorded.
     public function judgedFindingsOf(RecordedEvent $recorded): ?array

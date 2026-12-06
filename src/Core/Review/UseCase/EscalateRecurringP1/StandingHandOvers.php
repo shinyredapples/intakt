@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\EscalateRecurringP1;
 
-use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
@@ -14,6 +13,7 @@ use Intakt\Core\Review\Contract\EscalationStillPending;
 use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
 use Intakt\Core\Review\Contract\RecurringP1HandedOver;
 use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
+use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Domain\ReviewRound;
 
 // Decided on the newest readable judged head, because an opened round judged nothing; only a head first seen after every holding round releases a hand-over.
@@ -86,7 +86,7 @@ final readonly class StandingHandOvers
     /**
      * @param array<string, mixed> $rounds
      *
-     * @return list<\Intakt\Core\Review\Contract\VerdictStepDone|RecurringP1HandedOver>|null
+     * @return list<VerdictStepDone|RecurringP1HandedOver>|null
      */
     private function settledEventsOf(array $rounds): ?array
     {
@@ -109,7 +109,7 @@ final readonly class StandingHandOvers
     /**
      * @param array<string, mixed> $rounds
      *
-     * @return list<\Intakt\Core\Review\Contract\VerdictStepDone|RecurringP1HandedOver>
+     * @return list<VerdictStepDone|RecurringP1HandedOver>
      */
     private function eventsOf(array $rounds): array
     {
@@ -131,7 +131,7 @@ final readonly class StandingHandOvers
     }
 
     /**
-     * @param list<\Intakt\Core\Review\Contract\VerdictStepDone|RecurringP1HandedOver> $events
+     * @param list<VerdictStepDone|RecurringP1HandedOver> $events
      *
      * @return array<int, RecurringP1HandedOver>
      */
@@ -141,9 +141,9 @@ final readonly class StandingHandOvers
     }
 
     /**
-     * @param array<string, ?string>                $heads
-     * @param list<\Intakt\Core\Review\Contract\VerdictStepDone|RecurringP1HandedOver> $events
-     * @param array<string, bool>                   $old
+     * @param array<string, ?string>                      $heads
+     * @param list<VerdictStepDone|RecurringP1HandedOver> $events
+     * @param array<string, bool>                         $old
      */
     private function standIn(array $heads, array $events, array $old): bool
     {
@@ -199,7 +199,7 @@ final readonly class StandingHandOvers
     }
 
     /**
-     * @param list<\Intakt\Core\Review\Contract\VerdictStepDone|RecurringP1HandedOver> $events
+     * @param list<VerdictStepDone|RecurringP1HandedOver> $events
      *
      * @return array<string, array<string, true>>
      */

@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Support;
 
-use Intakt\Core\Review\Contract\VerdictStepDone;
-use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingIds;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\P1Keys;
 use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\VerdictStepDone;
+use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Intakt\Core\Review\Infrastructure\StoredFindingIdsNormalizer;
 use Intakt\Core\Review\Infrastructure\StoredFindingNormalizer;
 use Intakt\Core\Review\Infrastructure\StoredJsonEncoder;

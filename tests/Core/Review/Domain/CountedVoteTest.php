@@ -4,9 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\Domain;
 
-use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\DecidedFinding;
-use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\Evidence;
@@ -16,6 +15,7 @@ use Intakt\Core\Review\Contract\FollowUp;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Domain\CountedVote;
 use Intakt\Core\Review\Domain\FindingLedger;
 use PHPUnit\Framework\Attributes\CoversClass;

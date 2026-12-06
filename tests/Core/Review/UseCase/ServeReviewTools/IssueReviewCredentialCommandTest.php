@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\ServeReviewTools;
 
-use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
 use Intakt\Core\Review\UseCase\ServeReviewTools\IssueReviewCredentialCommand;
 use Intakt\Core\Review\UseCase\ServeReviewTools\ReviewCredential;

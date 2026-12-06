@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Bench\UseCase\ReviewBenchChange;
 
-use Intakt\Core\Review\Infrastructure\VerdictStepPrompt;
 use Intakt\Core\Bench\Contract\BenchProvenance;
 use Intakt\Core\Bench\UseCase\ReviewBenchChange\ReadBenchProvenance;
 use Intakt\Core\Review\Contract\PromptHashes;
 use Intakt\Core\Review\Infrastructure\HashedReviewPrompts;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
+use Intakt\Core\Review\Infrastructure\VerdictStepPrompt;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;

@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\Decision;
@@ -10,6 +9,7 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
 use Intakt\Kernel;
 use Intakt\Tests\Core\Review\UseCase\JudgeRound\ScriptedJudgement;

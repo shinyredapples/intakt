@@ -4,10 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\Contract;
 
-use Intakt\Core\Review\Contract\DecidedFindings;
-use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Contract\DecidedFinding;
-use Intakt\Core\Review\Contract\VerdictStepNotes;
+use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
@@ -15,6 +13,8 @@ use Intakt\Core\Review\Contract\FollowUp;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\SameCause;
 use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\VerdictStepNotes;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;

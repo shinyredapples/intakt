@@ -18,7 +18,7 @@ final readonly class VerdictStepCall
     private VerdictPath $path;
 
     /**
-     * @param list<\Intakt\Core\Review\Contract\DecidedFinding> $marks
+     * @param list<DecidedFinding> $marks
      */
     public function __construct(
         #[Valid]
@@ -61,7 +61,7 @@ final readonly class VerdictStepCall
 
     // Keeps whether this is the fallback, because a check that rewrites the marks must not turn the fallback into the verdict step's answer.
     /**
-     * @param list<\Intakt\Core\Review\Contract\DecidedFinding> $marks
+     * @param list<DecidedFinding> $marks
      */
     public function withMarks(array $marks): self
     {

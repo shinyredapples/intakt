@@ -4,18 +4,18 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\JudgeRound;
 
-use Intakt\Core\Review\Contract\DecidedFindings;
-use Intakt\Core\Review\Contract\RoundDecided;
-use Intakt\Core\Review\Contract\VerdictStepCall;
-use Intakt\Core\Review\Contract\VerdictStepRequest;
-use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Platform\Contract\Redactor;
+use Intakt\Core\Review\Contract\DecidedFinding;
+use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\RoundDecided;
 use Intakt\Core\Review\Contract\SameCause;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Core\Review\Domain\CausesInOneHunk;
 use Intakt\Core\Review\Domain\NearestChangedLines;
 use Intakt\Core\Review\Domain\QuotesInChange;
@@ -159,7 +159,7 @@ final readonly class JudgeRoundHandler
     /**
      * @param non-empty-list<Finding> $asked
      *
-     * @return list<\Intakt\Core\Review\Contract\DecidedFinding>
+     * @return list<DecidedFinding>
      */
     private function marksAbout(array $asked, VerdictStepCall $judgement): array
     {

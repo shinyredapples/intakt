@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\ReviewChange;
 
-use Intakt\Core\Review\Contract\VerdictStepRequest;
-use Intakt\Core\Review\Contract\VerdictStepCall;
 use Closure;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Review\Contract\ReviewRequest;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Override;
@@ -17,7 +17,7 @@ use Override;
 final readonly class JudgeCallingVendor implements Vendor
 {
     /**
-     * @param Closure(\Intakt\Core\Review\Contract\VerdictStepRequest): void $judgeCall
+     * @param Closure(VerdictStepRequest): void $judgeCall
      */
     public function __construct(
         private Vendor $reviewers,
