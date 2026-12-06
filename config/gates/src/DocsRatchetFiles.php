@@ -61,9 +61,9 @@ final readonly class DocsRatchetFiles
         return $files;
     }
 
-    // Because a renamed page moves its file (decision 4 of #4464), git's rename detection names the pages whose entries on the target branch now belong to a new path.
+    // Because a renamed page moves its file (decision 4 of #4464), git's rename detection maps each renamed page's path on the target branch to its new path.
     /**
-     * @return array<string, string> the new path of each renamed page, keyed by its path on the target branch
+     * @return array<string, string>
      *
      * @throws ScopeFailure
      */

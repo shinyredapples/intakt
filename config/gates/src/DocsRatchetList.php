@@ -50,8 +50,7 @@ final readonly class DocsRatchetList
         return new self($cleanup, $paragraphs, $pages, DocsRatchetLayout::Legacy);
     }
 
-    // Because a failure names its file, the string result is the path of the file that is missing or malformed.
-    // Because the files are keyed by repository path, a page file is told from the cleanup file by name alone.
+    // Because a failure names its file, the string result is the path of the file that is missing or malformed; files are keyed by repository path, so a page file is told from the cleanup file by name alone.
     /**
      * @param array<string, string> $files
      */
@@ -82,9 +81,9 @@ final readonly class DocsRatchetList
         return DocsRatchetLayout::Legacy === $this->layout ? self::PATH : self::CLEANUP_FILE;
     }
 
-    // Because a path listed on the target branch keeps its own entries, a page renamed onto it does not bring its old ones there.
+    // Because a path listed on the target branch keeps its own entries, a page renamed onto it does not bring its old ones there; $renamed maps old paths to new ones.
     /**
-     * @param array<string, string> $renamed the new path of each renamed page, keyed by its old path
+     * @param array<string, string> $renamed
      */
     public function withRenamedPages(array $renamed): self
     {
