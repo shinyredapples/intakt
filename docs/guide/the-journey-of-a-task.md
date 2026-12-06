@@ -26,10 +26,10 @@ flowchart TD
   r -- yes --> s{Small enough to build<br/>and review in one go?}
   s -- too big --> split[Split into smaller tasks]
   s -- yes --> q[Joins the queue]
-  q --> order[Order today: tasks with an open pull request first,<br/>then the others,<br/>each group by priority (urgent first);<br/>open pull requests then by kind: sent back,<br/>needs main merged, the rest;<br/>the others then by the milestone due first]
+  q --> order[Order today: tasks with an open pull request first,<br/>then the others,<br/>each group by priority (urgent first),<br/>then pull requests: sent back, needing main, the rest;<br/>new tasks: the milestone due first]
 ```
 
-Intakt does not yet take tasks from the queue on its own, but you can already look at the queue: the console command `intakt:queue:show`, with the project's name, lists the tasks in the order of the last box, then the tasks held back, each with the reason. A task with an open pull request, also one found only by its branch, stands in the first group and is marked `(rework of #<pull request>)`. Within one priority that group puts a pull request that was sent back (a failed check or a review asking for changes) first, then one that conflicts with main, then the rest, and then the one more tasks wait on; its milestone does not count there. If Intakt could not read the whole list of open tasks, it shows no order at all and says so, because an order made from part of the list could put the wrong task first.
+Intakt does not yet take tasks from the queue on its own, but you can already look at the queue: the console command `intakt:queue:show`, with the project's name, lists the tasks in the order of the last box, then the tasks held back, each with the reason. A task with an open pull request, also one found only by its branch, stands in the first group and is marked `(rework of #<pull request>)`. If Intakt could not read the whole list of open tasks, it shows no order at all and says so, because an order made from part of the list could put the wrong task first.
 
 Planned: the design adds to this order: open pull requests first (an approved one before all others), then urgent tasks, then milestone by milestone with priority within a milestone; milestones due on the same day, or with no due date, share one turn, and priority decides between their tasks. The rules below are designed, not running.
 

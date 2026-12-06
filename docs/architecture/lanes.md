@@ -83,7 +83,9 @@ Its week tests are the midnight crossing in `testAStartIsChargedToTheWeekWhoseSt
 
 PostgreSQL waits for the admission lock without limit by default. With a `lock_timeout` set, its timeout (SQLSTATE `55P03`) is no `RetryableException` in DBAL, so the handler's immediate retry does not catch it, and Messenger retries the message.
 
-**Order inside one project.** Within one effective priority the pick takes a rework of a sent-back head (change request or failed check) before a merge of main, and that before other work on an open pull request; all of it goes before a new task. Inside each kind the pull request more open tasks wait on goes first, then the lower number, with no milestone order. `QueueOrder` holds it, with the kinds from `KindsOfReworks` (a merge of main is a head GitHub answers `"mergeable": false` for, [Work intake](work-intake.md)); `QueueOrderTest` forces each order, and `ShowQueueOnTheContainerTest` shows and picks it on recorded forge answers. Not built yet: effective priority (aging), the class order and the critical path, so within one priority and kind the waiting tasks and the number decide.
+**Order inside one project.** Within one effective priority the pick takes a rework of a sent-back head (change request or failed check) before a merge of main, and that before other work on an open pull request; all of it goes before a new task. Inside each kind the pull request more open tasks wait on goes first, then the lower number, with no milestone order.
+
+`QueueOrder` holds it, with the kinds from `KindsOfReworks` (a merge of main is a head GitHub answers `"mergeable": false` for, [Work intake](work-intake.md)); `QueueOrderTest` forces each order, and `ShowQueueOnTheContainerTest` shows and picks it on recorded forge answers. Not built yet: effective priority (aging), the class order and the critical path, so within one priority and kind the waiting tasks and the number decide.
 
 ## Weekly shares and the build-start ledger
 
