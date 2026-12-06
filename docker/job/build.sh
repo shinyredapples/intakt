@@ -151,6 +151,7 @@ index($0, "{\"type\":\"assistant\"") != 1 || substr($0, 20, 1) !~ /[,}]/ {
 # so the ids, uuids, usage, time and durations around them never make the same step differ, while every argument inside a tool input, a uuid too, does.
 # A Bash call's description is left out, because it says the same command in other words each time; every other tool's input is kept whole.
 # The members of every object are sorted by name at every level, because the same call can come with its members in another order.
+# They are sorted by merging and joined by halves, because a tool result can hold tens of thousands of blocks, and sorting by insertion or appending them one by one takes time that grows with their square.
 # A record that cannot be read so is kept as it is, so it differs from every other step: a pattern is missed, never made up.
 # A line that does not end in } is the one the CLI is still writing, and the first line is left out when the stream was longer than the part read, because it was cut.
 steps_filter='
@@ -258,7 +259,37 @@ function without(s, name,    names, values, count, k, kept) {
     }
     return "{" kept "}"
 }
-function canonical(s,    names, values, count, k, j, name, value, kept, c) {
+function sorted(names, values, count,    width, low, middle, high, a, b, k, spare, other) {
+    for (width = 1; width < count; width *= 2) {
+        for (low = 1; low <= count; low += 2 * width) {
+            middle = low + width > count + 1 ? count + 1 : low + width
+            high = low + 2 * width > count + 1 ? count + 1 : low + 2 * width
+            a = low
+            b = middle
+            for (k = low; k < high; k++) {
+                if (a < middle && (b >= high || names[a] <= names[b])) {
+                    spare[k] = names[a]
+                    other[k] = values[a++]
+                } else {
+                    spare[k] = names[b]
+                    other[k] = values[b++]
+                }
+            }
+        }
+        for (k = 1; k <= count; k++) {
+            names[k] = spare[k]
+            values[k] = other[k]
+        }
+    }
+}
+function joined(names, values, from, to, object,    middle) {
+    if (from == to) {
+        return (object ? names[from] ":" : "") values[from]
+    }
+    middle = int((from + to) / 2)
+    return joined(names, values, from, middle, object) "," joined(names, values, middle + 1, to, object)
+}
+function canonical(s,    names, values, count, k, c) {
     c = substr(s, skip(s, 1), 1)
     if (c != "{" && c != "[") {
         return s
@@ -267,21 +298,16 @@ function canonical(s,    names, values, count, k, j, name, value, kept, c) {
     if (count < 0) {
         return s
     }
-    for (k = 1; k <= count; k++) {
-        name = names[k]
-        value = canonical(values[k])
-        for (j = k - 1; c == "{" && j >= 1 && names[j] > name; j--) {
-            names[j + 1] = names[j]
-            values[j + 1] = values[j]
-        }
-        names[j + 1] = name
-        values[j + 1] = value
+    if (count == 0) {
+        return c (c == "{" ? "}" : "]")
     }
-    kept = ""
     for (k = 1; k <= count; k++) {
-        kept = kept (k == 1 ? "" : ",") (c == "{" ? names[k] ":" : "") values[k]
+        values[k] = canonical(values[k])
     }
-    return c kept (c == "{" ? "}" : "]")
+    if (c == "{") {
+        sorted(names, values, count)
+    }
+    return c joined(names, values, 1, count, c == "{") (c == "{" ? "}" : "]")
 }
 function step(line,    blocks, none, count, k, type, input) {
     text = ""

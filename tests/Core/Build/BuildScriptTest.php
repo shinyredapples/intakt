@@ -274,6 +274,28 @@ final class BuildScriptTest extends TestCase
         self::assertSame(BuildStopCause::RepeatedCommand, RecentToolSteps::paired($entries)->stuckPattern());
     }
 
+    public function testAToolResultOfTensOfThousandsOfTextBlocksIsReadWithinTheReportersTimeLimitAndKeepsTheStepsAfterIt(): void
+    {
+        $call = ['type' => 'assistant', 'message' => ['content' => [['type' => 'tool_use', 'name' => 'Bash', 'input' => ['command' => 'true']]]]];
+        $result = ['type' => 'user', 'message' => ['content' => [['type' => 'tool_result', 'content' => 'ok', 'is_error' => false]]]];
+        $wide = $result;
+        $wide['message']['content'][0]['content'] = array_fill(0, 36000, ['type' => 'text', 'text' => str_repeat('x', 64)]);
+        $stream = $this->history->folder.'/stream';
+        file_put_contents($stream, implode('', array_map(
+            static fn (array $record): string => json_encode($record, JSON_THROW_ON_ERROR)."\n",
+            [$call, $wide, $call, $result, $call, $result, $call, $result, $call, $result],
+        )));
+        preg_match("/^steps_filter='\n(.*?\n})'$/ms", (string) file_get_contents(self::SCRIPT), $filter);
+
+        // The reporter's own limit of 20 seconds, so a filter that outlasts it fails here as it loses the steps there.
+        $run = new Process(['awk', '-v', 'bound=4194304', '-v', 'folder='.$this->work, $filter[1], $stream], env: ['LC_ALL' => 'C'], timeout: 20);
+        $run->mustRun();
+
+        self::assertSame(str_repeat("call\nresult\n", 5), $run->getOutput());
+        self::assertSame('result ['.implode(',', array_fill(0, 36000, '{"text":"'.str_repeat('x', 64).'","type":"text"}'))."] false\n", file_get_contents($this->work.'/actions.2'));
+        self::assertSame(file_get_contents($this->work.'/actions.1'), file_get_contents($this->work.'/actions.9'));
+    }
+
     public function testAToolResultTheCliIsStillWritingIsNotInTheProgressReport(): void
     {
         $this->givenTheCli(<<<'SH'
