@@ -9,7 +9,7 @@ It starts no build: the build steps and the push to the same pull request are a 
 `UseCase/ReworkPullRequest/ReworkPullRequestCommand` is an invokable command with the arguments `project` and `number` (an integer). It hands `ReworkRequest(project, number)` to `DecideRework::decide()` and prints one decision line, which an accepted decision follows with the input lines of [The builder input](#the-builder-input):
 
 - `rework accepted: run <n> of 3`, exit 0 when the input that follows it was assembled (below);
-- `rework refused (<reason>): <reason in words>`, exit 1, the reason a `Domain/ReworkRefusal` value;
+- `rework refused (<reason>): <reason in words>`, exit 1, the reason a `Domain/ReworkRefusal` value; for `run_limit_reached`, `ReworkDecision::limitReached()` carries the pull request, and a second line follows from the hand-over of the task: `handed over: issue <n> is labelled intakt:needs-you and waits for you`, or `not handed over: <reason>` ([Hand-overs](hand-overs.md));
 - `rework not decided: <message>`, exit 1, when the forge cannot be read (`ForgeReadFailed`, `ForgeRateLimited`), the pull request closed or moved to another head during the decision, the decision lock is held or the ledger refuses the row (`ReworkNotDecided`). Nothing is recorded then, because every decision is one row.
 
 ## The checks
@@ -43,7 +43,7 @@ A round still queued for publication asks for nothing yet and hides no round pub
 
 After the accepted line, `AssembleReworkInput::assemble()` builds a `BuildBrief` whose `Rework` holds what #4395 D2 names. It reads and records only: no job runs and nothing is pushed.
 
-- **Task:** `TaskOfChange` finds the task through the newest passed `pull_request` step row of `build_step_ended` that names the project and the pull request, then reads the open issue through `IssueReads::readOpen()`; the text is its title, a blank line and its body. No such row, or an issue that is closed, ends as `rework input not assembled`.
+- **Task:** `TaskOfChange` finds the task through the newest passed `pull_request` step row of `build_step_ended` that names the project and the pull request, (`TaskOfChange::numberOf()`, which the hand-over at the run limit uses too), then reads the open issue through `IssueReads::readOpen()`; the text is its title, a blank line and its body. No such row, or an issue that is closed, ends as `rework input not assembled`.
 - **Act list:** the Review contract `HeadActList::of()`, answered by `Review/Infrastructure/StoredHeadActList`: the act list of `ReviewRounds::latestJudgedAt()` for exactly that head, as `StoredFindings::actListOf()` reads it. A head Intakt never reviewed has none.
 - **Other reviews:** `Forge/Contract/HeadReviews::writtenOn()`, answered by `GitHubChangeReads`. It lists `GET /pulls/{n}/reviews` and keeps the reviews whose `commit_id` is the head, and `GET /pulls/{n}/comments` and keeps the line comments whose `commit_id` is the head; a review or comment of an older head, or of a deleted account, is left out.
   - Each line comment is written as `On <path> line <n>:` (or `On <path>:` for a comment on the whole file) and its text, and joins its review (`pull_request_review_id`) only when the same account wrote both (logins compared without case), so a review with an empty summary still counts through its line comments.
@@ -87,6 +87,7 @@ Each decision is one row, and an assembled input adds one more, so a ledger that
 Tests, the first two in the `persistence` group:
 
 - `tests/Core/Build/UseCase/ReworkPullRequest/ReworkPullRequestCommandTest.php`: each refusal with its reason; an opening that is missing, `updated`, `updated_own` or of another project, and a `created` one followed by `updated_own` accepted; red CI and a review asking for changes accepted; a passed rerun; a failed run of another pull request on the same commit; the fourth run refused with one `task_needs_person`, a fifth with no second.
+- The same file: the hand-over at the run limit (label, one comment and one Needs-you item), a stop before its first record completed by the next request, no second comment or item after a completed one, and no hand-over for a pull request without a recorded task.
 - The same file: a failed pull request run that names no pull request (no red CI) beside a failed push run or unlinked suite (red CI), and a passed rerun of a failure listed under another spelling.
 - The same file: a limit row the ledger refused leaving nothing; refusals not counted; other pull requests and projects apart; a project pointed at another repository; a head that moved or a pull request that closed while its CI was read; a forge or ledger failure and a held lock recording nothing.
 - The same file: the input's counts and ledger row, a head Intakt never reviewed, another reviewer's text reaching the rendered prompt only between its fence lines (also a forged closing marker), a refusal assembling nothing, a task the ledger cannot name and an input the ledger refuses.
