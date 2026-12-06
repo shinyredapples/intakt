@@ -175,9 +175,8 @@ web() {
 # Plain php, not frankenphp php-cli, until the SIGTERM probe of plan task T28 passes on FrankenPHP 1.13.4.
 # The limits end a consumer on purpose, so what it leaks is dropped; the loop below starts it again.
 # Quiet, because nothing tells when a consumer has printed its start banner, which then followed the dashboard address; Symfony still prints an error at quiet verbosity.
-# One process with --concurrency instead of several, so the reviewers of a panel run at once in its parallel workers (#2724); no --limit, because it hides messages already fetched until redeliver_timeout (upstream/messenger-concurrency-limit-hides-fetched-message); --fetch-size=1, because the memory and time limits end the consumer the same way and a batch it never started would stay hidden for that long.
 async() {
-    exec php bin/console messenger:consume async --concurrency="$MESSENGER_CONSUMERS" --fetch-size=1 --memory-limit="${WORKER_MEMORY_CEILING_MB}M" --time-limit=3600 --quiet
+    exec php bin/console messenger:consume async --memory-limit="${WORKER_MEMORY_CEILING_MB}M" --time-limit=3600 --quiet
 }
 
 scheduler_watcher() {
@@ -268,10 +267,9 @@ show_dashboard_address_once() {
 trap 'stop_all 0' TERM INT
 
 start web
-# Zero consumers means no queue worker; --concurrency=0 is invalid and would fail every second.
-if (( MESSENGER_CONSUMERS > 0 )); then
+for _ in $(seq "$MESSENGER_CONSUMERS"); do
     start async
-fi
+done
 start scheduler_watcher
 
 # A poll instead of wait -n, which blocks on the live children once it has forgotten a dead one; the second is also the pause before an ended consumer starts again, and it runs as a job, so the TERM trap runs at once instead of after it.

@@ -33,7 +33,7 @@ final class DockerfileTest extends TestCase
         self::assertStringContainsString('COPY docker/healthcheck.sh /usr/local/bin/intakt-healthcheck', $this->dockerfile());
     }
 
-    public function testTheImageSetsHowManyMessagesTheQueueConsumerHandlesAtOnce(): void
+    public function testTheImageSetsHowManyQueueConsumersRun(): void
     {
         self::assertMatchesRegularExpression('/^\s+MESSENGER_CONSUMERS=\d+/m', $this->dockerfile());
     }
@@ -45,17 +45,6 @@ final class DockerfileTest extends TestCase
         self::assertIsArray($composer);
         self::assertIsArray($composer['require']);
         self::assertArrayHasKey('ext-pcntl', $composer['require']);
-    }
-
-    // Under require, because the image installs without the dev packages and messenger:consume refuses a concurrency above 1 without amphp/parallel.
-    public function testTheImageInstallsTheParallelPackageItsQueueConsumerRunsMessagesAtOnceWith(): void
-    {
-        $composer = json_decode((string) file_get_contents(__DIR__.'/../../../../composer.json'), true, flags: JSON_THROW_ON_ERROR);
-
-        self::assertIsArray($composer);
-        self::assertIsArray($composer['require']);
-        self::assertArrayHasKey('amphp/parallel', $composer['require']);
-        self::assertStringContainsString('composer install --no-dev', $this->dockerfile());
     }
 
     public function testTheImageInstallsTheProfileExtensionsAndOnlyOpcacheBeside(): void

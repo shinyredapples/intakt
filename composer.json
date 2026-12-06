@@ -27,7 +27,6 @@
     "ext-xml": "*",
     "ext-xmlwriter": "*",
     "ext-zip": "*",
-    "amphp/parallel": "^2.0",
     "composer/semver": "^3.6",
     "doctrine/doctrine-bundle": "^3.4",
     "doctrine/doctrine-migrations-bundle": "^4.0",
@@ -83,6 +82,7 @@
   },
   "require-dev": {
     "ext-sqlite3": "*",
+    "amphp/parallel": "^2.0",
     "friendsofphp/php-cs-fixer": "^3.95",
     "justinrainbow/json-schema": "^6.16",
     "nikic/php-parser": "^5.10",
