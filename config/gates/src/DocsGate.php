@@ -110,6 +110,7 @@ final readonly class DocsGate implements Gate
 
         try {
             $baseFiles = $this->files->onBranch($workspace, $mergeBase);
+            $renamed = $this->files->renamedPages($workspace, $mergeBase);
         } catch (ScopeFailure $failure) {
             return ['ratchet/docs on the target branch: unreadable, so the change cannot be compared with it ('.$failure->getMessage().'); fetch the target branch again'];
         }
@@ -125,7 +126,7 @@ final readonly class DocsGate implements Gate
             return [$base.' on the target branch: '.(isset($baseFiles[$base]) ? 'malformed' : 'missing').', so the change cannot be compared with it; fix the list on the target branch first'];
         }
 
-        return new DocsListGrowth()->between($base, $list);
+        return new DocsListGrowth()->between($base->withRenamedPages($renamed), $list);
     }
 
     private function paragraphFinding(string $path, MarkdownParagraph $paragraph, ?DocsRatchetList $list): string

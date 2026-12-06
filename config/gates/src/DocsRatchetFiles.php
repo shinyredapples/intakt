@@ -11,7 +11,6 @@ use SplFileInfo;
 
 final readonly class DocsRatchetFiles
 {
-    // Because the files are keyed by repository path, a page file is told from the cleanup file by name alone.
     /**
      * @return array<string, string>
      */
@@ -60,6 +59,31 @@ final readonly class DocsRatchetFiles
         }
 
         return $files;
+    }
+
+    // Because a renamed page moves its file (decision 4 of #4464), git's rename detection names the pages whose entries on the target branch now belong to a new path.
+    /**
+     * @return array<string, string> the new path of each renamed page, keyed by its path on the target branch
+     *
+     * @throws ScopeFailure
+     */
+    public function renamedPages(Workspace $workspace, string $mergeBase): array
+    {
+        $diff = $workspace->git(['diff', '--name-status', '-z', '--no-color', '--no-ext-diff', '--find-renames', '--diff-filter=R', $mergeBase, '--']);
+
+        if (!$diff->succeeded()) {
+            throw new ScopeFailure($diff->firstErrorLine());
+        }
+
+        $renamed = [];
+
+        foreach (array_chunk(explode("\0", rtrim($diff->output, "\0")), 3) as $record) {
+            if (3 === count($record) && str_ends_with($record[1], '.md') && str_ends_with($record[2], '.md')) {
+                $renamed[$record[1]] = $record[2];
+            }
+        }
+
+        return $renamed;
     }
 
     /**
