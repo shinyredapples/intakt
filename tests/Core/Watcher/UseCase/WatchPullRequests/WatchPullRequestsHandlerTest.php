@@ -70,6 +70,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\ChangesHandedToIntakt;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\DiscardedRounds;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\FailedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\HeadBackOff;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\MissedCiStarts;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\HeadDecisions;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\HeadLocks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\HeadsWithoutRound;
@@ -188,12 +189,14 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private const string RED = 'c';
     private const string NEXT_GREEN = 'e';
     private const string BASE = 'f';
+    private const string NO_RUNS = '7';
     // No recording, so reading its CI fails on every try.
     private const string UNREADABLE = 'd';
 
     private EntityManagerInterface $entities;
     private RecordedForge $listing;
     private RecordedChecks $checks;
+    private RecordingNudges $nudges;
     private RecordingCommandBus $commands;
     private InMemoryLedger $ledger;
     private MockClock $clock;
@@ -360,16 +363,88 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertNotContains(LedgerEventKind::HeadFailed, $this->ledger->kinds());
     }
 
+    public function testAPendingHeadGoesBackToItsQueueWithALookAgainTimeAndHoldsNoLock(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame([LedgerEventKind::HeadPending], $this->ledger->kinds());
+        self::assertSame([], $this->commands->started);
+        self::assertSame([], new DoctrineHolds($this->entities, $this->clock)->sharedInEffect());
+        self::assertSame(0, (int) $this->entities->getConnection()->fetchOne('SELECT COUNT(*) FROM watcher_started_round'));
+        $this->clock->modify('+59 seconds');
+        self::assertSame([], new PendingHeads($this->entities, $this->clock)->dueFor('alpha'));
+        $this->clock->modify('+1 second');
+        self::assertCount(1, new PendingHeads($this->entities, $this->clock)->dueFor('alpha'));
+    }
+
+    public function testAFinishedHeadIsTakenBeforeAPendingOneOfTheSameTick(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'), RecordedForge::change('2', self::GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame([str_repeat(self::PENDING, 40), str_repeat(self::GREEN, 40)], $this->checks->asked);
+        self::assertSame([LedgerEventKind::RoundQueued, LedgerEventKind::HeadPending], $this->ledger->kinds());
+    }
+
+    public function testAHeadPendingForThirtyMinutesIsAdmittedAndStartsARound(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tickEvery('+1 minute', 29);
+
+        self::assertNotContains(LedgerEventKind::RoundQueued, $this->ledger->kinds());
+
+        $this->clock->modify('+1 minute');
+        $this->tick();
+
+        self::assertContains(LedgerEventKind::RoundQueued, $this->ledger->kinds());
+    }
+
+    public function testAHeadWithNoRunIsNudgedOnceAndHandedOverOnceWhenStillWithoutARun(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('1', self::NO_RUNS, '2026-11-02T09:00:00Z'));
+
+        $this->tickEvery('+1 minute', 9);
+        self::assertSame([], $this->nudges->nudged);
+
+        $this->tickEvery('+1 minute', 10);
+        self::assertSame(['1'], $this->nudges->nudged);
+        self::assertNotContains(LedgerEventKind::HeadHandedOver, $this->ledger->kinds());
+
+        $this->tickEvery('+1 minute', 15);
+
+        self::assertSame(['1'], $this->nudges->nudged);
+        self::assertSame(1, count(array_keys($this->ledger->kinds(), LedgerEventKind::HeadHandedOver, true)));
+        $readsBefore = count($this->checks->asked);
+        $this->tickEvery('+1 minute', 3);
+        self::assertCount($readsBefore, $this->checks->asked);
+    }
+
+    public function testAMovedHeadStartsItsWaitForCiAnew(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('1', self::NO_RUNS, '2026-11-02T09:00:00Z'));
+        $this->tickEvery('+1 minute', 12);
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T10:12:00Z'));
+
+        $this->tickEvery('+1 minute', 25);
+
+        self::assertSame(['1'], $this->nudges->nudged);
+        self::assertNotContains(LedgerEventKind::HeadHandedOver, $this->ledger->kinds());
+        self::assertNotContains(LedgerEventKind::RoundQueued, $this->ledger->kinds());
+    }
+
     public function testAHeadWhoseCiReadAForgePauseRefusedIsReadAgainOnceThePauseHasEndedAndNotBefore(): void
     {
         $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
         $this->tick();
         $this->clock->modify('+61 seconds');
         // The listing goes on, because the pause starts between the listing and the CI reads of this tick.
-        $this->checks->pausedUntil = $this->clock->now()->modify('+30 minutes');
+        $this->checks->pausedUntil = $this->clock->now()->modify('+20 minutes');
         $this->tick();
 
-        $this->clock->modify('+29 minutes');
+        $this->clock->modify('+19 minutes');
         $this->tick();
         $readBeforeTheReset = count($this->checks->asked);
         $this->clock->modify('+61 seconds');
@@ -1776,7 +1851,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->entities = $entities;
         EmptyDatabase::rowsIn(self::getContainer());
         $this->listing = new RecordedForge();
-        $this->checks = new RecordedChecks([str_repeat(self::PENDING, 40) => 'pending', str_repeat(self::GREEN, 40) => 'green', str_repeat(self::RED, 40) => 'red', str_repeat(self::NEXT_GREEN, 40) => 'rerun']);
+        $this->checks = new RecordedChecks([str_repeat(self::PENDING, 40) => 'pending', str_repeat(self::GREEN, 40) => 'green', str_repeat(self::RED, 40) => 'red', str_repeat(self::NEXT_GREEN, 40) => 'rerun', str_repeat(self::NO_RUNS, 40) => 'no-runs']);
+        $this->nudges = new RecordingNudges();
         $this->commands = new RecordingCommandBus();
         $this->ledger = new InMemoryLedger();
         $this->clock = new MockClock('2026-11-02T10:00:00+00:00');
@@ -1957,7 +2033,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $redactor->method('redact')->willReturnArgument(0);
         $installWide ??= new DoctrineInstallWideFailures($this->entities, $doctrine, new DoctrineHolds($this->entities, $this->clock), $this->clock, $logger);
         $backOff = new HeadBackOff(new FailedHeads($backOffs ?? $pending, $ledger, $this->clock, $redactor, $this->entities->getConnection(), $installWide, $logger, $doctrine), $waits ?? $pending, $doctrine, $logger, $this->connectivity);
-        $decisions = new HeadDecisions(new AdmitHeads($this->checks, new AdmissionDecision(), $this->clock, $logger), new AdmissionDecision(), $backOff);
+        $decisions = new HeadDecisions(new AdmitHeads($this->checks, new AdmissionDecision(), $this->clock, $logger), new AdmissionDecision(), $backOff, $pending);
         $steering = self::createStub(ChangeLabels::class);
         $steering->method('steeringOf')->willReturnCallback(fn (): Labels => $this->steering);
         $starts = new RoundStarts($this->commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of($this->network, $this->clock));
@@ -1965,7 +2041,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $authors = self::createStub(AuthorTrust::class);
         $authors->method('isAuthorTrusted')->willReturnCallback(fn (): bool => $this->trustCheckDown ? throw new RuntimeException('The permission API is down.') : $this->authorTrusted);
         $gate = new BootGate($this->queries, $authors, new BootResults($this->queries, $this->entities, $this->clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger);
-        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($this->queries, $this->commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending), $starts), $starts, $backOff);
+        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($this->queries, $this->commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, new MissedCiStarts($pending, $this->nudges, $ledger, $this->entities->getConnection(), $this->clock, $logger)), $starts), $starts, $backOff);
         $projects = new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']]);
         // Without opening records the recognition writes to a ledger of its own, because those tests read only the lines of the heads.
         $recognition = $this->openings instanceof Ledger ? new ChangesHandedToIntakt($this->openings, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands) : new ChangesHandedToIntakt(new InMemoryLedger(), new WatcherLedger(new InMemoryLedger()), $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands);

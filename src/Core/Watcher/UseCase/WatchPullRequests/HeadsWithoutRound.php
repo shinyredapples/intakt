@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
-use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 
 final readonly class HeadsWithoutRound
@@ -12,6 +11,7 @@ final readonly class HeadsWithoutRound
     public function __construct(
         private WatcherLedger $ledger,
         private PendingHeads $pending,
+        private MissedCiStarts $missedStarts,
     ) {
     }
 
@@ -19,7 +19,7 @@ final readonly class HeadsWithoutRound
     {
         $this->ledger->headDecided($project, $decision);
 
-        if (HeadAdmission::Pending === $decision->admission) {
+        if ($decision->waits()) {
             $this->pending->keep($project, $decision);
         }
     }
@@ -33,5 +33,6 @@ final readonly class HeadsWithoutRound
         }
 
         $this->pending->clearFailures($project, $decision->change);
+        $this->missedStarts->handle($project, $decision);
     }
 }

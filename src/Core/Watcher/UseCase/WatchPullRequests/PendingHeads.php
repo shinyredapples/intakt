@@ -7,6 +7,7 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query;
+use Intakt\Core\Watcher\Domain\CiWait;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\Domain\HeadFailure;
 use Intakt\Core\Watcher\Domain\PendingHead;
@@ -89,6 +90,33 @@ final readonly class PendingHeads
             ->getQuery()
             ->execute();
         $this->dropLoaded($this->keyOf($project, $head));
+    }
+
+    // A head no longer queued has waited no time, so the wait starts now.
+    public function waitOf(string $project, OpenChange $head): CiWait
+    {
+        $now = $this->clock->now();
+        $stored = $this->stored($project, $head);
+
+        return $stored instanceof PendingHead && $stored->openChange()->head->equals($head->head) ? $stored->waitAt($now) : new CiWait($now, null, $now);
+    }
+
+    // Only while the row still holds this head and has no nudge, in one statement, so a second worker never records a second nudge; false when it lost.
+    public function markNudged(string $project, OpenChange $head): bool
+    {
+        $changed = $this->entities->createQueryBuilder()
+            ->update(PendingHead::class, 'p')
+            ->set('p.nudgedAt', ':nudgedAt')
+            ->where('p.project = :project AND p.change = :change AND p.head = :head AND p.nudgedAt IS NULL')
+            ->setParameter('nudgedAt', PendingHead::momentOf($this->clock->now()))
+            ->setParameter('project', $project)
+            ->setParameter('change', $head->id->value)
+            ->setParameter('head', $head->head->hash)
+            ->getQuery()
+            ->execute();
+        $this->dropLoaded($this->keyOf($project, $head));
+
+        return 1 === $changed;
     }
 
     public function failuresOf(string $project, OpenChange $head): int

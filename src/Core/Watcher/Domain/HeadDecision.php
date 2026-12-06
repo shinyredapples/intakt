@@ -24,6 +24,11 @@ final readonly class HeadDecision
         return clone ($this, ['admission' => HeadAdmission::FailedBoot, 'failedBoot' => $boot]);
     }
 
+    public function waits(): bool
+    {
+        return $this->admission->waits();
+    }
+
     public function startsRound(): bool
     {
         return HeadAdmission::Green === $this->admission;

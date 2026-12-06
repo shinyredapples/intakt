@@ -6,7 +6,7 @@ namespace Intakt\Core\Watcher\UseCase\AdmitHeads;
 
 use DateTimeImmutable;
 use Intakt\Core\Watcher\Domain\AdmissionDecision;
-use Intakt\Core\Watcher\Domain\HeadAdmission;
+use Intakt\Core\Watcher\Domain\CiWait;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
@@ -29,7 +29,7 @@ final readonly class AdmitHeads
     /**
      * @throws ForgeReadFailed
      */
-    public function __invoke(string $project, OpenChange $change): HeadDecision
+    public function __invoke(string $project, OpenChange $change, CiWait $wait): HeadDecision
     {
         $ci = $this->forge->ciStateOf($project, $change->head);
 
@@ -37,10 +37,10 @@ final readonly class AdmitHeads
             throw new ForgeReadFailed('The forge answered the CI state of another head.');
         }
 
-        $admission = $this->decision->admissionOf($ci);
+        $admission = $this->decision->admissionOf($ci, $wait);
         $this->logger->info('Decided a head from its CI.', ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash, 'admission' => $admission->value]);
 
-        return new HeadDecision($change, $admission, HeadAdmission::Pending === $admission ? $this->readAgainAt() : null);
+        return new HeadDecision($change, $admission, $admission->waits() ? $this->readAgainAt() : null);
     }
 
     private function readAgainAt(): DateTimeImmutable

@@ -38,7 +38,7 @@ final readonly class WatcherLedger
     public function headDecided(string $project, HeadDecision $decision): void
     {
         $kind = match ($decision->admission) {
-            HeadAdmission::Pending => LedgerEventKind::HeadPending,
+            HeadAdmission::Pending, HeadAdmission::MissedStart => LedgerEventKind::HeadPending,
             HeadAdmission::Red, HeadAdmission::FailedBoot => LedgerEventKind::HeadRed,
             HeadAdmission::Green => null,
         };

@@ -15,6 +15,7 @@ final readonly class HeadDecisions
         private AdmitHeads $admit,
         private AdmissionDecision $admission,
         private HeadBackOff $backOff,
+        private PendingHeads $pending,
     ) {
     }
 
@@ -25,7 +26,7 @@ final readonly class HeadDecisions
      */
     public function of(string $project, array $heads): array
     {
-        $decisions = array_map(fn (OpenChange $head): ?HeadDecision => $this->backOff->tryAlone($project, $head, fn (): HeadDecision => ($this->admit)($project, $head)), $heads);
+        $decisions = array_map(fn (OpenChange $head): ?HeadDecision => $this->backOff->tryAlone($project, $head, fn (): HeadDecision => ($this->admit)($project, $head, $this->pending->waitOf($project, $head))), $heads);
 
         return $this->admission->order(array_values(array_filter($decisions)));
     }

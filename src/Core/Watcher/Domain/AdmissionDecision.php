@@ -10,14 +10,21 @@ use Intakt\Plugin\Forge\Contract\CiState;
 
 final readonly class AdmissionDecision
 {
-    public function admissionOf(CiState $ci): HeadAdmission
+    // A pending head is admitted by age, so a slow pipeline is not starved by fast ones, see docs/design/05-architecture/08-merge.md.
+    public const int ADMITTED_BY_AGE_SECONDS = 1800;
+
+    // Long enough for a forge to start a run after a push, short enough that no head waits for CI forever.
+    public const int MISSED_START_SECONDS = 600;
+
+    public function admissionOf(CiState $ci, CiWait $wait): HeadAdmission
     {
         $ci = $this->withoutReplacedRuns($ci);
 
         // Red wins over pending, because a failure is final while other runs still go.
         return match (true) {
             $ci->has(CiRunState::Failed) => HeadAdmission::Red,
-            $ci->isEmpty(), $ci->has(CiRunState::Queued), $ci->has(CiRunState::Unfinished), $ci->has(CiRunState::Cancelled) => HeadAdmission::Pending,
+            $ci->isEmpty() => $wait->hasHadNoRunFor(self::MISSED_START_SECONDS) ? HeadAdmission::MissedStart : HeadAdmission::Pending,
+            $ci->has(CiRunState::Queued), $ci->has(CiRunState::Unfinished), $ci->has(CiRunState::Cancelled) => $wait->hasLastedAtLeast(self::ADMITTED_BY_AGE_SECONDS) ? HeadAdmission::Green : HeadAdmission::Pending,
             default => HeadAdmission::Green,
         };
     }
@@ -30,7 +37,7 @@ final readonly class AdmissionDecision
      */
     public function order(array $decisions): array
     {
-        usort($decisions, static fn (HeadDecision $a, HeadDecision $b): int => (HeadAdmission::Pending === $a->admission) <=> (HeadAdmission::Pending === $b->admission));
+        usort($decisions, static fn (HeadDecision $a, HeadDecision $b): int => $a->waits() <=> $b->waits());
 
         return $decisions;
     }

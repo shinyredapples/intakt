@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Events;
+use Intakt\Core\Watcher\Domain\CiWait;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\Domain\HeadFailure;
@@ -25,6 +26,7 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(PendingHead::class)]
 #[UsesClass(HeadDecision::class)]
 #[UsesClass(HeadFailure::class)]
+#[UsesClass(CiWait::class)]
 final class PendingHeadsTest extends KernelTestCase
 {
     private EntityManagerInterface $entities;
@@ -155,6 +157,35 @@ final class PendingHeadsTest extends KernelTestCase
         $due = $this->pending->dueFor('alpha');
 
         self::assertSame([], $due);
+    }
+
+    public function testAHeadTouchedAgainKeepsItsWaitAndAMovedHeadStartsItAnew(): void
+    {
+        $head = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
+        $this->pending->enqueue('alpha', [$head]);
+        $this->clock->modify('+20 minutes');
+        $this->pending->enqueue('alpha', [RecordedForge::change('7', 'a', '2026-11-02T10:10:00Z')]);
+
+        self::assertTrue($this->pending->waitOf('alpha', $head)->hasLastedAtLeast(1200));
+
+        $this->pending->enqueue('alpha', [RecordedForge::change('7', 'b', '2026-11-02T10:20:00Z')]);
+
+        self::assertFalse($this->pending->waitOf('alpha', RecordedForge::change('7', 'b', '2026-11-02T10:20:00Z'))->hasLastedAtLeast(1));
+    }
+
+    public function testANudgeIsMarkedOnceAndForgottenWithAMovedHead(): void
+    {
+        $head = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
+        $this->pending->enqueue('alpha', [$head]);
+
+        self::assertTrue($this->pending->markNudged('alpha', $head));
+        self::assertFalse($this->pending->markNudged('alpha', $head));
+        self::assertTrue($this->pending->waitOf('alpha', $head)->wasNudged());
+
+        $moved = RecordedForge::change('7', 'b', '2026-11-02T10:00:00Z');
+        $this->pending->enqueue('alpha', [$moved]);
+
+        self::assertFalse($this->pending->waitOf('alpha', $moved)->wasNudged());
     }
 
     protected function setUp(): void

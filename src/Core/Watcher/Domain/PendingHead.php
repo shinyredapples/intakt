@@ -36,6 +36,12 @@ final class PendingHead
     #[ORM\Column(options: ['default' => 0])]
     private int $failures;
 
+    #[ORM\Column(name: 'pending_since', length: 26, nullable: true)]
+    private ?string $pendingSince = null;
+
+    #[ORM\Column(name: 'nudged_at', length: 26, nullable: true)]
+    private ?string $nudgedAt = null;
+
     public function __construct(
         #[ORM\Id]
         #[ORM\Column(length: 255)]
@@ -49,11 +55,24 @@ final class PendingHead
 
     public function wait(OpenChange $waiting, DateTimeImmutable $readAgainAt): void
     {
+        // Started anew only for another commit, because a listing that touches the same head must not restart its wait for CI.
+        if (!isset($this->head) || $this->head !== $waiting->head->hash || null === $this->pendingSince) {
+            $this->pendingSince = self::momentOf($readAgainAt);
+            $this->nudgedAt = null;
+        }
+
         $this->head = $waiting->head->hash;
         $this->updatedAt = self::momentOf($waiting->updatedAt);
         $this->readAgainAt = self::momentOf($readAgainAt);
         // Counted anew, because a head the listing names again has moved or been touched since it last failed.
         $this->failures = 0;
+    }
+
+    public function waitAt(DateTimeImmutable $now): CiWait
+    {
+        $nudged = null === $this->nudgedAt ? null : $this->parse($this->nudgedAt);
+
+        return new CiWait($this->parse($this->pendingSince ?? $this->readAgainAt), $nudged, $now);
     }
 
     public function failuresOf(OpenChange $head): int

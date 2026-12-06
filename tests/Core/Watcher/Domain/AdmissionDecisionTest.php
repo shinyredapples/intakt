@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Watcher\Domain;
 use DateInterval;
 use DateTimeImmutable;
 use Intakt\Core\Watcher\Domain\AdmissionDecision;
+use Intakt\Core\Watcher\Domain\CiWait;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -23,6 +24,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(AdmissionDecision::class)]
 #[CoversClass(HeadDecision::class)]
 #[UsesClass(CiState::class)]
+#[UsesClass(CiWait::class)]
 #[UsesClass(CiRun::class)]
 #[UsesClass(CiRunOrigin::class)]
 #[UsesClass(CommitId::class)]
@@ -38,6 +40,50 @@ final class AdmissionDecisionTest extends TestCase
     public function testAHeadWithoutRunsYetIsPending(): void
     {
         self::assertSame(HeadAdmission::Pending, $this->admission());
+    }
+
+    public function testAFinishedHeadIsTakenBeforeAPendingOne(): void
+    {
+        $pending = new HeadDecision($this->open('1'), HeadAdmission::Pending);
+        $finished = new HeadDecision($this->open('2'), HeadAdmission::Green);
+        $missed = new HeadDecision($this->open('3'), HeadAdmission::MissedStart);
+
+        $ordered = new AdmissionDecision()->order([$pending, $missed, $finished]);
+
+        self::assertSame([$finished, $pending, $missed], $ordered);
+    }
+
+    public function testAHeadPendingForThirtyMinutesIsAdmittedByAge(): void
+    {
+        self::assertSame(HeadAdmission::Green, $this->admitted(1800, CiRunState::Unfinished));
+    }
+
+    public function testAHeadPendingForJustUnderThirtyMinutesStaysPending(): void
+    {
+        self::assertSame(HeadAdmission::Pending, $this->admitted(1799, CiRunState::Unfinished));
+    }
+
+    public function testAHeadPendingForLongStillGoesRedWhenARunFailed(): void
+    {
+        self::assertSame(HeadAdmission::Red, $this->admitted(7200, CiRunState::Unfinished, CiRunState::Failed));
+    }
+
+    public function testAHeadWithoutRunsForTenMinutesIsAMissedStart(): void
+    {
+        self::assertSame(HeadAdmission::MissedStart, $this->admitted(600));
+    }
+
+    public function testAHeadWithoutRunsForJustUnderTenMinutesIsPending(): void
+    {
+        self::assertSame(HeadAdmission::Pending, $this->admitted(599));
+    }
+
+    public function testANudgedHeadGetsAFurtherTenMinutesBeforeItIsAMissedStartAgain(): void
+    {
+        $ci = new CiState(new CommitId(str_repeat('a', 40)), []);
+
+        self::assertSame(HeadAdmission::Pending, new AdmissionDecision()->admissionOf($ci, $this->wait(1200, 599)));
+        self::assertSame(HeadAdmission::MissedStart, new AdmissionDecision()->admissionOf($ci, $this->wait(1200, 600)));
     }
 
     public function testAHeadWhoseRunsAllSucceededIsGreen(): void
@@ -178,9 +224,28 @@ final class AdmissionDecisionTest extends TestCase
         return new CiRun($origin ?? new CiRunOrigin('ci', 'pull_request', new ChangeId('7')), $state, $startedAt);
     }
 
+    private function admitted(int $waitedSeconds, CiRunState ...$states): HeadAdmission
+    {
+        $runs = array_map(fn (CiRunState $state): CiRun => $this->ciRun($state, 0), $states);
+
+        return new AdmissionDecision()->admissionOf(new CiState(new CommitId(str_repeat('a', 40)), $runs), $this->wait($waitedSeconds));
+    }
+
+    private function open(string $change): OpenChange
+    {
+        return new OpenChange(new ChangeId($change), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-11-02T09:00:00+00:00'));
+    }
+
+    private function wait(int $waitedSeconds = 0, ?int $nudgedSecondsAgo = null): CiWait
+    {
+        $now = new DateTimeImmutable('2026-11-02T10:00:00+00:00');
+
+        return new CiWait($now->modify(sprintf('-%d seconds', $waitedSeconds)), null === $nudgedSecondsAgo ? null : $now->modify(sprintf('-%d seconds', $nudgedSecondsAgo)), $now);
+    }
+
     private function admissionOfRuns(CiRun ...$runs): HeadAdmission
     {
-        return new AdmissionDecision()->admissionOf(new CiState(new CommitId(str_repeat('a', 40)), array_values($runs)));
+        return new AdmissionDecision()->admissionOf(new CiState(new CommitId(str_repeat('a', 40)), array_values($runs)), $this->wait());
     }
 
     private function decided(string $id, HeadAdmission $admission): HeadDecision
