@@ -504,6 +504,9 @@ final class RunBuildJobTest extends TestCase
     }
 
     #[TestWith([BuildStopCause::NoProgress])]
+    #[TestWith([BuildStopCause::RepeatedCommand])]
+    #[TestWith([BuildStopCause::RepeatedError])]
+    #[TestWith([BuildStopCause::AlternatingActions])]
     #[TestWith([BuildStopCause::RunawayCeiling])]
     #[TestWith([BuildStopCause::PerTaskTotal])]
     public function testAJobStoppedWhileItRanHandsBackItsBundleAndTextCarryingTheCause(BuildStopCause $cause): void
