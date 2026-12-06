@@ -31,7 +31,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
-// The whole command on the container, its SQLite ledger, the scripted job runner and a local git remote the local git forge lists, so the wiring an install runs takes a sent-back head to a new head on the same pull request; the signing key and the mirrors are this test's own, so it writes nothing under the project's var folder.
+// The whole command on the container with SQLite, the scripted runner and a local git remote, so the real wiring takes a sent-back head to a new head; key and mirrors are the test's own, so nothing goes under var.
 #[Group('persistence')]
 #[CoversClass(ReworkPullRequestCommand::class)]
 #[CoversClass(BuildTask::class)]

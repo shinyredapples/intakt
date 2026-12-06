@@ -45,7 +45,7 @@ final readonly class HandBackCheck
                 return EndedStep::ofFailedChecks(BuildStep::HandBackCheck, $result->reason());
             }
 
-            // A rework pushes only on top of the head its decision accepted, because the push leases on the base the check read, and a base read from a branch deleted since the clone would let that push recreate it.
+            // A rework pushes only on its accepted head, because the push leases on this base and a deleted branch's base would recreate it.
             if (null !== $request->head && $result->base !== $request->head) {
                 return sprintf('the branch %s is not on the sent-back head the rework was accepted for, so nothing is pushed', $request->branch);
             }

@@ -121,7 +121,7 @@ final readonly class ReworkPullRequestCommand
         );
     }
 
-    // The task, the branch and the head the input and the decision name, never ones the operator types or a later read, because the decision and the input were made for exactly this head of this pull request (#4396, D3).
+    // The task, branch and head the decision names, never typed or read later, because the decision was made for exactly this head (#4396, D3).
     private function built(SymfonyStyle $io, ReworkPullRequestInput $input, ReworkInput $assembled): int
     {
         $request = new BuildTaskRequest($input->project, $assembled->task->number, (string) $input->remote, $assembled->branch, (string) $input->directory, (string) $input->image, $assembled->head);

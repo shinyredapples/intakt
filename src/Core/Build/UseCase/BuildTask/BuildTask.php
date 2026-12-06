@@ -81,7 +81,7 @@ final readonly class BuildTask
         return $this->started($request, BuildRun::startedFor($request), fn (): ListedIssue|string => $this->admission->taskOf($request));
     }
 
-    // The same steps on the pull request's branch with what the builder is to fix, ending at the push, because the pull request is open already and takes the new head; the task's open pull request does not refuse it, because it is the one reworked (#4396, D3).
+    // The same steps on the pull request's branch, ending at the push, because the open pull request takes the new head and is the one reworked (#4396, D3).
     /**
      * @throws BuildStepNotRecorded
      * @throws PushRemoteRefused

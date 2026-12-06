@@ -17,7 +17,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadReviews;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 
-// Reads and records only, because the rework run starts the job and pushes (#4396); the input is the task, the act list of the latest judged round of the head, other reviewers' texts of the head and the names of the failed checks (#4395, D2), and the branch the run builds on.
+// Reads and records only, because the rework run builds and pushes (#4396); the input is the task, the head's act list, other reviews, failed check names (#4395, D2) and the branch.
 final readonly class AssembleReworkInput
 {
     public function __construct(

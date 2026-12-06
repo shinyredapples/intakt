@@ -62,7 +62,7 @@ final readonly class BuildRun
             ...$cause,
             'usage' => $ended->usage?->payload(),
             ...$checked,
-            // Only on a passed push that the pull request step follows, because runs recorded before that step existed and reworks end at a passed push, and readers tell such a finished run from one still going by this field.
+            // Only when the pull request step follows, because older runs and reworks end at the push and readers tell a finished run by this field.
             ...(BuildStep::Push === $ended->step && BuildStepOutcome::Passed === $ended->outcome && !$this->rework instanceof Rework ? ['next' => BuildStep::PullRequest->value] : []),
             // Only on a passed push, because no other row ties the issue to the branch it pushed, and a later run on another branch must still find that branch's pull request.
             ...(null !== $ended->branch ? ['branch' => $ended->branch] : []),
