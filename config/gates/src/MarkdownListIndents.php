@@ -144,7 +144,7 @@ final readonly class MarkdownListIndents
     }
 
     // Because CommonMark 2.2 expands a tab to the next multiple of four columns where it sets structure, the indent, the list and quote markers and the gaps after them are expanded.
-    private function expanded(string $line): string
+    public function expanded(string $line): string
     {
         preg_match(self::MARKER_PREFIX, $line, $match);
         $prefix = $match[0] ?? '';

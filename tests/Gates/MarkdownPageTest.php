@@ -267,6 +267,23 @@ final class MarkdownPageTest extends TestCase
         self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $paragraphs));
     }
 
+    public function testAnIndentedLineAfterAQuotedListItemLazilyContinuesItsParagraph(): void
+    {
+        $paragraphs = $this->page('> - Lead.', '    '.$this->words(81))->paragraphs();
+
+        self::assertSame([82], array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $paragraphs));
+    }
+
+    public function testATabAfterAListMarkerInAQuoteIsMeasuredFromTheStartOfTheLine(): void
+    {
+        self::assertEquals(new MarkdownSummary(0, true), $this->page('## In short', '', "> -\t<!--", '>   Hidden words.', '>   -->', '', '## Body')->summary());
+    }
+
+    public function testATabAfterAQuoteMarkerKeepsTheItemContentColumnOfItsListItem(): void
+    {
+        self::assertEquals(new MarkdownSummary(0, true), $this->page('## In short', '', ">\t- <!--", '>     Hidden words.', '>     -->', '', '## Body')->summary());
+    }
+
     public function testACommentInAQuoteInsideAListItemInAQuoteHoldsNoSummaryWords(): void
     {
         self::assertEquals(new MarkdownSummary(0, true), $this->page('## In short', '', '> - > <!--', '>   >', '>   > Hidden words', '>   > -->', '', '## Body')->summary());

@@ -48,6 +48,9 @@ final readonly class MarkdownPage
         $depths = [];
         $contents = [];
         $quoteIndents = [];
+        $indents = new MarkdownListIndents();
+        // Because a tab after "> -" advances to a column counted from the start of the line, tabs are expanded before any ">" is stripped.
+        $blankedLines = array_map($indents->expanded(...), $blankedLines);
 
         foreach ($blankedLines as $line) {
             [$depths[], $contents[]] = $this->unquoted($line);
@@ -59,7 +62,6 @@ final readonly class MarkdownPage
         $this->quoteIndents = $quoteIndents;
         $this->lines = $blankedLines;
         $this->fenced = array_map(static fn (): MarkdownLineKind => MarkdownLineKind::Code, $fencedLines);
-        $indents = new MarkdownListIndents();
         // Because a fence indented less than an item's content ends that item, its blanked lines keep their indentation for the list reading.
         $this->fenceIndents = array_map($indents->indent(...), array_filter($fencedLines, static fn (string $line): bool => '' !== trim($line)));
         $this->fencedItems = array_map(rtrim(...), array_filter($fencedLines, static fn (int $index): bool => '' !== trim($blankedLines[$index] ?? ''), ARRAY_FILTER_USE_KEY));

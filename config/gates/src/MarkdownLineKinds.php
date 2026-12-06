@@ -128,8 +128,8 @@ final readonly class MarkdownLineKinds
             return MarkdownLineKind::Blank;
         }
 
-        // Because CommonMark lets a line right after quoted prose lazily continue it, only other changes of quote depth start fresh.
-        $continues = $depths[$before] === $depths[$index] || ($depths[$index] < $depths[$before] && MarkdownLineKind::Prose === $kinds[$before]);
+        // Because CommonMark lets a line right after quoted prose or a quoted item's text lazily continue it, only other changes of quote depth start fresh.
+        $continues = $depths[$before] === $depths[$index] || ($depths[$index] < $depths[$before] && $kinds[$before]->isText());
 
         return $continues ? $kinds[$before] : MarkdownLineKind::Blank;
     }
