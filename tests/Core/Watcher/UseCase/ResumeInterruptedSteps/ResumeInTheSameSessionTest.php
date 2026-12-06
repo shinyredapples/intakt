@@ -1,0 +1,297 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Watcher\UseCase\ResumeInterruptedSteps;
+
+use Closure;
+use Doctrine\DBAL\Connection;
+use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AgentSession;
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Infrastructure\CodexEffort;
+use Intakt\Core\Ai\Infrastructure\CodexLogins;
+use Intakt\Core\Ai\Infrastructure\CodexSettings;
+use Intakt\Core\Ai\Infrastructure\CodexTokenRefresh;
+use Intakt\Core\Ai\Infrastructure\ConfinedClaudeCodeClient;
+use Intakt\Core\Ai\Infrastructure\ConfinedCodexClient;
+use Intakt\Core\Ai\Infrastructure\IsolatedClaudeCodeCli;
+use Intakt\Core\Ai\Infrastructure\IsolatedCodexCli;
+use Intakt\Core\Ai\Infrastructure\ResumedRun;
+use Intakt\Core\Ai\Infrastructure\ResumingCodexClient;
+use Intakt\Core\Ai\Infrastructure\StartedCodexThread;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Outage\Contract\Reachability;
+use Intakt\Core\Review\Domain\ReviewerState;
+use Intakt\Core\Review\UseCase\RunReviewRound\InterruptedReviewers;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
+use Intakt\Core\Watcher\UseCase\ResumeInterruptedSteps\ResumeInterruptedStepsHandler;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
+use Intakt\Tests\Core\Ai\Infrastructure\CodexLoginTest;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
+use Intakt\Tests\Support\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\AI\Platform\Bridge\ClaudeCode\ClaudeCode;
+use Symfony\AI\Platform\Bridge\Codex\Codex;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
+
+// The whole path of one step through an outage, on real clients and fake CLIs, in the order the test forces: the network goes while the CLI runs, the CLI ends without a result, a poll asks while still offline, the network returns, the next poll resumes.
+#[Group('persistence')]
+#[CoversClass(ResumeInterruptedStepsHandler::class)]
+#[CoversClass(ReviewWithReviewerHandler::class)]
+#[CoversClass(InterruptedReviewers::class)]
+#[CoversClass(IsolatedClaudeCodeCli::class)]
+#[CoversClass(IsolatedCodexCli::class)]
+#[CoversClass(ResumingCodexClient::class)]
+#[UsesClass(ReviewerLeases::class)]
+#[UsesClass(ConfinedClaudeCodeClient::class)]
+#[UsesClass(ConfinedCodexClient::class)]
+#[UsesClass(ResumedRun::class)]
+#[UsesClass(StartedCodexThread::class)]
+#[UsesClass(AgentSession::class)]
+final class ResumeInTheSameSessionTest extends KernelTestCase
+{
+    // Recorded from a real `codex exec --json` run of the pinned CLI, so the first run reports the session id the way the CLI does.
+    private const string CODEX_CASSETTE = __DIR__.'/../../../../Fixtures/Codex/first-run.jsonl';
+    private const string CODEX_THREAD = '01a22db7-53bb-7533-8368-612b54b444d1';
+
+    // Logs every start under HOME; a first run keeps its session and ends without a result, and a resume of a kept session answers.
+    private const string FAKE_CLAUDE = <<<'PHP_WRAP'
+    #!/usr/bin/env php
+    <?php
+    $arguments = array_slice($argv, 1);
+    $home = getenv('HOME');
+    @mkdir($home.'/sessions', 0o700, true);
+    file_put_contents($home.'/starts.jsonl', json_encode(['cwd' => getcwd(), 'home' => $home, 'arguments' => $arguments]).PHP_EOL, FILE_APPEND);
+    $resume = array_search('--resume', $arguments, true);
+    if (false === $resume) {
+        file_put_contents($home.'/sessions/'.$arguments[array_search('--session-id', $arguments, true) + 1], 'saved');
+        fwrite(STDERR, 'API Error: Connection error.'.PHP_EOL);
+        exit(1);
+    }
+    if (!is_file($home.'/sessions/'.$arguments[$resume + 1])) {
+        fwrite(STDERR, 'No conversation found with session ID: '.$arguments[$resume + 1].PHP_EOL);
+        exit(1);
+    }
+    echo json_encode(['type' => 'result', 'subtype' => 'success', 'is_error' => false, 'result' => 'Approved.']), PHP_EOL;
+
+    PHP_WRAP;
+
+    // As the Claude Code fake, with the CLI's first event, its resume subcommand and its error text for an unknown thread.
+    private const string FAKE_CODEX = <<<'PHP_WRAP'
+    #!/usr/bin/env php
+    <?php
+    $arguments = array_slice($argv, 1);
+    $home = getenv('HOME');
+    @mkdir($home.'/sessions', 0o700, true);
+    file_put_contents($home.'/starts.jsonl', json_encode(['cwd' => getcwd(), 'home' => $home, 'arguments' => $arguments]).PHP_EOL, FILE_APPEND);
+    $resume = array_search('resume', $arguments, true);
+    if (false === $resume) {
+        echo __THREAD_STARTED__, PHP_EOL;
+        file_put_contents($home.'/sessions/'.json_decode(__THREAD_STARTED__, true)['thread_id'], 'saved');
+        fwrite(STDERR, 'stream disconnected before completion'.PHP_EOL);
+        exit(1);
+    }
+    $id = $arguments[$resume + 1];
+    if (!is_file($home.'/sessions/'.$id)) {
+        fwrite(STDERR, 'Error: thread/resume: thread/resume failed: no rollout found for thread id '.$id.' (code -32600)'.PHP_EOL);
+        exit(1);
+    }
+    echo json_encode(['type' => 'thread.started', 'thread_id' => $id]), PHP_EOL;
+    echo json_encode(['type' => 'item.completed', 'item' => ['type' => 'agent_message', 'text' => 'Approved.']]), PHP_EOL;
+    echo json_encode(['type' => 'turn.completed', 'usage' => ['input_tokens' => 1, 'output_tokens' => 1]]), PHP_EOL;
+
+    PHP_WRAP;
+
+    private RoundFixture $fixture;
+
+    private string $root;
+
+    private string $path;
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function clis(): iterable
+    {
+        yield 'Claude Code' => ['claude'];
+        yield 'Codex' => ['codex'];
+    }
+
+    #[DataProvider('clis')]
+    public function testAStepInterruptedWhileOfflineWritesNoFailedHeadAndNoInstallWideFailure(string $cli): void
+    {
+        $id = $this->interruptOneReviewer($cli);
+
+        $stored = $this->fixture->reviewer($id);
+        self::assertSame(ReviewerState::Interrupted, $stored->state());
+        self::assertNull($stored->failure());
+        self::assertContains(LedgerEventKind::OutageBegan, $this->fixture->ledgerKinds());
+        $this->assertNothingCountsAsAFailure();
+    }
+
+    #[DataProvider('clis')]
+    public function testTheFirstPassingCheckStartsTheCliOnceMoreWithTheStoredSessionInTheSameDirectoryAndHome(string $cli): void
+    {
+        $id = $this->interruptOneReviewer($cli);
+        $session = $this->fixture->reviewer($id)->agentSessionId();
+        $this->poll();
+        self::assertCount(1, $this->starts($cli));
+
+        $this->resume($cli);
+
+        [$first, $resumed] = $this->starts($cli);
+        self::assertSame([$first['cwd'], $first['home']], [$resumed['cwd'], $resumed['home']]);
+        self::assertSame($session, $this->valueOf('claude' === $cli ? '--resume' : 'resume', $resumed['arguments']));
+        self::assertSame(AgentSession::CONTINUE, array_last($resumed['arguments']));        self::assertSame('claude' === $cli ? $this->valueOf('--session-id', $first['arguments']) : self::CODEX_THREAD, $session);
+    }
+
+    #[DataProvider('clis')]
+    public function testAResumedStepCountsNoFailureAndAppliesNoBackOff(string $cli): void
+    {
+        $id = $this->interruptOneReviewer($cli);
+
+        $this->resume($cli);
+
+        $stored = $this->fixture->reviewer($id);
+        self::assertNull($stored->failure());
+        self::assertFalse($stored->hasRestarted());
+        self::assertSame(1, $stored->interruptions());
+        self::assertSame([null, null], $this->fixture->bus->delays);
+        $this->assertNothingCountsAsAFailure();
+    }
+
+    #[DataProvider('clis')]
+    public function testAResumedStepFinishesNormallyWithItsVerdict(string $cli): void
+    {
+        $id = $this->interruptOneReviewer($cli);
+        $before = $this->fixture->clock->now();
+
+        $this->resume($cli);
+
+        self::assertSame(ReviewerState::Verdict, $this->fixture->reviewer($id)->state());
+        self::assertSame([LedgerEventKind::OutageEnded, LedgerEventKind::StepResumed, LedgerEventKind::VerdictReceived], array_values(array_filter($this->fixture->ledgerKinds(), static fn (LedgerEventKind $kind): bool => in_array($kind, [LedgerEventKind::OutageEnded, LedgerEventKind::StepResumed, LedgerEventKind::VerdictReceived], true))));
+        self::assertEquals($before, $this->fixture->clock->now());
+    }
+
+    protected function setUp(): void
+    {
+        $this->fixture = new RoundFixture(self::getContainer());
+        $this->root = sys_get_temp_dir().'/intakt-resume-session-'.bin2hex(random_bytes(6));
+        $filesystem = new Filesystem();
+        $filesystem->dumpFile($this->root.'/bin/claude', self::FAKE_CLAUDE);
+        $filesystem->dumpFile($this->root.'/bin/codex', str_replace('__THREAD_STARTED__', var_export(trim((string) strtok((string) file_get_contents(self::CODEX_CASSETTE), PHP_EOL)), true), self::FAKE_CODEX));
+        $filesystem->chmod([$this->root.'/bin/claude', $this->root.'/bin/codex'], 0o700);
+        $filesystem->dumpFile($this->root.'/codex/logins/team/auth.json', CodexLoginTest::json('2026-11-01T00:00:00Z'));
+        $this->path = (string) getenv('PATH');
+        putenv('PATH='.$this->root.'/bin:'.$this->path);
+    }
+
+    protected function tearDown(): void
+    {
+        putenv('PATH='.$this->path);
+        new Filesystem()->remove($this->root);
+        parent::tearDown();
+    }
+
+    // The network goes while the CLI runs, so the step ends without a result after the probes already fail.
+    private function interruptOneReviewer(string $cli): string
+    {
+        $this->fixture->start(1);
+        $message = $this->fixture->bus->messages[0];
+
+        $this->fixture->deliver($message, $this->agent($cli, function (): void {
+            $this->fixture->connectivity->answer = Reachability::Offline;
+        }));
+
+        return $message->reviewerId;
+    }
+
+    private function resume(string $cli): void
+    {
+        $this->fixture->connectivity->answer = Reachability::Online;
+        $this->poll();
+        $this->fixture->deliver($this->fixture->bus->messages[1], $this->agent($cli, static function (): void {}));
+    }
+
+    private function poll(): void
+    {
+        $container = self::getContainer();
+        $handler = new ResumeInterruptedStepsHandler(
+            new WatcherLedger($container->get(Ledger::class)),
+            new InterruptedReviewers($this->fixture->entities, $this->fixture->bus),
+            $this->fixture->connectivity,
+            new LockFactory(new InMemoryStore()),
+            $container->get(Connection::class),
+            $this->fixture->clock,
+        );
+
+        $handler();
+    }
+
+    /**
+     * @param Closure(): void $whileRunning
+     */
+    private function agent(string $cli, Closure $whileRunning): CommandLineAgent
+    {
+        if ('claude' === $cli) {
+            return new CommandLineAgent(new ConfinedClaudeCodeClient(new IsolatedClaudeCodeCli($this->homeOf($cli), 'login')), new ClaudeCode('sonnet'), new Account(Provider::ClaudeCode, Account::DEFAULT), $whileRunning);
+        }
+
+        $logins = new CodexLogins($this->root.'/codex', new CodexTokenRefresh(new MockHttpClient(), new MockClock('2026-11-02 12:00:00', 'UTC')), new LockFactory(new InMemoryStore()));
+
+        return new CommandLineAgent(new ConfinedCodexClient(new IsolatedCodexCli($logins, new CodexSettings('gpt-5.3-codex', CodexEffort::High), 'team')), new Codex('gpt-5.3-codex'), new Account(Provider::Codex, 'team'), $whileRunning);
+    }
+
+    private function homeOf(string $cli): string
+    {
+        return 'claude' === $cli ? $this->root.'/home' : $this->root.'/codex/homes/team';
+    }
+
+    /**
+     * @return list<array{cwd: string, home: string, arguments: list<string>}>
+     */
+    private function starts(string $cli): array
+    {
+        $lines = file($this->homeOf($cli).'/starts.jsonl', FILE_IGNORE_NEW_LINES);
+        self::assertIsArray($lines);
+
+        /** @var list<array{cwd: string, home: string, arguments: list<string>}> $starts */
+        $starts = array_map(static fn (string $line): mixed => json_decode($line, true, flags: JSON_THROW_ON_ERROR), $lines);
+
+        return $starts;
+    }
+
+    /**
+     * @param list<string> $arguments
+     */
+    private function valueOf(string $flag, array $arguments): string
+    {
+        $at = array_search($flag, $arguments, true);
+        self::assertIsInt($at);
+
+        return $arguments[$at + 1];
+    }
+
+    // No head failure, no hand-over, no reviewer failure, no install-wide failure row and no install-wide hold.
+    private function assertNothingCountsAsAFailure(): void
+    {
+        $connection = $this->fixture->entities->getConnection();
+
+        foreach ([LedgerEventKind::HeadFailed, LedgerEventKind::HeadHandedOver, LedgerEventKind::ReviewerFailed] as $failure) {
+            self::assertNotContains($failure, $this->fixture->ledgerKinds());
+        }
+
+        self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM budget_item_failure'));
+        self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM budget_shared_hold'));
+    }
+}
