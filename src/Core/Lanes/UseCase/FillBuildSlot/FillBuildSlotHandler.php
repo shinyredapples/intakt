@@ -78,7 +78,7 @@ final readonly class FillBuildSlotHandler
         }
     }
 
-    // An outranked claim means another slot committed a start after this walk read the order, the week turned and its standing started again from nothing, or a project whose urgent task another slot took offers only other work while a second project still offers urgent work. One walk per slot and one for the week turning cover the usual case; a slot that is freed and started again meanwhile can outrank the fill once more, so a fill still outranked after them gives the message back to Messenger instead of acknowledging it while eligible work waits.
+    // An outranked claim means another slot committed a start after this walk read the order, or the week turned and its standing started again from nothing. One walk per slot and one for the week turning cover the usual case; a slot that is freed and started again meanwhile can outrank the fill once more, so a fill still outranked after them gives the message back to Messenger instead of acknowledging it while eligible work waits.
     private function fill(FillBuildSlot $command): void
     {
         $contenders = ProjectsWithAShare::of($this->shares);
@@ -107,8 +107,15 @@ final readonly class FillBuildSlotHandler
 
         $walk = $this->walkAsking($slot, ShareStanding::of($this->shares, $this->starts->thisWeek($this->clock->now()), $contenders)->order());
 
-        foreach ($walk->urgentFirst() as $project) {
+        // Each turn takes a project away or turns one urgent pick into normal work, so the walk ends.
+        while (null !== $project = $walk->nextContender()) {
             $claim = $this->fillFromTheProject($project, $walk);
+            if ($claim instanceof Walk) {
+                $walk = $claim;
+
+                continue;
+            }
+
             if (Claim::Lost !== $claim) {
                 return Claim::Taken === $claim ? [] : $walk->contenders;
             }
@@ -136,8 +143,8 @@ final readonly class FillBuildSlotHandler
         return new Walk($slot, $order, $firstPicks, $passedOver);
     }
 
-    // A slot that another worker filled meanwhile counts as taken, so no other project is asked for it. The walk's first pick is claimed first, so the work source is not asked twice for it.
-    private function fillFromTheProject(string $project, Walk $walk): Claim
+    // A slot that another worker filled meanwhile counts as taken, so no other project is asked for it. The walk's first pick is claimed first, so the work source is not asked twice for it. A project left with normal work while another still offers urgent work steps aside within this walk: a new walk would pick its lost urgent task again (a held branch keeps losing it) and never reach the other project.
+    private function fillFromTheProject(string $project, Walk $walk): Claim|Walk
     {
         $passedOver = $walk->passedOverBy($project);
         $task = $walk->firstPickOf($project);
@@ -149,7 +156,7 @@ final readonly class FillBuildSlotHandler
             }
 
             if ($walk->holdsUrgentWorkOfAnother($project, $task)) {
-                return Claim::Outranked;
+                return $walk->steppingAside($project, $task, $passedOver);
             }
 
             $claim = $this->claimed(new FillBuildSlot($project, $walk->slot), $task, $walk);

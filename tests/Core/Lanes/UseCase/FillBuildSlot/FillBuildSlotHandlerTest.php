@@ -416,6 +416,30 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertEquals([9, 7], $this->heldBySlots());
     }
 
+    // Slot 2 holds alpha's branch, so alpha's urgent task 8 on the same branch is lost at every claim; each walk picks it again, so alpha must step aside for beta's urgent task within the walk instead of outranking the slot walk after walk.
+    public function testAnUrgentTaskOnABranchAnotherSlotHoldsLeavesTheSlotToAnotherProjectsUrgentTask(): void
+    {
+        $this->recordStarts('beta', 'beta');
+        $this->fillAmong(2, $this->sourceByProject(['alpha' => [new Task(7, 'Task 7', 17, 'feat/shared')]]), ['alpha' => 50, 'beta' => 50]);
+
+        $this->fillAmong(1, $this->sourceByProject(['alpha' => [new Task(8, 'Task 8', 18, 'feat/shared', TaskPriority::Urgent), new Task(9, 'Task 9', null, null)], 'beta' => [$this->urgent(10)]]), ['alpha' => 50, 'beta' => 50]);
+
+        self::assertEquals([10, 7], $this->heldBySlots());
+    }
+
+    // As above, but slot 3 holds beta's branch too, so beta's urgent task is lost as well and alpha's next normal task takes the slot once no urgent work is left.
+    public function testAProjectWhoseUrgentTaskIsBlockedTakesTheSlotWithItsNextTaskOnceNoUrgentWorkIsLeft(): void
+    {
+        $this->slotCount = 3;
+        $this->recordStarts('beta', 'beta');
+        $this->fillAmong(2, $this->sourceByProject(['alpha' => [new Task(7, 'Task 7', 17, 'feat/shared')]]), ['alpha' => 50, 'beta' => 50]);
+        $this->fillAmong(3, $this->sourceByProject(['beta' => [new Task(11, 'Task 11', 21, 'feat/held')]]), ['alpha' => 50, 'beta' => 50]);
+
+        $this->fillAmong(1, $this->sourceByProject(['alpha' => [new Task(8, 'Task 8', 18, 'feat/shared', TaskPriority::Urgent), new Task(9, 'Task 9', null, null)], 'beta' => [new Task(10, 'Task 10', 20, 'feat/held', TaskPriority::Urgent)]]), ['alpha' => 50, 'beta' => 50]);
+
+        self::assertEquals([9, 7, 11], $this->heldBySlots());
+    }
+
     public function testAProjectNamedWithDigitsIsAskedByItsName(): void
     {
         $this->fillAmong(1, $this->sourceByProject(['7' => $this->tasksNumbered(3)]), ['7' => 100]);

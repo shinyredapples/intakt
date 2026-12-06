@@ -32,6 +32,11 @@ final readonly class Walk
         return [...$this->urgentContenders(), ...array_values(array_diff($this->contenders, $this->urgentContenders()))];
     }
 
+    public function nextContender(): ?string
+    {
+        return $this->urgentFirst()[0] ?? null;
+    }
+
     public function firstPickOf(string $project): ?Task
     {
         return $this->firstPicks[$project] ?? null;
@@ -42,13 +47,19 @@ final readonly class Walk
         return $this->passedOver[$project] ?? new PassedOverTasks();
     }
 
-    // A project whose urgent task another slot took and whose next task is not urgent must not take the slot from a project still offering urgent work.
+    // A project whose urgent task another slot took, or whose urgent task's branch another slot holds, and whose next task is not urgent must not take the slot from a project still offering urgent work.
     public function holdsUrgentWorkOfAnother(string $project, Task $task): bool
     {
         return !$task->isUrgent() && array_any($this->urgentContenders(), static fn (string $urgent): bool => $urgent !== $project);
     }
 
-    // Only the projects offering urgent work can outrank an urgent task, because the others wait for it whatever their standing; any other task is checked against every contender.
+    // The project's next task replaces its first pick, so the project stops counting as urgent and waits behind the projects still offering urgent work; its claim then goes on from that task, not from the one it lost.
+    public function steppingAside(string $project, Task $task, PassedOverTasks $passedOver): self
+    {
+        return new self($this->slot, $this->contenders, [...$this->firstPicks, $project => $task], [...$this->passedOver, $project => $passedOver]);
+    }
+
+    // Only the projects offering urgent work can outrank an urgent task, because the others wait for it whatever their standing; any other task is checked against every contender. With no urgent contender left (a project whose first pick was normal is offered an urgent task after losing that pick), the list is empty and the urgent task is admitted without asking the standing: this is intended, urgent work wins.
     /**
      * @return list<string>
      */
