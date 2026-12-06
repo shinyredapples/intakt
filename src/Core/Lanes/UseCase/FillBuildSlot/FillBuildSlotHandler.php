@@ -157,21 +157,15 @@ final readonly class FillBuildSlotHandler
     {
         $passedOver = $walk->passedOverBy($project);
         $task = $walk->firstPickOf($project);
-        $heldAtTheLimit = null;
 
         while ($this->slots->isFree($walk->slot)) {
             // A source that offers a passed-over task again would loop for ever, so the project offers nothing instead.
-            if (!$task instanceof Task || $passedOver->contains($task->number)) {
+            if (!$task instanceof Task || $passedOver->contains($task->number) || $this->isHeldAtTheLimit($project, $task)) {
                 return Claim::Lost;
             }
 
             if ($walk->holdsUrgentWorkOfAnother($project, $task)) {
                 return $walk->steppingAside($project, $task, $passedOver);
-            }
-
-            // Counted once per turn and only for a new task, because each count is a forge read; the order puts work on open pull requests first, so behind a held new task only new tasks wait.
-            if (HeadsInFlightCheck::startsANewTask($task) && ($heldAtTheLimit ??= $this->headsInFlight->holdsNewTasksOf($project))) {
-                return Claim::Lost;
             }
 
             $claim = $this->claimed(new FillBuildSlot($project, $walk->slot), $task, $walk);
@@ -184,6 +178,12 @@ final readonly class FillBuildSlotHandler
         }
 
         return Claim::Taken;
+    }
+
+    // Counted only for a new task, because each count is a forge read; the order puts work on open pull requests first, so behind a held new task only new tasks wait and the project offers nothing.
+    private function isHeldAtTheLimit(string $project, Task $task): bool
+    {
+        return HeadsInFlightCheck::startsANewTask($task) && $this->headsInFlight->holdsNewTasksOf($project);
     }
 
     // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal.

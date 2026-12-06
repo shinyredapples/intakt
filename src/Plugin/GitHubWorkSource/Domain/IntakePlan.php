@@ -41,7 +41,7 @@ final readonly class IntakePlan
         return [...$this->ready, ...array_map(static fn (HeldIssue $held): QueuedIssue => $held->issue, $this->held)];
     }
 
-    // An open task the listing shows without the eligibility label: the owner took it off, which parks its pull request where it stands.
+    // Open tasks the listing shows without the eligibility label count as parked, because taking the label off is how the owner holds a pull request where it stands.
     /**
      * @return list<int>
      */

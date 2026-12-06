@@ -247,7 +247,7 @@ return static function (ContainerConfigurator $container): void {
     $projectSizeLimits = ReviewSizeLimitConfiguration::limitsOf(array_keys($projects), $sizeLimits);
     // A project without the setting reads the default, so every configured project has a share.
     $projectWeeklyShares = WeeklyShareConfiguration::sharesOf(array_keys($projects), $weeklyShares);
-    // A project without the setting reads null, which the lane takes as its build slots.
+    // Null for a project without the setting, because its default is the build slots, a parameter set apart from the project file.
     $projectHeadsInFlight = HeadsInFlightConfiguration::limitsOf(array_keys($projects), $headsInFlight);
     /** @var array<string, array{mode: string}> $projectModes */
     $projectModes = new Processor()->processConfiguration(new ProjectModeConfiguration(), [['projects' => $keyedByName($modes)]])['projects'];

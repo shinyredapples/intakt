@@ -79,6 +79,9 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
     private BufferingLogger $logger;
     /** @var list<string> */
     private array $counted = [];
+    private int $slots = 2;
+    /** @var array<int|string, int> */
+    private array $shares = ['demo' => 100];
 
     public function testAtTheLimitAFreeSlotWithOnlyNewTasksReadyStartsNothingAndRecordsTheLimitAsTheReason(): void
     {
@@ -92,11 +95,13 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
 
     public function testAtTheLimitAReworkAndAMergeOfMainStillStartAndTheNewTaskBehindThemWaits(): void
     {
-        // As the work source orders them: the rework of a sent-back head, then the merge of main, then the new task.
+        // In the order the work source gives them, because the fill takes its picks in that order: the rework of a sent-back head, then the merge of main, then the new task.
         $source = $this->source(['demo' => [$this->onPullRequest(7, 12), $this->onPullRequest(8, 13), $this->fresh(9)]], ['demo' => 2]);
 
+        $this->slots = 3;
+
         foreach ([1, 2, 3] as $slot) {
-            $this->fill($slot, $source, ['demo' => 2], 3);
+            $this->fill($slot, $source, ['demo' => 2]);
         }
 
         self::assertEquals([7, 8], $this->heldBySlots());
@@ -131,7 +136,9 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
 
     public function testAnUnsetLimitHoldsNewTasksOnceTheOpenPullRequestsReachTheBuildSlots(): void
     {
-        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 3]), [], 3);
+        $this->slots = 3;
+
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 3]), []);
 
         self::assertSame([], $this->heldBySlots());
         self::assertSame(['{"project":"demo","open":3,"limit":3,"held":true}'], $this->recordedCounts());
@@ -139,7 +146,9 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
 
     public function testAnUnsetLimitStartsANewTaskBelowTheBuildSlots(): void
     {
-        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 2]), [], 3);
+        $this->slots = 3;
+
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 2]), []);
 
         self::assertEquals([7], $this->heldBySlots());
     }
@@ -157,7 +166,9 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
     {
         $source = $this->source(['alpha' => [$this->fresh(7)], 'beta' => [$this->fresh(8)]], ['alpha' => 2, 'beta' => 0]);
 
-        $this->fill(1, $source, ['alpha' => 2, 'beta' => 2], 2, ['alpha' => 50, 'beta' => 50]);
+        $this->shares = ['alpha' => 50, 'beta' => 50];
+
+        $this->fill(1, $source, ['alpha' => 2, 'beta' => 2]);
 
         self::assertEquals([8], $this->heldBySlots());
         self::assertSame(['beta'], $this->startedProjects());
@@ -183,7 +194,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         $this->logger = new BufferingLogger();
     }
 
-    // The buffer prints what is left when it is destroyed, and only the tests that name a log assert it.
+    // Emptied here because the buffer prints what is left when it is destroyed, and only the tests that name a log assert it.
     protected function tearDown(): void
     {
         $this->logger->cleanLogs();
@@ -223,9 +234,8 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
 
     /**
      * @param array<int|string, ?int> $limits
-     * @param array<int|string, int>  $shares
      */
-    private function fill(int $slot, WorkSource $source, array $limits, int $slots = 2, array $shares = ['demo' => 100]): void
+    private function fill(int $slot, WorkSource $source, array $limits): void
     {
         new FillBuildSlotHandler(
             $source,
@@ -234,10 +244,10 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
             new BuildStarts($this->manager()),
             $this->manager(),
             self::getContainer()->get('state_machine.lane_task'),
-            $slots,
-            $shares,
+            $this->slots,
+            $this->shares,
             new MockClock(self::WEDNESDAY.' UTC'),
-            new HeadsInFlightCheck($source, $this->counts($limits, $slots), $this->logger),
+            new HeadsInFlightCheck($source, $this->counts($limits, $this->slots), $this->logger),
         )(new FillBuildSlot('demo', $slot));
     }
 
@@ -247,24 +257,6 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
     private function counts(array $limits, int $slots): LedgerOpenPullRequestCounts
     {
         return new LedgerOpenPullRequestCounts($this->ledger, $this->logger, $limits, $slots);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function recordedCounts(): array
-    {
-        return array_values(array_map(static fn (RecordedEvent $recorded): string => $recorded->event->payload, iterator_to_array($this->ledger->readOfKindAbout(LedgerEventKind::HeadsInFlightCounted, 'demo'), false)));
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function placesOf(int ...$numbers): array
-    {
-        $this->manager()->clear();
-
-        return array_values(array_map(fn (int $number): string => $this->manager()->getRepository(LaneTask::class)->findOneBy(['task' => $number])?->place() ?? 'unseen', $numbers));
     }
 
     /**
@@ -278,9 +270,27 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
     /**
      * @return list<string>
      */
+    private function placesOf(int ...$numbers): array
+    {
+        $this->manager()->clear();
+
+        return array_values(array_map(fn (int $number): string => $this->manager()->getRepository(LaneTask::class)->findOneBy(['task' => $number])?->place() ?? 'unseen', $numbers));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function recordedCounts(): array
+    {
+        return array_map(static fn (RecordedEvent $recorded): string => $recorded->event->payload, iterator_to_array($this->ledger->readOfKindAbout(LedgerEventKind::HeadsInFlightCounted, 'demo'), false));
+    }
+
+    /**
+     * @return list<mixed>
+     */
     private function startedProjects(): array
     {
-        return array_values(array_map(strval(...), $this->connection()->fetchFirstColumn('SELECT project FROM build_start ORDER BY project')));
+        return $this->connection()->fetchFirstColumn('SELECT project FROM build_start ORDER BY project');
     }
 
     private function connection(): Connection

@@ -147,7 +147,7 @@ Anything else (the slot holds another task, the task is not `building`, the park
 
 GitHub's work source reads it from the branch listing checked against the tick's complete listing, so a listing that came back short, a failed read or a pull request the pages skipped answers null.
 
-**The hold.** `UseCase\FillBuildSlot\HeadsInFlightCheck` holds fresh builds only (`Task::$reworkOf` null): a rework or a merge of main replaces a head already counted, so it starts at the limit. `FillBuildSlotHandler` asks it once per project and walk, before the claim of the first new task, and never for a rework or with the limit off, because each count is a forge read.
+**The hold.** `UseCase\FillBuildSlot\HeadsInFlightCheck` holds fresh builds only (`Task::$reworkOf` null): a rework or a merge of main replaces a head already counted, so it starts at the limit. `FillBuildSlotHandler` asks it before it claims a new task, never for a rework, and with the limit off the check reads nothing, because each count is a forge read.
 
 At the limit, or with a count of null, the project offers nothing and the next project is tried. The work source orders work on open pull requests before new tasks, so behind a held new task only new tasks wait.
 

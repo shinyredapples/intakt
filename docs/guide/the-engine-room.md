@@ -64,7 +64,7 @@ Planned: within one priority and milestone, a task that more other tasks wait on
 
 **The in-flight limit** is a second bound beside the review cap, set per project. It counts the project's open pull requests, whatever they wait for, also ones a person opened, but not drafts and not ones you parked by taking `ready` off. When that count reaches the limit, no new task of the project starts. A rework or an update from main still starts, because it finishes work already counted.
 
-By default the limit is the number of build slots, and 0 turns it off. The project page shows how many pull requests are open against it. The two limits do different jobs: the review cap keeps Developers from outrunning the reviewers, and the in-flight limit keeps the pile of unmerged work small, because every piece may clash with the others when merged and needs its checks run. (Planned: one urgent build may start when the review cap is full, but not past this limit.)
+By default the limit is the number of build slots, and 0 turns it off. The project page shows the open pull requests against it. The review cap keeps Developers from outrunning the reviewers; the in-flight limit keeps the pile of unmerged work small, because every piece may clash with the others when merged and needs its checks run. (Planned: one urgent build may pass a full review cap, never this limit.)
 
 ## Ticks, events and deadlines: what makes things move
 
