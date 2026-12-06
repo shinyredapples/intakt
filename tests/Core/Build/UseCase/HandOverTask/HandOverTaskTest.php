@@ -40,14 +40,6 @@ final class HandOverTaskTest extends TestCase
     private PostedTaskComments $comments;
     private HandOverTask $handOver;
 
-    protected function setUp(): void
-    {
-        $this->ledger = new KindRefusingLedger(new ReadBackLedger(new InMemoryLedger()));
-        $this->labels = new PostedTaskLabels();
-        $this->comments = new PostedTaskComments();
-        $this->handOver = new HandOverTask($this->ledger, $this->labels, $this->comments);
-    }
-
     public function testAHandOverLabelsTheIssueCommentsOnceAndAddsANeedsYouItem(): void
     {
         $this->handOver->handOver($this->task());
@@ -126,6 +118,14 @@ final class HandOverTaskTest extends TestCase
 
         self::assertCount(2, $this->comments->posted);
         self::assertCount(2, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
+    }
+
+    protected function setUp(): void
+    {
+        $this->ledger = new KindRefusingLedger(new ReadBackLedger(new InMemoryLedger()));
+        $this->labels = new PostedTaskLabels();
+        $this->comments = new PostedTaskComments();
+        $this->handOver = new HandOverTask($this->ledger, $this->labels, $this->comments);
     }
 
     private function task(): HandedOverTask

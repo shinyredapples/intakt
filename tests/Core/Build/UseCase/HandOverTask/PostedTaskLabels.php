@@ -8,7 +8,7 @@ use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\GitHubForge\Contract\TaskLabels;
 use Override;
 
-// The labels the forge was asked to add, with a failure a test can switch on and off.
+// Records the labels added, because a test must see how many writes the forge would get; it can fail on demand to stop a hand-over at the label.
 final class PostedTaskLabels implements TaskLabels
 {
     /**

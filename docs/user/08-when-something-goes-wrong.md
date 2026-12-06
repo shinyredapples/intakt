@@ -20,12 +20,6 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 - **Why:** each such outcome records a cause: `no_progress` or `ceiling` (over its allowance), `failed_checks` (a refused bundle, a failed check, or a bug fix without a working regression test), `conflict` (with main), `question`, `review_cycles` (all rework runs used) or `protected_paths` (waits for the owner). A failed clone, a mirror failure or a refused push records none.
 - **What to do:** run `php bin/console intakt:ledger:events` and read `cause` in the failed step's `build_step_ended` row, the `asked` build step before `task_parked`, `task_needs_person` or `owner_asked`.
 
-## A task was handed over to you
-
-- **What you see:** an issue carries the label `intakt:needs-you` and one comment from Intakt, and the **You** page lists it.
-- **Why:** Intakt could not finish the task and says why in the comment (the cause, as above). It labels, comments and lists it once, however often it retries.
-- **What to do:** read the comment, decide, and change the task or its pull request. Remove the label when you are done.
-
 ## Intakt stops at start with "not a log level"
 
 - **What you see:** Intakt does not start, and the output says "INTAKT_LOG_LEVEL is set to a value that is not a log level: use one of emergency, alert, critical, error, warning, notice, info, debug."
