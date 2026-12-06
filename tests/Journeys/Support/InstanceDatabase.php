@@ -62,6 +62,12 @@ final readonly class InstanceDatabase
         return [] !== $this->messagesOf($reviewerId);
     }
 
+    // Delivered rows count too, because a worker deletes the message it runs only after its handler's transaction has committed, and sends a retry before it deletes the failed one; so an empty queue means no worker still writes for a message.
+    public function holdsNoMessage(): bool
+    {
+        return false === $this->connection->fetchOne('SELECT 1 FROM messenger_messages WHERE queue_name = ? LIMIT 1', [self::QUEUE]);
+    }
+
     /**
      * @return list<Envelope>
      */
