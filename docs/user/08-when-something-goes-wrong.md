@@ -10,7 +10,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 1. In the folder with Intakt's `compose.yaml`, run `docker compose exec intakt php bin/console intakt:doctor`. It works even when the dashboard does not start, and it changes nothing.
 2. Read its six lines: the web server (the dashboard answers), the worker threads (a worker is ready to take a request), the server metrics (its figures can be read), the Mercure hub (live updates work), the workers (the background workers that move reviews and builds run) and the forge (the GitHub App works). Each says `pass`, or `fail` with the problem and, after `fix:`, what to do. Fix those first. The forge line also fails when you cleared only `GITHUB_APP_ID`: to run without a GitHub App, empty all three App settings.
-3. Open **You** in the menu. Anything only you can decide shows up there, oldest first. When the page says **Nothing needs you**, the hold-up is elsewhere; the cases below find it.
+3. Open **You** in the menu. Anything only you can decide shows up there, oldest first. If it says **Nothing needs you**, see the cases below.
 
 ![The Waiting on you page: the octopus above "Nothing needs you, Intakt keeps building and reviewing. When it needs a decision, it shows up here", then the sections Meanwhile, "No review is running now", and You handled today](../assets/guide/waiting-on-you.webp)
 
@@ -18,11 +18,11 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 - **What you see:** a task has no pull request, or its pull request is not merged.
 - **Why:** each such outcome records a cause: `no_progress` or `ceiling` (over its allowance), `failed_checks` (a refused bundle, a failed check, or a bug fix without a working regression test), `conflict` (with main), `question`, `review_cycles` (all rework runs used) or `protected_paths` (waits for the owner). A failed clone, a mirror failure or a refused push records none.
-- **What to do:** a task out of rework runs gets the label `intakt:needs-you` and one comment; **You** lists it with its cause. Else run `php bin/console intakt:ledger:events` and read `cause` in the failed step's `build_step_ended` row, the `asked` build step before `task_parked`, `task_needs_person` or `owner_asked`.
+- **What to do:** a task out of rework runs gets the label `intakt:needs-you`, one comment and a **You** item with its cause. Else run `php bin/console intakt:ledger:events` and read `cause` in the failed step's `build_step_ended` row, the `asked` build step before `task_parked`, `task_needs_person` or `owner_asked`.
 
 ## Intakt stops at start with "not a log level"
 
-- **What you see:** Intakt does not start, and the output says "INTAKT_LOG_LEVEL is set to a value that is not a log level: use one of emergency, alert, critical, error, warning, notice, info, debug."
+- **What you see:** Intakt does not start; the output says "INTAKT_LOG_LEVEL is set to a value that is not a log level: use one of emergency, alert, critical, error, warning, notice, info, debug."
 - **Why:** `INTAKT_LOG_LEVEL` holds something other than one of those levels in lower case, or is empty. The message does not repeat the value, so a key set there by mistake is not printed.
 - **What to do:** set `INTAKT_LOG_LEVEL` to one of the listed levels (`warning` is the usual one, `info` shows more), or remove it from `.env.local` and your environment to get `warning`, then start Intakt again.
 
@@ -46,7 +46,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 ## A reviewer reads Failed
 
-- **What you see:** **Failed** with a reason in plain words, such as "stopped at its output limit" or "the model endpoint could not be reached".
+- **What you see:** **Failed** with a plain reason, such as "stopped at its output limit" or "the model endpoint could not be reached".
 - **Why:** the reviewer could not give a usable verdict, even after Intakt asked it once more. A failed reviewer never counts as an approval.
 - **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
 

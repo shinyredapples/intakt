@@ -10,7 +10,7 @@ Nothing here opens a pull request, merges, reviews or schedules anything; the co
 
 Before that check and before any decision, the command finishes every unfinished hand-over of the pull request (`UnfinishedHandOvers::ofPullRequest()`, see [Hand-overs](hand-overs.md#running-it-again)) and prints one `handed over: ` line for each. A `not handed over: <reason>` line ends the request there with exit 1, before the option check and the decision, so the next request tries that hand-over first again. A hand-over completed here is not reported again by a refusal at the limit.
 
-For the same reason a `<remote>` that `PushRemoteCheck::failureOfRemote(<project>, <remote>)` refuses (a project with a `github` entry and a remote that is not its https URL) prints `rework not built: <refusal>` before the decision and records nothing.
+For the same reason a `<remote>` that `PushRemoteCheck::failureOfRemote(<project>, <remote>)` refuses (a project with a `github` entry and a remote that is not its https URL) prints `rework not built: <refusal>` before the decision and records no decision (the hand-over step above may have appended its rows first).
 
 It hands `ReworkRequest(project, number)` to `DecideRework::decide()` and prints one decision line, which an accepted decision follows with the input lines of [The builder input](#the-builder-input) and the step lines of [The rework run](#the-rework-run):
 

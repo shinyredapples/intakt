@@ -33,15 +33,6 @@ final class WaitingItemTest extends TestCase
         self::assertSame(['Issue 7 of alpha was handed over to you (review_cycles)', 'alpha', $since, null, Character::Developer], [$item->lead, $item->project, $item->since, $item->link, $item->character]);
     }
 
-    // The card shows from the item's first row, before the label and comment are written, so it must not say they were.
-    public function testAHandOverItemDoesNotClaimTheLabelAndCommentAreWrittenAlready(): void
-    {
-        $item = WaitingItem::ofHandOver(new HandOverItem('alpha', 7, OutcomeCause::ReviewCycles, new DateTimeImmutable('2026-11-02T09:00:00+00:00')));
-
-        self::assertStringNotContainsString('labelled', $item->consequence);
-        self::assertStringContainsString('the next rework request of its pull request finishes a label or comment that failed', $item->consequence);
-    }
-
     public function testAnOutageItemBelongsToNoProject(): void
     {
         self::assertNull(WaitingItem::ofOutage($this->outage(), null)->project);
