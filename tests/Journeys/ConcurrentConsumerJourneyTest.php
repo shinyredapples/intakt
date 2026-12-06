@@ -57,7 +57,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     private const string PLACEHOLDER_KEY = 'journey-placeholder';
     // Two workers, because the sample panel has two reviewers.
     private const int CONCURRENCY = 2;
-    // Ten seconds, so the losing reviewer is refused and queued again while the winning call still runs, and every step stays well within 120 seconds.
+    // Ten seconds, so the calls of one round's two reviewers overlap even when the second worker takes its message late, and every step stays well within 120 seconds.
     private const float WEIGHT_SECONDS = 10.0;
     private const float WAIT_SECONDS = 90.0;
     private const float POLL_SECONDS = 0.2;
@@ -296,12 +296,14 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         self::assertSame(2, $round->processes(), 'the two reviewers did not run in two workers: '.$recorded);
     }
 
-    // Every place but one held by the journey, so the two reviewers compete for the last one; whichever wins, the other is refused and queued again while the winning call runs for the script's weight.
+    // Every place but one held by the journey, so the two reviewers compete for the last one; whichever wins, its call is held until the other is seen refused and queued again, so the order never depends on the script's weight.
     private function holdTheAccountCap(TestContainer $app, ScriptDirectory $scripts): void
     {
-        $held = $this->allPlacesButOne($app);
         $database = $this->instanceDatabase($app);
+        $this->waitUntil($database->holdsNoMessage(...), 'no message of an earlier round left on the queue', $scripts);
+        $held = $this->allPlacesButOne($app);
         $before = count($scripts->calls());
+        $scripts->hold();
 
         try {
             $round = $this->openRound($app);
@@ -309,10 +311,12 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
             $whileHeld = array_slice($scripts->calls(), $before);
 
             self::assertCount(1, $whileHeld, 'a second call started while every place but one was held');
-            self::assertNull($whileHeld[0]->endedAt, 'the winning call ended before the refused reviewer was seen queued again, so the weight is too short to show the wait');
+            self::assertNull($whileHeld[0]->endedAt, 'the winning call ended before the refused reviewer was seen queued again, although the script directory still held it');
 
+            $scripts->release();
             [$first, $second] = $this->endedCallsAfter($scripts, $before, 2);
         } finally {
+            $scripts->release();
             array_walk($held, static fn (SemaphoreInterface $place): null => $place->release());
         }
 
