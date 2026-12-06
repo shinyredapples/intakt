@@ -46,7 +46,7 @@ final class RecordedPullRequestBranches implements PullRequestBranches
         return $this->listed();
     }
 
-    // Without counting or failing, for a double that stands in for another read of the forge.
+    // Without counting or failing, because a double that stands in for another read of the forge must not change what a test counts.
     /**
      * @return list<BranchPullRequest>
      */

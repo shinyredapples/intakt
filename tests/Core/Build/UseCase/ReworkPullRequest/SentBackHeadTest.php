@@ -41,9 +41,9 @@ final class SentBackHeadTest extends TestCase
     private function sentBack(CiRunState $state, bool $asked): SentBackHead
     {
         $head = new CommitId(str_repeat('a', 40));
-        $checks = $this->createStub(HeadChecks::class);
+        $checks = self::createStub(HeadChecks::class);
         $checks->method('ciStateOf')->willReturn(new CiState($head, [new CiRun(new CiRunOrigin('ci', 'pull_request', new ChangeId(self::ADDRESS)), $state, new DateTimeImmutable('2026-11-10T10:00:00Z'))]));
-        $requests = $this->createStub(ChangeRequests::class);
+        $requests = self::createStub(ChangeRequests::class);
         $requests->method('areAskedOn')->willReturn($asked);
 
         return new SentBackHead($checks, $requests);

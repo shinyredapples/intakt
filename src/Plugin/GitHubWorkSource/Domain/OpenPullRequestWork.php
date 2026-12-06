@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubWorkSource\Domain;
 
-// Ranked in pick order: docs/design/05-architecture/03-choosing-work.md step 5.
+// Ranked in pick order, because docs/design/05-architecture/03-choosing-work.md step 5 fixes it.
 enum OpenPullRequestWork: string
 {
     case SentBackRework = 'sent-back-rework';

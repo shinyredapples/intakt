@@ -70,17 +70,6 @@ final class QueueOrderTest extends TestCase
         self::assertSame([3, 5, 9], $order);
     }
 
-    /**
-     * @param list<QueuedIssue>                      $tasks
-     * @param array<int, OpenPullRequestWork> $kinds
-     *
-     * @return list<int>
-     */
-    private function order(array $tasks, array $kinds): array
-    {
-        return array_map(static fn (QueuedIssue $task): int => $task->number(), QueueOrder::of($tasks, $kinds));
-    }
-
     private function task(int $number, string $priority = 'priority:normal'): QueuedIssue
     {
         $listed = Issues::task($number, ['intakt', $priority]);
@@ -88,5 +77,16 @@ final class QueueOrderTest extends TestCase
         $row = new QueuedIssue(new ItemReading($listed, [], [], []));
 
         return $row->vouchedBy(Vouching::of('ana', $history, static fn (): bool => true));
+    }
+
+    /**
+     * @param list<QueuedIssue>               $tasks
+     * @param array<int, OpenPullRequestWork> $kinds
+     *
+     * @return list<int>
+     */
+    private function order(array $tasks, array $kinds): array
+    {
+        return array_map(static fn (QueuedIssue $task): int => $task->number(), QueueOrder::of($tasks, $kinds));
     }
 }

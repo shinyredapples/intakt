@@ -199,7 +199,7 @@ final class ShowQueueOnTheContainerTest extends KernelTestCase
         $_SERVER['INTAKT_CONFIG'] = $_ENV['INTAKT_CONFIG'] = $this->file;
         $_SERVER['BUILD_RECORDING'] = $_ENV['BUILD_RECORDING'] = __DIR__.'/Fixtures/'.$recording;
         $_SERVER['REWORK_RECORDING'] = $_ENV['REWORK_RECORDING'] = __DIR__.'/Fixtures/no_ci_runs.json';
-        // The open changes the forge lists for the pull requests of that recording, none sent back.
+        // The open changes are recorded beside the issues, because the pick order reads whether each pull request is sent back.
         $_SERVER['WATCHER_RECORDING'] = $_ENV['WATCHER_RECORDING'] = __DIR__.'/Fixtures/watch_'.$recording;
         // Keyed by the content, because the path changes per test while the content is the only build input this class sets.
         $this->containers?->useFor([$contents]);

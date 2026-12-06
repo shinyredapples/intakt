@@ -8,7 +8,7 @@ namespace Intakt\Plugin\GitHubWorkSource\Domain;
 final readonly class QueueOrder
 {
     /**
-     * @param list<QueuedIssue> $tasks
+     * @param list<QueuedIssue>               $tasks
      * @param array<int, OpenPullRequestWork> $kinds
      *
      * @return list<QueuedIssue>

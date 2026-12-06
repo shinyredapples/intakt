@@ -40,7 +40,7 @@ final class KindsOfReworksTest extends TestCase
         $changes = $this->createMock(OpenChanges::class);
         $changes->expects(self::never())->method('listOpen');
 
-        self::assertSame([], new KindsOfReworks($changes, $this->createStub(SentBackHeads::class))->of('app', []));
+        self::assertSame([], new KindsOfReworks($changes, self::createStub(SentBackHeads::class))->of('app', []));
     }
 
     public function testAPullRequestTheForgeDoesNotListFailsTheReadInsteadOfCountingAsOtherWork(): void
@@ -55,9 +55,9 @@ final class KindsOfReworksTest extends TestCase
      */
     private function kinds(array $open, bool $sentBack): KindsOfReworks
     {
-        $changes = $this->createStub(OpenChanges::class);
+        $changes = self::createStub(OpenChanges::class);
         $changes->method('listOpen')->willReturn(OpenChangeListing::listed(array_map(static fn (int $number): OpenChange => new OpenChange(new ChangeId('https://github.com/acme/app/pull/'.$number), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-11-10T10:00:00Z')), $open), null));
-        $heads = $this->createStub(SentBackHeads::class);
+        $heads = self::createStub(SentBackHeads::class);
         $heads->method('isSentBack')->willReturn($sentBack);
 
         return new KindsOfReworks($changes, $heads);
