@@ -57,6 +57,11 @@ final readonly class AfterLedgerAppendOf implements Ledger
         return $this->inner->newestOfKindAbout($kind, $subject);
     }
 
+    public function newestOfKind(LedgerEventKind $kind): ?RecordedEvent
+    {
+        return $this->inner->newestOfKind($kind);
+    }
+
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         return $this->inner->readOfKindWithoutSubject($kind);

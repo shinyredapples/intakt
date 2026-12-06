@@ -13,6 +13,7 @@ use Symfony\Component\Uid\Uuid;
 #[ORM\Table(name: 'ledger_event')]
 #[ORM\UniqueConstraint(name: 'ledger_event_id', columns: ['id'])]
 #[ORM\Index(name: 'ledger_event_subject', columns: ['kind', 'subject', 'position'])]
+#[ORM\Index(name: 'ledger_event_kind_position', columns: ['kind', 'position'])]
 final class EventRecord
 {
     // The database counts appends, because ids from a clock that steps back or from two processes in one millisecond do not sort in append order.
