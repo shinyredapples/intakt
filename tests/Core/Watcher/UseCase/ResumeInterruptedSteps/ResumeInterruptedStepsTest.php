@@ -14,6 +14,7 @@ use Intakt\Core\Review\Infrastructure\StoredInterruptedSteps;
 use Intakt\Core\Review\UseCase\ResumeInterruptedStep\ResumeInterruptedStepHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMoves;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\StartGateWait;
 use Intakt\Core\Watcher\UseCase\ResumeInterruptedSteps\ResumeInterruptedSteps;
@@ -178,6 +179,52 @@ final class ResumeInterruptedStepsTest extends KernelTestCase
         self::assertSame(1, count(array_keys($kinds, LedgerEventKind::OutageEnded, true)));
         self::assertSame(1, count(array_keys($kinds, LedgerEventKind::StepResumed, true)));
         self::assertCount(2, $this->rounds->bus->messages);
+    }
+
+    public function testAResumeThatFailsDoesNotKeepTheNextInterruptedStepFromResuming(): void
+    {
+        $this->rounds->start(2);
+        [$first, $second] = $this->rounds->bus->messages;
+        $this->rounds->connectivity->answer = Reachability::Offline;
+        $this->rounds->deliver($first, new InterruptingVendor());
+        $this->rounds->deliver($second, new InterruptingVendor());
+        $this->rounds->connectivity->answer = Reachability::Online;
+        $this->task->beforeTheNextResume = static fn () => throw new RuntimeException('First resume refused.');
+
+        try {
+            $this->task->poll();
+            self::fail('The failed resume was not reported.');
+        } catch (RuntimeException $failed) {
+            self::assertSame('First resume refused.', $failed->getMessage());
+        }
+
+        self::assertCount(3, $this->rounds->bus->messages);
+        self::assertSame(1, count(array_keys($this->rounds->ledgerKinds(), LedgerEventKind::StepResumed, true)));
+        self::assertContains($this->rounds->bus->messages[2]->reviewerId, [$first->reviewerId, $second->reviewerId]);
+    }
+
+    public function testAResumeThatFailedBesideAnotherIsQueuedByTheNextPoll(): void
+    {
+        $this->rounds->start(2);
+        [$first, $second] = $this->rounds->bus->messages;
+        $this->rounds->connectivity->answer = Reachability::Offline;
+        $this->rounds->deliver($first, new InterruptingVendor());
+        $this->rounds->deliver($second, new InterruptingVendor());
+        $this->rounds->connectivity->answer = Reachability::Online;
+        $this->task->beforeTheNextResume = static fn () => throw new RuntimeException('First resume refused.');
+        try {
+            $this->task->poll();
+        } catch (RuntimeException) {
+        }
+
+        $this->task->poll();
+
+        $resumed = array_map(static fn (ReviewWithReviewer $message): string => $message->reviewerId, array_slice($this->rounds->bus->messages, 2));
+        sort($resumed);
+        $expected = [$first->reviewerId, $second->reviewerId];
+        sort($expected);
+        self::assertSame($expected, $resumed);
+        self::assertSame(2, count(array_keys($this->rounds->ledgerKinds(), LedgerEventKind::StepResumed, true)));
     }
 
     public function testTheScheduleSendsOneResumeTaskEveryFiveSeconds(): void

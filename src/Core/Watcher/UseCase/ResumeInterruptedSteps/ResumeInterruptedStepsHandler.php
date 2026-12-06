@@ -14,6 +14,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Messenger\MessageBusInterface;
+use Throwable;
 
 #[AsCommandHandler(handles: ResumeInterruptedSteps::class)]
 final readonly class ResumeInterruptedStepsHandler
@@ -65,8 +66,18 @@ final readonly class ResumeInterruptedStepsHandler
             $this->ledger->outageEnded($this->clock->now());
         }
 
+        // Each step is tried, because one resume that keeps failing must not park the others; the first failure is raised afterwards so the worker reports it, and every failed step is still waiting for the next poll.
+        $failure = null;
         foreach ($waiting as $step) {
-            $this->commands->dispatch(new ResumeInterruptedStep($step));
+            try {
+                $this->commands->dispatch(new ResumeInterruptedStep($step));
+            } catch (Throwable $failed) {
+                $failure ??= $failed;
+            }
+        }
+
+        if (null !== $failure) {
+            throw $failure;
         }
     }
 }
