@@ -1087,7 +1087,8 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
             $this->clonedHead = $branch instanceof BranchHead ? $branch->commit : null;
         });
         $checks = self::createStub(HandBackChecks::class);
-        $checks->method('check')->willReturn(new AcceptedHandBack(null, str_repeat('d', 40), 0));
+        // On the head the clone was made at, because a rework's hand-back must build on the sent-back head.
+        $checks->method('check')->willReturnCallback(fn (): AcceptedHandBack => new AcceptedHandBack($this->clonedHead, str_repeat('d', 40), 0));
         $checkJobs = self::createStub(CheckJobs::class);
         $checkJobs->method('run')->willReturn(new CheckJobOutcome(CheckVerdict::Passed, log: "ok\n"));
         $files = new HandBackFile($checkout, new Filesystem(), $this->folder.'/hand-backs');

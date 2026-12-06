@@ -2282,7 +2282,9 @@ A rate limit on that question stops the push the same way, and it can be tried a
 
 Its own pull request of the branch to another branch is never retargeted: Intakt opens a new one to main instead, and stops with an error when GitHub lists its own pull request without the branch it targets.
 
-A run with a pull request step (`intakt:build:task`) that corrects only the title or the text and keeps the commits updates the pull request too; `intakt:build:rework` has no pull request step and keeps the published title and text. With `change_opened` the ledger keeps a digest of the text (never the text itself), and the pull request is neither looked up nor written again only when the commits and the text are the ones last recorded and no later write to GitHub was started.
+A run with a pull request step (`intakt:build:task`) that corrects only the title or the text and keeps the commits updates the pull request too; `intakt:build:rework` has no pull request step and keeps the published title and text.
+
+With `change_opened` the ledger keeps a digest of the text (never the text itself), and the pull request is neither looked up nor written again only when the commits and the text are the ones last recorded and no later write to GitHub was started.
 
 Before Intakt writes to GitHub it notes that in the ledger (`change_intended`), so a title or text that reached GitHub while its own record failed is never taken for the one recorded before it: the next run's pull request step sends its text again. The phases are written to the ledger (`push_intended` before the push, `branch_pushed` after it, `change_intended` before the pull request is written, `change_opened` after it), so a crash neither pushes twice nor opens a second pull request.
 
