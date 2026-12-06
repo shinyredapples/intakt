@@ -87,7 +87,7 @@ final readonly class DocsRatchetList
      */
     public function withRenamedPages(array $renamed): self
     {
-        return new self($this->cleanup, self::renamedIn($this->paragraphs, $renamed), self::renamedIn($this->pages, $renamed), $this->layout);
+        return new self($this->cleanup, $this->renamedIn($this->paragraphs, $renamed), $this->renamedIn($this->pages, $renamed), $this->layout);
     }
 
     public function paragraphCeiling(string $page, string $key): ?int
@@ -142,7 +142,7 @@ final readonly class DocsRatchetList
      *
      * @return array<string, T>
      */
-    private static function renamedIn(array $entries, array $renamed): array
+    private function renamedIn(array $entries, array $renamed): array
     {
         $moved = $entries;
 
