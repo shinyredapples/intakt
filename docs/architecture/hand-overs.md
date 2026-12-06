@@ -24,7 +24,9 @@ A run first looks for `hand_over_completed` and stops if it finds one. Otherwise
 
 A hand-over that stopped after its item is finished by the next request whatever that request would decide (#4503). Before it checks its options or decides anything, the command asks `UnfinishedHandOvers::ofPullRequest()` for every `task_handed_over` row of the project and pull request number without a `hand_over_completed` row of the same key.
 
-It rebuilds each `HandedOverTask` from the row's fields, skipping a row whose fields lack one or do not make its subject, and runs `handOver()` on it. So CI that turned green, a review that no longer asks for changes or a closed pull request cannot leave a hand-over half-done. When one stops again, the command prints `not handed over: ` and the reason and fails there, without checking its options or deciding, so the next request tries it first again. A hand-over the request completed this way is not reported a second time when the request is then refused at the limit again.
+It rebuilds each `HandedOverTask` from the row's fields, skipping a row whose fields lack one or do not make its subject, and runs `handOver()` on it. So CI that turned green, a review that no longer asks for changes or a closed pull request cannot leave a hand-over half-done.
+
+When one stops again (also at the repository check), the command prints `not handed over: ` and the reason and fails there, without checking its options or deciding, so the next request tries it first again. A hand-over the request completed this way is not reported a second time when the request is then refused at the limit again.
 
 `TaskOfChange::numberOf()` finds the task from the newest `pull_request` build step of this install that names the pull request; without one the command prints `not handed over: no build of this install names the task of pull request <n>`. It prints `handed over: issue <n> is labelled intakt:needs-you and waits for you`, or `not handed over: ` and the reason. The build end records its cause only and hands nothing over yet.
 
