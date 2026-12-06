@@ -25,9 +25,9 @@ final readonly class BuildSlot
         private ?string $project = null,
         #[ORM\Column(length: 255, nullable: true)]
         private ?string $branch = null,
-        // The task the mark was written for, not a flag, because the release before the mark existed claims a slot without touching it (after a rollback of the image): only a slot still holding that task holds a build past the cap.
-        #[ORM\Column(name: 'past_review_cap_task', type: 'uuid', nullable: true)]
-        private ?Uuid $pastReviewCapTask = null,
+        // A token of the one claim it was written for, not a flag or the task, because the release before the mark existed frees and claims a slot without touching it (after a rollback of the image), also for the same task again. The token is a time-ordered UUID, so the start that release records for its claim is newer than the token and ends the mark (BuildSlots::holdABuildPastTheReviewCap()).
+        #[ORM\Column(name: 'past_review_cap_claim', type: 'uuid', nullable: true)]
+        private ?Uuid $pastReviewCapClaim = null,
     ) {
     }
 
@@ -51,8 +51,9 @@ final readonly class BuildSlot
         return $this->branch;
     }
 
-    public function isPastTheReviewCap(): bool
+    // The mark alone, because only the starts recorded after it can tell whether the slot still holds the build it was written for.
+    public function isMarkedPastTheReviewCap(): bool
     {
-        return $this->task instanceof Uuid && $this->task->equals($this->pastReviewCapTask);
+        return $this->task instanceof Uuid && $this->pastReviewCapClaim instanceof Uuid;
     }
 }

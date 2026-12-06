@@ -226,7 +226,7 @@ final readonly class FillBuildSlotHandler
             return Claim::Lost;
         }
 
-        if (!$this->confirmStillFurthestBehind($fill->project, $walk->admitting($task))) {
+        if (!$this->confirmStillFurthestBehind($fill, $walk->admitting($task))) {
             return Claim::Outranked;
         }
 
@@ -236,19 +236,19 @@ final readonly class FillBuildSlotHandler
         return Claim::Taken;
     }
 
-    // The clock is read once, so the start is charged to the week whose standing admitted it, also when the clock crosses into the next week between the check and the record.
+    // The clock is read once, so the start is charged to the week whose standing admitted it, also when the clock crosses into the next week between the check and the record. The start names its slot, so it never ends a mark past the review cap.
     /**
      * @param list<string> $contenders
      */
-    private function confirmStillFurthestBehind(string $project, array $contenders): bool
+    private function confirmStillFurthestBehind(FillBuildSlot $fill, array $contenders): bool
     {
         $at = $this->clock->now();
 
-        if (0 !== ShareStanding::of($this->shares, $this->starts->thisWeek($at), $contenders)->positionOf($project)) {
+        if (0 !== ShareStanding::of($this->shares, $this->starts->thisWeek($at), $contenders)->positionOf($fill->project)) {
             return false;
         }
 
-        $this->starts->record($project, $at);
+        $this->starts->record($fill->project, $at, $fill->slot);
 
         return true;
     }

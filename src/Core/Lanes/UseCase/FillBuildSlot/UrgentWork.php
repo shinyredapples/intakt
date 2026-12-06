@@ -17,13 +17,29 @@ final readonly class UrgentWork
     ) {
     }
 
-    // A listing that came back short passes over nothing more, so the normal task picked again ends the project's turn.
     public function passingOverNormalWorkOf(string $project, PassedOverTasks $passedOver): PassedOverTasks
     {
-        foreach ($this->workSource->queue($project)->ready() as $task) {
+        $queue = $this->workSource->queue($project);
+        if (!$queue->complete) {
+            return $this->passingOverNormalPicksOf($project, $passedOver);
+        }
+
+        foreach ($queue->ready() as $task) {
             if (!$task->isUrgent()) {
                 $passedOver = $passedOver->with($task->number);
             }
+        }
+
+        return $passedOver;
+    }
+
+    // A listing comes back short when a held task's pull request cannot be read, which says nothing about the ready tasks, so the picks pass over the normal ones in memory only, one pick each, until the source offers urgent work, nothing, or a task already passed over.
+    private function passingOverNormalPicksOf(string $project, PassedOverTasks $passedOver): PassedOverTasks
+    {
+        $task = $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task;
+        while ($task instanceof Task && !$task->isUrgent() && !$passedOver->contains($task->number)) {
+            $passedOver = $passedOver->with($task->number);
+            $task = $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task;
         }
 
         return $passedOver;

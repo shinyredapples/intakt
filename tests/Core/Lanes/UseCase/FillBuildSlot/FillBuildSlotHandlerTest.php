@@ -670,7 +670,8 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertSame([true, false], $this->pastTheReviewCap());
     }
 
-    public function testAQueueListedShortUnderAFullReviewCapLeavesTheSlotFreeAfterOneMorePick(): void
+    // The walk's pick, the pass-over pick, the pick that offers task 7 again and ends the pass-over, and the urgent pick that ends the turn.
+    public function testAQueueListedShortUnderAFullReviewCapLeavesTheSlotFreeOnceTheSourceOffersAPassedOverTaskAgain(): void
     {
         $this->headsInFlight(HeadWait::ForReviewer, HeadWait::InReview);
         $asked = 0;
@@ -684,9 +685,35 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
 
         $this->fillFrom(1, $source);
 
-        self::assertSame(2, $asked);
+        self::assertSame(4, $asked);
         self::assertSame([], $this->heldBySlots());
         self::assertSame(['unseen'], $this->placesOf(7));
+    }
+
+    public function testAnUrgentTaskBehindANormalReworkStartsPastAFullReviewCapWhenTheQueueIsListedShort(): void
+    {
+        $this->headsInFlight(HeadWait::ForReviewer, HeadWait::InReview);
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(fn (string $project, WorkerState $worker, PassedOverTasks $passedOver): WorkPick => WorkPick::picked($passedOver->contains(7) ? $this->urgent(8) : new Task(7, 'Rework', 70, 'issue/7')));
+        $source->method('queue')->willReturn(WorkQueue::incomplete());
+
+        $this->fillFrom(1, $source);
+
+        self::assertEquals([8], $this->heldBySlots());
+        self::assertNull($this->tasks()->storedPlaceOf('demo', 7));
+        self::assertSame([true], $this->pastTheReviewCap());
+    }
+
+    public function testAQueueListedShortUnderAFullReviewCapLeavesTheSlotFreeWhenTheSourceOffersNothingAfterTheNormalTasks(): void
+    {
+        $this->headsInFlight(HeadWait::ForReviewer, HeadWait::InReview);
+        $source = $this->source($this->tasksNumbered(7, 8));
+        $source->method('queue')->willReturn(WorkQueue::incomplete());
+
+        $this->fillFrom(1, $source);
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame(['unseen', 'unseen'], $this->placesOf(7, 8));
     }
 
     public function testAReviewCapOneHeadShortOfFullAdmitsANormalTask(): void
@@ -819,27 +846,47 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertEquals([8], $this->heldBySlots());
     }
 
-    // The release before the mark existed claims a slot without touching it, so the mark names the task it was written for, and a slot that holds another task holds no build past the cap.
+    // The release before the mark existed frees and claims a slot without touching it, and records a start naming no slot, so that start ends the mark.
     public function testAnOrdinaryTaskTheOlderReleaseClaimedOnAMarkedSlotDoesNotHoldTheNextUrgentTaskAtTheReviewCap(): void
     {
         $this->headsInFlight(HeadWait::ForReviewer, HeadWait::InReview);
         $this->fillFrom(1, $this->source([$this->urgent(7)]));
         $this->connection()->executeStatement("UPDATE lane_task SET state = 'parked' WHERE task = 7");
         $this->tasks()->record('demo', 8);
-        $this->connection()->executeStatement("UPDATE lane_task SET state = 'building' WHERE task = 8");
-        $this->connection()->executeStatement("UPDATE build_slot SET task = (SELECT id FROM lane_task WHERE task = 8), branch = 'issue/8' WHERE number = 1");
+        $this->olderReleaseStarts(1, 8);
 
         $this->fillFrom(2, $this->source([$this->urgent(9)]));
 
         self::assertEquals([8, 9], $this->heldBySlots());
-        self::assertSame([false, true], $this->pastTheReviewCap());
+    }
+
+    public function testTheSameTaskTheOlderReleaseClaimedAgainOnAMarkedSlotDoesNotHoldTheNextUrgentTaskAtTheReviewCap(): void
+    {
+        $this->headsInFlight(HeadWait::ForReviewer, HeadWait::InReview);
+        $this->fillFrom(1, $this->source([$this->urgent(7)]));
+        $this->olderReleaseStarts(1, 7);
+
+        $this->fillFrom(2, $this->source([$this->urgent(7), $this->urgent(8)]));
+
+        self::assertEquals([7, 8], $this->heldBySlots());
+    }
+
+    public function testAStartOnAnotherSlotThatNamesItsSlotKeepsTheMarkPastTheReviewCap(): void
+    {
+        $this->headsInFlight(HeadWait::ForReviewer, HeadWait::InReview);
+        $this->fillFrom(1, $this->source([$this->urgent(7)]));
+        $this->starts()->record('demo', $this->utc(self::WEDNESDAY), 3);
+
+        $this->fillFrom(2, $this->source([$this->urgent(7), $this->urgent(8)]));
+
+        self::assertEquals([7], $this->heldBySlots());
     }
 
     public function testAClaimClearsAMarkLeftOnItsFreedSlotForTheTaskItTakes(): void
     {
         $this->slots()->open(1);
         $this->tasks()->record('demo', 7);
-        $this->connection()->executeStatement('UPDATE build_slot SET past_review_cap_task = (SELECT id FROM lane_task WHERE task = 7) WHERE number = 1');
+        $this->connection()->executeStatement('UPDATE build_slot SET past_review_cap_claim = (SELECT id FROM lane_task WHERE task = 7) WHERE number = 1');
 
         $this->fill(1, [7]);
 
@@ -987,9 +1034,18 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->manager()->clear();
 
         return array_map(
-            static fn (BuildSlot $slot): bool => $slot->isPastTheReviewCap(),
+            static fn (BuildSlot $slot): bool => $slot->isMarkedPastTheReviewCap(),
             $this->manager()->getRepository(BuildSlot::class)->findBy([], ['number' => 'ASC']),
         );
+    }
+
+    // What the release before the mark does when a build ends and its slot takes a task: it frees the slot and claims it, leaving the mark as it is, and records a start naming no slot.
+    private function olderReleaseStarts(int $slot, int $task): void
+    {
+        $this->connection()->executeStatement('UPDATE build_slot SET task = NULL, project = NULL, branch = NULL WHERE number = ?', [$slot]);
+        $this->connection()->executeStatement("UPDATE lane_task SET state = 'building' WHERE task = ?", [$task]);
+        $this->connection()->executeStatement("UPDATE build_slot SET task = (SELECT id FROM lane_task WHERE task = ?), project = 'demo', branch = ? WHERE number = ?", [$task, 'issue/'.$task, $slot]);
+        $this->starts()->record('demo', $this->utc(self::WEDNESDAY));
     }
 
     private function recordStarts(string ...$projects): void

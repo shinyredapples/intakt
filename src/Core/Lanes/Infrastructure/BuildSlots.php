@@ -11,6 +11,8 @@ use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Types\Types;
 use Intakt\Core\Lanes\Domain\Branch;
 use PDO;
+use Symfony\Bridge\Doctrine\Types\UuidType;
+use Symfony\Component\Uid\Uuid;
 use PDOException;
 use SQLite3;
 use SQLite3Exception;
@@ -49,7 +51,7 @@ final readonly class BuildSlots
     public function claim(int $number, Branch $branch, int $task): bool
     {
         $changed = $this->connection->executeStatement(
-            'UPDATE build_slot SET task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?), project = ?, branch = ?, past_review_cap_task = NULL WHERE number = ? AND task IS NULL',
+            'UPDATE build_slot SET task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?), project = ?, branch = ?, past_review_cap_claim = NULL WHERE number = ? AND task IS NULL',
             [$branch->project, $task, $branch->project, $branch->name, $number],
             [Types::STRING, Types::INTEGER, Types::STRING, Types::STRING, Types::BIGINT],
         );
@@ -61,7 +63,7 @@ final readonly class BuildSlots
     public function release(int $number, string $project, int $task): bool
     {
         $changed = $this->connection->executeStatement(
-            'UPDATE build_slot SET task = NULL, project = NULL, branch = NULL, past_review_cap_task = NULL WHERE number = ? AND task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?)',
+            'UPDATE build_slot SET task = NULL, project = NULL, branch = NULL, past_review_cap_claim = NULL WHERE number = ? AND task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?)',
             [$number, $project, $task],
             [Types::BIGINT, Types::STRING, Types::INTEGER],
         );
@@ -69,16 +71,19 @@ final readonly class BuildSlots
         return 1 === $changed;
     }
 
-    // Written inside the claim's transaction, so the mark and the claim commit or roll back together. The mark names the task the slot holds now.
+    // Written inside the claim's transaction, so the mark and the claim commit or roll back together. The token is new for each claim and only this release writes it.
     public function markPastTheReviewCap(int $number): void
     {
-        $this->connection->executeStatement('UPDATE build_slot SET past_review_cap_task = task WHERE number = ?', [$number], [Types::BIGINT]);
+        $this->connection->executeStatement('UPDATE build_slot SET past_review_cap_claim = ? WHERE number = ?', [Uuid::v7(), $number], [UuidType::NAME, Types::BIGINT]);
     }
 
-    // Only a slot still holding the task its mark names counts, because the release before this column existed frees and claims a slot without touching the mark (after a rollback of the image), and a claim clears it, so a mark left behind never comes back to its task.
+    // The release before the mark existed frees and claims a slot without touching the mark (after a rollback of the image), also for the same task again, but every claim of it records a start naming no slot. A start like that for the slot's project, newer than the token, ends the mark, so a mark left behind never holds a later build. Such a start on another slot of the project ends it too, because it cannot say which slot it took: at worst one more urgent build starts past the cap after a rollback, never one held back for ever.
     public function holdABuildPastTheReviewCap(): bool
     {
-        return false !== $this->connection->fetchOne('SELECT 1 FROM build_slot WHERE task IS NOT NULL AND past_review_cap_task = task');
+        return false !== $this->connection->fetchOne(
+            'SELECT 1 FROM build_slot b WHERE b.task IS NOT NULL AND b.past_review_cap_claim IS NOT NULL'
+            .' AND NOT EXISTS (SELECT 1 FROM build_start s WHERE s.project = b.project AND s.slot IS NULL AND s.id > b.past_review_cap_claim)',
+        );
     }
 
     // Slot 1's row is the admission lock, because every claim of any slot must wait for the claim before it to commit its start before it reads the standing. PostgreSQL, MySQL and MariaDB lock the row until the transaction ends. SQLite has no FOR UPDATE (DBAL refuses it, and the ORM's row lock writes none there either) and needs none, because the claim that follows takes the database's write lock as the transaction's first statement.

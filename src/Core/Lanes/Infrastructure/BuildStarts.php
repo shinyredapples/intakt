@@ -22,13 +22,13 @@ final readonly class BuildStarts
     ) {
     }
 
-    // A plain insert on the connection, so it joins the caller's transaction and flushes nothing else the entity manager holds.
-    public function record(string $project, DateTimeImmutable $at): void
+    // A plain insert on the connection, so it joins the caller's transaction and flushes nothing else the entity manager holds. A start without a slot is one the release before the slot column would record.
+    public function record(string $project, DateTimeImmutable $at, ?int $slot = null): void
     {
         $this->manager->getConnection()->insert(
             'build_start',
-            ['id' => Uuid::v7(), 'project' => $project, 'started_at' => $at],
-            ['id' => UuidType::NAME, 'project' => Types::STRING, 'started_at' => self::UTC_INSTANT],
+            ['id' => Uuid::v7(), 'project' => $project, 'started_at' => $at, 'slot' => $slot],
+            ['id' => UuidType::NAME, 'project' => Types::STRING, 'started_at' => self::UTC_INSTANT, 'slot' => Types::BIGINT],
         );
     }
 
