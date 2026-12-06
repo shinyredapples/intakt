@@ -12,6 +12,7 @@ use Doctrine\DBAL\ParameterType;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\ParkedTaskRecord;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
@@ -125,7 +126,7 @@ final readonly class ParkedTasks
      */
     private function endedWithTheEvents(BuildRun $run, ?BuildJobOutcome $job): bool
     {
-        if (!$this->appended(new LedgerEvent(LedgerEventKind::BuildStepEnded, $run->stepPayload(new EndedStep(BuildStep::BuildJob, BuildStepOutcome::Asked, null, $job?->stopCause, $job?->usage))))) {
+        if (!$this->appended(new LedgerEvent(LedgerEventKind::BuildStepEnded, $run->stepPayload(new EndedStep(BuildStep::BuildJob, BuildStepOutcome::Asked, null, $job?->stopCause, $job?->usage, cause: OutcomeCause::Question))))) {
             return false;
         }
 

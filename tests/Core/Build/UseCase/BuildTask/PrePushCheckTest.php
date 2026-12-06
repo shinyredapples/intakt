@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
@@ -221,6 +222,36 @@ final class PrePushCheckTest extends TestCase
         $failure = $this->passingCheck($regressionTests, new NullLogger())->resultOf($this->request(), 'BUNDLE', TaskKind::Bug)->failure;
 
         self::assertSame('the head of a bug adds no regression test', $failure);
+    }
+
+    public function testABugHeadWithoutANewTestRecordsTheFailedChecksCause(): void
+    {
+        $regressionTests = self::createStub(RegressionTests::class);
+        $regressionTests->method('run')->willReturn(RegressionRuns::noTest());
+
+        $cause = $this->passingCheck($regressionTests, new NullLogger())->resultOf($this->request(), 'BUNDLE', TaskKind::Bug)->cause;
+
+        self::assertSame(OutcomeCause::FailedChecks, $cause);
+    }
+
+    public function testABugHeadWhoseNewTestAlsoPassesOnTheBaseRecordsTheFailedChecksCause(): void
+    {
+        $regressionTests = self::createStub(RegressionTests::class);
+        $regressionTests->method('run')->willReturn(new RegressionRuns(new Paths('tests/FooTest.php'), RegressionRun::Passed, RegressionRun::Passed));
+
+        $cause = $this->passingCheck($regressionTests, new NullLogger())->resultOf($this->request(), 'BUNDLE', TaskKind::Bug)->cause;
+
+        self::assertSame(OutcomeCause::FailedChecks, $cause);
+    }
+
+    public function testABugHeadWhoseTestProvesTheFixRecordsNoCause(): void
+    {
+        $regressionTests = self::createStub(RegressionTests::class);
+        $regressionTests->method('run')->willReturn(new RegressionRuns(new Paths('tests/FooTest.php'), RegressionRun::Failed, RegressionRun::Passed));
+
+        $cause = $this->passingCheck($regressionTests, new NullLogger())->resultOf($this->request(), 'BUNDLE', TaskKind::Bug)->cause;
+
+        self::assertNull($cause);
     }
 
     public function testABugHeadWhoseTestOnlyErroredOnTheBaseStillPassesThePrePushCheck(): void

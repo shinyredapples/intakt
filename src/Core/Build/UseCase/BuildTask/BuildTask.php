@@ -318,7 +318,7 @@ final readonly class BuildTask
     /**
      * @param array<string, BuildJobOutcome|BuildQuestion|EndedStep|AcceptedHandBack|PrePushResult|PushedBranch|string|null> $results
      */
-    private function push(BuildTaskRequest $request, array $results): PushedBranch|string
+    private function push(BuildTaskRequest $request, array $results): PushedBranch|EndedStep|string
     {
         $change = $this->changeOf($results);
 

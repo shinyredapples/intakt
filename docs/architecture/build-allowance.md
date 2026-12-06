@@ -54,6 +54,8 @@ A high token count an earlier build stored in the ledger can also bring a later 
 
 `BuildTask` writes the cause into the `stop_cause` key of the `build_job` step's `build_step_ended` row, as the `BuildStopCause` value (`no_progress`, `runaway_ceiling` or `per_task_total`), through `UseCase/BuildTask/EndedStep`. The row names it whether the step passed, failed or asked: the `asked` row that `ParkedTasks::park()` writes for a stopped job that ends with a question records its cause, and a stopped job that handed back no commit, whose earlier parked question could not be cleared, or whose parking the database refused (the failed row of a refused parking) still records its cause beside the failure. A stopped job whose end failed (`BuildJobEndFailed`, from `JobEventNotRecorded` or `DockerEngineFailed` after the runner was called) records its cause in the failed row too, beside the same failure text as before. Every other row, and the row of a job that was not stopped, holds `stop_cause: null`; rows written before this key existed lack it, and no reader reads it yet ([Build task, The ledger](build-task.md#the-ledger)). Beside it, the `usage` key holds the tokens the session reported in its `usage.log`, read in a separate process ([Build usage](build-usage.md)).
 
+The same row also holds `cause`, the `OutcomeCause` the stop maps to: `no_progress`, or `ceiling` for both ceilings ([Outcome causes](outcome-causes.md)).
+
 ## What a build job shows
 
 `BuildJobObserver` in `src/Core/Build/UseCase/RunBuildJob/` turns the output of an ended job into a `BuildObservation`, and `RunBuildJob` puts it on `BuildJobOutcome::$observation` (null when the runner refused the output). `intakt:build:run -v` prints it.

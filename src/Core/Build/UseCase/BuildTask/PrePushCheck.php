@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
@@ -11,6 +12,7 @@ use Intakt\Core\HandBack\Contract\CheckJob;
 use Intakt\Core\HandBack\Contract\CheckJobNotRecorded;
 use Intakt\Core\HandBack\Contract\CheckJobOutcome;
 use Intakt\Core\HandBack\Contract\CheckJobs;
+use Intakt\Core\HandBack\Contract\CheckVerdict;
 use Intakt\Core\HandBack\Contract\HandBack;
 use Intakt\Core\HandBack\Contract\HandBackBranchRefused;
 use Intakt\Core\HandBack\Contract\HandBackNotChecked;
@@ -63,9 +65,9 @@ final readonly class PrePushCheck
         }
 
         $failure = $this->failureOfJob($outcome);
-        $result = null === $failure ? $this->regressionResult($request, $handBack, $kind) : new PrePushResult($failure, null);
+        $result = null === $failure ? $this->regressionResult($request, $handBack, $kind) : new PrePushResult($failure, null, cause: CheckVerdict::ConflictsWithMain === $outcome->verdict ? OutcomeCause::Conflict : OutcomeCause::FailedChecks);
 
-        return new PrePushResult($result->failure, $result->runs, $outcome->jobSeconds);
+        return new PrePushResult($result->failure, $result->runs, $outcome->jobSeconds, $result->cause);
     }
 
     private function outcomeIn(BuildTaskRequest $request, HandBack $handBack): CheckJobOutcome|PrePushResult|string
@@ -82,7 +84,7 @@ final readonly class PrePushCheck
             return $failure->getMessage();
         }
 
-        return $outcome instanceof RefusedHandBack ? $outcome->reason() : $outcome;
+        return $outcome instanceof RefusedHandBack ? new PrePushResult($outcome->reason(), null, cause: OutcomeCause::FailedChecks) : $outcome;
     }
 
     private function failureOfJob(CheckJobOutcome $outcome): ?string
@@ -120,7 +122,7 @@ final readonly class PrePushCheck
 
             $failure = $this->unprovenBy($runs);
 
-            return new PrePushResult($failure, null === $failure ? $runs : null);
+            return null === $failure ? new PrePushResult(null, $runs) : new PrePushResult($failure, null, cause: OutcomeCause::FailedChecks);
         }
 
         return new PrePushResult(null, null);
