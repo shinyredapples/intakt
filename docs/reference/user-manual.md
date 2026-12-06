@@ -146,10 +146,10 @@ A hand-over item is a card with the Developer (a beaver, with its name "Develope
 
 - A first line naming the task, its project and why it was handed over ("Issue 7 of alpha was handed over to you (review_cycles)").
 - A line with the project's name and how long it has waited.
-- What happens meanwhile. Once the hand-over is done: Intakt stopped working on the task, labelled the issue and commented once why; a person decides what happens next. Before that (the label or comment could not be written yet): the hand-over is not finished, and Intakt tries again on the next rework request of its pull request.
+- What happens meanwhile. Once the hand-over is done: Intakt stopped working on the task, labelled the issue and commented once why; a person decides what happens next. Before that: the hand-over is not finished, Intakt has not confirmed the label and the comment, so they may be missing, and Intakt tries again on the next rework request of its pull request.
 - One button, "See the task on the board", which opens the general board at `/?board=1`, where the task's cards are if it still has any.
 
-A hand-over item shows as soon as Intakt records the hand-over, also when writing the label or comment fails. It leaves the page when the task is built again. A task gets one item per hand-over: a commit a person pushes to the pull request at the run limit adds no second item, and only a new build of the task can lead to a new one.
+A hand-over item shows as soon as Intakt records the hand-over, also when writing the label or comment fails. It leaves the page when the task is built again. A task gets one item per hand-over: a commit a person pushes at the run limit, or a second pull request of the same issue, adds no second item, and only a new build of the task can lead to a new one.
 
 The octopus waits once at the top, beside how many things need you; a card has an amber edge. From 1100 pixels wide the button sits on the right of the words; on a narrower window everything is one column with the button last. When nothing waits, the page says **Nothing needs you**. Answering an item on the page itself comes later.
 

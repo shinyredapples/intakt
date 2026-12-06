@@ -4,7 +4,7 @@ Part 2 of #349. A hand-over tells the owner that a task needs a person. It label
 
 ## Steps
 
-`Build/UseCase/HandOverTask/HandOverTask::handOver()` takes a `HandedOverTask` (project, issue number, an `OutcomeCause`, the pull request and head of the outcome, and the id of the task's newest build step). It refuses an issue number below 1 before any record (`TaskNotHandedOver::notAnIssue()`). It then takes a Symfony Lock named by `HandedOverTask::key()` without waiting; a held lock throws `TaskNotHandedOver::busy()`. Under the lock it runs these steps in order:
+`Build/UseCase/HandOverTask/HandOverTask::handOver()` takes a `HandedOverTask` (project, issue number, an `OutcomeCause`, the pull request and head of the outcome, and the id of the task's newest build step). It refuses an issue number below 1 before any record (`TaskNotHandedOver::notAnIssue()`). It then takes a Symfony Lock named by `HandedOverTask::lockName()` (one per project and issue) without waiting; a held lock throws `TaskNotHandedOver::busy()`. Under the lock it decides which hand-over this is (see Keys below), then runs these steps in order:
 
 1. A `task_handed_over` row with the project, task, `cause`, `change`, `head` and `build_step`. It is the Needs-you item.
 2. A repository check: when `ConfiguredRepositories::nameOf()` names the project's repository and the pull request's `ChangeAddress::repository()` is another one (case aside), it throws `TaskNotHandedOver::otherRepository()` and writes nothing to the forge, so a project pointed at another repository since the item never gets the old issue number labelled there. A project naming no repository is left to the label write, which fails.
@@ -12,7 +12,13 @@ Part 2 of #349. A hand-over tells the owner that a task needs a person. It label
 4. One comment through `TaskComments::postOnce()`, keyed by the hand-over, so a second post is a no-op.
 5. A `hand_over_completed` row.
 
-Both rows carry `HandedOverTask::key()` as their subject: a hash of the length-prefixed project, number, pull request and build step id. The head is left out (#4504, D2): a head a person pushes at the run limit is no new hand-over, so it gives no second comment and no second item. A task is handed over again only after Intakt recorded a new build step for it, which changes the key.
+## Keys
+
+Both rows carry `HandedOverTask::key()` as their subject: a hash of the length-prefixed project, number and build step id. The head and the pull request are left out (#4504, D2): a head a person pushes at the run limit, or a second pull request of the issue, is no new hand-over, so it gives no second comment and no second item.
+
+Under the lock, `CurrentHandOver::of()` reads the task's `task_handed_over` and `build_step_ended` rows in append order and returns the first hand-over since the newest build step, whatever its key. When there is one, the run finishes that one. Otherwise it keys the new one on `NewestBuildStep::of()` as read under the lock, so a request that read an older build step neither adds a second item nor keys on that step. A task is handed over again only after Intakt recorded a new build step for it.
+
+A row written before #4504 has no `build_step`; `HandedOverTask` then keeps the key it was written with (project, number, pull request and head), so its completion row and its comment are found again and it counts as the current hand-over too.
 
 ## Running it again
 
@@ -22,11 +28,11 @@ A run first looks for `hand_over_completed` and stops if it finds one. Otherwise
 
 `intakt:build:rework` hands the task over on every refusal with `run_limit_reached` (cause `review_cycles`), not only the first: a stop between the limit's `task_needs_person` row and the hand-over leaves it to the next request, which only completes it.
 
-A hand-over that stopped after its item is finished by the next request whatever that request would decide (#4503). Before it checks its options or decides anything, the command asks `UnfinishedHandOvers::ofPullRequest()` for every `task_handed_over` row of the project and pull request number without a `hand_over_completed` row of the same key.
+A hand-over that stopped after its item is finished by the next request whatever that request would decide (#4503). Before it checks its options or decides anything, the command asks `UnfinishedHandOvers::ofPullRequest()` for every `task_handed_over` row of the project and pull request number without a `hand_over_completed` row of the same key that is still its task's current hand-over (no build step of the task recorded since).
 
-It rebuilds each `HandedOverTask` from the row's fields, skipping a row whose fields lack one (a row written before items named their `build_step` included) or do not make its subject, and runs `handOver()` on it. So CI that turned green, a review that no longer asks for changes or a closed pull request cannot leave a hand-over half-done.
+It rebuilds each `HandedOverTask` from the row's fields (`HandedOverTask::recordedIn()`, a row without `build_step` under its old key), skipping a row whose fields lack one or do not make its subject, and runs `handOver()` on it. So CI that turned green, a review that no longer asks for changes or a closed pull request cannot leave a hand-over half-done.
 
-When one stops again (also at the repository check), the command prints `not handed over: ` and the reason and fails there, without checking its options or deciding, so the next request tries it first again. A hand-over the request completed this way is not reported a second time when the request is then refused at the limit again.
+When one stops again (also at the repository check), the command prints `not handed over: ` and the reason and fails there, without checking its options or deciding, so the next request tries it first again. A task whose hand-over the request completed this way is not reported a second time when the request is then refused at the limit again.
 
 `TaskOfChange::numberOf()` finds the task from the newest `pull_request` build step of this install that names the pull request; without one the command prints `not handed over: no build of this install names the task of pull request <n>`.
 
@@ -38,8 +44,8 @@ When one stops again (also at the repository check), the command prints `not han
 
 The board's Needs you card and the You badge (`WaitingCount`) count these items with the owner notices; the Waiting on you page lists each as `WaitingItem::ofHandOver()` ("Issue 7 of alpha was handed over to you (review_cycles)"), with its project. `ProjectStatuses` reports the same items in `needs_you` (`task`, `cause`), next to the handed-over heads.
 
-The item shows from the first row, so the owner sees it when the forge writes fail (#4504, D3). Only with `completedAt` does its text say Intakt labelled the issue and commented once. Until then it says the hand-over is not finished and the label or comment is not written yet.
+The item shows from the first row, so the owner sees it when the forge writes fail (#4504, D3). Only with `completedAt` does its text say Intakt labelled the issue and commented once. Until then it says the hand-over is not finished: Intakt has not confirmed the label and the comment, which may be missing (also when both were written and only the completion row failed).
 
-Tests: `HandOverTaskTest` (label, one comment, one item, repeat, heads `a1` and `b2` with no build step between them, a new build step, failed label and its not-finished card, stopped after the item, refused record, issue 0 and 1, an overlapping hand-over refused as busy, a project pointed at another repository, a repository in another case).
+Tests: `HandOverTaskTest` (label, one comment, one item, repeat, heads `a1` and `b2` or two pull requests with no build step between them, a new build step, an older request after a newer build and hand-over, rows written before #4504, failed label or completion row and the card, stopped after the item, refused record, issue 0 and 1, busy, another repository).
 
-More tests: `GitHubTaskLabelsTest`, `ReworkPullRequestCommandTest` (the hand-over at the limit, an unfinished one completed before `nothing_to_rework` and `not_open`, one that stops again ending the request, one report per hand-over, and a head a person pushed at the limit), `ReworkOnTheContainerTest`, `ChangeAddressTest`, `NewestBuildStepTest`, `UnfinishedHandOversTest`, `LedgerHandedOverTasksTest`, `WaitingItemTest`, `WaitingCountTest`, `ShowBoardControllerTest`, `ListWaitingControllerTest` and `StatusReadModelTest`.
+More tests: `GitHubTaskLabelsTest`, `ReworkPullRequestCommandTest` (the hand-over at the limit, an unfinished one completed before `nothing_to_rework` and `not_open`, one that stops again ending the request, one report per hand-over, and a head a person pushed at the limit), `ReworkOnTheContainerTest`, `ChangeAddressTest`, `NewestBuildStepTest`, `UnfinishedHandOversTest` (also a row without `build_step`, and a row a build step or an earlier hand-over supersedes), `LedgerHandedOverTasksTest`, `WaitingItemTest`, `WaitingCountTest`, `ShowBoardControllerTest`, `ListWaitingControllerTest` and `StatusReadModelTest`.
