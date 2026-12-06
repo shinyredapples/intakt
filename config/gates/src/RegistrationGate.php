@@ -411,16 +411,6 @@ final readonly class RegistrationGate implements RunsTheChangesCode
     }
 
     /**
-     * @return array<int|string, string>|null
-     */
-    private function classesByRouteIn(mixed $answered): ?array
-    {
-        $classes = $answered instanceof stdClass ? get_object_vars($answered) : null;
-
-        return null !== $classes && array_all($classes, static fn (mixed $class): bool => is_string($class)) ? $classes : null;
-    }
-
-    /**
      * @return list<string>|null
      */
     private function stringsIn(mixed $answered): ?array
@@ -428,6 +418,17 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         $strings = is_array($answered) ? array_values(array_filter($answered, is_string(...))) : null;
 
         return $strings === $answered ? $strings : null;
+    }
+
+    /**
+     * @return array<int|string, string>|null
+     */
+    private function classesByRouteIn(mixed $answered): ?array
+    {
+        $answers = $answered instanceof stdClass ? get_object_vars($answered) : null;
+        $classes = null === $answers ? null : array_filter($answers, is_string(...));
+
+        return $classes === $answers ? $classes : null;
     }
 
     /**
