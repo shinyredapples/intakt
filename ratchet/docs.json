@@ -2131,6 +2131,7 @@
     "docs/architecture/demo-recording.md",
     "docs/architecture/demo-with-docker-compose.md",
     "docs/architecture/dependency-policy.md",
+    "docs/architecture/differences-from-the-earlier-loop.md",
     "docs/architecture/disk-floors.md",
     "docs/architecture/doctor.md",
     "docs/architecture/forge-contract.md",
