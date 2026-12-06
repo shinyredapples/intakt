@@ -12,6 +12,7 @@ use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
+use Intakt\Core\Lanes\Domain\ProjectsWithAShare;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
@@ -51,10 +52,17 @@ use Symfony\Component\Messenger\MessageBusInterface;
 #[UsesClass(LaneTaskTransition::class)]
 #[UsesClass(LaneTaskStateMachine::class)]
 #[UsesClass(LaneTaskMarkingStore::class)]
+#[UsesClass(ProjectsWithAShare::class)]
 final class ReleaseBuildSlotHandlerTest extends KernelTestCase
 {
     /** @var list<object> */
     private array $queued = [];
+
+    /** @var list<bool> */
+    private array $queuedInATransaction = [];
+
+    /** @var array<int|string, int> */
+    private array $shares = ['demo' => 100];
 
     /** @var list<Task> */
     private array $order = [];
@@ -81,6 +89,18 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
         self::assertEquals([new FillBuildSlot('demo', 1)], $this->queued);
         self::assertEquals([1 => 8], $this->heldBySlots());
         self::assertSame('building', $this->placeOf(8));
+    }
+
+    public function testAReleasedSlotQueuesOneFillPerProjectWithAShareAboveZeroInsideTheReleaseTransaction(): void
+    {
+        $this->theOrderIs(new Task(7, 'Task 7', null, null));
+        $this->fill(1);
+        $this->shares = ['alpha' => 60, 'demo' => 40, 'paused' => 0];
+
+        $this->release(1, 7, 'The project image does not build.');
+
+        self::assertEquals([new FillBuildSlot('alpha', 1), new FillBuildSlot('demo', 1)], $this->queued);
+        self::assertSame([true, true], $this->queuedInATransaction);
     }
 
     public function testAParkedTaskIsPassedOverByEveryLaterFill(): void
@@ -157,7 +177,7 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
         $this->fill(1);
         $storingNothing = self::createStub(EntityManagerInterface::class);
 
-        new ReleaseBuildSlotHandler($this->slots(), $this->tasks(), $storingNothing, self::getContainer()->get('state_machine.lane_task'), self::createStub(MessageBusInterface::class))(new ReleaseBuildSlot('demo', 1, 7, 'The project image does not build.'));
+        new ReleaseBuildSlotHandler($this->slots(), $this->tasks(), $storingNothing, self::getContainer()->get('state_machine.lane_task'), self::createStub(MessageBusInterface::class), $this->shares)(new ReleaseBuildSlot('demo', 1, 7, 'The project image does not build.'));
         $this->manager()->clear();
 
         self::assertEquals([1 => 7], $this->heldBySlots());
@@ -192,11 +212,12 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
         $bus = self::createStub(MessageBusInterface::class);
         $bus->method('dispatch')->willReturnCallback(function (object $message): Envelope {
             $this->queued[] = $message;
+            $this->queuedInATransaction[] = $this->connection()->isTransactionActive();
 
             return new Envelope($message);
         });
 
-        new ReleaseBuildSlotHandler($this->slots(), $this->tasks(), $this->manager(), self::getContainer()->get('state_machine.lane_task'), $bus)(new ReleaseBuildSlot('demo', $slot, $task, $reason));
+        new ReleaseBuildSlotHandler($this->slots(), $this->tasks(), $this->manager(), self::getContainer()->get('state_machine.lane_task'), $bus, $this->shares)(new ReleaseBuildSlot('demo', $slot, $task, $reason));
     }
 
     private function fillWhatWasQueued(): void
