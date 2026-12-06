@@ -7,6 +7,7 @@ namespace Intakt\Gates;
 use Intakt\Gates\Registration\CommandsRegisteredByAttribute;
 use Intakt\Gates\Routing\RouteNamesFollowUseCases;
 use Intakt\Gates\Routing\RoutesUseTheirAttributes;
+use stdClass;
 use Symfony\Component\Routing\RouteCollection;
 
 final readonly class RegistrationGate implements RunsTheChangesCode
@@ -437,7 +438,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         }
 
         // Because --help describes the command instead of running it, the console loads no routes before the hook does; the names are taken before the routes that name no controller are known, and reading a few more names changes no finding, since such a route is refused whatever it names.
-        $answer = $this->answerTo(self::READ_IMPORTS, [$kernel, ...new RoutesUseTheirAttributes($listed, [], [], [], [])->namesToReadIn($routes)], $console, ['--help']);
+        $answer = $this->decoded($console->answerAtShutdown(self::READ_IMPORTS, [$kernel, ...new RoutesUseTheirAttributes($listed, [], [], [], [])->namesToReadIn($routes)], ['--help']));
 
         if (is_string($answer)) {
             return $answer;
@@ -455,6 +456,15 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         }
 
         return in_array(null, [$classes, $unnamed, $imported, $replaced, $lost], true) ? 'the answer holds no list of imported classes, of routes that name no controller, of routes the imports produced, of imported routes config replaces or of imported routes whose final name cannot be told' : ['classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'imported' => $imported, 'replaced' => $replaced, 'lost' => $lost, 'read' => $read];
+    }
+
+    /**
+     * @return array<mixed>|string
+     */
+    private function decoded(stdClass|string $answer): array|string
+    {
+        // Because the console's answer keeps its JSON objects and the rule reads arrays, it is decoded once more.
+        return is_string($answer) ? $answer : (array) json_decode(json_encode($answer, JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
     }
 
     /**
@@ -478,23 +488,6 @@ final readonly class RegistrationGate implements RunsTheChangesCode
     }
 
     /**
-     * @param list<string> $names
-     * @param list<string> $kernelAndImports
-     *
-     * @return array{routes: array<mixed>, functions: list<string>}|string
-     */
-    private function attributeRoutesOf(array $names, array $kernelAndImports, BootedConsole $console): array|string
-    {
-        if ([] === $names) {
-            return ['routes' => [], 'functions' => []];
-        }
-
-        $answer = $this->answerTo(self::READ_ATTRIBUTES, [...$kernelAndImports, '', ...$names], $console);
-
-        return is_string($answer) ? $answer : $this->attributeRoutesIn($answer);
-    }
-
-    /**
      * @return array{routes: array<mixed>, functions: list<string>}|string
      */
     private function attributeRoutesIn(mixed $answer): array|string
@@ -506,20 +499,6 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         }
 
         return is_array($answer['routes'] ?? null) ? ['routes' => $answer['routes'], 'functions' => $functions] : 'the answer holds no routes';
-    }
-
-    /**
-     * @param list<string> $names
-     * @param list<string> $arguments
-     *
-     * @return array<mixed>|string
-     */
-    private function answerTo(string $hook, array $names, BootedConsole $console, array $arguments = []): array|string
-    {
-        $answer = $console->answerAtShutdown($hook, $names, $arguments);
-
-        // Because the console's answer keeps its JSON objects and the rule reads arrays, it is decoded once more.
-        return is_string($answer) ? $answer : (array) json_decode(json_encode($answer, JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
     }
 
     /**
@@ -540,7 +519,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             return 'the service list names no kernel class';
         }
 
-        $answer = $this->answerTo(self::BUILD_SERVICES, [$kernel, ...$ids], $console);
+        $answer = $this->decoded($console->answerAtShutdown(self::BUILD_SERVICES, [$kernel, ...$ids]));
 
         // Because a factory may write a password to the error output too, nothing of that output is repeated.
         if (is_string($answer)) {
@@ -576,6 +555,23 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         }
 
         return $classes + $listed;
+    }
+
+    /**
+     * @param list<string> $names
+     * @param list<string> $kernelAndImports
+     *
+     * @return array{routes: array<mixed>, functions: list<string>}|string
+     */
+    private function attributeRoutesOf(array $names, array $kernelAndImports, BootedConsole $console): array|string
+    {
+        if ([] === $names) {
+            return ['routes' => [], 'functions' => []];
+        }
+
+        $answer = $this->decoded($console->answerAtShutdown(self::READ_ATTRIBUTES, [...$kernelAndImports, '', ...$names]));
+
+        return is_string($answer) ? $answer : $this->attributeRoutesIn($answer);
     }
 
     /**
