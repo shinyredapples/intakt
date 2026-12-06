@@ -12,14 +12,16 @@ use Symfony\Component\Routing\RouteCollection;
 
 final readonly class RegistrationGate implements RunsTheChangesCode
 {
-    // Because a PHP route file may declare a function or class, which a second load in one process would declare again, the classes attribute imports loaded are read in a run whose command loads no routes, so this hook's load is the only one unless the kernel's own boot() already loaded them; because preBoot() would change the state boot() sees, the kernel boots untouched and only then is every AttributeClassLoader the router reaches wrapped in one that records the classes and the Route objects each load gives, so an import that reaches no wrapped loader counts as configured; because a config route under the name of an attribute route is a new object, also when it repeats every property, while a prefix changes the loaded objects themselves, the answer names each route with a controller whose object no attribute load gave under its name; because what this hook records comes from a later load than the one the console lists, it answers the path, host and defaults of each route it loaded too, an object only as a mark, since serializing it may call anything; because the console's JSON turns an object into whatever it serializes to, a controller's type is judged here, on the value Symfony serves, without calling anything of it, and the answer carries route names alone.
+    // Because a PHP route file may declare a function or class, which a second load in one process would declare again, the classes attribute imports loaded are read in a run whose command loads no routes, so this hook's load is the only one unless the kernel's own boot() already loaded them; because preBoot() would change the state boot() sees, the kernel boots untouched and only then is every AttributeClassLoader the router reaches wrapped in one that records the classes and the Route objects each load gives, so an import that reaches no wrapped loader counts as configured; because a config route under the name of an attribute route is a new object, also when it repeats every property, while a prefix changes the loaded objects themselves, the answer names each route with a controller whose object no attribute load gave under its name; because what this hook records comes from a later load than the one the console lists, it answers the path, host and defaults of each route it loaded too, an object only as a mark, since serializing it may call anything; because the console boots its own kernel before this hook runs, a boot() that loads the routes has made the first load there, so the hook works on that kernel when bin/console holds it or its application in a global variable, as Symfony Runtime does, and boots one of its own otherwise, whose boot must then load no routes; because a reload after a boot that loaded the routes may leave out a route only the first load registered, the reload is compared here with the collection the boot serves, in the names, their order and every value of each route, an object by its class alone and never with a string, and the answer says whether they are the same; because the console's JSON turns an object into whatever it serializes to, a controller's type is judged here, on the collection Symfony serves, without calling anything of it, and the answer carries route names alone.
     private const string READ_IMPORTS = <<<'PHP'
         <?php
 
+        use Symfony\Bundle\FrameworkBundle\Console\Application;
         use Symfony\Component\Config\Loader\LoaderResolver;
         use Symfony\Component\Config\Loader\LoaderResolverInterface;
         use Symfony\Component\Config\Resource\ReflectionClassResource;
         use Symfony\Component\Config\Resource\ResourceInterface;
+        use Symfony\Component\HttpKernel\KernelInterface;
         use Symfony\Component\Routing\Loader\AttributeClassLoader;
         use Symfony\Component\Routing\Loader\AttributeFileLoader;
         use Symfony\Component\Routing\Route;
@@ -28,8 +30,13 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
         register_shutdown_function(static function (): void {
             [$kernelClass] = json_decode((string) file_get_contents(%1$s), true, 512, JSON_THROW_ON_ERROR);
-            $kernel = new $kernelClass(%3$s, false);
-            $kernel->boot();
+            $held = array_map(static fn (mixed $global): mixed => $global instanceof Application ? $global->getKernel() : $global, array_values($GLOBALS));
+            $kernel = array_find($held, static fn (mixed $global): bool => $global instanceof $kernelClass && $global instanceof KernelInterface && %3$s === $global->getEnvironment());
+            $firstLoadSeen = null !== $kernel;
+            $kernel ??= new $kernelClass(%3$s, false);
+            if (!$firstLoadSeen) {
+                $kernel->boot();
+            }
             $container = $kernel->getContainer();
             $router = $container->get('router');
             $loader = $container->get('routing.loader');
@@ -94,15 +101,27 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             if ($bootLoaded && method_exists($router, 'resolveParameters')) {
                 new ReflectionMethod($router, 'resolveParameters')->invoke($router, $final);
             }
+            $same = static function (mixed $served, mixed $reloaded) use (&$same): bool {
+                if (is_object($served) || is_object($reloaded)) {
+                    return $served === $reloaded || (is_object($served) && is_object($reloaded) && !$served instanceof UnitEnum && get_class($served) === get_class($reloaded));
+                }
+                if (!is_array($served) || !is_array($reloaded)) {
+                    return $served === $reloaded;
+                }
+
+                return array_keys($served) === array_keys($reloaded) && array_all($served, static fn (mixed $value, int|string $key): bool => $same($value, $reloaded[$key]));
+            };
+            $values = static fn (Route $route): array => [$route->getPath(), $route->getHost(), $route->getSchemes(), $route->getMethods(), $route->getRequirements(), $route->getOptions(), $route->getCondition(), $route->getDefaults()];
+            $reload = $bootLoaded && !$firstLoadSeen ? 'unseen' : ($same(array_map($values, $routes->all()), array_map($values, $final->all())) ? 'same' : 'differs');
             $replaced = array_filter($final->all(), static fn (Route $route, int|string $name): bool => $route->hasDefault('_controller') && isset($made[$name]) && !in_array($route, $made[$name], true), ARRAY_FILTER_USE_BOTH);
-            $set = array_filter(array_map(static fn (Route $route): array => $route->getDefaults(), $final->all()), static fn (array $defaults): bool => array_key_exists('_controller', $defaults));
+            $set = array_filter(array_map(static fn (Route $route): array => $route->getDefaults(), $routes->all()), static fn (array $defaults): bool => array_key_exists('_controller', $defaults));
             $isPair = static fn (mixed $controller): bool => is_array($controller) && 2 === count($controller) && is_string($controller[0] ?? null) && is_string($controller[1] ?? null);
             $unnamed = array_filter($set, static fn (array $defaults): bool => !is_string($defaults['_controller']) && !$isPair($defaults['_controller']));
             $plain = static function (mixed $value) use (&$plain): mixed {
                 return is_object($value) ? OBJECT_MARK : (is_array($value) ? array_map($plain, $value) : $value);
             };
             $listing = array_map(static fn (Route $route): array => [$route->getPath(), $route->getHost(), $plain($route->getDefaults())], $final->all());
-            file_put_contents(%2$s, json_encode(['classes' => array_values(array_unique($classes)), 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'replaced' => array_map(strval(...), array_keys($replaced)), 'listing' => json_encode($listing, JSON_THROW_ON_ERROR)], JSON_THROW_ON_ERROR));
+            file_put_contents(%2$s, json_encode(['classes' => array_values(array_unique($classes)), 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'replaced' => array_map(strval(...), array_keys($replaced)), 'reload' => $reload, 'listing' => json_encode($listing, JSON_THROW_ON_ERROR)], JSON_THROW_ON_ERROR));
         });
 
         PHP;
@@ -228,6 +247,8 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         PHP;
 
     private const string UNREADABLE = 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: ';
+
+    private const string FIRST_LOAD_UNSEEN = 'the kernel\'s boot() loaded the routes in the console\'s own kernel, which bin/console keeps in no global variable, so the routes it serves cannot be compared with a second load: keep the kernel or the console application in a variable of bin/console, as Symfony Runtime does, or load no routes in boot()';
 
     public function name(): string
     {
@@ -390,6 +411,17 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         // Because the classes and replacements are recorded on a later load than the one the listed routes come from, a load that gives other routes (a PHP file required once, a branch on a static) fails closed.
         if (!new RoutesTheHookLoaded($answer->listing ?? null)->areThoseListedIn($routes)) {
             return 'the routes the hook loaded differ from the routes the console lists, so which of them attribute imports loaded cannot be told';
+        }
+
+        // Because the classes and replacements of a reload say nothing about a route only the boot's load registered, a reload that differs from the served collection in any value of any route fails closed, and so does a boot whose load the hook cannot see; the hook compares them itself, where the real values are.
+        $reload = $answer->reload ?? null;
+
+        if ('unseen' === $reload) {
+            return self::FIRST_LOAD_UNSEEN;
+        }
+
+        if ('same' !== $reload) {
+            return 'the routes a second load gives differ from the routes the kernel\'s boot() loaded, so which of the served routes attribute imports loaded cannot be told';
         }
 
         $classes = $this->stringsIn($answer->classes ?? null);

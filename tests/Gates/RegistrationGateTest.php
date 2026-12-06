@@ -36,7 +36,10 @@ final class RegistrationGateTest extends SandboxTestCase
     private const string ENDPOINT = 'Intakt\Core\Probe\UseCase\ShowProbe\Endpoint';
     private const string MARKER = 'markeroftheenvironment';
     private const string RELOAD_DIFFERS = 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: the routes the hook loaded differ from the routes the console lists, so which of them attribute imports loaded cannot be told';
-    private const string REPLACEMENT = 'Route "probe_show_probe" replaces a route an attribute import loaded under the same name, so it is registered in config whatever it repeats or changes: remove the route from config, or give it a name of its own.';
+    private const string FIRST_LOAD_UNSEEN = 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: the kernel\'s boot() loaded the routes in the console\'s own kernel, which bin/console keeps in no global variable, so the routes it serves cannot be compared with a second load: keep the kernel or the console application in a variable of bin/console, as Symfony Runtime does, or load no routes in boot()';
+    private const string BOOT_LOADS_THE_ROUTES = "public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n    }\n\n    ";
+    private const string BOOT_LOAD_DIFFERS ='the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: the routes a second load gives differ from the routes the kernel\'s boot() loaded, so which of the served routes attribute imports loaded cannot be told';
+    private const string REPLACEMENT ='Route "probe_show_probe" replaces a route an attribute import loaded under the same name, so it is registered in config whatever it repeats or changes: remove the route from config, or give it a name of its own.';
 
     public function testRoutesRegisteredWithTheRouteAttributePassTheGate(): void
     {
@@ -101,10 +104,9 @@ final class RegistrationGateTest extends SandboxTestCase
     }
 
     #[DataProvider('replacementsOfAnImportedAttributeRoute')]
-    public function testAConfigRouteThatReplacesAnImportedAttributeRouteUnderItsNameFailsTheGate(string $prepare, string $file, string $routes): void
+    public function testAConfigRouteThatReplacesAnImportedAttributeRouteUnderItsNameFailsTheGate(bool $bootLoadsTheRoutes, string $file, string $routes): void
     {
-        $sandbox = $this->attributeSandbox();
-        $this->replaceIn($sandbox->root.'/src/Kernel.php', 'protected function configureContainer', $prepare.'protected function configureContainer');
+        $sandbox = $bootLoadsTheRoutes ? $this->bootLoadingTheRoutes() : $this->attributeSandbox();
         $sandbox->write($file, $routes);
 
         $result = $sandbox->gateResult(new RegistrationGate());
@@ -113,18 +115,17 @@ final class RegistrationGateTest extends SandboxTestCase
     }
 
     /**
-     * @return iterable<string, array{string, string, string}>
+     * @return iterable<string, array{bool, string, string}>
      */
     public static function replacementsOfAnImportedAttributeRoute(): iterable
     {
         $yaml = "probe_show_probe:\n    path: /probe\n    controller: ".self::CONTROLLER."\n";
         $default = $yaml."    defaults:\n        source: config\n";
-        $bootLoadsTheRoutes = "public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n    }\n\n    ";
 
-        yield 'another default in YAML' => ['', 'config/routes/probe.yaml', $default];
-        yield 'another default in PHP config' => ['', 'config/routes/probe.php', "<?php\nuse Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator;\n\nreturn static function (RoutingConfigurator \$routes): void {\n    \$routes->add('probe_show_probe', '/probe')->controller('".self::CONTROLLER."')->defaults(['source' => 'config']);\n};\n"];
-        yield 'an exact repeat' => ['', 'config/routes/probe.yaml', $yaml];
-        yield 'another default after a boot that loaded the routes' => [$bootLoadsTheRoutes, 'config/routes/probe.yaml', $default];
+        yield 'another default in YAML' => [false, 'config/routes/probe.yaml', $default];
+        yield 'another default in PHP config' => [false,'config/routes/probe.php', "<?php\nuse Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator;\n\nreturn static function (RoutingConfigurator \$routes): void {\n    \$routes->add('probe_show_probe', '/probe')->controller('".self::CONTROLLER."')->defaults(['source' => 'config']);\n};\n"];
+        yield 'an exact repeat' => [false, 'config/routes/probe.yaml', $yaml];
+        yield 'another default after a boot that loaded the routes' => [true,'config/routes/probe.yaml', $default];
     }
 
     public function testASecondImportOfTheSameAttributeClassThatReplacesNothingPassesTheGate(): void
@@ -157,6 +158,40 @@ final class RegistrationGateTest extends SandboxTestCase
         $result = $sandbox->gateResult(new RegistrationGate());
 
         self::assertSame([self::RELOAD_DIFFERS], $result->findings);
+    }
+
+    #[DataProvider('changesOnlyTheBootsLoadMakesToTheLastAttributeRoute')]
+    public function testAReplacementOfTheLastRouteThatOnlyTheBootsLoadRegistersFailsTheGate(string $change): void
+    {
+        $sandbox = $this->bootLoadingTheRoutes();
+        $sandbox->write('config/routes/probe.php', "<?php\nuse Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator;\n\nreturn static function (RoutingConfigurator \$routes): void {\n    if (!isset(\$GLOBALS['probe_route_loaded'])) {\n        \$GLOBALS['probe_route_loaded'] = true;\n        \$routes->add('probe_show_probe_raw', '/probe/raw')->controller('".self::CONTROLLER."::raw')".$change.";\n    }\n};\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame([self::BOOT_LOAD_DIFFERS], $result->findings);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function changesOnlyTheBootsLoadMakesToTheLastAttributeRoute(): iterable
+    {
+        yield 'another method' => ["->methods(['POST'])"];
+        yield 'another requirement' => ["->requirements(['_locale' => 'en'])"];
+        yield 'another condition' => ["->condition('request.isSecure()')"];
+        yield 'another scheme' => ["->schemes(['https'])"];
+        yield 'another option' => ["->options(['probe' => true])"];
+        yield 'a callable object that serializes to the controller of the attribute' => ["->controller(new class implements JsonSerializable {\n            public function __invoke(): string\n            {\n                return 'probe';\n            }\n\n            public function jsonSerialize(): string\n            {\n                return '".self::CONTROLLER."::raw';\n            }\n        })"];
+    }
+
+    public function testABootThatLoadedTheRoutesInAKernelTheConsoleKeepsInNoVariableFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', 'protected function configureContainer', self::BOOT_LOADS_THE_ROUTES.'protected function configureContainer');
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame([self::FIRST_LOAD_UNSEEN], $result->findings);
     }
 
     public function testAKernelWhoseBootLoadedTheRoutesPassesTheGateWhenNothingReplacesAnAttributeRoute(): void
@@ -1289,7 +1324,10 @@ final class RegistrationGateTest extends SandboxTestCase
     private function bootLoadingTheRoutes(): Sandbox
     {
         $sandbox = $this->attributeSandbox();
-        $this->replaceIn($sandbox->root.'/src/Kernel.php', 'protected function configureContainer', "public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n    }\n\n    protected function configureContainer");
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', 'protected function configureContainer', self::BOOT_LOADS_THE_ROUTES.'protected function configureContainer');
+        // Because the hook reaches the console's own kernel, whose boot made the first load, only through a global variable, the console keeps its application in one, as Symfony Runtime does.
+        $this->replaceIn($sandbox->root.'/bin/console', 'exit(new Application(', '$application = new Application(');
+        $this->replaceIn($sandbox->root.'/bin/console', ')->run($input));', ");\n\nexit(\$application->run(\$input));");
 
         return $sandbox;
     }

@@ -892,6 +892,8 @@ A config route under the name of an imported attribute route replaces it and is 
 
 A vendor controller in an attribute route's place gets a refusal of its own that asks for another name. When your kernel's `boot()` loads the routes and a later load gives other routes (a route file required once, say), the gate fails closed.
 
+The gate can compare those loads only when `bin/console` keeps its kernel or console application in a variable, as the `bin/console` of Symfony Runtime does. If yours does not and `boot()` loads the routes, the gate fails and says so: keep it in a variable, or load no routes in `boot()`. One case still passes: a config route that only the first load registers and that repeats the attribute route exactly.
+
 An attribute import with `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own.
 
 A command finding names the service and its class. Either the class has no `#[AsCommand]`, or config tags it `console.command` with a command that is neither the attribute's name nor one of its aliases. Remove the tag from config and declare `#[AsCommand(name: '<name>')]` on the class; Symfony tags it itself.
