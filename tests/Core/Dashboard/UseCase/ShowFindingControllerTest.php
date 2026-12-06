@@ -10,6 +10,7 @@ use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\RoundFinding;
 use Intakt\Core\Dashboard\Infrastructure\FindingPaths;
 use Intakt\Core\Dashboard\UseCase\ShowFinding\ShowFindingController;
+use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -24,6 +25,26 @@ use Uri\WhatWg\Url;
 #[UsesClass(FindingUrgency::class)]
 final class ShowFindingControllerTest extends DashboardPageTestCase
 {
+    use RemovedTeamNames;
+
+    public function testAFindingPageNamesNoRemovedTeamNameOutsideFormerly(): void
+    {
+        $this->givenAFindingToFix();
+
+        $page = $this->browser->request('GET', '/reviews/round-1/findings/F1');
+
+        self::assertPageNamesNoRemovedTeamName($page);
+    }
+
+    public function testAFindingPageAttributesItsDispositionToTheVerdictStep(): void
+    {
+        $this->givenAFindingToFix();
+
+        $page = $this->browser->request('GET', '/reviews/round-1/findings/F1');
+
+        self::assertSame("Code reviewers' verdict step", $page->filter('.finding-judge .who-name')->text());
+    }
+
     public function testAFindingsPageLeadsWithItsUrgencyHeadlineAndPlace(): void
     {
         $this->givenAFindingToFix();

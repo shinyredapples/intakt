@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Dashboard\UseCase;
 
 use Intakt\Core\Dashboard\Domain\Character;
 use Intakt\Core\Dashboard\UseCase\ShowComponents\ShowComponentsController;
+use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\DomCrawler\Crawler;
@@ -14,6 +15,14 @@ use Symfony\Component\DomCrawler\Crawler;
 final class ShowComponentsControllerTest extends DashboardPageTestCase
 {
     use DownloadedScriptStandIns;
+    use RemovedTeamNames;
+
+    public function testTheComponentsPageNamesNoRemovedTeamNameOutsideFormerly(): void
+    {
+        $page = $this->browser->request('GET', '/components');
+
+        self::assertPageNamesNoRemovedTeamName($page);
+    }
 
     /**
      * @return iterable<string, array{string}>
