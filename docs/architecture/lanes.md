@@ -155,7 +155,9 @@ GitHub's work source reads it from the branch listing checked against the tick's
 
 With every share at 0 there are no contenders, so no walk runs and nothing is counted.
 
-Another count is read only for a new task of a project with the limit on, and the walk's first count did not hold it: `HeadsInFlightCheck::stillHoldsNewTasksOf()` reads it again just before the task is claimed, as the last read before the claim, so a pull request opened while another project was counted still holds it. A rework, a merge of main and a project with the limit off get no second count. The forge count cannot be locked, so a pull request opened between that read and the claim is not seen; the limit can then be passed by the pull requests opened in that window (issue #4460, maintainer decision on the recount).
+A second count is read only for a new task of a project with the limit on that the first count did not hold: `HeadsInFlightCheck::stillHoldsNewTasksOf()` reads it just before the claim, as its last read, so a pull request opened while another project was counted still holds it. A rework, a merge of main and a project with the limit off get no second count.
+
+The forge count cannot be locked, so a pull request opened between that read and the claim is not seen, and the limit can be passed by the pull requests opened in that window (issue #4460, maintainer decision on the recount).
 
 With the limit off it still counts and records, so the project page has a current total, but it never holds, also when the count is null.
 
