@@ -65,7 +65,9 @@ Under the title "Board", one line in muted text says what is going on. On a new 
 
 The line says nothing of what waits for you, which the Needs you card says.
 
-While something waits for you (an item the Waiting on you page, below, lists: a task handed over to you or an outage), a **Needs you** card under the title and any banners shows the waiting octopus and the number of decisions ("1 decision", "3 decisions"). It also shows "Oldest since" the time the oldest one began waiting (UTC, with its date when it is from an earlier day), and opens the Waiting on you page; the board's own octopus is then hidden.
+While something waits for you (an item the Waiting on you page, below, lists: a task handed over to you or an outage), a **Needs you** card under the title and any banners shows the waiting octopus and the number of decisions ("1 decision", "3 decisions").
+
+The card also shows "Oldest since" the time the oldest one began waiting (UTC, with its date when it is from an earlier day), and opens the Waiting on you page; the board's own octopus is then hidden.
 
 Between the status line (below) and the columns, **Working now** shows one card per change in progress: each review whose latest round runs and each task a build of `intakt:build:task` works on. A card has its title, its project, a chip saying "Reviewing" or "Building" and the path Plan, Build, Check, Review, Merge, done steps filled and later ones outlined.
 
