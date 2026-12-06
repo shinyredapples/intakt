@@ -62,7 +62,7 @@ One check comes before every step: when the project has a `github` entry, `--rem
 
 Every step writes one line to the **ledger**, Intakt's permanent record, with the project, the issue number, the step and whether it `passed`, `failed` (with the reason) or, for a parked task, `asked`. A parked task adds one more line, `task_parked`.
 
-When Intakt's watch stopped the build job's session (no progress for too long, or the session's time or the task's total time reached, or a token limit reached), its line names why: `no_progress`, `repeated_command`, `repeated_error`, `alternating_actions` (the Developer kept going round in circles), `runaway_ceiling` or `per_task_total`. These are the watch's stops; the job's own cut at its time allowance records none. The issue's text and the question are never in the ledger. To read it, run:
+When Intakt's watch stopped the build job's session (no progress for too long, the session's or the task's total time or a token limit reached), its line names why: `no_progress`, `repeated_command`, `repeated_error`, `alternating_actions` (the Developer kept going round in circles), `runaway_ceiling` or `per_task_total`. These are the watch's stops; the job's own cut at its time allowance records none. The issue's text and the question are never in the ledger. To read it, run:
 
 ```
 php bin/console intakt:ledger:events
