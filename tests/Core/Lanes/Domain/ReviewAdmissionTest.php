@@ -95,7 +95,7 @@ final class ReviewAdmissionTest extends TestCase
     {
         $since = null === $pendingSince ? null : $this->at($pendingSince);
 
-        return new LookedAtHead(new ReviewLaneHead(Uuid::v7(), 'alpha', $change, str_repeat('1', 40), $this->at('2026-12-06 09:00:00'), $since), $look);
+        return new LookedAtHead(new ReviewLaneHead(Uuid::v7(), 'alpha', $change, str_repeat('1', 40), $this->at('2026-12-06 09:00:00'), $since, null, 0, null), $look);
     }
 
     private function at(string $moment): DateTimeImmutable

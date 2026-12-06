@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
@@ -23,6 +24,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(ReviewLaneHeads::class)]
 #[UsesClass(ReviewLaneHead::class)]
 #[UsesClass(PushedHead::class)]
+#[UsesClass(HeadWait::class)]
 final class ReviewLaneHeadsTest extends KernelTestCase
 {
     private const string FIRST = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -138,6 +140,134 @@ final class ReviewLaneHeadsTest extends KernelTestCase
         $this->heads()->queue(new PushedHead('beta', new ChangeId('7'), new CommitId(self::SECOND)), $this->at('10:00'));
 
         self::assertSame([self::FIRST, 3, null], [$this->queued()->head, $this->rows(), $this->heads()->queued('gamma', new ChangeId('7'))]);
+    }
+
+    public function testAQueuedHeadWithFinishedCiWaitsForAReviewerAndAnUnfinishedOneWaitsForCi(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $this->heads()->queue(new PushedHead('beta', new ChangeId('8'), new CommitId(self::SECOND)), $this->at('10:00'));
+        $this->heads()->recordFinished($this->queued(), $this->at('10:01'), 1);
+
+        $waits = array_map(static fn (HeadWait $wait): string => $wait->value, $this->heads()->waits());
+        sort($waits);
+
+        self::assertSame([['for_ci', 'for_reviewer'], '10:01'], [$waits, $this->queued()->ciFinishedAt?->format('H:i')]);
+    }
+
+    public function testTwoLooksOnOneEntryTakeDifferentNumbersInTheOrderTheyStart(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $read = $this->queued();
+
+        $numbers = [$this->heads()->startLook($read), $this->heads()->startLook($read)];
+
+        self::assertSame([[1, 2], 2], [$numbers, $this->queued()->looks]);
+    }
+
+    public function testALookAtAReplacedHeadTakesNoNumberAndTheNewEntryCountsFromNone(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $read = $this->queued();
+        $this->heads()->startLook($read);
+        $this->heads()->recordFinished($read, $this->at('10:01'), 1);
+        $this->heads()->queue($this->pushed(self::SECOND), $this->at('10:10'));
+
+        $number = $this->heads()->startLook($read);
+
+        self::assertSame([null, 0, null], [$number, $this->queued()->looks, $this->queued()->ciMarkLook]);
+    }
+
+    public function testALookAtAHeadTakenForReviewTakesNoNumber(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $read = $this->queued();
+        $this->heads()->takeForReview($read);
+
+        self::assertNull($this->heads()->startLook($read));
+    }
+
+    public function testFinishedCiIsWrittenOnlyWhileItIsEmptyAndALaterLookMovesTheMarksLook(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $this->heads()->recordFinished($this->queued(), $this->at('10:01'), 1);
+
+        $this->heads()->recordFinished($this->queued(), $this->at('10:30'), 2);
+
+        self::assertSame(['10:01', 2], [$this->queued()->ciFinishedAt?->format('H:i'), $this->queued()->ciMarkLook]);
+    }
+
+    public function testANewHeadForAChangeWaitsForCiAgainAndALookAtTheReplacedHeadLeavesItAlone(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $read = $this->queued();
+        $this->heads()->recordFinished($read, $this->at('10:01'), 1);
+        $this->heads()->queue($this->pushed(self::SECOND), $this->at('10:10'));
+
+        $this->heads()->recordFinished($read, $this->at('10:11'), 2);
+
+        self::assertSame([[HeadWait::ForCi], null, null], [$this->heads()->waits(), $this->queued()->ciFinishedAt, $this->queued()->ciMarkLook]);
+    }
+
+    public function testAHeadWhoseCiFailedAfterItFinishedWaitsForCiAgain(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $this->heads()->recordFinished($this->queued(), $this->at('10:01'), 1);
+
+        $this->heads()->recordFailed($this->queued(), 2);
+
+        self::assertSame([[HeadWait::ForCi], null], [$this->heads()->waits(), $this->queued()->ciFinishedAt]);
+    }
+
+    public function testARedLookThatStartedBeforeTheGreenLookLeavesTheFinishedCiAlone(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $this->heads()->recordFinished($this->queued(), $this->at('10:01'), 2);
+
+        $this->heads()->recordFailed($this->queued(), 1);
+
+        self::assertSame([[HeadWait::ForReviewer], '10:01', 2], [$this->heads()->waits(), $this->queued()->ciFinishedAt?->format('H:i'), $this->queued()->ciMarkLook]);
+    }
+
+    public function testARedWriteWithTheMarksOwnNumberLeavesTheFinishedCiAlone(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $this->heads()->recordFinished($this->queued(), $this->at('10:01'), 1);
+
+        $this->heads()->recordFailed($this->queued(), 1);
+
+        self::assertSame([[HeadWait::ForReviewer], '10:01'], [$this->heads()->waits(), $this->queued()->ciFinishedAt?->format('H:i')]);
+    }
+
+    public function testAGreenLookThatStartedBeforeTheRedLookLeavesTheHeadWaitingForCi(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $this->heads()->recordFailed($this->queued(), 2);
+
+        $this->heads()->recordFinished($this->queued(), $this->at('10:01'), 1);
+
+        self::assertSame([[HeadWait::ForCi], null, 2], [$this->heads()->waits(), $this->queued()->ciFinishedAt, $this->queued()->ciMarkLook]);
+    }
+
+    public function testAFailedLookAtAReplacedHeadLeavesTheNewerHeadsFinishedCiAlone(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $read = $this->queued();
+        $this->heads()->queue($this->pushed(self::SECOND), $this->at('10:10'));
+        $this->heads()->recordFinished($this->queued(), $this->at('10:11'), 1);
+
+        $this->heads()->recordFailed($read, 2);
+
+        self::assertSame([[HeadWait::ForReviewer], '10:11'], [$this->heads()->waits(), $this->queued()->ciFinishedAt?->format('H:i')]);
+    }
+
+    public function testAHeadTakenForReviewLeavesTheWaits(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $this->heads()->recordFinished($this->queued(), $this->at('10:01'), 1);
+
+        $this->heads()->takeForReview($this->queued());
+
+        self::assertSame([], $this->heads()->waits());
     }
 
     protected function setUp(): void
