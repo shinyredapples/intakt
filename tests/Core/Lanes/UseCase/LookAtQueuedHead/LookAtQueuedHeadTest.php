@@ -11,8 +11,10 @@ use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\PushedHead;
+use Intakt\Core\Lanes\Domain\ReviewCap;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRun;
@@ -44,6 +46,8 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(ReviewLaneHead::class)]
 #[UsesClass(PushedHead::class)]
 #[UsesClass(HeadWait::class)]
+#[UsesClass(ReviewCapAdmission::class)]
+#[UsesClass(ReviewCap::class)]
 final class LookAtQueuedHeadTest extends KernelTestCase
 {
     // The recorded GitHub answers' head, because the mapping keeps only the runs of the head it was asked about.
@@ -163,11 +167,29 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         self::assertSame([null, [HeadWait::ForCi]], [$this->queued()->ciFinishedAt, $this->heads()->waits()]);
     }
 
-    public function testAFailedRunFinishesTheHeadWhileAnotherStillRuns(): void
+    public function testAFailedRunFailsTheHeadWhileAnotherStillRuns(): void
     {
         $this->queue();
 
-        self::assertSame(HeadLook::Finished, $this->lookWith($this->answering(CiRunState::Failed, CiRunState::Unfinished))($this->queued()));
+        self::assertSame(HeadLook::Failed, $this->lookWith($this->answering(CiRunState::Failed, CiRunState::Unfinished))($this->queued()));
+    }
+
+    public function testALookThatFindsCiFailedLeavesTheHeadOutOfTheReviewCap(): void
+    {
+        $this->queue();
+
+        $this->lookWith($this->answering(CiRunState::Failed))($this->queued());
+
+        self::assertTrue(new ReviewCapAdmission($this->heads(), 1, new NullLogger())->admitsABuildInto(1));
+    }
+
+    public function testALookThatFindsCiFailedRecordsNoFinishedCiAndNoLookAgainTime(): void
+    {
+        $this->queue();
+
+        $this->lookWith($this->answering(CiRunState::Succeeded, CiRunState::Failed))($this->queued());
+
+        self::assertSame([null, null, '10:00:00', [HeadWait::ForCi]], [$this->queued()->ciFinishedAt, $this->queued()->pendingSince, $this->queued()->lookAgainAt->format('H:i:s'), $this->heads()->waits()]);
     }
 
     protected function setUp(): void

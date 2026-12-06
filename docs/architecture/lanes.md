@@ -93,7 +93,7 @@ PostgreSQL waits for the admission lock without limit by default. With a `lock_t
 
 Built in issue #4497 (part 1 of #1570). `UseCase\FillBuildSlot\ReviewCapAdmission` reads `ReviewLaneHeads::waits()` and asks `Domain\ReviewCap` whether it admits a build. The cap is the container parameter `intakt.lanes.review_cap` (`LanesServices::REVIEW_CAP`, set in `config/services.yaml`); a value below 1 stops the fill with `ReviewCapMustBePositive`.
 
-The count is install-wide, because the reviewers review every project's heads. A queued head whose CI a look found finished (`ci_finished_at` set) is `ForReviewer` and holds the cap; any other queued head is `ForCi` and does not. Heads in review are not counted yet: `takeForReview()` removes their row, and no step admits heads to review (part 2 of #4454).
+The count is install-wide, because the reviewers review every project's heads. A queued head whose CI a look found finished and green (`ci_finished_at` set) is `ForReviewer` and holds the cap; any other queued head is `ForCi` and does not. Heads in review are not counted yet: `takeForReview()` removes their row, and no step admits heads to review (part 2 of #4454).
 
 The default of 2 is a builder's choice, since the design sets no number: one head in review beside one queued keeps a reviewer busy without letting built work go stale.
 
@@ -177,11 +177,11 @@ Built in issue #4478 (part 1 of #4454). The watcher does not queue heads yet (#4
 
 **A look at a queued head.** `UseCase\LookAtQueuedHead\LookAtQueuedHead` reads the head's CI through the Forge contract `HeadChecks::ciStateOf()` and folds it with `Domain\HeadLook::of()`.
 
-The fold first drops a cancelled or queued run that a newer run of the same origin on the same head replaced (`CiState::withoutReplacedRuns()`, the rule the watcher's `AdmissionDecision` uses too). Then no runs is `NoRuns`; a failed run is `Finished`; a queued, unfinished or cancelled run is `Pending`; anything else is `Finished`. A `ForgeReadFailed`, or an answer about another head, is `Unread`.
+The fold first drops a cancelled or queued run that a newer run of the same origin on the same head replaced (`CiState::withoutReplacedRuns()`, the rule the watcher's `AdmissionDecision` uses too). Then no runs is `NoRuns`; a failed run is `Failed`, also while other runs still go; a queued, unfinished or cancelled run is `Pending`; anything else is `Finished`. A `ForgeReadFailed`, or an answer about another head, is `Unread`.
 
 It reads the clock (`ClockInterface`) once after the read. `Pending` records `pending_since` (only while empty). `Pending`, `NoRuns` and `Unread` move `look_again_at` to 30 seconds later, the first delay of the design's pending-aware re-checks (the backoff is not built).
 
-So a failed read never clears or overwrites a `pending_since` another turn wrote, and a head with no CI run never gets one (the missed CI start is #4455). `Finished` records `ci_finished_at` (only while empty) and leaves the times as they are, so the head now holds the review cap. The step takes no review slot and no lane lock: the head stays in its queue.
+So a failed read never clears or overwrites a `pending_since` another turn wrote, and a head with no CI run never gets one (the missed CI start is #4455). `Finished` records `ci_finished_at` (only while empty) and leaves the times as they are, so the head now holds the review cap. `Failed` records nothing and leaves the times as they are: red CI goes back to the builder, not to a reviewer, so the head stays `ForCi` and does not hold the cap (sending it back is not built). The step takes no review slot and no lane lock: the head stays in its queue.
 
 Tests, on SQLite:
 
