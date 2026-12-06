@@ -47,7 +47,7 @@ final readonly class AdmitToReviewLane
         $this->giveBackThePendingHeads($read, $now);
         $next = $this->admission->next($read, $now);
 
-        return null === $next ? null : $this->takenUnderTheLaneLock($next->head, $now);
+        return $next instanceof ReadHead ? $this->takenUnderTheLaneLock($next->head, $now) : null;
     }
 
     private function hasAFreeSlot(): bool
