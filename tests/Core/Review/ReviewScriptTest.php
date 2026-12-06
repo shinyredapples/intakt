@@ -159,16 +159,45 @@ final class ReviewScriptTest extends TestCase
         self::assertStringNotContainsString('claude_code started', $this->outputFile('review.log'));
     }
 
-    public function testALoginForACodexReviewIsRefused(): void
+    public function testACodexReviewFindsItsLoginAsAuthJsonInACodexHomeOfItsOwn(): void
+    {
+        $this->givenTheCli('codex', 'cat "$CODEX_HOME/auth.json" > "$RECORD/auth"; printf "%s\n" "$CODEX_HOME" > "$RECORD/home"; stat -c %a "$CODEX_HOME" "$CODEX_HOME/auth.json" > "$RECORD/modes"; printf "%s\n" "$@" > "$RECORD/arguments"; env > "$RECORD/env"');
+        $login = $this->work.'-login';
+        new Filesystem()->dumpFile($login, '{"tokens":"PLANT-login-token"}');
+
+        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'codex', 'gpt-5.5', $login], ['OPENAI_API_KEY' => 'PLANT-image-key']);
+
+        new Filesystem()->remove($login);
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
+        self::assertSame('{"tokens":"PLANT-login-token"}', $this->recorded('auth'));
+        self::assertSame($this->work.'/codex-home', trim($this->recorded('home')));
+        self::assertSame(['700', '600'], array_map(static fn (string $mode): string => substr($mode, -3), $this->recordedLines('modes')));
+        self::assertStringNotContainsString('PLANT-', $this->recorded('arguments'));
+        self::assertStringNotContainsString('PLANT-', $this->recorded('env'));
+        self::assertStringNotContainsString('OPENAI_API_KEY', $this->recorded('env'));
+    }
+
+    public function testACodexReviewWithoutALoginGetsNoCodexHome(): void
+    {
+        $this->givenTheCli('codex', 'env > "$RECORD/env"');
+
+        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'codex', 'gpt-5.5'], []);
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
+        self::assertDirectoryDoesNotExist($this->work.'/codex-home');
+    }
+
+    public function testACodexLoginThatCannotBePlacedIsRefusedBeforeTheCli(): void
     {
         $this->givenTheCli('codex', 'echo answered');
+        mkdir($this->work.'/codex-home');
         $login = $this->work.'-login';
         new Filesystem()->dumpFile($login, 'PLANT-login-token');
 
         $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'codex', 'gpt-5.5', $login], []);
 
         new Filesystem()->remove($login);
-        $this->assertRefused($run, 'a login is for claude_code only');
+        $this->assertRefusedBeforeTheStartLine($run, 'the codex login cannot be placed');
     }
 
     public function testTheScriptLogsItsStartLineJustBeforeTheCli(): void
