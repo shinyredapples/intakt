@@ -1138,7 +1138,7 @@ final class ContainerJobRunnerTest extends TestCase
         $started = $this->engine->clock->now()->getTimestamp();
 
         return new class(array_values($answers), function (?JobOutput $soFar) use ($started): void {
-            $this->looks[] = [$this->engine->clock->now()->getTimestamp() - $started, null === $soFar ? null : $this->namesOf($soFar)];
+            $this->looks[] = [$this->engine->clock->now()->getTimestamp() - $started, $soFar instanceof JobOutput ? $this->namesOf($soFar) : null];
         }) implements JobWatcher {
             public int $signalledTimes = 0;
 
@@ -1185,13 +1185,13 @@ final class ContainerJobRunnerTest extends TestCase
             new BuildJobObserver($this->engine->clock, new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())),
         );
 
-        return new class($watch, function (?JobOutput $soFar, bool $windDown) use ($started): void {
-            $this->looks[] = [$this->engine->clock->now()->getTimestamp() - $started, null === $soFar ? null : $this->namesOf($soFar), $windDown];
+        return new readonly class($watch, function (?JobOutput $soFar, bool $windDown) use ($started): void {
+            $this->looks[] = [$this->engine->clock->now()->getTimestamp() - $started, $soFar instanceof JobOutput ? $this->namesOf($soFar) : null, $windDown];
         }) implements JobWatcher {
             /**
              * @param Closure(?JobOutput, bool): void $record
              */
-            public function __construct(private readonly RunningBuildWatch $watch, private readonly Closure $record)
+            public function __construct(private RunningBuildWatch $watch, private Closure $record)
             {
             }
 

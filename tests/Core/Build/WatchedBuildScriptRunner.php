@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build;
 
+use Intakt\Core\Job\Contract\JobOutput;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEnd;
 use Intakt\Core\Job\Contract\JobOutputRefused;
@@ -93,13 +94,13 @@ final class WatchedBuildScriptRunner implements JobRunner
             $soFar = null;
         }
 
-        if (1 !== preg_match(self::COMMITTED, null === $soFar ? $this->reportPast($output) : ($soFar->contents('progress') ?? ''))) {
+        if (1 !== preg_match(self::COMMITTED, $soFar instanceof JobOutput ? $soFar->contents('progress') ?? '' : ($this->reportPast($output)))) {
             return false;
         }
 
         $this->clock->sleep($this->secondsPerLook);
-        $this->refusedLooks += null === $soFar ? 1 : 0;
-        $this->looks[] = $windDown = null === $soFar ? $watcher->shouldWindDownSeeingNothing() : $watcher->shouldWindDown($soFar);
+        $this->refusedLooks += $soFar instanceof JobOutput ? 0 : 1;
+        $this->looks[] = $windDown = $soFar instanceof JobOutput ? $watcher->shouldWindDown($soFar) : $watcher->shouldWindDownSeeingNothing();
 
         if ($windDown) {
             $this->script?->signal(SIGUSR1);

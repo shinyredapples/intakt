@@ -640,7 +640,7 @@ final class RunBuildJobTest extends TestCase
     {
         $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
 
-        [$outcome, $looks] = $this->whenTheWatchLooks([[300, $this->committed('a', $this->usageOf(42))], [599, null],[1, $this->committed('a', $this->usageOf(42))]]);
+        [$outcome, $looks] = $this->whenTheWatchLooks([[300, $this->committed('a', $this->usageOf(42))], [599, null], [1, $this->committed('a', $this->usageOf(42))]]);
 
         self::assertSame([false, false, true], $looks);
         self::assertSame(BuildStopCause::NoProgress, $outcome->stopCause);
