@@ -143,7 +143,9 @@ Anything else (the slot holds another task, the task is not `building`, the park
 
 `Infrastructure\LedgerOpenPullRequestCounts::limitOf()` reads null as the build slots (`intakt.build.slots`), because every slot may build for one project. Setting the limit to twice the review cap restores the default the design had before (issue #4460, decision 5).
 
-**The count.** `WorkSource::openPullRequestCount(project)` counts every open pull request of the project, also one a person opened, but no draft (`BranchPullRequest::$draft`, GitHub's `draft`, required in the branch listing) and none on the branch of a task the owner parked. A task is parked when the open issue lacks the eligibility label now (`IntakePlan::$unlabeled`) and its history shows an account with write access took that label off last (`IssueHistory::$removals`, `LabelRemoval`). An issue that never carried the label, or carries it beside `idea`, parks nothing, so a person's pull request on its branch counts. Only an issue a counted pull request's branch names has its history read.
+**The count.** `WorkSource::openPullRequestCount(project)` counts every open pull request of the project, also one a person opened, but no draft (`BranchPullRequest::$draft`, GitHub's `draft`, required in the branch listing) and none on the branch of a task the owner parked.
+
+A task is parked when the open issue lacks the eligibility label now (`IntakePlan::$unlabeled`) and its history shows an account with write access took that label off last (`IssueHistory::$removals`, `LabelRemoval`). An issue that never carried the label, or carries it beside `idea`, parks nothing, so a person's pull request on its branch counts. Only an issue a counted pull request's branch names has its history read.
 
 GitHub's work source reads it from the branch listing checked against the tick's complete listing, so a listing that came back short, a failed read (a history read included) or a pull request the pages skipped answers null.
 
@@ -165,7 +167,9 @@ The count is read before the admission lock, not under it: a start does not open
 
 `tests/Core/Lanes/UseCase/ReleaseBuildSlot/ReleaseBuildSlotCommandTest.php`, and `tests/Core/Lanes/UseCase/KilledLaneConsumerTest.php` (a forked consumer killed with SIGKILL inside a claim, after a commit, inside a release and while the release queues its fill, also on a Doctrine transport on the consumer's own connection, then the message handled again; on a SQLite file).
 
-The in-flight limit, in forced order on SQLite (`tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotAtTheHeadsInFlightLimitTest.php`): at the limit a free slot with only new tasks starts nothing and records the limit as the reason; a rework and a merge of main still start; 0 starts new tasks at any count and still records the count, also when it cannot be read; unset equals the build slots; an unreadable count holds new tasks; a held project leaves the slot to another. A negative or non-whole limit stops the boot (`tests/Core/Lanes/Infrastructure/HeadsInFlightConfigurationTest.php`, `tests/Application/ProjectTiersTest.php`).
+The in-flight limit, in forced order on SQLite (`tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotAtTheHeadsInFlightLimitTest.php`): at the limit a free slot with only new tasks starts nothing and records the limit as the reason; a rework and a merge of main still start; 0 starts new tasks at any count, an unreadable one included, and records each count read; unset equals the build slots; an unreadable count holds new tasks; a held project leaves the slot to another.
+
+A negative or non-whole limit stops the boot (`tests/Core/Lanes/Infrastructure/HeadsInFlightConfigurationTest.php`, `tests/Application/ProjectTiersTest.php`).
 
 The count on recorded forge answers in `tests/Plugin/GitHubWorkSource/GitHubWorkSourceTest.php` (drafts and parked pull requests left out; a person's counted, also on the branch of an issue that never had the label, of an idea that still has it, or of one a non-writer took it off; a short or failed read gives null); the project page line, with and without a limit, in `tests/Core/Dashboard/UseCase/ShowProjectControllerTest.php`.
 
