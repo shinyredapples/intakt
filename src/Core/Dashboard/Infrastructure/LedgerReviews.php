@@ -26,8 +26,8 @@ final readonly class LedgerReviews
     /**
      * @return list<string>
      */
-    public function builtProjects(): array
+    public function reviewedOrBuiltProjects(): array
     {
-        return $this->pages->builtProjects();
+        return $this->pages->reviewedOrBuiltProjects();
     }
 }

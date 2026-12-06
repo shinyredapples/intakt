@@ -10,6 +10,7 @@ use Intakt\Core\Dashboard\Domain\BuildTask;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewerOutcome;
+use Intakt\Core\Dashboard\Domain\ReviewSummary;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
@@ -97,12 +98,18 @@ final readonly class LedgerReviewPages
             ?? $this->latestStartIn($this->ledger->readOfKindWithoutSubject(LedgerEventKind::ReviewerStarted), $round, $reviewer);
     }
 
+    // From one read, because every page's project filter needs both, and the shell's You count reads the ledger for hand-overs too (#1572).
     /**
      * @return list<string>
      */
-    public function builtProjects(): array
+    public function reviewedOrBuiltProjects(): array
     {
-        return array_values(array_unique(array_map(static fn (array $step): string => $step['project'], $this->buildSteps->in($this->ledger->readInOrder()))));
+        $events = $this->ledger->readInOrder();
+
+        return array_values(array_unique([
+            ...array_map(static fn (ReviewedRound $round): string => new ReviewSummary($round)->project, $this->rounds($events)->listedInStartOrder()),
+            ...array_map(static fn (array $step): string => $step['project'], $this->buildSteps->in($events)),
+        ]));
     }
 
     public function board(): Board

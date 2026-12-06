@@ -21,7 +21,7 @@ final readonly class DueHandOvers
     ) {
     }
 
-    // Null while the pull request has not reached its limit.
+    // Null while the pull request has not reached its limit, because only the limit notice makes a hand-over due here.
     /**
      * @throws TaskNotHandedOver
      */
