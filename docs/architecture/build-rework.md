@@ -76,7 +76,7 @@ Each decision is one row, and an assembled input adds one more, so a ledger that
 - `rework_accepted`: `run`, the run number.
 - `rework_refused`: `reason`, the `ReworkRefusal` value.
 - `rework_input_assembled`: the counts `act_list`, `other_reviews` and `failed_checks`, never the texts, which are outside text. Appended with the pull request's rework subject after the accepted decision, so a failed append makes the command fail with `ReworkInputNotAssembled`.
-- `task_needs_person`: `reason` (`run_limit_reached`) and `runs`. It is the owner notice and the refusal at once: `ReworkRuns::recordLimitReached()` appends it for the first refusal at the limit, while no row of that kind has the pull request's subject, and a `rework_refused` row for every later one, so a fifth request gives no second notice.
+- `task_needs_person`: `reason` (`run_limit_reached`), `cause` (`review_cycles`) and `runs`. It is the owner notice and the refusal at once: `ReworkRuns::recordLimitReached()` appends it for the first refusal at the limit, while no row of that kind has the pull request's subject, and a `rework_refused` row for every later one, so a fifth request gives no second notice.
 
 ## The test environment
 
