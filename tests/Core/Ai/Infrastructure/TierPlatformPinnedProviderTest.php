@@ -311,6 +311,51 @@ final class TierPlatformPinnedProviderTest extends TestCase
         self::assertSame([self::PINNED, self::FALLBACK['model']], $sent);
     }
 
+    // The sample project's case: its models are pinned router models, so a 429 cools only the pins while the account window stays free.
+    public function testWhenThePinsOfTheOwnModelAndItsFallbackCoolTheOutageIsARateLimit(): void
+    {
+        $this->pins->coolDown($this->pin(), 120);
+        $this->pins->coolDown(new PinnedProvider(new Account(self::ROUTER, Account::DEFAULT), 'other-router'), 30);
+
+        $out = $this->failureOf(fn (): object => $this->tiers($this->router(MockPlatformFactory::createPlatform('first')), [self::FALLBACK])->answering('demo', Tier::Strong));
+
+        self::assertInstanceOf(EveryProviderOut::class, $out);
+        self::assertTrue($out->outages[0]->isRateLimited());
+    }
+
+    public function testATierWithoutSubstitutesWhosePinnedModelCoolsWaitsAsALimit(): void
+    {
+        $this->pins->coolDown($this->pin(), 120);
+
+        $out = $this->failureOf(fn (): object => $this->tiers($this->router(MockPlatformFactory::createPlatform('first')), [])->answering('demo', Tier::Strong));
+
+        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
+        self::assertFalse($out->isAfterFailures);
+    }
+
+    public function testACoolingPinBesideAnAccountThatFailedTransientlyIsAnOutageThatIsNotRateLimited(): void
+    {
+        $this->pins->coolDown($this->pin(), 120);
+        $this->pins->coolDown(new PinnedProvider(new Account(self::ROUTER, Account::DEFAULT), 'other-router'), 30);
+        $this->accounts->coolDownAfterAFailure(new Account(self::ROUTER, Account::DEFAULT));
+
+        $out = $this->failureOf(fn (): object => $this->tiers($this->router(MockPlatformFactory::createPlatform('first')), [self::FALLBACK])->answering('demo', Tier::Strong));
+
+        self::assertInstanceOf(EveryProviderOut::class, $out);
+        self::assertFalse($out->outages[0]->isRateLimited());
+    }
+
+    public function testATierWithoutSubstitutesWhosePinCoolsBesideAFailedAccountWaitsAfterFailures(): void
+    {
+        $this->pins->coolDown($this->pin(), 120);
+        $this->accounts->coolDownAfterAFailure(new Account(self::ROUTER, Account::DEFAULT));
+
+        $out = $this->failureOf(fn (): object => $this->tiers($this->router(MockPlatformFactory::createPlatform('first')), [])->answering('demo', Tier::Strong));
+
+        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
+        self::assertTrue($out->isAfterFailures);
+    }
+
     protected function setUp(): void
     {
         $this->clock = new MockClock('2026-11-19T12:00:00+00:00');

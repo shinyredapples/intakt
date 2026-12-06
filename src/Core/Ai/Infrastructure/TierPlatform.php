@@ -109,7 +109,7 @@ final readonly class TierPlatform implements TierInvoker
 
         $wait = $this->secondsUntilStart($own);
         if (0 < $wait) {
-            throw $this->cooldowns->isEveryCoolingAccountLimited($own->provider) ? new EveryAccountCoolingDown($own->provider, $wait) : EveryAccountCoolingDown::afterFailures($own->provider, $wait);
+            throw $this->isWaitingOnlyForLimits($own) ? new EveryAccountCoolingDown($own->provider, $wait) : EveryAccountCoolingDown::afterFailures($own->provider, $wait);
         }
 
         return $own;
@@ -166,7 +166,15 @@ final readonly class TierPlatform implements TierInvoker
             return null;
         }
 
-        return $this->cooldowns->isEveryCoolingAccountLimited($provider) ? ProviderOutage::coolingDown($provider, $seconds) : ProviderOutage::coolingDownAfterFailures($provider, $seconds);
+        return $this->isWaitingOnlyForLimits($model) ? ProviderOutage::coolingDown($provider, $seconds) : ProviderOutage::coolingDownAfterFailures($provider, $seconds);
+    }
+
+    // Asked of the provider's own platform, because only it sees the model's pinned router provider, which a 429 cools while the account window stays free; the account windows alone answer for a platform that cannot tell.
+    private function isWaitingOnlyForLimits(ResolvedModel $model): bool
+    {
+        $platform = $this->platforms->has($model->provider->value) ? $this->platforms->get($model->provider->value) : null;
+
+        return $platform instanceof AccountFailoverPlatform ? $platform->isWaitingOnlyForLimits($model->model) : $this->cooldowns->isEveryCoolingAccountLimited($model->provider);
     }
 
     // The provider's own platform reads each account's window together with the model's pinned router provider and ranks the free accounts by measured room (AccountFailoverPlatform) in one read, so a pin that outlasts its account window or a provider whose every account is at its ceiling still keeps the model out, and a window that ends while the platform is built is not kept by an earlier provider-wide read; the account windows alone decide for a platform that cannot tell.

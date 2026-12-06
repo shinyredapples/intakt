@@ -112,6 +112,22 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return $this->secondsUntilStartable($decision, $read);
     }
 
+    // A pin's window counts as a limit, because only a 429 starts one (AccountPlatform::coolDownLimited()); any other wait, or a pin that ends between the reads, answers false, so an outage is never called a rate limit.
+    public function isWaitingOnlyForLimits(string|Model $model): bool
+    {
+        if ($this->cooldowns->isEveryCoolingAccountLimited($this->provider)) {
+            return true;
+        }
+
+        $routerProvider = $this->modelWaits->routerProviderOf($model);
+        $kept = array_filter(
+            array_map(fn (string $name): Account => new Account($this->provider, $name), array_keys($this->platforms)),
+            fn (Account $account): bool => !$this->cooldowns->isRejected($account),
+        );
+
+        return null !== $routerProvider && [] !== $kept && array_all($kept, fn (Account $account): bool => !$this->cooldowns->isCoolingDown($account) && $this->pinnedCooldowns->isCoolingDown(new PinnedProvider($account, $routerProvider)));
+    }
+
     #[Override]
     public function getModelCatalog(): ModelCatalogInterface
     {
