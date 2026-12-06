@@ -9,8 +9,8 @@ final readonly class QueueOrder
 {
     /**
      * @param list<QueuedIssue>               $tasks
-     * @param array<int, OpenPullRequestWork> $kinds   the kind of work of each task with an open pull request
-     * @param array<int, int>                 $waiting the open tasks behind each task
+     * @param array<int, OpenPullRequestWork> $kinds
+     * @param array<int, int>                 $waiting
      *
      * @return list<QueuedIssue>
      */

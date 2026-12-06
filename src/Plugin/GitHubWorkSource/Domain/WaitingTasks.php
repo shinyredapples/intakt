@@ -9,9 +9,9 @@ final readonly class WaitingTasks
 {
     /**
      * @param list<QueuedIssue> $open
-     * @param array<int, int>   $pullRequests the open pull request of each task
+     * @param array<int, int>   $pullRequests
      *
-     * @return array<int, int> the number of open tasks behind each task
+     * @return array<int, int>
      */
     public static function behind(array $open, array $pullRequests): array
     {

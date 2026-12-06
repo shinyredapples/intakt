@@ -127,7 +127,7 @@ final class ShowQueueOnTheContainerTest extends KernelTestCase
 
     public function testWithinOnePriorityTheSentBackReworkPrintsBeforeTheMergeOfMainThenTheOtherWorkThenTheUrgentNewTask(): void
     {
-        $tester = $this->show('queue_kinds_of_work.json', '', 'alpha', 'ci_kinds_of_work.json');
+        $tester = $this->shown($this->booted('queue_kinds_of_work.json', '', 'ci_kinds_of_work.json'), 'alpha');
 
         self::assertSame(<<<'TEXT'
             Pick order of project alpha:
@@ -218,9 +218,9 @@ final class ShowQueueOnTheContainerTest extends KernelTestCase
         new Filesystem()->remove($this->file);
     }
 
-    private function show(string $recording, string $watchExtra, string $project, string $ciRuns = 'no_ci_runs.json'): CommandTester
+    private function show(string $recording, string $watchExtra, string $project): CommandTester
     {
-        return $this->shown($this->booted($recording, $watchExtra, $ciRuns), $project);
+        return $this->shown($this->booted($recording, $watchExtra), $project);
     }
 
     private function booted(string $recording, string $watchExtra, string $ciRuns = 'no_ci_runs.json'): KernelInterface

@@ -135,18 +135,6 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches, B
         return new BranchPullRequest($number, $this->text($pull, 'head', 'ref'), $this->text($pull, 'user', 'login'), $this->moments->parse($this->text($pull, 'updated_at')), $this->bodyOf($pull), $this->text($pull, 'html_url'), $this->headOf($pull));
     }
 
-    /**
-     * @param array<mixed> $pull
-     */
-    private function headOf(array $pull): CommitId
-    {
-        try {
-            return new CommitId($this->text($pull, 'head', 'sha'));
-        } catch (CommitIdMalformed $malformed) {
-            throw new ForgeReadFailed('GitHub listed a pull request whose "head.sha" is no commit id.', previous: $malformed);
-        }
-    }
-
     private function bearer(): string
     {
         try {
@@ -186,5 +174,17 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches, B
         $body = array_key_exists('body', $pull) ? ($pull['body'] ?? '') : null;
 
         return is_string($body) ? $body : throw new ForgeReadFailed('GitHub listed a pull request without "body".');
+    }
+
+    /**
+     * @param array<mixed> $pull
+     */
+    private function headOf(array $pull): CommitId
+    {
+        try {
+            return new CommitId($this->text($pull, 'head', 'sha'));
+        } catch (CommitIdMalformed $malformed) {
+            throw new ForgeReadFailed('GitHub listed a pull request whose "head.sha" is no commit id.', previous: $malformed);
+        }
     }
 }
