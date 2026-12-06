@@ -113,21 +113,6 @@ final class StoredFindingNormalizer implements NormalizerInterface, Denormalizer
             && (!is_array($left) || !in_array($field, $left, true));
     }
 
-    // A row stored before the rename says builder, and #1728 decision 2 keeps it loading as the developer.
-    /**
-     * @param array<array-key, mixed> $data
-     *
-     * @return array<array-key, mixed>
-     */
-    private function withCurrentFixableBy(array $data): array
-    {
-        if (FixableBy::Builder->value === ($data['fixable_by'] ?? null)) {
-            $data['fixable_by'] = FixableBy::Developer->value;
-        }
-
-        return $data;
-    }
-
     // A stored row is read back as data, so merged ids that are not a list of strings fail instead of reading as none.
     private function idsIn(mixed $merged): FindingIds
     {
@@ -160,5 +145,20 @@ final class StoredFindingNormalizer implements NormalizerInterface, Denormalizer
         }
 
         throw new UnexpectedValueException('The judge note of a stored finding must be a string.');
+    }
+
+    // A row stored before the rename says builder, and #1728 decision 2 keeps it loading as the developer.
+    /**
+     * @param array<array-key, mixed> $data
+     *
+     * @return array<array-key, mixed>
+     */
+    private function withCurrentFixableBy(array $data): array
+    {
+        if (FixableBy::Builder->value === ($data['fixable_by'] ?? null)) {
+            $data['fixable_by'] = FixableBy::Developer->value;
+        }
+
+        return $data;
     }
 }
