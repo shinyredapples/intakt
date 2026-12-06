@@ -6,7 +6,7 @@ namespace Intakt\Core\Build\Contract;
 
 use Intakt\Core\Build\Domain\BuildStopCause;
 
-// Why a build outcome that is not a merge happened, recorded in the row of the outcome: build_step_ended for the build steps, task_needs_person for the rework run limit and owner_asked for protected paths.
+// One home for the cause strings, because three producers write them into three row kinds (build_step_ended, task_needs_person, owner_asked) and a reader must see the same value in each.
 enum OutcomeCause: string
 {
     case ReviewCycles = 'review_cycles';
