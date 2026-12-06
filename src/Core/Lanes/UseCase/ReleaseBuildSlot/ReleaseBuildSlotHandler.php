@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Intakt\Core\Lanes\UseCase\ReleaseBuildSlot;
 
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
+use Intakt\Core\Lanes\Domain\ProjectsWithAShare;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
@@ -19,6 +21,9 @@ use Symfony\Component\Workflow\WorkflowInterface;
 #[AsCommandHandler(handles: ReleaseBuildSlot::class)]
 final readonly class ReleaseBuildSlotHandler
 {
+    /**
+     * @param array<int|string, int> $shares
+     */
     public function __construct(
         private BuildSlots $slots,
         private LaneTasks $tasks,
@@ -26,6 +31,8 @@ final readonly class ReleaseBuildSlotHandler
         #[Autowire(service: 'state_machine.lane_task')]
         private WorkflowInterface $laneTask,
         private MessageBusInterface $commands,
+        #[Autowire(param: LanesServices::WEEKLY_SHARES)]
+        private array $shares,
     ) {
     }
 
@@ -60,10 +67,12 @@ final readonly class ReleaseBuildSlotHandler
         return LaneTaskState::Parked->value === $this->tasks->storedPlaceOf($command->project, $command->task);
     }
 
-    // Queued inside the release's transaction, because the Doctrine transport writes on the same connection, so a consumer killed at any point leaves either the task in its slot or the free slot with its fill queued, never a free slot no message fills.
+    // Queued inside the release's transaction, because the Doctrine transport writes on the same connection, so a consumer killed at any point leaves either the task in its slot or the free slot with its fills queued, never a free slot no message fills. One fill per project with a share, because a release rolled back to reads each fill's project as the only one to ask.
     private function queueTheFill(ReleaseBuildSlot $command): bool
     {
-        $this->commands->dispatch(new FillBuildSlot($command->project, $command->slot));
+        foreach (ProjectsWithAShare::of($this->shares) as $project) {
+            $this->commands->dispatch(new FillBuildSlot($project, $command->slot));
+        }
 
         return true;
     }

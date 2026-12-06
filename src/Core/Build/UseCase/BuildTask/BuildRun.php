@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Symfony\Component\Uid\Uuid;
 
@@ -28,6 +29,7 @@ final readonly class BuildRun
     // Because the task's title and body and a parked question are untrusted text, the payload names the task by its number only; check_seconds only in the row of a pre-push check whose job ran, so its presence is what marks a full check run.
     public function stepPayload(EndedStep $ended): string
     {
+        $cause = $ended->cause instanceof OutcomeCause ? ['cause' => $ended->cause->value] : [];
         $checked = null === $ended->checkSeconds ? [] : ['check_seconds' => $ended->checkSeconds];
 
         return json_encode([
@@ -38,6 +40,7 @@ final readonly class BuildRun
             'outcome' => $ended->outcome->value,
             'failure' => $ended->failure,
             'stop_cause' => $ended->stopCause?->value,
+            ...$cause,
             'usage' => $ended->usage?->payload(),
             ...$checked,
             // Only on a passed push, because runs recorded before the pull request step ended at a passed push, and readers tell such a finished run from one still going by this field.

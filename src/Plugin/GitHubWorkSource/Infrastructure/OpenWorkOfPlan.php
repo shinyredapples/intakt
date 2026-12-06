@@ -20,14 +20,12 @@ use Intakt\Plugin\GitHubForge\Contract\WrittenComment;
 use Intakt\Plugin\GitHubWorkSource\Domain\IntakePlan;
 use Intakt\Plugin\GitHubWorkSource\Domain\IssueReferences;
 use Intakt\Plugin\GitHubWorkSource\Domain\ItemNotAsPlanned;
-use Intakt\Plugin\GitHubWorkSource\Domain\Priority;
 use Intakt\Plugin\GitHubWorkSource\Domain\QueuedIssue;
 use Intakt\Plugin\WorkSource\Contract\Milestone;
 use Intakt\Plugin\WorkSource\Contract\OpenTask;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;
 use Intakt\Plugin\WorkSource\Contract\TaskChange;
 use Intakt\Plugin\WorkSource\Contract\TaskNumber;
-use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 
 // Write access is asked now and not taken from the plan, because a stored row keeps the vouching of its listing and an unchanged listing reads no history again: a writer who lost access would still add waits.
 final readonly class OpenWorkOfPlan
@@ -60,7 +58,7 @@ final readonly class OpenWorkOfPlan
         $tasks = array_map(fn (QueuedIssue $issue): OpenTask => new OpenTask(
             $issue->number(),
             $issue->title(),
-            $this->priorityOf($issue->priority()),
+            $issue->priority()->asTaskPriority(),
             $this->tasksTheWaitsStandFor($issue, $waitsOf($issue), $standsFor),
             $this->changesOf($repository, array_slice($pullRequestsOf[$issue->number()] ?? [], 0, 1)),
         ), $plan->openTasks());
@@ -134,17 +132,6 @@ final readonly class OpenWorkOfPlan
         $trusted = array_filter($this->comments->writtenOn($project, $issue->number()), static fn (WrittenComment $comment): bool => $comment->byThisApp || ($comment->byPerson && $steers($comment->author)));
 
         return array_merge([], ...array_map(fn (WrittenComment $comment): array => $this->references->waitsFor($comment->body), array_values($trusted)));
-    }
-
-    // Case by case and not by value, so a priority one side gains fails the static analysis instead of the report.
-    private function priorityOf(Priority $priority): TaskPriority
-    {
-        return match ($priority) {
-            Priority::Urgent => TaskPriority::Urgent,
-            Priority::High => TaskPriority::High,
-            Priority::Normal => TaskPriority::Normal,
-            Priority::Low => TaskPriority::Low,
-        };
     }
 
     /**
