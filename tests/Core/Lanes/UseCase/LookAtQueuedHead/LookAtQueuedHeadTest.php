@@ -44,7 +44,7 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(PushedHead::class)]
 final class LookAtQueuedHeadTest extends KernelTestCase
 {
-    // The head the recorded GitHub answers name.
+    // The recorded GitHub answers' head, because the mapping keeps only the runs of the head it was asked about.
     private const string HEAD = '1111111111111111111111111111111111111111';
 
     private MockClock $clock;

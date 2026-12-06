@@ -30,21 +30,9 @@ final readonly class ReviewLaneHeads
     // A head for a change in review has no queued row, because the review took it out, so it is inserted as the change's next turn.
     public function queue(PushedHead $pushed, DateTimeImmutable $at): void
     {
-        for ($attempt = 1;; ++$attempt) {
-            if ($this->replace($pushed, $at) || $this->holds($pushed)) {
-                return;
-            }
-
-            try {
-                $this->insert($pushed, $at);
-
-                return;
-            } catch (UniqueConstraintViolationException $lost) {
-                // Another turn inserted a head for the change after the update, and a review may take that row before the next attempt, so the attempt starts over.
-                if (self::QUEUE_ATTEMPTS === $attempt) {
-                    throw $lost;
-                }
-            }
+        $attempt = 1;
+        while (!$this->tryToQueue($pushed, $at, $attempt)) {
+            ++$attempt;
         }
     }
 
@@ -86,6 +74,22 @@ final readonly class ReviewLaneHeads
             [$queued->id],
             [UuidType::NAME],
         );
+    }
+
+    private function tryToQueue(PushedHead $pushed, DateTimeImmutable $at, int $attempt): bool
+    {
+        if ($this->replace($pushed, $at) || $this->holds($pushed)) {
+            return true;
+        }
+
+        try {
+            $this->insert($pushed, $at);
+
+            return true;
+        } catch (UniqueConstraintViolationException $lost) {
+            // Another turn inserted a head for the change after the update, and a review may take that row before the next attempt, so the attempt starts over.
+            return self::QUEUE_ATTEMPTS === $attempt ? throw $lost : false;
+        }
     }
 
     // A new id marks the replacement as a new entry; the same head queued again matches no row here and is held already, so it keeps its times: nothing about its CI changed.

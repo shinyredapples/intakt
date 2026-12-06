@@ -20,7 +20,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\MockClock;
 
-// Each test forces a competing turn between the store's update and its insert, the order a sequential test never reaches.
+// Each test forces a competing turn between the store's update and its insert, because a sequential test never reaches that order.
 #[Group('persistence')]
 #[CoversClass(ReviewLaneHeads::class)]
 #[UsesClass(ReviewLaneHead::class)]

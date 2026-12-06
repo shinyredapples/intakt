@@ -26,7 +26,7 @@ final readonly class CiState
         return [] === $this->runs;
     }
 
-    // A cancelled or queued run that a newer run of the same origin on the same head replaced says nothing about the head, see docs/design/05-architecture/08-merge.md.
+    // Dropped because a newer run of the same origin on the same head replaced it, see docs/design/05-architecture/08-merge.md.
     public function withoutReplacedRuns(): self
     {
         $runs = $this->runs;
