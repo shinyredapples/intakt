@@ -79,7 +79,11 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                     for ($class = new ReflectionObject($loader); false !== $class; $class = $class->getParentClass()) {
                         foreach ($class->getProperties() as $property) {
                             if ($property->getDeclaringClass()->getName() === $class->getName() && !$property->isStatic() && !$property->isReadOnly() && $property->isInitialized($loader) && $property->getValue($loader) instanceof AttributeClassLoader) {
-                                $property->setValue($loader, $wrapped($property->getValue($loader)));
+                                try {
+                                    $property->setValue($loader, $wrapped($property->getValue($loader)));
+                                    // Boundary: leaves the loader unwrapped, because a property typed as one AttributeClassLoader subclass cannot hold the wrapper, and the routes it loads then count as configured, so the gate fails closed for them alone.
+                                } catch (TypeError) {
+                                }
                             }
                         }
                     }

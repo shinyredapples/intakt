@@ -819,7 +819,26 @@ final class RegistrationGateTest extends SandboxTestCase
 
         $findings = $sandbox->gateResult(new RegistrationGate())->findings;
 
-        self::assertStringContainsString('Route "probe_show_probe" of '.self::CONTROLLER.' is not the route an attribute import loaded', implode("\n", $findings));
+        self::assertSame(['probe_show_probe_raw', 'probe_show_probe'], array_map(static fn (string $finding): string => explode('"', $finding)[1], $findings), implode("\n", $findings));
+        self::assertStringStartsWith('Route "probe_show_probe" of '.self::CONTROLLER.' is not the route an attribute import loaded', $findings[1]);
+    }
+
+    public function testAnAttributeLoaderInAPropertyTypedAsItsOwnClassLeavesTheOtherImportsPassingTheGate(): void
+    {
+        $sandbox = $this->sandboxWithAnAttributeLoaderInATypedProperty();
+
+        self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testAnImportThroughAnAttributeLoaderInAPropertyTypedAsItsOwnClassFailsTheGate(): void
+    {
+        $sandbox = $this->sandboxWithAnAttributeLoaderInATypedProperty();
+        $this->importControllerWith($sandbox, "\$routes->import('typed', 'typed');");
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertCount(2, $findings, implode("\n", $findings));
+        self::assertStringStartsWith('Route "probe_show_probe" of '.self::CONTROLLER.' is not the route an attribute import loaded', $findings[0]);
     }
 
     #[DataProvider('configRoutesThatReplaceAnImportedRouteWithAnotherDefault')]
@@ -1284,6 +1303,16 @@ final class RegistrationGateTest extends SandboxTestCase
     {
         $sandbox = $this->attributeSandbox();
         $this->replaceIn($sandbox->root.'/src/Kernel.php', 'protected function configureContainer', "public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n    }\n\n    protected function configureContainer");
+
+        return $sandbox;
+    }
+
+    private function sandboxWithAnAttributeLoaderInATypedProperty(): Sandbox
+    {
+        $sandbox = $this->attributeSandbox();
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        file_put_contents($kernel, "\nfinal class TypedLoader extends \\Symfony\\Component\\Config\\Loader\\Loader\n{\n    private \\Symfony\\Component\\Routing\\Loader\\AttributeRouteControllerLoader \$loader;\n\n    public function __construct()\n    {\n        \$this->loader = new \\Symfony\\Component\\Routing\\Loader\\AttributeRouteControllerLoader('prod');\n    }\n\n    public function load(mixed \$resource, ?string \$type = null): mixed\n    {\n        return \$this->loader->load(\\".self::CONTROLLER."::class);\n    }\n\n    public function supports(mixed \$resource, ?string \$type = null): bool\n    {\n        return 'typed' === \$type;\n    }\n}\n", FILE_APPEND);
+        $this->replaceIn($kernel, '$container->services()->set(', "\$container->services()->set('typed.loader', TypedLoader::class)->tag('routing.loader');\n        \$container->services()->set(");
 
         return $sandbox;
     }
