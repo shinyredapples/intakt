@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\HandOverTask;
 
 use Intakt\Core\Build\Contract\OutcomeCause;
+use Intakt\Core\Ledger\Contract\PayloadFields;
 
 // The pull request and its head are recorded with the hand-over but name no outcome, because a head a person pushed without a new build is still the same stop (#1572, D2).
 final readonly class HandedOverTask
@@ -15,7 +16,31 @@ final readonly class HandedOverTask
         public OutcomeCause $cause,
         public string $change,
         public string $head,
+        // The task's newest build step when an earlier request stopped it, empty before any; null when the caller stops the task now.
+        public ?string $stoppedAfter = null,
     ) {
+    }
+
+    public function after(string $buildStep): self
+    {
+        return clone($this, ['stoppedAfter' => $buildStep]);
+    }
+
+    public function stoppedNow(): self
+    {
+        return clone($this, ['stoppedAfter' => null]);
+    }
+
+    // True when an earlier stop was followed by a build step, because a person then let the task go on and that stop is over.
+    public function isBuiltOnSince(string $newestBuildStep): bool
+    {
+        return null !== $this->stoppedAfter && $newestBuildStep !== $this->stoppedAfter;
+    }
+
+    // One reading of which build steps are the task's, because the key and the age of a stop must agree on it.
+    public function isBuiltBy(PayloadFields $step): bool
+    {
+        return $this->project === $step->text('project') && (string) $this->task === $step->text('task');
     }
 
     // One lock per task, not per hand-over, because the newest build step that names the hand-over is read under it.

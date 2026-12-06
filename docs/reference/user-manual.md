@@ -2154,7 +2154,9 @@ The run limit is checked only after the other checks pass. Only accepted decisio
 
 The first refusal at the limit then hands the task over: it lists the task on Waiting on you, on the board's Needs you card and in `needs_you` of `intakt:status`, labels the task's issue `intakt:needs-you` and posts one comment there.
 
-Every later request on that pull request first finishes a hand-over that stopped half-way, before any other check, so it is finished also once the CI is green and no review asks for changes. A task is handed over again only after a new build step of it is recorded; a head a person pushed without one gives no second comment and no second item.
+Every later request on that pull request first finishes a hand-over that stopped half-way, before any other check, so it is finished also once the CI is green and no review asks for changes. This applies only to a notice of the repository the project points at now, so a project pointed at another repository labels nothing there for the old pull request.
+
+A task is handed over again only after a new build step of it is recorded and a request is refused at the limit again. The old notice alone hands nothing over: once the task was built on, a request that is refused for another reason, or accepted, writes no second label, comment or item. A head a person pushed without a new build step gives no second comment and no second item either.
 
 It prints `handed over: issue <n> is labelled intakt:needs-you and waits for you` when it finished a hand-over, or `not handed over:` and the reason, for example when no build of this install names the task of the pull request. The item leaves once a build step of the task is recorded again.
 

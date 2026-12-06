@@ -45,7 +45,15 @@ final readonly class HandOverTask
         }
 
         try {
-            return $this->finished(new KeyedHandOver($task, $task->keyAfter($this->newestBuildStepOf($task))));
+            $newest = $this->newestBuildStepOf($task);
+            $handOver = new KeyedHandOver($task, $task->keyAfter($newest));
+
+            // Checked under the lock, because an old stop must not hand a task over that was built on since; only an item the newer build already has is still finished (#1572, D1).
+            if ($task->isBuiltOnSince($newest) && !$this->isItemRecorded($handOver)) {
+                return false;
+            }
+
+            return $this->finished($handOver);
         } finally {
             $lock->release();
         }
@@ -68,9 +76,7 @@ final readonly class HandOverTask
         $newest = '';
 
         foreach ($this->ledger->readOfKindsMentioning(new Mentions(sprintf('"task":"%d"', $task->task)), LedgerEventKind::BuildStepEnded) as $recorded) {
-            $step = PayloadFields::of($recorded);
-
-            if ($task->project === $step->text('project') && (string) $task->task === $step->text('task')) {
+            if ($task->isBuiltBy(PayloadFields::of($recorded))) {
                 $newest = $recorded->id->toRfc4122();
             }
         }
@@ -100,13 +106,18 @@ final readonly class HandOverTask
         return $this->ledger->newestOfKindAbout(LedgerEventKind::HandOverCompleted, $handOver->key) instanceof RecordedEvent;
     }
 
+    private function isItemRecorded(KeyedHandOver $handOver): bool
+    {
+        return $this->ledger->newestOfKindAbout(LedgerEventKind::TaskHandedOver, $handOver->key) instanceof RecordedEvent;
+    }
+
     // Not again when a row of the hand-over exists, because a second row would show the owner a second item for one outcome.
     /**
      * @throws TaskNotHandedOver
      */
     private function itemRecorded(KeyedHandOver $handOver): void
     {
-        if ($this->ledger->newestOfKindAbout(LedgerEventKind::TaskHandedOver, $handOver->key) instanceof RecordedEvent) {
+        if ($this->isItemRecorded($handOver)) {
             return;
         }
 

@@ -13,7 +13,7 @@ For the same reason a `<remote>` that `PushRemoteCheck::failureOfRemote(<project
 It hands `ReworkRequest(project, number)` to `DecideRework::decide()` and prints one decision line, which an accepted decision follows with the input lines of [The builder input](#the-builder-input) and the step lines of [The rework run](#the-rework-run):
 
 - `rework accepted: run <n> of 3`;
-- `rework refused (<reason>): <reason in words>`, exit 1, the reason a `Domain/ReworkRefusal` value; for `run_limit_reached`, `ReworkDecision::limitReached()` carries the pull request, and a second line follows from the hand-over of the task: `handed over: issue <n> is labelled intakt:needs-you and waits for you`, or `not handed over: <reason>` ([Hand-overs](hand-overs.md));
+- `rework refused (<reason>): <reason in words>`, exit 1, the reason a `Domain/ReworkRefusal` value; for `run_limit_reached`, a second line follows when this refusal hands the task over: `handed over: issue <n> is labelled intakt:needs-you and waits for you`, or `not handed over: <reason>`; the same line is printed before the decision line when the request first finishes a hand-over that stopped half-way ([Hand-overs](hand-overs.md));
 - `rework not decided: <message>`, exit 1, when the forge cannot be read (`ForgeReadFailed`, `ForgeRateLimited`), the pull request closed or moved to another head during the decision, the decision lock is held or the ledger refuses the row (`ReworkNotDecided`). Nothing is recorded then, because every decision is one row.
 
 ## The checks
@@ -115,7 +115,7 @@ The rework run's build and check jobs get `ScriptedJobRunner`, which serves the 
 Tests, the first two in the `persistence` group:
 
 - `tests/Core/Build/UseCase/ReworkPullRequest/ReworkPullRequestCommandTest.php`: each refusal with its reason; an opening that is missing, `updated`, `updated_own` or of another project, and a `created` one followed by `updated_own` accepted; red CI and a review asking for changes accepted; a passed rerun; a failed run of another pull request on the same commit; the fourth run refused with one `task_needs_person`, a fifth with no second.
-- The same file: the hand-over at the run limit (label, one comment and one Needs-you item), a stop before its first record completed by the next request, no second comment or item after a completed one, and no hand-over for a pull request without a recorded task.
+- The same file: the hand-over at the run limit (label, one comment and one Needs-you item), a stop before its first record completed by the next request, no second comment or item after a completed one, no hand-over of a task built on since its hand-over unless it is refused at the limit again, and no hand-over for a pull request without a recorded task.
 - The same file: a failed pull request run that names no pull request (no red CI) beside a failed push run or unlinked suite (red CI), and a passed rerun of a failure listed under another spelling.
 - The same file: a limit row the ledger refused leaving nothing; refusals not counted; other pull requests and projects apart; a project pointed at another repository; a head that moved or a pull request that closed while its CI was read; a forge or ledger failure and a held lock recording nothing.
 - The same file: the input's counts and ledger row, a head Intakt never reviewed, another reviewer's text reaching the rendered prompt only between its fence lines (also a forged closing marker), a refusal assembling nothing, a task the ledger cannot name and an input the ledger refuses.

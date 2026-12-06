@@ -53,8 +53,8 @@ final readonly class ReworkPullRequestCommand
         }
 
         $request = new ReworkRequest($input->project, $input->number);
-        // Before any eligibility check, because a hand-over that stopped halfway must finish also once CI is green and no review asks for changes (#1572, D1).
-        $wasDue = $this->handedOver($io, $request);
+        // Before any eligibility check, because a hand-over that stopped halfway must finish also once CI is green and no review asks for changes (#1572, D1). Recovery only: a limit notice the task was built on since hands nothing over here.
+        $recovered = $this->handedOver($io, $request, false);
 
         try {
             $decision = $this->rework->decide($request);
@@ -67,9 +67,9 @@ final readonly class ReworkPullRequestCommand
         if ($decision->refusal instanceof ReworkRefusal) {
             $io->writeln(sprintf('rework refused (%s): %s', $decision->refusal->value, $decision->refusal->inWords($input->number, DecideRework::MAX_RUNS)));
 
-            // Only when this decision wrote the limit notice, because a hand-over that was due before ran ahead of the decision.
-            if (ReworkRefusal::RunLimitReached === $decision->refusal && !$wasDue) {
-                $this->handedOver($io, $request);
+            // Whatever the notice's age, because the notice is written once per pull request and this refusal stops the task now, also a task built on since an earlier hand-over; not when the recovery ran ahead of the decision.
+            if (ReworkRefusal::RunLimitReached === $decision->refusal && !$recovered) {
+                $this->handedOver($io, $request, true);
             }
 
             return Command::FAILURE;
@@ -94,8 +94,8 @@ final readonly class ReworkPullRequestCommand
         return null === $remote ? null : 'rework not built: '.OutputFormatter::escape(PushRemoteRefused::because($remote)->getMessage());
     }
 
-    // On every request once the pull request has its limit notice, because a stop between the notice and the end of the hand-over leaves the rest to the next request, which finishes only what is missing. True when the hand-over was due.
-    private function handedOver(SymfonyStyle $io, ReworkRequest $request): bool
+    // A stop between the notice and the end of the hand-over leaves the rest to the next request, which finishes only what is missing. True when this call finished a hand-over or failed at one, false when none was left to do.
+    private function handedOver(SymfonyStyle $io, ReworkRequest $request, bool $stoppedNow): bool
     {
         try {
             $task = $this->dueHandOvers->of($request);
@@ -104,7 +104,7 @@ final readonly class ReworkPullRequestCommand
                 return false;
             }
 
-            $finished = $this->handOver->handOver($task);
+            $finished = $this->handOver->handOver($stoppedNow ? $task->stoppedNow() : $task);
         } catch (TaskNotHandedOver $failure) {
             $io->writeln('not handed over: '.$failure->getMessage());
 
@@ -115,7 +115,7 @@ final readonly class ReworkPullRequestCommand
             $io->writeln(sprintf('handed over: issue %d is labelled %s and waits for you', $task->task, HandOverTask::LABEL));
         }
 
-        return true;
+        return $finished;
     }
 
     // After the accepted line, which keeps its text, so a failure here leaves the decision recorded and says only that no input exists.

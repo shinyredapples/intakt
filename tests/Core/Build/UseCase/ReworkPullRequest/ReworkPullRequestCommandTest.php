@@ -739,6 +739,60 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertCount(1, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
     }
 
+    // Forced in this order, because the limit notice is written once per pull request and never ages out: before the fix every later request handed the rebuilt task over again ahead of its decision.
+    public function testARequestOnATaskBuiltOnSinceItsHandOverHandsNothingOverWhenNothingStopsIt(): void
+    {
+        $this->openedHere();
+        array_map(fn (int $attempt): CommandTester => $this->rework(), range(1, 4));
+        $this->buildStepEnded();
+        $this->runs = [$this->ciRunOf(self::PULL, CiRunState::Succeeded)];
+
+        $display = $this->rework()->getDisplay();
+
+        self::assertStringStartsWith('rework refused (nothing_to_rework)', $display);
+        self::assertStringNotContainsString('handed over', $display);
+        self::assertSame([['acme', 42, HandOverTask::LABEL]], $this->labels->added);
+        self::assertCount(1, $this->comments->posted);
+        self::assertCount(1, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
+    }
+
+    public function testATaskBuiltOnSinceItsHandOverAndRefusedAtTheLimitAgainGetsExactlyOneNewHandOver(): void
+    {
+        $this->openedHere();
+        array_map(fn (int $attempt): CommandTester => $this->rework(), range(1, 4));
+        $this->buildStepEnded();
+
+        $refusedAgain = $this->rework()->getDisplay();
+        $this->rework();
+        $this->runs = [$this->ciRunOf(self::PULL, CiRunState::Succeeded)];
+        $this->rework();
+
+        self::assertStringStartsWith("rework refused (run_limit_reached)", $refusedAgain);
+        self::assertStringEndsWith("handed over: issue 42 is labelled intakt:needs-you and waits for you\n", $refusedAgain);
+        self::assertCount(2, $this->labels->added);
+        self::assertCount(2, $this->comments->posted);
+        self::assertCount(2, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
+        self::assertCount(2, [...$this->ledger->readOfKind(LedgerEventKind::HandOverCompleted)]);
+    }
+
+    public function testASecondHandOverThatStoppedAfterItsRecordIsCompletedByTheNextRequestOnceCiIsGreen(): void
+    {
+        $this->openedHere();
+        array_map(fn (int $attempt): CommandTester => $this->rework(), range(1, 4));
+        $this->buildStepEnded();
+        $this->labels->failing = true;
+        $this->rework();
+        $this->labels->failing = false;
+        $this->runs = [$this->ciRunOf(self::PULL, CiRunState::Succeeded)];
+
+        $completed = $this->rework()->getDisplay();
+
+        self::assertStringStartsWith("handed over: issue 42 is labelled intakt:needs-you and waits for you\nrework refused (nothing_to_rework)", $completed);
+        self::assertCount(2, $this->comments->posted);
+        self::assertCount(2, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
+        self::assertCount(2, [...$this->ledger->readOfKind(LedgerEventKind::HandOverCompleted)]);
+    }
+
     public function testAPullRequestWithNoRecordedTaskIsNotHandedOver(): void
     {
         $this->taskNumber = null;
@@ -1076,6 +1130,13 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($step, JSON_THROW_ON_ERROR)))->succeeded());
     }
 
+    // As BuildRun records a step of a later run, because a person who lets a handed-over task go on starts a new build of it.
+    private function buildStepEnded(): void
+    {
+        $step = ['project' => 'acme', 'task' => '42', 'run' => 'run-9', 'step' => 'build_job', 'outcome' => 'passed'];
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($step, JSON_THROW_ON_ERROR)))->succeeded());
+    }
+
     private function change(string $address, string $head): OpenChange
     {
         return new OpenChange(new ChangeId($address), new CommitId($head), new DateTimeImmutable('2026-12-01T10:00:00Z'));
@@ -1107,7 +1168,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $tasks = new TaskOfChange($this->ledger, $this->issues());
         $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger);
         $handOver = new HandOverTask($this->handOverLedger ?? $this->ledger, $this->labels, $this->comments, $this->locks);
-        $application->addCommand(new ReworkPullRequestCommand($decide, $input, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $this->buildTask(), new PushRemoteCheck($this->repositories()), new DueHandOvers($this->ledger, $tasks), $handOver));
+        $application->addCommand(new ReworkPullRequestCommand($decide, $input, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $this->buildTask(), new PushRemoteCheck($this->repositories()), new DueHandOvers($this->ledger, $tasks, $this->repositories()), $handOver));
         $tester = new CommandTester($application->find('intakt:build:rework'));
         $tester->execute(['project' => $project, 'number' => $number, ...$this->buildOptions], $options);
 
