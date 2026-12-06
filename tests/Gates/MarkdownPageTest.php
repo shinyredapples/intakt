@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Gates;
 
+use Intakt\Gates\MarkdownComments;
+use Intakt\Gates\MarkdownContainers;
 use Intakt\Gates\MarkdownDelimiterRow;
 use Intakt\Gates\MarkdownLineKind;
 use Intakt\Gates\MarkdownLineKinds;
@@ -11,7 +13,10 @@ use Intakt\Gates\MarkdownListIndents;
 use Intakt\Gates\MarkdownPage;
 use Intakt\Gates\MarkdownParagraph;
 use Intakt\Gates\MarkdownSummary;
+use Intakt\Gates\MarkdownSummaryReader;
+use Intakt\Gates\MarkdownWords;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
@@ -20,6 +25,10 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(MarkdownLineKinds::class)]
 #[CoversClass(MarkdownListIndents::class)]
 #[CoversClass(MarkdownDelimiterRow::class)]
+#[CoversClass(MarkdownComments::class)]
+#[CoversClass(MarkdownContainers::class)]
+#[CoversClass(MarkdownSummaryReader::class)]
+#[CoversClass(MarkdownWords::class)]
 #[UsesClass(MarkdownParagraph::class)]
 #[UsesClass(MarkdownSummary::class)]
 final class MarkdownPageTest extends TestCase
@@ -95,14 +104,14 @@ final class MarkdownPageTest extends TestCase
 
     public function testAFencedBlockBetweenTheTitleAndTheInShortHeadingMeansTheSummaryDoesNotOpenThePage(): void
     {
-        $page = new MarkdownPage('docs/page.md', ['# Title', '', '', '', '', '', '## In short', 'Summary.'], [2, 3, 4]);
+        $page = new MarkdownPage('docs/page.md', ['# Title', '', '', '', '', '', '## In short', 'Summary.'], [2 => '```', 3 => 'example', 4 => '```']);
 
         self::assertEquals(new MarkdownSummary(1, false), $page->summary());
     }
 
     public function testAFencedBlockAfterTheInShortSectionLeavesTheSummaryOpeningThePage(): void
     {
-        $page = new MarkdownPage('docs/page.md', ['# Title', '', '## In short', 'Summary.', '', '', '', ''], [5, 6, 7]);
+        $page = new MarkdownPage('docs/page.md', ['# Title', '', '## In short', 'Summary.', '', '', '', ''], [5 => '```', 6 => 'example', 7 => '```']);
 
         self::assertEquals(new MarkdownSummary(1, true), $page->summary());
     }
@@ -125,7 +134,7 @@ final class MarkdownPageTest extends TestCase
     {
         $summary = $this->page('# Title', '### In short', $this->words(130), '#### Detail', $this->words(10), '### Next', $this->words(5))->summary();
 
-        self::assertEquals(new MarkdownSummary(141, true), $summary);
+        self::assertEquals(new MarkdownSummary(140, true), $summary);
     }
 
     public function testAPageWithoutAnInShortSectionHasNoSummary(): void
@@ -133,18 +142,315 @@ final class MarkdownPageTest extends TestCase
         self::assertNull($this->page('# Title', 'Prose.')->summary());
     }
 
-    public function testAQuotedInShortSectionIsRead(): void
+    public function testAQuotedInShortHeadingIsNotThePagesSummary(): void
     {
-        $summary = $this->page('# Title', '', '> ### In short', '> One two three.', '', '## Next', 'More.')->summary();
-
-        self::assertEquals(new MarkdownSummary(3, true), $summary);
+        self::assertNull($this->page('# Title', '', '> ### In short', '> One two three.', '', '## Next', 'More.')->summary());
     }
 
     public function testAHeadingInsideAQuoteDoesNotEndTheInShortSection(): void
     {
         $summary = $this->page('## Title', '### In short', 'One two.', '', '> ### Aside', '> '.$this->words(130), '', '## Next', 'More.')->summary();
 
-        self::assertEquals(new MarkdownSummary(133, true), $summary);
+        self::assertEquals(new MarkdownSummary(132, true), $summary);
+    }
+
+    public function testAQuotedTitleDoesNotOpenThePage(): void
+    {
+        self::assertEquals(new MarkdownSummary(2, false), $this->page('> # Quote', '## In short', 'One two.')->summary());
+    }
+
+    public function testAnInShortHeadingInsideAListItemIsNotThePagesSummary(): void
+    {
+        self::assertNull($this->page('# Title', '', '- Item.', '', '  ## In short', '  One two.')->summary());
+    }
+
+    public function testAnInShortHeadingInsideAMultiLineCommentIsNotThePagesSummary(): void
+    {
+        self::assertNull($this->page('# Title', '<!--', '## In short', '-->', 'Prose.')->summary());
+    }
+
+    public function testAnInShortHeadingAfterACommentOnTheSameLineIsNoHeading(): void
+    {
+        self::assertNull($this->page('# Title', '<!-- note -->## In short', 'One two.')->summary());
+    }
+
+    public function testCommentsHoldNoSummaryWords(): void
+    {
+        $summary = $this->page('# Title', '## In short', '<!-- hidden words -->', '<!--', 'more hidden', '    indented hidden', '-->', 'Seen <!-- not --> text.', '- <!-- only a comment -->')->summary();
+
+        self::assertEquals(new MarkdownSummary(2, true), $summary);
+    }
+
+    public function testTextInAQuoteInsideAListItemCountsAsSummaryWords(): void
+    {
+        self::assertEquals(new MarkdownSummary(2, true), $this->page('# Title', '## In short', '- > Real text.', '## Body')->summary());
+    }
+
+    public function testAHeadingInAQuoteInsideAListItemHoldsNoSummaryWords(): void
+    {
+        self::assertEquals(new MarkdownSummary(0, true), $this->page('# Title', '## In short', '- > ### Detail', '## Body')->summary());
+    }
+
+    public function testAHeadingInAQuoteOnAContinuationLineOfAWideItemHoldsNoSummaryWords(): void
+    {
+        self::assertEquals(new MarkdownSummary(0, true), $this->page('# T', '## In short', '-   ### A', '', '    > ### Detail', '## Body')->summary());
+    }
+
+    public function testTextInAQuoteOnAContinuationLineOfAWideItemCountsAsSummaryWords(): void
+    {
+        self::assertEquals(new MarkdownSummary(2, true), $this->page('# T', '## In short', '-   ### A', '', '    > Real text.', '## Body')->summary());
+    }
+
+    #[DataProvider('tabbedQuotedHeadings')]
+    public function testAHeadingAfterATabAfterAQuoteMarkerInsideAListItemHoldsNoSummaryWords(string $line): void
+    {
+        self::assertEquals(new MarkdownSummary(0, true), $this->page('## In short', '', $line, '', '## Body')->summary());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function tabbedQuotedHeadings(): array
+    {
+        return [
+            'spaces after the quote marker' => ['-  >    ### Detail'],
+            'a tab after the quote marker' => ["-  > \t### Detail"],
+            'a tab before a nested item' => ["-  > \t- ### Detail"],
+        ];
+    }
+
+    public function testTextAfterATabAfterAQuoteMarkerInsideAListItemCountsAsSummaryWords(): void
+    {
+        self::assertEquals(new MarkdownSummary(2, true), $this->page('## In short', '', "-  > \tReal text.", '', '## Body')->summary());
+    }
+
+    /**
+     * @param list<string> $lines
+     */
+    #[DataProvider('quotedCommentsInItems')]
+    public function testACommentInAQuoteInsideAListItemHoldsNoSummaryWords(array $lines): void
+    {
+        self::assertEquals(new MarkdownSummary(0, true), $this->page('## In short', '', ...[...$lines, '', '## Body'])->summary());
+    }
+
+    /**
+     * @return array<string, array{list<string>}>
+     */
+    public static function quotedCommentsInItems(): array
+    {
+        return [
+            'a blank quoted line in the comment' => [['- > <!--', '  >', '  > Hidden words', '  > -->']],
+            'a wide item' => [['-   > <!--', '    > Hidden words', '    > -->']],
+            'a wide item with a blank quoted line' => [['-   > <!--', '    >', '    > Hidden words', '    > -->']],
+        ];
+    }
+
+    public function testALineWithoutTheQuoteMarkerEndsACommentInAQuoteInsideAListItem(): void
+    {
+        self::assertEquals(new MarkdownSummary(2, true), $this->page('## In short', '', '- > <!--', '', '  Shown words', '  -->', '', '## Body')->summary());
+    }
+
+    public function testAHeadingOnAContinuationLineOfAWideItemInAQuoteInsideAListItemHoldsNoSummaryWords(): void
+    {
+        self::assertEquals(new MarkdownSummary(0, true), $this->page('## In short', '', '-   > -   ### A', '', '    >     ### Detail', '', '## Body')->summary());
+    }
+
+    public function testTextOnAContinuationLineOfAWideItemInAQuoteInsideAListItemCountsAsSummaryWords(): void
+    {
+        self::assertEquals(new MarkdownSummary(2, true), $this->page('## In short', '', '-   > -   ### A', '', '    >     Real text.', '', '## Body')->summary());
+    }
+
+    public function testAParagraphInAQuoteInsideAListItemAfterAnItemOpenedOnTheQuoteLineIsMeasured(): void
+    {
+        $paragraphs = $this->page('- > -   ### Heading', '  >     '.$this->words(81))->paragraphs();
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $paragraphs));
+    }
+
+    public function testACommentInAQuoteInsideAListItemInAQuoteHoldsNoSummaryWords(): void
+    {
+        self::assertEquals(new MarkdownSummary(0, true), $this->page('## In short', '', '> - > <!--', '>   >', '>   > Hidden words', '>   > -->', '', '## Body')->summary());
+    }
+
+    public function testALineWithoutTheInnerQuoteMarkerEndsACommentInAQuoteInsideAListItemInAQuote(): void
+    {
+        self::assertEquals(new MarkdownSummary(2, true), $this->page('## In short', '', '> - > <!--', '>', '>   Shown words', '>   -->', '', '## Body')->summary());
+    }
+
+    public function testACommentOnItsOwnLineAboveTheInShortHeadingLeavesItOpeningThePage(): void
+    {
+        self::assertEquals(new MarkdownSummary(1, true), $this->page('# Title', '', '<!-- note -->', '', '## In short', 'Text.')->summary());
+    }
+
+    public function testTextAfterTheEndOfACommentAboveTheInShortHeadingMeansTheSummaryDoesNotOpenThePage(): void
+    {
+        self::assertEquals(new MarkdownSummary(1, false), $this->page('# Title', '<!--', 'note', '--> Shown.', '', '## In short', 'Text.')->summary());
+    }
+
+    public function testASummaryWithOnlyAHeadingAndACommentHoldsNoWords(): void
+    {
+        self::assertFalse($this->page('# Title', '## In short', '<!-- soon -->', '### Detail')->summary()?->fits(120));
+    }
+
+    /**
+     * @param list<string> $lines
+     */
+    #[DataProvider('commentsOpenedOnAClosingLine')]
+    public function testACommentOpenedOnTheLineThatClosesAnotherHidesItsLinesToo(array $lines, int $visibleWords): void
+    {
+        $summary = $this->page('# Title', '## In short', '', ...[...$lines, '', '## Details'])->summary();
+
+        self::assertSame($visibleWords, $summary?->words);
+    }
+
+    /**
+     * @return array<string, array{list<string>, int}>
+     */
+    public static function commentsOpenedOnAClosingLine(): array
+    {
+        return [
+            'two comments, text around' => [['Before <!--', 'first hidden line', '--> <!--', 'second hidden line', '--> after.'], 2],
+            'only hidden text' => [['<!--', 'first', '--> <!--', 'hidden words only', '-->'], 0],
+            'closed comment then opener after the end' => [['<!--', 'first', '--> seen <!-- c --> <!--', 'hidden words', '-->'], 1],
+        ];
+    }
+
+    public function testASummaryOfBackToBackCommentsOnlyDoesNotFit(): void
+    {
+        self::assertFalse($this->page('# Title', '## In short', '', '<!--', 'first', '--> <!--', 'hidden words only', '-->')->summary()?->fits(120));
+    }
+
+    public function testAnInlineCommentLeftOpenAcrossABlankLineHidesNoLaterParagraph(): void
+    {
+        $summary = $this->page('# Title', '', '## In short', '', 'See <!--', '', $this->words(200), '', '-->', '', '## Next', 'More.')->summary();
+
+        self::assertEquals(new MarkdownSummary(201, true), $summary);
+    }
+
+    public function testAnInlineCommentLeftOpenAcrossABlankLineKeepsItsOwnParagraphVisible(): void
+    {
+        $summary = $this->page('# Title', '## In short', 'See <!-- this', 'and that', '', 'More.')->summary();
+
+        self::assertEquals(new MarkdownSummary(5, true), $summary);
+    }
+
+    public function testAnInlineCommentClosedInsideItsParagraphHidesItsLines(): void
+    {
+        $summary = $this->page('# Title', '## In short', 'See <!--', 'hidden words', '--> this.', '', 'More.')->summary();
+
+        self::assertEquals(new MarkdownSummary(3, true), $summary);
+    }
+
+    public function testACommentBlockStillHidesItsLinesAcrossABlankLine(): void
+    {
+        $summary = $this->page('# Title', '## In short', '<!--', 'hidden', '', 'still hidden', '-->', 'Seen.')->summary();
+
+        self::assertEquals(new MarkdownSummary(1, true), $summary);
+    }
+
+    public function testAQuotedCommentOpenerDoesNotHideTheUnquotedTextBelowIt(): void
+    {
+        $summary = $this->page('# Title', '> <!--', 'Intro text a reader sees.', '-->', '', '## In short', '', 'Summary.')->summary();
+
+        self::assertEquals(new MarkdownSummary(1, false), $summary);
+    }
+
+    public function testAQuotedCommentHidesItsQuotedLines(): void
+    {
+        $summary = $this->page('# Title', '> <!--', '> hidden', '> -->', '', '## In short', '', 'Summary.')->summary();
+
+        self::assertEquals(new MarkdownSummary(1, true), $summary);
+    }
+
+    public function testAHeadingRightAfterAListMarkerHoldsNoSummaryWords(): void
+    {
+        $summary = $this->page('# Title', '## In short', '', '- ### Detail', '', '## Details')->summary();
+
+        self::assertEquals(new MarkdownSummary(0, true), $summary);
+    }
+
+    public function testAHeadingAfterNestedListMarkersHoldsNoSummaryWords(): void
+    {
+        $summary = $this->page('# Title', '## In short', '', '- - ### Detail', '', '## Details')->summary();
+
+        self::assertEquals(new MarkdownSummary(0, true), $summary);
+    }
+
+    public function testACommentOpenedOnAListMarkerEndsWithItsItemSoTheTextAfterItCountsAsSummaryWords(): void
+    {
+        $summary = $this->page('## In short', '', 'Brief.', '', '- <!--', '', $this->words(120), '', '## Details')->summary();
+
+        self::assertEquals(new MarkdownSummary(121, true), $summary);
+    }
+
+    public function testACommentOpenedOnAListMarkerStaysOpenOverLinesIndentedToItsItem(): void
+    {
+        $summary = $this->page('## In short', '', 'Brief.', '', '- <!--', '', '  '.$this->words(120), '  -->', '', '## Details')->summary();
+
+        self::assertEquals(new MarkdownSummary(1, true), $summary);
+    }
+
+    public function testAHeadingIndentedUnderABareListMarkerHoldsNoSummaryWords(): void
+    {
+        $summary = $this->page('# Title', '## In short', '', '-', '    ### Detail', '', '## Details')->summary();
+
+        self::assertEquals(new MarkdownSummary(0, true), $summary);
+    }
+
+    public function testAListInsideAQuoteEndsWithTheQuoteSoAnIndentedHeadingBelowEndsTheSummary(): void
+    {
+        $summary = $this->page('## In short', '', '> - One.', '', '  ## Details', '', 'Body.')->summary();
+
+        self::assertEquals(new MarkdownSummary(1, true), $summary);
+    }
+
+    public function testAListInsideAQuoteEndsWithTheQuoteSoALaterQuoteIsAParagraphOfItsOwn(): void
+    {
+        $page = $this->page('> - Item.', '', '>   '.$this->words(40), '>     ### '.$this->words(41));
+
+        self::assertSame([1, 81], array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testAQuoteAfterAnOuterListReadsNoneOfTheOuterItems(): void
+    {
+        $page = $this->page('- Item.', '', '>   '.$this->words(40), '>     ### '.$this->words(41));
+
+        self::assertSame([1, 81], array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testAListInsideAQuoteInsideAnItemLeavesTheOuterItemOpenAfterTheQuote(): void
+    {
+        $summary = $this->page('## In short', '', '- A', '  > - B', '  ## Details', '', '  '.$this->words(121), '', '## Body')->summary();
+
+        self::assertEquals(new MarkdownSummary(123, true), $summary);
+    }
+
+    public function testATopLevelQuoteAfterAListEndsTheListSoTheIndentedHeadingAfterItIsThePagesOwn(): void
+    {
+        $summary = $this->page('## In short', '', '- Summary.', '', '> Aside.', '', '  ## Details', '', $this->words(121))->summary();
+
+        self::assertEquals(new MarkdownSummary(2, true), $summary);
+    }
+
+    public function testAListMarkerInsideACommentOpensNoItemForTheHeadingBelowIt(): void
+    {
+        $summary = $this->page('<!--', '- hidden', '-->', '  ## In short', '', 'Summary.')->summary();
+
+        self::assertEquals(new MarkdownSummary(1, true), $summary);
+    }
+
+    public function testHashesIndentedFourSpacesOutsideAListStillContinueTheParagraph(): void
+    {
+        $summary = $this->page('# Title', '## In short', '', 'One two', '    ### three', '', '## Details')->summary();
+
+        self::assertEquals(new MarkdownSummary(3, true), $summary);
+    }
+
+    public function testAListItemOfProseStillHoldsItsSummaryWords(): void
+    {
+        $summary = $this->page('# Title', '## In short', '', '- One two.', '', '## Details')->summary();
+
+        self::assertEquals(new MarkdownSummary(2, true), $summary);
     }
 
     public function testProseThatStartsWithAPipeIsAParagraph(): void
@@ -266,11 +572,9 @@ final class MarkdownPageTest extends TestCase
         self::assertEquals(new MarkdownSummary(2, true), $summary);
     }
 
-    public function testAQuotedSummaryHeadingAfterATabIsRead(): void
+    public function testAQuotedSummaryHeadingAfterATabIsNotThePagesSummary(): void
     {
-        $summary = $this->page('# Title', ">\t## In short", '> One two.', '## Next')->summary();
-
-        self::assertEquals(new MarkdownSummary(2, true), $summary);
+        self::assertNull($this->page('# Title', ">\t## In short", '> One two.', '## Next')->summary());
     }
 
     public function testIndentedCodeInsideAListItemIsNotCounted(): void

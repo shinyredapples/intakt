@@ -1,5 +1,11 @@
 # Build clone
 
+## In short
+
+A build works in a fresh clone made from the project's bare mirror, never from the remote. The clone holds only main and the task's branch, plus the one commit a trusted task's `Source: <branch>@<sha>` line names. `intakt:build:clone` makes it and refuses, with no clone left behind, when the mirror, main, the branch or the source line is not as expected.
+
+## Details
+
 A build works in a fresh clone of the project made from its [bare mirror](mirror.md), never from the remote. The clone holds main and the task's branch and no other ref: no other branch, no tag, no remote and no remote-tracking ref, and no commit only another branch reaches. The one exception is a task's verified source: a `Source: <branch>@<sha>` line from a trusted author adds that one commit (and the commits it reaches) as `refs/source/<branch>`.
 
 `php bin/console intakt:build:clone <project> <branch> <directory> [--task=<file>] [--trusted-author]` (`MakeBuildCloneCommand`) calls the use case. `--task` names a file holding the task's text, which is read for a source line; without it the clone has no source. With `--trusted-author` the source line is honored. Without it a task that holds a source line gets one line `comment <text>` (the text is `MakeBuildCloneCommand::SOURCE_IGNORED`, saying the line is ignored because its author has no write access), however many source lines it holds, and the clone is made without a source. On success it prints `clone <directory>` and exits with 0; on a `ReportableFailure` (such as `BuildCloneNotMade`, `BranchNameRefused`, `ProjectNameRefused`, `SourceLineNotUnique` or `RepositoryAttributesRefused`) or Symfony's `IOException` (a task file that cannot be read, a missing file or a folder for example) it prints the message in an error block and exits with 1, and no clone is made. Any other exception (an `InvalidArgumentException`, for example, which marks a programming error) is left to the console, which prints it and exits with 1 as well.

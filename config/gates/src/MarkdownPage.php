@@ -8,14 +8,9 @@ final readonly class MarkdownPage
 {
     public const string QUOTE_MARKER = '/^ {0,3}>[ \t]?/';
 
-    // CommonMark: a closing run of hashes counts only after a space, so "In short###" is another heading.
-    private const string SUMMARY_HEADING = '/^ {0,3}#{1,6}[ \t]+In short(?:[ \t]+#*)?[ \t]*$/i';
-
     private const string CELL_BORDER = '/(?<!\\\\)\|/';
 
     public const string FRAMED_LINE = '/^[ \t]*\|.*(?<!\\\\)\|[ \t]*$/';
-
-    private const string WORD = '/[\p{L}\p{N}]/u';
 
     /** @var list<int> */
     private array $depths;
@@ -23,12 +18,27 @@ final readonly class MarkdownPage
     /** @var list<string> */
     private array $contents;
 
+    /** @var list<int> */
+    private array $quoteIndents;
+
+    /** @var list<string> */
+    private array $lines;
+
     /** @var array<int, MarkdownLineKind> */
     private array $kinds;
 
+    /** @var array<int, MarkdownLineKind> */
+    private array $fenced;
+
+    /** @var array<int, int> */
+    private array $fenceIndents;
+
+    /** @var array<int, string> */
+    private array $fencedItems;
+
     /**
-     * @param list<string> $blankedLines
-     * @param list<int>    $fencedLines
+     * @param list<string>       $blankedLines
+     * @param array<int, string> $fencedLines
      */
     public function __construct(
         public string $path,
@@ -37,17 +47,23 @@ final readonly class MarkdownPage
     ) {
         $depths = [];
         $contents = [];
+        $quoteIndents = [];
 
         foreach ($blankedLines as $line) {
             [$depths[], $contents[]] = $this->unquoted($line);
+            $quoteIndents[] = strspn($line, ' ');
         }
 
         $this->depths = $depths;
         $this->contents = $contents;
-        $kinds = new MarkdownLineKinds(new MarkdownListIndents())->of($depths, $contents, $this->tableRows());
-
-        // A blanked fence still holds content, so a fenced block before "In short" means the summary does not open the page.
-        $this->kinds = array_replace($kinds, array_intersect_key(array_fill_keys($fencedLines, MarkdownLineKind::Code), $kinds));
+        $this->quoteIndents = $quoteIndents;
+        $this->lines = $blankedLines;
+        $this->fenced = array_map(static fn (): MarkdownLineKind => MarkdownLineKind::Code, $fencedLines);
+        $indents = new MarkdownListIndents();
+        // Because a fence indented less than an item's content ends that item, its blanked lines keep their indentation for the list reading.
+        $this->fenceIndents = array_map($indents->indent(...), array_filter($fencedLines, static fn (string $line): bool => '' !== trim($line)));
+        $this->fencedItems = array_map(rtrim(...), array_filter($fencedLines, static fn (int $index): bool => '' !== trim($blankedLines[$index] ?? ''), ARRAY_FILTER_USE_KEY));
+        $this->kinds = $this->kindsOf($contents);
     }
 
     /**
@@ -90,13 +106,15 @@ final readonly class MarkdownPage
 
     public function summary(): ?MarkdownSummary
     {
-        foreach ($this->contents as $index => $content) {
-            if (MarkdownLineKind::Heading === $this->kinds[$index] && 1 === preg_match(self::SUMMARY_HEADING, $content)) {
-                return new MarkdownSummary($this->sectionWords($index), $this->opensPageAt($index));
-            }
-        }
+        $comments = new MarkdownComments($this->contents, $this->kinds, $this->depths, $this->lineKinds()->itemColumns($this->depths, $this->contents, $this->tableRows($this->contents)), $this->lines);
+        // Because a comment holds no Markdown, a list marker inside it opens no item that would take in the heading below it.
+        $shown = array_map(static fn (int $index, string $content): string => $comments->hides($index) ? '' : $content, array_keys($this->contents), $this->contents);
+        $kinds = $this->kindsOf($shown);
+        $headingsInItems = $this->lineKinds()->headingsInItems($this->depths, $shown, $this->tableRows($shown));
+        $itemColumns = $this->lineKinds()->itemColumns($this->depths, $shown, $this->tableRows($shown));
+        $shownComments = new MarkdownComments($this->contents, $kinds, $this->depths, $itemColumns, $this->lines);
 
-        return null;
+        return new MarkdownSummaryReader($this->depths, $this->contents, $kinds, $headingsInItems, $shownComments, $itemColumns)->summary();
     }
 
     /**
@@ -115,25 +133,45 @@ final readonly class MarkdownPage
     }
 
     /**
+     * @param list<string> $contents
+     *
+     * @return array<int, MarkdownLineKind>
+     */
+    private function kindsOf(array $contents): array
+    {
+        $kinds = $this->lineKinds()->of($this->depths, $contents, $this->tableRows($contents));
+
+        // A blanked fence still holds content, so a fenced block before "In short" means the summary does not open the page.
+        return array_replace($kinds, array_intersect_key($this->fenced, $kinds));
+    }
+
+    private function lineKinds(): MarkdownLineKinds
+    {
+        return new MarkdownLineKinds(new MarkdownListIndents(), $this->quoteIndents, $this->fenceIndents, $this->fencedItems);
+    }
+
+    /**
+     * @param list<string> $contents
+     *
      * @return array<int, true>
      */
-    private function tableRows(): array
+    private function tableRows(array $contents): array
     {
         $rows = [];
 
-        foreach (array_keys($this->contents) as $index) {
+        foreach ($contents as $index => $content) {
             if (isset($rows[$index])) {
                 continue;
             }
 
-            if ($this->startsATable($index)) {
-                $rows += $this->tableFrom($index);
+            if ($this->startsATable($contents, $index)) {
+                $rows += $this->tableFrom($contents, $index);
 
                 continue;
             }
 
             // A framed line without a delimiter row marks only itself, so the prose after a one-row highlights fragment still counts.
-            if (1 === preg_match(self::FRAMED_LINE, $this->contents[$index]) && 0 === preg_match(MarkdownLineKinds::INDENTED_CODE, $this->contents[$index])) {
+            if (1 === preg_match(self::FRAMED_LINE, $content) && 0 === preg_match(MarkdownLineKinds::INDENTED_CODE, $content)) {
                 $rows[$index] = true;
             }
         }
@@ -155,7 +193,7 @@ final readonly class MarkdownPage
 
         $text = trim(preg_replace('/\s+/u', ' ', implode(' ', $lines)) ?? '');
 
-        return [...$paragraphs, new MarkdownParagraph($text, $this->wordsIn($text), $start + 1)];
+        return [...$paragraphs, new MarkdownParagraph($text, new MarkdownWords()->in($text), $start + 1)];
     }
 
     private function textOf(int $index): string
@@ -167,75 +205,41 @@ final readonly class MarkdownPage
 
     private function wordsOfLine(int $index): int
     {
-        return MarkdownLineKind::Code === $this->kinds[$index] ? 0 : $this->wordsIn($this->textOf($index));
-    }
-
-    private function sectionWords(int $heading): int
-    {
-        $level = $this->headingLevel($heading);
-        $words = 0;
-
-        foreach (array_slice($this->kinds, $heading + 1, preserve_keys: true) as $index => $kind) {
-            // Only a heading outside a quote ends the section, so an oversized summary cannot hide behind a quoted heading.
-            if (MarkdownLineKind::Heading === $kind && 0 === $this->depths[$index] && $this->headingLevel($index) <= $level) {
-                break;
-            }
-
-            $words += $this->wordsOfLine($index);
-        }
-
-        return $words;
-    }
-
-    private function opensPageAt(int $heading): bool
-    {
-        $before = array_values(array_filter(
-            array_slice($this->kinds, 0, $heading),
-            static fn (MarkdownLineKind $kind): bool => MarkdownLineKind::Blank !== $kind,
-        ));
-
-        return [] === $before || [MarkdownLineKind::Heading] === $before;
-    }
-
-    private function startsATable(int $header): bool
-    {
-        $delimiter = $header + 1;
-
-        if (!isset($this->contents[$delimiter]) || $this->depths[$header] !== $this->depths[$delimiter]) {
-            return false;
-        }
-
-        return 1 === preg_match(self::CELL_BORDER, $this->contents[$header])
-            && !$this->startsABlock($this->contents[$header])
-            && 0 === preg_match(MarkdownLineKinds::INDENTED_CODE, $this->contents[$header])
-            && 1 === preg_match(self::CELL_BORDER, $this->contents[$delimiter])
-            && new MarkdownDelimiterRow()->delimits($this->contents[$header], $this->contents[$delimiter]);
+        return MarkdownLineKind::Code === $this->kinds[$index] ? 0 : new MarkdownWords()->in($this->textOf($index));
     }
 
     /**
+     * @param list<string> $contents
+     */
+    private function startsATable(array $contents, int $header): bool
+    {
+        $delimiter = $header + 1;
+
+        if (!isset($contents[$delimiter]) || $this->depths[$header] !== $this->depths[$delimiter]) {
+            return false;
+        }
+
+        return 1 === preg_match(self::CELL_BORDER, $contents[$header])
+            && !$this->startsABlock($contents[$header])
+            && 0 === preg_match(MarkdownLineKinds::INDENTED_CODE, $contents[$header])
+            && 1 === preg_match(self::CELL_BORDER, $contents[$delimiter])
+            && new MarkdownDelimiterRow()->delimits($contents[$header], $contents[$delimiter]);
+    }
+
+    /**
+     * @param list<string> $contents
+     *
      * @return array<int, true>
      */
-    private function tableFrom(int $header): array
+    private function tableFrom(array $contents, int $header): array
     {
         $rows = [$header => true, $header + 1 => true];
 
-        for ($row = $header + 2; $this->continuesTable($header, $row); ++$row) {
+        for ($row = $header + 2; $this->continuesTable($contents, $header, $row); ++$row) {
             $rows[$row] = true;
         }
 
         return $rows;
-    }
-
-    private function wordsIn(string $text): int
-    {
-        $tokens = preg_split('/\s+/u', trim($text), flags: PREG_SPLIT_NO_EMPTY);
-
-        return false === $tokens ? 0 : count(array_filter($tokens, static fn (string $token): bool => 1 === preg_match(self::WORD, $token)));
-    }
-
-    private function headingLevel(int $index): int
-    {
-        return 1 === preg_match(MarkdownLineKinds::HEADING, $this->contents[$index], $marks) ? strlen($marks[1]) : 0;
     }
 
     private function startsABlock(string $content): bool
@@ -243,9 +247,12 @@ final readonly class MarkdownPage
         return 1 === preg_match(MarkdownLineKinds::HEADING, $content) || 1 === preg_match(MarkdownLineKinds::LIST_ITEM, $content);
     }
 
-    private function continuesTable(int $header, int $row): bool
+    /**
+     * @param list<string> $contents
+     */
+    private function continuesTable(array $contents, int $header, int $row): bool
     {
-        if (!isset($this->contents[$row]) || '' === trim($this->contents[$row])) {
+        if (!isset($contents[$row]) || '' === trim($contents[$row])) {
             return false;
         }
 
@@ -254,6 +261,6 @@ final readonly class MarkdownPage
             return false;
         }
 
-        return !$this->startsABlock($this->contents[$row]) && 0 === preg_match(MarkdownLineKinds::THEMATIC_BREAK, $this->contents[$row]);
+        return !$this->startsABlock($contents[$row]) && 0 === preg_match(MarkdownLineKinds::THEMATIC_BREAK, $contents[$row]);
     }
 }

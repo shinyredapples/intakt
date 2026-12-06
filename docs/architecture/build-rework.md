@@ -1,5 +1,13 @@
 # Rework of a sent-back pull request
 
+## In short
+
+`intakt:build:rework <project> <number>` decides whether a pull request may be reworked. It checks, in order, that the pull request is open, that this install opened it (its own `created` row, never the forge's author), that its head was sent back by failed CI or a change request, and that it has had fewer than 3 accepted runs.
+
+It records every decision in the ledger. For an accepted one it assembles the builder's input, builds on the pull request's branch and pushes the new head to it. It opens no pull request and merges, reviews, labels or schedules nothing.
+
+## Details
+
 Issues #4394, #4395 and #4396, parts 1 to 3 of #1817. `intakt:build:rework <project> <number> --remote=<remote> --directory=<folder> --image=<image>` decides whether a pull request this install opened may be reworked, counts the accepted runs per pull request and records every decision in the ledger. For an accepted one it assembles the builder's input (see [The builder input](#the-builder-input)), builds on the pull request's branch and pushes the new head to it (see [The rework run](#the-rework-run)).
 
 Nothing here opens a pull request, merges, reviews, labels or schedules anything; the command runs only when an operator starts it.

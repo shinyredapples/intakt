@@ -86,19 +86,30 @@ final readonly class DocsGate implements Gate
         $findings = [];
 
         foreach ($pages as $path => $page) {
-            $allowed = [];
-
-            // A listed key allows only its first paragraph on the page, so copying an oversized paragraph cannot add violations.
-            foreach ($page->paragraphs() as $paragraph) {
-                $key = $paragraph->key();
-                $findings[] = $this->paragraphFinding($path, $paragraph, isset($allowed[$key]) ? null : $list->paragraphCeiling($path, $key));
-                $allowed[$key] = true;
-            }
-
+            array_push($findings, ...$this->paragraphFindings($list, $path, $page));
             $findings[] = $this->limits->limitsPage($path) ? $this->pageFinding($path, $page->words(), $list->pageCeiling($path)) : '';
+            $findings[] = $this->limits->asksForSummary($path, $page) && !$list->listsSummary($path) ? $this->summaryFinding($path, $page) : '';
         }
 
         return array_values(array_filter($findings, static fn (string $finding): bool => '' !== $finding));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function paragraphFindings(DocsRatchetList $list, string $path, MarkdownPage $page): array
+    {
+        $findings = [];
+        $allowed = [];
+
+        // A listed key allows only its first paragraph on the page, so copying an oversized paragraph cannot add violations.
+        foreach ($page->paragraphs() as $paragraph) {
+            $key = $paragraph->key();
+            $findings[] = $this->paragraphFinding($path, $paragraph, isset($allowed[$key]) ? null : $list->paragraphCeiling($path, $key));
+            $allowed[$key] = true;
+        }
+
+        return $findings;
     }
 
     /**
@@ -123,7 +134,7 @@ final readonly class DocsGate implements Gate
             return [];
         }
 
-        $base = DocsRatchetList::fromJson($baseList);
+        $base = DocsRatchetList::fromTargetJson($baseList);
 
         if (!$base instanceof DocsRatchetList) {
             return [DocsRatchetList::PATH.' on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'];
@@ -158,6 +169,24 @@ final readonly class DocsGate implements Gate
         return null === $ceiling
             ? $where.'the limit of '.DocsLimits::PAGE_WORDS.' words per page in '.$this->limits->limitedFolders().'; split it into pages or cut words'
             : $where.'its ceiling of '.$ceiling.' words in '.DocsRatchetList::PATH.' and the limit of '.DocsLimits::PAGE_WORDS.' words per page; cut it to at most '.$ceiling.' words';
+    }
+
+    private function summaryFinding(string $path, MarkdownPage $page): string
+    {
+        $summary = $page->summary();
+
+        if ($summary?->fits(DocsLimits::SUMMARY_WORDS) ?? false) {
+            return '';
+        }
+
+        $problem = match (true) {
+            !$summary instanceof MarkdownSummary => 'has no "In short" section',
+            !$summary->opensPage => 'does not open with its "In short" section',
+            0 === $summary->words => 'has an "In short" section without visible text',
+            default => 'has an "In short" section of '.$summary->words.' words, over the limit of '.DocsLimits::SUMMARY_WORDS,
+        };
+
+        return $path.': page of '.$page->words().' words '.$problem.'; a page in '.DocsLimits::SUMMARIZED_FOLDER.' over '.DocsLimits::PAGE_WORDS.' words opens with "## In short" right below its title, holding 1 to '.DocsLimits::SUMMARY_WORDS.' words of visible text, so add it there or cut it to '.DocsLimits::SUMMARY_WORDS.' words';
     }
 
     // Because a failed read must not pass as a missing list, the tree is listed first and only a list it lacks counts as absent.

@@ -27,6 +27,10 @@ final readonly class UnneededDocsEntries
             $findings[] = $this->pageFinding($path, $ceiling, $pages[$path] ?? null);
         }
 
+        foreach ($list->summaries ?? [] as $path) {
+            $findings[] = $this->summaryFinding($path, $pages[$path] ?? null);
+        }
+
         return array_map(static fn (string $finding): string => DocsRatchetList::PATH.': '.$finding, array_values(array_filter($findings, static fn (string $finding): bool => '' !== $finding)));
     }
 
@@ -73,6 +77,21 @@ final readonly class UnneededDocsEntries
         }
 
         return $ceiling > $words ? 'page '.$path.' lists '.$ceiling.' words but has '.$words.'; lower it to '.$words : '';
+    }
+
+    private function summaryFinding(string $path, ?MarkdownPage $page): string
+    {
+        $entry = 'summary entry '.$path;
+
+        if (!$page instanceof MarkdownPage) {
+            return $entry.': the page no longer exists; remove its entry';
+        }
+
+        if (!$this->limits->asksForSummary($path, $page)) {
+            return $entry.': only a page in '.DocsLimits::SUMMARIZED_FOLDER.' over '.DocsLimits::PAGE_WORDS.' words needs a summary and this one has '.$page->words().'; remove its entry';
+        }
+
+        return ($page->summary()?->fits(DocsLimits::SUMMARY_WORDS) ?? false) ? $entry.': the page now opens with an "In short" section within '.DocsLimits::SUMMARY_WORDS.' words; remove its entry' : '';
     }
 
     private function paragraphFinding(string $entry, int $ceiling, ?int $words): string
