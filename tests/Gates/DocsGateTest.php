@@ -8,7 +8,10 @@ use Intakt\Gates\DocsGate;
 use Intakt\Gates\DocsLimits;
 use Intakt\Gates\DocsListGrowth;
 use Intakt\Gates\DocsRatchetFiles;
+use Intakt\Gates\DocsRatchetLayout;
 use Intakt\Gates\DocsRatchetList;
+use Intakt\Gates\DocsRatchetPageFile;
+use Intakt\Gates\DocsRatchetValues;
 use Intakt\Gates\FencedCodeBlocks;
 use Intakt\Gates\MarkdownCodeBlocks;
 use Intakt\Gates\MarkdownDelimiterRow;
@@ -28,6 +31,9 @@ use PHPUnit\Framework\Attributes\UsesClass;
 
 #[CoversClass(DocsGate::class)]
 #[CoversClass(DocsRatchetList::class)]
+#[CoversClass(DocsRatchetPageFile::class)]
+#[CoversClass(DocsRatchetValues::class)]
+#[CoversClass(DocsRatchetLayout::class)]
 #[CoversClass(DocsRatchetFiles::class)]
 #[CoversClass(UnneededDocsEntries::class)]
 #[CoversClass(DocsLimits::class)]
@@ -473,7 +479,7 @@ final class DocsGateTest extends SandboxTestCase
     public function testAnotherCleanupIssueAgainstTheTargetBranchFails(): void
     {
         $sandbox = $this->changeOnAMainWithTheGate();
-        $this->writeList($sandbox, $this->listedParagraph(), [], '#2');
+        $this->writeCleanup($sandbox, '#2');
         $sandbox->commitAll('chore: swap the cleanup issue');
 
         self::assertSame(['ratchet/docs/cleanup.json: the cleanup issue changed from #1 to #2; the list may only shrink, so keep #1'], $sandbox->gateResult($this->gate(), 'main')->findings);
@@ -661,15 +667,15 @@ final class DocsGateTest extends SandboxTestCase
         return json_encode(['cleanup' => '#1', 'paragraphs' => (object) $paragraphs, 'pages' => (object) $pages], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
     }
 
-    // Replaces the whole list: one file per listed page and the cleanup file.
+    // Because a test changes the list as a whole, the old files go before the new ones are written.
     /**
      * @param array<string, array<string, int>> $paragraphs
      * @param array<string, int>                $pages
      */
-    private function writeList(Sandbox $sandbox, array $paragraphs, array $pages = [], string $cleanup = '#1'): void
+    private function writeList(Sandbox $sandbox, array $paragraphs, array $pages = []): void
     {
         $sandbox->run('rm', '-rf', 'ratchet/docs');
-        $sandbox->write('ratchet/docs/cleanup.json', json_encode(['cleanup' => $cleanup], JSON_THROW_ON_ERROR));
+        $this->writeCleanup($sandbox, '#1');
 
         foreach (array_unique([...array_keys($paragraphs), ...array_keys($pages)]) as $page) {
             $entries = [];
@@ -684,6 +690,11 @@ final class DocsGateTest extends SandboxTestCase
 
             $sandbox->write('ratchet/docs/'.$page.'.json', json_encode($entries, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
         }
+    }
+
+    private function writeCleanup(Sandbox $sandbox, string $issue): void
+    {
+        $sandbox->write('ratchet/docs/cleanup.json', json_encode(['cleanup' => $issue], JSON_THROW_ON_ERROR));
     }
 
     private function key(string $text): string

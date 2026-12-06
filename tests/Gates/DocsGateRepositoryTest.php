@@ -8,7 +8,10 @@ use Intakt\Gates\DocsGate;
 use Intakt\Gates\DocsLimits;
 use Intakt\Gates\DocsListGrowth;
 use Intakt\Gates\DocsRatchetFiles;
+use Intakt\Gates\DocsRatchetLayout;
 use Intakt\Gates\DocsRatchetList;
+use Intakt\Gates\DocsRatchetPageFile;
+use Intakt\Gates\DocsRatchetValues;
 use Intakt\Gates\FencedCodeBlocks;
 use Intakt\Gates\MarkdownCodeBlocks;
 use Intakt\Gates\MarkdownDelimiterRow;
@@ -29,6 +32,9 @@ use PHPUnit\Framework\TestCase;
 
 #[CoversClass(DocsGate::class)]
 #[CoversClass(DocsRatchetList::class)]
+#[UsesClass(DocsRatchetPageFile::class)]
+#[UsesClass(DocsRatchetValues::class)]
+#[UsesClass(DocsRatchetLayout::class)]
 #[UsesClass(DocsRatchetFiles::class)]
 #[CoversClass(UnneededDocsEntries::class)]
 #[UsesClass(DocsLimits::class)]

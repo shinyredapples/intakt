@@ -7,27 +7,21 @@ namespace Intakt\Gates;
 use FilesystemIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use SplFileInfo;
 
 final readonly class DocsRatchetFiles
 {
+    // Because the files are keyed by repository path, a page file is told from the cleanup file by name alone.
     /**
-     * @return array<string, string> the content of each list file by repository path
+     * @return array<string, string>
      */
     public function inTree(string $root): array
     {
         $files = [];
         $directory = $root.'/'.rtrim(DocsRatchetList::DIRECTORY, '/');
 
-        if (is_dir($directory) && !is_link($directory)) {
-            $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS));
-
-            foreach ($iterator as $file) {
-                $path = substr((string) $file, strlen($root) + 1);
-
-                if (is_file((string) $file) && !is_link((string) $file)) {
-                    $files[$path] = (string) file_get_contents((string) $file);
-                }
-            }
+        foreach (is_dir($directory) && !is_link($directory) ? $this->entriesUnder($directory) : [] as $entry) {
+            $files[substr($entry->getPathname(), strlen($root) + 1)] = (string) file_get_contents($entry->getPathname());
         }
 
         $legacy = $root.'/'.DocsRatchetList::PATH;
@@ -66,5 +60,21 @@ final readonly class DocsRatchetFiles
         }
 
         return $files;
+    }
+
+    /**
+     * @return list<SplFileInfo>
+     */
+    private function entriesUnder(string $directory): array
+    {
+        $entries = [];
+
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS)) as $entry) {
+            if ($entry instanceof SplFileInfo && $entry->isFile() && !$entry->isLink()) {
+                $entries[] = $entry;
+            }
+        }
+
+        return $entries;
     }
 }

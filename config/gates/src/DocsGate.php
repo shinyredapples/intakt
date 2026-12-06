@@ -141,7 +141,7 @@ final readonly class DocsGate implements Gate
 
         return null === $ceiling
             ? $where.'the limit of '.DocsLimits::PARAGRAPH_WORDS.' words per paragraph; split it or cut words'
-            : $where.'its ceiling of '.$ceiling.' words in '.$list?->fileOf($path).' and the limit of '.DocsLimits::PARAGRAPH_WORDS.' words per paragraph; split it or cut words to at most '.$ceiling;
+            : $where.'its ceiling of '.$ceiling.' words in '.$list->fileOf($path).' and the limit of '.DocsLimits::PARAGRAPH_WORDS.' words per paragraph; split it or cut words to at most '.$ceiling;
     }
 
     private function pageFinding(string $path, int $words, DocsRatchetList $list): string

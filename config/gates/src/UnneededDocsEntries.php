@@ -33,24 +33,6 @@ final readonly class UnneededDocsEntries
     }
 
     /**
-     * @param list<string> $findings
-     *
-     * @return list<string>
-     */
-    private function named(DocsRatchetList $list, string $path, array $findings): array
-    {
-        return array_map(static fn (string $finding): string => $list->fileOf($path).': '.$finding, array_values(array_filter($findings, static fn (string $finding): bool => '' !== $finding)));
-    }
-
-    // Because a renamed page leaves its file behind, the finding says where the file belongs.
-    private function missingPage(string $path, DocsRatchetList $list): string
-    {
-        return $list->legacy
-            ? 'page '.$path.' no longer exists; remove its entry'
-            : 'page '.$path.' no longer exists; delete this file, or move it to the new path of the page if it was renamed';
-    }
-
-    /**
      * @param array<int|string, int> $keys
      *
      * @return list<string>
@@ -70,6 +52,24 @@ final readonly class UnneededDocsEntries
         }
 
         return array_values(array_filter($findings, static fn (string $finding): bool => '' !== $finding));
+    }
+
+    // Because a renamed page leaves its file behind, the finding says where the file belongs.
+    private function missingPage(string $path, DocsRatchetList $list): string
+    {
+        return DocsRatchetLayout::Legacy === $list->layout
+            ? 'page '.$path.' no longer exists; remove its entry'
+            : 'page '.$path.' no longer exists; delete this file, or move it to the new path of the page if it was renamed';
+    }
+
+    /**
+     * @param list<string> $findings
+     *
+     * @return list<string>
+     */
+    private function named(DocsRatchetList $list, string $path, array $findings): array
+    {
+        return array_map(static fn (string $finding): string => $list->fileOf($path).': '.$finding, array_values(array_filter($findings, static fn (string $finding): bool => '' !== $finding)));
     }
 
     private function pageFinding(string $path, int $ceiling, MarkdownPage $page): string
