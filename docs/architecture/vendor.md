@@ -60,7 +60,7 @@ It turns any other `RetryableExceptionInterface` (such as a `ServerException`) i
 
 At the limit (`intakt.vendor_account_parallel_calls` in `config/services.yaml`, 3) it throws `Plugin/Vendor/Contract/VendorAccountBusy` before reserving any usage, and the place is released when the review ends or fails.
 
-`SymfonyAiVendor` turns `EveryAccountCoolingDown` into `ProviderRateLimited` with its wait (the exception stays its cause, so `AccountLimitedVendor` reads that wait, which includes a pinned router provider's pause, before the model's own windows), `EveryProviderOut` into `Plugin/Vendor/Contract/NoProviderLeft` (the message is the reason) and an `AuthenticationException`, `EveryKeyRejected` included, into `ProviderRejectedTheKey` (no provider text).
+`SymfonyAiVendor` turns `EveryAccountCoolingDown` into `ProviderRateLimited` with its wait (the exception stays in its cause chain, so `AccountLimitedVendor` reads that wait, which includes a pinned router provider's pause, before the model's own windows; one made with `EveryAccountCoolingDown::afterFailures()` is wrapped in a `ProviderFailedTransiently` first, so `ProviderRateLimited::followsATransientFailure()` holds), `EveryProviderOut` into `Plugin/Vendor/Contract/NoProviderLeft` (the message is the reason) and an `AuthenticationException`, `EveryKeyRejected` included, into `ProviderRejectedTheKey` (no provider text).
 
 The substitute is the chosen model and its provider when `ResolvedModel::isTheSameModelAs()` says it is not the tier's own model (`TierResolver::configured()`; another model on the tier's own provider counts, a pinned fallback of the same model does not, so a disabled own provider counts too), never read from text.
 
