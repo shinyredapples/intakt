@@ -12,6 +12,7 @@ use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
+use Intakt\Core\Lanes\Domain\ProjectsWithAShare;
 use Intakt\Core\Lanes\Domain\ShareStanding;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\BuildStarts;
@@ -49,7 +50,7 @@ final readonly class FillBuildSlotHandler
     ) {
     }
 
-    // Each pick comes from nextWork(), so the work source's checks before a pick (write access, a changed item, a failure) hold for every task a slot takes. The message's project does not choose the work: every project with a share is asked, in the order of the week's standing.
+    // Each pick comes from nextWork(), so the work source's checks before a pick (write access, a changed item, a failure) hold for every task a slot takes. The message's project does not choose the work: every project with a share is asked, urgent work goes first and the week's standing orders the rest.
     public function __invoke(FillBuildSlot $command): void
     {
         if ($command->slot < 1 || $command->slot > $this->slotCount) {
@@ -77,10 +78,10 @@ final readonly class FillBuildSlotHandler
         }
     }
 
-    // An outranked claim means another slot committed a start after this walk read the order, or the week turned and its standing started again from nothing. One walk per slot and one for the week turning cover the usual case; a slot that is freed and started again meanwhile can outrank the fill once more, so a fill still outranked after them gives the message back to Messenger instead of acknowledging it while eligible work waits.
+    // An outranked claim means another slot committed a start after this walk read the order, the week turned and its standing started again from nothing, or a project whose urgent task another slot took offers only other work while a second project still offers urgent work. One walk per slot and one for the week turning cover the usual case; a slot that is freed and started again meanwhile can outrank the fill once more, so a fill still outranked after them gives the message back to Messenger instead of acknowledging it while eligible work waits.
     private function fill(FillBuildSlot $command): void
     {
-        $contenders = $this->projectsWithAShare();
+        $contenders = ProjectsWithAShare::of($this->shares);
         $walksAtMost = $this->slotCount + 1;
 
         for ($walks = 0; [] !== $contenders; ++$walks) {
@@ -92,18 +93,7 @@ final readonly class FillBuildSlotHandler
         }
     }
 
-    // Shares are keyed by name, and PHP turns a name made of digits into an integer key, so the names are made text again.
-    /**
-     * @return list<string>
-     */
-    private function projectsWithAShare(): array
-    {
-        $shared = array_filter($this->shares, static fn (int $share): bool => $share > 0);
-
-        return array_map(strval(...), array_keys($shared));
-    }
-
-    // An outranked claim keeps the projects not found empty, because they still have work and the next walk orders them again by the starts committed since.
+    // A slot already filled asks no project, so the extra fills queued for one slot (one per project) cost nothing once one of them took it. An outranked claim keeps the projects not found empty, because they still have work and the next walk orders them again by the starts committed since.
     /**
      * @param list<string> $contenders
      *
@@ -111,59 +101,78 @@ final readonly class FillBuildSlotHandler
      */
     private function contendersLeftAfterAWalk(int $slot, array $contenders): array
     {
-        $order = ShareStanding::of($this->shares, $this->starts->thisWeek($this->clock->now()), $contenders)->order();
+        if (!$this->slots->isFree($slot)) {
+            return [];
+        }
 
-        foreach ($order as $project) {
-            $claim = $this->fillFromTheProject(new FillBuildSlot($project, $slot), $contenders);
+        $walk = $this->walkAsking($slot, ShareStanding::of($this->shares, $this->starts->thisWeek($this->clock->now()), $contenders)->order());
+
+        foreach ($walk->urgentFirst() as $project) {
+            $claim = $this->fillFromTheProject($project, $walk);
             if (Claim::Lost !== $claim) {
-                return Claim::Taken === $claim ? [] : $contenders;
+                return Claim::Taken === $claim ? [] : $walk->contenders;
             }
 
-            $contenders = array_values(array_diff($contenders, [$project]));
+            $walk = $walk->without($project);
         }
 
         return [];
     }
 
-    // A slot that another worker filled meanwhile counts as taken, so no other project is asked for it.
+    // Every contender is asked once before any claim, because only its pick tells whether it offers urgent work.
     /**
-     * @param list<string> $contenders
+     * @param list<string> $order
      */
-    private function fillFromTheProject(FillBuildSlot $fill, array $contenders): Claim
+    private function walkAsking(int $slot, array $order): Walk
     {
-        $passedOver = new PassedOverTasks(...$this->tasks->notWaiting($fill->project));
+        $firstPicks = [];
+        $passedOver = [];
 
-        while ($this->slots->isFree($fill->slot)) {
-            $task = $this->workSource->nextWork($fill->project, WorkerState::Free, $passedOver)->task;
+        foreach ($order as $project) {
+            $passedOver[$project] = new PassedOverTasks(...$this->tasks->notWaiting($project));
+            $firstPicks[$project] = $this->workSource->nextWork($project, WorkerState::Free, $passedOver[$project])->task;
+        }
 
+        return new Walk($slot, $order, $firstPicks, $passedOver);
+    }
+
+    // A slot that another worker filled meanwhile counts as taken, so no other project is asked for it. The walk's first pick is claimed first, so the work source is not asked twice for it.
+    private function fillFromTheProject(string $project, Walk $walk): Claim
+    {
+        $passedOver = $walk->passedOverBy($project);
+        $task = $walk->firstPickOf($project);
+
+        while ($this->slots->isFree($walk->slot)) {
             // A source that offers a passed-over task again would loop for ever, so the project offers nothing instead.
             if (!$task instanceof Task || $passedOver->contains($task->number)) {
                 return Claim::Lost;
             }
 
-            $claim = $this->claimed($fill, $task, $contenders);
+            if ($walk->holdsUrgentWorkOfAnother($project, $task)) {
+                return Claim::Outranked;
+            }
+
+            $claim = $this->claimed(new FillBuildSlot($project, $walk->slot), $task, $walk);
             if (Claim::Lost !== $claim) {
                 return $claim;
             }
 
             $passedOver = $passedOver->with($task->number);
+            $task = $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task;
         }
 
         return Claim::Taken;
     }
 
     // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal.
-    /**
-     * @param list<string> $contenders
-     */
-    private function claimed(FillBuildSlot $fill, Task $task, array $contenders): Claim
+    private function claimed(FillBuildSlot $fill, Task $task, Walk $walk): Claim
     {
         $this->tasks->record($fill->project, $task->number);
         $claim = Claim::Lost;
 
         try {
-            $this->slots->inOneTransaction(function () use ($fill, $task, $contenders, &$claim): bool {
-                $claim = $this->startHoldingTheSlot($fill, $task, $contenders);
+            $this->slots->inOneTransaction(function () use ($fill, $task, $walk, &$claim): bool {
+                $claim = $this->startHoldingTheSlot($fill, $task, $walk);
 
                 return Claim::Taken === $claim;
             });
@@ -175,10 +184,7 @@ final readonly class FillBuildSlotHandler
     }
 
     // The admission lock comes first, so a claim never holds a branch's unique index entry while it waits for the admission row: otherwise slot 1, whose own row is the admission row, could wait on that entry while its holder waits on slot 1, a deadlock. On SQLite the lock writes nothing, so the claim is still the first statement and takes the write lock that keeps another slot's commit from landing between the read of the task and the claim. Both come before any plain read, so the standing is read after the claim before it committed. Anything but Taken rolls the slot's claim back.
-    /**
-     * @param list<string> $contenders
-     */
-    private function startHoldingTheSlot(FillBuildSlot $fill, Task $task, array $contenders): Claim
+    private function startHoldingTheSlot(FillBuildSlot $fill, Task $task, Walk $walk): Claim
     {
         $this->slots->lockAdmission();
         if (!$this->slots->claim($fill->slot, Branch::of($fill->project, $task->number, $task->reworkBranch), $task->number)) {
@@ -191,7 +197,7 @@ final readonly class FillBuildSlotHandler
             return Claim::Lost;
         }
 
-        if (!$this->confirmStillFurthestBehind($fill->project, $contenders)) {
+        if (!$this->confirmStillFurthestBehind($fill->project, $walk->admitting($task))) {
             return Claim::Outranked;
         }
 
