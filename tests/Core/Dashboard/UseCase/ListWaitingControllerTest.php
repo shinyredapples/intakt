@@ -118,6 +118,30 @@ final class ListWaitingControllerTest extends DashboardPageTestCase
         self::assertNull($page->filter('.wait-item a[href]')->attr('target'));
     }
 
+    public function testAHandedOverTaskIsAWaitingItemOfItsProjectWithItsCause(): void
+    {
+        $this->noticesAre();
+        $this->ledger->handOverTask('alpha', 7, 'review_cycles');
+
+        $item = $this->browser->request('GET', '/waiting')->filter('.wait-item');
+
+        self::assertCount(1, $item);
+        self::assertSame('Issue 7 of alpha was handed over to you (review_cycles)', $item->filter('h2.wait-lead')->text());
+        self::assertSame('Developer', $item->filter('.meta span')->first()->text());
+        self::assertStringContainsString('alpha', $item->filter('.meta')->text());
+        self::assertStringNotContainsString('All projects', $item->filter('.meta')->text());
+        self::assertSame('See the task on the board', $item->filter('a.wait-act.primary b')->text());
+    }
+
+    public function testAHandedOverTaskBuiltAgainLeavesThePage(): void
+    {
+        $this->noticesAre();
+        $this->ledger->handOverTask('alpha', 7, 'review_cycles');
+        $this->ledger->passBuildStep('alpha', '7', 'build_job');
+
+        self::assertCount(0, $this->browser->request('GET', '/waiting')->filter('.wait-item'));
+    }
+
     public function testTheOldestNoticeComesFirst(): void
     {
         $this->noticesAre(

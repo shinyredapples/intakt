@@ -226,6 +226,23 @@ final class InstanceDatabaseTest extends KernelTestCase
         self::assertTrue($this->records()->holdsReviewer('current-reviewer'));
     }
 
+    public function testAMessageAWorkerTookKeepsTheQueueBusyUntilItIsAcknowledged(): void
+    {
+        $this->queue->send(new Envelope(new stdClass()));
+        $taken = iterator_to_array($this->queue->get());
+        $whileRunning = $this->records()->holdsNoMessage();
+        array_walk($taken, $this->queue->ack(...));
+
+        self::assertSame([false, true], [$whileRunning, $this->records()->holdsNoMessage()]);
+    }
+
+    public function testAMessageInTheFailureQueueLeavesTheQueueEmpty(): void
+    {
+        new DoctrineTransport(new QueueConnection(['queue_name' => 'failed'], $this->connection), $this->serializer)->send(new Envelope(new stdClass()));
+
+        self::assertTrue($this->records()->holdsNoMessage());
+    }
+
     protected function setUp(): void
     {
         $this->serializer = self::getContainer()->get('messenger.default_serializer');

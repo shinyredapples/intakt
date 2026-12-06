@@ -34,12 +34,16 @@ final readonly class ListReviewsController
     // The project only chooses the top bar filter: every row stays on the page, so the filter can switch to any project it offers.
     public function __invoke(Request $request, #[MapQueryParameter] ?string $project = null): Response
     {
+        // Handed to the shell as project_names, because the filter would otherwise read the same ledger rows a second time on every load.
+        $names = $this->filterProjects->names();
+
         return new Response($this->pages->render($request, 'dashboard/reviews.html.twig', [
             'reviews' => $this->rows(),
             'failing' => $this->failingHeads->now(),
             'forge_budgets' => $this->forgeBudgets->thisHour(),
             'linked_project' => $project,
-            'project_trail' => $this->listed($project),
+            'project_trail' => $this->listed($project, $names),
+            'project_names' => $names,
         ]));
     }
 
@@ -54,8 +58,11 @@ final readonly class ListReviewsController
     }
 
     // A name the install does not list is no option of the filter, which then shows every project, so no breadcrumb or rail mark may name it.
-    private function listed(?string $project): ?string
+    /**
+     * @param list<string> $names
+     */
+    private function listed(?string $project, array $names): ?string
     {
-        return in_array($project, $this->filterProjects->names(), true) ? $project : null;
+        return in_array($project, $names, true) ? $project : null;
     }
 }

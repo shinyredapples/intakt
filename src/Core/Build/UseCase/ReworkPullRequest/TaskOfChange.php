@@ -33,14 +33,14 @@ final readonly class TaskOfChange
      */
     public function taskOf(ReworkRequest $request, OpenChange $change): ListedIssue
     {
-        $number = $this->taskNumberOf($request->project, $change);
+        $number = $this->numberOf($request->project, $change);
         $task = null === $number ? null : $this->issues->readOpen($request->project, $number);
 
         return $task instanceof ListedIssue ? $task : throw ReworkInputNotAssembled::noTask($request);
     }
 
     // The newest matching row, because a later run of the task is the one that last opened or updated the pull request.
-    private function taskNumberOf(string $project, OpenChange $change): ?int
+    public function numberOf(string $project, OpenChange $change): ?int
     {
         $number = null;
         $mentions = new Mentions('"step":'.json_encode(BuildStep::PullRequest->value, JSON_THROW_ON_ERROR));
