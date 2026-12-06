@@ -270,7 +270,7 @@ final readonly class PushBranch implements BranchPush
         $alreadyThere = $remoteTip === $head;
 
         $ref = self::BRANCHES.$request->branch;
-        // Leased on the tip this push read, empty for a branch that was absent, because a plain push would recreate a branch deleted after the read and git checks the lease against the ref it updates.
+        // Leased on the tip read (empty when absent), because a plain push would recreate a branch deleted after the read.
         $exitCode = $alreadyThere ? 0 : $this->git->exitCodeAtRemote($request->repository, ['push', '--quiet', '--force-with-lease='.$ref.':'.($remoteTip ?? ''), '--', $request->remote, $head.':'.$ref]);
 
         if (0 !== $exitCode) {

@@ -221,7 +221,7 @@ final readonly class MakeBuildClone
         return $this->run($this->inMirror($mirror, ['show-ref', '--verify', '--quiet', $ref]))->isSuccessful();
     }
 
-    // Because a branch asked to start at a head must already exist: one deleted after main took that head would otherwise come back from main and pass the head check.
+    // Because a branch asked for a head must exist: one deleted after main took that head would come back from main and pass.
     private function refuseAMissingBranchAskedToStartAtAHead(string $directory, string $task, ?string $head): void
     {
         if (null !== $head) {
@@ -234,7 +234,7 @@ final readonly class MakeBuildClone
         $this->mustRun($this->hardened->call($directory, 'update-ref', $task, $main), $directory);
     }
 
-    // Read in the clone after the fetch, because the mirror can move between a read there and the fetch, and a build asked to start at one head must never start at a later one.
+    // Read in the clone after the fetch, because the mirror can move before it, and a build must never start at a later head.
     private function requireHead(string $directory, string $task, ?string $head): void
     {
         if (null === $head) {

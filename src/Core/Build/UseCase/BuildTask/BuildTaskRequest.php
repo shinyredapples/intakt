@@ -16,7 +16,7 @@ final readonly class BuildTaskRequest
         public string $branch,
         public string $directory,
         public string $image,
-        // Only in a rework: the sent-back head its decision accepted, which the clone must hold, because feedback on that head must not be applied to a later one.
+        // Only in a rework: the accepted sent-back head the clone must hold, because its feedback must not reach a later head.
         public ?string $head = null,
     ) {
     }

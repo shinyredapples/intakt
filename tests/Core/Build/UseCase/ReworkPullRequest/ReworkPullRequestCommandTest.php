@@ -1175,7 +1175,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         return array_map($fields->text(...), array_values($names));
     }
 
-    // Without the step rows of the build that follows an assembled input, because the decision and the input come before them; the build's other rows go to the push and text doubles.
+    // Without the build's step rows, because the decision and input come first; its other rows go to the push and text doubles.
     /**
      * @return list<RecordedEvent>
      */

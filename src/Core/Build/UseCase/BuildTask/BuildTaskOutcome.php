@@ -9,7 +9,7 @@ use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 
 final readonly class BuildTaskOutcome
 {
-    // $last is the step that failed, the build job of a parked task, or the run's final step (the pull request, or the push of a rework) when every step passed, because the run stops at the first failure or question.
+    // $last is the failed step, a parked task's build job, or the final step (pull request, or a rework's push), because the run stops at the first failure or question.
     public function __construct(
         public BuildStep $last,
         public ?string $failure,
@@ -22,7 +22,7 @@ final readonly class BuildTaskOutcome
         return null !== $this->failure;
     }
 
-    // Without a failure at the build job, because a run stops early without one only when its build job asked a question that was stored, and a rework's final step is the push, not the last step of every run.
+    // Without a failure at the build job, because only a stored question stops a run early without one, and a rework's final step is the push.
     public function parked(): bool
     {
         return !$this->failed() && BuildStep::BuildJob === $this->last;

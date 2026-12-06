@@ -137,7 +137,7 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         return CompiledContainers::beside(self::createKernel()->getCacheDir(), 'rework-push');
     }
 
-    // A commit on top of the sent-back head, bundled against main as docker/job/build.sh bundles it, and a passed check, because the scripted runner serves one folder to the build job and the check job alike.
+    // A commit on the sent-back head, bundled as docker/job/build.sh does, and a passed check, because the scripted runner serves one folder to both jobs.
     private function scriptTheJobs(): void
     {
         $job = $this->folder.'/job';
@@ -164,7 +164,7 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         }
     }
 
-    // Shaped as PushRecords records the first build's opening and BuildRun its pull request step, with a hosted address, because the local opener writes `project:branch` ids, which have no number.
+    // Shaped as PushRecords and BuildRun record a first build's opening, with a hosted address, because local ids (`project:branch`) have no number.
     private function opened(): void
     {
         $opening = ['project' => 'acme', 'branch' => 'feat/10', 'head' => $this->sentBack, 'change' => self::CHANGE, 'opening' => 'created'];

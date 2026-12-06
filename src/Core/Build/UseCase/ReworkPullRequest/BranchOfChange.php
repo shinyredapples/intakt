@@ -11,7 +11,7 @@ use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 
-// From this install's own change_opened rows, because the forge's listing names no branch and the push that opened the pull request recorded the branch it pushed.
+// From this install's change_opened rows, because the forge's listing names no branch and the opening push recorded it.
 final readonly class BranchOfChange
 {
     public function __construct(

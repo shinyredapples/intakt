@@ -2108,7 +2108,7 @@ final class BuildTaskTest extends TestCase
         return $runner;
     }
 
-    // Through a whole first build, because a rework starts from the head and the rows such a build leaves; its clone is removed, because a rework needs a folder that does not exist yet.
+    // Through a whole first build, because a rework starts from its head and rows; the clone is removed, because a rework needs a new folder.
     private function sentBack(InMemoryLedger $ledger): string
     {
         $this->runner = $this->committingRunner();
@@ -2137,7 +2137,7 @@ final class BuildTaskTest extends TestCase
         return new Rework([], null, "feat: task 7\n\nThe first text.", [new FailedCheck('ci')], [new HeadReview('carol', 'Please rename the class.')]);
     }
 
-    // Commits on top of the head the build clone holds, keeping that head and the prompt it was given, so a test sees where the job started and what it was told.
+    // Commits on the clone's head, keeping it and the prompt, so a test sees where the job started and what it was told.
     private function reworkingRunner(): JobRunner
     {
         $runner = self::createStub(JobRunner::class);

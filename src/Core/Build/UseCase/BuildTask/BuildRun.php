@@ -34,7 +34,7 @@ final readonly class BuildRun
         return new self($request->project, $request->issue, Uuid::v4()->toRfc4122(), $rework);
     }
 
-    // After the task, which the start reads and records under the task's lock; a rework ends at the push, because the pull request it reworks is open already and shows the new head (#4396, D3).
+    // After the task, which the start reads and records under its lock; a rework ends at the push, because its open pull request shows the new head (#4396, D3).
     /**
      * @return list<BuildStep::Mirror|BuildStep::Clone|BuildStep::BuildJob|BuildStep::HandBackCheck|BuildStep::PrePushCheck|BuildStep::Push|BuildStep::PullRequest>
      */
