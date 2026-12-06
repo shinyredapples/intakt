@@ -1621,8 +1621,7 @@
       "487a064c4a33816c": 136,
       "5eafdd35c99c09de": 88,
       "caef69a23a31f071": 82,
-      "e5f8dad2de7c9b72": 97,
-      "eba5e5a6cc1179b1": 85
+      "e5f8dad2de7c9b72": 97
     },
     "docs/hackathon.md": {
       "0e525ffbe5a8b0bd": 81,
@@ -2120,7 +2119,7 @@
     "docs/guide/why-isnt-anything-happening.md": 2943,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4957,
     "docs/guide/writing-a-good-task.md": 2396,
-    "docs/guide/your-data.md": 1518,
+    "docs/guide/your-data.md": 1516,
     "docs/user/06-trends-and-status.md": 1668,
     "docs/user/08-when-something-goes-wrong.md": 2685,
     "docs/user/09-running-it-for-a-team.md": 1503,

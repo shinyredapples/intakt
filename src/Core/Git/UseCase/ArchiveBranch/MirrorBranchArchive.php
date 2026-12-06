@@ -30,6 +30,9 @@ final readonly class MirrorBranchArchive implements BranchArchive
 {
     private const string REF_PREFIX = 'refs/intakt/archive/';
 
+    // The shape `freeRef()` writes; the branch is the whole rest, because a branch name may hold a slash.
+    private const string ARCHIVE_REF = '#^refs/intakt/archive/(?<moment>\d{8}T\d{6}Z)(?:-(?<count>[1-9]\d*))?/(?<branch>.+)$#sD';
+
     private const float TIMEOUT = 60.0;
 
     public function __construct(
@@ -61,6 +64,27 @@ final readonly class MirrorBranchArchive implements BranchArchive
         } finally {
             $lock->release();
         }
+    }
+
+    public function newestOf(string $project, string $branch): ArchivedBranch
+    {
+        try {
+            $archive = $this->archives->pathOf($project);
+        } catch (ProjectNameRefused $refused) {
+            throw BranchNotArchived::because($refused->getMessage(), $refused);
+        }
+
+        if (!is_dir($archive)) {
+            throw BranchNotArchived::because(sprintf('the project "%s" has no branch archive', $project));
+        }
+
+        try {
+            $listing = $this->mustRun(['for-each-ref', '--format=%(refname)%00%(objectname)', self::REF_PREFIX], $archive);
+        } catch (ProcessFailure|RepositoryAttributesRefused $failed) {
+            throw BranchNotArchived::because($failed->getMessage(), $failed);
+        }
+
+        return $this->newestIn($listing, $branch) ?? throw BranchNotArchived::because(sprintf('the project "%s" has no archive of the branch "%s"', $project, $branch));
     }
 
     private function keep(MirroredHead $head, string $mirror, string $archive): ArchivedBranch
@@ -179,5 +203,41 @@ final readonly class MirrorBranchArchive implements BranchArchive
         $process->run();
 
         return $process;
+    }
+
+    private function newestIn(string $listing, string $branch): ?ArchivedBranch
+    {
+        $archives = array_values(array_filter(array_map(fn (string $line): ?array => $this->archiveOf($line, $branch), explode("\n", trim($listing)))));
+        // The moment first, then the count as a number, so `-10` is newer than `-9`.
+        usort($archives, static fn (array $one, array $other): int => [$other['moment'], $other['count']] <=> [$one['moment'], $one['count']]);
+        $newest = array_first($archives);
+
+        return null === $newest ? null : new ArchivedBranch($newest['ref'], new BranchHead($branch, $newest['commit']), $this->momentOf($newest['moment']));
+    }
+
+    /**
+     * @return array{ref: string, commit: string, moment: string, count: int}|null
+     */
+    private function archiveOf(string $line, string $branch): ?array
+    {
+        [$ref, $commit] = [...explode("\0", $line, 2), ''];
+
+        if (1 !== preg_match(self::ARCHIVE_REF, $ref, $parts) || $parts['branch'] !== $branch) {
+            return null;
+        }
+
+        // A count of 1 when there is none, because `freeRef()` writes no count for the first archive of a second.
+        return ['ref' => $ref, 'commit' => $commit, 'moment' => $parts['moment'], 'count' => '' === $parts['count'] ? 1 : (int) $parts['count']];
+    }
+
+    private function momentOf(string $moment): DateTimeImmutable
+    {
+        $parsed = DateTimeImmutable::createFromFormat('!Ymd\THis\Z', $moment, new DateTimeZone('UTC'));
+
+        if (false === $parsed || $parsed->format('Ymd\THis\Z') !== $moment) {
+            throw BranchNotArchived::because(sprintf('the archive moment %s cannot be read', $moment));
+        }
+
+        return $parsed;
     }
 }
