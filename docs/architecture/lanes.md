@@ -16,7 +16,7 @@ The in-flight limit is not built into the fill yet, and no configuration key set
 
 ## The task's state machine
 
-`Domain\LaneTask` is the Doctrine entity of one task in the build lane (table `lane_task`, migration `Version20261128100000`): a UUID, the project, the issue number, its place and, once a release parked it, why it waits (below), with one row per project and issue (a unique index). The `Workflow` component's state machine `lane_task` (`Infrastructure\LaneTaskStateMachine`, declared with `#[AsWorkflow]` and one `#[Transition]` constant per transition, names taken from the `LaneTaskState` and `LaneTaskTransition` enums) moves it. `Infrastructure\LaneTaskMarkingStore` reads and writes the place through `LaneTask::place()` and `moveTo()`, so the place is the row's `state` column: a task loaded again, also by a restarted consumer, continues from its stored place, and each change is stored when the entity manager flushes.
+`Domain\LaneTask` is the Doctrine entity of one task in the build lane (table `lane_task`, migration `Version20261128100000`): a UUID, the project, the issue number, its place, once a release parked it, why it waits (below), and, while its head is pushed and not merged, what that head waits for (`head_wait`, [Review cap, pause and drain](#review-cap-pause-and-drain)), with one row per project and issue (a unique index). The `Workflow` component's state machine `lane_task` (`Infrastructure\LaneTaskStateMachine`, declared with `#[AsWorkflow]` and one `#[Transition]` constant per transition, names taken from the `LaneTaskState` and `LaneTaskTransition` enums) moves it. `Infrastructure\LaneTaskMarkingStore` reads and writes the place through `LaneTask::place()` and `moveTo()`, so the place is the row's `state` column: a task loaded again, also by a restarted consumer, continues from its stored place, and each change is stored when the entity manager flushes.
 
 | Transition | From | To |
 |---|---|---|
@@ -31,7 +31,7 @@ A new task is `waiting`. A pushed task that is sent back for a rework takes `sen
 
 ## Build slots
 
-The number of slots is the existing parameter `intakt.build.slots` (`BuildServices::SLOTS`, 1 by default). `Domain\BuildSlot` is one row of `build_slot` (migration `Version20261128110000`): the slot's number and, while it holds a task, the id of that `lane_task`, the project and the branch, or none. The rows appear on a slot's first use, so a changed count needs no migration: a slot that is filled with an empty order, an incomplete queue or no task the work source picks still gets its free row.
+The number of slots is the existing parameter `intakt.build.slots` (`BuildServices::SLOTS`, 1 by default). `Domain\BuildSlot` is one row of `build_slot` (migration `Version20261128110000`): the slot's number and, while it holds a task, the id of that `lane_task`, the project and the branch, or none, and whether its build was admitted past the review cap (`past_review_cap`, `BuildSlot::isPastTheReviewCap()`). The rows appear on a slot's first use, so a changed count needs no migration: a slot that is filled with an empty order, an incomplete queue or no task the work source picks still gets its free row.
 
 `intakt:lanes:fill <project>` (`UseCase\FillBuildSlot\FillBuildSlotsCommand`) only queues fills: for each configured slot it dispatches one `UseCase\FillBuildSlot\FillBuildSlot` (a project and the slot number) per project with a weekly share above 0 (`Domain\ProjectsWithAShare`).
 
@@ -41,7 +41,7 @@ It refuses a project that is not configured (`intakt.watcher.projects`) without 
 
 A fill that finds its slot taken asks no project, so the extra fills ask nothing once the slot is taken; while the slot stays empty, each of them repeats every project's lookup, up to N squared work-source calls for N projects with a share.
 
-`FillBuildSlotHandler` ignores a slot number below 1 or above the count and opens slot 1's row (the admission lock, below) and the slot's own. Each walk over the projects starts only while the slot is free. It orders the projects with a share above 0 by `ShareStanding` over `BuildStarts::thisWeek()` ([Weekly shares](#weekly-shares-and-the-build-start-ledger)) and asks each once for its first pick, `WorkSource::nextWork(project, free, passedOver)` (`UseCase\FillBuildSlot\Walk`).
+`FillBuildSlotHandler` ignores a slot number below 1 or above the count and opens slot 1's row (the admission lock, below) and the slot's own. Each walk over the projects starts only while the slot is free and `BuildAdmission` does not refuse every build ([Review cap, pause and drain](#review-cap-pause-and-drain)). It orders the projects with a share above 0 by `ShareStanding` over `BuildStarts::thisWeek()` ([Weekly shares](#weekly-shares-and-the-build-start-ledger)) and asks each once for its first pick, `WorkSource::nextWork(project, free, passedOver)` (`UseCase\FillBuildSlot\Walk`).
 
 **Urgent work first.** Projects whose current pick is `TaskPriority::Urgent` (the `priority:urgent` label, carried on `Task::$priority`) are tried first, in standing order among themselves, then the others in standing order. The first project with an eligible task takes the slot, and the walk claims its first pick without asking again. A project that steps aside (below) gets a new pick, so its standing follows that pick. A slot is given out only when a project has eligible work.
 
@@ -49,7 +49,7 @@ Each pick goes through T47's order and its checks before a pick (write access, a
 
 A pick of `nothing`, or a source that offers a passed-over task again, means the project offers nothing: it leaves the order, its share goes to the others, and the next project is tried. With no project left, the slot stays free.
 
-For the task picked, the handler records a `waiting` row if the lane lacks one, then in one transaction (`Infrastructure\BuildSlots::inOneTransaction()`) takes the admission lock, claims the slot, reads the task's row again under a row lock and, when it is still `waiting`, runs `confirmStillFurthestBehind()`, applies `start` and commits. Otherwise the transaction, with the claim, is rolled back. A task that is not `waiting`, or that another slot already holds, is added to `passedOver` and the next pick is asked for.
+For the task picked, the handler records a `waiting` row if the lane lacks one, then in one transaction (`Infrastructure\BuildSlots::inOneTransaction()`) takes the admission lock, claims the slot, asks `BuildAdmission::admit()` again, reads the task's row again under a row lock and, when it is still `waiting`, runs `confirmStillFurthestBehind()`, applies `start` and commits. Otherwise the transaction, with the claim, is rolled back. A task that is not `waiting`, or that another slot already holds, is added to `passedOver` and the next pick is asked for.
 
 The slot is written before the task is read because SQLite has no row lock: the claim, as the transaction's first statement there, takes SQLite's write lock, so no other slot's commit can land between the read of the task and the claim.
 
@@ -93,7 +93,7 @@ Both stop admission alike. The guard's order (drain before pause, [Measured use]
 
 **The cap in the fill.** The cap is the parameter `intakt.lanes.review_cap` (`LanesServices::REVIEW_CAP`, 2 in `config/services.yaml`), not a project-file key; a value below 1 fails the fill with `ReviewCapMustBePositive`. The heads in flight are the `lane_task` rows whose nullable `head_wait` column (migration `Version20261206100000`) holds a `HeadWait` value, read by `LaneTasks::headsInFlight()`. A value outside `HeadWait` fails the fill with a `ValueError` instead of counting as no head.
 
-Nothing writes `head_wait` yet: the review lane (plan T57) records the phase of each pushed head, so until then the cap never fills on an install.
+Nothing writes `head_wait` yet (`LaneTask::recordTheHeadWait()` has no caller outside tests): the review lane (plan T57) records the phase of each pushed head, so until then the cap never fills on an install.
 
 **One urgent build past the cap.** While `ReviewCap::admitsABuildBeside()` refuses, only a `TaskPriority::Urgent` task starts, and only while no slot holds a build already admitted past the cap. Its claim sets the slot's `past_review_cap` column (same migration, false by default), and `BuildSlots::release()` clears it with the slot, so the next urgent task may start past the cap once that build has left its slot.
 
@@ -161,4 +161,4 @@ Tests: `tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotHandlerTest.php` (tw
 
 `tests/Core/Lanes/UseCase/ReleaseBuildSlot/ReleaseBuildSlotCommandTest.php`, and `tests/Core/Lanes/UseCase/KilledLaneConsumerTest.php` (a forked consumer killed with SIGKILL inside a claim, after a commit, inside a release and while the release queues its fill, also on a Doctrine transport on the consumer's own connection, then the message handled again; on a SQLite file).
 
-The rules and the machine: `tests/Core/Lanes/Domain/ReviewCapTest.php`, `tests/Core/Lanes/Domain/HeadsInFlightLimitTest.php`, `tests/Core/Lanes/Infrastructure/LaneTaskStateMachineTest.php` (every transition and every refused one), `tests/Core/Lanes/Domain/LaneTaskPersistenceTest.php` (the place survives a reload, on SQLite).
+The rules and the machine: `tests/Core/Lanes/Domain/ReviewCapTest.php`, `tests/Core/Lanes/Domain/HeadsInFlightLimitTest.php`, `tests/Core/Lanes/Infrastructure/LaneTaskStateMachineTest.php` (every transition and every refused one), `tests/Core/Lanes/Domain/LaneTaskPersistenceTest.php` (the place and the head wait survive a reload, on SQLite).
