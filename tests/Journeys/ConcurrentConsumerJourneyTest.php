@@ -26,6 +26,7 @@ use Intakt\Tests\Journeys\Support\ScriptDirectory;
 use Intakt\Tests\Journeys\Support\ScriptedCall;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Group;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Bundle\FrameworkBundle\Test\TestContainer;
 use Symfony\Component\Clock\MonotonicClock;
 use Symfony\Component\Filesystem\Filesystem;
@@ -34,7 +35,6 @@ use Symfony\Component\Messenger\Stamp\HandledStamp;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 use Symfony\Component\Semaphore\SemaphoreFactory;
 use Symfony\Component\Semaphore\SemaphoreInterface;
-use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
 
 #[CoversNothing]
@@ -264,13 +264,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     // A ReviewerRateLimited comes from a busy account or from the provider's rate limit, and the scripted vendor never limits; the caller also sees only the winning call started, so the refused reviewer made no call of its own.
     private function aReviewerOfTheRoundWasRefused(TestContainer $app, InstanceDatabase $database, string $round): bool
     {
-        foreach ($this->reviewersOf($app, $round) as $reviewer) {
-            if ($database->retriedAfter(new ReviewWithReviewer($reviewer), ReviewerRateLimited::class)) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any($this->reviewersOf($app, $round), static fn (string $reviewer): bool => $database->retriedAfter(new ReviewWithReviewer($reviewer), ReviewerRateLimited::class));
     }
 
     /**
