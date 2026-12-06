@@ -35,10 +35,10 @@ final readonly class LedgerHandedOverTasks
             return [];
         }
 
-        return $this->in($this->ledger->readOfKindsMentioning(new Mentions(...$tasks), LedgerEventKind::TaskHandedOver, LedgerEventKind::BuildStepEnded));
+        return $this->in($this->ledger->readOfKindsMentioning(new Mentions(...$tasks), LedgerEventKind::TaskHandedOver, LedgerEventKind::HandOverCompleted, LedgerEventKind::BuildStepEnded));
     }
 
-    // In append order, because a build step recorded after a hand-over is what takes its item away.
+    // In append order, because a build step recorded after a hand-over is what takes its item away, and the completion row is what lets the card say the issue was labelled and commented on.
     /**
      * @param iterable<RecordedEvent> $events
      *
@@ -51,6 +51,7 @@ final readonly class LedgerHandedOverTasks
         foreach ($events as $recorded) {
             $items = match ($recorded->event->kind) {
                 LedgerEventKind::TaskHandedOver => $this->withHandOver($items, $recorded),
+                LedgerEventKind::HandOverCompleted => $this->completed($items, $recorded->event->subject),
                 LedgerEventKind::BuildStepEnded => $this->builtAgain($items, PayloadFields::of($recorded)),
                 default => $items,
             };
@@ -78,6 +79,18 @@ final readonly class LedgerHandedOverTasks
         }
 
         return [...$items, $key => new HandOverItem($project, (int) $task, $cause, $recorded->recordedAt)];
+    }
+
+    /**
+     * @param array<string, ?HandOverItem> $items
+     *
+     * @return array<string, ?HandOverItem>
+     */
+    private function completed(array $items, ?string $key): array
+    {
+        $item = null === $key ? null : $items[$key] ?? null;
+
+        return $item instanceof HandOverItem ? [...$items, $key => $item->asCompleted()] : $items;
     }
 
     /**

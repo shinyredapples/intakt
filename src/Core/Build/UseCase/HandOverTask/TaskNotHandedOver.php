@@ -14,6 +14,11 @@ final class TaskNotHandedOver extends RuntimeException implements ReportableFail
         return new self(sprintf('Issue %d of project "%s" is no issue number, so nothing was handed over.', $task, $project));
     }
 
+    public static function noTask(int $change): self
+    {
+        return new self(sprintf('no build of this install names the task of pull request %d', $change));
+    }
+
     public static function busy(string $project, int $task): self
     {
         return new self(sprintf('Another hand-over of issue %d of project "%s" is running; the next try finishes it if it stops.', $task, $project));

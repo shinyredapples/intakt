@@ -7,6 +7,8 @@ namespace Intakt\Core\Build\UseCase\HandOverTask;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
@@ -29,21 +31,21 @@ final readonly class HandOverTask
     ) {
     }
 
-    // Under one lock per hand-over, taken without waiting, because the item check and its append, and the comment's read and post, must not interleave with a second hand-over of the same outcome.
+    // Under one lock per task, taken without waiting, because the key's read, the item check and its append, and the comment's read and post must not interleave with a second hand-over of the same task. True when this call finished the hand-over, false when it was already finished.
     /**
      * @throws TaskNotHandedOver
      */
-    public function handOver(HandedOverTask $task): void
+    public function handOver(HandedOverTask $task): bool
     {
         $this->confirmIssueNumber($task);
-        $lock = $this->locks->createLock($task->key());
+        $lock = $this->locks->createLock($task->lockName());
 
         if (!$lock->acquire()) {
             throw TaskNotHandedOver::busy($task->project, $task->task);
         }
 
         try {
-            $this->finished($task);
+            return $this->finished(new KeyedHandOver($task, $task->keyAfter($this->newestBuildStepOf($task))));
         } finally {
             $lock->release();
         }
@@ -60,37 +62,56 @@ final readonly class HandOverTask
         }
     }
 
+    // The newest build step row of the task, empty before any, because a hand-over is a new one only after a new build step (#1572, D2).
+    private function newestBuildStepOf(HandedOverTask $task): string
+    {
+        $newest = '';
+
+        foreach ($this->ledger->readOfKindsMentioning(new Mentions(sprintf('"task":"%d"', $task->task)), LedgerEventKind::BuildStepEnded) as $recorded) {
+            $step = PayloadFields::of($recorded);
+
+            if ($task->project === $step->text('project') && (string) $task->task === $step->text('task')) {
+                $newest = $recorded->id->toRfc4122();
+            }
+        }
+
+        return $newest;
+    }
+
     /**
      * @throws TaskNotHandedOver
      */
-    private function finished(HandedOverTask $task): void
+    private function finished(KeyedHandOver $handOver): bool
     {
-        if ($this->isCompleted($task)) {
-            return;
+        if ($this->isCompleted($handOver)) {
+            return false;
         }
 
-        $this->itemRecorded($task);
-        $this->labelled($task);
-        $this->commented($task);
-        $this->completed($task);
+        $this->itemRecorded($handOver);
+        $this->labelled($handOver->task);
+        $this->commented($handOver);
+        $this->completed($handOver);
+
+        return true;
     }
 
-    private function isCompleted(HandedOverTask $task): bool
+    private function isCompleted(KeyedHandOver $handOver): bool
     {
-        return $this->ledger->newestOfKindAbout(LedgerEventKind::HandOverCompleted, $task->key()) instanceof RecordedEvent;
+        return $this->ledger->newestOfKindAbout(LedgerEventKind::HandOverCompleted, $handOver->key) instanceof RecordedEvent;
     }
 
     // Not again when a row of the hand-over exists, because a second row would show the owner a second item for one outcome.
     /**
      * @throws TaskNotHandedOver
      */
-    private function itemRecorded(HandedOverTask $task): void
+    private function itemRecorded(KeyedHandOver $handOver): void
     {
-        if ($this->ledger->newestOfKindAbout(LedgerEventKind::TaskHandedOver, $task->key()) instanceof RecordedEvent) {
+        if ($this->ledger->newestOfKindAbout(LedgerEventKind::TaskHandedOver, $handOver->key) instanceof RecordedEvent) {
             return;
         }
 
-        $this->appended(LedgerEventKind::TaskHandedOver, $task, ['cause' => $task->cause->value, 'change' => $task->change, 'head' => $task->head]);
+        $task = $handOver->task;
+        $this->appended(LedgerEventKind::TaskHandedOver, $handOver, ['cause' => $task->cause->value, 'change' => $task->change, 'head' => $task->head]);
     }
 
     /**
@@ -109,9 +130,10 @@ final readonly class HandOverTask
     /**
      * @throws TaskNotHandedOver
      */
-    private function commented(HandedOverTask $task): void
+    private function commented(KeyedHandOver $handOver): void
     {
-        $comment = new KeyedComment(sprintf('Intakt handed this task over (%s). It needs a person to decide what happens next.', $task->cause->value), $task->key());
+        $task = $handOver->task;
+        $comment = new KeyedComment(sprintf('Intakt handed this task over (%s). It needs a person to decide what happens next.', $task->cause->value), $handOver->key);
 
         try {
             $this->comments->postOnce($task->project, $task->task, $comment);
@@ -123,9 +145,9 @@ final readonly class HandOverTask
     /**
      * @throws TaskNotHandedOver
      */
-    private function completed(HandedOverTask $task): void
+    private function completed(KeyedHandOver $handOver): void
     {
-        $this->appended(LedgerEventKind::HandOverCompleted, $task, []);
+        $this->appended(LedgerEventKind::HandOverCompleted, $handOver, []);
     }
 
     /**
@@ -133,10 +155,11 @@ final readonly class HandOverTask
      *
      * @throws TaskNotHandedOver
      */
-    private function appended(LedgerEventKind $kind, HandedOverTask $task, array $fields): void
+    private function appended(LedgerEventKind $kind, KeyedHandOver $handOver, array $fields): void
     {
+        $task = $handOver->task;
         $payload = json_encode(['project' => $task->project, 'task' => (string) $task->task, ...$fields], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
-        $appended = $this->ledger->append(new LedgerEvent($kind, $payload, $task->key()));
+        $appended = $this->ledger->append(new LedgerEvent($kind, $payload, $handOver->key));
 
         if (!$appended->succeeded()) {
             throw TaskNotHandedOver::notRecorded($task->project, $task->task, (string) $appended->failure);

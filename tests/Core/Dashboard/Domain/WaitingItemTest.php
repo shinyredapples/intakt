@@ -33,6 +33,20 @@ final class WaitingItemTest extends TestCase
         self::assertSame(['Issue 7 of alpha was handed over to you (review_cycles)', 'alpha', $since, null, Character::Developer], [$item->lead, $item->project, $item->since, $item->link, $item->character]);
     }
 
+    public function testAnUnfinishedHandOverItemSaysTheLabelOrCommentIsNotWrittenYet(): void
+    {
+        $item = WaitingItem::ofHandOver(new HandOverItem('alpha', 7, OutcomeCause::ReviewCycles, new DateTimeImmutable('2026-11-02T09:00:00+00:00')));
+
+        self::assertStringContainsString('the hand-over is not finished', $item->consequence);
+    }
+
+    public function testACompletedHandOverItemSaysTheIssueWasLabelledAndCommentedOn(): void
+    {
+        $item = WaitingItem::ofHandOver(new HandOverItem('alpha', 7, OutcomeCause::ReviewCycles, new DateTimeImmutable('2026-11-02T09:00:00+00:00'))->asCompleted());
+
+        self::assertStringContainsString('labelled the issue and commented once why', $item->consequence);
+    }
+
     public function testAnOutageItemBelongsToNoProject(): void
     {
         self::assertNull(WaitingItem::ofOutage($this->outage(), null)->project);

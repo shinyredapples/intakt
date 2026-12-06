@@ -33,14 +33,14 @@ final readonly class TaskOfChange
      */
     public function taskOf(ReworkRequest $request, OpenChange $change): ListedIssue
     {
-        $number = $this->numberOf($request->project, $change);
+        $number = $this->numberOf($request->project, $change->id->value);
         $task = null === $number ? null : $this->issues->readOpen($request->project, $number);
 
         return $task instanceof ListedIssue ? $task : throw ReworkInputNotAssembled::noTask($request);
     }
 
-    // The newest matching row, because a later run of the task is the one that last opened or updated the pull request.
-    public function numberOf(string $project, OpenChange $change): ?int
+    // The newest matching row, because a later run of the task is the one that last opened or updated the pull request; by address, because a hand-over that is due is found from its limit notice before the pull request is listed.
+    public function numberOf(string $project, string $change): ?int
     {
         $number = null;
         $mentions = new Mentions('"step":'.json_encode(BuildStep::PullRequest->value, JSON_THROW_ON_ERROR));
@@ -50,7 +50,7 @@ final readonly class TaskOfChange
             $opened = $payload->text('change');
             $task = $payload->text('task');
 
-            if ($project === $payload->text('project') && BuildStepOutcome::Passed->value === $payload->text('outcome') && null !== $opened && null !== $task && ctype_digit($task) && ChangeAddress::sameChange($opened, $change->id->value)) {
+            if ($project === $payload->text('project') && BuildStepOutcome::Passed->value === $payload->text('outcome') && null !== $opened && null !== $task && ctype_digit($task) && ChangeAddress::sameChange($opened, $change)) {
                 $number = (int) $task;
             }
         }

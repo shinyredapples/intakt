@@ -24,12 +24,14 @@ final readonly class WaitingItem
     ) {
     }
 
-    // The developer, because the builder's work on the task waits for the owner's decision.
+    // The developer, because the builder's work on the task waits for the owner's decision; the label and the comment are named only once the hand-over recorded them (#1572, D3).
     public static function ofHandOver(HandOverItem $item): self
     {
         return new self(
             sprintf('Issue %d of %s was handed over to you (%s)', $item->task, $item->project, $item->cause->value),
-            'Intakt stopped working on this task, labelled the issue and commented once why. A person decides what happens next.',
+            $item->completed
+                ? 'Intakt stopped working on this task, labelled the issue and commented once why. A person decides what happens next.'
+                : 'Intakt stopped working on this task, but the hand-over is not finished: the label or the comment is not written on the issue yet. The next rework request of its pull request finishes it. A person decides what happens next.',
             $item->since,
             'See the task on the board',
             null,

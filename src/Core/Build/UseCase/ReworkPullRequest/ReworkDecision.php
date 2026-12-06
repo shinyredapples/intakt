@@ -34,10 +34,4 @@ final readonly class ReworkDecision
     {
         return new self($refusal, 0);
     }
-
-    // With the pull request, because the task it answers is handed over at the run limit.
-    public static function limitReached(OpenChange $change): self
-    {
-        return new self(ReworkRefusal::RunLimitReached, 0, $change);
-    }
 }

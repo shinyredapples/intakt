@@ -116,7 +116,8 @@ final class ReworkOnTheContainerTest extends KernelTestCase
 
     public function testTheFourthRunOfARecordedRedHeadIsRefusedAndTheTaskNeedsAPersonOnce(): void
     {
-        $displays = array_map(fn (int $attempt): string => strstr($this->rework(7)->getDisplay(), "\n", true)."\n", range(1, 5));
+        // The decision's line, because from the fifth request on the hand-over the limit left due reports first.
+        $displays = array_map(fn (int $attempt): string => 1 === preg_match('/^rework .*\n/m', $this->rework(7)->getDisplay(), $line) ? $line[0] : '', range(1, 5));
 
         self::assertSame([
             "rework accepted: run 1 of 3\n",

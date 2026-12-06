@@ -6,7 +6,7 @@ namespace Intakt\Core\Build\UseCase\HandOverTask;
 
 use Intakt\Core\Build\Contract\OutcomeCause;
 
-// The pull request and its head name the outcome that is handed over, because a task built again and stopped again is a new outcome that needs its own comment and Needs-you item.
+// The pull request and its head are recorded with the hand-over but name no outcome, because a head a person pushed without a new build is still the same stop (#1572, D2).
 final readonly class HandedOverTask
 {
     public function __construct(
@@ -18,11 +18,24 @@ final readonly class HandedOverTask
     ) {
     }
 
-    // Length-prefixed parts, so no project name or address can make the key of another hand-over; the subject of both records, the comment's key and the lock's name share it.
-    public function key(): string
+    // One lock per task, not per hand-over, because the newest build step that names the hand-over is read under it.
+    public function lockName(): string
     {
-        $parts = [$this->project, (string) $this->task, $this->change, $this->head];
+        return 'task-hand-over-lock-'.self::hashed([$this->project, (string) $this->task]);
+    }
 
-        return 'task-hand-over-'.hash('sha256', implode('', array_map(static fn (string $part): string => strlen($part).':'.$part, $parts)));
+    // The task's newest build step names the outcome, because only a new build can stop the task again (#1572, D2); the subject of both records and the comment's key share it.
+    public function keyAfter(string $buildStep): string
+    {
+        return 'task-hand-over-'.self::hashed([$this->project, (string) $this->task, $buildStep]);
+    }
+
+    // Length-prefixed parts, so no project name can make the key of another task.
+    /**
+     * @param list<string> $parts
+     */
+    private static function hashed(array $parts): string
+    {
+        return hash('sha256', implode('', array_map(static fn (string $part): string => strlen($part).':'.$part, $parts)));
     }
 }

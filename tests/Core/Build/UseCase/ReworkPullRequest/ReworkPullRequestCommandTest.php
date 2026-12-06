@@ -42,10 +42,12 @@ use Intakt\Core\Build\UseCase\BuildTask\PushStep;
 use Intakt\Core\Build\UseCase\BuildTask\TaskAdmission;
 use Intakt\Core\Build\UseCase\HandOverTask\HandedOverTask;
 use Intakt\Core\Build\UseCase\HandOverTask\HandOverTask;
+use Intakt\Core\Build\UseCase\HandOverTask\KeyedHandOver;
 use Intakt\Core\Build\UseCase\HandOverTask\TaskNotHandedOver;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\AssembleReworkInput;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\BranchOfChange;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\DecideRework;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\DueHandOvers;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\OpenedByThisInstall;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkDecision;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkInput;
@@ -154,6 +156,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(ReworkNotDecided::class)]
 #[CoversClass(AssembleReworkInput::class)]
 #[CoversClass(TaskOfChange::class)]
+#[CoversClass(DueHandOvers::class)]
 #[CoversClass(ReworkInputNotAssembled::class)]
 #[CoversClass(BranchOfChange::class)]
 #[CoversClass(ReworkInput::class)]
@@ -195,6 +198,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(RecordedEvents::class)]
 #[UsesClass(HandOverTask::class)]
 #[UsesClass(HandedOverTask::class)]
+#[UsesClass(KeyedHandOver::class)]
 #[UsesClass(TaskNotHandedOver::class)]
 #[UsesClass(OutcomeCause::class)]
 #[UsesClass(KeyedComment::class)]
@@ -682,11 +686,47 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $completed = $this->rework()->getDisplay();
 
         self::assertStringContainsString('not handed over: The ledger did not record the hand-over of issue 42', $stopped);
-        self::assertStringStartsWith('rework refused (run_limit_reached)', $completed);
-        self::assertStringEndsWith("handed over: issue 42 is labelled intakt:needs-you and waits for you\n", $completed);
+        self::assertStringStartsWith("handed over: issue 42 is labelled intakt:needs-you and waits for you\nrework refused (run_limit_reached)", $completed);
         self::assertCount(1, $this->comments->posted);
         self::assertCount(1, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
         self::assertCount(3, [...$this->ledger->readOfKind(LedgerEventKind::ReworkAccepted)]);
+    }
+
+    // Forced in this order, because before #1572 D1 only a refusal at the limit finished a hand-over, and a green CI refuses with nothing_to_rework first.
+    public function testAHandOverStoppedAfterItsRecordIsCompletedByTheNextRequestOnceCiIsGreen(): void
+    {
+        $this->openedHere();
+        array_map(fn (int $attempt): CommandTester => $this->rework(), range(1, 3));
+        $this->labels->failing = true;
+        $stopped = $this->rework()->getDisplay();
+        $recordedBeforeGreen = count([...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
+        $this->labels->failing = false;
+        $this->runs = [$this->ciRunOf(self::PULL, CiRunState::Succeeded)];
+
+        $completed = $this->rework()->getDisplay();
+
+        self::assertStringContainsString('not handed over: The hand-over of issue 42 of project "acme" stopped', $stopped);
+        self::assertSame(1, $recordedBeforeGreen);
+        self::assertStringStartsWith("handed over: issue 42 is labelled intakt:needs-you and waits for you\nrework refused (nothing_to_rework)", $completed);
+        self::assertSame([['acme', 42, HandOverTask::LABEL]], $this->labels->added);
+        self::assertCount(1, $this->comments->posted);
+        self::assertCount(1, [...$this->ledger->readOfKind(LedgerEventKind::HandOverCompleted)]);
+    }
+
+    public function testAStopBeforeTheHandOverRecordIsHandedOverByTheNextRequestOnceCiIsGreen(): void
+    {
+        $this->openedHere();
+        array_map(fn (int $attempt): CommandTester => $this->rework(), range(1, 3));
+        $this->handOverLedger = new InMemoryLedger(0);
+        $this->rework();
+        $this->handOverLedger = null;
+        $this->runs = [$this->ciRunOf(self::PULL, CiRunState::Succeeded)];
+
+        $completed = $this->rework()->getDisplay();
+
+        self::assertStringStartsWith("handed over: issue 42 is labelled intakt:needs-you and waits for you\n", $completed);
+        self::assertCount(1, $this->comments->posted);
+        self::assertCount(1, [...$this->ledger->readOfKind(LedgerEventKind::HandOverCompleted)]);
     }
 
     public function testARefusalAfterACompletedHandOverPostsNoSecondCommentAndNoSecondItem(): void
@@ -1067,7 +1107,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $tasks = new TaskOfChange($this->ledger, $this->issues());
         $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger);
         $handOver = new HandOverTask($this->handOverLedger ?? $this->ledger, $this->labels, $this->comments, $this->locks);
-        $application->addCommand(new ReworkPullRequestCommand($decide, $input, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $this->buildTask(), new PushRemoteCheck($this->repositories()), $tasks, $handOver));
+        $application->addCommand(new ReworkPullRequestCommand($decide, $input, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $this->buildTask(), new PushRemoteCheck($this->repositories()), new DueHandOvers($this->ledger, $tasks), $handOver));
         $tester = new CommandTester($application->find('intakt:build:rework'));
         $tester->execute(['project' => $project, 'number' => $number, ...$this->buildOptions], $options);
 

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
-use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\ReworkRefusal;
@@ -37,7 +36,7 @@ final readonly class ReworkPullRequestCommand
         private BuilderPrompt $prompt,
         private BuildTask $builds,
         private PushRemoteCheck $remotes,
-        private TaskOfChange $tasks,
+        private DueHandOvers $dueHandOvers,
         private HandOverTask $handOver,
     ) {
     }
@@ -53,8 +52,11 @@ final readonly class ReworkPullRequestCommand
             return Command::FAILURE;
         }
 
+        $request = new ReworkRequest($input->project, $input->number);
+        // Before any eligibility check, because a hand-over that stopped halfway must finish also once CI is green and no review asks for changes (#1572, D1).
+        $wasDue = $this->handedOver($io, $request);
+
         try {
-            $request = new ReworkRequest($input->project, $input->number);
             $decision = $this->rework->decide($request);
         } catch (ForgeReadFailed|ForgeRateLimited|ReworkNotDecided $failure) {
             $io->writeln('rework not decided: '.$failure->getMessage());
@@ -64,7 +66,11 @@ final readonly class ReworkPullRequestCommand
 
         if ($decision->refusal instanceof ReworkRefusal) {
             $io->writeln(sprintf('rework refused (%s): %s', $decision->refusal->value, $decision->refusal->inWords($input->number, DecideRework::MAX_RUNS)));
-            $this->handedOver($io, $request, $decision);
+
+            // Only when this decision wrote the limit notice, because a hand-over that was due before ran ahead of the decision.
+            if (ReworkRefusal::RunLimitReached === $decision->refusal && !$wasDue) {
+                $this->handedOver($io, $request);
+            }
 
             return Command::FAILURE;
         }
@@ -88,30 +94,28 @@ final readonly class ReworkPullRequestCommand
         return null === $remote ? null : 'rework not built: '.OutputFormatter::escape(PushRemoteRefused::because($remote)->getMessage());
     }
 
-    // On every refusal at the limit, not only the first, because a stop between the limit's notice and the hand-over leaves it to the next request, which only completes it.
-    private function handedOver(SymfonyStyle $io, ReworkRequest $request, ReworkDecision $decision): void
+    // On every request once the pull request has its limit notice, because a stop between the notice and the end of the hand-over leaves the rest to the next request, which finishes only what is missing. True when the hand-over was due.
+    private function handedOver(SymfonyStyle $io, ReworkRequest $request): bool
     {
-        if (ReworkRefusal::RunLimitReached !== $decision->refusal || !$decision->change instanceof OpenChange) {
-            return;
-        }
-
-        $task = $this->tasks->numberOf($request->project, $decision->change);
-
-        if (null === $task) {
-            $io->writeln(sprintf('not handed over: no build of this install names the task of pull request %d', $request->number));
-
-            return;
-        }
-
         try {
-            $this->handOver->handOver(new HandedOverTask($request->project, $task, OutcomeCause::ReviewCycles, $decision->change->id->value, $decision->change->head->hash));
+            $task = $this->dueHandOvers->of($request);
+
+            if (!$task instanceof HandedOverTask) {
+                return false;
+            }
+
+            $finished = $this->handOver->handOver($task);
         } catch (TaskNotHandedOver $failure) {
             $io->writeln('not handed over: '.$failure->getMessage());
 
-            return;
+            return true;
         }
 
-        $io->writeln(sprintf('handed over: issue %d is labelled %s and waits for you', $task, HandOverTask::LABEL));
+        if ($finished) {
+            $io->writeln(sprintf('handed over: issue %d is labelled %s and waits for you', $task->task, HandOverTask::LABEL));
+        }
+
+        return true;
     }
 
     // After the accepted line, which keeps its text, so a failure here leaves the decision recorded and says only that no input exists.

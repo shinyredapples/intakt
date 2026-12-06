@@ -16,6 +16,13 @@ final readonly class HandOverItem
         public int $task,
         public OutcomeCause $cause,
         public DateTimeImmutable $since,
+        public bool $completed = false,
     ) {
+    }
+
+    // Once the hand-over has written its label and comment, because the card must not claim forge writes that failed (#1572, D3).
+    public function asCompleted(): self
+    {
+        return new self($this->project, $this->task, $this->cause, $this->since, true);
     }
 }
