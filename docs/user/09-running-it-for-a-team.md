@@ -29,7 +29,7 @@ To have the Technical writer read your documentation, add a `technical_writer` e
 
 Step 4 of the setup wizard, **Check the project** (<http://localhost:7781/setup?step=4>), shows each project Intakt has read with its reviewers, and whether its main branch failed to boot.
 
-Reviewer conversations, and the CLI transcripts Claude Code and Codex save for resuming after outages, hold your code. Intakt keeps a conversation 30 days after its last message (longer while its round is open, at most an hour per reviewer plus one for the judge) and a transcript 30 days after its file last changed. A run every ten minutes deletes both.
+Reviewer conversations, and the CLI transcripts Claude Code and Codex save for resuming after outages, hold your code. Intakt keeps a conversation 30 days after its last message (longer while its round is open, at most an hour per reviewer plus one for the verdict) and a transcript 30 days after its file last changed. A run every ten minutes deletes both.
 
 The number of days is `retention.conversation_days` in Intakt's installation-wide config file, `config/intakt.yaml` (or the file `INTAKT_CONFIG` names; see `config/intakt.example.yaml`). It applies to every project; set it to `forever` to keep them all ([the reference](../reference/user-manual.md#how-long-conversations-are-kept)). On an install from a clone, the cleanup runs only while a scheduler worker runs: keep `php bin/console messenger:consume scheduler_retention` running beside the `async` worker.
 
