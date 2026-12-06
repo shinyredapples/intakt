@@ -7,13 +7,13 @@ namespace Intakt\Core\Lanes\Domain;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
 
-enum HeadLook
+enum HeadLook: string
 {
-    case Finished;
-    case Pending;
+    case Finished = 'finished';
+    case Pending = 'pending';
     // Kept apart from Pending, because a head whose CI never started must not age into admission (the missed CI start is its own path).
-    case NoRuns;
-    case Unread;
+    case NoRuns = 'no_runs';
+    case Unread = 'unread';
 
     // A failed run finishes the head even while others still run, because a failure is final; an unreplaced cancelled run waits like the watcher's admission does, for the run that replaces it.
     public static function of(CiState $ci): self
