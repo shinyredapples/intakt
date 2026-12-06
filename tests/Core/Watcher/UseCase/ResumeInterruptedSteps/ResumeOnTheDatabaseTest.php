@@ -13,6 +13,7 @@ use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\UseCase\RunReviewRound\InterruptedReviewers;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMoves;
+use Intakt\Core\Review\UseCase\RunReviewRound\StartGateWait;
 use Intakt\Core\Watcher\UseCase\ResumeInterruptedSteps\ResumeInterruptedStepsHandler;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\EndsMidStep;
@@ -28,6 +29,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(ResumeInterruptedStepsHandler::class)]
 #[CoversClass(ReviewerLeases::class)]
 #[CoversClass(ReviewerMoves::class)]
+#[CoversClass(StartGateWait::class)]
 final class ResumeOnTheDatabaseTest extends KernelTestCase
 {
     private RoundFixture $fixture;

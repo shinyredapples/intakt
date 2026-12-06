@@ -69,7 +69,7 @@ final class ResumeInterruptedStepsHandlerTest extends TestCase
         $this->outageBegan();
         self::assertNotNull($older);
 
-        new WatcherLedger($this->ledger)->outageEnded($older, OutageEnded::online(new DateTimeImmutable(self::NOW)));
+        new WatcherLedger($this->ledger)->outageEnded($older, OutageEnded::online(new DateTimeImmutable('2026-12-06T10:00:00+00:00')));
 
         self::assertNotNull(new WatcherLedger($this->ledger)->openOutage());
     }
@@ -77,11 +77,11 @@ final class ResumeInterruptedStepsHandlerTest extends TestCase
     public function testAnOutageCommittedBetweenThePollsLastReadAndItsWriteStaysOpen(): void
     {
         $this->outageBegan();
-        $clock = $this->createStub(ClockInterface::class);
+        $clock = self::createStub(ClockInterface::class);
         $clock->method('now')->willReturnCallback(function (): DateTimeImmutable {
             $this->outageBegan();
 
-            return new DateTimeImmutable(self::NOW);
+            return new DateTimeImmutable('2026-12-06T10:00:00+00:00');
         });
 
         $this->poll(clock: $clock);
@@ -223,7 +223,7 @@ final class ResumeInterruptedStepsHandlerTest extends TestCase
             $connectivity ?? $this->connectivity,
             $this->locks,
             DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]),
-            $clock ?? new MockClock(new DateTimeImmutable(self::NOW)),
+            $clock ?? new MockClock(new DateTimeImmutable('2026-12-06T10:00:00+00:00')),
         );
 
         $handler();

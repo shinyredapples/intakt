@@ -81,7 +81,7 @@ final readonly class ReviewerLeases
         $now = $this->clock->now();
         $row = Uuid::fromString($reviewerId);
 
-        return (bool) $this->inOneTransaction(function () use ($row, $now): bool {
+        return $this->inOneTransaction(function () use ($row, $now): bool {
             $reviewer = $this->lockedRow($row);
 
             if (ReviewerState::Interrupted !== $reviewer->state()) {
