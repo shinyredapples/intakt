@@ -36,9 +36,20 @@ final class ReviewerAnswerTest extends TestCase
 
     public function testTheReviewerSchemaOffersOnlyTheDeveloperAndTheOwnerAsFixableBy(): void
     {
-        $schema = new ResponseFormatFactory()->create(ReviewerAnswer::class)['json_schema']['schema'];
+        $sent = new ResponseFormatFactory()->create(ReviewerAnswer::class);
 
-        self::assertSame(['developer', 'owner'], $schema['properties']['findings']['items']['properties']['fixable_by']['enum']);
+        self::assertSame(['developer', 'owner'], $this->at($sent, 'json_schema', 'schema', 'properties', 'findings', 'items', 'properties', 'fixable_by', 'enum'));
+    }
+
+    private function at(mixed $node, string ...$keys): mixed
+    {
+        foreach ($keys as $key) {
+            self::assertIsArray($node);
+            self::assertArrayHasKey($key, $node);
+            $node = $node[$key];
+        }
+
+        return $node;
     }
 
     public function testAnAnswerMapsToAVerdictWithTheSameDecisionFindingsResolvedAndFollowUps(): void
