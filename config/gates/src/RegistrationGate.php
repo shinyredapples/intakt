@@ -372,16 +372,6 @@ final readonly class RegistrationGate implements RunsTheChangesCode
     }
 
     /**
-     * @param array<int|string, string> $lost
-     *
-     * @return list<string>
-     */
-    private function lostRoutes(array $lost): array
-    {
-        return array_values(array_map(static fn (string $class, int|string $name): string => sprintf('Route "%s" of %s that an attribute import loaded is gone from the routes under a name the gate cannot tell, so a config route may replace it: remove the route of that name from config, or the import prefix that renames it.', $name, $class), $lost, array_keys($lost)));
-    }
-
-    /**
      * @param list<array<mixed>> $listings
      *
      * @return list<string>
@@ -546,5 +536,15 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         }
 
         return $classes + $listed;
+    }
+
+    /**
+     * @param array<int|string, string> $lost
+     *
+     * @return list<string>
+     */
+    private function lostRoutes(array $lost): array
+    {
+        return array_map(static fn (string $class, int|string $name): string => sprintf('Route "%s" of %s that an attribute import loaded is gone from the routes under a name the gate cannot tell, so a config route may replace it: remove the route of that name from config, or the import prefix that renames it.', $name, $class), $lost, array_keys($lost));
     }
 }
