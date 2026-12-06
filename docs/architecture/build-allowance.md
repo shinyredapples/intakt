@@ -24,7 +24,7 @@ At each look the watch reads the `usage.log` written so far through `IsolatedSes
 
 A look whose output the runner refused (a link or a named pipe the builder left in the output folder) still asks the watch, through `JobWatcher::shouldWindDownSeeingNothing()`: the watch feeds `BuildStopRule::observeNothing()`, which takes it as no progress and keeps the last token figure, then asks `stopCause()` the same way, so the clock limits still hold and the refusal can only bring a stop forward:
 
-1. A cause (`per_task_total`, `runaway_ceiling`, a stuck pattern or `no_progress`): the watch keeps the first one it finds and asks the runner to wind the job down, which sends `SIGUSR1`. Only when the engine took the signal (a 204, not the 409 of a job that ended meanwhile) does the runner call `JobWatcher::signalled()`, where the watch notes it. `build.sh` ends the session only, still bundles what it committed and logs the stop ([Build job](build-job.md#in-the-container)). The watch asks again at each later look.
+1. A cause (`per_task_total`, `runaway_ceiling` or `no_progress`; never a stuck pattern, because a refused look drops the tool steps): the watch keeps the first one it finds and asks the runner to wind the job down, which sends `SIGUSR1`. Only when the engine took the signal (a 204, not the 409 of a job that ended meanwhile) does the runner call `JobWatcher::signalled()`, where the watch notes it. `build.sh` ends the session only, still bundles what it committed and logs the stop ([Build job](build-job.md#in-the-container)). The watch asks again at each later look.
 2. No cause: the build goes on.
 
 Once the job ended, `RunBuildJob` calls `RunningBuildWatch::recordTheStopShownIn()` with its output. It records the cause the watch kept, which can be any of the six, with `RecordedBuildStops::record()` only when the signal was taken and `build.log` holds the line `claude stopped by the orchestrator, its commits are kept`. `build.sh` logs that line only when its trap's own kill ended a session whose leader still ran (not reaped, not a zombie) and the session then ended by `SIGKILL`, status 137.
@@ -63,7 +63,7 @@ The same row also holds `cause`, the `OutcomeCause` the stop maps to: `no_progre
 
 `BuildJobObserver` in `src/Core/Build/UseCase/RunBuildJob/` turns the output of an ended job into a `BuildObservation`, and `RunBuildJob` puts it on `BuildJobOutcome::$observation` (null when the runner refused the output). `intakt:build:run -v` prints it.
 
-While the job runs, `observeRunning()` makes one of the output written so far for the [watch](#the-watch-of-a-running-build): the clock's time, the usage read, no failing tests, and the content fingerprint and whether a command runs from the `progress` report (`RunBuildJob::PROGRESS`) that `build.sh` writes while the session runs ([Build job](build-job.md#in-the-container)). The report has two lines: a fingerprint of 40 or 64 lowercase hex digits or nothing, then `running` or `idle`.
+While the job runs, `observeRunning()` makes one of the output written so far for the [watch](#the-watch-of-a-running-build): the clock's time, the usage read, no failing tests, and the content fingerprint and whether a command runs from the `progress` report (`RunBuildJob::PROGRESS`) that `build.sh` writes while the session runs ([Build job](build-job.md#in-the-container)). This one report's first two lines are a fingerprint of 40 or 64 lowercase hex digits or nothing, then `running` or `idle`; tool steps can follow them (below).
 
 A report that is missing or not in exactly that form gives the fingerprint of the watch's latest look (`observeRunning()`'s third argument) and no command running. So it is nothing new: never progress and never a fresh start of the idle time, and a builder that breaks it only makes its own build look idle.
 
@@ -136,7 +136,7 @@ The ceiling and the per-task total stop a build whatever its progress, also whil
 
 1. The same error three times in a row, whatever the calls were: `repeated_error`.
 2. The same step four times in a row: `repeated_command`.
-3. Two different steps taking turns for six steps: `alternating_actions`.
+3. Two steps with different calls taking turns for six steps: `alternating_actions`. One call whose result flips between two values is no pattern.
 
 For `repeated_command` and `alternating_actions` a step is the same only when its call, its result and whether it failed are all the same; `repeated_error` compares only the results, each of which must have failed. A running check rules every pattern out, because a long test run is progress; a refused look shows no steps (`BuildWatch::seeingNothing()` drops them with the running check), so only steps read at the latest readable look can stop a build. The counts are constants, with no setting.
 
@@ -144,7 +144,7 @@ Elapsed time is the whole seconds between the two Unix timestamps, with a second
 
 Tests: `tests/Core/Build/Domain/BuildStopRuleTest.php` moves a `MockClock` between looks to force each case, a start at a moment with microseconds that stops exactly at its limit and an earlier total of tokens near `PHP_INT_MAX` included.
 
-`BuildStopRuleTest` also stops a build stuck in a pattern 30 seconds after its start and right after a content change, never one whose check runs or one under its allowance, lets the per-task total and the ceiling win over a pattern, and keeps the steps over a refused look. `tests/Core/Build/Domain/RecentToolStepsTest.php` covers each pattern at its count and one step short of it, the pairing and its breaks.
+`BuildStopRuleTest` also stops a build stuck in a pattern 30 seconds after its start and right after a content change, never one whose check runs or one under its allowance, lets the per-task total and the ceiling win over a pattern, drops the steps at a refused look (no stop for the steps of the look before it), and stops a build whose next readable look shows a pattern again. `tests/Core/Build/Domain/RecentToolStepsTest.php` covers each pattern at its count and one step short of it, the pairing and its breaks.
 
 `tests/Core/Build/Domain/BuildLimitsTest.php` covers the refused limits; `tests/Core/Build/Infrastructure/CheckBuildLimitsPassTest.php` covers the values the pass refuses and allows, and `tests/Core/Build/UseCase/RunBuildJob/BuildLimitsConfigTest.php` boots a kernel with other limits and shows `RunBuildJob` holding them.
 
