@@ -88,7 +88,7 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 ## The dashboard is slow
 
 - **What you see:** pages take seconds to load.
-- **Why:** the server is busy, or GitHub answers slowly: about once a minute a load of the board checks the GitHub App connection and can wait up to 15 seconds for it, also when the server's own figures look fine.
+- **Why:** the server is busy, or GitHub answers slowly: about once a minute a load of the board checks the GitHub App connection and can wait up to 15 seconds for it.
 - **What to do:** look at the row of server figures under the board: busy and idle threads, waiting requests, worker restarts, the hub and the forge. A figure that reads `down` says why it could not be read. Inside the container, `php bin/console intakt:server:status` shows the server's figures, and `php bin/console intakt:doctor` runs the forge check and says what to fix.
 
 ## A check before a push stops with one error line
@@ -100,8 +100,8 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 ## You want to know why a task did not merge
 
 - **What you see:** a build or a pull request ended without a merge.
-- **Why:** Intakt records a cause for the outcomes it can tell apart today: a build step that failed because the session was stopped (`no_progress`, `ceiling`), because the checks failed (`failed_checks`) or because the branch conflicts with main (`conflict`); a build that asked a question (`question`); a pull request whose rework runs are used up (`review_cycles`); and a handed-over head that touches protected paths (`protected_paths`). A failure that says nothing about the work (a clone or a job that could not run, for example) has no cause.
-- **What to do:** run `php bin/console intakt:ledger:events` and read `cause` in the event that names the outcome: the failed `build_step_ended` row; for a question, the `build_step_ended` row with the outcome `asked`, just before `task_parked`; `task_needs_person` when the rework runs are used up; `owner_asked` for protected paths. Nothing else shows the cause yet.
+- **Why:** when the work ended it, the ledger records a `cause`, one of [seven](../architecture/outcome-causes.md). A failed clone has none.
+- **What to do:** run `php bin/console intakt:ledger:events` and read `cause` in its event.
 
 ## A step stops because the disk is low
 
@@ -123,8 +123,6 @@ You type the server's address into another device. Instead of the board, a page 
 2. From another device, open a tunnel first: `ssh -L 7781:localhost:7781 you@your-server`.
 3. Keep that terminal open and open `http://localhost:7781` on the device.
 
-With another published port, say 8080, use it in all three places: `http://localhost:8080` and `ssh -L 8080:localhost:8080 you@your-server`.
-
 ## A button says "Connecting to live updates…"
 
 - **What you see:** a button stays disabled with that line below it, and after a few seconds "No live connection, so this waits."
@@ -138,14 +136,14 @@ Before you press anything, `/demo` already says when the run cannot play: instea
 You press **Play the demo run**, the page comes back with "The demo run is starting" above the title, and then that line changes to "The demo run did not play." with a reason.
 
 - **What you see:** that line, with a short reason such as "The demo recording could not be read.", "Another Play or a demo removal is running.", "An earlier Play has already played the run." or "Another review in the ledger already used a model call of the demo recording."
-- **Why:** the reason says it. The details, with file names, are only in the install's log. The model call reason means a review in your ledger, of another project or of another recording you played, already has a model call id that this recording uses; the demo run did not play, so the review list has no run of it.
+- **Why:** the reason says it. The details, with file names, are only in the install's log. The model call reason means a review in your ledger, of another project or of another recording you played, already has a model call id that this recording uses.
 - **What to do:** fix what the reason names.
   - **Another Play or a removal is running:** wait until it has ended, reload the page and press Play again.
   - **An earlier Play has already played the run:** follow it in the review list.
   - **Another review used a model call, and it was an earlier demo run of another recording:** remove the demo project with `intakt:demo:remove`, then press Play again. Play creates the project again.
   - **Another review used a model call, and it is a review of another project that must stay:** install a recording made with other model calls. The log names the call.
   - **You removed the demo project with `intakt:demo:remove`:** press Play again. It creates the project again.
-  - **The page still shows the completed run after a removal:** reload it. A page that opened after the refusal does not show it.
+  - **The page still shows the completed run after a removal:** reload it.
 
 ## A page says "The form token is missing or wrong"
 
@@ -171,8 +169,6 @@ A check that could not run still exits 2 and writes `report.json`, with one fail
 
 When `GITHUB_REPOSITORY=owner/name` and `GH_TOKEN` are set, the check reports itself through `bin/journey-alarm`: one urgent task per failing step, updated while the step keeps failing and closed when it passes again. An install command is known by its place in the README block; after adding or removing one, the next run in which every install command passes closes the tasks of steps it no longer has.
 
-The check only updates or closes tasks the token's account opened. A workflow's or a GitHub App's token also needs `INSTALL_CHECK_ALARM_ACCOUNT`, the account the issues are filed as (for example `github-actions[bot]`); without it the check files nothing and exits 2 ([details](../architecture/install-check.md)). Without `GITHUB_REPOSITORY` it only prints.
-
-The `install-check` workflow also runs it daily and by hand.
+The check only updates or closes tasks the token's account opened. A workflow's or a GitHub App's token also needs `INSTALL_CHECK_ALARM_ACCOUNT`, the account the issues are filed as (for example `github-actions[bot]`); without it the check files nothing and exits 2 ([details](../architecture/install-check.md)). Without `GITHUB_REPOSITORY` it only prints. A workflow runs it daily.
 
 Next: [Running it for a team](09-running-it-for-a-team.md)

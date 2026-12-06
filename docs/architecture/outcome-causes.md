@@ -1,6 +1,8 @@
 # Outcome causes
 
-The outcomes that are not a merge and that the code produces today record why, so the allowances and limits can be tuned from the ledger ([Budget and model planner](../design/05-architecture/06-budget-and-model-planner.md)): the build steps listed below, the end of a pull request's rework runs and the owner ask for protected paths. Outcomes the review and merge paths add once they are built carry no cause yet. Issue #1571 (part 1 of #349) records the cause; the hand-over (label, comment, Needs-you item) and the notices are parts 2 and 3 and are not built yet.
+The outcomes that are not a merge and that the code produces today record why, so the allowances and limits can be tuned from the ledger ([Budget and model planner](../design/05-architecture/06-budget-and-model-planner.md)): the build steps listed below, the end of a pull request's rework runs and the owner ask for protected paths. Outcomes the review and merge paths add once they are built carry no cause yet.
+
+Issue #1571 (part 1 of #349) records the cause; the hand-over (label, comment, Needs-you item) and the notices are parts 2 and 3 and are not built yet.
 
 ## The causes
 
