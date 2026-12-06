@@ -122,7 +122,7 @@ final readonly class ReviewWithReviewerHandler
             throw ReviewerMovesToAnotherAccount::now();
         } catch (VerdictUnreadable|ReviewJobFailed $failed) {
             // Not asked of the network, because the agent answered or Intakt saw the job end itself, so neither is an outage.
-            $this->recordFailureOrEnd($reviewer, $failed);
+            $this->leases->recordFailure($reviewer, $failed->keySafeInWords() ?? $failed::class);
 
             return;
         } catch (AgentSessionNotFound) {
@@ -137,20 +137,6 @@ final readonly class ReviewWithReviewerHandler
         }
 
         $this->recordAnswer($reviewer, $brief, $review);
-    }
-
-    // An answer nobody can read keeps the handling of any other end, because part 2 of the issue decides it.
-    private function recordFailureOrEnd(RoundReviewer $reviewer, VerdictUnreadable|ReviewJobFailed $failed): void
-    {
-        $words = $failed->keySafeInWords();
-
-        if ($words === null && $failed instanceof ReviewJobFailed) {
-            $this->recordEndedWithoutResult($reviewer, $failed::class);
-
-            return;
-        }
-
-        $this->leases->recordFailure($reviewer, $words ?? $failed::class);
     }
 
     // Failed without asking the network, because no agent ran yet, so nothing can have ended during an outage.

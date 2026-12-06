@@ -45,9 +45,4 @@ final class ReviewJobFailureTest extends TestCase
         self::assertStringContainsString(self::FROM_OUTSIDE, $failure->getMessage());
         self::assertStringNotContainsString(self::FROM_OUTSIDE, $failure->keySafeInWords());
     }
-
-    public function testAnAnswerNobodyCanReadHasNoWordsOfItsOwnYet(): void
-    {
-        self::assertNull(ReviewJobFailure::unreadableAnswer(Provider::ClaudeCode, [])->keySafeInWords());
-    }
 }
