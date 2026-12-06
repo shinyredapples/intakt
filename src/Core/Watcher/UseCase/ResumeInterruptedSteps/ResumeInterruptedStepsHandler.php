@@ -65,25 +65,7 @@ final readonly class ResumeInterruptedStepsHandler
         }
 
         // One transaction, so the online state, each resume message and its step_resumed row are stored together or not at all.
-        $this->connection->transactional(function () use ($outage, $waiting): void {
-            // Read again after the check, because an outage a reviewer recorded during it is newer than this check's answer and waits for a check of its own.
-            if (!$this->sameOutage($outage, $this->ledger->openOutage())) {
-                return;
-            }
-
-            if ($outage instanceof Uuid) {
-                $this->ledger->outageEnded(OutageEnded::online($this->clock->now()));
-            }
-
-            foreach ($waiting as $step) {
-                $this->resume($step);
-            }
-        });
-    }
-
-    private function sameOutage(?Uuid $before, ?Uuid $now): bool
-    {
-        return $before instanceof Uuid ? $now instanceof Uuid && $before->equals($now) : !$now instanceof Uuid;
+        $this->connection->transactional(fn () => $this->endAndResume($outage, $waiting));
     }
 
     /**
@@ -92,6 +74,30 @@ final readonly class ResumeInterruptedStepsHandler
     private function stepsNotYetResumed(): array
     {
         return array_values(array_filter($this->steps->waiting(), fn (InterruptedStep $step): bool => !$this->ledger->resumeSent($step)));
+    }
+
+    /**
+     * @param list<InterruptedStep> $waiting
+     */
+    private function endAndResume(?Uuid $outage, array $waiting): void
+    {
+        // Read again after the check, because an outage a reviewer recorded during it is newer than this check's answer and waits for a check of its own.
+        if (!$this->sameOutage($outage, $this->ledger->openOutage())) {
+            return;
+        }
+
+        if ($outage instanceof Uuid) {
+            $this->ledger->outageEnded(OutageEnded::online($this->clock->now()));
+        }
+
+        foreach ($waiting as $step) {
+            $this->resume($step);
+        }
+    }
+
+    private function sameOutage(?Uuid $before, ?Uuid $now): bool
+    {
+        return $before instanceof Uuid ? $now instanceof Uuid && $before->equals($now) : !$now instanceof Uuid;
     }
 
     private function resume(InterruptedStep $step): void

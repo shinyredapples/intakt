@@ -9,7 +9,7 @@ use Intakt\Core\Review\Contract\InterruptedSteps;
 use Override;
 use RuntimeException;
 
-// One step waits and its resume fails, the order in which outage_ended is already written when the poll fails.
+// Fails the resume, because only a failure after outage_ended was written shows whether the poll rolls that row back.
 final readonly class ResumeThatThrows implements InterruptedSteps
 {
     #[Override]

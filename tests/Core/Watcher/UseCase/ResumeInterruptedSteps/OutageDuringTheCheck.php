@@ -9,6 +9,7 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Outage\Contract\Connectivity;
 use Intakt\Core\Outage\Contract\Reachability;
+use LogicException;
 use Override;
 
 // Passes, but a reviewer records a new outage while the probes run, the order a passing check must not close.
@@ -22,8 +23,6 @@ final readonly class OutageDuringTheCheck implements Connectivity
     #[Override]
     public function reachability(): Reachability
     {
-        $this->ledger->append(new LedgerEvent(LedgerEventKind::OutageBegan, '{}', 'round-2'));
-
-        return Reachability::Online;
+        return $this->ledger->append(new LedgerEvent(LedgerEventKind::OutageBegan, '{}', 'round-2'))->succeeded() ? Reachability::Online : throw new LogicException('the test ledger refused the outage');
     }
 }
