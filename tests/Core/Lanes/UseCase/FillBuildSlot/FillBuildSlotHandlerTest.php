@@ -707,7 +707,13 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     public function testAQueueListedShortUnderAFullReviewCapLeavesTheSlotFreeWhenTheSourceOffersNothingAfterTheNormalTasks(): void
     {
         $this->headsInFlight(HeadWait::ForReviewer, HeadWait::InReview);
-        $source = $this->source($this->tasksNumbered(7, 8));
+        $tasks = $this->tasksNumbered(7, 8);
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, PassedOverTasks $passedOver) use ($tasks): WorkPick {
+            $next = array_find($tasks, static fn (Task $task): bool => !$passedOver->contains($task->number));
+
+            return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
+        });
         $source->method('queue')->willReturn(WorkQueue::incomplete());
 
         $this->fillFrom(1, $source);
