@@ -121,7 +121,7 @@ One special case: if the change edits the **CI setup itself** and the new setup 
 
 ## 5. Reviewing
 
-Once CI is green, or has run for 30 minutes without finishing (so a slow pipeline is not starved; changes whose CI has finished go first), the **Code reviewers** read the change: a fixed core panel for every change, plus specialists the change calls for ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
+Once CI is green (or has run 30 minutes), the **Code reviewers** read it: a fixed core panel, plus specialists it calls for ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
 
 ```mermaid
 flowchart TD

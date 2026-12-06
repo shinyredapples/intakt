@@ -107,7 +107,9 @@ Some need GitHub's own command-line tool: they report a failed nightly CI run, f
 
 `CI_RUNS_ON` also leaves alone the job that builds and starts the demo on an ARM machine after every merge: it stays on GitHub's ARM machine unless the separate variable `CI_ARM_RUNS_ON` names another one.
 
-If CI never starts (GitHub occasionally misses an update), Intakt notices after a few minutes, nudges GitHub once, and alerts the Maintainer if that didn't help. Before the nudge it looks at the pull request once: a closed one goes to the Maintainer without a nudge, and one that has moved on to a newer version is left to wait for that version's CI. *(Planned:)* if the change clashes with the newest main, it goes back to a Developer to join the two (or to the Maintainer when the task has no build tries left), except a clash only in the project's shared lists (such as the lock file), which Intakt tries to join itself and checks before it sends the result. If it cannot join them safely, or the joined result fails its checks, nothing is sent and the change takes the same way back to a Developer (or to the Maintainer). A dependency bot's change that clashes is never joined or sent to a Developer: it waits for the bot's next version. A wait for CI never blocks a bench: the work is parked and the bench takes the next job.
+If CI never starts (GitHub occasionally misses an update), Intakt notices after ten minutes and looks at the pull request once. A closed one goes to the Maintainer; one moved on to a newer version waits for that version's CI. Otherwise Intakt nudges GitHub once and alerts the Maintainer if that didn't help. A wait for CI never blocks a bench: the work is parked and the bench takes the next job.
+
+*(Planned:)* a change that clashes with the newest main goes back to a Developer to join the two (or to the Maintainer when the task has no build tries left). A clash only in the project's shared lists (such as the lock file) Intakt joins itself and checks first; if it cannot, nothing is sent and the change takes the same way back. A dependency bot's clashing change waits for the bot's next version.
 
 ## Locks: one at a time
 
