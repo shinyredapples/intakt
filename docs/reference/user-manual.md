@@ -1453,7 +1453,7 @@ It prints where the image comes from, the build's output, and for example `Image
 
 A review job will run a reviewer's command-line tool, which your own Dockerfile or devcontainer image may not have. Add `--kind=review` to either command to get a review job's image: your Dockerfile (or the devcontainer's `image`) followed by Intakt's steps that install `curl`, `git`, Node.js and the Claude Code and Codex command-line tools with `apt-get` and `npm`, so the image's last stage must be Debian or Ubuntu based. A generated image has them already and stays as it is. A Dockerfile that sets `# escape=` to a backtick in its parser directives at the top (also after another directive such as `# check=skip=all; error=true`; an ordinary comment such as `# maintainer=Example Team` ends the directives, so a backtick line after it is a comment), or whose last line ends with a backslash that continues it (an escaped backslash, `\\`, does not), is refused with the reason.
 
-Give each project the image its review jobs run in, in `config/intakt.yaml` (or the file `INTAKT_CONFIG` names), and run `php bin/console cache:clear`:
+Give each project the image its review jobs run in (the build lane's builds run in it too), in `config/intakt.yaml` (or the file `INTAKT_CONFIG` names), and run `php bin/console cache:clear`:
 
 ```yaml
 projects:
@@ -2246,6 +2246,10 @@ So for now `intakt.build.slots` does not change a build job's check: the job's C
 The same number is how many build slots the build lane has. `php bin/console intakt:lanes:fill <project>` only queues messages, one per slot for each project with a weekly share above 0 (it refuses a project that is not configured).
 
 A queue worker (`messenger:consume async`) gives each free slot to an urgent task first, otherwise to the next task the work source picks for the project furthest behind its share, with the same write-access check before the pick; two tasks that rework one pull request count as one branch, and no two slots take the same branch ([The build lane](../architecture/lanes.md#build-slots)).
+
+Once a slot takes a task, a queue worker builds it with the same steps as `intakt:build:task`: from the project's `https://github.com/<owner>/<name>` (its `watch.github` entry), in its `review_job` image, on the pull request's branch for a rework and on `intakt/issue-<number>` otherwise, cloned into a new folder under `var/builds`.
+
+A project without a `github` entry or a `review_job` image gets no build; the message goes to the failed queue with the reason ([details](../architecture/build-task.md#started-by-the-build-lane)). The slot stays taken after the build for now.
 
 When a task's build cannot start for a reason of its own, `php bin/console intakt:lanes:release <project> <task> <reason>` gives its slot back: a queue worker parks the task, keeps the reason with it, and lets the slot take the next task of the order; a parked task is not picked again for now. The command refuses a project that is not configured, an empty reason and a task that holds no slot.
 

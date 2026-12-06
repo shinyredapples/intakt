@@ -34,6 +34,8 @@ parameters:
     !php/const Intakt\Core\HandBack\Contract\HandBackServices::DEPENDENCY_SNAPSHOT_COUNT: 10
     # One bare mirror per project lives here, rebuilt from the remote if lost.
     !php/const Intakt\Core\Git\Contract\GitServices::MIRRORS_DIRECTORY: '%kernel.project_dir%/var/mirrors'
+    # A build the lane starts makes its clone in a new folder here, because the clone step needs a folder that does not exist yet.
+    !php/const Intakt\Core\Build\Contract\BuildServices::CLONES_DIRECTORY: '%kernel.project_dir%/var/builds'
     # Deleted branch heads are kept here, under var/data because that is where the image keeps its volume: unlike the mirrors, the archive survives a container replacement.
     !php/const Intakt\Core\Git\Contract\GitServices::BRANCH_ARCHIVE_DIRECTORY: '%kernel.project_dir%/var/data/branch-archive'
     # The orchestrator's own private key, under var/data because that is where the image keeps its volume; it is never mounted into a job.

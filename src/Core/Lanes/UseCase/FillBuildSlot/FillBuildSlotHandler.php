@@ -7,6 +7,7 @@ namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Lanes\Domain\Branch;
@@ -24,6 +25,7 @@ use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Workflow\WorkflowInterface;
 
 #[AsCommandHandler(handles: FillBuildSlot::class)]
@@ -47,6 +49,7 @@ final readonly class FillBuildSlotHandler
         #[Autowire(param: LanesServices::WEEKLY_SHARES)]
         private array $shares,
         private ClockInterface $clock,
+        private MessageBusInterface $bus,
     ) {
     }
 
@@ -195,6 +198,10 @@ final readonly class FillBuildSlotHandler
             return Claim::Lost;
         }
 
+        if (Claim::Taken === $claim) {
+            $this->startTheBuild($fill, $task);
+        }
+
         return $claim;
     }
 
@@ -237,5 +244,11 @@ final readonly class FillBuildSlotHandler
         $this->starts->record($project, $at);
 
         return true;
+    }
+
+    // Only once the claim committed, so a claim rolled back or lost never leaves a build behind. A worker that stops between the commit and this send leaves the slot held without a build.
+    private function startTheBuild(FillBuildSlot $fill, Task $task): void
+    {
+        $this->bus->dispatch(new BuildClaimedTask($fill->project, $task->number, $fill->slot, $task->reworkBranch));
     }
 }
