@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\JudgeRound;
 
+use Intakt\Core\Review\Contract\VerdictStepRequest;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Closure;
 use Intakt\Core\Ai\Contract\Tier;
-use Intakt\Core\Review\Contract\Judgement;
-use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
@@ -17,7 +17,7 @@ use Override;
 // Answers every judge call with the given judgement and keeps the request, so a test sees what the judge was asked; what runs meanwhile happens while the call is out, the moment another worker can act.
 final class ScriptedJudgement implements Vendor
 {
-    public ?JudgeRequest $asked = null;
+    public ?VerdictStepRequest $asked = null;
 
     public int $calls = 0;
 
@@ -25,7 +25,7 @@ final class ScriptedJudgement implements Vendor
      * @param ?Closure(): void $meanwhile
      */
     public function __construct(
-        private readonly Judgement $judgement,
+        private readonly VerdictStepCall $judgement,
         private readonly ?Closure $meanwhile = null,
     ) {
     }
@@ -37,7 +37,7 @@ final class ScriptedJudgement implements Vendor
     }
 
     #[Override]
-    public function judge(string $project, JudgeRequest $request): Judgement
+    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
     {
         $this->asked = $request;
         ++$this->calls;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\ReviewChange;
 
+use Intakt\Core\Review\Contract\VerdictStepDone;
 use Closure;
 use DateTimeImmutable;
 use Generator;
@@ -17,7 +18,6 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\DroppedFinding;
-use Intakt\Core\Review\Contract\JudgeDone;
 use Intakt\Core\Review\Contract\ModelNames;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReviewerBlocked;
@@ -47,10 +47,10 @@ final readonly class RoundLedgerReading implements RoundCosts
     }
 
     // Null until the judge has answered; the act list is built from the whole record, because its act ids, cause links and notes belong together.
-    public function judgeDoneOf(string $roundId): ?JudgeDone
+    public function judgeDoneOf(string $roundId): ?VerdictStepDone
     {
         foreach ($this->ledger->readOfKind(LedgerEventKind::JudgeDone) as $recorded) {
-            $judged = $this->payloads->of($recorded, JudgeDone::class);
+            $judged = $this->payloads->of($recorded, VerdictStepDone::class);
 
             if ($roundId === $judged?->round) {
                 return $judged;

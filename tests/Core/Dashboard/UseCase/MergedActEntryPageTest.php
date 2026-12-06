@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\DecidedFinding;
+use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
@@ -18,9 +21,6 @@ use Intakt\Core\Review\Contract\FailureInWords;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\IgnoredProgress;
-use Intakt\Core\Review\Contract\JudgedFinding;
-use Intakt\Core\Review\Contract\JudgeDone;
-use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\Panel;
 use Intakt\Core\Review\Contract\PanelReviewer;
@@ -90,7 +90,7 @@ final class MergedActEntryPageTest extends WebTestCase
     {
         $first = new Finding('A', Severity::P1, 'src/discount.js', 12, null, 'The discount now starts above 100.', FixableBy::Builder, false, null, null);
         $second = new Finding('B', Severity::P2, 'src/discount.js', 14, null, 'An order of exactly 100 lost its discount.', FixableBy::Builder, false, null, null);
-        $judgement = new Judgement([new JudgedFinding('F1', Mark::Act), new JudgedFinding('F2', Mark::Act, 'F1')]);
+        $judgement = new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Act, 'F1')]);
 
         $review = $this->reviewed([$second, $first], $judgement, self::DISCOUNT_DIFF);
         $report = new ReviewReport($this->serializer());
@@ -107,7 +107,7 @@ final class MergedActEntryPageTest extends WebTestCase
         $first = new Finding('A', Severity::P1, 'src/discount.js', 12, null, 'Text of A.', FixableBy::Builder, false, null, null);
         $second = new Finding('B', Severity::P2, 'src/discount.js', 41, null, 'Text of B.', FixableBy::Builder, false, null, null);
 
-        $review = $this->reviewed([$first, $second], new Judgement([new JudgedFinding('F1', Mark::Act), new JudgedFinding('F2', Mark::Act, 'F1')]), self::DISCOUNT_DIFF);
+        $review = $this->reviewed([$first, $second], new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Act, 'F1')]), self::DISCOUNT_DIFF);
         $page = $this->browser->request('GET', '/reviews/'.$review->roundId.'/record');
 
         self::assertSame([['P1', 'F1', 'Text of A.', 'Fix now'], ['P2', 'F2', 'Text of B.', 'Fix now']], $this->pageRows($page->filter('.finding-card')));
@@ -148,7 +148,7 @@ final class MergedActEntryPageTest extends WebTestCase
         $this->fixture = new RoundFixture(self::getContainer());
     }
 
-    private function judgeDoneOf(ChangeReview $review): ?JudgeDone
+    private function judgeDoneOf(ChangeReview $review): ?VerdictStepDone
     {
         return new RoundLedgerReading($this->fixture->ledger(), $this->fixture->ledgerPayloads(), new ConfiguredPrices([]))->judgeDoneOf($review->roundId);
     }
@@ -161,7 +161,7 @@ final class MergedActEntryPageTest extends WebTestCase
     /**
      * @param non-empty-list<Finding> $findings
      */
-    private function reviewed(array $findings, ?Judgement $judgement = null, string $diff = RoundFixture::DIFF): ChangeReview
+    private function reviewed(array $findings, ?VerdictStepCall $judgement = null, string $diff = RoundFixture::DIFF): ChangeReview
     {
         $fixture = $this->fixture;
         $verdicts = [];
@@ -170,7 +170,7 @@ final class MergedActEntryPageTest extends WebTestCase
         }
 
         $vendor = new VerdictPerRole($verdicts);
-        $judge = $judgement instanceof Judgement ? new ScriptedJudgement($judgement) : $vendor;
+        $judge = $judgement instanceof VerdictStepCall ? new ScriptedJudgement($judgement) : $vendor;
         $delivered = 0;
         $work = static function () use ($fixture, $vendor, $judge, &$delivered): void {
             foreach (array_slice($fixture->bus->messages, $delivered) as $message) {

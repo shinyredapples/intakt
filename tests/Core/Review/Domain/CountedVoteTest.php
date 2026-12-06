@@ -4,15 +4,15 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\Domain;
 
+use Intakt\Core\Review\Contract\DecidedFindings;
+use Intakt\Core\Review\Contract\DecidedFinding;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FollowUp;
-use Intakt\Core\Review\Contract\JudgedFinding;
-use Intakt\Core\Review\Contract\JudgedFindings;
-use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
@@ -25,9 +25,9 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(CountedVote::class)]
 #[UsesClass(Verdict::class)]
 #[UsesClass(Finding::class)]
-#[UsesClass(JudgedFindings::class)]
-#[UsesClass(JudgedFinding::class)]
-#[UsesClass(Judgement::class)]
+#[UsesClass(DecidedFindings::class)]
+#[UsesClass(DecidedFinding::class)]
+#[UsesClass(VerdictStepCall::class)]
 #[UsesClass(FollowUp::class)]
 #[UsesClass(DroppedFinding::class)]
 #[UsesClass(Evidence::class)]
@@ -279,7 +279,7 @@ final class CountedVoteTest extends TestCase
         $ledger->recordVerdict(1, $first);
         $ledger->recordVerdict(1, $second);
         $reported = $ledger->openReportedIn(1);
-        $judged = JudgedFindings::of(new Judgement([new JudgedFinding('F1', Mark::Defer), new JudgedFinding('F2', Mark::Act)]), $reported);
+        $judged = DecidedFindings::of(new VerdictStepCall([new DecidedFinding('F1', Mark::Defer), new DecidedFinding('F2', Mark::Act)]), $reported);
 
         return [$first, $second, new CountedVote($reported, [], $judged)];
     }
@@ -304,12 +304,12 @@ final class CountedVoteTest extends TestCase
      * @param array<string, Mark> $marks
      * @param list<Finding>       $dropped
      */
-    private function judged(array $reported, array $marks, array $dropped): JudgedFindings
+    private function judged(array $reported, array $marks, array $dropped): DecidedFindings
     {
         $kept = array_values(array_filter($reported, static fn (Finding $finding): bool => !in_array($finding, $dropped, true)));
-        $judgement = new Judgement(array_map(static fn (string $id, Mark $mark): JudgedFinding => new JudgedFinding($id, $mark), array_keys($marks), $marks));
+        $judgement = new VerdictStepCall(array_map(static fn (string $id, Mark $mark): DecidedFinding => new DecidedFinding($id, $mark), array_keys($marks), $marks));
 
-        return JudgedFindings::of($judgement, $kept, array_map(static fn (Finding $finding): DroppedFinding => DroppedFinding::of($finding, 'none of its 1 quoted code fragments is in the change'), $dropped));
+        return DecidedFindings::of($judgement, $kept, array_map(static fn (Finding $finding): DroppedFinding => DroppedFinding::of($finding, 'none of its 1 quoted code fragments is in the change'), $dropped));
     }
 
     private function changes(Finding ...$findings): Verdict

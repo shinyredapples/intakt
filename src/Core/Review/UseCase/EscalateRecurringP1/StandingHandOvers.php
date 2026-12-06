@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\EscalateRecurringP1;
 
+use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\EscalationStillPending;
-use Intakt\Core\Review\Contract\JudgeDone;
 use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
 use Intakt\Core\Review\Contract\RecurringP1HandedOver;
 use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
@@ -86,7 +86,7 @@ final readonly class StandingHandOvers
     /**
      * @param array<string, mixed> $rounds
      *
-     * @return list<JudgeDone|RecurringP1HandedOver>|null
+     * @return list<\Intakt\Core\Review\Contract\VerdictStepDone|RecurringP1HandedOver>|null
      */
     private function settledEventsOf(array $rounds): ?array
     {
@@ -109,7 +109,7 @@ final readonly class StandingHandOvers
     /**
      * @param array<string, mixed> $rounds
      *
-     * @return list<JudgeDone|RecurringP1HandedOver>
+     * @return list<\Intakt\Core\Review\Contract\VerdictStepDone|RecurringP1HandedOver>
      */
     private function eventsOf(array $rounds): array
     {
@@ -117,12 +117,12 @@ final readonly class StandingHandOvers
 
         foreach ($this->ledger->readMentioning(new Mentions(...array_map(strval(...), array_keys($rounds)))) as $recorded) {
             $event = match ($recorded->event->kind) {
-                LedgerEventKind::JudgeDone => $this->payloads->of($recorded, JudgeDone::class),
+                LedgerEventKind::JudgeDone => $this->payloads->of($recorded, VerdictStepDone::class),
                 LedgerEventKind::RecurringP1HandedOver => $this->payloads->of($recorded, RecurringP1HandedOver::class),
                 default => null,
             };
 
-            if (($event instanceof JudgeDone || $event instanceof RecurringP1HandedOver) && array_key_exists($event->round, $rounds)) {
+            if (($event instanceof VerdictStepDone || $event instanceof RecurringP1HandedOver) && array_key_exists($event->round, $rounds)) {
                 $events[] = $event;
             }
         }
@@ -131,7 +131,7 @@ final readonly class StandingHandOvers
     }
 
     /**
-     * @param list<JudgeDone|RecurringP1HandedOver> $events
+     * @param list<\Intakt\Core\Review\Contract\VerdictStepDone|RecurringP1HandedOver> $events
      *
      * @return array<int, RecurringP1HandedOver>
      */
@@ -142,7 +142,7 @@ final readonly class StandingHandOvers
 
     /**
      * @param array<string, ?string>                $heads
-     * @param list<JudgeDone|RecurringP1HandedOver> $events
+     * @param list<\Intakt\Core\Review\Contract\VerdictStepDone|RecurringP1HandedOver> $events
      * @param array<string, bool>                   $old
      */
     private function standIn(array $heads, array $events, array $old): bool
@@ -199,7 +199,7 @@ final readonly class StandingHandOvers
     }
 
     /**
-     * @param list<JudgeDone|RecurringP1HandedOver> $events
+     * @param list<\Intakt\Core\Review\Contract\VerdictStepDone|RecurringP1HandedOver> $events
      *
      * @return array<string, array<string, true>>
      */
@@ -208,7 +208,7 @@ final readonly class StandingHandOvers
         $flagged = [];
 
         foreach ($events as $event) {
-            if ($event instanceof JudgeDone) {
+            if ($event instanceof VerdictStepDone) {
                 $flagged[$event->round] = $this->keysOf($event);
             }
         }
@@ -220,7 +220,7 @@ final readonly class StandingHandOvers
     /**
      * @return array<string, true>
      */
-    private function keysOf(JudgeDone $done): array
+    private function keysOf(VerdictStepDone $done): array
     {
         $keys = [];
 

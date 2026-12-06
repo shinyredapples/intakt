@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\JudgeRound;
 
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Fence;
-use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Core\Review\Contract\VerdictParser;
@@ -74,7 +74,7 @@ final class BinaryFileReadReviewTest extends KernelTestCase
     {
         $round = $this->fixture->start(1);
         $this->fixture->deliver($this->fixture->bus->messages[0], $this->reviewerReadingThePng());
-        $judge = new ScriptedJudgement(new Judgement([]));
+        $judge = new ScriptedJudgement(new VerdictStepCall([]));
 
         $this->fixture->judge($judge)(new JudgeRound($round->id()->toRfc4122()));
 

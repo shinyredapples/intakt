@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\ReviewChange;
 
+use Intakt\Core\Review\Contract\VerdictStepRequest;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Review\Contract\Finding;
-use Intakt\Core\Review\Contract\JudgedFinding;
-use Intakt\Core\Review\Contract\Judgement;
-use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Plugin\Vendor\Contract\Vendor;
@@ -34,9 +34,9 @@ final readonly class JudgeRejectingFindings implements Vendor
     }
 
     #[Override]
-    public function judge(string $project, JudgeRequest $request): Judgement
+    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
     {
-        return new Judgement(array_map(fn (Finding $finding): JudgedFinding => new JudgedFinding($finding->id, in_array($finding->id, $this->rejected, true) ? Mark::Reject : Mark::Act), $request->findings));
+        return new VerdictStepCall(array_map(fn (Finding $finding): DecidedFinding => new DecidedFinding($finding->id, in_array($finding->id, $this->rejected, true) ? Mark::Reject : Mark::Act), $request->findings));
     }
 
     #[Override]

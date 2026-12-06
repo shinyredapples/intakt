@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\ReviewChange;
 
+use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Closure;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
@@ -22,7 +23,6 @@ use Intakt\Core\Review\Contract\FinishedState;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FlagProjectAsReplay;
 use Intakt\Core\Review\Contract\IgnoredProgress;
-use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\ModelNames;
 use Intakt\Core\Review\Contract\Panel;
 use Intakt\Core\Review\Contract\PanelReviewer;
@@ -407,7 +407,7 @@ final class ReviewChangeTest extends KernelTestCase
     public function testTheTokensOfTheJudgeCallOfTheRoundAreCounted(): void
     {
         $reviewers = new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], [])]);
-        $vendor = new JudgeCallingVendor($reviewers, fn (JudgeRequest $request) => $this->recordUsage('judge', 300, $request->round->toRfc4122()));
+        $vendor = new JudgeCallingVendor($reviewers, fn (VerdictStepRequest $request) => $this->recordUsage('judge', 300, $request->round->toRfc4122()));
 
         $review = $this->reviewWith($vendor);
 

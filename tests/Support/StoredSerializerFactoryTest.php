@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Support;
 
+use Intakt\Core\Review\Contract\VerdictStepDone;
+use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingIds;
 use Intakt\Core\Review\Contract\FixableBy;
-use Intakt\Core\Review\Contract\JudgeDone;
-use Intakt\Core\Review\Contract\JudgeDoneFinding;
 use Intakt\Core\Review\Contract\P1Keys;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Infrastructure\StoredFindingIdsNormalizer;
@@ -25,8 +25,8 @@ use Symfony\Component\Serializer\SerializerInterface;
 
 #[CoversClass(StoredSerializerFactory::class)]
 #[UsesClass(UsageStarted::class)]
-#[UsesClass(JudgeDone::class)]
-#[UsesClass(JudgeDoneFinding::class)]
+#[UsesClass(VerdictStepDone::class)]
+#[UsesClass(VerdictStepDoneFinding::class)]
 #[UsesClass(Finding::class)]
 #[UsesClass(StoredFindingNormalizer::class)]
 #[UsesClass(StoredFindingIdsNormalizer::class)]
@@ -54,7 +54,7 @@ final class StoredSerializerFactoryTest extends KernelTestCase
         $stored = self::getContainer()->get('serializer.stored');
         self::assertInstanceOf(SerializerInterface::class, $stored);
 
-        self::assertEquals($stored->deserialize($json, JudgeDone::class, JsonEncoder::FORMAT), StoredSerializerFactory::create()->deserialize($json, JudgeDone::class, JsonEncoder::FORMAT));
+        self::assertEquals($stored->deserialize($json, VerdictStepDone::class, JsonEncoder::FORMAT), StoredSerializerFactory::create()->deserialize($json, VerdictStepDone::class, JsonEncoder::FORMAT));
     }
 
     // A judge_done row with a populated p1_keys map, because only the stored P1 keys normalizer reads it.
@@ -63,16 +63,16 @@ final class StoredSerializerFactoryTest extends KernelTestCase
         $json = '{"round":"r1","act":["F1"],"follow_ups":[],"findings":[],"p1_keys":{"F1":"abc","F2":null}}';
         $stored = self::getContainer()->get('serializer.stored');
         self::assertInstanceOf(SerializerInterface::class, $stored);
-        $read = StoredSerializerFactory::create()->deserialize($json, JudgeDone::class, JsonEncoder::FORMAT);
+        $read = StoredSerializerFactory::create()->deserialize($json, VerdictStepDone::class, JsonEncoder::FORMAT);
 
         self::assertSame('abc', $read->p1Keys->keyOf('F1'));
-        self::assertEquals($stored->deserialize($json, JudgeDone::class, JsonEncoder::FORMAT), $read);
+        self::assertEquals($stored->deserialize($json, VerdictStepDone::class, JsonEncoder::FORMAT), $read);
     }
 
     // A judge_done row with id lists, because only the stored finding ids normalizer writes them.
     public function testTheFactoryWritesAJudgeDoneRowAsTheContainersStoredSerializerDoes(): void
     {
-        $done = new JudgeDone('r1', new FindingIds('F1', 'F3'), new FindingIds('F2'), [new JudgeDoneFinding('F1', Severity::P1, 'Broken.', new FindingIds('F3'))]);
+        $done = new VerdictStepDone('r1', new FindingIds('F1', 'F3'), new FindingIds('F2'), [new VerdictStepDoneFinding('F1', Severity::P1, 'Broken.', new FindingIds('F3'))]);
         $stored = self::getContainer()->get('serializer.stored');
         self::assertInstanceOf(SerializerInterface::class, $stored);
 

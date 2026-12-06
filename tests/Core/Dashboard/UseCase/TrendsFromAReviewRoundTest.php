@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Dashboard\Domain\JudgeOutcomes;
 use Intakt\Core\Dashboard\Domain\ReviewerCatches;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
@@ -11,8 +13,6 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
-use Intakt\Core\Review\Contract\JudgedFinding;
-use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
@@ -40,7 +40,7 @@ final class TrendsFromAReviewRoundTest extends DashboardPageTestCase
 
     public function testBothChartsReadTheRowsARoundAndItsJudgeWrote(): void
     {
-        $this->judged($this->reviewed(), new Judgement([new JudgedFinding('F1', Mark::Act), new JudgedFinding('F2', Mark::Reject), new JudgedFinding('F3', Mark::Defer)]));
+        $this->judged($this->reviewed(), new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Reject), new DecidedFinding('F3', Mark::Defer)]));
 
         $page = $this->browser->request('GET', '/trends');
 
@@ -57,8 +57,8 @@ final class TrendsFromAReviewRoundTest extends DashboardPageTestCase
 
     public function testARoundTheJudgeCouldNotAnswerAddsNothingToTheJudgeChart(): void
     {
-        $this->judged($this->reviewed(), new Judgement([new JudgedFinding('F1', Mark::Act), new JudgedFinding('F2', Mark::Reject), new JudgedFinding('F3', Mark::Defer)]));
-        $this->judged($this->reviewed(), Judgement::everyBlockingFindingActs([$this->finding('F4', Severity::P1, 3), $this->finding('F5', Severity::P3, 9), $this->finding('F6', Severity::P3, 20)]));
+        $this->judged($this->reviewed(), new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Reject), new DecidedFinding('F3', Mark::Defer)]));
+        $this->judged($this->reviewed(), VerdictStepCall::everyBlockingFindingActs([$this->finding('F4', Severity::P1, 3), $this->finding('F5', Severity::P3, 9), $this->finding('F6', Severity::P3, 20)]));
 
         $page = $this->browser->request('GET', '/trends');
 
@@ -92,7 +92,7 @@ final class TrendsFromAReviewRoundTest extends DashboardPageTestCase
         return $round;
     }
 
-    private function judged(string $round, Judgement $judgement): void
+    private function judged(string $round, VerdictStepCall $judgement): void
     {
         $this->fixture->judge(new ScriptedJudgement($judgement))(new JudgeRound($round));
     }

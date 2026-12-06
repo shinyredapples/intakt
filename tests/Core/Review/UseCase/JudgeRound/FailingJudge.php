@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\JudgeRound;
 
+use Intakt\Core\Review\Contract\VerdictStepRequest;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Ai\Contract\Tier;
-use Intakt\Core\Review\Contract\Judgement;
-use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
@@ -28,7 +28,7 @@ final readonly class FailingJudge implements Vendor
     }
 
     #[Override]
-    public function judge(string $project, JudgeRequest $request): Judgement
+    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
     {
         throw $this->failure;
     }

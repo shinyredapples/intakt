@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\JudgeRound;
 
+use Intakt\Core\Review\Contract\RoundDecided;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
@@ -11,9 +13,7 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
-use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\JudgingFailed;
-use Intakt\Core\Review\Contract\RoundJudged;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\UseCase\JudgeRound\FailedJudgings;
@@ -214,14 +214,14 @@ final class JudgingPublicationTest extends KernelTestCase
     {
         $roundId = $this->completedRound();
         $judged = [];
-        $this->fixture->events->addListener(RoundJudged::class, static function (RoundJudged $event) use (&$judged): void {
+        $this->fixture->events->addListener(RoundDecided::class, static function (RoundDecided $event) use (&$judged): void {
             $judged[] = $event->roundId;
         });
         $judge = self::createStub(Vendor::class);
-        $judge->method('judge')->willReturnCallback(function () use ($roundId): Judgement {
+        $judge->method('judge')->willReturnCallback(function () use ($roundId): VerdictStepCall {
             $this->fixture->failedJudgingRecorder($this->commands(), $this->fixture->log)(new RecordFailedJudging($roundId));
 
-            return new Judgement([]);
+            return new VerdictStepCall([]);
         });
 
         $this->fixture->judge($judge)($this->judgingOf($roundId));

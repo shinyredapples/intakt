@@ -4,6 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\SymfonyAiVendor;
 
+use Intakt\Core\Review\Infrastructure\VerdictStepAgent;
+use Intakt\Core\Review\Infrastructure\VerdictStepPrompt;
+use Intakt\Core\Review\Contract\VerdictStepRequest;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
@@ -22,14 +27,9 @@ use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
-use Intakt\Core\Review\Contract\JudgedFinding;
-use Intakt\Core\Review\Contract\Judgement;
-use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\ReviewServerAccesses;
 use Intakt\Core\Review\Contract\Severity;
-use Intakt\Core\Review\Infrastructure\JudgeAgent;
-use Intakt\Core\Review\Infrastructure\JudgePrompt;
 use Intakt\Core\Review\Infrastructure\LiveProgress;
 use Intakt\Core\Review\Infrastructure\ReviewerAgent;
 use Intakt\Core\Review\Infrastructure\ReviewerRuns;
@@ -64,7 +64,7 @@ use Symfony\Component\Semaphore\Store\LockStore;
 use Symfony\Component\Uid\UuidV7;
 
 #[CoversClass(SymfonyAiVendor::class)]
-#[CoversClass(JudgeAgent::class)]
+#[CoversClass(VerdictStepAgent::class)]
 #[CoversClass(ConfinedClaudeCodeClient::class)]
 #[CoversClass(FinishedProcessResult::class)]
 #[UsesClass(ClaudeCodePlatformFactory::class)]
@@ -82,11 +82,11 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(LedgerEvent::class)]
 #[UsesClass(LedgerEventKind::class)]
 #[UsesClass(AppendResult::class)]
-#[UsesClass(JudgePrompt::class)]
-#[UsesClass(JudgeRequest::class)]
+#[UsesClass(VerdictStepPrompt::class)]
+#[UsesClass(VerdictStepRequest::class)]
 #[UsesClass(Paths::class)]
-#[UsesClass(Judgement::class)]
-#[UsesClass(JudgedFinding::class)]
+#[UsesClass(VerdictStepCall::class)]
+#[UsesClass(DecidedFinding::class)]
 #[UsesClass(Finding::class)]
 #[UsesClass(Fence::class)]
 #[UsesClass(Kernel::class)]
@@ -98,7 +98,7 @@ final class ClaudeCodeJudgeTest extends KernelTestCase
     {
         $judgement = $this->vendor(RecordedClaudeCodeCli::replaying('judgement-structured'))->judge('alpha', $this->request());
 
-        self::assertEquals([new JudgedFinding('F1', Mark::Act), new JudgedFinding('F2', Mark::Defer)], $judgement->marks);
+        self::assertEquals([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Defer)], $judgement->marks);
     }
 
     public function testTheJudgeCallOnClaudeCodeHoldsTheCliToTheJudgementSchema(): void
@@ -107,7 +107,7 @@ final class ClaudeCodeJudgeTest extends KernelTestCase
 
         $this->vendor($cli)->judge('alpha', $this->request());
 
-        self::assertSame(json_encode(new ResponseFormatFactory()->create(Judgement::class)['json_schema']['schema'], JSON_THROW_ON_ERROR), $cli->options['json_schema']);
+        self::assertSame(json_encode(new ResponseFormatFactory()->create(VerdictStepCall::class)['json_schema']['schema'], JSON_THROW_ON_ERROR), $cli->options['json_schema']);
     }
 
     public function testTheJudgeCallOnClaudeCodeSettlesItsUsageOnce(): void
@@ -126,14 +126,14 @@ final class ClaudeCodeJudgeTest extends KernelTestCase
     {
         $judgement = $this->vendor(RecordedClaudeCodeCli::replaying('judgement-structured-not-a-judgement'))->judge('alpha', $this->request());
 
-        self::assertEquals([new JudgedFinding('F1', Mark::Act)], $judgement->marks);
+        self::assertEquals([new DecidedFinding('F1', Mark::Act)], $judgement->marks);
     }
 
     public function testAStructuredOutputThatLeavesOutAFindingMakesEveryBlockingFindingAct(): void
     {
         $judgement = $this->vendor(RecordedClaudeCodeCli::replaying('judgement-structured-only-f1'))->judge('alpha', $this->request());
 
-        self::assertEquals([new JudgedFinding('F1', Mark::Act)], $judgement->marks);
+        self::assertEquals([new DecidedFinding('F1', Mark::Act)], $judgement->marks);
     }
 
     private function vendor(RecordedClaudeCodeCli $cli, InMemoryLedger $ledger = new InMemoryLedger()): SymfonyAiVendor
@@ -146,12 +146,12 @@ final class ClaudeCodeJudgeTest extends KernelTestCase
         $reviewer = new ReviewerAgent(RemembersNothing::prompt(), new ReviewerToolboxFactory()->create(...), new ReviewerRuns(new InMemoryMessageStore(), new StreamingFallbacks(new InMemoryLedger(), new NullLogger()), new LiveProgress(new RecordedRoundUpdates()), new ReviewerStopping(new StopRequests(new InMemoryLedger(), new LedgerPayloads(StoredSerializerFactory::create())))));
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 1);
 
-        return new SymfonyAiVendor(new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger()), $resolver, $reviewer, new JudgeAgent(new JudgePrompt(new Fence())), new UsageLedger($ledger, new MockClock(self::NOW), new NullLogger(), StoredSerializerFactory::create()), $limit, new MockClock(self::NOW), self::createStub(ReviewServerAccesses::class));
+        return new SymfonyAiVendor(new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger()), $resolver, $reviewer, new VerdictStepAgent(new VerdictStepPrompt(new Fence())), new UsageLedger($ledger, new MockClock(self::NOW), new NullLogger(), StoredSerializerFactory::create()), $limit, new MockClock(self::NOW), self::createStub(ReviewServerAccesses::class));
     }
 
-    private function request(): JudgeRequest
+    private function request(): VerdictStepRequest
     {
-        return new JudgeRequest('Add the judge.', [$this->finding('F1', Severity::P2), $this->finding('F2', Severity::P3)], new UuidV7(), new Paths());
+        return new VerdictStepRequest('Add the judge.', [$this->finding('F1', Severity::P2), $this->finding('F2', Severity::P3)], new UuidV7(), new Paths());
     }
 
     private function finding(string $id, Severity $severity): Finding

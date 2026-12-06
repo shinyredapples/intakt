@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\DecidedFinding;
 use Doctrine\DBAL\Types\Types;
 use Intakt\Core\Budget\Contract\Cost;
 use Intakt\Core\Git\Contract\Paths;
@@ -11,8 +13,6 @@ use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
-use Intakt\Core\Review\Contract\JudgedFinding;
-use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\ResolvedFinding;
 use Intakt\Core\Review\Contract\RoundCosts;
@@ -298,7 +298,7 @@ final class StoredSessionSummariesTest extends KernelTestCase
     public function testTheSummaryOfAJudgedRoundIsJudged(): void
     {
         $round = $this->completedRound(new Verdict(Decision::Changes, [$this->finding('a')], [], []));
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act)])))(new JudgeRound($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Act)])))(new JudgeRound($round));
 
         self::assertTrue($this->summaryOf($round)->judged);
     }

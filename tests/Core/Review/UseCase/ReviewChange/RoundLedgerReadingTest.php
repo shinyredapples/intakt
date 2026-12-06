@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\ReviewChange;
 
+use Intakt\Core\Review\Contract\VerdictStepDone;
+use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Closure;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Contract\Cost;
@@ -14,8 +16,6 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\DroppedFinding;
-use Intakt\Core\Review\Contract\JudgeDone;
-use Intakt\Core\Review\Contract\JudgeDoneFinding;
 use Intakt\Core\Review\Contract\ModelNames;
 use Intakt\Core\Review\Contract\RoundCost;
 use Intakt\Core\Review\Contract\RoundCostList;
@@ -52,8 +52,8 @@ use WeakReference;
 #[UsesClass(RoundTokens::class)]
 #[UsesClass(Cost::class)]
 #[UsesClass(ConfiguredPrices::class)]
-#[UsesClass(JudgeDone::class)]
-#[UsesClass(JudgeDoneFinding::class)]
+#[UsesClass(VerdictStepDone::class)]
+#[UsesClass(VerdictStepDoneFinding::class)]
 #[UsesClass(DroppedFinding::class)]
 #[UsesClass(UsageStarted::class)]
 #[UsesClass(UsageSettled::class)]
@@ -582,7 +582,7 @@ final class RoundLedgerReadingTest extends KernelTestCase
 
         $findings = $this->reading()->judgeDoneOf(self::ROUND)->findings ?? [];
 
-        self::assertSame(['The branch is unreachable.', null, null], array_map(static fn (JudgeDoneFinding $finding): ?string => $finding->judgeNote, $findings));
+        self::assertSame(['The branch is unreachable.', null, null], array_map(static fn (VerdictStepDoneFinding $finding): ?string => $finding->judgeNote, $findings));
     }
 
     public function testARoundTheJudgeHasNotAnsweredHasNoJudgeDone(): void

@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
+use Intakt\Core\Review\Contract\VerdictStepDone;
+use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\Finding;
-use Intakt\Core\Review\Contract\JudgeDone;
-use Intakt\Core\Review\Contract\JudgeDoneFinding;
 use Intakt\Core\Review\Contract\ResolvedFinding;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\ChangeFindings;
@@ -87,13 +87,13 @@ final readonly class StoredFindings
     /**
      * @return list<Finding>
      */
-    public function actListOf(ReviewRound $round, ?JudgeDone $judged): array
+    public function actListOf(ReviewRound $round, ?VerdictStepDone $judged): array
     {
-        if (!$judged instanceof JudgeDone) {
+        if (!$judged instanceof VerdictStepDone) {
             return [];
         }
 
-        $notes = array_filter(array_column(array_map(static fn (JudgeDoneFinding $finding): array => [$finding->id, $finding->judgeNote], $judged->findings), 1, 0), static fn (?string $note): bool => null !== $note);
+        $notes = array_filter(array_column(array_map(static fn (VerdictStepDoneFinding $finding): array => [$finding->id, $finding->judgeNote], $judged->findings), 1, 0), static fn (?string $note): bool => null !== $note);
         $reported = array_map(static fn (Finding $finding): Finding => isset($notes[$finding->id]) ? $finding->withJudgeNote($notes[$finding->id]) : $finding, $this->reportedIn($round));
 
         return new OnePerPlace()->actList($reported, [...$judged->act], iterator_to_array($judged->sameCause));

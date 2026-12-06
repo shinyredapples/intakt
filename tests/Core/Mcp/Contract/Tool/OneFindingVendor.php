@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Mcp\Contract\Tool;
 
+use Intakt\Core\Review\Contract\VerdictStepRequest;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
-use Intakt\Core\Review\Contract\Judgement;
-use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
@@ -29,9 +29,9 @@ final readonly class OneFindingVendor implements Vendor
     }
 
     #[Override]
-    public function judge(string $project, JudgeRequest $request): Judgement
+    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
     {
-        return Judgement::everyBlockingFindingActs($request->findings);
+        return VerdictStepCall::everyBlockingFindingActs($request->findings);
     }
 
     #[Override]

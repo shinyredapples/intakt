@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\JudgeRound;
 
+use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Intakt\Core\Review\Contract\EscalationVerdictReused;
-use Intakt\Core\Review\Contract\JudgeDoneFinding;
 use Intakt\Core\Review\Contract\RecurringP1Found;
 use Intakt\Core\Review\Domain\KeptVerdict;
 use Intakt\Core\Review\Domain\ReviewRound;
@@ -66,7 +66,7 @@ final readonly class RecordRecurringP1s
     {
         $findings = $this->judged->judgeDoneOf($found->round)->findings ?? [];
 
-        return array_find($findings, static fn (JudgeDoneFinding $finding): bool => $finding->id === $found->finding)?->codeHash;
+        return array_find($findings, static fn (VerdictStepDoneFinding $finding): bool => $finding->id === $found->finding)?->codeHash;
     }
 
     // With the record of its failure as its failure stamp, so an escalation parked for good ends in escalation_failed and its change is no longer pending.

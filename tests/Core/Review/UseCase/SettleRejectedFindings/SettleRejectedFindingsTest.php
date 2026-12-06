@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\SettleRejectedFindings;
 
+use Intakt\Core\Review\Contract\DecidedFinding;
+use Intakt\Core\Review\Contract\RoundDecided;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Memory\Contract\CodeSnapshot;
 use Intakt\Core\Memory\Contract\MemoryIndex;
 use Intakt\Core\Memory\Contract\ProjectMemoryNeedsEmbeddingModel;
@@ -18,10 +21,7 @@ use Intakt\Core\Review\Contract\EscalationOutcome;
 use Intakt\Core\Review\Contract\EscalationVerdict;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
-use Intakt\Core\Review\Contract\JudgedFinding;
-use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\Mark;
-use Intakt\Core\Review\Contract\RoundJudged;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Infrastructure\CheckedOutFile;
@@ -85,7 +85,7 @@ final class SettleRejectedFindingsTest extends KernelTestCase
     {
         $round = $this->roundReporting($this->p3(self::FILE));
 
-        $this->judgedWith($round, new JudgedFinding('F1', Mark::Reject, null, 'A recording bus keeps every message on purpose.'));
+        $this->judgedWith($round, new DecidedFinding('F1', Mark::Reject, null, 'A recording bus keeps every message on purpose.'));
 
         self::assertEquals([new SettleRejectedFinding('alpha', 'The bus keeps every message.', 'A recording bus keeps every message on purpose.', self::FILE, $this->hashOf(self::FILE))], $this->fixture->settlements->messages);
     }
@@ -94,7 +94,7 @@ final class SettleRejectedFindingsTest extends KernelTestCase
     {
         $round = $this->roundReporting($this->p3(self::FILE));
 
-        $this->judgedWith($round, new JudgedFinding('F1', Mark::Reject));
+        $this->judgedWith($round, new DecidedFinding('F1', Mark::Reject));
 
         self::assertSame([RejectedFindings::JUDGE_GAVE_NO_REASON], array_column($this->fixture->settlements->messages, 'reason'));
     }
@@ -103,7 +103,7 @@ final class SettleRejectedFindingsTest extends KernelTestCase
     {
         $round = $this->roundReporting(new Finding('A', Severity::P1, self::FILE, 3, null, 'The bus loses a message.', FixableBy::Builder, false, null, null));
 
-        $this->judgedWith($round, new JudgedFinding('F1', Mark::Reject, null, 'Not a bug.'));
+        $this->judgedWith($round, new DecidedFinding('F1', Mark::Reject, null, 'Not a bug.'));
 
         self::assertSame([], $this->fixture->settlements->messages);
     }
@@ -112,7 +112,7 @@ final class SettleRejectedFindingsTest extends KernelTestCase
     {
         $round = $this->roundReporting($this->p3(self::FILE), $this->p3('ScriptedVendor.php'));
 
-        $this->judgedWith($round, new JudgedFinding('F1', Mark::Act), new JudgedFinding('F2', Mark::Defer));
+        $this->judgedWith($round, new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Defer));
 
         self::assertSame([], $this->fixture->settlements->messages);
     }
@@ -121,7 +121,7 @@ final class SettleRejectedFindingsTest extends KernelTestCase
     {
         $round = $this->roundReporting($this->p3(null), $this->p3('Gone.php'));
 
-        $this->judgedWith($round, new JudgedFinding('F1', Mark::Reject), new JudgedFinding('F2', Mark::Reject));
+        $this->judgedWith($round, new DecidedFinding('F1', Mark::Reject), new DecidedFinding('F2', Mark::Reject));
 
         self::assertSame([], $this->fixture->settlements->messages);
     }
@@ -131,7 +131,7 @@ final class SettleRejectedFindingsTest extends KernelTestCase
         $round = $this->roundReporting($this->p3(self::FILE));
         $secret = self::getContainer()->getParameter('kernel.secret');
 
-        $this->judgedWith($round, new JudgedFinding('F1', Mark::Reject, null, 'Kept, the key '.$secret.' is a fixture.'));
+        $this->judgedWith($round, new DecidedFinding('F1', Mark::Reject, null, 'Kept, the key '.$secret.' is a fixture.'));
 
         self::assertStringNotContainsString($secret, $this->fixture->settlements->messages[0]->reason);
     }
@@ -142,12 +142,12 @@ final class SettleRejectedFindingsTest extends KernelTestCase
         $this->checkout->commitFile(self::FILE, "<?php\n// keeps every message\n");
         $root = $this->checkout->path;
         $this->fixture = new RoundFixture(self::getContainer(), checkoutRoot: $root);
-        $this->fixture->events->addListener(RoundJudged::class, static function () use ($root): void {
+        $this->fixture->events->addListener(RoundDecided::class, static function () use ($root): void {
             new Filesystem()->remove($root);
         });
         $round = $this->roundReporting($this->p3(self::FILE));
 
-        $this->judgedWith($round, new JudgedFinding('F1', Mark::Reject, null, 'On purpose.'));
+        $this->judgedWith($round, new DecidedFinding('F1', Mark::Reject, null, 'On purpose.'));
 
         self::assertSame([hash('sha256', "<?php\n// keeps every message\n")], array_column($this->fixture->settlements->messages, 'hash'));
     }
@@ -158,8 +158,8 @@ final class SettleRejectedFindingsTest extends KernelTestCase
         $fail = static function (): never {
             throw new RuntimeException('Announcing failed.');
         };
-        $this->fixture->events->addListener(RoundJudged::class, $fail);
-        $judge = $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Reject, null, 'On purpose.')])));
+        $this->fixture->events->addListener(RoundDecided::class, $fail);
+        $judge = $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Reject, null, 'On purpose.')])));
 
         try {
             $judge(new JudgeRound($round));
@@ -168,7 +168,7 @@ final class SettleRejectedFindingsTest extends KernelTestCase
             self::assertSame('Announcing failed.', $failure->getMessage());
         }
 
-        $this->fixture->events->removeListener(RoundJudged::class, $fail);
+        $this->fixture->events->removeListener(RoundDecided::class, $fail);
         $judge(new JudgeRound($round));
 
         self::assertSame(['On purpose.'], array_column($this->fixture->settlements->messages, 'reason'));
@@ -274,9 +274,9 @@ final class SettleRejectedFindingsTest extends KernelTestCase
         return $round->id()->toRfc4122();
     }
 
-    private function judgedWith(string $round, JudgedFinding ...$marks): void
+    private function judgedWith(string $round, DecidedFinding ...$marks): void
     {
-        $this->fixture->judge(new ScriptedJudgement(new Judgement(array_values($marks))))(new JudgeRound($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall(array_values($marks))))(new JudgeRound($round));
     }
 
     private function hashOf(string $file): string
@@ -317,7 +317,7 @@ final class SettleRejectedFindingsTest extends KernelTestCase
 
     private function judgedWithoutMarks(string $round): void
     {
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))(new JudgeRound($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))(new JudgeRound($round));
     }
 
     /**

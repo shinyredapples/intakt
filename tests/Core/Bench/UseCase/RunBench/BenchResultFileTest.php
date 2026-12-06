@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Bench\UseCase\RunBench;
 
+use Intakt\Core\Review\Infrastructure\VerdictStepPrompt;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Bench\Contract\BenchProvenance;
 use Intakt\Core\Bench\Contract\BenchReview;
@@ -21,7 +22,6 @@ use Intakt\Core\Review\Contract\PromptHashes;
 use Intakt\Core\Review\Contract\RoundTokens;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Infrastructure\HashedReviewPrompts;
-use Intakt\Core\Review\Infrastructure\JudgePrompt;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -39,7 +39,7 @@ use Symfony\Component\Finder\Finder;
 #[UsesClass(HashedReviewPrompts::class)]
 #[UsesClass(PromptHashes::class)]
 #[UsesClass(ReviewerPrompt::class)]
-#[UsesClass(JudgePrompt::class)]
+#[UsesClass(VerdictStepPrompt::class)]
 #[UsesClass(BenchReview::class)]
 #[UsesClass(RepeatedChange::class)]
 #[UsesClass(BenchReviewerResult::class)]
@@ -58,7 +58,7 @@ final class BenchResultFileTest extends TestCase
 
         $provenance = new ReadBenchProvenance(new HashedReviewPrompts(), self::FIXTURES)->read();
         self::assertSame($provenance->intaktVersion, $result['intakt_version']);
-        self::assertSame(['reviewer' => new HashedReviewPrompts()->hashes()->reviewer, 'judge' => hash('sha256', JudgePrompt::INSTRUCTIONS)], $result['prompts']);
+        self::assertSame(['reviewer' => new HashedReviewPrompts()->hashes()->reviewer, 'judge' => hash('sha256', VerdictStepPrompt::INSTRUCTIONS)], $result['prompts']);
         self::assertSame($provenance->benchRepositoryHash, $result['bench_repository']);
         self::assertSame('alpha', $result['project']);
     }

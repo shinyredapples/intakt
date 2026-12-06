@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\LocalGitForge;
 
+use Intakt\Core\Review\Contract\VerdictStepRequest;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Review\Contract\Finding;
-use Intakt\Core\Review\Contract\JudgedFinding;
-use Intakt\Core\Review\Contract\Judgement;
-use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Plugin\Vendor\Contract\Vendor;
@@ -34,11 +34,11 @@ final readonly class JudgeMarkingByText implements Vendor
     }
 
     #[Override]
-    public function judge(string $project, JudgeRequest $request): Judgement
+    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
     {
         $named = array_filter($request->findings, fn (Finding $finding): bool => array_key_exists($finding->text, $this->marks));
 
-        return new Judgement(array_values(array_map($this->marked(...), $named)));
+        return new VerdictStepCall(array_values(array_map($this->marked(...), $named)));
     }
 
     #[Override]
@@ -47,10 +47,10 @@ final readonly class JudgeMarkingByText implements Vendor
         return $this->reviewers->mapsAModelTo($project, $tier);
     }
 
-    private function marked(Finding $finding): JudgedFinding
+    private function marked(Finding $finding): DecidedFinding
     {
         [$mark, $note] = $this->marks[$finding->text];
 
-        return new JudgedFinding($finding->id, $mark, null, $note);
+        return new DecidedFinding($finding->id, $mark, null, $note);
     }
 }

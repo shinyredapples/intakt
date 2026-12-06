@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\ServeReviewTools;
 
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Contract\Decision;
-use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
 use Intakt\Core\Review\UseCase\ServeReviewTools\IssueReviewCredentialCommand;
@@ -60,7 +60,7 @@ final class IssueReviewCredentialCommandTest extends KernelTestCase
             $this->fixture->deliver($message, new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Approve, [], [], [])]));
         }
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))(new JudgeRound($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))(new JudgeRound($round));
 
         $exit = $this->command->execute(['round' => $round]);
 

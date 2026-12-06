@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Ledger\Contract;
 
+use Intakt\Core\Review\Contract\VerdictStepDone;
+use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Contract\Usage;
@@ -12,8 +14,6 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\PayloadDefaults;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
-use Intakt\Core\Review\Contract\JudgeDone;
-use Intakt\Core\Review\Contract\JudgeDoneFinding;
 use Intakt\Core\Review\Contract\ReviewerStopped;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageSettled;
@@ -33,8 +33,8 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(UsageSettled::class)]
 #[UsesClass(UsageStarted::class)]
 #[UsesClass(Usage::class)]
-#[UsesClass(JudgeDone::class)]
-#[UsesClass(JudgeDoneFinding::class)]
+#[UsesClass(VerdictStepDone::class)]
+#[UsesClass(VerdictStepDoneFinding::class)]
 #[UsesClass(Severity::class)]
 #[UsesClass(ReviewerStopped::class)]
 #[UsesClass(Tier::class)]
@@ -119,12 +119,12 @@ final class LedgerPayloadsTest extends TestCase
 
     public function testAJudgeDoneRowWithAFindingOfAnUnknownSeverityIsSkipped(): void
     {
-        self::assertNull($this->payloads()->of($this->row($this->judgeDone('P9')), JudgeDone::class));
+        self::assertNull($this->payloads()->of($this->row($this->judgeDone('P9')), VerdictStepDone::class));
     }
 
     public function testAJudgeDoneRowWithAFindingOfAKnownSeverityIsRead(): void
     {
-        $done = $this->payloads()->of($this->row($this->judgeDone('P1')), JudgeDone::class);
+        $done = $this->payloads()->of($this->row($this->judgeDone('P1')), VerdictStepDone::class);
 
         self::assertSame(Severity::P1, $done?->findings[0]->severity);
     }

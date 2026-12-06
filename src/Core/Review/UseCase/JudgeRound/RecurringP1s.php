@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\JudgeRound;
 
+use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Review\Contract\EarlierRound;
-use Intakt\Core\Review\Contract\JudgeDone;
 use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
 use Intakt\Core\Review\Contract\RecurringP1Found;
 use Intakt\Core\Review\Contract\RecurringP1HandedOver;
@@ -89,9 +89,9 @@ final readonly class RecurringP1s
         $flagged = [];
 
         foreach ($this->ledger->readOfKind(LedgerEventKind::JudgeDone) as $recorded) {
-            $done = $this->payloads->of($recorded, JudgeDone::class);
+            $done = $this->payloads->of($recorded, VerdictStepDone::class);
 
-            if ($done instanceof JudgeDone && isset($rounds[$done->round])) {
+            if ($done instanceof VerdictStepDone && isset($rounds[$done->round])) {
                 $flagged[$done->round] = $this->placesOf($done);
             }
         }
@@ -205,7 +205,7 @@ final readonly class RecurringP1s
     /**
      * @return array<string, string>
      */
-    private function placesOf(JudgeDone $done): array
+    private function placesOf(VerdictStepDone $done): array
     {
         $places = [];
 

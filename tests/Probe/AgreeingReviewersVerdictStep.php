@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
-use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
@@ -70,7 +70,7 @@ foreach ($cases as $name => [$first, $second]) {
         $fixture->deliver($message, $reviewers);
     }
 
-    $model = new ScriptedJudgement(new Judgement([]));
+    $model = new ScriptedJudgement(new VerdictStepCall([]));
     $fixture->judge($model)(new JudgeRound($round->id()->toRfc4122()));
 
     $done = array_values(array_filter(iterator_to_array($fixture->ledger()->readInOrder()), static fn (RecordedEvent $event): bool => LedgerEventKind::JudgeDone === $event->event->kind));

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Infrastructure;
 
+use Intakt\Core\Review\Contract\VerdictStepDone;
+use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Dashboard\Domain\JudgeCall;
@@ -23,8 +25,6 @@ use Intakt\Core\Review\Contract\CountedQuotes;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\FailureInWords;
-use Intakt\Core\Review\Contract\JudgeDone;
-use Intakt\Core\Review\Contract\JudgeDoneFinding;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReplayMark;
@@ -260,7 +260,7 @@ final class LedgerRounds
     {
         $judge = $this->payloads->judgeOf($recorded);
 
-        if ($judge instanceof JudgeDone) {
+        if ($judge instanceof VerdictStepDone) {
             $findings = $this->payloads->judgedFindingsOf($recorded);
             $this->judged += [$judge->round => [
                 'findings' => $this->judgedFindings($judge, $findings ?? []),
@@ -285,14 +285,14 @@ final class LedgerRounds
     }
 
     /**
-     * @param list<JudgeDoneFinding> $findings
+     * @param list<\Intakt\Core\Review\Contract\VerdictStepDoneFinding> $findings
      *
      * @return list<RoundFinding>
      */
     // A marked id keeps its row without its text, because the judge's call is recorded even where the finding's text is not (rounds judged before it was, or an unreadable entry).
-    private function judgedFindings(JudgeDone $judge, array $findings): array
+    private function judgedFindings(VerdictStepDone $judge, array $findings): array
     {
-        $recorded = array_map(static fn (JudgeDoneFinding $finding): RoundFinding => new RoundFinding(
+        $recorded = array_map(static fn (VerdictStepDoneFinding $finding): RoundFinding => new RoundFinding(
             $finding->id,
             $finding->severity->value,
             $finding->text,
@@ -337,7 +337,7 @@ final class LedgerRounds
      *
      * @return list<RoundFinding>
      */
-    private function markedOnly(JudgeDone $judge, array $recorded): array
+    private function markedOnly(VerdictStepDone $judge, array $recorded): array
     {
         $recordedIds = array_map(static fn (RoundFinding $finding): string => $finding->id, $recorded);
 
