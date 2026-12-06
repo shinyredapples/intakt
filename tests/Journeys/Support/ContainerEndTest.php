@@ -100,6 +100,67 @@ final class ContainerEndTest extends TestCase
         self::assertSame('the consumer has ended', $end->refusal());
     }
 
+    // The worker check asks Process, which reaps a consumer that was killed from outside while stopped; its PID may then belong to another process, which must not be resumed.
+    public function testAConsumerReapedDuringTheWorkerCheckIsNotResumedUnderAPidAnotherProcessNowHolds(): void
+    {
+        $clock = new MockClock('@1000');
+        $entry = new ProcessEntry(1, self::START, 'S');
+        $signals = [];
+        $entryOf = static function (int $pid) use (&$entry): ?ProcessEntry {
+            return self::CONSUMER === $pid ? $entry : null;
+        };
+        $send = static function (int $pid, int $signal) use (&$entry, &$signals): bool {
+            $signals[] = [$pid, $signal];
+
+            if (SIGSTOP === $signal) {
+                $entry = new ProcessEntry(1, self::START, 'T');
+            }
+
+            return true;
+        };
+        $process = self::createStub(Process::class);
+        $process->method('getPid')->willReturnCallback(static function () use (&$entry): ?int {
+            if ('T' !== $entry->state) {
+                return self::CONSUMER;
+            }
+
+            $entry = new ProcessEntry(1, 9_000, 'S');
+
+            return null;
+        });
+        $end = new ContainerEnd(new ConsumerProcess($process, $clock, $entryOf, $send), $clock, $entryOf, $send);
+
+        self::assertFalse($end->killedWithItsWorkers([new RecordedProcess(200, self::START + 1)]));
+        self::assertSame([[self::CONSUMER, SIGSTOP]], $signals);
+    }
+
+    public function testAConsumerPidThatReadsWithAnotherStartTimeBeforeTheLastKillIsNeitherKilledNorResumed(): void
+    {
+        $clock = new MockClock('@1000');
+        $reads = 0;
+        $signals = [];
+        // The third read is the one before the kill: the first records the consumer, the second sees it stopped.
+        $entryOf = static function (int $pid) use (&$reads): ?ProcessEntry {
+            return match (++$reads) {
+                1 => new ProcessEntry(1, self::START, 'S'),
+                2 => new ProcessEntry(1, self::START, 'T'),
+                default => new ProcessEntry(1, 9_000, 'S'),
+            };
+        };
+        $send = static function (int $pid, int $signal) use (&$signals): bool {
+            $signals[] = [$pid, $signal];
+
+            return true;
+        };
+        $process = self::createStub(Process::class);
+        $process->method('getPid')->willReturn(self::CONSUMER);
+        $end = new ContainerEnd(new ConsumerProcess($process, $clock, $entryOf, $send), $clock, $entryOf, $send);
+
+        self::assertFalse($end->killedWithItsWorkers([]));
+        self::assertSame([[self::CONSUMER, SIGSTOP]], $signals);
+        self::assertSame('the consumer PID reads with another start time', $end->refusal());
+    }
+
     // A worker (200) started through a shell (150) of the consumer, because a chain of two levels below the consumer shows the stop and kill order.
     /**
      * @param array<int, int> $failsFor

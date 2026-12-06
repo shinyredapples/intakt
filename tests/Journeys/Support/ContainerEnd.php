@@ -41,11 +41,17 @@ final class ContainerEnd
             && array_all($workers, $this->killed(...))
             && $this->killedLast($consumer);
 
-        if (!$killed && $consumer instanceof RecordedProcess) {
+        if (!$killed && $consumer instanceof RecordedProcess && $this->stillTheConsumer($consumer)) {
             ($this->send)($consumer->pid, SIGCONT);
         }
 
         return $killed;
+    }
+
+    // The worker check asks Process, which reaps a consumer killed from outside while stopped, so its PID may since belong to another process. The time between this read and the signal stays open, as before every kill of killWorker().
+    private function stillTheConsumer(RecordedProcess $consumer): bool
+    {
+        return ($this->entryOf)($consumer->pid)?->start === $consumer->started;
     }
 
     public function refusal(): string
@@ -106,6 +112,12 @@ final class ContainerEnd
 
     private function killedLast(RecordedProcess $consumer): bool
     {
+        if (!$this->stillTheConsumer($consumer)) {
+            $this->refusal = 'the consumer PID reads with another start time';
+
+            return false;
+        }
+
         $killed = ($this->send)($consumer->pid, SIGKILL);
         $this->refusal = $killed ? '' : 'SIGKILL not sent to the consumer';
 
