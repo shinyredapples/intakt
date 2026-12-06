@@ -1,6 +1,6 @@
 # Outcome causes
 
-Issues #4434 and #4435, parts 1 and 2 of #1571. Every outcome that is not a merge records a cause, so a reader can tell why a task did not end in a pull request without parsing a failure text. This page covers the producers that exist today.
+Issues #4434 and #4435, parts 1 and 2 of #1571. Every outcome that is not a merge records a cause, so a reader can tell why a task did not end in a merge without parsing a failure text. This page covers the producers that exist today.
 
 ## The cause
 
