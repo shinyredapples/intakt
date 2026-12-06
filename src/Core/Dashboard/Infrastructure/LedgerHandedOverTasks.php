@@ -12,7 +12,7 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 
-// One item per hand-over, from its first row, until a build step of the same task is recorded after it, because a new build means a person let the task go on; read in append order, so the rule needs no clock.
+// One item per hand-over key, from its first row, until a build step of the same task is recorded after it, because a new build means a person let the task go on; read in append order, so the rule needs no clock. Shown before the hand-over's completion row too, so the owner sees it when the forge writes fail, and marked completed only by that row (#4504, D3).
 final readonly class LedgerHandedOverTasks
 {
     public function __construct(
@@ -35,7 +35,7 @@ final readonly class LedgerHandedOverTasks
             return [];
         }
 
-        return $this->in($this->ledger->readOfKindsMentioning(new Mentions(...$tasks), LedgerEventKind::TaskHandedOver, LedgerEventKind::BuildStepEnded));
+        return $this->in($this->ledger->readOfKindsMentioning(new Mentions(...$tasks), LedgerEventKind::TaskHandedOver, LedgerEventKind::HandOverCompleted, LedgerEventKind::BuildStepEnded));
     }
 
     // In append order, because a build step recorded after a hand-over is what takes its item away.
@@ -51,6 +51,7 @@ final readonly class LedgerHandedOverTasks
         foreach ($events as $recorded) {
             $items = match ($recorded->event->kind) {
                 LedgerEventKind::TaskHandedOver => $this->withHandOver($items, $recorded),
+                LedgerEventKind::HandOverCompleted => $this->completed($items, $recorded),
                 LedgerEventKind::BuildStepEnded => $this->builtAgain($items, PayloadFields::of($recorded)),
                 default => $items,
             };
@@ -78,6 +79,20 @@ final readonly class LedgerHandedOverTasks
         }
 
         return [...$items, $key => new HandOverItem($project, (int) $task, $cause, $recorded->recordedAt)];
+    }
+
+    // Matched on the subject alone, because the completion row shares its hand-over's key, and a row of a key without a waiting item changes nothing.
+    /**
+     * @param array<string, ?HandOverItem> $items
+     *
+     * @return array<string, ?HandOverItem>
+     */
+    private function completed(array $items, RecordedEvent $recorded): array
+    {
+        $key = $recorded->event->subject;
+        $item = null === $key ? null : $items[$key] ?? null;
+
+        return $item instanceof HandOverItem ? [...$items, $key => $item->completed($recorded->recordedAt)] : $items;
     }
 
     /**

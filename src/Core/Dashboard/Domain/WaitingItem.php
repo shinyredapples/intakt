@@ -29,7 +29,9 @@ final readonly class WaitingItem
     {
         return new self(
             sprintf('Issue %d of %s was handed over to you (%s)', $item->task, $item->project, $item->cause->value),
-            'Intakt stopped working on this task, labelled the issue and commented once why. A person decides what happens next.',
+            $item->completedAt instanceof DateTimeImmutable
+                ? 'Intakt stopped working on this task, labelled the issue and commented once why. A person decides what happens next.'
+                : 'Intakt stopped working on this task, but the hand-over is not finished: the label or the comment on the issue is not written yet. Intakt tries again on the next rework request of its pull request.',
             $item->since,
             'See the task on the board',
             null,

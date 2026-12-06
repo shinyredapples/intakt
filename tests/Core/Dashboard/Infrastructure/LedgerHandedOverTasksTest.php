@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Dashboard\Domain\HandOverItem;
 use Intakt\Core\Dashboard\Infrastructure\LedgerHandedOverTasks;
@@ -81,6 +82,38 @@ final class LedgerHandedOverTasksTest extends TestCase
     {
         $this->ledger->handOverTask('alpha', 7, 'tired');
         $this->ledger->handOverTaskAgain(-1, 'review_cycles');
+
+        self::assertSame([], $this->waiting());
+    }
+
+    public function testAHandOverWithoutItsCompletionRowWaitsAsNotFinished(): void
+    {
+        $this->ledger->handOverTask('alpha', 7, 'review_cycles');
+
+        self::assertNull(array_first(new LedgerHandedOverTasks($this->ledger)->stillWaiting())?->completedAt);
+    }
+
+    public function testAHandOverWithItsCompletionRowWaitsAsCompletedAtThatRow(): void
+    {
+        $this->ledger->handOverTask('alpha', 7, 'review_cycles');
+        $this->ledger->completeHandOver('task-hand-over-1');
+
+        self::assertEquals(new DateTimeImmutable('2026-10-28T12:05:00+00:00'), array_first(new LedgerHandedOverTasks($this->ledger)->stillWaiting())?->completedAt);
+    }
+
+    public function testACompletionRowOfAnotherHandOverLeavesTheItemNotFinished(): void
+    {
+        $this->ledger->handOverTask('alpha', 7, 'review_cycles');
+        $this->ledger->completeHandOver('task-hand-over-2');
+
+        self::assertSame([null], array_map(static fn (HandOverItem $item): ?DateTimeImmutable => $item->completedAt, new LedgerHandedOverTasks($this->ledger)->stillWaiting()));
+    }
+
+    public function testACompletionRowAfterTheTaskWasBuiltAgainDoesNotBringTheItemBack(): void
+    {
+        $this->ledger->handOverTask('alpha', 7, 'review_cycles');
+        $this->ledger->passBuildStep('alpha', '7', 'build_job');
+        $this->ledger->completeHandOver('task-hand-over-1');
 
         self::assertSame([], $this->waiting());
     }

@@ -9,6 +9,7 @@ use Intakt\Core\Build\UseCase\HandOverTask\HandedOverTask;
 use Intakt\Core\Build\UseCase\HandOverTask\HandOverTask;
 use Intakt\Core\Build\UseCase\HandOverTask\TaskNotHandedOver;
 use Intakt\Core\Dashboard\Domain\HandOverItem;
+use Intakt\Core\Dashboard\Domain\WaitingItem;
 use Intakt\Core\Dashboard\Infrastructure\LedgerHandedOverTasks;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -43,6 +44,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(ChangeAddress::class)]
 #[UsesClass(LedgerHandedOverTasks::class)]
 #[UsesClass(HandOverItem::class)]
+#[UsesClass(WaitingItem::class)]
 final class HandOverTaskTest extends TestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/9';
@@ -118,6 +120,33 @@ final class HandOverTaskTest extends TestCase
         self::assertSame([['alpha', 7, HandOverTask::LABEL]], $this->labels->added);
         self::assertCount(1, $this->comments->posted);
         self::assertSame([LedgerEventKind::TaskHandedOver, LedgerEventKind::HandOverCompleted], $this->kinds());
+    }
+
+    // #4504, D3: the card shows from the first row, and claims the label and comment only after the completion row.
+    public function testAFailedLabelWriteLeavesACardSayingTheHandOverIsNotFinished(): void
+    {
+        $this->labels->failing = true;
+
+        try {
+            $this->handOver->handOver($this->task());
+            self::fail('The label write failed, so the hand-over must stop.');
+        } catch (TaskNotHandedOver) {
+            $cards = array_map(WaitingItem::ofHandOver(...), new LedgerHandedOverTasks($this->ledger)->stillWaiting());
+        }
+
+        self::assertCount(1, $cards);
+        self::assertStringContainsString('the hand-over is not finished', $cards[0]->consequence);
+        self::assertStringNotContainsString('labelled the issue', $cards[0]->consequence);
+    }
+
+    public function testACompletedHandOverLeavesACardSayingTheIssueWasLabelledAndCommentedOn(): void
+    {
+        $this->handOver->handOver($this->task());
+
+        $cards = array_map(WaitingItem::ofHandOver(...), new LedgerHandedOverTasks($this->ledger)->stillWaiting());
+
+        self::assertCount(1, $cards);
+        self::assertStringContainsString('labelled the issue and commented once why', $cards[0]->consequence);
     }
 
     public function testACrashAfterTheItemOnlyCompletesTheHandOver(): void
