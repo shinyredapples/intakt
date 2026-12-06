@@ -326,7 +326,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
         $this->ledger->startRoundOf('feat/thing', $id, 1);
         $this->ledger->startReviewer($id, 'security');
         $page = $this->bothViews('/reviews/'.$id);
-        self::assertSame('The judge has not judged this round yet.', $page->filter('#round-'.$id.'-judged')->text());
+        self::assertSame('The Code reviewers\' verdict step has not run for this round yet.', $page->filter('#round-'.$id.'-judged')->text());
 
         $this->ledger->answer($id, 'security', 2);
         $this->ledger->judgeFindings($id, ['F1' => 'act', 'F2' => 'defer']);
@@ -694,7 +694,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
 
         $updated = $this->replaced($page, $this->stream('round_judged', ['round' => 'round-1', 'progress' => new RoundProgress(2, 2, true), 'reviewed' => null]));
 
-        self::assertSame('The judge has not judged this round yet.', $updated->filter('#round-round-1-judged')->text());
+        self::assertSame('The Code reviewers\' verdict step has not run for this round yet.', $updated->filter('#round-round-1-judged')->text());
         self::assertSame("The Code reviewers' verdict step has finished this round. Reload the page to see its call and the findings to fix.", $updated->filter('#round-round-1-now-judge')->text());
         self::assertCount(0, $updated->filter('#round-round-1-outcome'));
     }

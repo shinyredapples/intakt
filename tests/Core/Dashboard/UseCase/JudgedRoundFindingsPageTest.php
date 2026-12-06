@@ -10,6 +10,7 @@ use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Dashboard\UseCase\ShowReview\ShowReviewController;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Review\Contract\CountedQuotes;
+use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
 use Intakt\Core\Review\Contract\NearLine;
 use Intakt\Core\Review\Contract\QuoteNearLines;
 use Intakt\Core\Review\Contract\QuotesCounted;
@@ -28,6 +29,18 @@ use Symfony\Component\DomCrawler\Crawler;
 #[UsesClass(NearLine::class)]
 final class JudgedRoundFindingsPageTest extends DashboardPageTestCase
 {
+    use RemovedTeamNames;
+
+    public function testAJudgedRoundWithADroppedFindingNamesNoRemovedTeamNameOutsideFormerly(): void
+    {
+        $this->ledger->startRoundOf('feat/thing', 'round-1', 1);
+        $this->ledger->judgeWithOnlyADroppedFinding('round-1', 'Call `ghostName` first.', 'none of its 1 quoted code fragments is in the change');
+
+        $page = $this->browser->request('GET', '/reviews/round-1/record');
+
+        self::assertPageNamesNoRemovedTeamName($page);
+    }
+
     public function testAJudgedFindingIsACardWithItsSeverityChipFileAndLineAndTheCallInWords(): void
     {
         $this->ledger->startRoundOf('feat/thing', 'round-1', 1);
@@ -218,7 +231,7 @@ final class JudgedRoundFindingsPageTest extends DashboardPageTestCase
         $crawler = $this->browser->request('GET', '/reviews/round-1/record');
 
         self::assertSame([['P2', 'F1', 'Call ghostName first <b>now</b>.', 'src/A.php:3', 'Quote not found in the code']], $this->cardsOf($crawler->filter('#round-round-1 [data-dropped]')));
-        self::assertSame('Dropped before the judge: none of its 1 quoted code fragments is in the change', $crawler->filter('#round-round-1 [data-dropped] .fc-reason')->text());
+        self::assertSame('Dropped before the verdict step: none of its 1 quoted code fragments is in the change', $crawler->filter('#round-round-1 [data-dropped] .fc-reason')->text());
     }
 
     public function testTheQuotedCodeDisclosureOfADroppedFindingStartsClosed(): void
@@ -243,7 +256,7 @@ final class JudgedRoundFindingsPageTest extends DashboardPageTestCase
         $disclosure = $crawler->filter('#round-round-1 [data-dropped] details.fc-quotes');
         self::assertCount(0, $disclosure->filter('img, b'));
         self::assertSame(['<img src=x onerror=ghost(1)>'], $this->quotesIn($disclosure));
-        self::assertSame('Dropped before the judge: <b onclick=alert(1)>none</b>', $disclosure->filter('.fc-reason')->text());
+        self::assertSame('Dropped before the verdict step: <b onclick=alert(1)>none</b>', $disclosure->filter('.fc-reason')->text());
     }
 
     public function testADroppedFindingWithNoCheckedQuotesShowsOnlyTheReason(): void
@@ -254,7 +267,7 @@ final class JudgedRoundFindingsPageTest extends DashboardPageTestCase
         $crawler = $this->browser->request('GET', '/reviews/round-1/record');
 
         $disclosure = $crawler->filter('#round-round-1 [data-dropped] details.fc-quotes');
-        self::assertSame('Quoted code Dropped before the judge: none of its 1 quoted code fragments is in the change', $disclosure->text());
+        self::assertSame('Quoted code Dropped before the verdict step: none of its 1 quoted code fragments is in the change', $disclosure->text());
     }
 
     public function testADroppedFindingWithAStrayBacktickListsOnlyTheQuoteTheCheckCounted(): void
