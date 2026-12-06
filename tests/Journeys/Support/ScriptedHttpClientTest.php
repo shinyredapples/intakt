@@ -104,7 +104,7 @@ final class ScriptedHttpClientTest extends TestCase
         self::assertEqualsWithDelta(1102.0, $scripts->calls()[0]->endedAt, 0.3);
     }
 
-    // The concurrent-consumer journey waits up to 90 seconds for the refused reviewer while the winning call is held; a call that ended on its own before that freed the place, and a reviewer arriving then was never refused.
+    // Past 90 seconds, because the concurrent-consumer journey waits that long for the refused reviewer while the winning call is held, and a call that ended on its own earlier freed the place, so a reviewer arriving then was never refused.
     public function testAHeldCallThatIsNeverReleasedOutlastsTheJourneysNinetySecondWait(): void
     {
         $clock = new MockClock('@1000');

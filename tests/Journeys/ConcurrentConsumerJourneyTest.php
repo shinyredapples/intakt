@@ -246,12 +246,6 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         self::assertCount(2, $calls);
     }
 
-    // Opened once no message is left on the queue, because the workers may still write for the earlier round after its calls ended, and SQLite refuses the opening's write at once while they hold the write lock (see QuietQueue).
-    private function openRoundOnAQuietQueue(TestContainer $app): string
-    {
-        return new QuietQueue($this->instanceDatabase($app), new MonotonicClock(), self::WAIT_SECONDS)->opened(fn (): string => $this->openRound($app));
-    }
-
     // Number null, so each round is the change's next one.
     private function openRound(TestContainer $app): string
     {
@@ -301,6 +295,12 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         self::assertSame(2, $round->count(), $recorded);
         self::assertSame(2, $round->mostAtOnce(), 'the two reviewers of one round did not run at the same time: '.$recorded);
         self::assertSame(2, $round->processes(), 'the two reviewers did not run in two workers: '.$recorded);
+    }
+
+    // Opened once no message is left on the queue, because the workers may still write for the earlier round after its calls ended, and SQLite refuses the opening's write at once while they hold the write lock (see QuietQueue).
+    private function openRoundOnAQuietQueue(TestContainer $app): string
+    {
+        return new QuietQueue($this->instanceDatabase($app), new MonotonicClock(), self::WAIT_SECONDS)->opened(fn (): string => $this->openRound($app));
     }
 
     // Every place but one held by the journey, so the two reviewers compete for the last one; whichever wins, its call is held until the other is seen refused and queued again, so the order never depends on the script's weight.

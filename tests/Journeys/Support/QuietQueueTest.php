@@ -33,7 +33,7 @@ final class QuietQueueTest extends TestCase
 
     private DoctrineTransport $queue;
 
-    // The order that failed the journey: a worker holds the write lock in the transaction of the message it took while the journey opens its next round, which reads before it writes; SQLite refuses that write at once instead of waiting out its busy timeout. Opened at once, as the journey did, the round fails with "database is locked".
+    // Forced in the order that failed the journey, because only then does a worker hold the write lock (in the transaction of the message it took) while the opening, which reads before it writes, is due; SQLite refuses that write at once instead of waiting out its busy timeout, so an opening run at once fails with "database is locked".
     public function testARoundIsOpenedOnlyAfterTheWorkerFinishedTheMessageItWritesFor(): void
     {
         $taken = $this->aWorkerWritingForTheMessageItTook();
