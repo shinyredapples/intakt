@@ -31,7 +31,7 @@ A reviewer step counts as interrupted only when both signals hold: the agent end
 
 The rule lives in `ReviewWithReviewerHandler`, and only `isOffline()` there asks `Connectivity`. An agent ends without a result in two ways:
 
-- `Vendor::review()` throws something the typed catches do not take, and the handler's last catch (`Throwable`) calls `recordEndedWithoutResult()`. The typed catches keep their own outcomes: a rate limit or a busy account queues the reviewer again, `NoProviderLeft` blocks it, a full account moves it to another account, and `VerdictUnreadable` fails it, because the agent did answer.
+- `Vendor::review()` throws something the typed catches do not take, and the handler's last catch (`Throwable`) calls `recordEndedWithoutResult()`. The typed catches keep their own outcomes: a rate limit or a busy account queues the reviewer again, `NoProviderLeft` blocks it, a full account moves it to another account, and `VerdictUnreadable` fails it, because the agent did answer. `Review\Contract\ReviewJobFailed`, a [review job](review-job.md) that failed, also fails it as **Failed** with the exception's fixed words, without asking `isOffline()`, because the job ran and gave no answer, so it is no interruption (`ReviewInJobOrInProcessTest`, `FailedReviewJobTest`).
 - `Vendor::review()` returns Intakt's own blocked verdict for a cut stream (`Verdict::isCutBeforeItsResult()`). `SymfonyAiVendor` turns a Claude Code or Codex CLI that exits before its final result into that verdict. Online, it is recorded as before.
 
 "Ended without a result" means any throw from `Vendor::review()` that the typed catches do not take, including one before the agent starts (for example a refused usage reservation), so an interruption does not prove that an agent ran. Telling the two apart needs a new signal on the `Vendor` contract, which belongs to the watcher and resume part of #1284.
@@ -44,6 +44,7 @@ flowchart TD
     brief --> call["Vendor::review()"]
     call -->|result| verdict["recordVerdict(): Verdict"]
     call -->|"rate limit, busy, no provider, account out, unreadable"| own["their own outcome, as before"]
+    call -->|"failed review job"| jobFailed["recordFailure(): Failed, reviewer_failed, also offline"]
     call -->|"any other throw"| ask{"isOffline()"}
     call -->|"cut-stream verdict"| askCut{"isOffline()"}
     ask -->|Online| failed["recordFailure(): Failed, reviewer_failed"]

@@ -7,6 +7,7 @@ namespace Intakt\Core\Review\Infrastructure;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Platform\Contract\ReportableFailure;
 use Intakt\Core\Review\Contract\ReviewJobFailed;
+use Intakt\Core\Review\Contract\VerdictUnreadable;
 use RuntimeException;
 use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 
@@ -22,6 +23,7 @@ final class ReviewJobFailure extends RuntimeException implements ReportableFailu
         // What the CLI reported before it failed, because those tokens were spent all the same; empty when it reported none or never ran.
         public readonly array $usage = [],
         public readonly ReviewJobStage $stage = ReviewJobStage::BeforeTheCli,
+        private readonly bool $answeredNothing = false,
     ) {
         parent::__construct($message);
     }
@@ -92,11 +94,17 @@ final class ReviewJobFailure extends RuntimeException implements ReportableFailu
      */
     public static function unreadableAnswer(Provider $provider, array $usage): self
     {
-        return new self(sprintf('The reviewer\'s CLI %s gave no answer the review job can read.', $provider->value), 'the reviewer\'s CLI gave no answer the review job can read', $usage, ReviewJobStage::AfterTheCli);
+        return new self(sprintf('The reviewer\'s CLI %s gave no answer the review job can read.', $provider->value), 'the reviewer\'s CLI gave no answer the review job can read', $usage, ReviewJobStage::AfterTheCli, answeredNothing: true);
     }
 
     public function asFailed(): ReviewJobFailed
     {
         return new ReviewJobFailed($this->getMessage(), $this->inWords);
+    }
+
+    // A CLI that exited cleanly without a verdict is read like a garbled verdict, so the vendor asks once more as it does for one in the app's own process.
+    public function asAnswer(): ReviewJobFailed|VerdictUnreadable
+    {
+        return $this->answeredNothing ? VerdictUnreadable::becauseKeySafe($this->inWords) : $this->asFailed();
     }
 }

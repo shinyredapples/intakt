@@ -65,7 +65,7 @@ final readonly class ReviewerInJob implements JobReviewer
             $read = $this->confirmedRead($clone, $job, $answer);
         } catch (ReviewJobFailure $failure) {
             // Kept instead of thrown once the CLI ran, because what it reported, also when that is nothing, decides how the call is recorded.
-            return ReviewJobStage::BeforeTheCli === $failure->stage ? throw $failure->asFailed() : new JobVerdict($failure->asFailed(), false, $failure->usage, $login?->account);
+            return ReviewJobStage::BeforeTheCli === $failure->stage ? throw $failure->asFailed() : new JobVerdict($failure->asAnswer(), false, $failure->usage, $login?->account);
         } finally {
             $this->removeKeepingTheResult($clone);
         }

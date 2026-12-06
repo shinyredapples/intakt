@@ -269,21 +269,45 @@ final class ReviewerInJobTest extends TestCase
         self::assertStringEndsWith(json_encode($formats->create(ReviewerAnswer::class)['json_schema']['schema'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), $prompt);
     }
 
-    public function testAFailedCliWithReportedUsageHandsItOnWithItsAccount(): void
+    public function testAnEmptyAnswerWithReportedUsageHandsItOnWithItsAccount(): void
     {
         $answer = $this->jobVerdictOf($this->answering('', usage: ['input_tokens' => 100, 'output_tokens' => 20]));
 
         self::assertSame([100, 'team'], [$answer->usage[0]->getPromptTokens(), $answer->account?->name]);
-        $this->expectException(ReviewJobFailed::class);
-        $answer->verdict();
     }
 
-    public function testAFailedCliWithoutReportedUsageIsHandedOnWithNone(): void
+    public function testAnEmptyAnswerWithoutReportedUsageIsHandedOnWithNone(): void
     {
         $answer = $this->jobVerdictOf($this->answering(''));
 
         self::assertSame([], $answer->usage);
+    }
+
+    public function testAnEmptyAnswerFromACliThatExitedCleanlyIsAnUnreadableVerdictInKeySafeWords(): void
+    {
+        $answer = $this->jobVerdictOf($this->answering('', usage: ['input_tokens' => 100, 'output_tokens' => 20]));
+
+        try {
+            $answer->verdict();
+            self::fail('An empty answer is no verdict.');
+        } catch (VerdictUnreadable $unreadable) {
+            self::assertSame(VerdictUnreadable::IN_WORDS.': the reviewer\'s CLI gave no answer the review job can read', $unreadable->keySafeInWords());
+        }
+    }
+
+    public function testAFailedCliIsAFailedJobThatKeepsTheUsageItReported(): void
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturn(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([
+            ReviewJob::ANSWER => '{"type":"result","is_error":true,"result":"","usage":{"input_tokens":100,"output_tokens":20}}'."\n",
+            ReviewJob::LOG => "claude_code started\nclaude_code exited with 1\n",
+        ])));
+
+        $answer = $this->jobVerdictOf($runner);
+
+        self::assertSame([100, 20], [$answer->usage[0]->getPromptTokens(), $answer->usage[0]->getCompletionTokens()]);
         $this->expectException(ReviewJobFailed::class);
+        $this->expectExceptionMessageIsOrContains('The reviewer\'s CLI claude_code exited with 1.');
         $answer->verdict();
     }
 
