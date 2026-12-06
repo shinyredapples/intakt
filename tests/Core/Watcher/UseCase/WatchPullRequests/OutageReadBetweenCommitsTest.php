@@ -18,6 +18,7 @@ use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Uid\Uuid;
@@ -28,6 +29,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(EventRecord::class)]
 #[UsesClass(LedgerEvent::class)]
 #[UsesClass(LedgerEventKind::class)]
+#[Group('persistence')]
 final class OutageReadBetweenCommitsTest extends KernelTestCase
 {
     private string $path;
