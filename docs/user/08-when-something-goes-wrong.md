@@ -17,8 +17,8 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 ## Why a build did not end in a pull request
 
 - **What you see:** a task has no pull request.
-- **Why:** a build outcome that is not a merge records a cause: `no_progress` or `ceiling` (stopped over its allowance), `failed_checks` (a refused bundle, a failed check, or a bug fix without a working regression test), `conflict` (with main) or `question` (parked on a question). A failed clone, a mirror failure or a refused push records none.
-- **What to do:** run `php bin/console intakt:ledger:events`. For a build stop, failed checks or a conflict, the `cause` is in the failed step's `build_step_ended` row; for a question, in the `asked` build step before `task_parked`.
+- **Why:** a build outcome that is not a merge records a cause: `no_progress` or `ceiling` (stopped over its allowance), `failed_checks` (a refused bundle, a failed check, or a bug fix without a working regression test), `conflict` (with main), `question` (parked on a question), `review_cycles` (a pull request used all its rework runs) or `protected_paths` (the owner must approve a protected head). A failed clone, a mirror failure or a refused push records none.
+- **What to do:** run `php bin/console intakt:ledger:events`. For a build stop, failed checks or a conflict, the `cause` is in the failed step's `build_step_ended` row; for a question, in the `asked` build step before `task_parked`; for review cycles, in the `task_needs_person` row; for protected paths, in the `owner_asked` row.
 
 ## Intakt stops at start with "not a log level"
 
