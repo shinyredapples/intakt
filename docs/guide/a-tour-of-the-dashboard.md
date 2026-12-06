@@ -119,7 +119,7 @@ The first line under the title tells a newcomer what the page is about in one se
 
 Every task in flight is a card, and its column says where it is now. **Waiting on you** is the first column on the left, the only one that needs you. Cards move through the other columns from left to right. The board is the page the dashboard opens on, and **Now** in the menu brings you back to it; **Open the review list** at its top leads to the list of every review round.
 
-Today the cards are the changes under review: one card per change, in **In review** while its latest round runs and in **Done** once that round is judged. A review that starts while the board is open shows up in **In review** without a reload, and moves to **Done** when it is judged.
+Today the cards are the changes under review: one card per change, in **In review** while its latest round runs and in **Done** once that round is checked. A review that starts while the board is open shows up in **In review** without a reload, and moves to **Done** when it is checked.
 
 Once its latest round has ended, a card leads with how it ended (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, above the title). Each card shows its project, its round (point at the word for what a round is), its reviewers and its cost, and a click on it opens its review page.
 
@@ -325,9 +325,9 @@ flowchart TD
 
   When the recorded demo review was played back, a **Demo review** toggle next to the title is pressed, with a check mark, while the figures include it; press it to count without it, and again to count it back. Before any review it shows the waiting octopus and one button, **Start the first review**, the same as on the setup wizard's last step.
 
-  At the bottom, **Up next** lists the review rounds going on now, the ones the board shows under In review, except a round that ended without the judge's call. **In progress** is for a round whose reviewers have started (with which reviewers), **Waiting to start** for a round no reviewer has picked up yet, and after those a round the watcher queued for a pull request that has not started yet ("Pull request 7", "Queued, not started yet").
+  At the bottom, **Up next** lists the review rounds going on now, the ones the board shows under In review, except a round that ended without a verdict. **In progress** is for a round whose reviewers have started (with which reviewers), **Waiting to start** for a round no reviewer has picked up yet, and after those a round the watcher queued for a pull request that has not started yet ("Pull request 7", "Queued, not started yet").
 
-  Each started round is a link to its review page; a queued round gets its link once it starts. When nothing is going on it says "Nothing running or queued.". The page keeps itself current: Up next moves when a round opens or a reviewer starts, passes count a round when it starts, findings once the judge decides, and all follow the demo's playback.
+  Each started round is a link to its review page; a queued round gets its link once it starts. When nothing is going on it says "Nothing running or queued.". The page keeps itself current: Up next moves when a round opens or a reviewer starts, passes count a round when it starts, findings once the verdict step decides, and all follow the demo's playback.
 
   The bench headline stays the published run, and a page without the demo keeps leaving it out. Without live updates, reload it to see newer rounds. Planned on the same page: tasks created versus finished per day (is the queue growing?), merges per day, review findings per merge, and how long tasks take from ready to merged, split into waiting, building, review and waiting on you.
 

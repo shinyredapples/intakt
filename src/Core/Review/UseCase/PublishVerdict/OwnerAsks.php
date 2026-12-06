@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Git\Contract\ProtectedChanges;
 use Intakt\Core\Git\Contract\ProtectedHeads;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -142,6 +143,7 @@ final readonly class OwnerAsks
             'round' => $round->id()->toRfc4122(),
             'paths' => [...$ask->changes->paths],
             'unreadable' => $ask->changes->unreadable,
+            'cause' => OutcomeCause::ProtectedPaths->value,
         ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES);
     }
 }
