@@ -372,7 +372,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame([LedgerEventKind::HeadPending], $this->ledger->kinds());
         self::assertSame([], $this->commands->started);
         self::assertSame([], new DoctrineHolds($this->entities, $this->clock)->sharedInEffect());
-        self::assertSame(0, (int) $this->entities->getConnection()->fetchOne('SELECT COUNT(*) FROM watcher_started_round'));
+        self::assertSame(0, $this->entities->getConnection()->fetchOne('SELECT COUNT(*) FROM watcher_started_round'));
         $this->clock->modify('+59 seconds');
         self::assertSame([], new PendingHeads($this->entities, $this->clock)->dueFor('alpha'));
         $this->clock->modify('+1 second');

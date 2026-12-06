@@ -12,7 +12,7 @@ use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
 
-// A head whose push started no run: nudged once, then handed to the maintainer once, see docs/design/05-architecture/08-merge.md.
+// A head whose push started no run is nudged once, then handed to the maintainer once, because no head waits for CI forever: docs/design/05-architecture/08-merge.md.
 final readonly class MissedCiStarts
 {
     public const string CAUSE = 'ci_start_missed';
@@ -36,14 +36,6 @@ final readonly class MissedCiStarts
         $this->pending->waitOf($project, $decision->change)->wasNudged() ? $this->handOver($project, $decision) : $this->nudge($project, $decision);
     }
 
-    // Marked after the nudge, because a nudge the forge refused must be tried again, while one that started nothing must not be sent twice.
-    private function nudge(string $project, HeadDecision $decision): void
-    {
-        $this->nudges->nudge($decision->change->id);
-        $this->pending->markNudged($project, $decision->change);
-        $this->logger->info('Nudged the forge for a head whose push started no run.', ['project' => $project, 'change' => $decision->change->id->value, 'head' => $decision->change->head->hash]);
-    }
-
     // The row goes with the line, in one transaction, because a head forgotten without its line is never handed over and a line without the forgetting would be written again.
     private function handOver(string $project, HeadDecision $decision): void
     {
@@ -53,5 +45,13 @@ final readonly class MissedCiStarts
             $this->ledger->headHandedOver($failure, 1, $this->clock->now());
             $this->pending->forget($project, $decision->change);
         });
+    }
+
+    // Marked after the nudge, because a nudge the forge refused must be tried again, while one that started nothing must not be sent twice.
+    private function nudge(string $project, HeadDecision $decision): void
+    {
+        $this->nudges->nudge($decision->change->id);
+        $this->pending->markNudged($project, $decision->change);
+        $this->logger->info('Nudged the forge for a head whose push started no run.', ['project' => $project, 'change' => $decision->change->id->value, 'head' => $decision->change->head->hash]);
     }
 }

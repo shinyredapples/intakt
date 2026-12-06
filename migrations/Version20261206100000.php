@@ -28,7 +28,7 @@ final class Version20261206100000 extends AbstractMigration
             $this->addSql($sql);
         }
 
-        // A waiting head of the release before counts from its next read, as its row says.
+        // Filled from the read-again time, because a head queued before this release has no better record of when it began to wait.
         $this->addSql('UPDATE watcher_pending_head SET pending_since = read_again_at');
     }
 

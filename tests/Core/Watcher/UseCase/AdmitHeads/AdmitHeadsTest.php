@@ -139,15 +139,15 @@ final class AdmitHeadsTest extends TestCase
         $this->admit = new AdmitHeads($this->forge, new AdmissionDecision(), new MockClock('2026-11-02T10:00:00+00:00'), $this->log);
     }
 
+    private function change(string $id, string $head): OpenChange
+    {
+        return new OpenChange(new ChangeId($id), new CommitId(str_repeat($head, 40)), new DateTimeImmutable('2026-11-02T09:00:00+00:00'));
+    }
+
     private function wait(int $waitedSeconds = 0): CiWait
     {
         $now = new DateTimeImmutable('2026-11-02T10:00:00+00:00');
 
         return new CiWait($now->modify(sprintf('-%d seconds', $waitedSeconds)), null, $now);
-    }
-
-    private function change(string $id, string $head): OpenChange
-    {
-        return new OpenChange(new ChangeId($id), new CommitId(str_repeat($head, 40)), new DateTimeImmutable('2026-11-02T09:00:00+00:00'));
     }
 }

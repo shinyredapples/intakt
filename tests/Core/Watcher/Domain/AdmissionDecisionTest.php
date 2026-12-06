@@ -228,7 +228,7 @@ final class AdmissionDecisionTest extends TestCase
     {
         $runs = array_map(fn (CiRunState $state): CiRun => $this->ciRun($state, 0), $states);
 
-        return new AdmissionDecision()->admissionOf(new CiState(new CommitId(str_repeat('a', 40)), $runs), $this->wait($waitedSeconds));
+        return new AdmissionDecision()->admissionOf(new CiState(new CommitId(str_repeat('a', 40)), array_values($runs)), $this->wait($waitedSeconds));
     }
 
     private function open(string $change): OpenChange

@@ -28,7 +28,7 @@ final class GitHubCiStartNudgesTest extends TestCase
         new GitHubCiStartNudges($tracker->calls())->nudge(new ChangeId(self::PULL_REQUEST));
 
         $patches = array_values(array_filter($tracker->requests, static fn (string $request): bool => str_starts_with($request, 'PATCH ') || str_starts_with($request, 'POST ')));
-        self::assertSame(['https://api.github.com/repos/acme/widget/pulls/7', 'https://api.github.com/repos/acme/widget/pulls/7'], array_map(static fn (string $request): string => substr($request, strpos($request, ' ') + 1), $patches));
+        self::assertSame(['https://api.github.com/repos/acme/widget/pulls/7', 'https://api.github.com/repos/acme/widget/pulls/7'], array_map(static fn (string $request): string => explode(' ', $request, 2)[1], $patches));
         self::assertStringStartsWith('PATCH ', $patches[0]);
     }
 

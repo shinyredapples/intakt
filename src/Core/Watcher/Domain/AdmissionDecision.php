@@ -13,7 +13,7 @@ final readonly class AdmissionDecision
     // A pending head is admitted by age, so a slow pipeline is not starved by fast ones, see docs/design/05-architecture/08-merge.md.
     public const int ADMITTED_BY_AGE_SECONDS = 1800;
 
-    // Long enough for a forge to start a run after a push, short enough that no head waits for CI forever.
+    // Long enough for a forge to start a run after a push, because a shorter time would nudge a head whose run is merely slow to appear.
     public const int MISSED_START_SECONDS = 600;
 
     public function admissionOf(CiState $ci, CiWait $wait): HeadAdmission

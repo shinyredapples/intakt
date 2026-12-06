@@ -25,7 +25,7 @@ final class PendingHead
     private readonly string $change;
 
     #[ORM\Column(length: 64)]
-    private string $head;
+    private string $head = '';
 
     #[ORM\Column(name: 'updated_at', length: 26)]
     private string $updatedAt;
@@ -56,7 +56,7 @@ final class PendingHead
     public function wait(OpenChange $waiting, DateTimeImmutable $readAgainAt): void
     {
         // Started anew only for another commit, because a listing that touches the same head must not restart its wait for CI.
-        if (!isset($this->head) || $this->head !== $waiting->head->hash || null === $this->pendingSince) {
+        if ($this->head !== $waiting->head->hash || null === $this->pendingSince) {
             $this->pendingSince = self::momentOf($readAgainAt);
             $this->nudgedAt = null;
         }
@@ -73,6 +73,18 @@ final class PendingHead
         $nudged = null === $this->nudgedAt ? null : $this->parse($this->nudgedAt);
 
         return new CiWait($this->parse($this->pendingSince ?? $this->readAgainAt), $nudged, $now);
+    }
+
+    // False when the head was nudged already, so one nudge is never recorded twice.
+    public function nudge(DateTimeImmutable $now): bool
+    {
+        if (null !== $this->nudgedAt) {
+            return false;
+        }
+
+        $this->nudgedAt = self::momentOf($now);
+
+        return true;
     }
 
     public function failuresOf(OpenChange $head): int

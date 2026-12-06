@@ -101,22 +101,18 @@ final readonly class PendingHeads
         return $stored instanceof PendingHead && $stored->openChange()->head->equals($head->head) ? $stored->waitAt($now) : new CiWait($now, null, $now);
     }
 
-    // Only while the row still holds this head and has no nudge, in one statement, so a second worker never records a second nudge; false when it lost.
+    // Only while the row still holds this head and has no nudge, because a moved head must not inherit the nudge of the one before; false when it lost.
     public function markNudged(string $project, OpenChange $head): bool
     {
-        $changed = $this->entities->createQueryBuilder()
-            ->update(PendingHead::class, 'p')
-            ->set('p.nudgedAt', ':nudgedAt')
-            ->where('p.project = :project AND p.change = :change AND p.head = :head AND p.nudgedAt IS NULL')
-            ->setParameter('nudgedAt', PendingHead::momentOf($this->clock->now()))
-            ->setParameter('project', $project)
-            ->setParameter('change', $head->id->value)
-            ->setParameter('head', $head->head->hash)
-            ->getQuery()
-            ->execute();
-        $this->dropLoaded($this->keyOf($project, $head));
+        $stored = $this->stored($project, $head);
 
-        return 1 === $changed;
+        if (!$stored instanceof PendingHead || $stored->openChange()->head->hash !== $head->head->hash || !$stored->nudge($this->clock->now())) {
+            return false;
+        }
+
+        $this->entities->flush();
+
+        return true;
     }
 
     public function failuresOf(string $project, OpenChange $head): int
