@@ -116,7 +116,7 @@ Each of these resets the idle time:
 2. The set of failing test names changed. The names are compared as a sorted set, so a failure of the same test with different output is not progress. The live watch never sees this one: failing test names are not available while the job runs, so it sees only content changes and running commands.
 3. A check is running, or was running at the previous look: a long test run is never idle time. While the job runs, a check runs while the report says a command of the session runs.
 
-A refused look (`BuildWatch::seeingNothing()`) is never progress, so the idle limit counts from the last readable look that showed progress. It also clears a reported running check, because that report can no longer be confirmed: a readable look that shows the check ended counts as progress only when no refused look came after the report that the check was running.
+A refused look (`BuildWatch::seeingNothing()`) is never progress, so the idle limit counts from the last readable look that showed progress. It also clears a reported running check and the reported tool steps, because neither report can be confirmed any more: a readable look that shows the check ended counts as progress only when no refused look came after the report that the check was running, and steps kept without the check that ruled them out could stop a long test run.
 
 ## The order
 
