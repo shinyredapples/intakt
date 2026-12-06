@@ -47,7 +47,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 ## A reviewer reads Failed
 
 - **What you see:** **Failed** with a plain reason, such as "stopped at its output limit" or "the model endpoint could not be reached".
-- **Why:** no usable verdict came, even after one more try for an unreadable answer; a timed-out review job fails at once, even offline. It never approves.
+- **Why:** no usable verdict came, even after one more try, for example for an unreadable answer; a timed-out review job fails at once, even offline. It never approves.
 - **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
 
 ## The network is down

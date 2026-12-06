@@ -140,16 +140,25 @@ final class FailedReviewJobTest extends KernelTestCase
 
     public function testASecondJobThatAnswersAfterAnEmptyFirstAnswerGivesTheVerdict(): void
     {
+        // Shaped as Claude Code's stream-json events, because the approval counts only when the CLI's own events show a read of the checkout.
+        $events = [
+            ['type' => 'assistant', 'message' => ['content' => [['type' => 'tool_use', 'id' => 'toolu_1', 'name' => 'Read', 'input' => ['file_path' => ReviewJob::CHECKOUT.'/src/Thing.php']]]]],
+            ['type' => 'user', 'message' => ['content' => [['type' => 'tool_result', 'tool_use_id' => 'toolu_1', 'content' => "1\t<?php\n"]]]],
+            ['type' => 'result', 'is_error' => false, 'result' => "```json\n".ScriptedReviewRun::APPROVE."\n```", 'usage' => ['input_tokens' => 10, 'output_tokens' => 2]],
+        ];
         $runner = self::createStub(JobRunner::class);
         $runner->method('run')->willReturnOnConsecutiveCalls(
             new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::LOG => "claude_code started\nclaude_code exited with 0\n"])),
             new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([
-                ReviewJob::ANSWER => json_encode(['type' => 'result', 'is_error' => false, 'result' => "```json\n".ScriptedReviewRun::APPROVE."\n```", 'usage' => ['input_tokens' => 10, 'output_tokens' => 2]], JSON_THROW_ON_ERROR)."\n",
+                ReviewJob::ANSWER => implode("\n", array_map(static fn (array $event): string => json_encode($event, JSON_THROW_ON_ERROR), $events))."\n",
                 ReviewJob::LOG => "claude_code started\nclaude_code exited with 0\n",
             ])),
         );
 
-        self::assertSame(ReviewerState::Verdict, $this->reviewedIn($runner)->state());
+        $reviewer = $this->reviewedIn($runner);
+
+        self::assertSame(ReviewerState::Verdict, $reviewer->state());
+        self::assertSame('approve', json_decode((string) $reviewer->verdictJson(), true, 512, JSON_THROW_ON_ERROR)['verdict']);
     }
 
     public function testAFailingReviewJobIsGivenACheckoutOfTheExactHeadAndEgressToItsVendorOnly(): void
