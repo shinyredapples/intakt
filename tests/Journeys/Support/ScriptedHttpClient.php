@@ -16,9 +16,14 @@ use Symfony\Contracts\HttpClient\ResponseStreamInterface;
 use Symfony\Contracts\Service\ResetInterface;
 use WeakMap;
 
-// The test environment's HTTP client: with a script directory it answers every call from the armed script after holding it for the script's weight, so a consumer's model calls overlap measurably and reach no provider; without one it is the real client.
+// The test environment's HTTP client: with a script directory it answers every call from the armed script after holding it for the script's weight and for as long as the journey holds the directory, so a consumer's model calls overlap measurably and reach no provider; without one it is the real client.
 final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInterface
 {
+    // A minute, because a held call must outlast a journey's stop request or grace period while the step stays far below 120 seconds.
+    private const float HOLD_CEILING_SECONDS = 60.0;
+
+    private const float HOLD_POLL_SECONDS = 0.2;
+
     private MockHttpClient $scripted;
 
     public function __construct(
@@ -29,6 +34,8 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
         ?MockHttpClient $scripted = null,
         /** @var WeakMap<object, mixed> */
         private WeakMap $scriptedResponses = new WeakMap(),
+        // The review server's MCP URL, because a reviewer lists and calls its tools there through this client, and those requests must reach the server, not the script.
+        private string $reviewServer = '',
     ) {
         $this->scripted = $scripted ?? new MockHttpClient($this->answer(...));
     }
@@ -39,7 +46,7 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
     #[Override]
     public function request(string $method, string $url, array $options = []): ResponseInterface
     {
-        if ('' === $this->directory) {
+        if ('' === $this->directory || ('' !== $this->reviewServer && $url === $this->reviewServer)) {
             return $this->inner->request($method, $url, $options);
         }
 
@@ -77,7 +84,7 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
     #[Override]
     public function withOptions(array $options): static
     {
-        return new self($this->inner->withOptions($options), $this->clock, $this->directory, $this->kept, $this->scripted->withOptions($options), $this->scriptedResponses);
+        return new self($this->inner->withOptions($options), $this->clock, $this->directory, $this->kept, $this->scripted->withOptions($options), $this->scriptedResponses, $this->reviewServer);
     }
 
     // Passed on to the real client, since this decorator took over its kernel.reset tag; the kept script is left alone on purpose.
@@ -109,9 +116,25 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
         ['weight' => $weight, 'answers' => $answers] = $this->kept->readFrom($scripts);
         $call = $scripts->callStarted();
         $this->clock->sleep($weight);
+        $this->waitWhileHeld($scripts);
         $scripts->callEnded($call);
         $answer = $answers[($call - 1) % count($answers)];
 
         return new MockResponse($answer['body'], ['response_headers' => ['content-type' => $answer['content_type']]]);
+    }
+
+    // Ended at the ceiling even when no one releases it, so a journey that fails before its release still sees every call end within a step's 120 seconds.
+    private function waitWhileHeld(ScriptDirectory $scripts): void
+    {
+        $until = $this->seconds() + self::HOLD_CEILING_SECONDS;
+
+        while ($scripts->isHeld() && $this->seconds() < $until) {
+            $this->clock->sleep(self::HOLD_POLL_SECONDS);
+        }
+    }
+
+    private function seconds(): float
+    {
+        return (float) $this->clock->now()->format('U.u');
     }
 }

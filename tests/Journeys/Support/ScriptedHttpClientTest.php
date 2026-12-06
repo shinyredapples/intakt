@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Journeys\Support;
 
+use Intakt\Tests\Journeys\Support\Fixtures\ReleasingClock;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -32,6 +33,28 @@ final class ScriptedHttpClientTest extends TestCase
         self::assertSame('real', $client->request('POST', 'https://localhost/v1/chat/completions')->getContent());
     }
 
+    public function testARequestToTheReviewServerGoesToTheRealClientWhileAScriptIsArmed(): void
+    {
+        $clock = new MockClock('@1000');
+        new ScriptDirectory($this->path, $clock)->arm(2.0, [['content_type' => 'text/plain', 'body' => 'scripted']]);
+        $client = new ScriptedHttpClient(new MockHttpClient([new MockResponse('tools'), new MockResponse('tools')]), $clock, $this->path, reviewServer: 'http://127.0.0.1:7780/mcp/review');
+        $derived = $client->withOptions(['timeout' => 5]);
+
+        $answers = [$client->request('POST', 'http://127.0.0.1:7780/mcp/review')->getContent(), $derived->request('GET', 'http://127.0.0.1:7780/mcp/review')->getContent()];
+
+        self::assertSame(['tools', 'tools'], $answers);
+        self::assertSame([], new ScriptDirectory($this->path, $clock)->calls());
+    }
+
+    public function testARequestToAnotherPathOfTheReviewServersAddressIsScripted(): void
+    {
+        $clock = new MockClock('@1000');
+        new ScriptDirectory($this->path, $clock)->arm(0.0, [['content_type' => 'text/plain', 'body' => 'scripted']]);
+        $client = new ScriptedHttpClient(new MockHttpClient(new MockResponse('real')), $clock, $this->path, reviewServer: 'http://127.0.0.1:7780/mcp/review');
+
+        self::assertSame('scripted', $client->request('POST', 'http://127.0.0.1:7780/mcp/reviewer')->getContent());
+    }
+
     public function testACallIsAnsweredFromTheScriptAndHeldForItsWeight(): void
     {
         $clock = new MockClock('@1000');
@@ -43,6 +66,42 @@ final class ScriptedHttpClientTest extends TestCase
         self::assertSame('{"answer":1}', $response->getContent());
         self::assertSame(['application/json'], $response->getHeaders()['content-type']);
         self::assertEquals([new ScriptedCall(1, (int) getmypid(), (int) new ProcParents()->startOf((int) getmypid()), 1000.0, 1002.0)], new ScriptDirectory($this->path, $clock)->calls());
+    }
+
+    public function testAHeldCallStaysOpenUntilTheScriptDirectoryReleasesIt(): void
+    {
+        $scripts = new ScriptDirectory($this->path, new MockClock('@1000'));
+        $scripts->arm(2.0, [['content_type' => 'text/plain', 'body' => 'scripted']]);
+        $scripts->hold();
+        $clock = new ReleasingClock(new MockClock('@1000'), $scripts, 1007.0);
+
+        new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path)->request('POST', 'https://localhost/v1/messages')->getContent();
+
+        self::assertEqualsWithDelta(1007.0, $scripts->calls()[0]->endedAt, 0.3);
+    }
+
+    public function testAHeldCallEndsAtTheWeightOnceItIsReleasedEarlier(): void
+    {
+        $scripts = new ScriptDirectory($this->path, new MockClock('@1000'));
+        $scripts->arm(2.0, [['content_type' => 'text/plain', 'body' => 'scripted']]);
+        $scripts->hold();
+        $clock = new ReleasingClock(new MockClock('@1000'), $scripts, 1000.5);
+
+        new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path)->request('POST', 'https://localhost/v1/messages')->getContent();
+
+        self::assertEqualsWithDelta(1002.0, $scripts->calls()[0]->endedAt, 0.001);
+    }
+
+    public function testAHeldCallThatIsNeverReleasedEndsAtTheCeiling(): void
+    {
+        $clock = new MockClock('@1000');
+        $scripts = new ScriptDirectory($this->path, $clock);
+        $scripts->arm(2.0, [['content_type' => 'text/plain', 'body' => 'scripted']]);
+        $scripts->hold();
+
+        new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path)->request('POST', 'https://localhost/v1/messages')->getContent();
+
+        self::assertEqualsWithDelta(1062.0, $scripts->calls()[0]->endedAt, 0.3);
     }
 
     public function testTheScriptReadByTheFirstCallStaysForTheWholeProcess(): void

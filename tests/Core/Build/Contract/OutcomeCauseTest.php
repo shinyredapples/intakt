@@ -1,0 +1,23 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Build\Contract;
+
+use Intakt\Core\Build\Contract\OutcomeCause;
+use Intakt\Core\Build\Domain\BuildStopCause;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\TestCase;
+
+#[CoversClass(OutcomeCause::class)]
+final class OutcomeCauseTest extends TestCase
+{
+    #[TestWith([BuildStopCause::NoProgress, OutcomeCause::NoProgress])]
+    #[TestWith([BuildStopCause::RunawayCeiling, OutcomeCause::Ceiling])]
+    #[TestWith([BuildStopCause::PerTaskTotal, OutcomeCause::Ceiling])]
+    public function testAStopCauseMapsToTheCauseOfTheOutcomeItEnded(BuildStopCause $stop, OutcomeCause $expected): void
+    {
+        self::assertSame($expected, OutcomeCause::ofStop($stop));
+    }
+}

@@ -388,7 +388,7 @@ final class ShowReviewControllerTest extends DashboardPageTestCase
 
         $crawler = $this->browser->request('GET', '/reviews/round-2/record');
 
-        self::assertStringContainsString('the judge had nothing to mark', $crawler->filter('#round-round-2')->text());
+        self::assertStringContainsString('the Code reviewers\' verdict step had nothing to mark', $crawler->filter('#round-round-2')->text());
     }
 
     public function testARoundJudgedBeforeTheFindingTextWasRecordedStillShowsTheMarkedIdsAndTheirCall(): void
@@ -422,7 +422,7 @@ final class ShowReviewControllerTest extends DashboardPageTestCase
 
         $crawler = $this->browser->request('GET', '/reviews/round-1/record');
 
-        self::assertStringContainsString('The judge has not judged this round yet.', $crawler->filter('#round-round-1')->text());
+        self::assertStringContainsString('The Code reviewers\' verdict step has not run for this round yet.', $crawler->filter('#round-round-1')->text());
         self::assertSelectorTextContains('#round-round-1-head-state .muted.state-running', 'In progress');
         self::assertCount(0, $crawler->filter('#round-round-1-head-state .chip'));
     }
@@ -511,7 +511,7 @@ final class ShowReviewControllerTest extends DashboardPageTestCase
         $crawler = $this->browser->request('GET', '/reviews/round-2/record');
 
         self::assertSame(['Checked', 'Checked'], $crawler->filter('section.round summary .muted.state-judged')->each(static fn (Crawler $state): string => $state->text()));
-        self::assertSame(['Judged', 'Judged'], $crawler->filter('section.round summary .muted.state-judged')->each(static fn (Crawler $state): string => (string) $state->attr('title')));
+        self::assertSame(['Verdict step done', 'Verdict step done'], $crawler->filter('section.round summary .muted.state-judged')->each(static fn (Crawler $state): string => (string) $state->attr('title')));
         self::assertCount(0, $crawler->filter('section.round summary .chip.state-judged'));
     }
 
@@ -805,7 +805,7 @@ final class ShowReviewControllerTest extends DashboardPageTestCase
         $crawler = $this->browser->request('GET', '/reviews/round-1/record');
 
         $summary = $crawler->filter('#round-round-1 details.ev > summary')->text();
-        self::assertStringContainsString('findings not recorded, 2 marked by the judge', $summary);
+        self::assertStringContainsString('findings not recorded, 2 marked by the Code reviewers\' verdict step', $summary);
         self::assertStringNotContainsString('2 findings', $summary);
     }
 
@@ -901,7 +901,7 @@ final class ShowReviewControllerTest extends DashboardPageTestCase
         self::assertSelectorTextContains('.state-block h2 .term[data-term="pass"]', 'Review pass 2?');
         self::assertSelectorTextContains('.state-block h2', 'in review');
         self::assertSame(['correctness (standard tier, model not recorded): Approved', 'security (standard tier, model not recorded): running'], $crawler->filter('.state-block .sb-list li')->each(static fn (Crawler $item): string => $item->text()));
-        self::assertSelectorTextContains('.state-block', 'The judge has not judged this round yet.');
+        self::assertSelectorTextContains('.state-block', 'The Code reviewers\' verdict step has not run for this round yet.');
     }
 
     public function testTheCurrentStateBlockAndTheLiveLogNameEachReviewerByRoleAndModelLikeTheTable(): void

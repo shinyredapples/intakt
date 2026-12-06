@@ -19,9 +19,11 @@ Before step 1, `PushRemoteCheck` compares `<remote>` with the project's configur
 7. **Push:** the signed push of the accepted head, described in the next section.
 8. **Pull request:** the pull request of the pushed branch, its text built as in step 6, opened or updated under Intakt's GitHub App, described in [The pull request step](#the-pull-request-step).
 
+A failed hand-back check or pre-push check records an [outcome cause](outcome-causes.md) in its row (`PrePushResult::$cause` for the pre-push check). A `RefusedHandBack` at either step, a check job verdict that is not a pass, and a regression refusal of a bug head record `failed_checks`; the verdict `conflicts-with-main` records `conflict`. Every other failure of these two steps (a check that cannot run, a mirror update that fails, a text round miss) records none.
+
 ## The push step
 
-`UseCase/BuildTask/PushStep::outcomeOf(BuildTaskRequest, AcceptedChange): PushedBranch|string` (#2352, part 1 of #2315) pushes the task's branch signed; #2353 (part 2) made it the `BuildStep` case `push`, after the pre-push check and before the pull request step.
+`UseCase/BuildTask/PushStep::outcomeOf(BuildTaskRequest, AcceptedChange): PushedBranch|EndedStep|string` (#2352, part 1 of #2315) pushes the task's branch signed; #2353 (part 2) made it the `BuildStep` case `push`, after the pre-push check and before the pull request step.
 
 `run()` hands it an `AcceptedChange`: the `AcceptedHandBack` the hand-back check returned and the build job's pull request text as a `ChangeText`: the first line, trimmed, is the title, and the rest, trimmed, is the body, the form `BuilderPrompt` asks the builder to write (a title, a blank line, the body).
 
@@ -71,6 +73,8 @@ A run whose steps all pass ends after the pull request, with `last` the `pull_re
 
 One run builds one task, so a run for an issue that already has an open pull request of this install is refused at the `task` step (#2299).
 
+A later run's build job counts the earlier ones: just before the job starts, `BuildTask` reads `EarlierBuildJobs::of(<the run>)` and hands the `TaskSoFar` to the job on `BuildJob::$earlier`, which the watch adds to the job's own time and tokens for the per-task total ([Earlier build jobs](build-allowance.md#earlier-build-jobs)).
+
 `OpenPullRequestOfTask` reads, in one `Ledger::readOfKindsMentioning()` in ledger order, the task's `build_step_ended` events (the task as the payload spells it) and the `branch_pushed` events (`"head":`); the decoded `project`, `task`, `step` and `outcome` decide. It takes the `change` of every passed `pull_request` event of the task, of any earlier run.
 
 It also takes the pushes of every passed `push` event of the task: its `branch` and `head`. A row recorded before the push row named both is tied to the project's `branch_pushed` events since the previous step row of its run, only those of its `branch` when it names one. Its own push is among them, because the run records the step as soon as the push returns.
@@ -103,12 +107,15 @@ Each step appends one `LedgerEventKind::BuildStepEnded` (`build_step_ended`) eve
 - `outcome`: `passed` or `failed`, a `Build/Contract/BuildStepOutcome` case. Its third case, `asked`, is written only by `ParkedTasks::park()`, for the `build_job` step of a parked task, in place of the event `run()` would append (see [The parked-task record](#the-parked-task-record)).
 - `failure`: the message, or null.
 - `stop_cause`: for the `build_job` step of a job whose session was stopped, the `Build/Domain/BuildStopCause` value from `BuildJobOutcome::$stopCause`, or from `BuildJobEndFailed::$stopCause` for a job-end failure, whether the step passed, failed or was `asked`; otherwise null (see [When a build over its allowance stops](build-allowance.md#the-ledger-names-the-cause)).
+- `cause`: only in a row that records why the outcome is not a merge, an `OutcomeCause` value (see [Outcome causes](outcome-causes.md)); absent otherwise, so readers treat a missing key as no cause.
 - `usage`: for the `build_job` step of a job the runner ran, `reading` and the four token counts from `BuildJobOutcome::$usage`, read from `usage.log` in a separate process, whether the step passed, failed or was `asked`; otherwise null (see [Build usage](build-usage.md#where-it-goes)).
 - `check_seconds`: only in a `pre_push_check` row whose check job ran, passed or failed: the whole seconds `RunCheckJob` measured around the job alone, carried as `PrePushResult::$checkSeconds`. It stays when the step failed after the job: the text round, an unrecorded job event written after the container ended, a bundle file that could not be removed. A step that failed before the job started, or in another exception during it, has none (see [Full check runs per task](check-runs.md)).
 - `change`: only in a passed `pull_request` row: the id of the pull request the step opened or updated (`ChangeId::$value`, for GitHub the pull request's address), which [a second run](#a-second-run) reads.
 - `next`, `branch` and `head`: only in a passed `push` row: `next` is `pull_request` (see below), `branch` the `<branch>` the run pushed and `head` the signed head it pushed, which [a second run](#a-second-run) reads.
 
-`UseCase/BuildTask/EndedStep` holds the step, outcome, failure, stop cause, usage, check seconds, change, branch and head one row records (`EndedStep::ofBuildJob()` takes the stop cause and usage from the job's outcome, `EndedStep::ofPrePushCheck()` the failure and check seconds from the `PrePushResult`, `EndedStep::ofPush()` the pushed branch and head, `EndedStep::ofPullRequest()` the opened pull request's `ChangeId`).
+`UseCase/BuildTask/EndedStep` holds the step, outcome, failure, stop cause, usage, check seconds, change, branch, head and outcome cause one row records (`EndedStep::ofBuildJob()` takes the stop cause and usage from the job's outcome, `EndedStep::ofPrePushCheck()` the failure and check seconds from the `PrePushResult`, `EndedStep::ofPush()` the pushed branch and head, `EndedStep::ofPullRequest()` the opened pull request's `ChangeId`).
+
+`EndedStep::ofFailedChecks()` and `EndedStep::ofConflict()` give a failed step its [outcome cause](outcome-causes.md). A `MainConflicts` outcome of the push makes `PushStep::outcomeOf()` return such an `EndedStep`, with the conflict cause, in place of the failure text.
 
 `UseCase/BuildTask/AskedQuestion` pairs an accepted question with the outcome of the job that asked it, for the parked (`asked`) or refused (`failed`) row. The issue's title and body, and the pull request's, are never in the payload.
 
@@ -186,7 +193,7 @@ Tests:
 - `GitBuildCheckoutTest`: a refused project name or branch keeping its message, an unexpected `InvalidArgumentException` passing through the mirror update, the clone and taking the checked head.
 - `BuildCheckoutFailedTest`: the fixed words of a process failure.
 - `BuildTaskCommandTest`: a refused second run printing its reason with no step passed and exiting with 1, the title's control characters, a failed build job, a refused hand-back, a failed pre-push check printing nothing of its log, a hand-back the pre-push check refuses, `pull_request passed` after every other step, a refused push printing its reason, a remote outside the configured repository reporting no step as passed and recording nothing, and a missing `--image` among them.
-- `PushStepTest`: a branch the local git forge accepts, pushed with every commit signed, no pull request and no failure; a push it refuses giving the recorded reason; a ledger that does not record `push_intended`.
+- `PushStepTest`: a branch the local git forge accepts, pushed with every commit signed, no pull request and no failure; a push it refuses giving the recorded reason and no cause; a branch that conflicts with main recording the conflict cause; a ledger that does not record `push_intended`.
 
   A conflict with main giving the count of paths and none of their names; an unsigned commit and a forge that refuses the branch before the push giving their message; a mirror that cannot be named pushing nothing; a lock store that fails giving the `BranchNotPushed` message and pushing nothing.
 - `PullRequestStepTest`: a pushed branch getting its pull request with the text and giving its id; a branch that is not pushed getting none and giving the reason; a forge write that fails and a pull request text holding a secret giving their message; a mirror that cannot be named opening nothing.
