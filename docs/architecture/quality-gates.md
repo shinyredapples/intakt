@@ -149,7 +149,7 @@ Until the list is split, `ratchet/docs.json` is still read when `ratchet/docs/` 
 
 Without a base the gate fails with `no base branch found, pass --base=<ref>`. A tree without git skips only the comparison, with the note `target branch comparison skipped, no git history in this tree`.
 
-`MarkdownReader` reads the Markdown pages of the `docs` gate. From the paths it is given, it takes `README.md` and every `.md` file under `docs/`, and fails with `cannot read <path>` (`MarkdownReadFailure`) when one cannot be read. Each page (`MarkdownPage`) yields its paragraphs, its word count and its "In short" section.
+`MarkdownReader` reads the Markdown pages of the `docs` gate. From the paths it is given, it takes `README.md` and every `.md` file under `docs/`, and fails with `cannot read <path>` (`MarkdownReadFailure`) when one cannot be read. `pageOf()` reads a page from given text, such as an old page from the target branch. Each page (`MarkdownPage`) yields its paragraphs, its word count and its "In short" section.
 
 A paragraph (`MarkdownParagraph`) carries its word count, the line it starts on and a key, the first 16 hex characters of the SHA-256 hash of its text with whitespace runs made one space. A word is a token between whitespace that holds a letter or a digit. Code, fenced or indented, has no words, also inside a list item.
 
