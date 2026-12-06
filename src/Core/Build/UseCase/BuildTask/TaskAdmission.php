@@ -23,6 +23,14 @@ final readonly class TaskAdmission
 
     public function taskOf(BuildTaskRequest $request): ListedIssue|string
     {
+        $task = $this->reworkedTaskOf($request);
+
+        return $task instanceof ListedIssue ? $this->withoutOpenPullRequest($request, $task) : $task;
+    }
+
+    // Without the open pull request check, because a rework builds the task again for exactly its open pull request.
+    public function reworkedTaskOf(BuildTaskRequest $request): ListedIssue|string
+    {
         try {
             $issue = $this->issues->readOpen($request->project, $request->issue);
         } catch (ForgeReadFailed|ForgeRateLimited $failure) {
@@ -38,7 +46,7 @@ final readonly class TaskAdmission
             return sprintf('issue %d of project "%s" is split into parts, which are built in its place', $request->issue, $request->project);
         }
 
-        return $this->withoutOpenPullRequest($request, $issue);
+        return $issue;
     }
 
     // One run builds one task, so an issue whose pull request of this install is still open is not built again while that pull request waits for its review.

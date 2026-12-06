@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
+use Intakt\Core\Build\Contract\Rework;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Symfony\Component\Uid\Uuid;
 
@@ -16,6 +17,8 @@ final readonly class BuildRun
         public string $project,
         public int $task,
         public string $id,
+        // Only in a run that reworks the task's open pull request, because it is what the builder is told to fix there.
+        public ?Rework $rework = null,
     ) {
     }
 
@@ -23,6 +26,22 @@ final readonly class BuildRun
     public static function startedFor(BuildTaskRequest $request): self
     {
         return new self($request->project, $request->issue, Uuid::v4()->toRfc4122());
+    }
+
+    public static function reworking(BuildTaskRequest $request, Rework $rework): self
+    {
+        return new self($request->project, $request->issue, Uuid::v4()->toRfc4122(), $rework);
+    }
+
+    // After the task, which the start reads and records under the task's lock; a rework ends at the push, because the pull request it reworks is open already and shows the new head (#4396, D3).
+    /**
+     * @return list<BuildStep>
+     */
+    public function stepsAfterTheTask(): array
+    {
+        $steps = array_slice(BuildStep::cases(), 1);
+
+        return $this->rework instanceof Rework ? array_values(array_filter($steps, static fn (BuildStep $step): bool => BuildStep::PullRequest !== $step)) : $steps;
     }
 
     // Because the task's title and body and a parked question are untrusted text, the payload names the task by its number only; check_seconds only in the row of a pre-push check whose job ran, so its presence is what marks a full check run.
@@ -40,8 +59,8 @@ final readonly class BuildRun
             'stop_cause' => $ended->stopCause?->value,
             'usage' => $ended->usage?->payload(),
             ...$checked,
-            // Only on a passed push, because runs recorded before the pull request step ended at a passed push, and readers tell such a finished run from one still going by this field.
-            ...(BuildStep::Push === $ended->step && BuildStepOutcome::Passed === $ended->outcome ? ['next' => BuildStep::PullRequest->value] : []),
+            // Only on a passed push that the pull request step follows, because runs recorded before that step existed and reworks end at a passed push, and readers tell such a finished run from one still going by this field.
+            ...(BuildStep::Push === $ended->step && BuildStepOutcome::Passed === $ended->outcome && !$this->rework instanceof Rework ? ['next' => BuildStep::PullRequest->value] : []),
             // Only on a passed push, because no other row ties the issue to the branch it pushed, and a later run on another branch must still find that branch's pull request.
             ...(null !== $ended->branch ? ['branch' => $ended->branch] : []),
             ...(null !== $ended->head ? ['head' => $ended->head] : []),
