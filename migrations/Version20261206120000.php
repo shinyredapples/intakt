@@ -22,7 +22,7 @@ final class Version20261206120000 extends AbstractMigration
     {
         $table = $schema->getTable('review_lane_head');
         $finished = Column::editor()->setUnquotedName('ci_finished_at')->setTypeName(Types::DATETIME_IMMUTABLE)->setNotNull(false)->create();
-        $markRead = Column::editor()->setUnquotedName('ci_mark_read_at')->setTypeName(Types::DATETIME_IMMUTABLE)->setNotNull(false)->create();
+        $markRead = Column::editor()->setUnquotedName('ci_mark_read_us')->setTypeName(Types::BIGINT)->setNotNull(false)->create();
 
         foreach ($this->platform->getAlterTableSQL(new TableDiff($table, addedColumns: [$finished, $markRead])) as $sql) {
             $this->addSql($sql);
@@ -33,7 +33,7 @@ final class Version20261206120000 extends AbstractMigration
     {
         $table = $schema->getTable('review_lane_head');
 
-        foreach ($this->platform->getAlterTableSQL(new TableDiff($table, droppedColumns: [$table->getColumn('ci_finished_at'), $table->getColumn('ci_mark_read_at')])) as $sql) {
+        foreach ($this->platform->getAlterTableSQL(new TableDiff($table, droppedColumns: [$table->getColumn('ci_finished_at'), $table->getColumn('ci_mark_read_us')])) as $sql) {
             $this->addSql($sql);
         }
     }

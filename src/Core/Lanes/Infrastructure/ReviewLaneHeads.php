@@ -40,7 +40,7 @@ final readonly class ReviewLaneHeads
     public function queued(string $project, ChangeId $change): ?ReviewLaneHead
     {
         $row = $this->connection()->fetchAssociative(
-            'SELECT id, project, change_id, head, look_again_at, pending_since, ci_finished_at, ci_mark_read_at FROM review_lane_head WHERE project = ? AND change_id = ?',
+            'SELECT id, project, change_id, head, look_again_at, pending_since, ci_finished_at, ci_mark_read_us FROM review_lane_head WHERE project = ? AND change_id = ?',
             [$project, $change->value],
         );
 
@@ -61,9 +61,9 @@ final readonly class ReviewLaneHeads
     public function recordFinished(ReviewLaneHead $queued, DateTimeImmutable $at, DateTimeImmutable $readAt): void
     {
         $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_finished_at = COALESCE(ci_finished_at, ?), ci_mark_read_at = ? WHERE id = ? AND (ci_mark_read_at IS NULL OR ci_mark_read_at <= ?)',
-            [$at, $readAt, $queued->id, $readAt],
-            [self::UTC_INSTANT, self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT],
+            'UPDATE review_lane_head SET ci_finished_at = COALESCE(ci_finished_at, ?), ci_mark_read_us = ? WHERE id = ? AND (ci_mark_read_us IS NULL OR ci_mark_read_us <= ?)',
+            [$at, self::micros($readAt), $queued->id, self::micros($readAt)],
+            [self::UTC_INSTANT, Types::BIGINT, UuidType::NAME, Types::BIGINT],
         );
     }
 
@@ -71,9 +71,9 @@ final readonly class ReviewLaneHeads
     public function recordFailed(ReviewLaneHead $queued, DateTimeImmutable $readAt): void
     {
         $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_finished_at = NULL, ci_mark_read_at = ? WHERE id = ? AND (ci_mark_read_at IS NULL OR ci_mark_read_at <= ?)',
-            [$readAt, $queued->id, $readAt],
-            [self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT],
+            'UPDATE review_lane_head SET ci_finished_at = NULL, ci_mark_read_us = ? WHERE id = ? AND (ci_mark_read_us IS NULL OR ci_mark_read_us <= ?)',
+            [self::micros($readAt), $queued->id, self::micros($readAt)],
+            [Types::BIGINT, UuidType::NAME, Types::BIGINT],
         );
     }
 
@@ -129,7 +129,7 @@ final readonly class ReviewLaneHeads
     private function replace(PushedHead $pushed, DateTimeImmutable $at): bool
     {
         return 0 < $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET id = ?, head = ?, look_again_at = ?, pending_since = NULL, ci_finished_at = NULL, ci_mark_read_at = NULL WHERE project = ? AND change_id = ? AND head <> ?',
+            'UPDATE review_lane_head SET id = ?, head = ?, look_again_at = ?, pending_since = NULL, ci_finished_at = NULL, ci_mark_read_us = NULL WHERE project = ? AND change_id = ? AND head <> ?',
             [Uuid::v7(), $pushed->head->hash, $at, $pushed->project, $pushed->change->value, $pushed->head->hash],
             [UuidType::NAME, Types::STRING, self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
         );
@@ -147,8 +147,8 @@ final readonly class ReviewLaneHeads
     {
         $this->connection()->insert(
             'review_lane_head',
-            ['id' => Uuid::v7(), 'project' => $pushed->project, 'change_id' => $pushed->change->value, 'head' => $pushed->head->hash, 'look_again_at' => $at, 'pending_since' => null, 'ci_finished_at' => null, 'ci_mark_read_at' => null],
-            ['id' => UuidType::NAME, 'project' => Types::STRING, 'change_id' => Types::STRING, 'head' => Types::STRING, 'look_again_at' => self::UTC_INSTANT, 'pending_since' => self::UTC_INSTANT, 'ci_finished_at' => self::UTC_INSTANT, 'ci_mark_read_at' => self::UTC_INSTANT],
+            ['id' => Uuid::v7(), 'project' => $pushed->project, 'change_id' => $pushed->change->value, 'head' => $pushed->head->hash, 'look_again_at' => $at, 'pending_since' => null, 'ci_finished_at' => null, 'ci_mark_read_us' => null],
+            ['id' => UuidType::NAME, 'project' => Types::STRING, 'change_id' => Types::STRING, 'head' => Types::STRING, 'look_again_at' => self::UTC_INSTANT, 'pending_since' => self::UTC_INSTANT, 'ci_finished_at' => self::UTC_INSTANT, 'ci_mark_read_us' => Types::BIGINT],
         );
     }
 
@@ -168,10 +168,16 @@ final readonly class ReviewLaneHeads
         $pendingSince = $connection->convertToPHPValue($row['pending_since'], self::UTC_INSTANT);
         $ciFinishedAt = $connection->convertToPHPValue($row['ci_finished_at'], self::UTC_INSTANT);
         assert($id instanceof Uuid && $lookAgainAt instanceof DateTimeImmutable && (null === $pendingSince || $pendingSince instanceof DateTimeImmutable));
-        $ciMarkReadAt = $connection->convertToPHPValue($row['ci_mark_read_at'], self::UTC_INSTANT);
-        assert((null === $ciFinishedAt || $ciFinishedAt instanceof DateTimeImmutable) && (null === $ciMarkReadAt || $ciMarkReadAt instanceof DateTimeImmutable));
+        $ciMarkReadUs = null === $row['ci_mark_read_us'] ? null : (int) $row['ci_mark_read_us'];
+        assert(null === $ciFinishedAt || $ciFinishedAt instanceof DateTimeImmutable);
         assert(is_string($row['project']) && is_string($row['change_id']) && is_string($row['head']));
 
-        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, $ciMarkReadAt);
+        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, $ciMarkReadUs);
+    }
+
+    // In microseconds, because the time type keeps whole seconds and two looks of one head can start their reads within the same second.
+    private static function micros(DateTimeImmutable $at): int
+    {
+        return (int) $at->format('Uu');
     }
 }
