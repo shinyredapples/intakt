@@ -50,6 +50,7 @@ use Intakt\Core\Review\Infrastructure\ReviewerInJob;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
 use Intakt\Core\Review\Infrastructure\ReviewJob;
 use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
+use Intakt\Core\Review\Contract\ReviewJobFailed;
 use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Core\Review\Infrastructure\ReviewJobImages;
 use Intakt\Core\Review\Infrastructure\VerdictInText;
@@ -273,7 +274,7 @@ final class ReviewerInJobTest extends TestCase
         $answer = $this->jobVerdictOf($this->answering('', usage: ['input_tokens' => 100, 'output_tokens' => 20]));
 
         self::assertSame([100, 'team'], [$answer->usage[0]->getPromptTokens(), $answer->account?->name]);
-        $this->expectException(ReviewJobFailure::class);
+        $this->expectException(ReviewJobFailed::class);
         $answer->verdict();
     }
 
@@ -282,7 +283,7 @@ final class ReviewerInJobTest extends TestCase
         $answer = $this->jobVerdictOf($this->answering(''));
 
         self::assertSame([], $answer->usage);
-        $this->expectException(ReviewJobFailure::class);
+        $this->expectException(ReviewJobFailed::class);
         $answer->verdict();
     }
 
@@ -291,7 +292,7 @@ final class ReviewerInJobTest extends TestCase
         $runner = self::createStub(JobRunner::class);
         $runner->method('run')->willReturn(new JobResult(new JobEnd(JobCause::Exited, 1), new JobOutput(new JobOutputFile(ReviewJob::LOG, "refused: the checkout is a link\n"))));
 
-        $this->expectException(ReviewJobFailure::class);
+        $this->expectException(ReviewJobFailed::class);
         $this->expectExceptionMessageIsOrContains('The review job refused to run the reviewer: the checkout is a link.');
 
         $this->jobVerdictOf($runner);

@@ -23,6 +23,7 @@ use Intakt\Core\Review\Contract\JobVerdict;
 use Intakt\Core\Review\Contract\Judge;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewCeiling;
+use Intakt\Core\Review\Contract\ReviewJobFailed;
 use Intakt\Core\Review\Contract\Reviewer;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewRequest;
@@ -133,7 +134,7 @@ final class JobReviewVendorTest extends TestCase
 
     public function testAFailedJobWithReportedUsageSettlesTheCallWithItAndFails(): void
     {
-        $failure = new RuntimeException('The CLI failed.');
+        $failure = new ReviewJobFailed('The CLI failed.', 'the reviewer\'s CLI exited');
 
         self::assertSame($failure, $this->failureOf(new JobVerdict($failure, false, [$this->spent()], null)));
         self::assertSame('settled', $this->ledger->payloads()[1]['phase']);
@@ -141,11 +142,27 @@ final class JobReviewVendorTest extends TestCase
 
     public function testAFailedJobWhoseCliRanAndReportedNoUsageLeavesTheCallUnsettledForThatReason(): void
     {
-        $failure = new RuntimeException('The CLI failed.');
+        $failure = new ReviewJobFailed('The CLI failed.', 'the reviewer\'s CLI exited');
 
         self::assertSame($failure, $this->failureOf(new JobVerdict($failure, false, [], null)));
         $unsettled = $this->ledger->payloads()[1];
         self::assertSame(['unsettled', JobReportedNoUsage::class, []], [$unsettled['phase'], $unsettled['failure'], $unsettled['usages']]);
+    }
+
+    public function testAJobThatFailsBeforeItsCliLeavesTheCallUnsettledAndFailsUntyped(): void
+    {
+        $failure = new ReviewJobFailed('No image.', 'the project has no review job image');
+        $jobs = self::createStub(JobReviewer::class);
+        $jobs->method('review')->willThrowException($failure);
+
+        try {
+            $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class));
+            self::fail('A job that failed was taken as a verdict.');
+        } catch (ReviewJobFailed $caught) {
+            self::assertSame($failure, $caught);
+        }
+
+        self::assertSame(['unsettled', ReviewJobFailed::class], [$this->ledger->payloads()[1]['phase'], $this->ledger->payloads()[1]['failure']]);
     }
 
     public function testAJobThatThrowsWithoutUsageLeavesTheCallUnsettledAndFailsTyped(): void

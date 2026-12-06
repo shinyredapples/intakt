@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use Intakt\Core\Job\Contract\ContainerEngine;
+use Intakt\Core\Outage\Contract\Reachability;
+use Intakt\Core\Review\Contract\FailureInWords;
 use Intakt\Core\Review\Contract\JobReview;
+use Intakt\Core\Review\Contract\ReviewJobFailed;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\UseCase\RunReviewRound\JobReviews;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
@@ -21,6 +24,8 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(ContainerEngine::class)]
 #[CoversClass(JobReview::class)]
 #[CoversClass(JobReviews::class)]
+#[CoversClass(ReviewJobFailed::class)]
+#[UsesClass(FailureInWords::class)]
 #[UsesClass(CommitId::class)]
 final class ReviewInJobOrInProcessTest extends KernelTestCase
 {
@@ -60,6 +65,26 @@ final class ReviewInJobOrInProcessTest extends KernelTestCase
         $this->reviewedOn($fixture);
 
         self::assertSame(ReviewerState::Verdict, $fixture->reviewer($fixture->bus->messages[0]->reviewerId)->state());
+    }
+
+    public function testAJobThatRunsOutOfTimeFailsTheReviewerWithWordsNamingIt(): void
+    {
+        $fixture = new RoundFixture(self::getContainer(), engine: new ContainerEngine('docker'));
+        $fixture->start(1);
+        $fixture->deliver($fixture->bus->messages[0], new VerdictPerRole(failure: new ReviewJobFailed('The review job ran out of time.', 'the review job ran out of time')));
+
+        $reviewer = $fixture->reviewer($fixture->bus->messages[0]->reviewerId);
+        self::assertSame([ReviewerState::Failed, 'the review job ran out of time'], [$reviewer->state(), new FailureInWords()->of((string) $reviewer->failure())]);
+    }
+
+    public function testAFailedJobIsAFailedReviewerEvenWhileTheNetworkReadsOffline(): void
+    {
+        $fixture = new RoundFixture(self::getContainer(), engine: new ContainerEngine('docker'));
+        $fixture->start(1);
+        $fixture->connectivity->answer = Reachability::Offline;
+        $fixture->deliver($fixture->bus->messages[0], new VerdictPerRole(failure: new ReviewJobFailed('exit 1', 'the reviewer\'s CLI claude_code exited with 1')));
+
+        self::assertSame(ReviewerState::Failed, $fixture->reviewer($fixture->bus->messages[0]->reviewerId)->state());
     }
 
     private function reviewedOn(RoundFixture $fixture): VerdictPerRole

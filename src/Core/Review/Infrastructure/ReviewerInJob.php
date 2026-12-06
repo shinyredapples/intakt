@@ -11,6 +11,7 @@ use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\JobReviewer;
 use Intakt\Core\Review\Contract\JobVerdict;
+use Intakt\Core\Review\Contract\ReviewJobFailed;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\ReviewRequest;
@@ -47,7 +48,7 @@ final readonly class ReviewerInJob implements JobReviewer
     }
 
     /**
-     * @throws ReviewJobFailure
+     * @throws ReviewJobFailed
      */
     #[Override]
     public function review(ReviewRequest $request, JobReview $job, ResolvedModel $model): JobVerdict
@@ -64,7 +65,7 @@ final readonly class ReviewerInJob implements JobReviewer
             $read = $this->confirmedRead($clone, $job, $answer);
         } catch (ReviewJobFailure $failure) {
             // Kept instead of thrown once the CLI ran, because what it reported, also when that is nothing, decides how the call is recorded.
-            return ReviewJobStage::BeforeTheCli === $failure->stage ? throw $failure : new JobVerdict($failure, false, $failure->usage, $login?->account);
+            return ReviewJobStage::BeforeTheCli === $failure->stage ? throw $failure->asFailed() : new JobVerdict($failure->asFailed(), false, $failure->usage, $login?->account);
         } finally {
             $this->removeKeepingTheResult($clone);
         }

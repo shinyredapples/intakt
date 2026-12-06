@@ -46,9 +46,9 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 ## A reviewer reads Failed
 
-- **What you see:** **Failed** with a reason in plain words, such as "stopped at its output limit" or "the model endpoint could not be reached".
+- **What you see:** **Failed** with a reason in plain words, such as "stopped at its output limit" or "the model endpoint could not be reached" or "the review job ran out of time".
 - **Why:** the reviewer could not give a usable verdict, even after Intakt asked it once more. A failed reviewer never counts as an approval.
-- **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
+- **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status; for a review job, check that the project has a review job image and enough time and memory. Then start the next round.
 
 ## The network is down
 

@@ -27,6 +27,7 @@ use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\NoReviewServerAccess;
 use Intakt\Core\Review\Contract\ReviewCeiling;
+use Intakt\Core\Review\Contract\ReviewJobFailed;
 use Intakt\Core\Review\Contract\Reviewer;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewRequest;
@@ -312,6 +313,11 @@ final readonly class SymfonyAiVendor implements Vendor
     {
         try {
             $answer = $review();
+        } catch (ReviewJobFailed $failed) {
+            // Untyped, because the handler turns it into a failed reviewer in words and a provider failure would read as an outage; unsettled, as no job reported usage.
+            $this->usage->leaveUnsettled($reservation, $failed);
+
+            throw $failed;
             // Boundary: leaves the call unsettled and rethrows it typed, because any job failure must reach the callers as a vendor failure.
         } catch (Throwable $failure) {
             $this->usage->leaveUnsettled($reservation, $failure);

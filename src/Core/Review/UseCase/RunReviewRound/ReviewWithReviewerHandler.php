@@ -16,6 +16,7 @@ use Intakt\Core\Review\Contract\DocsPages;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewerConversation;
+use Intakt\Core\Review\Contract\ReviewJobFailed;
 use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Core\Review\Contract\Verdict;
@@ -132,6 +133,11 @@ final readonly class ReviewWithReviewerHandler
             throw ReviewerMovesToAnotherAccount::now();
         } catch (VerdictUnreadable $unreadable) {
             $this->leases->recordFailure($reviewer, $unreadable->keySafeInWords() ?? $unreadable::class);
+
+            return;
+        } catch (ReviewJobFailed $failed) {
+            // Not the offline path, because a job that ran and failed is a reviewer failure, never an interruption.
+            $this->leases->recordFailure($reviewer, $failed->inWords);
 
             return;
         } catch (AgentSessionNotFound) {
