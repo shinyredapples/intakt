@@ -20,7 +20,23 @@ final readonly class WaitingItem
         public ?string $link,
         public string $linkOutcome,
         public Character $character,
+        public ?string $project = null,
     ) {
+    }
+
+    // The developer, because the builder's work on the task waits for the owner's decision.
+    public static function ofHandOver(HandOverItem $item): self
+    {
+        return new self(
+            sprintf('Issue %d of %s was handed over to you (%s)', $item->task, $item->project, $item->cause->value),
+            'Intakt stopped working on this task, labelled the issue and commented once why. A person decides what happens next.',
+            $item->since,
+            'See the task on the board',
+            null,
+            'Shows the task\'s cards on the board. This card leaves when the task is built again.',
+            Character::Developer,
+            $item->project,
+        );
     }
 
     public static function ofOutage(OutageNotice $notice, ?string $statusPage): self

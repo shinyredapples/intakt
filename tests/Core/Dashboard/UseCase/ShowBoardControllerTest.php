@@ -930,6 +930,28 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('Oldest since 1 Nov, 11:00 UTC', $this->browser->request('GET', '/?board=1')->filter('a.needs-you .meta')->text());
     }
 
+    public function testAHandedOverTaskIsADecisionOnNeedsYouAndTheYouBadge(): void
+    {
+        self::clockAt('2026-10-28T13:00:00+00:00');
+        $this->noticesAre();
+        $this->ledger->handOverTask('alpha', 7, 'review_cycles');
+
+        $page = $this->browser->request('GET', '/?board=1');
+
+        self::assertSame(['1 decision', 'Oldest since 12:00 UTC', '1'], [$page->filter('a.needs-you .decisions')->text(), $page->filter('a.needs-you .meta')->text(), $page->filter('a[href="/waiting"]:not(.needs-you) .count')->first()->text('missing')]);
+    }
+
+    public function testAnOutageAndAHandedOverTaskAreTwoDecisionsSinceTheOlderOne(): void
+    {
+        self::clockAt('2026-11-01T12:00:00+00:00');
+        $this->noticesAre(new OutageNotice(new Account(Provider::ClaudeCode, 'main'), new DateTimeImmutable('2026-11-01T08:00:00+00:00'), new DateTimeImmutable('2026-11-01T11:00:00+00:00')));
+        $this->ledger->handOverTask('alpha', 7, 'review_cycles', 'task-hand-over-1', new DateTimeImmutable('2026-11-01T10:30:00+00:00'));
+
+        $card = $this->browser->request('GET', '/?board=1')->filter('a.needs-you');
+
+        self::assertSame(['2 decisions', 'Oldest since 10:30 UTC'], [$card->filter('.decisions')->text(), $card->filter('.meta')->text()]);
+    }
+
     public function testNothingWaitingShowsNoNeedsYouCard(): void
     {
         $this->noticesAre();

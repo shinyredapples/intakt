@@ -26,6 +26,7 @@ use Intakt\Core\Dashboard\Domain\RoundPlace;
 use Intakt\Core\Dashboard\Domain\RoundStart;
 use Intakt\Core\Dashboard\Infrastructure\LedgerBuildSteps;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
+use Intakt\Core\Dashboard\Infrastructure\LedgerHandedOverTasks;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Dashboard\Infrastructure\LedgerTokens;
@@ -76,6 +77,7 @@ use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
 #[UsesClass(LedgerRounds::class)]
 #[UsesClass(ReplayMarks::class)]
 #[UsesClass(LedgerFailingHeads::class)]
+#[UsesClass(LedgerHandedOverTasks::class)]
 #[UsesClass(PayloadFields::class)]
 #[UsesClass(LedgerTokens::class)]
 #[UsesClass(RoundPayloads::class)]
@@ -604,6 +606,22 @@ final class StatusReadModelTest extends TestCase
         self::assertSame([['task' => 42, 'cause' => 'review_cycles']], $this->projectOf($this->read(), 'alpha')['needs_you']);
     }
 
+    public function testTwoRowsOfOneHandOverAreOneNeedsYouItem(): void
+    {
+        $this->ledger->handOverTask('alpha', 42, 'review_cycles');
+        $this->ledger->handOverTask('alpha', 42, 'review_cycles');
+
+        self::assertCount(1, $this->projectOf($this->read(), 'alpha')['needs_you']);
+    }
+
+    public function testAHandedOverTaskBuiltAgainIsNoLongerANeedsYouItem(): void
+    {
+        $this->ledger->handOverTask('alpha', 42, 'review_cycles');
+        $this->ledger->passBuildStep('alpha', '42', 'build_job');
+
+        self::assertSame([], $this->projectOf($this->read(), 'alpha')['needs_you']);
+    }
+
     public function testAFailureCauseIsRedactedBeforeItIsReported(): void
     {
         $this->ledger->failHead('alpha', '10', 1);
@@ -787,7 +805,7 @@ final class StatusReadModelTest extends TestCase
         $pages = new LedgerReviewPages(new MockClock('2026-10-28T12:30:00+00:00'), $ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), $costs, new ChangeDecision(), new FailureInWords(), $endings, $marks);
         $questions = self::createStub(ParkedQuestions::class);
         $questions->method('of')->willReturnCallback(fn (string $project, int $task): ?ParkedQuestion => 'alpha' === $project && 12 === $task ? $this->parked : null);
-        $projects = new ProjectStatuses($ledger, $pages, new LedgerFailingHeads($ledger), new LedgerWaitingHeads(), new LedgerBuildSteps(), new ParkedQuestionTexts($questions, $redactor), $redactor, $marks, ['alpha' => [], 'beta' => []]);
+        $projects = new ProjectStatuses($ledger, $pages, new LedgerFailingHeads($ledger), new LedgerWaitingHeads(), new LedgerBuildSteps(), new ParkedQuestionTexts($questions, $redactor), $redactor, $marks, new LedgerHandedOverTasks($ledger), ['alpha' => [], 'beta' => []]);
 
         return new StatusReadModel(new MockClock('2026-10-28T12:30:00+00:00'), $holds, new MessageQueues($this->receivers), $projects);
     }

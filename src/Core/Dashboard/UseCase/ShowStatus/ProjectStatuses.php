@@ -14,13 +14,12 @@ use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewerOutcome;
 use Intakt\Core\Dashboard\Infrastructure\LedgerBuildSteps;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
+use Intakt\Core\Dashboard\Infrastructure\LedgerHandedOverTasks;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerWaitingHeads;
 use Intakt\Core\Dashboard\Infrastructure\ParkedQuestionTexts;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Ledger\Contract\Ledger;
-use Intakt\Core\Ledger\Contract\LedgerEventKind;
-use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\RoundEnds;
@@ -44,6 +43,7 @@ final readonly class ProjectStatuses
         private ParkedQuestionTexts $questions,
         private Redactor $redactor,
         private ReplayMarks $marks,
+        private LedgerHandedOverTasks $handOvers,
         #[Autowire(param: WatcherServices::PROJECTS)]
         private array $watched,
     ) {
@@ -182,7 +182,7 @@ final readonly class ProjectStatuses
         return $items;
     }
 
-    // One item per task, from its first hand-over row, because a retried hand-over appends none and the item stays until a person acts.
+    // From the same read as the other sections, with the board's rule for when a hand-over still waits.
     /**
      * @return array<string, list<array<string, mixed>>>
      */
@@ -190,19 +190,8 @@ final readonly class ProjectStatuses
     {
         $items = [];
 
-        foreach ($events as $recorded) {
-            if (LedgerEventKind::TaskHandedOver !== $recorded->event->kind) {
-                continue;
-            }
-
-            $fields = PayloadFields::of($recorded);
-            $project = $fields->text('project');
-            $task = $fields->text('task');
-            $cause = $fields->text('cause');
-
-            if (null !== $project && null !== $task && ctype_digit($task) && null !== $cause) {
-                $items[$project][] = ['task' => (int) $task, 'cause' => $cause];
-            }
+        foreach ($this->handOvers->in($events) as $item) {
+            $items[$item->project][] = ['task' => $item->task, 'cause' => $item->cause->value];
         }
 
         return $items;

@@ -370,9 +370,11 @@ final class DashboardLedger implements Ledger
         $this->add(LedgerEventKind::HeadHandedOver, $this->headFailure($project, $change, $head) + ['failures' => 4]);
     }
 
-    public function handOverTask(string $project, int $task, string $cause): void
+    // Under the hand-over's key as its subject, as HandOverTask appends it, because a reader counts one item per key.
+    public function handOverTask(string $project, int $task, string $cause, string $key = 'task-hand-over-1', ?DateTimeImmutable $at = null): void
     {
-        $this->add(LedgerEventKind::TaskHandedOver, ['project' => $project, 'task' => (string) $task, 'cause' => $cause]);
+        $payload = ['project' => $project, 'task' => (string) $task, 'cause' => $cause, 'change' => 'https://github.com/acme/widgets/pull/9', 'head' => 'a1'];
+        $this->recorded[] = new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::TaskHandedOver, json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), $key), $at ?? new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
     }
 
     public function keepHeadPending(string $project, string $change, string $head): void
