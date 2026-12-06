@@ -128,12 +128,17 @@ flowchart TD
     lock -->|no| none["nothing"]
     lock -->|yes| read["open outage or waiting steps?"]
     read -->|neither| none
-    read -->|yes| ask{"isOffline()"}
+    read -->|yes| ask{"Connectivity::reachability()"}
     ask -->|Offline| wait["write nothing, wait for the next poll"]
-    ask -->|Online| ended["outage_ended"]
-    ended --> resumed["step_resumed per waiting step"]
-    resumed --> queue["InterruptedSteps::resume(): queue the step"]
-    queue --> take["a worker takes it: same worktree, stored session"]
+    ask -->|Online| again{"outage state unchanged?"}
+    again -->|no| none
+    again -->|yes| open{"an outage is open?"}
+    open -->|yes| ended["outage_ended"]
+    open -->|no| each
+    ended --> each["for each waiting step"]
+    each --> queue["InterruptedSteps::resume(): queue the step"]
+    queue --> resumed["step_resumed"]
+    resumed --> take["a worker takes it: same worktree, stored session"]
 ```
 
 ## The build job's contract
