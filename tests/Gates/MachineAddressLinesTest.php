@@ -75,7 +75,7 @@ final class MachineAddressLinesTest extends TestCase
         yield 'a parent segment after an empty file authority' => ['file:///tmp/../srv/example', 'machine path /srv/example'];
         yield 'parent segments after a colon in an unquoted value' => ['path: /tmp/cache:debug/../../srv/example', 'machine path /srv/example'];
         yield 'parent segments after an escaped space' => ['cd /tmp/build\ cache/../../srv/example', 'machine path /srv/example'];
-        yield 'parent segments after a path in bold' =>['**/tmp/x/../../srv/example', 'machine path /srv/example'];
+        yield 'parent segments after a path in bold' => ['**/tmp/x/../../srv/example', 'machine path /srv/example'];
         yield 'an extra separator after a local file URL' => ['FILE://LOCALHOST//srv/example', 'machine path /srv/example'];
         yield 'a path in Markdown emphasis' => ['Backups go to _/srv/backups_.', 'machine path /srv/backups_'];
         yield 'a path in strong Markdown emphasis' => ['__/opt/x__', 'machine path /opt/x__'];
