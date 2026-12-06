@@ -49,14 +49,15 @@ final class LookAtQueuedHeadTest extends KernelTestCase
 
     private MockClock $clock;
 
-    public function testAPendingHeadGoesBackToItsQueueWithALookAgainTimeAndHoldsNothing(): void
+    // The admission decides which heads look again later, so a head it chooses is never postponed by its look.
+    public function testAPendingHeadStaysInItsQueueWithItsLookAgainTimeAndHoldsNothing(): void
     {
         $this->queue();
 
         $look = $this->lookWith($this->recorded('runs_in_progress.json'))($this->queued());
 
         $queued = $this->queued();
-        self::assertSame([HeadLook::Pending, '10:00:30', '10:00:00'], [$look, $queued->lookAgainAt->format('H:i:s'), $queued->pendingSince?->format('H:i:s')]);
+        self::assertSame([HeadLook::Pending, '10:00:00', '10:00:00'],[$look, $queued->lookAgainAt->format('H:i:s'), $queued->pendingSince?->format('H:i:s')]);
         self::assertSame([0, 0], [$this->rowsIn('build_slot'), $this->rowsIn('lane_task')], 'A pending head takes no slot and starts no lane task.');
         self::assertTrue($this->heads()->takeForReview($queued), 'The pending head is still queued, not taken.');
     }
@@ -68,13 +69,13 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         self::assertSame(HeadLook::Pending, $this->lookWith($this->answering(CiRunState::Queued))($this->queued()));
     }
 
-    public function testAnUnreplacedCancelledRunIsPendingAndLooksAgain(): void
+    public function testAnUnreplacedCancelledRunIsPending(): void
     {
         $this->queue();
 
         $look = $this->lookWith($this->recorded('runs_cancelled.json'))($this->queued());
 
-        self::assertSame([HeadLook::Pending, '10:00:30', '10:00:00'], [$look, $this->queued()->lookAgainAt->format('H:i:s'), $this->queued()->pendingSince?->format('H:i:s')]);
+        self::assertSame([HeadLook::Pending, '10:00:00', '10:00:00'], [$look, $this->queued()->lookAgainAt->format('H:i:s'), $this->queued()->pendingSince?->format('H:i:s')]);
     }
 
     public function testAQueuedRunThatANewerGreenRunOfTheSameOriginReplacedHoldsTheHeadNoLonger(): void
@@ -86,7 +87,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         self::assertSame([HeadLook::Finished, null], [$look, $this->queued()->pendingSince]);
     }
 
-    public function testAHeadWithoutRunsGetsALookAgainTimeAndNoPendingSinceAlsoThirtyMinutesLater(): void
+    public function testAHeadWithoutRunsGetsNoPendingSinceAlsoThirtyMinutesLater(): void
     {
         $this->queue();
         $look = $this->lookWith($this->answering())($this->queued());
@@ -95,7 +96,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         $later = $this->lookWith($this->answering())($this->queued());
 
         $queued = $this->queued();
-        self::assertSame([HeadLook::NoRuns, HeadLook::NoRuns, '10:30:30', null], [$look, $later, $queued->lookAgainAt->format('H:i:s'), $queued->pendingSince]);
+        self::assertSame([HeadLook::NoRuns, HeadLook::NoRuns, '10:00:00', null], [$look, $later, $queued->lookAgainAt->format('H:i:s'), $queued->pendingSince]);
     }
 
     // Both turns read the row before either wrote, because that is the order in which a failed read could clear the other turn's pending read.
@@ -110,7 +111,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         $look = $this->lookWith($this->failing())($readByB);
 
         $queued = $this->queued();
-        self::assertSame([HeadLook::Unread, '10:00:00', '10:01:30'], [$look, $queued->pendingSince?->format('H:i:s'), $queued->lookAgainAt->format('H:i:s')]);
+        self::assertSame([HeadLook::Unread, '10:00:00', '10:00:00'], [$look, $queued->pendingSince?->format('H:i:s'), $queued->lookAgainAt->format('H:i:s')]);
     }
 
     public function testAFailedCiReadOfAFreshHeadLeavesPendingSinceEmpty(): void
@@ -119,7 +120,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
 
         $this->lookWith($this->failing())($this->queued());
 
-        self::assertSame(['10:00:30', null], [$this->queued()->lookAgainAt->format('H:i:s'), $this->queued()->pendingSince]);
+        self::assertSame(['10:00:00', null],[$this->queued()->lookAgainAt->format('H:i:s'), $this->queued()->pendingSince]);
     }
 
     public function testAnAnswerAboutAnotherHeadCountsAsNoRead(): void
