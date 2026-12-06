@@ -39,7 +39,7 @@ The words used across Intakt's guides and dashboard, in plain terms. Each entry 
 | **Head** | the latest commit of a pull request | |
 | **Hold** | a pause that lifts by itself when its reason is gone | [how it works](how-intakt-works.md#when-something-gets-stuck) |
 | **Import map** | the list that tells the browser where each JavaScript module of the dashboard lives (`importmap.php`) | [Symfony in Intakt](symfony-in-intakt.md#waiting-before-taking-a-new-release) |
-| **In-flight limit** | how much finished but not yet merged work may exist, whatever it waits for, before Developers pause; twice the review cap by default | [engine room](the-engine-room.md#queues-who-is-next) |
+| **In-flight limit** | how many open pull requests a project may have, whatever they wait for, before its new tasks wait (reworks still start); the number of build slots by default, 0 for no limit | [engine room](the-engine-room.md#queues-who-is-next) |
 | **Integrity hash** | a fingerprint (sha384) of a module's exact bytes in the import map; the browser refuses a module that does not match it | [Symfony in Intakt](symfony-in-intakt.md#waiting-before-taking-a-new-release) |
 | **Issue / task** | one piece of work; on GitHub it is an issue | [writing a good task](writing-a-good-task.md) |
 | **Job** | one build, one check or one review, in its own container | [containers](containers-and-services.md) |
