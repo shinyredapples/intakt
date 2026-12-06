@@ -875,7 +875,7 @@ Replace the address with `localhost`, loopback, a documentation address (`192.0.
 
 Markdown emphasis does not hide a path. An `_` that opens it, as in `_/tmp/x_`, counts as no path character. A run of `_` right after a refused root closes emphasis wherever it opened, also at the end of an italic phrase, while `/srv_cache` names another directory.
 
-A path starts anywhere except inside a longer path or URL: after a letter, a digit, `_`, `.`, `-`, `~` or `/`, unless an earlier absolute path on the line leads to it and Linux resolves that path to `/` (such as `//`, `/./`, `/tmp/../` or `"/tmp/a b/../../`). So `root` in `mysql://root@db/app` is no path, but a `file://` or `file://localhost` path is (also with an extra `/`), and so is a path with `//` or `/tmp/../` before its root.
+A path starts anywhere except inside a longer path or URL. A letter, a digit, `_`, `.`, `-`, `~` or `/` right before a root means it does not start a path, with two exceptions: the `-` of a shell default value (`${NAME:-` or `${NAME-`) starts one, and so does an earlier absolute path on the line that leads to it and that Linux resolves to `/` (such as `//`, `/./`, `/tmp/../` or `"/tmp/a b/../../`). So `root` in `mysql://root@db/app` is no path, but a `file://` or `file://localhost` path is (also with an extra `/`), and so is a path with `//` or `/tmp/../` before its root.
 
 An address passes inside a word (after or before a letter or digit), but not between the `_` of Markdown emphasis. Only in a `.php` file's code is a quoted string right after the `.` operator no path (not in a comment, heredoc or backtick command).
 

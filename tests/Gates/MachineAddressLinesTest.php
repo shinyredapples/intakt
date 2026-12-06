@@ -88,6 +88,8 @@ final class MachineAddressLinesTest extends TestCase
         yield 'a bare root closing a strong Markdown emphasis phrase' => ['Back up __the home directory /home__ first.', 'machine path /home'];
         yield 'a bare root of an empty file authority closing a Markdown emphasis phrase' => ['Open _the service directory file:///srv_ before restarting.', 'machine path /srv'];
         yield 'a bare root closing a Markdown emphasis phrase at the end of a line' => ['Backups live in _the add-on directory /opt_', 'machine path /opt'];
+        yield 'a shell default value after a colon' => ['cd "${APP_DIR:-/srv/app}"', 'machine path /srv/app'];
+        yield 'a shell default value without a colon' => ['cd ${APP_DIR-/srv/app}', 'machine path /srv/app'];
     }
 
     #[DataProvider('refusedPhpLines')]
@@ -127,6 +129,7 @@ final class MachineAddressLinesTest extends TestCase
         yield 'a root user in a quoted URL' => ['"mariadb://root@localhost/app"'];
         yield 'a path inside a URL' => ['https://x.com/home and http://localhost/root'];
         yield 'parent segments after a web localhost' => ['https://localhost/tmp/../srv/example'];
+        yield 'a root after a hyphen that follows a plain word' => ['build-/srv/x'];
         yield 'parent segments after a file URL host other than localhost' => ['file://localhostx/../srv/example'];
         yield 'a longer directory name' => ['/rootfs, /root-ca and /homes/x'];
         yield 'a relative path' => ['tests/home/x and var/srv/x'];
