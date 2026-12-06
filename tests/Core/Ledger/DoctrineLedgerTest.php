@@ -144,7 +144,7 @@ final class DoctrineLedgerTest extends KernelTestCase
         self::assertNull($ledger->newestOfKinds(LedgerEventKind::OutageBegan, LedgerEventKind::OutageEnded));
     }
 
-    public function testTheNewestOfKindsReadFetchesOneRowInOneQuery(): void
+    public function testTheNewestOfKindsReadFetchesOneRowPerKindWithOneEqualityQueryEach(): void
     {
         $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
         self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::OutageBegan, 'began', 'round-1'))->succeeded());
@@ -153,12 +153,14 @@ final class DoctrineLedgerTest extends KernelTestCase
         self::assertInstanceOf(DebugDataHolder::class, $queries);
         $queries->reset();
 
-        $ledger->newestOfKinds(LedgerEventKind::OutageBegan, LedgerEventKind::OutageEnded);
+        $ledger->newestOfKinds(LedgerEventKind::OutageBegan, LedgerEventKind::OutageEnded, LedgerEventKind::OutageBegan);
 
         $sql = array_column(array_merge(...array_values($queries->getData())), 'sql');
-        self::assertCount(1, $sql);
-        self::assertIsString($sql[0]);
-        self::assertStringEndsWith('LIMIT 1', $sql[0]);
+        self::assertCount(2, $sql);
+        foreach ($sql as $query) {
+            self::assertIsString($query);
+            self::assertMatchesRegularExpression('/WHERE \w+\.kind = \? ORDER BY \w+\.position DESC LIMIT 1$/', $query);
+        }
     }
 
     public function testAReadWithoutSubjectReturnsOnlyTheEventsOfThatKindAppendedWithoutOneInTheOrderTheyWereAppended(): void

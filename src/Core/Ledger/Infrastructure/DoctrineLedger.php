@@ -101,23 +101,28 @@ final readonly class DoctrineLedger implements Ledger
         return $record instanceof EventRecord ? $this->eventOf($record) : null;
     }
 
+    // One equality query per kind, because with an IN list the database sorts every matching row before the limit, while the kind and position index lets each query stop at its first row.
     public function newestOfKinds(LedgerEventKind ...$kinds): ?RecordedEvent
     {
-        if ([] === $kinds) {
-            return null;
-        }
-
         $manager = $this->registry->getManager();
         assert($manager instanceof EntityManagerInterface);
-        $record = $manager->createQueryBuilder()->select('event')->from(EventRecord::class, 'event')
-            ->where('event.kind IN (:kinds)')
-            ->setParameter('kinds', array_values(array_unique(array_map(static fn (LedgerEventKind $kind): string => $kind->value, $kinds))))
-            ->orderBy('event.position', 'DESC')
-            ->setMaxResults(1)
-            ->getQuery()
-            ->getOneOrNullResult();
+        $newest = null;
 
-        return $record instanceof EventRecord ? $this->eventOf($record) : null;
+        foreach (array_unique(array_map(static fn (LedgerEventKind $kind): string => $kind->value, $kinds)) as $kind) {
+            $record = $manager->createQueryBuilder()->select('event')->from(EventRecord::class, 'event')
+                ->where('event.kind = :kind')
+                ->setParameter('kind', $kind)
+                ->orderBy('event.position', 'DESC')
+                ->setMaxResults(1)
+                ->getQuery()
+                ->getOneOrNullResult();
+
+            if ($record instanceof EventRecord && (!$newest instanceof EventRecord || $record->position > $newest->position)) {
+                $newest = $record;
+            }
+        }
+
+        return $newest instanceof EventRecord ? $this->eventOf($newest) : null;
     }
 
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents

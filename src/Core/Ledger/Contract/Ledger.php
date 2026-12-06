@@ -21,7 +21,7 @@ interface Ledger
     // Fetched as one row, because a caller that needs only the latest state of a subject must not read its whole history; the subject matches exactly, as in readOfKindAbout().
     public function newestOfKindAbout(LedgerEventKind $kind, string $subject): ?RecordedEvent;
 
-    // Fetched as one row whatever its subject, because a state told by rows of several kinds about many subjects, such as the network's, is its newest row alone; no kind reads nothing.
+    // At most one row fetched per kind, whatever its subject, because a state told by rows of several kinds about many subjects, such as the network's, is its newest row alone; no kind reads nothing.
     public function newestOfKinds(LedgerEventKind ...$kinds): ?RecordedEvent;
 
     // Kept apart from readOfKindAbout(), because rows stored before the ledger had a subject carry none and are never back-filled, so a caller reads them only as a fallback.
