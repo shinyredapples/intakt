@@ -100,8 +100,12 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 ## A task did not merge
 
 - **What you see:** a build or pull request ended without a merge.
-- **Why:** when the work ended it, the ledger records a `cause`, one of [seven](../architecture/outcome-causes.md). A failed clone has none.
-- **What to do:** read `cause` in `php bin/console intakt:ledger:events`.
+- **Why:** a build stop, failed checks, a conflict, a question, review cycles and protected paths record a [`cause`](../architecture/outcome-causes.md). A failed clone, a mirror failure or a refused push records none.
+- **What to do:** run `php bin/console intakt:ledger:events` and read `cause` in:
+  1. `build_step_ended` for a build stop, failed checks or a conflict.
+  2. the `asked` build step before `task_parked` for a question.
+  3. `task_needs_person` for review cycles.
+  4. `owner_asked` for protected paths.
 
 ## A step stops because the disk is low
 
