@@ -214,16 +214,11 @@ final readonly class MachineAddressLines
     {
         $before = substr($line, 0, $offset);
 
-        if ('' === $before || 1 === preg_match(self::LOCAL_AUTHORITY, $before)) {
+        if ('' === $before || 1 === preg_match(self::LOCAL_AUTHORITY, $before) || 1 !== preg_match(self::PATH_RUN, $before, $run) || '' === $run[0]) {
             return true;
         }
 
-        preg_match(self::PATH_RUN, $before, $run);
         $prefix = substr($before, 0, strlen($before) - strlen($run[0]));
-
-        if ('' === $run[0]) {
-            return true;
-        }
 
         if (!str_starts_with($run[0], '/') || (str_ends_with($prefix, ':') && 1 === preg_match(self::URL_AUTHORITY, $run[0]))) {
             return false;
