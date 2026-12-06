@@ -2099,7 +2099,7 @@ It prints `rework accepted: run <n> of 3`, then the input line and the steps bel
 
 After an accepted decision it assembles the builder's input and prints `rework input assembled: <n> findings in the act list, <n> other reviews, <n> failed checks`; add `-v` to print the prompt the builder receives, as plain text with control characters shown as escapes such as `\x07`.
 
-The input is the task (the open issue the pull request's build run names), the pull request's branch (the one this install's push of the pull request recorded), the findings of the latest judged round of Intakt's review of the current head (none when Intakt never reviewed it), the reviews others wrote on that head, the line comments on that head (each with its file and line), and the names of the checks that had failed when the rework was decided.
+The input is the task (the open issue the pull request's build run names), the pull request's branch (as this install's push recorded it), the findings of the latest judged round of Intakt's review of the current head (none when Intakt never reviewed it), the reviews others wrote on that head, the line comments on that head (each with its file and line), and the names of the checks that had failed when the rework was decided.
 
 The failed checks are read once, so a rerun that passes in between does not empty them. Other people's text and check names are fenced as untrusted, so the builder reads them as data.
 
