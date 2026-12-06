@@ -176,22 +176,6 @@ final class ConcurrentConsumerJourneyOrderTest extends TestCase
         $this->workersFinish = $finish;
     }
 
-    // From an alarm, because the journey's code waits on its own real clock, and the workers must finish while it waits, not before it looks.
-    private function workersFinishWhileTheJourneyLooks(): void
-    {
-        $finish = $this->workersFinish;
-        $this->workersFinish = null;
-
-        if (!$finish instanceof Closure) {
-            return;
-        }
-
-        pcntl_signal(SIGALRM, static function () use ($finish): void {
-            $finish();
-        });
-        pcntl_alarm(self::WORKERS_FINISH_AFTER_SECONDS);
-    }
-
     private function journey(): ConcurrentConsumerJourneyTest
     {
         return new ConcurrentConsumerJourneyTest('testOneConcurrentConsumerOverlapsReviewersKeepsTheCapStopsAReviewerEndsWithinTheGraceAndIsStartedAgain');
@@ -242,5 +226,21 @@ final class ConcurrentConsumerJourneyOrderTest extends TestCase
         });
 
         return new Envelope($message, [new HandledStamp('round', 'journey-order')]);
+    }
+
+    // From an alarm, because the journey's code waits on its own real clock, and the workers must finish while it waits, not before it looks.
+    private function workersFinishWhileTheJourneyLooks(): void
+    {
+        $finish = $this->workersFinish;
+        $this->workersFinish = null;
+
+        if (!$finish instanceof Closure) {
+            return;
+        }
+
+        pcntl_signal(SIGALRM, static function () use ($finish): void {
+            $finish();
+        });
+        pcntl_alarm(self::WORKERS_FINISH_AFTER_SECONDS);
     }
 }
