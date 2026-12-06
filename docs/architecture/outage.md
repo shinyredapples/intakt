@@ -19,7 +19,7 @@ The hosts come from the existing configuration, not from a setting of their own:
 
 `OutageState` (in `Core/Outage/Domain/`) is a recorded online or offline `Reachability` with the time it began, kept in UTC. Plain code writes it and no model reads it. It has no table: an interrupted step writes the offline state into its `outage_began` ledger row (`OutageBegan::offline()`).
 
-`OutageStatus::isOffline()` (in `Core/Outage/Contract/`) is what the start gate reads. Its implementation, `ProbedOutageStatus`, is true exactly when `Connectivity::reachability()` answers `Offline`, asked anew on each call. It does not read the `outage_began` rows, because nothing writes `outage_ended` yet, so a status read from the ledger would stay offline for good after the first outage.
+`OutageStatus::isOffline()` (in `Core/Outage/Contract/`) is what the start gate reads. Its implementation, `ProbedOutageStatus`, is true exactly when `Connectivity::reachability()` answers `Offline`, asked anew on each call. It does not read the `outage_began` rows, because a status read from the ledger would need every `outage_began` matched with an `outage_ended`, and the start gate needs only the answer of now. `outage_ended` is written by the resume task ([Network outages](network-outages.md#resuming-after-the-outage)).
 
 The watcher asks `Connectivity` once at the start of each tick and again for each head whose step fails ([Network outages](network-outages.md#the-watcher-waits-while-offline)); each due head's round start asks the start gate, and each reviewer delivery asks again. Online, the first probe that answers ends the question; offline, every probe must fail first, each within its timeout (`intakt.outage.probe_timeout`), which delays only starts that are refused anyway.
 

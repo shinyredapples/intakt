@@ -68,4 +68,4 @@ Nothing is counted against the review, nobody is asked, and Intakt keeps the rev
 
 While the network is down, Intakt holds three kinds of start: a review you start, a queued reviewer and the watcher's review of a new pull request head. A reviewer that is already working carries on.
 
-The watcher stops looking at pull requests, and nothing that goes wrong for a pull request during the outage counts as a failure. Queued reviewers and the watcher's starts resume on their own once the network answers again. A review you start by hand while offline is refused with the cause "offline"; start it again later.
+The watcher stops looking at pull requests, and nothing that goes wrong for a pull request during the outage counts as a failure. Queued reviewers and the watcher's starts resume on their own once the network answers again, and a review that was cut off by the outage goes on in the same agent conversation within a few seconds. A review you start by hand while offline is refused with the cause "offline"; start it again later.

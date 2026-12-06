@@ -2,7 +2,7 @@
 
 ## In short
 
-While the network is offline, the start gate answers `offline` to a new review round, a queued reviewer and a watcher round; steps already running go on (#4360). The watcher looks at no heads, and failed head steps record nothing (#4361). A reviewer step ending without a result is interrupted, not failed (#2839). An outage is a wait: it counts no failure, grows no back-off and asks no one. Resuming an interrupted step comes with later parts of #1284.
+While the network is offline, the start gate answers `offline` to a new review round, a queued reviewer and a watcher round; steps already running go on (#4360). The watcher looks at no heads, and failed head steps record nothing (#4361). A reviewer step ending without a result is interrupted, not failed (#2839). An outage is a wait: it counts no failure, grows no back-off and asks no one. The first passing connectivity check resumes every interrupted step in its own agent session (#4362).
 
 A step that ends during a network outage waits for the network instead of failing (#2839, part 3 of #2678). Today the one step classified this way is a reviewer's review; the builder's steps come with later parts of #1284.
 
@@ -61,7 +61,7 @@ In the same transaction `RoundLedger::stepInterrupted()` appends two rows, with 
 - `outage_began` (`Outage/Contract/OutageBegan`): the offline `OutageState`, as `reachability` and `since` (UTC), with the cause `network outage`, the step and the session.
 - `step_interrupted` (`Outage/Contract/StepInterrupted`): the cause, the step and the session.
 
-The step is the reviewer's id; the session is the agent's own opaque id, or `null` when the agent stored none, never a path or a token. `LedgerEventKind` also holds `outage_ended` and `step_resumed`, which nothing writes yet: the watcher of #1284 writes them.
+The step is the reviewer's id; the session is the agent's own opaque id, or `null` when the agent stored none, never a path or a token. `outage_ended` and `step_resumed` are written when the step resumes (see below).
 
 A refused append rolls the move back and the record is tried again, as for every other move. On SQLite, a snapshot another worker made stale is refused at the ledger's flush, the ledger resets the shared entity manager, and the next transaction stores the move and both rows (`ConcurrentInterruptionTest`).
 
@@ -97,6 +97,20 @@ The same two tests also cover the id stored before the Claude Code CLI starts an
 
 Tests of the step: `AgentSessionResumeTest` covers the id and account stored mid-call, an interrupted reviewer resuming its session on its account, and a gone session restarting once and then blocking. `ClaudeCodeReviewerTest` and `CutStreamRetryVendorTest` cover the session option in the vendor.
 
-## What does not happen yet
+## Resuming after the outage
 
-The handler acknowledges the message after an interruption, so nothing delivers it again yet; `ReviewerLeases::take()` would resume the reviewer, and its session, if it came. The watcher that notices the network is back and resumes the step, and the dashboard reading `step_interrupted`, are later parts of #1284. `Core/Budget`'s `OutageWatch` watches usage readings and is unrelated.
+`ResumeInterruptedStepsSchedule` (`#[AsSchedule('resume')]`, every 5 seconds, run by `messenger:consume scheduler_resume`, which `docker/entrypoint.sh` starts in the same process as `scheduler_watcher`) sends `ResumeInterruptedSteps`. Its handler in `Core/Watcher/UseCase/ResumeInterruptedSteps`:
+
+1. Reads `Review/Contract/InterruptedSteps::waiting()`: the reviewers in `Interrupted` whose current interruption has no `step_resumed` row. With none, it returns without probing, so a healthy install never probes for this task.
+2. Asks `Connectivity::reachability()`. On `Offline` it returns and writes nothing.
+3. On the first passing check it writes one `outage_ended` row (`reachability` online and `since`), then sends one `Review/Contract/ResumeInterruptedStep` per waiting step.
+
+`ResumeInterruptedStepHandler` queues the step's `ReviewWithReviewer` and then writes `step_resumed` (`Outage/Contract/StepResumed`: step, session, the interruption count), with the step as the ledger subject. The command has no queue route, so the row exists before the next poll; a step still waiting for its worker is therefore not resumed twice, and one interrupted again gets a new count and its own resume. The worker's `ReviewerLeases::take()` then resumes the stored session as described above.
+
+The poll is the only clock: no step waits for a back-off time, no failure or restart is counted, nothing is escalated and no text of the agent is read. The state is derived (an interrupted step exists), so nothing new is stored. `ResumeInterruptedStepsEndToEndTest` drives it with a fake Claude Code CLI: the CLI ends without a result while offline, the reviewer is interrupted with no failure row, the check flips to online, the next poll resumes, and the CLI starts again with `--resume <stored id>` in the same working directory and `HOME`. Codex's `exec resume <id>` form is covered by `CodexSessionTest`. `OfflineStartOrderTest` shows a new reviewer and a new watcher look start on the first passing check without any clock advance.
+
+### The build job's contract
+
+A build job is not written here. When it is, it must: store its agent session id with its step before the agent starts (as `ReviewerLeases::recordAgentSession()` does for a reviewer); keep the work branch and the worktree of an interrupted build untouched; and resume in that same worktree with the stored id and the same `HOME`. `BuildJobResumeContractTest` holds these shared parts: the stored id, its account and the step's checkout stay as the interruption left them, and the resume carries the stored id on its account.
+
+The dashboard reading `step_interrupted` is a later part of #1284. `Core/Budget`'s `OutageWatch` watches usage readings and is unrelated.
