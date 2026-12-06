@@ -24,7 +24,7 @@ final readonly class MachineAddressLines
     // Because the `-` of a shell default value such as `${NAME:-<path>}` is an operator, not part of a longer path.
     private const string SHELL_DEFAULT = '~\$\{\w+:?-$~';
 
-    private const string ABSOLUTE_START ='#(?<![\w.\-~/])/#';
+    private const string ABSOLUTE_START = '#(?<![\w.\-~/])/#';
 
     // Because `scheme://` followed by a name is a URL authority, such as the user of `mysql://root@db`, not a path.
     private const string URL_AUTHORITY = '#^//(?!/)|^/$#';
