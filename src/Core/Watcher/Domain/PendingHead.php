@@ -40,15 +40,15 @@ final class PendingHead
     private string $pendingSince;
 
     // Kept with the commit it was for, because a listing that moves the row to another commit writes only what it changed and must not pass this nudge on.
-    #[ORM\Column(name: 'nudged_head', length: 64, nullable: true)]
-    private ?string $nudgedHead = null;
+    #[ORM\Column(name: 'nudged_head', length: 64, options: ['default' => ''])]
+    private string $nudgedHead = '';
 
-    #[ORM\Column(name: 'nudged_at', length: 26, nullable: true)]
-    private ?string $nudgedAt = null;
+    #[ORM\Column(name: 'nudged_at', length: 26, options: ['default' => ''])]
+    private string $nudgedAt = '';
 
     // Kept on the row instead of removing it, because a listing that names the same commit again must not nudge it and hand it over a second time.
-    #[ORM\Column(name: 'handed_over_head', length: 64, nullable: true)]
-    private ?string $handedOverHead = null;
+    #[ORM\Column(name: 'handed_over_head', length: 64, options: ['default' => ''])]
+    private string $handedOverHead = '';
 
     public function __construct(
         #[ORM\Id]
@@ -79,7 +79,7 @@ final class PendingHead
 
     public function waitAt(DateTimeImmutable $now): CiWait
     {
-        $nudged = $this->head === $this->nudgedHead && null !== $this->nudgedAt ? $this->parse($this->nudgedAt) : null;
+        $nudged = $this->head === $this->nudgedHead && '' !== $this->nudgedAt ? $this->parse($this->nudgedAt) : null;
         // The read-again time stands in for a row a worker of the previous release queued, because it writes no start of the wait.
         $since = '' === $this->pendingSince ? $this->readAgainAt : $this->pendingSince;
 

@@ -7,6 +7,7 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query;
+use Doctrine\ORM\QueryBuilder;
 use Intakt\Core\Watcher\Domain\CiWait;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\Domain\HeadFailure;
@@ -104,13 +105,17 @@ final readonly class PendingHeads
     // In one statement, with the commit, because a listing that moves the row between a read and a write would otherwise give the new commit this one's nudge; false when the row no longer holds this head or it was nudged already.
     public function markNudged(string $project, OpenChange $head): bool
     {
-        return $this->markOnce($project, $head, 'nudgedHead', ['nudgedAt' => PendingHead::momentOf($this->clock->now())]);
+        $update = $this->markOnce($project, $head, 'nudgedHead')
+            ->set('p.nudgedAt', ':nudgedAt')
+            ->setParameter('nudgedAt', PendingHead::momentOf($this->clock->now()));
+
+        return $this->changedOne($update, $project, $head);
     }
 
     // Kept on the row, not removed, because the listing names the same commit again whenever the pull request is touched and that commit must not be nudged and handed over twice; false when another worker did it first or the row moved on.
     public function markHandedOver(string $project, OpenChange $head): bool
     {
-        return $this->markOnce($project, $head, 'handedOverHead', []);
+        return $this->changedOne($this->markOnce($project, $head, 'handedOverHead'), $project, $head);
     }
 
     public function failuresOf(string $project, OpenChange $head): int
@@ -193,23 +198,19 @@ final readonly class PendingHeads
         $this->dropLoaded($this->keyOf($project, $settled));
     }
 
-    /**
-     * @param array<string, string> $alongside
-     */
-    private function markOnce(string $project, OpenChange $head, string $marker, array $alongside): bool
+    private function markOnce(string $project, OpenChange $head, string $marker): QueryBuilder
     {
-        $update = $this->entities->createQueryBuilder()
+        return $this->entities->createQueryBuilder()
             ->update(PendingHead::class, 'p')
             ->set('p.'.$marker, ':head')
-            ->where(sprintf('p.project = :project AND p.change = :change AND p.head = :head AND (p.%1$s IS NULL OR p.%1$s <> :head)', $marker))
+            ->where(sprintf('p.project = :project AND p.change = :change AND p.head = :head AND p.%s <> :head', $marker))
             ->setParameter('project', $project)
             ->setParameter('change', $head->id->value)
             ->setParameter('head', $head->head->hash);
+    }
 
-        foreach ($alongside as $field => $value) {
-            $update->set('p.'.$field, ':'.$field)->setParameter($field, $value);
-        }
-
+    private function changedOne(QueryBuilder $update, string $project, OpenChange $head): bool
+    {
         $changed = $update->getQuery()->execute();
         $this->dropLoaded($this->keyOf($project, $head));
 

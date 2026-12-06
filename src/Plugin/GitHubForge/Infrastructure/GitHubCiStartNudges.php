@@ -43,46 +43,6 @@ final readonly class GitHubCiStartNudges implements CiStartNudges
         return $this->closedAndReopened($path);
     }
 
-    private function closedAndReopened(string $path): CiStartNudge
-    {
-        try {
-            $this->setState($path, 'closed');
-        } catch (ForgeWriteFailed|ForgeRateLimited $failed) {
-            // Opened again before the failure is raised, because GitHub may have stored a close it answered with a server error.
-            return $this->reopened($path) ? throw $failed : CiStartNudge::LeftClosed;
-        }
-
-        return $this->reopened($path) ? CiStartNudge::Sent : CiStartNudge::LeftClosed;
-    }
-
-    private function reopened(string $path): bool
-    {
-        for ($try = 1; $try <= self::REOPEN_TRIES; ++$try) {
-            try {
-                $this->setState($path, 'open');
-
-                return true;
-            } catch (ForgeWriteFailed|ForgeRateLimited) {
-                continue;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * @throws ForgeWriteFailed
-     * @throws ForgeRateLimited
-     */
-    private function setState(string $path, string $state): void
-    {
-        $answer = $this->calls->written('PATCH', $path, ['state' => $state]);
-
-        if ($state !== ($answer['state'] ?? null)) {
-            throw new ForgeWriteFailed(sprintf('GitHub answered the nudge of a pull request without it being %s.', $state));
-        }
-    }
-
     // Checked against its shape, because a forge answer is untrusted and a missing state or head must not read as open on the expected head.
     /**
      * @return array{state: string, head: string}
@@ -101,5 +61,45 @@ final readonly class GitHubCiStartNudges implements CiStartNudges
         $head = is_array($pull) && is_array($pull['head'] ?? null) ? ($pull['head']['sha'] ?? null) : null;
 
         return is_string($state) && is_string($head) ? ['state' => $state, 'head' => $head] : throw new ForgeReadFailed('GitHub answered a pull request without its state or head.');
+    }
+
+    private function closedAndReopened(string $path): CiStartNudge
+    {
+        try {
+            $this->setState($path, 'closed');
+        } catch (ForgeWriteFailed|ForgeRateLimited $failed) {
+            // Opened again before the failure is raised, because GitHub may have stored a close it answered with a server error.
+            return $this->reopened($path) ? throw $failed : CiStartNudge::LeftClosed;
+        }
+
+        return $this->reopened($path) ? CiStartNudge::Sent : CiStartNudge::LeftClosed;
+    }
+
+    /**
+     * @throws ForgeWriteFailed
+     * @throws ForgeRateLimited
+     */
+    private function setState(string $path, string $state): void
+    {
+        $answer = $this->calls->written('PATCH', $path, ['state' => $state]);
+
+        if ($state !== ($answer['state'] ?? null)) {
+            throw new ForgeWriteFailed(sprintf('GitHub answered the nudge of a pull request without it being %s.', $state));
+        }
+    }
+
+    private function reopened(string $path): bool
+    {
+        for ($try = 1; $try <= self::REOPEN_TRIES; ++$try) {
+            try {
+                $this->setState($path, 'open');
+
+                return true;
+            } catch (ForgeWriteFailed|ForgeRateLimited) {
+                continue;
+            }
+        }
+
+        return false;
     }
 }

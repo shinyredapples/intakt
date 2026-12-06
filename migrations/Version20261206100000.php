@@ -21,9 +21,9 @@ final class Version20261206100000 extends AbstractMigration
     {
         $columns = [
             Column::editor()->setUnquotedName('pending_since')->setTypeName(Types::STRING)->setLength(26)->setDefaultValue('')->create(),
-            Column::editor()->setUnquotedName('nudged_head')->setTypeName(Types::STRING)->setLength(64)->setNotNull(false)->create(),
-            Column::editor()->setUnquotedName('nudged_at')->setTypeName(Types::STRING)->setLength(26)->setNotNull(false)->create(),
-            Column::editor()->setUnquotedName('handed_over_head')->setTypeName(Types::STRING)->setLength(64)->setNotNull(false)->create(),
+            Column::editor()->setUnquotedName('nudged_head')->setTypeName(Types::STRING)->setLength(64)->setDefaultValue('')->create(),
+            Column::editor()->setUnquotedName('nudged_at')->setTypeName(Types::STRING)->setLength(26)->setDefaultValue('')->create(),
+            Column::editor()->setUnquotedName('handed_over_head')->setTypeName(Types::STRING)->setLength(64)->setDefaultValue('')->create(),
         ];
 
         foreach ($this->platform->getAlterTableSQL(new TableDiff($schema->getTable('watcher_pending_head'), addedColumns: $columns)) as $sql) {

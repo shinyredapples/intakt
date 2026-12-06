@@ -105,8 +105,14 @@ final class GitHubCiStartNudgesTest extends TestCase
         }
     }
 
+    private function head(): string
+    {
+        return str_repeat('a', 40);
+    }
+
+    // The statuses GitHub gives the writes of each state, in order, so a test can refuse one write and accept the next.
     /**
-     * @param array<string, list<int>> $answers the statuses GitHub gives each write of a state, in order
+     * @param array<string, list<int>> $answers
      */
     private function nudged(string $state, string $head, array $answers): CiStartNudge
     {
@@ -118,25 +124,29 @@ final class GitHubCiStartNudgesTest extends TestCase
                 return new MockResponse((string) json_encode(['state' => $state, 'head' => ['sha' => $head]]), ['http_code' => 200]);
             }
 
-            $body = $options['body'] ?? '';
-            $asked = json_decode(is_string($body) ? $body : '', true);
-            $written = is_array($asked) && is_string($asked['state'] ?? null) ? $asked['state'] : '';
-            $this->sent[] = $method.' '.$written;
-            $status = array_shift($answers[$written]) ?? 500;
-
-            return 200 === $status ? new MockResponse((string) json_encode(['state' => $written]), ['http_code' => 200]) : new MockResponse('{"message":"Refused"}', ['http_code' => $status]);
+            return $this->answerToAWrite($method, $options, $answers);
         };
 
         return new GitHubCiStartNudges($tracker->calls())->nudge($this->change());
     }
 
+    /**
+     * @param array<mixed>             $options
+     * @param array<string, list<int>> $answers
+     */
+    private function answerToAWrite(string $method, array $options, array &$answers): MockResponse
+    {
+        $body = $options['body'] ?? '';
+        $asked = json_decode(is_string($body) ? $body : '', true);
+        $written = is_array($asked) && is_string($asked['state'] ?? null) ? $asked['state'] : '';
+        $this->sent[] = $method.' '.$written;
+        $status = array_shift($answers[$written]) ?? 500;
+
+        return 200 === $status ? new MockResponse((string) json_encode(['state' => $written]), ['http_code' => 200]) : new MockResponse('{"message":"Refused"}', ['http_code' => $status]);
+    }
+
     private function change(): OpenChange
     {
         return new OpenChange(new ChangeId(self::PULL_REQUEST), new CommitId($this->head()), new DateTimeImmutable('2026-11-28T11:00:00Z'));
-    }
-
-    private function head(): string
-    {
-        return str_repeat('a', 40);
     }
 }
