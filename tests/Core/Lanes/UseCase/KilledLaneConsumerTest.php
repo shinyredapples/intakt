@@ -296,7 +296,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
 
     private function releaseOn(EntityManagerInterface $manager, WorkflowInterface $workflow, MessageBusInterface $bus): void
     {
-        new ReleaseBuildSlotHandler(new BuildSlots($manager->getConnection()), new LaneTasks($manager), $manager, $workflow, $bus)(new ReleaseBuildSlot('demo', 1, 7, self::REASON));
+        new ReleaseBuildSlotHandler(new BuildSlots($manager->getConnection()), new LaneTasks($manager), $manager, $workflow, $bus, ['demo' => 100])(new ReleaseBuildSlot('demo', 1, 7, self::REASON));
     }
 
     private function killedAtDispatch(): MessageBusInterface
