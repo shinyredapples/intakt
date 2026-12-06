@@ -7,11 +7,12 @@ namespace Intakt\Gates;
 use Intakt\Gates\Registration\CommandsRegisteredByAttribute;
 use Intakt\Gates\Routing\RouteNamesFollowUseCases;
 use Intakt\Gates\Routing\RoutesUseTheirAttributes;
+use stdClass;
 use Symfony\Component\Routing\RouteCollection;
 
 final readonly class RegistrationGate implements RunsTheChangesCode
 {
-    // Because a PHP route file may declare a function or class, which a second load in one process would declare again, the classes attribute imports loaded are read in a run whose command loads no routes, so this hook's load is the only one unless the kernel's own boot already loaded the routes, and then a PHP route file's declaration stops the run and the gate fails closed; the kernel boots untouched, since preparing it otherwise would change what its boot() sees, and only then is every AttributeClassLoader the router's resolver and its loaders hold wrapped, so the routes each import produced are known as objects, after the import's prefixes and defaults, and a config route that replaces one under its name is told from it whatever it repeats; because the console's JSON turns an object into whatever it serializes to, a controller's type is judged here, on the value Symfony serves, without calling anything of it, and the answer carries route names alone.
+    // Because a PHP route file may declare a function or class, which a second load in one process would declare again, the classes attribute imports loaded are read in a run whose command loads no routes, so this hook's load is the only one unless the kernel's own boot already loaded the routes, and then a PHP route file's declaration stops the run and the gate fails closed; the kernel boots untouched, since preparing it otherwise would change what its boot() sees, and only then is every AttributeClassLoader the router's resolver and its loaders hold wrapped, so the routes each import produced are known as objects, after the import's prefixes and defaults, and a config route that replaces one under its name is told from it whatever it repeats; because the console's JSON turns an object into whatever it serializes to, a controller's type is judged here, on the value Symfony serves, without calling anything of it, and the answer carries route and class names alone.
     private const string READ_IMPORTS = <<<'PHP'
         <?php
 
@@ -31,9 +32,11 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             $container = $kernel->getContainer();
             $produced = new WeakMap();
             $wrappers = new WeakMap();
-            $wrapped = static function (AttributeClassLoader $inner) use ($produced, $wrappers): AttributeClassLoader {
-                return $wrappers[$inner] ??= new class($inner, $produced) extends AttributeClassLoader {
-                    public function __construct(private readonly AttributeClassLoader $inner, private readonly WeakMap $produced)
+            // Because a replaced route is freed and leaves the WeakMap, the name and class of every produced route are kept apart.
+            $names = new ArrayObject();
+            $wrapped = static function (AttributeClassLoader $inner) use ($produced, $wrappers, $names): AttributeClassLoader {
+                return $wrappers[$inner] ??= new class($inner, $produced, $names) extends AttributeClassLoader {
+                    public function __construct(private readonly AttributeClassLoader $inner, private readonly WeakMap $produced, private readonly ArrayObject $names)
                     {
                         parent::__construct();
                     }
@@ -41,7 +44,10 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                     public function load(mixed $class, ?string $type = null): RouteCollection
                     {
                         $routes = $this->inner->load($class, $type);
-                        array_map(fn (Route $route): bool => $this->produced[$route] = true, $routes->all());
+                        foreach ($routes->all() as $name => $route) {
+                            $this->produced[$route] = true;
+                            $this->names[] = [(string) $name, is_string($class) ? $class : ''];
+                        }
 
                         return $routes;
                     }
@@ -102,7 +108,15 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             $isPair = static fn (mixed $controller): bool => is_array($controller) && 2 === count($controller) && is_string($controller[0] ?? null) && is_string($controller[1] ?? null);
             $unnamed = array_filter($set, static fn (array $defaults): bool => !is_string($defaults['_controller']) && !$isPair($defaults['_controller']));
             $imported = array_filter($routes->all(), static fn (Route $route): bool => isset($produced[$route]));
-            file_put_contents(%2$s, json_encode(['classes' => $classes, 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'imported' => array_map(strval(...), array_keys($imported))], JSON_THROW_ON_ERROR));
+            // Because a config route may take over an imported route's name with any controller, even a vendor's, every name an import produced that now holds a route no import produced is answered with the class the import loaded.
+            $replaced = [];
+            foreach ($names as [$name, $class]) {
+                $current = $routes->get($name);
+                if (null !== $current && !isset($produced[$current])) {
+                    $replaced[$name] = $class;
+                }
+            }
+            file_put_contents(%2$s, json_encode(['classes' => $classes, 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'imported' => array_map(strval(...), array_keys($imported)), 'replaced' => (object) $replaced], JSON_THROW_ON_ERROR));
         });
 
         PHP;
@@ -306,7 +320,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
         // Because a synthetic service is whatever object is set at run time, its declared class says nothing and it stands for no name; only the kernel is known to be the class listed.
         $listed = array_diff_key(array_fill_keys($this->servicesIn($listings, 'synthetic'), ''), ['kernel' => '']) + $listed;
-        $loaded = $this->loadedRoutes(new RoutesUseTheirAttributes($listed, [], [], [])->namesToReadIn($routes), $listed, $console);
+        $loaded = $this->loadedRoutes(new RoutesUseTheirAttributes($listed, [], [], [], [])->namesToReadIn($routes), $listed, $console);
 
         if (is_string($loaded)) {
             return self::UNREADABLE.$loaded;
@@ -317,15 +331,15 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             $routes->get($name)?->setDefault('_controller', null);
         }
 
-        $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($listed, [], [], [])->namesToReadIn($routes), $loaded['classes'], $console);
+        $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($listed, [], [], [], [])->namesToReadIn($routes), $loaded['classes'], $console);
 
         if (is_string($read)) {
             return self::UNREADABLE.$read;
         }
 
         // Because Symfony calls a function before it looks up a service of the same ID, a service is built only for a route that names no function, so a factory Symfony never calls cannot fail the gate.
-        $rule = new RoutesUseTheirAttributes($listed, [], $read['functions'], []);
-        $named = new RoutesUseTheirAttributes($listed, [], [], [])->targetsIn($routes);
+        $rule = new RoutesUseTheirAttributes($listed, [], $read['functions'], [], []);
+        $named = new RoutesUseTheirAttributes($listed, [], [], [], [])->targetsIn($routes);
         $served = $rule->targetsIn($routes);
         $build = $rule->servicesToBuildIn($routes, $this->servicesIn($listings, 'factory_method', 'factory_function'));
         $unlisted = array_diff($served, array_map(strval(...), array_keys($listed)));
@@ -336,14 +350,14 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         }
 
         if ([] !== array_diff_assoc($classOfService, $listed)) {
-            $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($classOfService, [], $read['functions'], [])->namesToReadIn($routes), $loaded['classes'], $console);
+            $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($classOfService, [], $read['functions'], [], [])->namesToReadIn($routes), $loaded['classes'], $console);
         }
 
         if (is_string($read)) {
             return self::UNREADABLE.$read;
         }
 
-        return new RoutesUseTheirAttributes($classOfService, $read['routes'], $read['functions'], $loaded['imported'])->findingsIn($routes);
+        return new RoutesUseTheirAttributes($classOfService, $read['routes'], $read['functions'], $loaded['imported'], $loaded['replaced'])->findingsIn($routes);
     }
 
     /**
@@ -366,13 +380,13 @@ final readonly class RegistrationGate implements RunsTheChangesCode
      * @param list<string>              $names
      * @param array<int|string, string> $listed
      *
-     * @return array{classes: list<string>, unnamed: list<string>, imported: list<string>}|string
+     * @return array{classes: list<string>, unnamed: list<string>, imported: list<string>, replaced: array<int|string, string>}|string
      */
     private function loadedRoutes(array $names, array $listed, BootedConsole $console): array|string
     {
         // Because every route the console's JSON does not already refuse gives a name to read, routes that give none need no look at their real values.
         if ([] === $names) {
-            return ['classes' => [], 'unnamed' => [], 'imported' => []];
+            return ['classes' => [], 'unnamed' => [], 'imported' => [], 'replaced' => []];
         }
 
         $kernel = $listed['kernel'] ?? null;
@@ -391,8 +405,19 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         $classes = $this->stringsIn($answer->classes ?? null);
         $unnamed = $this->stringsIn($answer->unnamed ?? null);
         $imported = $this->stringsIn($answer->imported ?? null);
+        $replaced = $this->classesByRouteIn($answer->replaced ?? null);
 
-        return in_array(null, [$classes, $unnamed, $imported], true) ? 'the answer holds no list of imported classes, of routes that name no controller or of routes the imports produced' : ['classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'imported' => $imported];
+        return in_array(null, [$classes, $unnamed, $imported, $replaced], true) ? 'the answer holds no list of imported classes, of routes that name no controller, of routes the imports produced or of imported routes config replaces' : ['classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'imported' => $imported, 'replaced' => $replaced];
+    }
+
+    /**
+     * @return array<int|string, string>|null
+     */
+    private function classesByRouteIn(mixed $answered): ?array
+    {
+        $classes = $answered instanceof stdClass ? get_object_vars($answered) : null;
+
+        return null !== $classes && array_all($classes, static fn (mixed $class): bool => is_string($class)) ? $classes : null;
     }
 
     /**

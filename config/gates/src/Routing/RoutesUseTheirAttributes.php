@@ -16,8 +16,9 @@ final readonly class RoutesUseTheirAttributes
      * @param array<mixed>              $attributeRoutes
      * @param list<string>              $functions
      * @param list<string>              $imported
+     * @param array<int|string, string> $replaced
      */
-    public function __construct(private array $classOfService, private array $attributeRoutes, private array $functions, private array $imported)
+    public function __construct(private array $classOfService, private array $attributeRoutes, private array $functions, private array $imported, private array $replaced)
     {
     }
 
@@ -132,13 +133,16 @@ final readonly class RoutesUseTheirAttributes
         $controller = $this->controllerIn($spelled);
 
         // Because a closure, an anonymous class or an object set at run time tells no class and method to read attributes of, such a route is refused instead of resolved; the console lists a closure or another object as an array, so whatever is set and is neither a string nor a list of two strings is refused too.
-        return match (true) {
+        $finding = match (true) {
             $this->takesTheControllerFromTheRequest($route) => $this->fromTheRequest($name),
             null === $controller && $route->hasDefault('_controller') && !is_string($spelled) => $this->unnamed($name),
             null === $controller => $this->ambiguous($name, $route),
             '' === $controller[0] => $this->unnamed($name),
             default => $this->findingOn($name, $route, $controller),
         };
+
+        // Because a config route that takes over an imported route's name replaces it whatever controller it names, even a vendor's or a function the rules above let pass, a replacement nothing else refuses is refused as one.
+        return $finding ?? (isset($this->replaced[$name]) ? $this->replacing($name, $this->replaced[$name]) : null);
     }
 
     // Because Symfony's Route keeps only {name} or {!name} of an inline requirement or default, and the matcher merges the path's and the host's values over the defaults, a route whose path or host holds _controller serves whatever the request names.

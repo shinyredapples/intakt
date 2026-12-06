@@ -862,6 +862,26 @@ final class RegistrationGateTest extends SandboxTestCase
         yield 'PHP config' => ['config/routes/probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->add('probe_show_probe', '/probe')->controller('".self::CONTROLLER."')->defaults(['source' => 'config']);\n};\n"];
     }
 
+    #[DataProvider('configRoutesThatReplaceAnImportedRouteWithAFrameworkController')]
+    public function testAConfigRouteThatReplacesAnImportedAttributeRouteWithAFrameworkControllerFailsTheGate(string $file, string $routes): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write($file, $routes);
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertSame(['Route "probe_show_probe" of '.self::CONTROLLER.' is not the route an attribute import loaded: config registers it, or replaces the imported route of that name, so remove the route of that name from config and keep #[Route(name: \'probe_show_probe\')] on the controller method; an import whose loader is no AttributeClassLoader the gate can reach counts as config.'], $findings);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function configRoutesThatReplaceAnImportedRouteWithAFrameworkController(): iterable
+    {
+        yield 'YAML' => ['config/routes/probe.yaml', "probe_show_probe:\n    path: /probe\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /elsewhere}\n"];
+        yield 'PHP config at another path' => ['config/routes/probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->add('probe_show_probe', '/other')->controller('Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction')->defaults(['path' => '/elsewhere']);\n};\n"];
+    }
+
     public function testAnImportedAttributeRoutePassesTheGateWhenTheBootAlreadyLoadedTheRoutes(): void
     {
         $sandbox = $this->sandboxWhoseBootLoadsTheRoutes();
