@@ -17,7 +17,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversNothing]
 final class ResumeInterruptedStepsEndToEndTest extends KernelTestCase
 {
-    // The first run ends without a result, as a CLI cut off by the network does; the next one answers.
+    // The first run ends without a result because that is how a cut-off network looks to the CLI; the next one answers so the resume can finish.
     private const string FAKE_CLI = <<<'PHP_WRAP'
     #!/usr/bin/env php
     <?php
@@ -107,7 +107,7 @@ final class ResumeInterruptedStepsEndToEndTest extends KernelTestCase
         self::assertIsArray($lines);
 
         /** @var list<array{cwd: string, home: string, arguments: list<string>}> $runs */
-        $runs = array_map(static fn (string $line): array => json_decode($line, true, flags: JSON_THROW_ON_ERROR), $lines);
+        $runs = array_map(static fn (string $line): array => (array) json_decode($line, true, flags: JSON_THROW_ON_ERROR), $lines);
 
         return $runs;
     }

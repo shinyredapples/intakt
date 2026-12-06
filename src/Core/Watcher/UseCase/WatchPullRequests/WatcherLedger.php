@@ -115,7 +115,7 @@ final readonly class WatcherLedger
         $this->append(LedgerEventKind::MainBootFailed, ['project' => $key->project, 'main' => $key->main->hash, 'tool_fingerprint' => $key->toolFingerprint, 'reason' => $outcome->reason]);
     }
 
-    // The first passing check ends the outage, as the online state; the offline state was written by the step that met it.
+    // Written on the first passing check because the offline state went on the ledger with the step that met it, and the online state must end it there.
     public function outageEnded(DateTimeImmutable $now): void
     {
         $this->append(LedgerEventKind::OutageEnded, ['reachability' => Reachability::Online->value, 'since' => $now->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM)]);

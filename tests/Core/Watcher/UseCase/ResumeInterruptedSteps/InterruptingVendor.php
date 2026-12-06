@@ -16,7 +16,7 @@ use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Override;
 use RuntimeException;
 
-// Stores a session and then ends without a result, as a CLI cut off by the network does.
+// Stores a session and then ends without a result, because that is what a CLI cut off by the network leaves.
 final class InterruptingVendor implements Vendor
 {
     #[Override]

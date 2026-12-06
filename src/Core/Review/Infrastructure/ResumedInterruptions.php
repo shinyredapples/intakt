@@ -7,6 +7,7 @@ namespace Intakt\Core\Review\Infrastructure;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Outage\Contract\StepResumed;
 use Intakt\Core\Review\Contract\InterruptedStep;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewEventNotRecorded;
@@ -22,7 +23,7 @@ final readonly class ResumedInterruptions
     {
         $newest = $this->ledger->newestOfKindAbout(LedgerEventKind::StepResumed, $step->step);
 
-        if (null === $newest) {
+        if (!$newest instanceof RecordedEvent) {
             return false;
         }
 
