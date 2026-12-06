@@ -25,6 +25,7 @@ use Intakt\Core\Watcher\Domain\HeadFailure;
 use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Uid\Uuid;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 final readonly class WatcherLedger
@@ -122,10 +123,12 @@ final readonly class WatcherLedger
         $this->append(LedgerEventKind::HeadBootSkipped, $this->headOf($project, $green) + ['cause' => BootGate::UNTRUSTED_AUTHOR]);
     }
 
-    // Only the newest outage row, because every interruption writes a began row and the resume poll asks every five seconds (maintainer decision 4 of #4362).
-    public function outageIsOpen(): bool
+    // Only the newest outage row, because every interruption writes a began row and the resume poll asks every five seconds (maintainer decision 4 of #4362); its id, so a poll can tell a newer outage from the one it checked for.
+    public function openOutage(): ?Uuid
     {
-        return LedgerEventKind::OutageBegan === $this->ledger->newestOfKinds(LedgerEventKind::OutageBegan, LedgerEventKind::OutageEnded)?->event->kind;
+        $newest = $this->ledger->newestOfKinds(LedgerEventKind::OutageBegan, LedgerEventKind::OutageEnded);
+
+        return LedgerEventKind::OutageBegan === $newest?->event->kind ? $newest->id : null;
     }
 
     public function outageEnded(OutageEnded $ended): void

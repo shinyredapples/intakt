@@ -15,6 +15,7 @@ use Intakt\Core\Review\Contract\InterruptedSteps;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Uid\Uuid;
 
 // An outage is a wait: a failed check counts nothing and backs off nothing, and the first passing check resumes every waiting step, so the poll is the only clock.
 #[AsCommandHandler(handles: ResumeInterruptedSteps::class)]
@@ -51,11 +52,11 @@ final readonly class ResumeInterruptedStepsHandler
 
     private function resumeOnceOnline(): void
     {
-        $outageOpen = $this->ledger->outageIsOpen();
+        $outage = $this->ledger->openOutage();
         $waiting = $this->stepsNotYetResumed();
 
         // The probe runs only while there is something to end or resume, so a healthy install sends no probe at all.
-        if (!$outageOpen && [] === $waiting) {
+        if (!$outage instanceof Uuid && [] === $waiting) {
             return;
         }
 
@@ -64,8 +65,13 @@ final readonly class ResumeInterruptedStepsHandler
         }
 
         // One transaction, so the online state, each resume message and its step_resumed row are stored together or not at all.
-        $this->connection->transactional(function () use ($outageOpen, $waiting): void {
-            if ($outageOpen) {
+        $this->connection->transactional(function () use ($outage, $waiting): void {
+            // Read again after the check, because an outage a reviewer recorded during it is newer than this check's answer and waits for a check of its own.
+            if (!$this->sameOutage($outage, $this->ledger->openOutage())) {
+                return;
+            }
+
+            if ($outage instanceof Uuid) {
                 $this->ledger->outageEnded(OutageEnded::online($this->clock->now()));
             }
 
@@ -73,6 +79,11 @@ final readonly class ResumeInterruptedStepsHandler
                 $this->resume($step);
             }
         });
+    }
+
+    private function sameOutage(?Uuid $before, ?Uuid $now): bool
+    {
+        return $before instanceof Uuid ? $now instanceof Uuid && $before->equals($now) : !$now instanceof Uuid;
     }
 
     /**

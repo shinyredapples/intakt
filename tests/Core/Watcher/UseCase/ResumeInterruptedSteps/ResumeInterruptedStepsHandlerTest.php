@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Outage\Contract\Connectivity;
 use Intakt\Core\Outage\Contract\OutageEnded;
 use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Outage\Contract\StepResumed;
@@ -143,6 +144,17 @@ final class ResumeInterruptedStepsHandlerTest extends TestCase
         self::assertSame([LedgerEventKind::OutageBegan], $this->ledger->kinds());
     }
 
+    public function testAnOutageRecordedDuringThePassingCheckStaysOpenAndNothingIsResumed(): void
+    {
+        $this->outageBegan();
+        $this->steps->waiting = [new InterruptedStep('reviewer-1', 'session-1', 1)];
+
+        $this->poll(new OutageDuringTheCheck($this->ledger));
+
+        self::assertSame([LedgerEventKind::OutageBegan, LedgerEventKind::OutageBegan], $this->ledger->kinds());
+        self::assertSame([], $this->steps->resumed);
+    }
+
     public function testALedgerThatRefusesTheWriteFailsThePollAndGivesTheLockBack(): void
     {
         $this->ledger = new InMemoryLedger(1);
@@ -173,12 +185,12 @@ final class ResumeInterruptedStepsHandlerTest extends TestCase
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::OutageBegan, '{}', 'round-1'))->succeeded());
     }
 
-    private function poll(): void
+    private function poll(?Connectivity $connectivity = null): void
     {
         $handler = new ResumeInterruptedStepsHandler(
             new WatcherLedger($this->ledger),
             $this->steps,
-            $this->connectivity,
+            $connectivity ?? $this->connectivity,
             $this->locks,
             DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]),
             new MockClock(new DateTimeImmutable('2026-12-06T10:00:00+00:00')),

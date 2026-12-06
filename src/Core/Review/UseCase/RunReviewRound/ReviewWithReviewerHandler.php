@@ -64,7 +64,7 @@ final readonly class ReviewWithReviewerHandler
 
     public function __invoke(ReviewWithReviewer $command): void
     {
-        // Asked before the lease is taken, so a refused delivery touches no reviewer row and a reviewer another worker runs keeps running.
+        // Asked before the lease is taken, so a refused delivery touches only an interrupted reviewer's row and a reviewer another worker runs keeps running.
         if (!$this->guard->decideRound()->admits()) {
             $this->waitForTheStartGate($command);
 
@@ -95,6 +95,8 @@ final readonly class ReviewWithReviewerHandler
     // Queued again instead of thrown, because a thrown wait goes through Messenger's retry, whose delay grows and whose last failure blocks the reviewer.
     private function waitForTheStartGate(ReviewWithReviewer $command): void
     {
+        // A refused resume leaves the reviewer waiting for the next passing connectivity check, not for this delay.
+        $this->leases->recordInterruptedAgain($command->reviewerId);
         $this->commands->dispatch($command, [new DelayStamp(self::START_WAIT_SECONDS * 1000)]);
     }
 
