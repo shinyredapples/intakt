@@ -14,11 +14,11 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 ![The Waiting on you page: the octopus above "Nothing needs you, Intakt keeps building and reviewing. When it needs a decision, it shows up here", then the sections Meanwhile, "No review is running now", and You handled today](../assets/guide/waiting-on-you.webp)
 
-## Why a build did not end in a pull request
+## Why a task did not end in a merge
 
-- **What you see:** a task has no pull request.
-- **Why:** a build outcome that is not a merge records a cause: `no_progress` or `ceiling` (stopped over its allowance), `failed_checks` (a refused bundle, a failed check, or a bug fix without a working regression test), `conflict` (with main) or `question` (parked on a question). A failed clone, a mirror failure or a refused push records none.
-- **What to do:** run `php bin/console intakt:ledger:events`. For a build stop, failed checks or a conflict, the `cause` is in the failed step's `build_step_ended` row; for a question, in the `asked` build step before `task_parked`.
+- **What you see:** a task has no pull request, or its pull request is not merged.
+- **Why:** each such outcome records a cause: `no_progress` or `ceiling` (over its allowance), `failed_checks` (a refused bundle, a failed check, or a bug fix without a working regression test), `conflict` (with main), `question`, `review_cycles` (all rework runs used) or `protected_paths` (waits for the owner). A failed clone, a mirror failure or a refused push records none.
+- **What to do:** run `php bin/console intakt:ledger:events` and read `cause` in the failed step's `build_step_ended` row, the `asked` build step before `task_parked`, `task_needs_person` or `owner_asked`.
 
 ## Intakt stops at start with "not a log level"
 

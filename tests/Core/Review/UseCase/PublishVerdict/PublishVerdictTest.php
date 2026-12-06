@@ -185,7 +185,7 @@ final class PublishVerdictTest extends KernelTestCase
             [self::COMMENT, ['body' => $ask."\n\n".$this->askMarker($roundId, 1, $ask)]],
             [self::STATUS, ['state' => 'pending', 'context' => 'intakt/review', 'description' => 'Intakt approves this head; it touches protected paths and waits for the owner.']],
         ], $this->github->writes);
-        self::assertSame([['project' => 'alpha', 'change' => self::PULL, 'head' => SampleIdentity::HEAD, 'round' => $roundId, 'paths' => ['.github/workflows/ci.yaml', 'bin/check'], 'unreadable' => null]], $this->ownerAsks());
+        self::assertSame([['project' => 'alpha', 'change' => self::PULL, 'head' => SampleIdentity::HEAD, 'round' => $roundId, 'paths' => ['.github/workflows/ci.yaml', 'bin/check'], 'unreadable' => null, 'cause' => 'protected_paths']], $this->ownerAsks());
     }
 
     public function testAHandedOverHeadWhoseProtectedPathsCannotBeReadAsksTheOwnerWithoutPostingGitsReason(): void
