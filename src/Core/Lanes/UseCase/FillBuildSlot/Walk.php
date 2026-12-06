@@ -44,8 +44,7 @@ final readonly class Walk
         return !$task->isUrgent() && array_any($this->urgentContenders(), static fn (string $urgent): bool => $urgent !== $project);
     }
 
-    // The project's next task replaces its first pick, so the project stops counting as urgent and waits behind the projects still offering urgent work; its claim then goes on from that task, not from the one it lost.
-    // Assigned by key, never spread: PHP turns a numeric project name into an integer key, and a spread renumbers integer keys, which would hand the pick to another project.
+    // The project's next task replaces its first pick, so the project stops counting as urgent and waits behind the projects still offering urgent work; its claim then goes on from that task, not from the one it lost. Assigned by key, never spread: PHP turns a numeric project name into an integer key, and a spread renumbers integer keys, which would hand the pick to another project.
     public function steppingAside(string $project, Task $task, PassedOverTasks $passedOver): self
     {
         $firstPicks = $this->firstPicks;
