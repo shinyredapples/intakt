@@ -7,6 +7,7 @@ namespace Intakt\Tests\Journeys\Support;
 use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Plugin\SymfonyAiVendor\Contract\SymfonyAiVendorServices;
@@ -46,6 +47,40 @@ final class ConcurrentConsumerJourneyOrderTest extends TestCase
     private DoctrineTransport $queue;
 
     private SemaphoreFactory $semaphores;
+
+    private ?Closure $workersFinish = null;
+
+    public function testTheWorkerKeepsTheWriteLockForAJourneyThatOpensARoundWithoutLookingAtTheQueue(): void
+    {
+        $taken = $this->aWorkerWritingForTheMessageItTook();
+        $this->whenTheWorkersFinish(function () use ($taken): void {
+            $this->worker->commit();
+            array_walk($taken, $this->queue->ack(...));
+        });
+        sleep(self::WORKERS_FINISH_AFTER_SECONDS + 1);
+
+        $this->expectException(LockWaitTimeoutException::class);
+
+        $this->container()->get(MessageBusInterface::class)->dispatch(new ReviewWithReviewer('next-round-reviewer'));
+    }
+
+    public function testTheWorkersKeepTheirPlacesForAJourneyThatTakesPlacesWithoutLookingAtTheQueue(): void
+    {
+        $workers = [$this->aHeldPlace(), $this->aHeldPlace()];
+        $taken = $this->messagesTakenBy(2);
+        $this->whenTheWorkersFinish(function () use ($workers, $taken): void {
+            array_walk($workers, static fn (SemaphoreInterface $place): null => $place->release());
+            array_walk($taken, $this->queue->ack(...));
+        });
+        sleep(self::WORKERS_FINISH_AFTER_SECONDS + 1);
+        $semaphores = $this->container()->get(SemaphoreFactory::class);
+        $key = VendorAccountLimit::semaphoreKey(Provider::Anthropic);
+        // Both kept, because a semaphore dropped at once gives its place back.
+        $first = $semaphores->createSemaphore($key, self::CAP);
+        $second = $semaphores->createSemaphore($key, self::CAP);
+
+        self::assertSame([true, false], [$first->acquire(), $second->acquire()]);
+    }
 
     public function testTheJourneyOpensARoundOnlyAfterTheWorkerFinishedTheMessageItWritesFor(): void
     {
@@ -135,9 +170,22 @@ final class ConcurrentConsumerJourneyOrderTest extends TestCase
         return $taken;
     }
 
-    // From an alarm, because the journey's code waits on its own real clock, and the workers must finish while it waits, not before it looks.
+    // Kept until the journey asks for the database it watches the queue on, because a timer started here would let the workers finish during any pause before the journey's call, and an opening that never looks would then pass.
     private function whenTheWorkersFinish(Closure $finish): void
     {
+        $this->workersFinish = $finish;
+    }
+
+    // From an alarm, because the journey's code waits on its own real clock, and the workers must finish while it waits, not before it looks.
+    private function workersFinishWhileTheJourneyLooks(): void
+    {
+        $finish = $this->workersFinish;
+        $this->workersFinish = null;
+
+        if (!$finish instanceof Closure) {
+            return;
+        }
+
         pcntl_signal(SIGALRM, static function () use ($finish): void {
             $finish();
         });
@@ -172,7 +220,14 @@ final class ConcurrentConsumerJourneyOrderTest extends TestCase
             SemaphoreFactory::class => $this->semaphores,
         ];
         $app = self::createStub(TestContainer::class);
-        $app->method('get')->willReturnCallback(static fn (string $id): object => $services[$id] ?? self::fail('the journey asked for '.$id));
+        $app->method('get')->willReturnCallback(function (string $id) use ($services): object {
+            // Only a journey that reads the queue asks for its serializer, so the workers stay busy for one that acts at once.
+            if (SerializerInterface::class === $id) {
+                $this->workersFinishWhileTheJourneyLooks();
+            }
+
+            return $services[$id] ?? self::fail('the journey asked for '.$id);
+        });
         $app->method('getParameter')->willReturnCallback(static fn (string $name): int => SymfonyAiVendorServices::ACCOUNT_PARALLEL_CALLS === $name ? self::CAP : self::fail('the journey asked for '.$name));
 
         return $app;
