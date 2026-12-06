@@ -13,7 +13,7 @@ use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-// Whether the lane may start a build at all, apart from which task: the owner's pause and drain, and the review cap with its one urgent exception (docs/design/05-architecture/03-choosing-work.md, step 5).
+// Kept apart from the walk, because the owner's pause and drain and the review cap with its one urgent exception hold every project alike, whatever task it offers (docs/design/05-architecture/03-choosing-work.md, step 5).
 final readonly class BuildAdmission
 {
     private const array HOLDS_STOPPING_ADMISSION = [SharedHold::Pause, SharedHold::Drain];
@@ -56,7 +56,7 @@ final readonly class BuildAdmission
         return true;
     }
 
-    // Pause and drain stop admission alike; which of them wins only decides the reason the guard shows, and drain also stops merges there.
+    // Pause and drain stop admission alike, because which of them wins only decides the reason the guard gives; the back-offs are the start guard's to apply.
     private function isHeld(): bool
     {
         return array_any($this->holds->sharedInEffect(), static fn (SharedHold $hold): bool => in_array($hold, self::HOLDS_STOPPING_ADMISSION, true));
