@@ -45,9 +45,15 @@ final readonly class Walk
     }
 
     // The project's next task replaces its first pick, so the project stops counting as urgent and waits behind the projects still offering urgent work; its claim then goes on from that task, not from the one it lost.
+    // Assigned by key, never spread: PHP turns a numeric project name into an integer key, and a spread renumbers integer keys, which would hand the pick to another project.
     public function steppingAside(string $project, Task $task, PassedOverTasks $passedOver): self
     {
-        return new self($this->slot, $this->contenders, [...$this->firstPicks, $project => $task], [...$this->passedOver, $project => $passedOver]);
+        $firstPicks = $this->firstPicks;
+        $firstPicks[$project] = $task;
+        $passed = $this->passedOver;
+        $passed[$project] = $passedOver;
+
+        return new self($this->slot, $this->contenders, $firstPicks, $passed);
     }
 
     // Only the projects offering urgent work can outrank an urgent task, because the others wait for it whatever their standing; any other task is checked against every contender. With no urgent contender left (a project whose first pick was normal is offered an urgent task after losing that pick), the list is empty and the urgent task is admitted without asking the standing: this is intended, urgent work wins.

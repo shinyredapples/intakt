@@ -440,6 +440,17 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertEquals([9, 7, 11], $this->heldBySlots());
     }
 
+    // As two tests above, with projects named by digits: PHP keys them as integers, so stepping aside must keep each pick with its own project.
+    public function testAProjectNamedWithDigitsThatStepsAsideLeavesTheSlotToTheOtherProjectsUrgentTask(): void
+    {
+        $this->recordStarts('8', '8');
+        $this->fillAmong(2, $this->sourceByProject(['7' => [new Task(7, 'Task 7', 17, 'feat/shared')]]), ['7' => 50, '8' => 50]);
+
+        $this->fillAmong(1, $this->sourceByProject(['7' => [new Task(8, 'Task 8', 18, 'feat/shared', TaskPriority::Urgent), new Task(9, 'Task 9', null, null)], '8' => [$this->urgent(10)]]), ['7' => 50, '8' => 50]);
+
+        self::assertEquals([10, 7], $this->heldBySlots());
+    }
+
     public function testAProjectNamedWithDigitsIsAskedByItsName(): void
     {
         $this->fillAmong(1, $this->sourceByProject(['7' => $this->tasksNumbered(3)]), ['7' => 100]);
