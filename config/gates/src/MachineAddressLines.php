@@ -20,10 +20,10 @@ final readonly class MachineAddressLines
     // Because the check fails closed, only characters that could join a longer path stop a start.
     private const string PATH_RUN = '#[\w.\-~/]*$#';
 
-    // Because a quoted name may hold a space or `+`, an earlier path that climbs back to `/` may start anywhere a path can.
-    // Because the `-` of a shell default value such as `${NAME:-<path>}` is an operator, not part of a longer path.
+    // Because the `-` of a shell default value `${NAME:-` is an operator, not a path character.
     private const string SHELL_DEFAULT = '~\$\{\w+:?-$~';
 
+    // Because a quoted name may hold a space or `+`, an earlier path that climbs back to `/` may start anywhere a path can.
     private const string ABSOLUTE_START = '#(?<![\w.\-~/])/#';
 
     // Because `scheme://` followed by a name is a URL authority, such as the user of `mysql://root@db`, not a path.
@@ -228,13 +228,10 @@ final readonly class MachineAddressLines
     // Because Linux reads `/tmp/../`, `/./` or `//` before a root as the root itself, an absolute run that resolves to `/` starts the path.
     private function startsAPath(string $line, int $offset): bool
     {
-        if (1 === preg_match(self::SHELL_DEFAULT, substr($line, 0, $offset))) {
-            return true;
-        }
+        $written = substr($line, 0, $offset);
+        $before = (string) preg_replace([self::EMPHASIS_OPENING, self::LOCAL_FILE_HOST], [' ', '//'], $written);
 
-        $before = (string) preg_replace([self::EMPHASIS_OPENING, self::LOCAL_FILE_HOST], [' ', '//'], substr($line, 0, $offset));
-
-        if ('' === $before || 1 === preg_match(self::LOCAL_AUTHORITY, $before) || 1 !== preg_match(self::PATH_RUN, $before, $run) || '' === $run[0]) {
+        if ('' === $before || 1 === preg_match(self::SHELL_DEFAULT, $written) || 1 === preg_match(self::LOCAL_AUTHORITY, $before) || 1 !== preg_match(self::PATH_RUN, $before, $run) || '' === $run[0]) {
             return true;
         }
 
