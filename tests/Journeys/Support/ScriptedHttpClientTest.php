@@ -101,7 +101,20 @@ final class ScriptedHttpClientTest extends TestCase
 
         new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path)->request('POST', 'https://localhost/v1/messages')->getContent();
 
-        self::assertEqualsWithDelta(1062.0, $scripts->calls()[0]->endedAt, 0.3);
+        self::assertEqualsWithDelta(1102.0, $scripts->calls()[0]->endedAt, 0.3);
+    }
+
+    // The concurrent-consumer journey waits up to 90 seconds for the refused reviewer while the winning call is held; a call that ended on its own before that freed the place, and a reviewer arriving then was never refused.
+    public function testAHeldCallThatIsNeverReleasedOutlastsTheJourneysNinetySecondWait(): void
+    {
+        $clock = new MockClock('@1000');
+        $scripts = new ScriptDirectory($this->path, $clock);
+        $scripts->arm(10.0, [['content_type' => 'text/plain', 'body' => 'scripted']]);
+        $scripts->hold();
+
+        new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path)->request('POST', 'https://localhost/v1/messages')->getContent();
+
+        self::assertGreaterThan(1090.0, $scripts->calls()[0]->endedAt);
     }
 
     public function testTheScriptReadByTheFirstCallStaysForTheWholeProcess(): void

@@ -29,6 +29,7 @@ use Intakt\Tests\Journeys\Support\InstanceDatabase;
 use Intakt\Tests\Journeys\Support\JourneyTestCase;
 use Intakt\Tests\Journeys\Support\MonotonicSeconds;
 use Intakt\Tests\Journeys\Support\ProcParents;
+use Intakt\Tests\Journeys\Support\QuietQueue;
 use Intakt\Tests\Journeys\Support\RecordedProcess;
 use Intakt\Tests\Journeys\Support\ReviewServer;
 use Intakt\Tests\Journeys\Support\ScriptDirectory;
@@ -245,6 +246,12 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         self::assertCount(2, $calls);
     }
 
+    // Opened once no message is left on the queue, because the workers may still write for the earlier round after its calls ended, and SQLite refuses the opening's write at once while they hold the write lock (see QuietQueue).
+    private function openRoundOnAQuietQueue(TestContainer $app): string
+    {
+        return new QuietQueue($this->instanceDatabase($app), new MonotonicClock(), self::WAIT_SECONDS)->opened(fn (): string => $this->openRound($app));
+    }
+
     // Number null, so each round is the change's next one.
     private function openRound(TestContainer $app): string
     {
@@ -286,7 +293,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     private function reviewersOfOneRoundOverlap(TestContainer $app, ScriptDirectory $scripts): void
     {
         $before = count($scripts->calls());
-        $this->openRound($app);
+        $this->openRoundOnAQuietQueue($app);
         $calls = $this->endedCallsAfter($scripts, $before, 2);
         $round = new CallRecords($calls);
         $recorded = json_encode($calls, JSON_THROW_ON_ERROR);
@@ -300,13 +307,12 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     private function holdTheAccountCap(TestContainer $app, ScriptDirectory $scripts): void
     {
         $database = $this->instanceDatabase($app);
-        $this->waitUntil($database->holdsNoMessage(...), 'no message of an earlier round left on the queue', $scripts);
         $held = $this->allPlacesButOne($app);
         $before = count($scripts->calls());
         $scripts->hold();
 
         try {
-            $round = $this->openRound($app);
+            $round = $this->openRoundOnAQuietQueue($app);
             $this->waitUntil(fn (): bool => count($scripts->calls()) > $before && $this->aReviewerOfTheRoundWasRefused($app, $database, $round), 'one call started and one reviewer of this round queued again', $scripts);
             $whileHeld = array_slice($scripts->calls(), $before);
 
@@ -377,7 +383,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         $scripts->hold();
 
         try {
-            $round = $this->openRound($app);
+            $round = $this->openRoundOnAQuietQueue($app);
             $this->waitUntil(static fn (): bool => count($scripts->calls()) >= $before + 2, 'two held calls of the round', $scripts);
             $reviewer = $this->pressStopOfOneReviewer($dashboard, $app, $round);
             $held = array_slice($scripts->calls(), $before);
@@ -429,7 +435,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         $scripts->hold();
 
         try {
-            $round = $this->openRound($app);
+            $round = $this->openRoundOnAQuietQueue($app);
             $this->waitUntil(static fn (): bool => count($scripts->calls()) >= $before + 2, 'two held calls of the round', $scripts);
             $consumer->signal(SIGTERM);
 

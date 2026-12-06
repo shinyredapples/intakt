@@ -8,7 +8,6 @@ use ArrayIterator;
 use ArrayObject;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
-use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerRateLimited;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Tests\Support\KernelTestCase;
@@ -16,7 +15,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use RecursiveArrayIterator;
 use RuntimeException;
 use stdClass;
-use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection as QueueConnection;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
 use Symfony\Component\Messenger\Envelope;
@@ -245,38 +243,6 @@ final class InstanceDatabaseTest extends KernelTestCase
         self::assertTrue($this->records()->holdsNoMessage());
     }
 
-    // The order of the journey's "database is locked": a worker holds the write lock in the transaction of the message it took while the journey's round opening, which read first, tries to write. SQLite refuses that write at once instead of waiting out the busy timeout, because waiting could deadlock; the journey therefore opens its round only once the queue holds no message.
-    public function testARoundOpenedOnlyOnAnEmptyQueueNeverMeetsAWorkersWriteLock(): void
-    {
-        $file = sys_get_temp_dir().'/intakt-instance-database-'.bin2hex(random_bytes(6)).'.db';
-        $worker = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $file]);
-        $journey = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $file]);
-
-        try {
-            $queue = new DoctrineTransport(new QueueConnection([], $worker), $this->serializer);
-            $queue->setup();
-            $worker->executeStatement('CREATE TABLE verdict (reviewer VARCHAR(36) NOT NULL)');
-            $queue->send(new Envelope(new ReviewWithReviewer('current-reviewer')));
-            $taken = iterator_to_array($queue->get());
-            $worker->beginTransaction();
-            $worker->insert('verdict', ['reviewer' => 'current-reviewer']);
-            $records = InstanceDatabase::at($file, $this->serializer);
-
-            self::assertFalse($records->holdsNoMessage(), 'the queue counted as empty while a worker still wrote for the message it took');
-            self::assertInstanceOf(LockWaitTimeoutException::class, $this->failureOfARoundOpenedOn($journey), 'a round opened during the worker\'s write was not refused at once');
-
-            $worker->commit();
-            array_walk($taken, $queue->ack(...));
-
-            self::assertTrue($records->holdsNoMessage());
-            self::assertNull($this->failureOfARoundOpenedOn($journey));
-        } finally {
-            $worker->close();
-            $journey->close();
-            new Filesystem()->remove($file);
-        }
-    }
-
     protected function setUp(): void
     {
         $this->serializer = self::getContainer()->get('messenger.default_serializer');
@@ -299,23 +265,5 @@ final class InstanceDatabaseTest extends KernelTestCase
     {
         $this->queue->send(new Envelope(new stdClass()));
         $this->connection->executeStatement('UPDATE messenger_messages SET headers = ?', [$headers]);
-    }
-
-    // Read before the write in one transaction, because the round opening reads the change's last round before it stores the next, and only that order meets SQLite's refusal.
-    private function failureOfARoundOpenedOn(Connection $journey): ?LockWaitTimeoutException
-    {
-        $journey->beginTransaction();
-
-        try {
-            $journey->fetchOne('SELECT COUNT(*) FROM verdict');
-            $journey->insert('verdict', ['reviewer' => 'next-round-reviewer']);
-            $journey->commit();
-
-            return null;
-        } catch (LockWaitTimeoutException $refused) {
-            $journey->rollBack();
-
-            return $refused;
-        }
     }
 }
