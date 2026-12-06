@@ -90,6 +90,14 @@ final readonly class DocsRatchetList
         return new self($this->cleanup, $this->renamedIn($this->paragraphs, $renamed), $this->renamedIn($this->pages, $renamed), $this->layout);
     }
 
+    /**
+     * @return list<string>
+     */
+    public function listedPages(): array
+    {
+        return array_values(array_unique([...array_keys($this->paragraphs), ...array_keys($this->pages)]));
+    }
+
     public function paragraphCeiling(string $page, string $key): ?int
     {
         return $this->paragraphs[$page][$key] ?? null;

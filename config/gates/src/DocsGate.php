@@ -49,7 +49,7 @@ final readonly class DocsGate implements Gate
                 : GateResult::withFindings($this->name(), $findings);
         }
 
-        $findings = [...$findings, ...$this->targetBranchFindings($workspace, $list)];
+        $findings = [...$findings, ...$this->targetBranchFindings($workspace, $list, $pages)];
 
         return [] === $findings ? GateResult::passed($this->name()) : GateResult::withFindings($this->name(), $findings);
     }
@@ -98,9 +98,11 @@ final readonly class DocsGate implements Gate
     }
 
     /**
+     * @param array<string, MarkdownPage> $pages
+     *
      * @return list<string>
      */
-    private function targetBranchFindings(Workspace $workspace, DocsRatchetList $list): array
+    private function targetBranchFindings(Workspace $workspace, DocsRatchetList $list, array $pages): array
     {
         $mergeBase = $workspace->mergeBase();
 
@@ -110,23 +112,34 @@ final readonly class DocsGate implements Gate
 
         try {
             $baseFiles = $this->files->onBranch($workspace, $mergeBase);
-            $renamed = $this->files->renamedPages($workspace, $mergeBase);
+            // Because the list arrives with its gate, a target branch without one has nothing to compare with.
+            $base = [] === $baseFiles ? null : DocsRatchetList::fromFiles($baseFiles);
+            $renamed = $base instanceof DocsRatchetList ? $this->renamedPages($workspace, $mergeBase, $base, $list, $pages) : [];
         } catch (ScopeFailure $failure) {
             return ['ratchet/docs on the target branch: unreadable, so the change cannot be compared with it ('.$failure->getMessage().'); fetch the target branch again'];
         }
-
-        // Because the list arrives with its gate, a target branch without one has nothing to compare with.
-        if ([] === $baseFiles) {
-            return [];
-        }
-
-        $base = DocsRatchetList::fromFiles($baseFiles);
 
         if (is_string($base)) {
             return [$base.' on the target branch: '.(isset($baseFiles[$base]) ? 'malformed' : 'missing').', so the change cannot be compared with it; fix the list on the target branch first'];
         }
 
-        return new DocsListGrowth()->between($base->withRenamedPages($renamed), $list);
+        return null === $base ? [] : new DocsListGrowth()->between($base->withRenamedPages($renamed), $list);
+    }
+
+    /**
+     * @param array<string, MarkdownPage> $pages
+     *
+     * @return array<string, string>
+     *
+     * @throws ScopeFailure
+     */
+    private function renamedPages(Workspace $workspace, string $mergeBase, DocsRatchetList $base, DocsRatchetList $list, array $pages): array
+    {
+        $gone = array_values(array_diff($base->listedPages(), $list->listedPages(), array_keys($pages)));
+        $added = $gone === [] ? [] : array_values(array_diff($list->listedPages(), $base->listedPages()));
+        $added = array_values(array_diff($added, $this->files->presentOnBranch($workspace, $mergeBase, $added)));
+
+        return new DocsRenamedPages()->between($base, $list, $gone, $added);
     }
 
     private function paragraphFinding(string $path, MarkdownParagraph $paragraph, ?DocsRatchetList $list): string

@@ -8,6 +8,7 @@ use Intakt\Gates\DocsGate;
 use Intakt\Gates\DocsLimits;
 use Intakt\Gates\DocsListGrowth;
 use Intakt\Gates\DocsRatchetFiles;
+use Intakt\Gates\DocsRenamedPages;
 use Intakt\Gates\DocsRatchetLayout;
 use Intakt\Gates\DocsRatchetList;
 use Intakt\Gates\DocsRatchetPageFile;
@@ -35,6 +36,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(DocsRatchetValues::class)]
 #[CoversClass(DocsRatchetLayout::class)]
 #[CoversClass(DocsRatchetFiles::class)]
+#[CoversClass(DocsRenamedPages::class)]
 #[CoversClass(UnneededDocsEntries::class)]
 #[CoversClass(DocsLimits::class)]
 #[CoversClass(DocsListGrowth::class)]
@@ -559,6 +561,78 @@ final class DocsGateTest extends SandboxTestCase
         self::assertContains('ratchet/docs/docs/architecture/other.md.json: paragraph '.$this->key($this->words(90, 'listed')).' of docs/architecture/other.md is not on the target branch\'s list; the list may only shrink, so bring the paragraph within 80 words instead', $findings);
     }
 
+    public function testAPageRenamedWithItsFileBeforeStagingPasses(): void
+    {
+        $sandbox = $this->changeOnAMainWithTheGate();
+        $sandbox->run('mv', self::LISTED_PAGE, 'docs/architecture/renamed.md');
+        $sandbox->run('mv', 'ratchet/docs/'.self::LISTED_PAGE.'.json', 'ratchet/docs/docs/architecture/renamed.md.json');
+
+        self::assertSame([], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testAPageRenamedAndShortenedInOneCommitWithItsFilePasses(): void
+    {
+        $sandbox = $this->changeOnAMainWithTheGate();
+        $sandbox->write(self::LISTED_PAGE, "# Long\n\n".$this->words(90, 'listed')."\n\n".str_repeat($this->words(60, 'extra')."\n\n", 12));
+        $sandbox->commitAll('docs: lengthen the page');
+        $sandbox->git('branch', '--force', 'main', 'HEAD');
+        $sandbox->git('mv', self::LISTED_PAGE, 'docs/architecture/renamed.md');
+        $sandbox->git('mv', 'ratchet/docs/'.self::LISTED_PAGE.'.json', 'ratchet/docs/docs/architecture/renamed.md.json');
+        $sandbox->write('docs/architecture/renamed.md', $this->words(90, 'listed')."\n");
+        $sandbox->commitAll('docs: rename and shorten the page');
+
+        self::assertSame([], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testAFileMovedFromADeletedPageToAPageOnTheTargetBranchIsRefusedAsGrowth(): void
+    {
+        $sandbox = $this->changeOnAMainWithTheGate();
+        $sandbox->write('docs/architecture/other.md', "# Other\n\nShort.\n");
+        $sandbox->commitAll('docs: add another page');
+        $sandbox->git('branch', '--force', 'main', 'HEAD');
+        $sandbox->git('rm', '--quiet', self::LISTED_PAGE);
+        $sandbox->write('docs/architecture/other.md', "# Other\n\n".$this->words(90, 'listed')."\n");
+        $sandbox->git('mv', 'ratchet/docs/'.self::LISTED_PAGE.'.json', 'ratchet/docs/docs/architecture/other.md.json');
+        $sandbox->commitAll('docs: move the paragraph to another page');
+
+        self::assertSame(['ratchet/docs/docs/architecture/other.md.json: paragraph '.$this->key($this->words(90, 'listed')).' of docs/architecture/other.md is not on the target branch\'s list; the list may only shrink, so bring the paragraph within 80 words instead'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testAMovedFileWithAKeyItsOldFileLackedIsRefusedAsGrowth(): void
+    {
+        $sandbox = $this->changeOnAMainWithTheGate();
+        $sandbox->git('rm', '--quiet', self::LISTED_PAGE);
+        $sandbox->write('docs/architecture/renamed.md', $this->words(90, 'listed')."\n\n".$this->words(85, 'grown')."\n");
+        $this->writeList($sandbox, ['docs/architecture/renamed.md' => [$this->key($this->words(90, 'listed')) => 90, $this->key($this->words(85, 'grown')) => 85]]);
+        $sandbox->commitAll('docs: rename the page and add a long paragraph');
+
+        $findings = $sandbox->gateResult($this->gate(), 'main')->findings;
+
+        self::assertCount(2, $findings);
+        self::assertStringStartsWith('ratchet/docs/docs/architecture/renamed.md.json: paragraph '.$this->key($this->words(90, 'listed')).' of docs/architecture/renamed.md is not on the target branch', $findings[0]);
+    }
+
+    public function testANewLinkUnderTheRatchetDirectoryIsRefused(): void
+    {
+        $sandbox = $this->changeOnAMainWithTheGate();
+        $sandbox->symlink('ratchet/docs/docs/link.md.json', 'missing');
+        $sandbox->commitAll('docs: add a link as a page file');
+
+        self::assertSame([DocsRatchetList::malformedFinding('ratchet/docs/docs/link.md.json')], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testALinkUnderTheRatchetDirectoryOnTheTargetBranchIsMalformedThere(): void
+    {
+        $sandbox = $this->changeOnAMainWithTheGate();
+        $sandbox->git('switch', '--quiet', 'main');
+        $sandbox->symlink('ratchet/docs/docs/link.md.json', 'missing');
+        $sandbox->commitAll('docs: add a link as a page file');
+        $sandbox->git('switch', '--quiet', '--create', 'later');
+        $sandbox->run('rm', 'ratchet/docs/docs/link.md.json');
+
+        self::assertSame(['ratchet/docs/docs/link.md.json on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
     public function testAPageRenamedOntoAListedPathKeepsTheEntriesOfThatPath(): void
     {
         $base = DocsRatchetList::fromFiles([
@@ -571,6 +645,23 @@ final class DocsGateTest extends SandboxTestCase
         $renamed = $base->withRenamedPages(['docs/a.md' => 'docs/b.md', 'docs/c.md' => 'docs/d.md']);
 
         self::assertSame(['docs/a.md' => 1600, 'docs/b.md' => 1700], $renamed->pages);
+    }
+
+    public function testARenamedPageIsPairedWithTheOldFileWhoseCountsHold(): void
+    {
+        $base = DocsRatchetList::fromFiles([
+            'ratchet/docs/cleanup.json' => '{"cleanup": "#1"}',
+            'ratchet/docs/docs/a.md.json' => '{"pages": 1600}',
+            'ratchet/docs/docs/b.md.json' => '{"pages": 1700}',
+        ]);
+        $head = DocsRatchetList::fromFiles([
+            'ratchet/docs/cleanup.json' => '{"cleanup": "#1"}',
+            'ratchet/docs/docs/d.md.json' => '{"pages": 1650}',
+        ]);
+        self::assertInstanceOf(DocsRatchetList::class, $base);
+        self::assertInstanceOf(DocsRatchetList::class, $head);
+
+        self::assertSame(['docs/b.md' => 'docs/d.md'], new DocsRenamedPages()->between($base, $head, ['docs/a.md', 'docs/b.md'], ['docs/d.md']));
     }
 
     public function testTheCommittedSampleOfTheSplitListPasses(): void

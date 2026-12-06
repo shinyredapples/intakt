@@ -11,6 +11,8 @@ use SplFileInfo;
 
 final readonly class DocsRatchetFiles
 {
+    private const string LINK_MODE = '120000';
+
     /**
      * @return array<string, string>
      */
@@ -19,8 +21,8 @@ final readonly class DocsRatchetFiles
         $files = [];
         $directory = $root.'/'.rtrim(DocsRatchetList::DIRECTORY, '/');
 
-        foreach (is_dir($directory) && !is_link($directory) ? $this->entriesUnder($directory) : [] as $entry) {
-            $files[substr($entry->getPathname(), strlen($root) + 1)] = (string) file_get_contents($entry->getPathname());
+        foreach (is_dir($directory) && !is_link($directory) ? $this->entriesUnder($directory) : [] as $path => $contents) {
+            $files[substr($path, strlen($root) + 1)] = $contents;
         }
 
         $legacy = $root.'/'.DocsRatchetList::PATH;
@@ -40,7 +42,7 @@ final readonly class DocsRatchetFiles
      */
     public function onBranch(Workspace $workspace, string $mergeBase): array
     {
-        $listed = $workspace->git(['ls-tree', '-r', '-z', '--name-only', $mergeBase, '--', DocsRatchetList::DIRECTORY, DocsRatchetList::PATH]);
+        $listed = $workspace->git(['ls-tree', '-r', '-z', '--format=%(objectmode) %(path)', $mergeBase, '--', DocsRatchetList::DIRECTORY, DocsRatchetList::PATH]);
 
         if (!$listed->succeeded()) {
             throw new ScopeFailure($listed->firstErrorLine());
@@ -48,7 +50,15 @@ final readonly class DocsRatchetFiles
 
         $files = [];
 
-        foreach (array_filter(explode("\0", $listed->output), static fn (string $path): bool => '' !== $path) as $path) {
+        foreach (array_filter(explode("\0", $listed->output), static fn (string $record): bool => '' !== $record) as $record) {
+            [$mode, $path] = explode(' ', $record, 2) + [1 => ''];
+
+            if (self::LINK_MODE === $mode) {
+                $files[$path] = '';
+
+                continue;
+            }
+
             $shown = $workspace->git(['show', $mergeBase.':'.$path]);
 
             if (!$shown->succeeded()) {
@@ -61,41 +71,39 @@ final readonly class DocsRatchetFiles
         return $files;
     }
 
-    // Because a renamed page moves its file (decision 4 of #4464), git's rename detection maps each renamed page's path on the target branch to its new path.
     /**
-     * @return array<string, string>
+     * @param list<string> $paths
+     *
+     * @return list<string>
      *
      * @throws ScopeFailure
      */
-    public function renamedPages(Workspace $workspace, string $mergeBase): array
+    public function presentOnBranch(Workspace $workspace, string $mergeBase, array $paths): array
     {
-        $diff = $workspace->git(['diff', '--name-status', '-z', '--no-color', '--no-ext-diff', '--find-renames', '--diff-filter=R', $mergeBase, '--']);
-
-        if (!$diff->succeeded()) {
-            throw new ScopeFailure($diff->firstErrorLine());
+        if ([] === $paths) {
+            return [];
         }
 
-        $renamed = [];
+        $listed = $workspace->git(['ls-tree', '-r', '-z', '--name-only', $mergeBase, '--', ...$paths]);
 
-        foreach (array_chunk(explode("\0", rtrim($diff->output, "\0")), 3) as $record) {
-            if (3 === count($record) && str_ends_with($record[1], '.md') && str_ends_with($record[2], '.md')) {
-                $renamed[$record[1]] = $record[2];
-            }
+        if (!$listed->succeeded()) {
+            throw new ScopeFailure($listed->firstErrorLine());
         }
 
-        return $renamed;
+        return array_values(array_intersect($paths, explode("\0", $listed->output)));
     }
 
+    // Because the target branch stores a link's target as its contents, a link reads as an empty file here, so it is malformed on both sides alike.
     /**
-     * @return list<SplFileInfo>
+     * @return array<string, string>
      */
     private function entriesUnder(string $directory): array
     {
         $entries = [];
 
         foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS)) as $entry) {
-            if ($entry instanceof SplFileInfo && $entry->isFile() && !$entry->isLink()) {
-                $entries[] = $entry;
+            if ($entry instanceof SplFileInfo && ($entry->isLink() || $entry->isFile())) {
+                $entries[$entry->getPathname()] = $entry->isLink() ? '' : (string) file_get_contents($entry->getPathname());
             }
         }
 
