@@ -10,7 +10,7 @@ Plan task T47. `Plugin/WorkSource` is the contract. `Plugin/GitHubWorkSource` ho
 - `WorkSource::openWork(project)` answers an `OpenWork`, or null for a short listing or a failed read. The Maintainer's flow report reads it ([The Maintainer's flow report](maintainer.md)). It holds:
   - the plan's ready and held tasks as `OpenTask`s: the priority, the trusted waits resolved to tasks (each a `TaskNumber`) through every open pull request of each task as `PullRequestsOfTasks::allOf()` reads them now, and the address of the lowest of them (a `TaskChange`);
   - every open `Milestone` with its number, title, due date and open tasks (each a `TaskNumber`).
-- `WorkSource::openPullRequestCount(project)` answers the number of the project's open pull requests the in-flight limit counts (no draft, none on the branch of an open task without the eligibility label), or null for a short listing or a failed read ([In-flight limit](lanes.md#in-flight-limit)).
+- `WorkSource::openPullRequestCount(project)` answers the number of the project's open pull requests the in-flight limit counts (no draft, none on the branch of a task whose eligibility label an account with write access took off), or null for a short listing or a failed read ([In-flight limit](lanes.md#in-flight-limit)).
 - `WorkSource::failedForGood(project, number, reason)` records that a task failed for good, so the tasks that wait on it are held with that reason.
 
 ## The `eligibility_label` key
