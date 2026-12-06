@@ -89,6 +89,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundOpening;
 use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRoundHandler;
+use Intakt\Core\Review\UseCase\RunReviewRound\StartGateWait;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
@@ -293,7 +294,7 @@ final readonly class RoundFixture
 
     public function worker(EntityManagerInterface $entities, Vendor $vendor, Ledger $ledger): ReviewWithReviewerHandler
     {
-        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger), $this->connectivity, $this->guard(), $this->bus, new JobReviews($this->engine, $this->container->get(JobReviewer::class)), new HeadCheckOfRound($this->checkResults()));
+        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger), $this->connectivity, $this->guard(), new StartGateWait($this->leases($entities, $ledger), $this->bus), new JobReviews($this->engine, $this->container->get(JobReviewer::class)), new HeadCheckOfRound($this->checkResults()));
     }
 
     // The application's store, so a test records a head's check result where the check job records it.
