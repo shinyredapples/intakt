@@ -1831,7 +1831,7 @@ final class BuildTaskTest extends TestCase
         $rows = array_slice($this->stepsIn($ledger), $before);
         self::assertSame(['task', 'mirror', 'clone', 'build_job', 'hand_back_check', 'pre_push_check', 'push'], array_column($rows, 'step'));
         self::assertSame(array_fill(0, 7, 'passed'), array_column($rows, 'outcome'));
-        self::assertCount(1, array_unique(array_column($rows, 'run')));
+        self::assertSame(array_fill(0, 7, $rows[0]['run']), array_column($rows, 'run'));
         self::assertArrayNotHasKey('next', $rows[6]);
         self::assertSame(['feat/task', $this->remoteTip()], [$rows[6]['branch'], $rows[6]['head']]);
     }
@@ -2041,7 +2041,7 @@ final class BuildTaskTest extends TestCase
         return $runner;
     }
 
-    // A first build of task 7 whose pull request is open and sent back; its clone is gone, as a rework names a new folder.
+    // Through a whole first build, because a rework starts from the head and the rows such a build leaves; its clone is removed, because a rework needs a folder that does not exist yet.
     private function sentBack(InMemoryLedger $ledger): string
     {
         $this->runner = $this->committingRunner();

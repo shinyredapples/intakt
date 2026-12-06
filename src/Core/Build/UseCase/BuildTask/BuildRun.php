@@ -35,13 +35,13 @@ final readonly class BuildRun
 
     // After the task, which the start reads and records under the task's lock; a rework ends at the push, because the pull request it reworks is open already and shows the new head (#4396, D3).
     /**
-     * @return list<BuildStep>
+     * @return list<BuildStep::Mirror|BuildStep::Clone|BuildStep::BuildJob|BuildStep::HandBackCheck|BuildStep::PrePushCheck|BuildStep::Push|BuildStep::PullRequest>
      */
     public function stepsAfterTheTask(): array
     {
         $steps = array_slice(BuildStep::cases(), 1);
 
-        return $this->rework instanceof Rework ? array_values(array_filter($steps, static fn (BuildStep $step): bool => BuildStep::PullRequest !== $step)) : $steps;
+        return $this->rework instanceof Rework ? array_filter($steps, static fn (BuildStep $step): bool => BuildStep::PullRequest !== $step) : $steps;
     }
 
     // Because the task's title and body and a parked question are untrusted text, the payload names the task by its number only; check_seconds only in the row of a pre-push check whose job ran, so its presence is what marks a full check run.

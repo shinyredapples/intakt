@@ -139,7 +139,7 @@ final class ReworkOnTheContainerTest extends KernelTestCase
         self::assertSame(['0', '1', '1'], [$fields->text('act_list'), $fields->text('other_reviews'), $fields->text('failed_checks')]);
     }
 
-    // Ends at the task step on the start lock of task 42 that setUp() holds, which only a run of the task the pull request step's row names meets; BuildTaskTest proves the later steps on git.
+    // Only to the task step, because setUp() holds the start lock of task 42, which only a run of the task the pull request step's row names meets; BuildTaskTest proves the later steps on git.
     public function testTheContainersCommandStartsTheReworkRunOfThePullRequestsTask(): void
     {
         $display = $this->rework(7)->getDisplay();

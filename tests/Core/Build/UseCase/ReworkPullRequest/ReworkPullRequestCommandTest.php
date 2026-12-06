@@ -811,24 +811,6 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         parent::tearDown();
     }
 
-    /**
-     * @return list<?string>
-     */
-    private function stepsOfTask(string $task): array
-    {
-        $steps = [];
-
-        foreach ($this->ledger->readOfKind(LedgerEventKind::BuildStepEnded) as $recorded) {
-            $fields = PayloadFields::of($recorded);
-
-            if ($task === $fields->text('task') && 'run-1' !== $fields->text('run')) {
-                $steps[] = $fields->text('step');
-            }
-        }
-
-        return $steps;
-    }
-
     private function finding(string $id): Finding
     {
         return new Finding($id, Severity::P1, 'src/A.php', 3, null, 'Fix the thing.', FixableBy::Builder, false, 'R1', null);
@@ -901,52 +883,6 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         return $tester;
     }
 
-    // The build's own steps behind doubles of their contracts, because BuildTaskTest proves them on git; here only what the command hands the build and what it reports count.
-    private function buildTask(): BuildTask
-    {
-        $routing = self::createStub(BuildRouting::class);
-        $routing->method('tierFor')->willReturn(new TierChoice(Tier::Standard, TierReason::Default));
-        $tiers = self::createStub(TierResolver::class);
-        $tiers->method('resolve')->willReturn(new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
-        $runner = new ScriptedJobRunner($this->folder.'/output', $this->folder.'/received');
-        $builds = new RunBuildJob($tiers, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $runner, new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->folder.'/prompts', new RecordedBuildStops(), new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()));
-        $checkout = self::createStub(BuildCheckout::class);
-        $checkout->method('mirrorOf')->willReturn($this->folder);
-        $checkout->method('makeClone')->willReturnCallback(function (string $project, string $branch): void {
-            $this->clonedBranch = $branch;
-        });
-        $checks = self::createStub(HandBackChecks::class);
-        $checks->method('check')->willReturn(new AcceptedHandBack(null, str_repeat('d', 40), 0));
-        $checkJobs = self::createStub(CheckJobs::class);
-        $checkJobs->method('run')->willReturn(new CheckJobOutcome(CheckVerdict::Passed, log: "ok\n"));
-        $files = new HandBackFile($checkout, new Filesystem(), $this->folder.'/hand-backs');
-        $texts = self::createStub(PullRequestTextRound::class);
-        $texts->method('route')->willReturn(new PullRequestTextOutcome(PullRequestTextVerdict::Passed, 0, new MissingEvidenceItems(), 0));
-        $umbrellas = self::createStub(SplitUmbrellas::class);
-        $umbrellas->method('of')->willReturn(new UmbrellaTasks());
-        $repositories = self::createStub(ConfiguredRepositories::class);
-        $repositories->method('nameOf')->willReturn(null);
-        $admission = new TaskAdmission($this->issues(), $umbrellas, new OpenPullRequestOfTask($this->ledger, $this->openChanges()));
-        $parked = new ParkedTasks(ParkedTaskTable::inMemory(), $this->ledger, self::createStub(ManagerRegistry::class), new MockClock());
-        $branches = $this->branchPush();
-
-        return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($checkout, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $this->ledger, new PushRemoteCheck($repositories), new LockFactory(new InMemoryStore()));
-    }
-
-    // Keeps the branch each push names and fails a test that opens a pull request, because a rework pushes to the one that is open.
-    private function branchPush(): BranchPush
-    {
-        $branches = self::createStub(BranchPush::class);
-        $branches->method('push')->willReturnCallback(function (BranchPushRequest $request): PushedBranch|RefusedPush {
-            $this->pushedBranches[] = $request->branch;
-
-            return null === $this->pushRefusal ? new PushedBranch(str_repeat('e', 40), 'refs/heads/main', changeRecords: 0) : new RefusedPush($this->pushRefusal);
-        });
-        $branches->method('openChange')->willReturnCallback(static fn (): never => self::fail('a rework opened a pull request'));
-
-        return $branches;
-    }
-
     private function decisionOf(CommandTester $tester): string
     {
         return strstr($tester->getDisplay(), "\n", true)."\n";
@@ -1013,6 +949,70 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $requests->method('areAskedOn')->willReturn($this->changesAsked);
 
         return $requests;
+    }
+
+    // The build's own steps behind doubles of their contracts, because BuildTaskTest proves them on git; here only what the command hands the build and what it reports count.
+    private function buildTask(): BuildTask
+    {
+        $routing = self::createStub(BuildRouting::class);
+        $routing->method('tierFor')->willReturn(new TierChoice(Tier::Standard, TierReason::Default));
+        $tiers = self::createStub(TierResolver::class);
+        $tiers->method('resolve')->willReturn(new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
+        $runner = new ScriptedJobRunner($this->folder.'/output', $this->folder.'/received');
+        $builds = new RunBuildJob($tiers, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $runner, new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->folder.'/prompts', new RecordedBuildStops(), new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()));
+        $checkout = self::createStub(BuildCheckout::class);
+        $checkout->method('mirrorOf')->willReturn($this->folder);
+        $checkout->method('makeClone')->willReturnCallback(function (string $project, string $branch): void {
+            $this->clonedBranch = $branch;
+        });
+        $checks = self::createStub(HandBackChecks::class);
+        $checks->method('check')->willReturn(new AcceptedHandBack(null, str_repeat('d', 40), 0));
+        $checkJobs = self::createStub(CheckJobs::class);
+        $checkJobs->method('run')->willReturn(new CheckJobOutcome(CheckVerdict::Passed, log: "ok\n"));
+        $files = new HandBackFile($checkout, new Filesystem(), $this->folder.'/hand-backs');
+        $texts = self::createStub(PullRequestTextRound::class);
+        $texts->method('route')->willReturn(new PullRequestTextOutcome(PullRequestTextVerdict::Passed, 0, new MissingEvidenceItems(), 0));
+        $umbrellas = self::createStub(SplitUmbrellas::class);
+        $umbrellas->method('of')->willReturn(new UmbrellaTasks());
+        $repositories = self::createStub(ConfiguredRepositories::class);
+        $repositories->method('nameOf')->willReturn(null);
+        $admission = new TaskAdmission($this->issues(), $umbrellas, new OpenPullRequestOfTask($this->ledger, $this->openChanges()));
+        $parked = new ParkedTasks(ParkedTaskTable::inMemory(), $this->ledger, self::createStub(ManagerRegistry::class), new MockClock());
+        $branches = $this->branchPush();
+
+        return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($checkout, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $this->ledger, new PushRemoteCheck($repositories), new LockFactory(new InMemoryStore()));
+    }
+
+    // Keeps the branch each push names and fails a test that opens a pull request, because a rework pushes to the one that is open.
+    private function branchPush(): BranchPush
+    {
+        $branches = self::createStub(BranchPush::class);
+        $branches->method('push')->willReturnCallback(function (BranchPushRequest $request): PushedBranch|RefusedPush {
+            $this->pushedBranches[] = $request->branch;
+
+            return null === $this->pushRefusal ? new PushedBranch(str_repeat('e', 40), 'refs/heads/main', changeRecords: 0) : new RefusedPush($this->pushRefusal);
+        });
+        $branches->method('openChange')->willReturnCallback(static fn (): never => self::fail('a rework opened a pull request'));
+
+        return $branches;
+    }
+
+    /**
+     * @return list<?string>
+     */
+    private function stepsOfTask(string $task): array
+    {
+        $steps = [];
+
+        foreach ($this->ledger->readOfKind(LedgerEventKind::BuildStepEnded) as $recorded) {
+            $fields = PayloadFields::of($recorded);
+
+            if ($task === $fields->text('task') && 'run-1' !== $fields->text('run')) {
+                $steps[] = $fields->text('step');
+            }
+        }
+
+        return $steps;
     }
 
     /**
