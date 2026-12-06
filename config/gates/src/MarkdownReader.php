@@ -25,6 +25,16 @@ final readonly class MarkdownReader
         return array_map(fn (string $path): MarkdownPage => $this->page($root, $path), $measured);
     }
 
+    // Because a page's text may come from the target branch instead of the tree, the caller checks that it is valid UTF-8 first.
+    public function pageOf(string $path, string $contents): MarkdownPage
+    {
+        $lines = explode("\n", $contents);
+        $blanked = $this->codeBlocks->blanked($lines);
+
+        // The lines the blanking changed are the fenced code lines, so fences are found only once.
+        return new MarkdownPage($path, $blanked, array_keys(array_diff_assoc($lines, $blanked)));
+    }
+
     private function page(string $root, string $path): MarkdownPage
     {
         $file = $root.'/'.$path;
@@ -40,10 +50,6 @@ final readonly class MarkdownReader
             throw new MarkdownReadFailure($path.' is not valid UTF-8');
         }
 
-        $lines = explode("\n", $contents);
-        $blanked = $this->codeBlocks->blanked($lines);
-
-        // The lines the blanking changed are the fenced code lines, so fences are found only once.
-        return new MarkdownPage($path, $blanked, array_keys(array_diff_assoc($lines, $blanked)));
+        return $this->pageOf($path, $contents);
     }
 }

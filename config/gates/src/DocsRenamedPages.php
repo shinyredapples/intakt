@@ -8,7 +8,7 @@ namespace Intakt\Gates;
 final readonly class DocsRenamedPages
 {
     /**
-     * @param list<string> $treePages
+     * @param array<string, MarkdownPage> $treePages
      */
     public function __construct(
         private DocsRatchetList $base,
@@ -22,7 +22,7 @@ final readonly class DocsRenamedPages
      */
     public function gone(): array
     {
-        return array_values(array_diff($this->base->listedPages(), $this->head->listedPages(), $this->treePages));
+        return array_values(array_diff($this->base->listedPages(), $this->head->listedPages(), array_keys($this->treePages)));
     }
 
     /**
@@ -33,18 +33,21 @@ final readonly class DocsRenamedPages
         return array_values(array_diff($this->head->listedPages(), $this->base->listedPages()));
     }
 
-    // Because a paragraph key is a hash of its text, a moved file whose keys all come from the old file shows that the page moved and did not grow. $newPages are the added pages the target branch has no file of; the result maps old paths to new ones.
+    // Because a paragraph key is a hash of its text, keys that come from the old file or the old page show that the page moved and did not grow. $newPages are the added pages the target branch has no file of, $oldPages the gone pages as the target branch has them; the result maps old paths to new ones.
     /**
-     * @param list<string> $newPages
+     * @param list<string>                $newPages
+     * @param array<string, MarkdownPage> $oldPages
      *
      * @return array<string, string>
      */
-    public function between(array $newPages): array
+    public function between(array $newPages, array $oldPages): array
     {
+        sort($newPages);
         $renamed = [];
 
         foreach ($newPages as $new) {
-            $old = $this->oldPathOf($new, array_values(array_diff($this->gone(), array_keys($renamed))));
+            $candidates = array_values(array_diff($this->gone(), array_keys($renamed)));
+            $old = $this->oldPathOf($new, array_combine($candidates, array_map(static fn (string $old): ?MarkdownPage => $oldPages[$old] ?? null, $candidates)));
 
             if (null !== $old) {
                 $renamed[$old] = $new;
@@ -54,27 +57,34 @@ final readonly class DocsRenamedPages
         return $renamed;
     }
 
-    // An old file whose counts also hold comes first, so that among several candidates the move is not reported as growth by mistake.
+    // Best fit: among the old files whose counts hold, the one with the smallest ceilings comes first, so that one renamed page does not take the ceiling another one needs.
     /**
-     * @param list<string> $candidates
+     * @param array<string, ?MarkdownPage> $candidates
      */
     private function oldPathOf(string $new, array $candidates): ?string
     {
-        $carried = array_values(array_filter($candidates, fn (string $old): bool => $this->carriesEntries($old, $new)));
+        $carried = array_keys(array_filter($candidates, fn (?MarkdownPage $page, string $old): bool => $this->carriesEntries($old, $new, $page), ARRAY_FILTER_USE_BOTH));
         $holding = array_values(array_filter($carried, fn (string $old): bool => $this->countsHold($old, $new)));
+        usort($holding, fn (string $first, string $second): int => $this->ceilingsOf($first) <=> $this->ceilingsOf($second));
+        sort($carried);
 
         return $holding[0] ?? $carried[0] ?? null;
     }
 
-    private function carriesEntries(string $old, string $new): bool
+    private function carriesEntries(string $old, string $new, ?MarkdownPage $oldPage): bool
     {
-        foreach (array_keys($this->head->paragraphs[$new] ?? []) as $key) {
+        $keys = array_keys($this->head->paragraphs[$new] ?? []);
+
+        foreach ($keys as $key) {
             if (null === $this->base->paragraphCeiling($old, (string) $key)) {
                 return false;
             }
         }
 
-        return null === $this->head->pageCeiling($new) || null !== $this->base->pageCeiling($old);
+        $pageCarried = null === $this->head->pageCeiling($new) || null !== $this->base->pageCeiling($old);
+
+        // Because a file with only a page count has no key to compare, the page's own text must show the move.
+        return $pageCarried && ([] !== $keys || $this->textMoved($oldPage, $new));
     }
 
     private function countsHold(string $old, string $new): bool
@@ -86,5 +96,29 @@ final readonly class DocsRenamedPages
         }
 
         return ($this->head->pageCeiling($new) ?? 0) <= ($this->base->pageCeiling($old) ?? 0);
+    }
+
+    /**
+     * @return array{int, int, string}
+     */
+    private function ceilingsOf(string $old): array
+    {
+        return [$this->base->pageCeiling($old) ?? 0, array_sum($this->base->paragraphs[$old] ?? []), $old];
+    }
+
+    // At least half of the new page's paragraphs must occur on the old page, so that an unrelated page cannot take a deleted page's ceiling.
+    private function textMoved(?MarkdownPage $oldPage, string $new): bool
+    {
+        $newKeys = array_unique($this->keysOf($this->treePages[$new] ?? null));
+
+        return null !== $oldPage && [] !== $newKeys && 2 * count(array_intersect($newKeys, $this->keysOf($oldPage))) >= count($newKeys);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function keysOf(?MarkdownPage $page): array
+    {
+        return array_map(static fn (MarkdownParagraph $paragraph): string => $paragraph->key(), $page?->paragraphs() ?? []);
     }
 }

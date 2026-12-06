@@ -23,7 +23,7 @@ final readonly class DocsGate implements Gate
     public function run(Workspace $workspace): GateResult
     {
         $files = $this->files->inTree($workspace->root);
-        $list = DocsRatchetList::fromFiles($files);
+        $list = $this->files->splitOnBranch($workspace) ? DocsRatchetList::fromSplitFiles($files) : DocsRatchetList::fromFiles($files);
 
         if (is_string($list)) {
             return GateResult::failedBecause($this->name(), isset($files[$list]) ? DocsRatchetList::malformedFinding($list) : $list.': missing'.self::SHRINK_ONLY);
@@ -114,7 +114,7 @@ final readonly class DocsGate implements Gate
             $baseFiles = $this->files->onBranch($workspace, $mergeBase);
             // Because the list arrives with its gate, a target branch without one has nothing to compare with.
             $base = [] === $baseFiles ? null : DocsRatchetList::fromFiles($baseFiles);
-            $renamed = $base instanceof DocsRatchetList ? $this->renamedPages($workspace, $mergeBase, new DocsRenamedPages($base, $list, array_keys($pages))) : [];
+            $renamed = $base instanceof DocsRatchetList ? $this->renamedPages($workspace, $mergeBase, new DocsRenamedPages($base, $list, $pages)) : [];
         } catch (ScopeFailure $failure) {
             return ['ratchet/docs on the target branch: unreadable, so the change cannot be compared with it ('.$failure->getMessage().'); fetch the target branch again'];
         }
@@ -134,8 +134,28 @@ final readonly class DocsGate implements Gate
     private function renamedPages(Workspace $workspace, string $mergeBase, DocsRenamedPages $renamed): array
     {
         $added = [] === $renamed->gone() ? [] : $renamed->added();
+        $newPages = array_values(array_diff($added, $this->files->presentOnBranch($workspace, $mergeBase, $added)));
 
-        return $renamed->between(array_values(array_diff($added, $this->files->presentOnBranch($workspace, $mergeBase, $added))));
+        return [] === $newPages ? [] : $renamed->between($newPages, $this->pagesOnBranch($workspace, $mergeBase, $renamed->gone()));
+    }
+
+    /**
+     * @param list<string> $paths
+     *
+     * @return array<string, MarkdownPage>
+     *
+     * @throws ScopeFailure
+     */
+    private function pagesOnBranch(Workspace $workspace, string $mergeBase, array $paths): array
+    {
+        $pages = [];
+
+        // An old page that is not valid UTF-8 has no paragraphs to compare, so a file with only a page count cannot pair with it.
+        foreach (array_filter($this->files->textsOnBranch($workspace, $mergeBase, $paths), static fn (string $text): bool => mb_check_encoding($text, 'UTF-8')) as $path => $text) {
+            $pages[$path] = $this->reader->pageOf($path, $text);
+        }
+
+        return $pages;
     }
 
     private function paragraphFinding(string $path, MarkdownParagraph $paragraph, ?DocsRatchetList $list): string

@@ -660,8 +660,98 @@ final class DocsGateTest extends SandboxTestCase
         ]);
         self::assertInstanceOf(DocsRatchetList::class, $base);
         self::assertInstanceOf(DocsRatchetList::class, $head);
+        $text = $this->page(1501);
+        $reader = $this->gateReader();
 
-        self::assertSame(['docs/b.md' => 'docs/d.md'], new DocsRenamedPages($base, $head, [])->between(['docs/d.md']));
+        $renamed = new DocsRenamedPages($base, $head, ['docs/d.md' => $reader->pageOf('docs/d.md', $text)])->between(
+            ['docs/d.md'],
+            ['docs/a.md' => $reader->pageOf('docs/a.md', $text), 'docs/b.md' => $reader->pageOf('docs/b.md', $text)],
+        );
+
+        self::assertSame(['docs/b.md' => 'docs/d.md'], $renamed);
+    }
+
+    public function testANewGuideWithAPagesOnlyFileDoesNotInheritADeletedGuidesCeiling(): void
+    {
+        $sandbox = $this->changeOnAMainWithGuides(['docs/guide/old.md' => $this->page(1530)], ['docs/guide/old.md' => 1530]);
+        $sandbox->git('rm', '--quiet', 'docs/guide/old.md', 'ratchet/docs/docs/guide/old.md.json');
+        $sandbox->write('docs/guide/new.md', $this->page(1530, 'other'));
+        $sandbox->write('ratchet/docs/docs/guide/new.md.json', '{"pages": 1530}');
+        $sandbox->commitAll('docs: delete one guide and add an unrelated one');
+
+        self::assertSame(['ratchet/docs/docs/guide/new.md.json: page docs/guide/new.md is not on the target branch\'s list; the list may only shrink, so cut the page to at most 1500 words instead'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testAPagesOnlyGuideMovedUnchangedKeepsItsCeiling(): void
+    {
+        $sandbox = $this->changeOnAMainWithGuides(['docs/guide/old.md' => $this->page(1530)], ['docs/guide/old.md' => 1530]);
+        $this->moveGuide($sandbox, 'docs/guide/old.md', 'docs/guide/moved.md');
+        $sandbox->commitAll('docs: move the guide');
+
+        self::assertSame([], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testAMovedPagesOnlyGuideThatKeepsHalfItsParagraphsKeepsItsCeiling(): void
+    {
+        $sandbox = $this->changeOnAMainWithGuides(['docs/guide/old.md' => $this->guide(20, 0)], ['docs/guide/old.md' => 1520]);
+        $this->moveGuide($sandbox, 'docs/guide/old.md', 'docs/guide/moved.md');
+        $sandbox->write('docs/guide/moved.md', $this->guide(10, 10));
+        $sandbox->commitAll('docs: move the guide and rewrite half of it');
+
+        self::assertSame([], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testAMovedPagesOnlyGuideThatKeepsLessThanHalfItsParagraphsIsRefusedAsGrowth(): void
+    {
+        $sandbox = $this->changeOnAMainWithGuides(['docs/guide/old.md' => $this->guide(20, 0)], ['docs/guide/old.md' => 1520]);
+        $this->moveGuide($sandbox, 'docs/guide/old.md', 'docs/guide/moved.md');
+        $sandbox->write('docs/guide/moved.md', $this->guide(9, 11));
+        $sandbox->commitAll('docs: move the guide and rewrite most of it');
+
+        self::assertSame(['ratchet/docs/docs/guide/moved.md.json: page docs/guide/moved.md is not on the target branch\'s list; the list may only shrink, so cut the page to at most 1500 words instead'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testTwoRenamedGuidesWhoseCountsBothHoldEachKeepTheirOwnCeiling(): void
+    {
+        $sandbox = $this->changeOnAMainWithGuides(
+            ['docs/guide/a.md' => $this->page(1700), 'docs/guide/b.md' => $this->page(1600)],
+            ['docs/guide/a.md' => 1700, 'docs/guide/b.md' => 1600],
+        );
+        $this->moveGuide($sandbox, 'docs/guide/a.md', 'docs/guide/d.md');
+        $this->moveGuide($sandbox, 'docs/guide/b.md', 'docs/guide/c.md');
+        $sandbox->commitAll('docs: rename both guides');
+
+        self::assertSame([], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testATreeWithoutTheCleanupFileFailsOnceTheTargetBranchIsSplitEvenWithTheLegacyFile(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $this->writeListedTree($sandbox);
+        $sandbox->write('ratchet/docs.json', $this->legacyJson($this->listedParagraph()));
+        $sandbox->commitAll('chore: start with both layouts');
+        $sandbox->git('switch', '--quiet', '--create', 'change');
+        $sandbox->git('rm', '--quiet', '-r', 'ratchet/docs');
+        $sandbox->commitAll('chore: delete the split list');
+
+        $findings = $sandbox->gateResult($this->gate(), 'main')->findings;
+
+        self::assertCount(1, $findings);
+        self::assertStringStartsWith('ratchet/docs/cleanup.json: missing', $findings[0]);
+    }
+
+    public function testTheLegacyFileIsStillReadWhileTheTargetBranchHasNoSplitFile(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('README.md', "# Shop\n");
+        $sandbox->write(self::LISTED_PAGE, "# Long\n\n".$this->words(90, 'listed')."\n");
+        $sandbox->write('ratchet/docs.json', $this->legacyJson($this->listedParagraph()));
+        $sandbox->commitAll('chore: start with the legacy list');
+        $sandbox->git('switch', '--quiet', '--create', 'change');
+
+        self::assertSame([], $sandbox->gateResult($this->gate(), 'main')->findings);
     }
 
     public function testTheCommittedSampleOfTheSplitListPasses(): void
@@ -743,7 +833,12 @@ final class DocsGateTest extends SandboxTestCase
 
     private function gate(): DocsGate
     {
-        return new DocsGate(new MarkdownReader(new MarkdownCodeBlocks(new FencedCodeBlocks(), new MarkdownListIndents())));
+        return new DocsGate($this->gateReader());
+    }
+
+    private function gateReader(): MarkdownReader
+    {
+        return new MarkdownReader(new MarkdownCodeBlocks(new FencedCodeBlocks(), new MarkdownListIndents()));
     }
 
     /**
@@ -792,6 +887,32 @@ final class DocsGateTest extends SandboxTestCase
         $sandbox->git('switch', '--quiet', '--create', 'change');
 
         return $sandbox;
+    }
+
+    /**
+     * @param array<string, string> $texts
+     * @param array<string, int>    $ceilings
+     */
+    private function changeOnAMainWithGuides(array $texts, array $ceilings): Sandbox
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $this->writeListedTree($sandbox, $ceilings);
+
+        foreach ($texts as $path => $text) {
+            $sandbox->write($path, $text);
+        }
+
+        $sandbox->commitAll('chore: start');
+        $sandbox->git('switch', '--quiet', '--create', 'change');
+
+        return $sandbox;
+    }
+
+    private function moveGuide(Sandbox $sandbox, string $from, string $to): void
+    {
+        $sandbox->git('mv', $from, $to);
+        $sandbox->git('mv', 'ratchet/docs/'.$from.'.json', 'ratchet/docs/'.$to.'.json');
     }
 
     /**
@@ -852,10 +973,22 @@ final class DocsGateTest extends SandboxTestCase
     }
 
     // Because only the page limit is under test, the words go into paragraphs that each stay within the paragraph limit.
-    private function page(int $words): string
+    private function page(int $words, string $word = 'step'): string
     {
-        $paragraphs = array_map(static fn (array $chunk): string => implode(' ', $chunk), array_chunk(array_fill(0, $words - 1, 'step'), 79));
+        $paragraphs = array_map(static fn (array $chunk): string => implode(' ', $chunk), array_chunk(array_fill(0, $words - 1, $word), 79));
 
         return "# Page\n\n".implode("\n\n", $paragraphs)."\n";
+    }
+
+    // Because the share of paragraphs a moved guide keeps is under test, every paragraph has its own text: $kept from the old guide, $rewritten new.
+    private function guide(int $kept, int $rewritten): string
+    {
+        $paragraphs = [];
+
+        for ($index = 0; $index < $kept + $rewritten; ++$index) {
+            $paragraphs[] = $this->words(76, ($index < $kept ? 'kept' : 'new').chr(97 + $index));
+        }
+
+        return implode("\n\n", $paragraphs)."\n";
     }
 }

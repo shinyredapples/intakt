@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
-enum DocsRatchetLayout: string
+enum DocsRatchetLayout
 {
-    case Legacy = 'legacy';
-    case Split = 'split';
+    case Legacy;
+    case Split;
 }

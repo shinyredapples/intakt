@@ -56,14 +56,49 @@ final readonly class DocsRatchetList
      */
     public static function fromFiles(array $files): self|string
     {
-        $pageFiles = array_values(array_filter(array_keys($files), static fn (string $path): bool => str_starts_with($path, self::DIRECTORY) && self::CLEANUP_FILE !== $path));
+        $split = array_filter(array_keys($files), static fn (string $path): bool => str_starts_with($path, self::DIRECTORY));
 
         // Transition: until the list is split into files, a tree without any of them keeps its single file.
-        if ([] === $pageFiles && !isset($files[self::CLEANUP_FILE]) && isset($files[self::PATH])) {
+        if ([] === $split && isset($files[self::PATH])) {
             return self::fromJson($files[self::PATH]) ?? self::PATH;
         }
 
-        return self::fromSplitFiles($files, $pageFiles);
+        return self::fromSplitFiles($files);
+    }
+
+    // Because a change must not bring the single file back once the target branch is split, such a tree is read without the transition.
+    /**
+     * @param array<string, string> $files
+     */
+    public static function fromSplitFiles(array $files): self|string
+    {
+        $cleanup = self::cleanupOf($files[self::CLEANUP_FILE] ?? null);
+
+        if (null === $cleanup) {
+            return self::CLEANUP_FILE;
+        }
+
+        $pageFiles = array_values(array_filter(array_keys($files), static fn (string $path): bool => str_starts_with($path, self::DIRECTORY) && self::CLEANUP_FILE !== $path));
+        sort($pageFiles);
+        $byPage = [];
+
+        foreach ($pageFiles as $path) {
+            $page = self::pageOfFile($path);
+            $file = null === $page ? null : DocsRatchetPageFile::fromJson($files[$path]);
+
+            if (!$file instanceof DocsRatchetPageFile) {
+                return $path;
+            }
+
+            $byPage[$page] = $file;
+        }
+
+        return new self(
+            $cleanup,
+            array_filter(array_map(static fn (DocsRatchetPageFile $file): array => $file->paragraphs, $byPage), static fn (array $paragraphs): bool => [] !== $paragraphs),
+            array_filter(array_map(static fn (DocsRatchetPageFile $file): ?int => $file->pages, $byPage), static fn (?int $pages): bool => null !== $pages),
+            DocsRatchetLayout::Split,
+        );
     }
 
     public static function malformedFinding(string $file): string
@@ -106,40 +141,6 @@ final readonly class DocsRatchetList
     public function pageCeiling(string $page): ?int
     {
         return $this->pages[$page] ?? null;
-    }
-
-    /**
-     * @param array<string, string> $files
-     * @param list<string>          $pageFiles
-     */
-    private static function fromSplitFiles(array $files, array $pageFiles): self|string
-    {
-        $cleanup = self::cleanupOf($files[self::CLEANUP_FILE] ?? null);
-
-        if (null === $cleanup) {
-            return self::CLEANUP_FILE;
-        }
-
-        sort($pageFiles);
-        $byPage = [];
-
-        foreach ($pageFiles as $path) {
-            $page = self::pageOfFile($path);
-            $file = null === $page ? null : DocsRatchetPageFile::fromJson($files[$path]);
-
-            if (!$file instanceof DocsRatchetPageFile) {
-                return $path;
-            }
-
-            $byPage[$page] = $file;
-        }
-
-        return new self(
-            $cleanup,
-            array_filter(array_map(static fn (DocsRatchetPageFile $file): array => $file->paragraphs, $byPage), static fn (array $paragraphs): bool => [] !== $paragraphs),
-            array_filter(array_map(static fn (DocsRatchetPageFile $file): ?int => $file->pages, $byPage), static fn (?int $pages): bool => null !== $pages),
-            DocsRatchetLayout::Split,
-        );
     }
 
     /**

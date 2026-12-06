@@ -34,6 +34,20 @@ final readonly class DocsRatchetFiles
         return $files;
     }
 
+    // Because the comparison with the target branch reports a missing merge base or a failed listing itself, either one reads here as not split.
+    public function splitOnBranch(Workspace $workspace): bool
+    {
+        $mergeBase = $workspace->hasGit() ? $workspace->mergeBase() : null;
+
+        if (null === $mergeBase) {
+            return false;
+        }
+
+        $listed = $workspace->git(['ls-tree', '-r', '-z', '--name-only', $mergeBase, '--', DocsRatchetList::DIRECTORY]);
+
+        return $listed->succeeded() && '' !== $listed->output;
+    }
+
     // Because a failed read must not pass as a missing list, the tree is listed first and only a file it lacks counts as absent.
     /**
      * @return array<string, string>
@@ -91,6 +105,30 @@ final readonly class DocsRatchetFiles
         }
 
         return array_values(array_intersect($paths, explode("\0", $listed->output)));
+    }
+
+    /**
+     * @param list<string> $paths
+     *
+     * @return array<string, string>
+     *
+     * @throws ScopeFailure
+     */
+    public function textsOnBranch(Workspace $workspace, string $mergeBase, array $paths): array
+    {
+        $texts = [];
+
+        foreach ($this->presentOnBranch($workspace, $mergeBase, $paths) as $path) {
+            $shown = $workspace->git(['show', $mergeBase.':'.$path]);
+
+            if (!$shown->succeeded()) {
+                throw new ScopeFailure($shown->firstErrorLine());
+            }
+
+            $texts[$path] = $shown->output;
+        }
+
+        return $texts;
     }
 
     // Because the target branch stores a link's target as its contents, a link reads as an empty file here, so it is malformed on both sides alike.
