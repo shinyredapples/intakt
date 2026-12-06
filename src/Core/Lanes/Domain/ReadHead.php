@@ -6,7 +6,7 @@ namespace Intakt\Core\Lanes\Domain;
 
 use DateTimeImmutable;
 
-// A queued head with what this turn read of its CI: no pending moment means its CI has finished.
+// No pending moment means finished CI, because a pending head always has the moment its wait started.
 final readonly class ReadHead
 {
     private function __construct(

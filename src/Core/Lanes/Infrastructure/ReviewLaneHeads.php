@@ -7,7 +7,6 @@ namespace Intakt\Core\Lanes\Infrastructure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
-use Doctrine\DBAL\Types\Type;
 use Doctrine\DBAL\Types\Types;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -69,7 +68,7 @@ final readonly class ReviewLaneHeads
         );
     }
 
-    // False when the row no longer holds this head or another turn put it in review first.
+    // Conditional, because a push or another turn may have changed the row since it was read: then nothing is written and the caller takes nothing.
     public function takeIntoReview(ReviewLaneHead $head, DateTimeImmutable $at): bool
     {
         $changed = $this->connection->executeStatement(
@@ -104,7 +103,7 @@ final readonly class ReviewLaneHeads
 
     private function momentOf(mixed $value): ?DateTimeImmutable
     {
-        $moment = Type::getType(self::UTC_INSTANT)->convertToPHPValue($value, $this->connection->getDatabasePlatform());
+        $moment = $this->connection->convertToPHPValue($value, self::UTC_INSTANT);
 
         return null === $moment || $moment instanceof DateTimeImmutable ? $moment : throw new LogicException('A stored moment is unreadable.');
     }

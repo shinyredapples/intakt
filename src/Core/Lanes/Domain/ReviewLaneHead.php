@@ -22,7 +22,6 @@ final readonly class ReviewLaneHead
         public string $change,
         #[ORM\Column(length: 64)]
         public string $head,
-        // The head's place in the queue, kept while it waits for CI.
         #[ORM\Column(name: 'queued_at', type: 'utc_datetime_immutable')]
         public DateTimeImmutable $queuedAt,
         // When the lane first read this head's CI as pending, never a run's own start, because a rerun keeps its first attempt's creation time.

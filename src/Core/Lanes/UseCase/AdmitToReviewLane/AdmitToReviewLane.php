@@ -18,7 +18,6 @@ use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Lock\LockFactory;
 
-// One turn of the review lane: every due head's CI is read, the pending ones go back to the queue, and one head is taken into a free review slot (docs/design/05-architecture/08-merge.md#waiting-for-ci).
 final readonly class AdmitToReviewLane
 {
     private const string LOOK_AGAIN_AFTER = '+60 seconds';
@@ -29,13 +28,13 @@ final readonly class AdmitToReviewLane
         private ReviewAdmission $admission,
         private LockFactory $locks,
         private ClockInterface $clock,
-        // Review capacity follows build capacity (docs/design/05-architecture/07-reviews.md).
+        // The build slots, because review capacity follows build capacity (docs/design/05-architecture/07-reviews.md).
         #[Autowire(param: BuildServices::SLOTS)]
         private int $slots,
     ) {
     }
 
-    // The pending heads go back before the lane lock is asked for, so a wait for CI holds neither the lock nor a slot.
+    // The pending heads go back before the lane lock is asked for, so a wait for CI holds neither the lock nor a slot (docs/design/05-architecture/08-merge.md#waiting-for-ci).
     public function __invoke(): ?ReviewLaneHead
     {
         $now = $this->clock->now();
@@ -101,7 +100,7 @@ final readonly class AdmitToReviewLane
         }
     }
 
-    // Tried without waiting: a busy lock means another turn is admitting, and the head stays due for the next turn.
+    // Tried without waiting, because a busy lock means another turn is admitting; the head then stays due for the next turn.
     private function takenUnderTheLaneLock(ReviewLaneHead $head, DateTimeImmutable $now): ?ReviewLaneHead
     {
         $lock = $this->locks->createLock(LanesServices::REVIEW_LANE_LOCK);

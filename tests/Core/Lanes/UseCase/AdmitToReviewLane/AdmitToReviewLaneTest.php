@@ -227,14 +227,14 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->checks = new RecordedChecks([self::PENDING => 'pending', self::GREEN => 'green', self::RED => 'red']);
     }
 
-    private function lane(int $slots = 1): AdmitToReviewLane
-    {
-        return new AdmitToReviewLane($this->heads(), $this->checks, new ReviewAdmission(), $this->locks(), $this->clock, $slots);
-    }
-
     private function queue(string $change, string $head): void
     {
         $this->heads()->queue('alpha', new OpenChange(new ChangeId($change), new CommitId($head), $this->clock->now()), $this->clock->now());
+    }
+
+    private function lane(int $slots = 1): AdmitToReviewLane
+    {
+        return new AdmitToReviewLane($this->heads(), $this->checks, new ReviewAdmission(), $this->locks(), $this->clock, $slots);
     }
 
     /**

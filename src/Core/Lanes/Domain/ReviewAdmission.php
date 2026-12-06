@@ -6,15 +6,14 @@ namespace Intakt\Core\Lanes\Domain;
 
 use DateTimeImmutable;
 
-// Which queued head the review lane takes next (docs/design/05-architecture/08-merge.md#waiting-for-ci).
 final readonly class ReviewAdmission
 {
     // So a slow pipeline is not starved by fast ones.
     public const string ADMITTED_BY_AGE_AFTER = '30 minutes';
 
-    // A head with finished CI always goes before one admitted by age, whatever their order in the queue.
+    // Finished CI always goes before an admission by age, because that head's review can start on a known outcome; the heads come in queue order.
     /**
-     * @param list<ReadHead> $heads in queue order, oldest place first
+     * @param list<ReadHead> $heads
      */
     public function next(array $heads, DateTimeImmutable $now): ?ReadHead
     {

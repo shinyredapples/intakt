@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\Domain;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Intakt\Core\Lanes\Domain\ReadHead;
 use Intakt\Core\Lanes\Domain\ReviewAdmission;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
@@ -66,11 +67,19 @@ final class ReviewAdmissionTest extends TestCase
 
     private function head(string $change, ?string $pendingSince = null): ReviewLaneHead
     {
-        return new ReviewLaneHead('alpha', $change, str_repeat('a', 40), new DateTimeImmutable('2026-12-06T08:00:00+00:00'), null === $pendingSince ? null : new DateTimeImmutable($pendingSince));
+        return new ReviewLaneHead('alpha', $change, str_repeat('a', 40), new DateTimeImmutable('2026-12-06T08:00:00+00:00'), null === $pendingSince ? null : $this->moment($pendingSince));
     }
 
     private function now(): DateTimeImmutable
     {
-        return new DateTimeImmutable(self::NOW);
+        return $this->moment(self::NOW);
+    }
+
+    private function moment(string $atom): DateTimeImmutable
+    {
+        $moment = DateTimeImmutable::createFromFormat(DATE_ATOM, $atom, new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $moment);
+
+        return $moment;
     }
 }
