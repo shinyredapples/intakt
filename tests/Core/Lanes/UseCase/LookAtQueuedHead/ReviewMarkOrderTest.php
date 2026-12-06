@@ -92,7 +92,7 @@ final class ReviewMarkOrderTest extends KernelTestCase
 
     // Runs the newer look whole inside the older look's forge read, which is after the older look started and before it writes.
     /**
-     * @param list<CiRun>      $runs
+     * @param list<CiRun>       $runs
      * @param ?callable(): void $meanwhile
      */
     private function answeringAfter(LookAtQueuedHead $newer, ReviewLaneHead $read, array $runs, ?callable $meanwhile = null): HeadChecks
