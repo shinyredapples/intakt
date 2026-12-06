@@ -11,7 +11,7 @@ The service `Infrastructure\TierPlatform` implements the contract `Contract\Tier
 
 A tier without substitutes (`TierResolver::hasSubstitutes()` false) resolves its own model through `resolve()`, so a disabled provider throws `TierProviderDisabled`; when every account of its provider cools down from a rejected key (`AccountCooldowns::isEveryAccountRejected()`) it throws `Contract\EveryKeyRejected`, an `AuthenticationException` naming only the provider, and when its provider is otherwise out it throws `EveryAccountCoolingDown`.
 
-That `EveryAccountCoolingDown` is made with `EveryAccountCoolingDown::afterFailures()` (`isAfterFailures`) unless `AccountCooldowns::isEveryCoolingAccountLimited()` holds for the provider, so the demo calls a provider rate limited only when its cooling accounts carry the marker of a limit (see [Provider failure cases](provider-failure-cases.md)).
+That `EveryAccountCoolingDown` is made with `EveryAccountCoolingDown::afterFailures()` (`isAfterFailures`) unless the provider's platform reads the wait as limits only (`AccountFailoverPlatform::isWaitingOnlyForLimits()`, else `AccountCooldowns::isEveryCoolingAccountLimited()`), so the demo calls a provider rate limited only when its cooling accounts carry the marker of a limit or only the model's pins cool (see [Provider failure cases](provider-failure-cases.md)).
 
 A tier with substitutes configured (true even when every substitute is on a disabled provider) takes its own model from `configured()` and returns the first whose provider can answer, in this order: the own model, its pinned fallbacks (below), then the other entries of `TierResolver::substitutes()` as listed. A provider can answer when it is not disabled (`isDisabled()`), not every account of it is rejected, and an account is free for that model.
 
@@ -27,7 +27,7 @@ Another model on the own provider is a substitute like any other. On every other
 
 `EveryProviderOut` lists each provider once, by the reason of its first model judged, except the tier's own provider, which is reported with the shortest wait across its pins, unless a later read of it finds every key rejected or the provider disabled, because no wait ends those.
 
-A cooling provider is reported as `ProviderOutage::coolingDown()` only when `isEveryCoolingAccountLimited()` holds for it, else as `ProviderOutage::coolingDownAfterFailures()` (same reason text), so a caller can tell an outage from a rate limit (`NoProviderLeft::isBusyRatherThanOut()`, see [Provider failure cases](provider-failure-cases.md)).
+A cooling provider is reported as `ProviderOutage::coolingDown()` only when that same question holds for the model, else as `ProviderOutage::coolingDownAfterFailures()` (same reason text), so a caller can tell an outage from a rate limit (`NoProviderLeft::isBusyRatherThanOut()`, see [Provider failure cases](provider-failure-cases.md)).
 
 A switch to another provider is logged at info level (`Provider {own} is out, so the review goes to the substitute {substitute}.`); a switch to another model on the own provider names both models instead, because the provider still answers.
 
