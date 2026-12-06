@@ -34,14 +34,14 @@ final class BuildRunTest extends TestCase
 {
     private const string RUN = '0b6f3a52-6c1e-4d0f-9a43-8d2b7e1f5c90';
 
-    #[TestWith([BuildStopCause::NoProgress, 'no_progress'])]
-    #[TestWith([BuildStopCause::RunawayCeiling, 'runaway_ceiling'])]
-    #[TestWith([BuildStopCause::PerTaskTotal, 'per_task_total'])]
-    public function testTheStepPayloadNamesAStopCauseByItsEnumValue(BuildStopCause $cause, string $value): void
+    #[TestWith([BuildStopCause::NoProgress, 'no_progress', 'no_progress'])]
+    #[TestWith([BuildStopCause::RunawayCeiling, 'runaway_ceiling', 'ceiling'])]
+    #[TestWith([BuildStopCause::PerTaskTotal, 'per_task_total', 'ceiling'])]
+    public function testTheStepPayloadNamesAStopCauseByItsEnumValue(BuildStopCause $cause, string $value, string $outcomeCause): void
     {
         $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::of(BuildStep::BuildJob, null, $cause));
 
-        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"build_job","outcome":"passed","failure":null,"stop_cause":"'.$value.'","usage":null}', $payload);
+        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"build_job","outcome":"passed","failure":null,"stop_cause":"'.$value.'","cause":"'.$outcomeCause.'","usage":null}', $payload);
     }
 
     public function testTheStepPayloadOfAStepThatWasNotStoppedHoldsANullStopCause(): void
@@ -110,7 +110,7 @@ final class BuildRunTest extends TestCase
 
         $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofBuildJob(BuildVerdict::NoCommits->reason(), $job));
 
-        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"build_job","outcome":"failed","failure":"'.BuildVerdict::NoCommits->reason().'","stop_cause":"no_progress","usage":{"reading":"read","input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}', $payload);
+        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"build_job","outcome":"failed","failure":"'.BuildVerdict::NoCommits->reason().'","stop_cause":"no_progress","cause":"no_progress","usage":{"reading":"read","input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}', $payload);
     }
 
     public function testTheStepPayloadOfABuildJobWhoseLogWasRefusedNamesWhy(): void
