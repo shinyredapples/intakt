@@ -125,7 +125,7 @@ A step interrupted after the poll read the outage open, and before it wrote `out
 
 `ResumeInTheSameSessionTest` (`persistence` group) runs one reviewer through the real Claude Code and Codex clients on fake CLIs, in a forced order: the network goes while the CLI runs, and a poll while offline starts nothing. The first passing poll starts the CLI once more with `--resume <id>` or `exec ... resume <id>`, in the same working directory and `HOME`. No failure, back-off or install-wide record is written, and the step ends with its verdict.
 
-`PassingCheckReopensStartsTest` puts `ProbedOutageStatus` behind the start gate and never advances the clock: after a step was interrupted offline, a new reviewer and a watcher look are refused, and once the check passes and the poll ends the outage, both start.
+`PassingCheckReopensStartsTest` puts `ProbedOutageStatus` behind the start gate and never advances the clock: after a step was interrupted offline, a new reviewer is refused and the watcher tick looks at no head. Once the check passes and the poll ends the outage, the reviewer starts and the first online tick looks at the due head and starts its round.
 
 ```mermaid
 flowchart TD
