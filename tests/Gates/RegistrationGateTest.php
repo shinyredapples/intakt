@@ -38,8 +38,8 @@ final class RegistrationGateTest extends SandboxTestCase
     private const string RELOAD_DIFFERS = 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: the routes the hook loaded differ from the routes the console lists, so which of them attribute imports loaded cannot be told';
     private const string FIRST_LOAD_UNSEEN = 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: the kernel\'s boot() loaded the routes in the console\'s own kernel, which bin/console keeps in no global variable, so the routes it serves cannot be compared with a second load: keep the kernel or the console application in a variable of bin/console, as Symfony Runtime does, or load no routes in boot()';
     private const string BOOT_LOADS_THE_ROUTES = "public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n    }\n\n    ";
-    private const string BOOT_LOAD_DIFFERS ='the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: the routes a second load gives differ from the routes the kernel\'s boot() loaded, so which of the served routes attribute imports loaded cannot be told';
-    private const string REPLACEMENT ='Route "probe_show_probe" replaces a route an attribute import loaded under the same name, so it is registered in config whatever it repeats or changes: remove the route from config, or give it a name of its own.';
+    private const string BOOT_LOAD_DIFFERS = 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: the routes a second load gives differ from the routes the kernel\'s boot() loaded, so which of the served routes attribute imports loaded cannot be told';
+    private const string REPLACEMENT = 'Route "probe_show_probe" replaces a route an attribute import loaded under the same name, so it is registered in config whatever it repeats or changes: remove the route from config, or give it a name of its own.';
 
     public function testRoutesRegisteredWithTheRouteAttributePassTheGate(): void
     {
@@ -123,9 +123,9 @@ final class RegistrationGateTest extends SandboxTestCase
         $default = $yaml."    defaults:\n        source: config\n";
 
         yield 'another default in YAML' => [false, 'config/routes/probe.yaml', $default];
-        yield 'another default in PHP config' => [false,'config/routes/probe.php', "<?php\nuse Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator;\n\nreturn static function (RoutingConfigurator \$routes): void {\n    \$routes->add('probe_show_probe', '/probe')->controller('".self::CONTROLLER."')->defaults(['source' => 'config']);\n};\n"];
+        yield 'another default in PHP config' => [false, 'config/routes/probe.php', "<?php\nuse Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator;\n\nreturn static function (RoutingConfigurator \$routes): void {\n    \$routes->add('probe_show_probe', '/probe')->controller('".self::CONTROLLER."')->defaults(['source' => 'config']);\n};\n"];
         yield 'an exact repeat' => [false, 'config/routes/probe.yaml', $yaml];
-        yield 'another default after a boot that loaded the routes' => [true,'config/routes/probe.yaml', $default];
+        yield 'another default after a boot that loaded the routes' => [true, 'config/routes/probe.yaml', $default];
     }
 
     public function testASecondImportOfTheSameAttributeClassThatReplacesNothingPassesTheGate(): void
