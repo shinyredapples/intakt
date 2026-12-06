@@ -1,5 +1,13 @@
 # Rework decision
 
+## In short
+
+`intakt:build:rework <project> <number>` decides whether a pull request may be reworked. It checks, in order, that the pull request is open, that this install opened it (its own `created` row, never the forge's author), that its head was sent back by failed CI or a change request, and that it has had fewer than 3 accepted runs.
+
+It records every decision in the ledger and, for an accepted one, assembles the builder's input. It starts no build, and it merges, reviews, labels or schedules nothing; no model takes part.
+
+## Details
+
 Issues #4394 and #4395, parts 1 and 2 of #1817. `intakt:build:rework <project> <number>` decides whether a pull request this install opened may be reworked, counts the accepted runs per pull request, records every decision in the ledger and, for an accepted one, assembles the builder's input (see [The builder input](#the-builder-input)).
 
 It starts no build: the build steps and the push to the same pull request are a later part. Nothing here merges, reviews, labels or schedules anything, and no model takes part.
