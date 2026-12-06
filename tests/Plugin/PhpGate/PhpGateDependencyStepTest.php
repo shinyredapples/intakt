@@ -282,14 +282,14 @@ final class PhpGateDependencyStepTest extends TestCase
         yield 'a checksum that is too short' => ['short sum', [...$pkg, 'dist' => [...$archive, 'shasum' => 'abc']]];
         yield 'archive mirrors' => ['dist mirrors', [...$pkg, 'dist' => [...$archive, 'mirrors' => [['url' => 'https://mirror.invalid/', 'preferred' => true]]]]];
         yield 'source mirrors' => ['source mirrors', [...$pkg, 'dist' => $archive, 'source' => [...$source, 'mirrors' => []]]];
-        yield 'a compress.zlib archive with a valid checksum' => ['zlib', [...$pkg, 'dist' => [...$archive, 'url' => 'compress.zlib:///srv/archives/pkg.zip']]];
+        yield 'a compress.zlib archive with a valid checksum' => ['zlib', [...$pkg, 'dist' => [...$archive, 'url' => 'compress.zlib:///data/archives/pkg.zip']]];
         yield 'a relative archive with a valid checksum' => ['relative', [...$pkg, 'dist' => [...$archive, 'url' => './pkg.zip']]];
-        yield 'an absolute archive path' => ['absolute', [...$pkg, 'dist' => [...$archive, 'url' => '/srv/archives/pkg.zip']]];
+        yield 'an absolute archive path' => ['absolute', [...$pkg, 'dist' => [...$archive, 'url' => '/data/archives/pkg.zip']]];
         yield 'a user@host:path archive' => ['scp archive', [...$pkg, 'dist' => [...$archive, 'url' => 'git@git.invalid:o/pkg.zip']]];
-        yield 'a file archive' => ['file', [...$pkg, 'dist' => [...$archive, 'url' => 'file:///srv/archives/pkg.zip']]];
+        yield 'a file archive' => ['file', [...$pkg, 'dist' => [...$archive, 'url' => 'file:///data/archives/pkg.zip']]];
         yield 'an ssh archive' => ['ssh archive', [...$pkg, 'dist' => [...$archive, 'url' => 'ssh://git.invalid/pkg.zip']]];
-        yield 'a local source path' => ['local source', [...$pkg, 'dist' => $archive, 'source' => [...$source, 'url' => '/srv/repos/pkg.git']]];
-        yield 'a file source' => ['file source', [...$pkg, 'dist' => $archive, 'source' => [...$source, 'url' => 'file:///srv/repos/pkg.git']]];
+        yield 'a local source path' => ['local source', [...$pkg, 'dist' => $archive, 'source' => [...$source, 'url' => '/data/repos/pkg.git']]];
+        yield 'a file source' => ['file source', [...$pkg, 'dist' => $archive, 'source' => [...$source, 'url' => 'file:///data/repos/pkg.git']]];
         yield 'a source with an unknown scheme' => ['ftp source', [...$pkg, 'dist' => $archive, 'source' => [...$source, 'url' => 'ftp://git.invalid/pkg.git']]];
         yield 'a user@host:path source that is not git' => ['scp hg', [...$pkg, 'dist' => $archive, 'source' => ['type' => 'hg', 'url' => 'hg@hg.invalid:o/pkg', 'reference' => $commit]]];
         yield 'a source url that starts with an option' => ['option', [...$pkg, 'dist' => $archive, 'source' => [...$source, 'url' => '-oProxyCommand=x@host:path']]];
@@ -669,7 +669,7 @@ final class PhpGateDependencyStepTest extends TestCase
         yield 'a source install of a package locked without a source' => ['{"packages":[{"name":"fixture/pkg"}]}', ['packages' => [$installed]], 'names no source reference'];
         yield 'a source install that is not git' => [str_replace('"git"', '"hg"', $source), ['packages' => [$installed]], 'not git'];
         yield 'an install path that leaves the vendor folder' => [$source, ['packages' => [[...$installed, 'install-path' => '../fixture/../../outside']]], 'outside the vendor folder'];
-        yield 'an absolute install path' => [$source, ['packages' => [[...$installed, 'install-path' => '/srv/pkg']]], 'outside the vendor folder'];
+        yield 'an absolute install path' => [$source, ['packages' => [[...$installed, 'install-path' => '/data/pkg']]], 'outside the vendor folder'];
         yield 'a source install without a .git' => [$source, ['packages' => [[...$installed, 'install-path' => '../fixture/absent']]], 'has no .git'];
     }
 
