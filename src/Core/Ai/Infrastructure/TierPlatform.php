@@ -10,7 +10,6 @@ use Intakt\Core\Ai\Contract\AiServices;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
 use Intakt\Core\Ai\Contract\EveryProviderOut;
-use Intakt\Core\Ai\Contract\PinnedProvider;
 use Intakt\Core\Ai\Contract\ProviderOutage;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
@@ -130,17 +129,10 @@ final readonly class TierPlatform implements TierInvoker
         return [$own, ...$fallbacks, ...$others];
     }
 
-    // Only a fallback that names another router provider, because an unpinned alias or a routing policy (`:fastest`) may go to the provider whose pin cools.
+    // By ResolvedModel's rule, so the ledger names as a fallback exactly what the selection ranked as one.
     private function isPinnedFallbackOfTheOwnModel(ResolvedModel $own, ResolvedModel $model): bool
     {
-        $pinned = PinnedProvider::pinnedBy($model->model);
-
-        return null !== $pinned && $pinned !== PinnedProvider::pinnedBy($own->model) && $this->isFallbackOfTheOwnModel($own, $model);
-    }
-
-    private function isFallbackOfTheOwnModel(ResolvedModel $own, ResolvedModel $model): bool
-    {
-        return $model !== $own && $model->isTheSameModelAs($own);
+        return $model !== $own && $model->isPinnedFallbackOf($own);
     }
 
     // A provider judged again records no other refused start, so one selection records at most one per provider.
@@ -204,6 +196,11 @@ final readonly class TierPlatform implements TierInvoker
         }
 
         $this->logger->info('Provider {own} is out, so the review goes to the substitute {substitute}.', ['own' => $own->provider->value, 'substitute' => $answering->provider->value]);
+    }
+
+    private function isFallbackOfTheOwnModel(ResolvedModel $own, ResolvedModel $model): bool
+    {
+        return $model !== $own && $model->isTheSameModelAs($own);
     }
 
     // The shortest wait, because the call may go on as soon as any one of the provider's pins frees; an outage without a wait (keys rejected, disabled) holds for the whole provider, so the latest read wins over a wait read before it and is never hidden behind one.

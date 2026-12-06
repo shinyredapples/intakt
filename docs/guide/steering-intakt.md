@@ -94,7 +94,7 @@ An approval always names one exact version. If the change itself is pushed again
 ## Pausing and priorities across projects
 
 - **Pause** a project or the whole install from the dashboard's [admin area](a-tour-of-the-dashboard.md#pausing): running jobs finish, nothing new starts. Every pause ends at a time you choose, or when you resume.
-- **Shares:** with several projects, each gets a share of the week's AI allowance. Setting a project's share to 0 pauses it like the Pause button: running jobs finish, then no builds and no reviews, open pull requests included, until you raise it again.
+- **Shares:** for now a share only decides which project gets a free build slot, counted in builds started this week; 0 keeps it out of build slots. Reviews and pausing open pull requests are not affected yet. The rest is planned ([several projects](several-projects.md)).
 
 ## Labels on a reviewed pull request
 
@@ -104,4 +104,8 @@ When two values of one family (two `model:` labels, say) are present, the one ap
 
 ### The status label of a reviewed pull request
 
-Intakt also puts one status label on a reviewed pull request: `status:in-review` while its round is running or waiting for its verdict to be published, and `status:waiting-on-you` once Intakt has published the verdict and the next move is yours. The label follows Intakt's own record of the round, so it is for reading only. The label is written when the round is queued (as soon as a worker picks up its start message; the write is an attempt) and again right after Intakt publishes a verdict. If you change it, every watcher pass tries to put it back, and the first pass that writes it successfully does. A pass that finds another writer holding the lock, or cannot read the round, leaves the repair to a later pass. When that pass undid something you did, it also posts one comment saying so; if posting that comment fails, Intakt does not retry it, and a failed comment can leave the repair unfinished until a later pass, which posts no comment.
+Intakt also puts one status label on a reviewed pull request: `status:in-review` while its round is running or waiting for its verdict to be published, and `status:waiting-on-you` once Intakt has published the verdict and the next move is yours. The label follows Intakt's own record of the round, so it is for reading only.
+
+The label is written when the round is queued (as soon as a worker picks up its start message; the write is an attempt) and right after Intakt publishes a verdict. If you change it, every watcher pass that starts online tries to put it back, and the first pass that writes it does. A pass that starts offline reconciles nothing.
+
+A pass that finds another writer holding the lock, or cannot read the round, leaves the repair to a later pass. When a pass undid your change, it posts one comment saying so; a failed comment is not retried and can leave the repair unfinished until a later pass, which posts no comment.

@@ -49,13 +49,13 @@ In the sample project of the demo, the reason can also be "the provider was busy
 ## The network is down
 
 - **What you see:** a start is refused ("offline"), or a reviewer shows **Waiting for the network** and its interruptions.
-- **Why:** offline, nothing new starts. Nothing resumes that reviewer yet: its round ends ["no outcome in time"](#the-round-ends-with-no-outcome-in-time).
+- **Why:** offline, nothing new starts or counts as failed. Nothing resumes that reviewer yet: its round ends ["no outcome in time"](#the-round-ends-with-no-outcome-in-time).
 - **What to do:** once online, start the review again. Queued reviewers and the watcher retry themselves.
 
 ## The round ends with "no outcome in time"
 
 - **What you see:** the review ends blocked with the reason "no outcome in time".
-- **Why:** the round did not end within its upper wait. Most often no background worker was running to do the work.
+- **Why:** the round did not end within its upper wait. Most often no background worker was running.
   Rarely, its judging failed and was parked behind more than 500 other messages, so Intakt waited instead of reporting "the judging failed".
 - **What to do:** the container runs its workers for you. Outside it, start one with `php bin/console messenger:consume async`, then review again.
 
