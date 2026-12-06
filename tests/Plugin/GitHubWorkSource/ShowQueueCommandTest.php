@@ -351,10 +351,11 @@ final class ShowQueueCommandTest extends KernelTestCase
         $parts = self::createStub(TaskParts::class);
         $parts->method('isFiledPartOf')->willReturn(true);
 
-        $pullRequests = new PullRequestsOfTasks(new RecordedPullRequestBranches($this->reads), $histories, $accounts, $references);
+        $branches = new RecordedPullRequestBranches($this->reads);
+        $pullRequests = new PullRequestsOfTasks($branches, $histories, $accounts, $references);
         $openWork = new OpenWorkOfPlan($histories, $accounts, $references, self::createStub(IssueCommentReads::class), self::createStub(MilestoneReads::class), $umbrellas, self::createStub(ConfiguredRepositories::class), $pullRequests);
 
-        return new GitHubWorkSource($listing, $histories, $accounts, $references, $this->store, $pullRequests, $openWork, $this->logger, new UmbrellaClosing($umbrellas, $parts, $this->closes, $this->logger));
+        return new GitHubWorkSource($listing, $histories, $accounts, $references, $this->store, $pullRequests, $openWork, $this->logger, new UmbrellaClosing($umbrellas, $parts, $this->closes, $this->logger), ChangesOfRecordedBranches::kindsOf($branches));
     }
 
     /**

@@ -16,6 +16,7 @@ use Intakt\Plugin\GitHubWorkSource\Domain\HeldIssue;
 use Intakt\Plugin\GitHubWorkSource\Domain\IntakePlan;
 use Intakt\Plugin\GitHubWorkSource\Domain\IssueReferences;
 use Intakt\Plugin\GitHubWorkSource\Domain\ItemNotAsPlanned;
+use Intakt\Plugin\GitHubWorkSource\Domain\OpenPullRequestWork;
 use Intakt\Plugin\GitHubWorkSource\Domain\ProjectHeldByAnotherWriter;
 use Intakt\Plugin\GitHubWorkSource\Domain\QueuedIssue;
 use Intakt\Plugin\GitHubWorkSource\Domain\QueueOrder;
@@ -43,6 +44,7 @@ final readonly class GitHubWorkSource implements WorkSource
         private OpenWorkOfPlan $openWork,
         private LoggerInterface $logger,
         private UmbrellaClosing $umbrellas,
+        private KindsOfReworks $kinds,
     ) {
     }
 
@@ -70,9 +72,14 @@ final readonly class GitHubWorkSource implements WorkSource
             return WorkPick::nothing(NothingPicked::ListingIncomplete);
         }
 
+        $kinds = $this->kindsOrNone($project, $reworks);
+        if (null === $kinds) {
+            return WorkPick::nothing(NothingPicked::ListingIncomplete);
+        }
+
         // The order is taken from the reworks read now, because a pull request found only by its branch is not in the plan's order.
         $candidates = array_values(array_filter(
-            QueueOrder::of($plan->ready, $this->numbersOf($reworks)),
+            QueueOrder::of($plan->ready, $kinds),
             static fn (QueuedIssue $issue): bool => !$passedOver->contains($issue->number()),
         ));
 
@@ -91,8 +98,13 @@ final readonly class GitHubWorkSource implements WorkSource
             return WorkQueue::incomplete();
         }
 
+        $kinds = $this->kindsOrNone($project, $reworks);
+        if (null === $kinds) {
+            return WorkQueue::incomplete();
+        }
+
         return WorkQueue::listed(
-            array_map(fn (QueuedIssue $issue): Task => $this->taskOf($issue, $reworks), QueueOrder::of($plan->ready, $this->numbersOf($reworks))),
+            array_map(fn (QueuedIssue $issue): Task => $this->taskOf($issue, $reworks), QueueOrder::of($plan->ready, $kinds)),
             array_map(fn (HeldIssue $held): HeldTask => new HeldTask($this->taskOf($held->issue, $reworks), $held->reason), $plan->held),
         );
     }
@@ -144,14 +156,21 @@ final readonly class GitHubWorkSource implements WorkSource
         }
     }
 
+    // Nothing rather than a guessed kind, because an open pull request taken for other work would be picked behind a sent back one.
     /**
      * @param array<int, BranchPullRequest> $reworks
      *
-     * @return array<int, int>
+     * @return array<int, OpenPullRequestWork>|null
      */
-    private function numbersOf(array $reworks): array
+    private function kindsOrNone(string $project, array $reworks): ?array
     {
-        return array_map(static fn (BranchPullRequest $pull): int => $pull->number, $reworks);
+        try {
+            return $this->kinds->of($project, $reworks);
+        } catch (ForgeReadFailed|ForgeRateLimited $failure) {
+            $this->logger->warning('The work on the open pull requests of project {project} could not be ranked, so nothing is picked or shown: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return null;
+        }
     }
 
     /**

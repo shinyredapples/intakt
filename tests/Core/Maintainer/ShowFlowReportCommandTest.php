@@ -57,6 +57,7 @@ use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Plugin\GitHubForge\ScriptedIssue;
+use Intakt\Tests\Plugin\GitHubWorkSource\ChangesOfRecordedBranches;
 use Intakt\Tests\Plugin\GitHubWorkSource\Issues;
 use Intakt\Tests\Plugin\GitHubWorkSource\RecordedIssueReads;
 use Intakt\Tests\Plugin\GitHubWorkSource\RecordedPullRequestBranches;
@@ -433,7 +434,7 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         $openWork = new OpenWorkOfPlan($histories, $accounts, $references, $comments, $milestones, $umbrellas, $repositories, $pullRequests);
         $closing = new UmbrellaClosing($umbrellas, self::createStub(TaskParts::class), new RecordedTaskCloses(), $this->logger);
 
-        return new GitHubWorkSource($listing, $histories, $accounts, $references, $this->store, $pullRequests, $openWork, $this->logger, $closing);
+        return new GitHubWorkSource($listing, $histories, $accounts, $references, $this->store, $pullRequests, $openWork, $this->logger, $closing, ChangesOfRecordedBranches::kindsOf($this->branches));
     }
 
     private function show(WorkSource $source, float $urgentShare = self::THIRD, ?ParkedQuestions $parked = null): CommandTester

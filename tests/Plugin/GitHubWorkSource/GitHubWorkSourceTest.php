@@ -1169,7 +1169,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
         $pullRequests = new PullRequestsOfTasks($this->branches, $histories, $accounts, new IssueReferences());
         $openWork = new OpenWorkOfPlan($histories, $accounts, new IssueReferences(), self::createStub(IssueCommentReads::class), self::createStub(MilestoneReads::class), $umbrellas, self::createStub(ConfiguredRepositories::class), $pullRequests);
 
-        return new GitHubWorkSource($listing, $histories, $accounts, new IssueReferences(), $this->store, $pullRequests, $openWork, $this->logger, new UmbrellaClosing($umbrellas, $parts, $this->closes, $this->logger));
+        return new GitHubWorkSource($listing, $histories, $accounts, new IssueReferences(), $this->store, $pullRequests, $openWork, $this->logger, new UmbrellaClosing($umbrellas, $parts, $this->closes, $this->logger), ChangesOfRecordedBranches::kindsOf($this->branches));
     }
 
     private function finishedSplit(int $umbrella, int ...$parts): void

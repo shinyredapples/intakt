@@ -23,7 +23,7 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 // Serves recorded pull requests, their CI runs and their authors' trust to an install in the test environment, so the journeys and the evidence of a tick need no GitHub; GitHubWatchReads and GitHubAuthorTrust serve an installed instance.
 /**
- * @phpstan-type Pull array{number: int, head: array{sha: string}, updated_at: string, author_trusted?: bool}
+ * @phpstan-type Pull array{number: int, html_url?: string, head: array{sha: string}, updated_at: string, author_trusted?: bool}
  * @phpstan-type Run array{name: string, event: string, head_sha: string, created_at: string, status: string, conclusion: string|null}
  */
 final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, AuthorTrust
@@ -42,7 +42,7 @@ final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, Au
             return OpenChangeListing::unchanged();
         }
 
-        $open = array_map(fn (array $pull): OpenChange => new OpenChange(new ChangeId((string) $pull['number']), new CommitId($pull['head']['sha']), $this->momentOf($pull['updated_at'])), $this->read()['pulls']);
+        $open = array_map(fn (array $pull): OpenChange => new OpenChange(new ChangeId($pull['html_url'] ?? (string) $pull['number']), new CommitId($pull['head']['sha']), $this->momentOf($pull['updated_at'])), $this->read()['pulls']);
 
         return OpenChangeListing::listed($open, $current);
     }

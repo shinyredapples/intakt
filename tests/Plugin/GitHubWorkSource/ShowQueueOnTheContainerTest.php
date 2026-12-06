@@ -82,7 +82,7 @@ use Symfony\Component\HttpKernel\KernelInterface;
 #[UsesClass(SizingRecords::class)]
 final class ShowQueueOnTheContainerTest extends KernelTestCase
 {
-    private const array VARIABLES = ['INTAKT_CONFIG', 'BUILD_RECORDING'];
+    private const array VARIABLES = ['INTAKT_CONFIG', 'BUILD_RECORDING', 'WATCHER_RECORDING', 'REWORK_RECORDING'];
 
     private string $file = '';
 
@@ -198,6 +198,9 @@ final class ShowQueueOnTheContainerTest extends KernelTestCase
         new Filesystem()->dumpFile($this->file, $contents);
         $_SERVER['INTAKT_CONFIG'] = $_ENV['INTAKT_CONFIG'] = $this->file;
         $_SERVER['BUILD_RECORDING'] = $_ENV['BUILD_RECORDING'] = __DIR__.'/Fixtures/'.$recording;
+        $_SERVER['REWORK_RECORDING'] = $_ENV['REWORK_RECORDING'] = __DIR__.'/Fixtures/no_ci_runs.json';
+        // The open changes the forge lists for the pull requests of that recording, none sent back.
+        $_SERVER['WATCHER_RECORDING'] = $_ENV['WATCHER_RECORDING'] = __DIR__.'/Fixtures/watch_'.$recording;
         // Keyed by the content, because the path changes per test while the content is the only build input this class sets.
         $this->containers?->useFor([$contents]);
         $kernel = self::bootKernel();

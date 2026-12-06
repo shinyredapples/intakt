@@ -56,7 +56,7 @@ final readonly class IntakeRules
             $held[] = new HeldIssue($task, $reason);
         }
 
-        $ready = QueueOrder::of($ready, $pullRequests);
+        $ready = QueueOrder::of($ready, array_map(static fn (int $pullRequest): OpenPullRequestWork => OpenPullRequestWork::Other, $pullRequests));
 
         $openPullRequests = array_map(static fn (QueuedIssue $item): int => $item->number(), array_values(array_filter($items, static fn (QueuedIssue $item): bool => $item->isPullRequest())));
 

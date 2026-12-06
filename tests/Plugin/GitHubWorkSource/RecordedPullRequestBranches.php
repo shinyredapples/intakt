@@ -43,6 +43,15 @@ final class RecordedPullRequestBranches implements PullRequestBranches
             throw $this->failure;
         }
 
+        return $this->listed();
+    }
+
+    // Without counting or failing, for a double that stands in for another read of the forge.
+    /**
+     * @return list<BranchPullRequest>
+     */
+    public function listed(): array
+    {
         $pulls = array_filter($this->issues->lastListed, fn (ListedIssue $issue): bool => $issue->isPullRequest && !in_array($issue->number, $this->leftOut, true));
         ksort($pulls);
 
