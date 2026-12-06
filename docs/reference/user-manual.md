@@ -1040,7 +1040,9 @@ A new PHPStan rule can be switched on before the code is clean: the violations i
 
 The `docs` gate keeps the documentation readable. A paragraph in `README.md` or under `docs/` may hold at most 80 words, and a page under `docs/user/` or `docs/guide/` at most 1500 words. A finding names the file, the line for a paragraph, and the limit, and says how to fix it: split the paragraph or page, or cut words.
 
-Paragraphs and pages that were already too long are listed in `ratchet/docs/`, a list apart from the PHPStan ratchet lists above. It holds one JSON file per listed page, at the page's path plus `.json` (`ratchet/docs/docs/guide/long.md.json`), so two changes to different pages do not conflict. `ratchet/docs/cleanup.json` names the cleanup issue, such as `"cleanup": "#4053"`. The list may only shrink: a new file or entry, a higher count or another cleanup issue fails. Delete a page's file when no entry is left, and move it when the page is renamed. Deleting `cleanup.json` fails; a list of only `cleanup.json` is valid. Until the list is split into files, `ratchet/docs.json` is still read.
+Paragraphs and pages that were already too long are listed in `ratchet/docs/`, a list apart from the PHPStan ratchet lists above. It holds one JSON file per listed page, at the page's path plus `.json` (`ratchet/docs/docs/guide/long.md.json`), so two changes to different pages do not conflict. `ratchet/docs/cleanup.json` names the cleanup issue, such as `"cleanup": "#4053"`.
+
+The list may only shrink: a new file or entry, a higher count or another cleanup issue fails. Delete a page's file when no entry is left, and move it when the page is renamed. Deleting `cleanup.json` fails; a list of only `cleanup.json` is valid. Until the list is split into files, `ratchet/docs.json` is still read.
 
 A paragraph is listed by a hash of its text after each run of whitespace is collapsed to one space. Rewrapping its lines or changing its spacing keeps its allowance. Changing its words makes it new, so it must then meet the limit, and so does a second copy of a listed paragraph on the same page.
 
