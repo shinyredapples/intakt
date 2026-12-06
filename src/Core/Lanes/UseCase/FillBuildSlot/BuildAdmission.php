@@ -36,7 +36,13 @@ final readonly class BuildAdmission
         return $this->isHeld() || (!$this->cap->admitsABuildBeside($this->tasks->headsInFlight()) && $this->slots->holdABuildPastTheReviewCap());
     }
 
-    // Called inside the claim's transaction after the admission lock, so two slots never pass on one reading; the mark of an urgent build past the cap is written in that transaction and rolled back with the claim. Null admits the task. Held stops every slot, while Capped refuses only this task, because urgent work further down a project's list may still start past the cap.
+    // Read before a normal task is claimed, so a full cap neither records nor claims normal work and the walk looks only for urgent work; refusal() decides again under the admission lock.
+    public function admitsOnlyUrgentWork(): bool
+    {
+        return !$this->cap->admitsABuildBeside($this->tasks->headsInFlight());
+    }
+
+    // Called inside the claim's transaction after the admission lock, so two slots never pass on one reading; the mark of an urgent build past the cap is written in that transaction and rolled back with the claim. Null admits the task. Held stops every slot (a pause, a drain, or a full cap with its one urgent build already past it), while Capped refuses only this normal task, because urgent work may still start past the cap.
     public function refusal(int $slot, Task $task): ?Claim
     {
         if ($this->isHeld()) {
@@ -47,7 +53,11 @@ final readonly class BuildAdmission
             return null;
         }
 
-        if (!$task->isUrgent() || $this->slots->holdABuildPastTheReviewCap()) {
+        if ($this->slots->holdABuildPastTheReviewCap()) {
+            return Claim::Held;
+        }
+
+        if (!$task->isUrgent()) {
             return Claim::Capped;
         }
 

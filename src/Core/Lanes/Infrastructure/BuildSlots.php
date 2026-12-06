@@ -49,9 +49,9 @@ final readonly class BuildSlots
     public function claim(int $number, Branch $branch, int $task): bool
     {
         $changed = $this->connection->executeStatement(
-            'UPDATE build_slot SET task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?), project = ?, branch = ?, past_review_cap = ? WHERE number = ? AND task IS NULL',
-            [$branch->project, $task, $branch->project, $branch->name, false, $number],
-            [Types::STRING, Types::INTEGER, Types::STRING, Types::STRING, Types::BOOLEAN, Types::BIGINT],
+            'UPDATE build_slot SET task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?), project = ?, branch = ?, past_review_cap_task = NULL WHERE number = ? AND task IS NULL',
+            [$branch->project, $task, $branch->project, $branch->name, $number],
+            [Types::STRING, Types::INTEGER, Types::STRING, Types::STRING, Types::BIGINT],
         );
 
         return 1 === $changed;
@@ -61,24 +61,24 @@ final readonly class BuildSlots
     public function release(int $number, string $project, int $task): bool
     {
         $changed = $this->connection->executeStatement(
-            'UPDATE build_slot SET task = NULL, project = NULL, branch = NULL, past_review_cap = ? WHERE number = ? AND task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?)',
-            [false, $number, $project, $task],
-            [Types::BOOLEAN, Types::BIGINT, Types::STRING, Types::INTEGER],
+            'UPDATE build_slot SET task = NULL, project = NULL, branch = NULL, past_review_cap_task = NULL WHERE number = ? AND task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?)',
+            [$number, $project, $task],
+            [Types::BIGINT, Types::STRING, Types::INTEGER],
         );
 
         return 1 === $changed;
     }
 
-    // Written inside the claim's transaction, so the mark and the claim commit or roll back together.
+    // Written inside the claim's transaction, so the mark and the claim commit or roll back together. The mark names the task the slot holds now.
     public function markPastTheReviewCap(int $number): void
     {
-        $this->connection->executeStatement('UPDATE build_slot SET past_review_cap = ? WHERE number = ?', [true, $number], [Types::BOOLEAN, Types::BIGINT]);
+        $this->connection->executeStatement('UPDATE build_slot SET past_review_cap_task = task WHERE number = ?', [$number], [Types::BIGINT]);
     }
 
-    // Only an occupied slot counts, and a claim clears the mark, because the release before this column existed frees a slot without clearing it (after a rollback of the image).
+    // Only a slot still holding the task its mark names counts, because the release before this column existed frees and claims a slot without touching the mark (after a rollback of the image), and a claim clears it, so a mark left behind never comes back to its task.
     public function holdABuildPastTheReviewCap(): bool
     {
-        return false !== $this->connection->fetchOne('SELECT 1 FROM build_slot WHERE past_review_cap = ? AND task IS NOT NULL', [true], [Types::BOOLEAN]);
+        return false !== $this->connection->fetchOne('SELECT 1 FROM build_slot WHERE task IS NOT NULL AND past_review_cap_task = task');
     }
 
     // Slot 1's row is the admission lock, because every claim of any slot must wait for the claim before it to commit its start before it reads the standing. PostgreSQL, MySQL and MariaDB lock the row until the transaction ends. SQLite has no FOR UPDATE (DBAL refuses it, and the ORM's row lock writes none there either) and needs none, because the claim that follows takes the database's write lock as the transaction's first statement.

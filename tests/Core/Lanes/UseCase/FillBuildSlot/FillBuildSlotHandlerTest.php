@@ -8,7 +8,6 @@ use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Budget\Contract\SharedHold;
@@ -40,6 +39,7 @@ use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
+use Intakt\Plugin\WorkSource\Contract\WorkQueue;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Budget\HoldsInMemory;
@@ -66,6 +66,7 @@ use ValueError;
 #[CoversClass(Walk::class)]
 #[CoversClass(ProjectsWithAShare::class)]
 #[UsesClass(Task::class)]
+#[UsesClass(WorkQueue::class)]
 #[CoversClass(BuildSlots::class)]
 #[CoversClass(LaneTasks::class)]
 #[CoversClass(BuildSlot::class)]
@@ -623,7 +624,53 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->fill(1, [7]);
 
         self::assertSame([], $this->heldBySlots());
-        self::assertSame(['waiting'], $this->placesOf(7));
+        self::assertSame(['unseen'], $this->placesOf(7));
+    }
+
+    // A full cap is the state the cap exists for, so a fill then reads each project's queue once and asks the source only for its urgent work, instead of asking for and recording every normal task in turn.
+    public function testAFullReviewCapAsksAProjectOfNormalTasksOnceForItsQueueAndRecordsNone(): void
+    {
+        $this->headsInFlight(HeadWait::ForReviewer, HeadWait::InReview);
+        $asked = 0;
+        $listed = 0;
+        $tasks = $this->tasksNumbered(...range(1, 30));
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, PassedOverTasks $passedOver) use ($tasks, &$asked): WorkPick {
+            ++$asked;
+            $next = array_find($tasks, static fn (Task $task): bool => !$passedOver->contains($task->number));
+
+            return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
+        });
+        $source->method('queue')->willReturnCallback(static function () use ($tasks, &$listed): WorkQueue {
+            ++$listed;
+
+            return WorkQueue::listed($tasks, []);
+        });
+
+        $this->fillFrom(1, $source);
+
+        self::assertSame([2, 1], [$asked, $listed]);
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame(0, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM lane_task WHERE task < 100'));
+    }
+
+    public function testAQueueListedShortUnderAFullReviewCapLeavesTheSlotFreeAfterOneMorePick(): void
+    {
+        $this->headsInFlight(HeadWait::ForReviewer, HeadWait::InReview);
+        $asked = 0;
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static function () use (&$asked): WorkPick {
+            ++$asked;
+
+            return WorkPick::picked(new Task(7, 'Task 7', null, null));
+        });
+        $source->method('queue')->willReturn(WorkQueue::incomplete());
+
+        $this->fillFrom(1, $source);
+
+        self::assertSame(2, $asked);
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame(['unseen'], $this->placesOf(7));
     }
 
     public function testAReviewCapOneHeadShortOfFullAdmitsANormalTask(): void
@@ -729,7 +776,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->fillFrom(1, $this->source([new Task(7, 'Rework', 70, 'issue/7'), $this->urgent(8)]));
 
         self::assertEquals([8], $this->heldBySlots());
-        self::assertSame(['waiting', 'building'], $this->placesOf(7, 8));
+        self::assertSame(['unseen', 'building'], $this->placesOf(7, 8));
         self::assertSame([true], $this->pastTheReviewCap());
     }
 
@@ -756,10 +803,27 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertEquals([8], $this->heldBySlots());
     }
 
-    public function testAClaimClearsAMarkLeftOnItsFreedSlot(): void
+    // The release before the mark existed claims a slot without touching it, so the mark names the task it was written for, and a slot that holds another task holds no build past the cap.
+    public function testAnOrdinaryTaskTheOlderReleaseClaimedOnAMarkedSlotDoesNotHoldTheNextUrgentTaskAtTheReviewCap(): void
+    {
+        $this->headsInFlight(HeadWait::ForReviewer, HeadWait::InReview);
+        $this->fillFrom(1, $this->source([$this->urgent(7)]));
+        $this->connection()->executeStatement("UPDATE lane_task SET state = 'parked' WHERE task = 7");
+        $this->tasks()->record('demo', 8);
+        $this->connection()->executeStatement("UPDATE lane_task SET state = 'building' WHERE task = 8");
+        $this->connection()->executeStatement("UPDATE build_slot SET task = (SELECT id FROM lane_task WHERE task = 8), branch = 'issue/8' WHERE number = 1");
+
+        $this->fillFrom(2, $this->source([$this->urgent(9)]));
+
+        self::assertEquals([8, 9], $this->heldBySlots());
+        self::assertSame([false, true], $this->pastTheReviewCap());
+    }
+
+    public function testAClaimClearsAMarkLeftOnItsFreedSlotForTheTaskItTakes(): void
     {
         $this->slots()->open(1);
-        $this->connection()->executeStatement('UPDATE build_slot SET past_review_cap = ? WHERE number = 1', [true], [Types::BOOLEAN]);
+        $this->tasks()->record('demo', 7);
+        $this->connection()->executeStatement('UPDATE build_slot SET past_review_cap_task = (SELECT id FROM lane_task WHERE task = 7) WHERE number = 1');
 
         $this->fill(1, [7]);
 
@@ -827,6 +891,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
 
             return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
         });
+        $source->method('queue')->willReturn(WorkQueue::listed($tasks, []));
 
         return $source;
     }
@@ -935,6 +1000,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
 
             return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
         });
+        $source->method('queue')->willReturnCallback(static fn (string $project): WorkQueue => WorkQueue::listed($byProject[$project] ?? [], []));
 
         return $source;
     }

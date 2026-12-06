@@ -135,7 +135,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
 
         self::assertTrue($refused);
         self::assertEquals([7], $this->heldBySlots());
-        self::assertEquals([1, 0], $this->first->fetchFirstColumn('SELECT past_review_cap FROM build_slot ORDER BY number'));
+        self::assertEquals([1, 0], $this->first->fetchFirstColumn('SELECT CASE WHEN past_review_cap_task = task THEN 1 ELSE 0 END FROM build_slot ORDER BY number'));
     }
 
     // Forced order: slot 2 takes task 8 of pull request 42 and commits between slot 1's pick of task 7 (the same pull request) and slot 1's claim, so slot 1 loses that claim to the branch index and takes task 9.

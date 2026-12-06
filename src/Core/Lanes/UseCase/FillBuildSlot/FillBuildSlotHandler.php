@@ -31,9 +31,6 @@ final readonly class FillBuildSlotHandler
 {
     private const int CLAIMS_REFUSED_AT_MOST = 3;
 
-    // A task the review cap refuses is passed over like a lost one, so the project's urgent work further down its list can still start past the cap.
-    private const array CLAIMS_PASSING_THE_TASK_OVER = [Claim::Lost, Claim::Capped];
-
     /**
      * @param array<int|string, int> $shares
      */
@@ -161,6 +158,8 @@ final readonly class FillBuildSlotHandler
         $passedOver = $walk->passedOverBy($project);
         $task = $walk->firstPickOf($project);
 
+        $onlyUrgent = false;
+
         while ($this->slots->isFree($walk->slot)) {
             // A source that offers a passed-over task again would loop for ever, so the project offers nothing instead.
             if (!$task instanceof Task || $passedOver->contains($task->number)) {
@@ -171,16 +170,43 @@ final readonly class FillBuildSlotHandler
                 return $walk->steppingAside($project, $task, $passedOver);
             }
 
-            $claim = $this->claimed(new FillBuildSlot($project, $walk->slot), $task, $walk);
-            if (!in_array($claim, self::CLAIMS_PASSING_THE_TASK_OVER, true)) {
+            $claim = $this->capRefuses($task) ? Claim::Capped : $this->claimed(new FillBuildSlot($project, $walk->slot), $task, $walk);
+            // A normal task offered while only urgent work is looked for is one the queue did not list, so the project offers no urgent work.
+            if (Claim::Capped === $claim && $onlyUrgent) {
+                return Claim::Lost;
+            }
+
+            if (Claim::Capped === $claim) {
+                $onlyUrgent = true;
+                $passedOver = $this->passingOverNormalWorkOf($project, $passedOver->with($task->number));
+            } elseif (Claim::Lost === $claim) {
+                $passedOver = $passedOver->with($task->number);
+            } else {
                 return $claim;
             }
 
-            $passedOver = $passedOver->with($task->number);
             $task = $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task;
         }
 
         return Claim::Taken;
+    }
+
+    // Read outside the claim, so a full cap records and claims no normal task; the claim's refusal() still decides under the admission lock.
+    private function capRefuses(Task $task): bool
+    {
+        return !$task->isUrgent() && $this->admission->admitsOnlyUrgentWork();
+    }
+
+    // One listing of the queue passes over every normal task at once, so the next pick is the project's urgent work (still through nextWork() and its checks), and a full cap costs one listing and one pick per project instead of a pick and a record per task. A listing that came back short passes over nothing more, and the normal task picked again ends the project's turn.
+    private function passingOverNormalWorkOf(string $project, PassedOverTasks $passedOver): PassedOverTasks
+    {
+        foreach ($this->workSource->queue($project)->ready() as $task) {
+            if (!$task->isUrgent()) {
+                $passedOver = $passedOver->with($task->number);
+            }
+        }
+
+        return $passedOver;
     }
 
     // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal.

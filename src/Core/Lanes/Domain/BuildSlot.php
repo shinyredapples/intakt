@@ -25,8 +25,9 @@ final readonly class BuildSlot
         private ?string $project = null,
         #[ORM\Column(length: 255, nullable: true)]
         private ?string $branch = null,
-        #[ORM\Column(name: 'past_review_cap', options: ['default' => false])]
-        private bool $pastReviewCap = false,
+        // The task the mark was written for, not a flag, because the release before the mark existed claims a slot without touching it (after a rollback of the image): only a slot still holding that task holds a build past the cap.
+        #[ORM\Column(name: 'past_review_cap_task', type: 'uuid', nullable: true)]
+        private ?Uuid $pastReviewCapTask = null,
     ) {
     }
 
@@ -52,6 +53,6 @@ final readonly class BuildSlot
 
     public function isPastTheReviewCap(): bool
     {
-        return $this->pastReviewCap;
+        return $this->task instanceof Uuid && $this->task->equals($this->pastReviewCapTask);
     }
 }

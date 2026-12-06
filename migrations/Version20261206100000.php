@@ -9,6 +9,7 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\DBAL\Schema\TableDiff;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\Migrations\AbstractMigration;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 
 final class Version20261206100000 extends AbstractMigration
 {
@@ -28,7 +29,7 @@ final class Version20261206100000 extends AbstractMigration
         }
 
         $slots = $schema->getTable('build_slot');
-        $pastTheCap = Column::editor()->setUnquotedName('past_review_cap')->setTypeName(Types::BOOLEAN)->setDefaultValue(false)->create();
+        $pastTheCap = Column::editor()->setUnquotedName('past_review_cap_task')->setTypeName(UuidType::NAME)->setNotNull(false)->create();
 
         foreach ($this->platform->getAlterTableSQL(new TableDiff($slots, addedColumns: [$pastTheCap])) as $sql) {
             $this->addSql($sql);
@@ -45,7 +46,7 @@ final class Version20261206100000 extends AbstractMigration
 
         $slots = $schema->getTable('build_slot');
 
-        foreach ($this->platform->getAlterTableSQL(new TableDiff($slots, droppedColumns: [$slots->getColumn('past_review_cap')])) as $sql) {
+        foreach ($this->platform->getAlterTableSQL(new TableDiff($slots, droppedColumns: [$slots->getColumn('past_review_cap_task')])) as $sql) {
             $this->addSql($sql);
         }
     }
