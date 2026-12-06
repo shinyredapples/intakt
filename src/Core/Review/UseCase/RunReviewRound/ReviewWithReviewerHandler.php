@@ -120,13 +120,9 @@ final readonly class ReviewWithReviewerHandler
             $this->leases->handBack($reviewer);
 
             throw ReviewerMovesToAnotherAccount::now();
-        } catch (VerdictUnreadable $unreadable) {
-            $this->leases->recordFailure($reviewer, $unreadable->keySafeInWords() ?? $unreadable::class);
-
-            return;
-            // A failure whatever the probes say, because a job that timed out or failed ended for a reason Intakt saw itself, so it is never taken for an outage and never retried.
-        } catch (ReviewJobFailed $failed) {
-            $this->leases->recordFailure($reviewer, $failed->keySafeInWords());
+            // A failure whatever the probes say, because the agent answered, or its review job failed or timed out for a reason Intakt saw itself, so neither is taken for an outage.
+        } catch (VerdictUnreadable|ReviewJobFailed $failed) {
+            $this->leases->recordFailure($reviewer, $failed->keySafeInWords() ?? $failed::class);
 
             return;
         } catch (AgentSessionNotFound) {

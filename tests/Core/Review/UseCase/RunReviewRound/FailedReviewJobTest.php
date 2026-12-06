@@ -138,6 +138,11 @@ final class FailedReviewJobTest extends KernelTestCase
         parent::tearDown();
     }
 
+    private function git(string ...$arguments): string
+    {
+        return new Process(['git', ...$arguments], $this->folder.'/checkout')->mustRun()->getOutput();
+    }
+
     private function commit(string $content): string
     {
         new Filesystem()->dumpFile($this->folder.'/checkout/src/Thing.php', $content);
@@ -145,11 +150,6 @@ final class FailedReviewJobTest extends KernelTestCase
         $this->git(...self::IDENTITY, ...['commit', '--quiet', '-m', 'Change the thing']);
 
         return trim($this->git('rev-parse', 'HEAD'));
-    }
-
-    private function git(string ...$arguments): string
-    {
-        return new Process(['git', ...$arguments], $this->folder.'/checkout')->mustRun()->getOutput();
     }
 
     private function endingWith(JobCause $cause, string $log, int $exitCode = 0): JobRunner
