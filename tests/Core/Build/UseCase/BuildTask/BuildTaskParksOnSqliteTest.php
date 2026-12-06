@@ -75,7 +75,10 @@ use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
 use Intakt\Core\Git\Contract\BranchPush;
 use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\HandBack\Contract\AcceptedHandBack;
+use Intakt\Core\HandBack\Contract\CheckJobOutcome;
 use Intakt\Core\HandBack\Contract\CheckJobs;
+use Intakt\Core\HandBack\Contract\CheckVerdict;
 use Intakt\Core\HandBack\Contract\HandBackChecks;
 use Intakt\Core\HandBack\Contract\HandBackRefusal;
 use Intakt\Core\HandBack\Contract\PullRequestTextRound;
@@ -432,6 +435,34 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         self::assertStringContainsString('"stop_cause":"no_progress"', $payload);
     }
 
+    public function testABundleTheHandBackCheckRefusesIsStoredWithTheFailedChecksCauseInItsLedgerRow(): void
+    {
+        new Filesystem()->remove($this->folder.'/output/'.RunBuildJob::QUESTION);
+        $checks = self::createStub(HandBackChecks::class);
+        $checks->method('check')->willReturn(new RefusedHandBack(HandBackRefusal::Unreadable));
+
+        (void) $this->buildTask(checks: $checks)->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
+
+        $payload = $this->connection()->fetchOne("SELECT payload FROM ledger_event WHERE kind = 'build_step_ended' ORDER BY position DESC LIMIT 1");
+        self::assertIsString($payload);
+        self::assertStringContainsString('"step":"hand_back_check","outcome":"failed","failure":"'.HandBackRefusal::Unreadable->reason().'","stop_cause":null,"cause":"failed_checks"', $payload);
+    }
+
+    public function testAPrePushCheckThatConflictsWithMainIsStoredWithTheConflictCauseInItsLedgerRow(): void
+    {
+        new Filesystem()->remove($this->folder.'/output/'.RunBuildJob::QUESTION);
+        $checks = self::createStub(HandBackChecks::class);
+        $checks->method('check')->willReturn(new AcceptedHandBack(null, str_repeat('a', 40), 0));
+        $jobs = self::createStub(CheckJobs::class);
+        $jobs->method('run')->willReturn(new CheckJobOutcome(CheckVerdict::ConflictsWithMain));
+
+        (void) $this->buildTask(checks: $checks, jobs: $jobs)->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
+
+        $payload = $this->connection()->fetchOne("SELECT payload FROM ledger_event WHERE kind = 'build_step_ended' ORDER BY position DESC LIMIT 1");
+        self::assertIsString($payload);
+        self::assertStringContainsString('"step":"pre_push_check","outcome":"failed","failure":"'.CheckVerdict::ConflictsWithMain->reason().'","stop_cause":null,"cause":"conflict"', $payload);
+    }
+
     protected function setUp(): void
     {
         $this->stops = new RecordedBuildStops();
@@ -478,7 +509,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         return [$row['step'], $row['outcome'], $row['stop_cause']];
     }
 
-    private function buildTask(?ListedIssue $task = null, ?JobRunner $runner = null, ?HandBackChecks $checks = null): BuildTask
+    private function buildTask(?ListedIssue $task = null, ?JobRunner $runner = null, ?HandBackChecks $checks = null, ?CheckJobs $jobs = null): BuildTask
     {
         $reads = self::createStub(IssueReads::class);
         $reads->method('readOpen')->willReturn($task ?? Issues::task(7));
@@ -494,7 +525,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         $umbrellas = self::createStub(SplitUmbrellas::class);
         $umbrellas->method('of')->willReturn(new UmbrellaTasks());
 
-        return new BuildTask(new TaskAdmission($reads, $umbrellas, new OpenPullRequestOfTask($this->ledger(), self::createStub(OpenChanges::class))), $checkout, $routing, $builds, new HandBackCheck($checkout, $checks ?? self::createStub(HandBackChecks::class), $files), new PrePushCheck(self::createStub(CheckJobs::class), $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($checkout, self::createStub(PullRequestTextRound::class)), new PushStep(self::createStub(BranchPush::class), $checkout), $parked, new PullRequestStep(self::createStub(BranchPush::class), $checkout), $this->ledger(), new PushRemoteCheck(self::createStub(ConfiguredRepositories::class)), new LockFactory(new InMemoryStore()));
+        return new BuildTask(new TaskAdmission($reads, $umbrellas, new OpenPullRequestOfTask($this->ledger(), self::createStub(OpenChanges::class))), $checkout, $routing, $builds, new HandBackCheck($checkout, $checks ?? self::createStub(HandBackChecks::class), $files), new PrePushCheck($jobs ?? self::createStub(CheckJobs::class), $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($checkout, self::createStub(PullRequestTextRound::class)), new PushStep(self::createStub(BranchPush::class), $checkout), $parked, new PullRequestStep(self::createStub(BranchPush::class), $checkout), $this->ledger(), new PushRemoteCheck(self::createStub(ConfiguredRepositories::class)), new LockFactory(new InMemoryStore()));
     }
 
     private function question(): string
