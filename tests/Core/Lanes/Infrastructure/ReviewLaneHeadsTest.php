@@ -161,7 +161,7 @@ final class ReviewLaneHeadsTest extends KernelTestCase
 
         $this->heads()->recordFinished($this->queued(), $this->at('10:30'), $this->at('10:20'));
 
-        self::assertSame(['10:01', '10:20'], [$this->queued()->ciFinishedAt?->format('H:i'), $this->markReadAt()]);
+        self::assertSame(['10:01', $this->micros('10:20')], [$this->queued()->ciFinishedAt?->format('H:i'), $this->queued()->ciMarkReadUs]);
     }
 
     public function testANewHeadForAChangeWaitsForCiAgainAndALookAtTheReplacedHeadLeavesItAlone(): void
@@ -193,7 +193,7 @@ final class ReviewLaneHeadsTest extends KernelTestCase
 
         $this->heads()->recordFailed($this->queued(), $this->at('09:59'));
 
-        self::assertSame([[HeadWait::ForReviewer], '10:01', '10:00'], [$this->heads()->waits(), $this->queued()->ciFinishedAt?->format('H:i'), $this->markReadAt()]);
+        self::assertSame([[HeadWait::ForReviewer], '10:01', $this->micros('10:00')], [$this->heads()->waits(), $this->queued()->ciFinishedAt?->format('H:i'), $this->queued()->ciMarkReadUs]);
     }
 
     public function testAGreenReadThatStartedBeforeTheRedReadLeavesTheHeadWaitingForCi(): void
@@ -203,7 +203,7 @@ final class ReviewLaneHeadsTest extends KernelTestCase
 
         $this->heads()->recordFinished($this->queued(), $this->at('10:01'), $this->at('09:59'));
 
-        self::assertSame([[HeadWait::ForCi], null, '10:00'], [$this->heads()->waits(), $this->queued()->ciFinishedAt, $this->markReadAt()]);
+        self::assertSame([[HeadWait::ForCi], null, $this->micros('10:00')], [$this->heads()->waits(), $this->queued()->ciFinishedAt, $this->queued()->ciMarkReadUs]);
     }
 
     // Both reads start within one second, because the time type keeps whole seconds and would tie them.
@@ -255,11 +255,9 @@ final class ReviewLaneHeadsTest extends KernelTestCase
         return new PushedHead('alpha', new ChangeId('7'), new CommitId($head));
     }
 
-    private function markReadAt(): ?string
+    private function micros(string $time): int
     {
-        $micros = $this->queued()->ciMarkReadUs;
-
-        return null === $micros ? null : gmdate('H:i', intdiv($micros, 1_000_000));
+        return (int) $this->at($time)->format('Uu');
     }
 
     private function at(string $time): DateTimeImmutable

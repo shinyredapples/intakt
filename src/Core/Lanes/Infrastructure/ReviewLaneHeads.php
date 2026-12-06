@@ -62,7 +62,7 @@ final readonly class ReviewLaneHeads
     {
         $this->connection()->executeStatement(
             'UPDATE review_lane_head SET ci_finished_at = COALESCE(ci_finished_at, ?), ci_mark_read_us = ? WHERE id = ? AND (ci_mark_read_us IS NULL OR ci_mark_read_us <= ?)',
-            [$at, self::micros($readAt), $queued->id, self::micros($readAt)],
+            [$at, $this->micros($readAt), $queued->id, $this->micros($readAt)],
             [self::UTC_INSTANT, Types::BIGINT, UuidType::NAME, Types::BIGINT],
         );
     }
@@ -72,7 +72,7 @@ final readonly class ReviewLaneHeads
     {
         $this->connection()->executeStatement(
             'UPDATE review_lane_head SET ci_finished_at = NULL, ci_mark_read_us = ? WHERE id = ? AND (ci_mark_read_us IS NULL OR ci_mark_read_us <= ?)',
-            [self::micros($readAt), $queued->id, self::micros($readAt)],
+            [$this->micros($readAt), $queued->id, $this->micros($readAt)],
             [Types::BIGINT, UuidType::NAME, Types::BIGINT],
         );
     }
@@ -168,15 +168,16 @@ final readonly class ReviewLaneHeads
         $pendingSince = $connection->convertToPHPValue($row['pending_since'], self::UTC_INSTANT);
         $ciFinishedAt = $connection->convertToPHPValue($row['ci_finished_at'], self::UTC_INSTANT);
         assert($id instanceof Uuid && $lookAgainAt instanceof DateTimeImmutable && (null === $pendingSince || $pendingSince instanceof DateTimeImmutable));
-        $ciMarkReadUs = null === $row['ci_mark_read_us'] ? null : (int) $row['ci_mark_read_us'];
-        assert(null === $ciFinishedAt || $ciFinishedAt instanceof DateTimeImmutable);
+        $markReadUs = $row['ci_mark_read_us'];
+        assert((null === $ciFinishedAt || $ciFinishedAt instanceof DateTimeImmutable) && (null === $markReadUs || is_int($markReadUs) || is_string($markReadUs)));
+        $ciMarkReadUs = null === $markReadUs ? null : (int) $markReadUs;
         assert(is_string($row['project']) && is_string($row['change_id']) && is_string($row['head']));
 
         return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, $ciMarkReadUs);
     }
 
     // In microseconds, because the time type keeps whole seconds and two looks of one head can start their reads within the same second.
-    private static function micros(DateTimeImmutable $at): int
+    private function micros(DateTimeImmutable $at): int
     {
         return (int) $at->format('Uu');
     }
