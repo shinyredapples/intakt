@@ -203,8 +203,8 @@ final class AdmissionDecisionTest extends TestCase
     public function testTheOlderOfTwoPendingHeadsComesFirstAndFinishedHeadsStayAheadOfBoth(): void
     {
         $ordered = new AdmissionDecision()->order([
-            $this->decided('1', HeadAdmission::Pending, '2026-11-02T10:20:00+00:00'),
-            $this->decided('2', HeadAdmission::Pending, '2026-11-02T10:05:00+00:00'),
+            $this->decided('1', HeadAdmission::Pending, new DateTimeImmutable('2026-11-02T10:20:00+00:00')),
+            $this->decided('2', HeadAdmission::Pending, new DateTimeImmutable('2026-11-02T10:05:00+00:00')),
             $this->decided('3', HeadAdmission::Green),
         ]);
 
@@ -233,9 +233,9 @@ final class AdmissionDecisionTest extends TestCase
         return new AdmissionDecision()->admissionOf(new CiState(new CommitId(str_repeat('a', 40)), array_values($runs)));
     }
 
-    private function decided(string $id, HeadAdmission $admission, ?string $pendingSince = null): HeadDecision
+    private function decided(string $id, HeadAdmission $admission, ?DateTimeImmutable $pendingSince = null): HeadDecision
     {
-        return new HeadDecision(new OpenChange(new ChangeId($id), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-11-02T10:00:00+00:00')), $admission, null, null, null === $pendingSince ? null : new DateTimeImmutable($pendingSince));
+        return new HeadDecision(new OpenChange(new ChangeId($id), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-11-02T10:00:00+00:00')), $admission, null, null, $pendingSince);
     }
 
     /**
