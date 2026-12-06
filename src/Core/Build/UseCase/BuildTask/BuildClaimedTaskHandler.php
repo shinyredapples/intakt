@@ -40,7 +40,11 @@ final readonly class BuildClaimedTaskHandler
     public function __invoke(BuildClaimedTask $claimed): void
     {
         $request = $this->requestFor($claimed);
-        $lock = $this->locks->createLock(self::runLockKeyOf($claimed), ttl: null, autoRelease: true);
+        $lock = $this->locks->createLock(
+            self::runLockKeyOf($claimed),
+            ttl: null,
+            autoRelease: true,
+        );
 
         if (!$lock->acquire(blocking: false)) {
             $this->logger->info('The build of issue {issue} of project "{project}" is still running, so its message handed out again ends.', ['issue' => $claimed->issue, 'project' => $claimed->project]);
