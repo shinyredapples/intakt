@@ -22,8 +22,8 @@ Each cause is set where the step produces the outcome, never guessed from the st
 |---|---|---|
 | `no_progress` | `OutcomeCause::ofStop()` for `BuildStopCause::NoProgress`, in `EndedStep::of()` and `ofBuildJob()` | `build_job` |
 | `ceiling` | the same mapping for `RunawayCeiling` and `PerTaskTotal` | `build_job` |
-| `failed_checks` | `HandBackCheck` for a refused bundle; `PrePushCheck` for a check job verdict that is not a pass (`not-merged`, `not-applied`, `no-result`, failed) and for a refused hand-back | `hand_back_check`, `pre_push_check` |
-| `conflict` | `PushStep` when the push reports `MainConflicts` | `push` |
+| `failed_checks` | `HandBackCheck` for a refused bundle; `PrePushCheck` for a check job verdict that is not a pass or a conflict (`not-merged`, `not-applied`, `no-result`, failed) and for a refused hand-back | `hand_back_check`, `pre_push_check` |
+| `conflict` | `PushStep` when the push reports `MainConflicts`; `PrePushCheck` for the `conflicts-with-main` check verdict | `push`, `pre_push_check` |
 | `question` | `ParkedTasks`, in the `asked` row written before `task_parked` | `build_job` |
 
 A stopped job whose end failed (`BuildJobEndFailed`) records the cause of its stop too. A failed clone, a mirror failure, a refused push and a text check failure record no cause. The parking fallback row of a task that could not be parked has none either.

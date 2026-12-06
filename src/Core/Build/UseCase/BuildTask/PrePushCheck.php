@@ -12,6 +12,7 @@ use Intakt\Core\HandBack\Contract\CheckJob;
 use Intakt\Core\HandBack\Contract\CheckJobNotRecorded;
 use Intakt\Core\HandBack\Contract\CheckJobOutcome;
 use Intakt\Core\HandBack\Contract\CheckJobs;
+use Intakt\Core\HandBack\Contract\CheckVerdict;
 use Intakt\Core\HandBack\Contract\HandBack;
 use Intakt\Core\HandBack\Contract\HandBackBranchRefused;
 use Intakt\Core\HandBack\Contract\HandBackNotChecked;
@@ -64,7 +65,7 @@ final readonly class PrePushCheck
         }
 
         $failure = $this->failureOfJob($outcome);
-        $result = null === $failure ? $this->regressionResult($request, $handBack, $kind) : new PrePushResult($failure, null, cause: OutcomeCause::FailedChecks);
+        $result = null === $failure ? $this->regressionResult($request, $handBack, $kind) : new PrePushResult($failure, null, cause: CheckVerdict::ConflictsWithMain === $outcome->verdict ? OutcomeCause::Conflict : OutcomeCause::FailedChecks);
 
         return new PrePushResult($result->failure, $result->runs, $outcome->jobSeconds, $result->cause);
     }

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
-use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Plugin\Forge\Contract\ChangeId;

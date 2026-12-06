@@ -193,7 +193,7 @@ final class PushStepTest extends TestCase
         $this->scenario->remove();
     }
 
-    private function stringOf(PushedBranch|string $outcome): string
+    private function stringOf(PushedBranch|EndedStep|string $outcome): string
     {
         self::assertIsString($outcome);
 

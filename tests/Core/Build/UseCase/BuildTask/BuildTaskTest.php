@@ -912,6 +912,7 @@ final class BuildTaskTest extends TestCase
         self::assertSame(BuildStep::PrePushCheck, $outcome->last);
         self::assertSame('the branch conflicts with current main, so the check ran no step', $outcome->failure);
         self::assertSame($outcome->failure, $ledger->payloads()[5]['failure']);
+        self::assertSame('conflict', $ledger->payloads()[5]['cause']);
         self::assertStringNotContainsString('PLANT', (string) json_encode($ledger->payloads()));
         self::assertNull($this->remoteTip());
         self::assertSame(0, $this->changes->calls);
