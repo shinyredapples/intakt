@@ -18,12 +18,12 @@ use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
-use Intakt\Core\Review\Contract\Judgement;
-use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\AccountLimitedVendor;
 use Intakt\Plugin\Vendor\Contract\ProviderFailedTransiently;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
@@ -47,8 +47,8 @@ use Throwable;
 #[UsesClass(ChangeUnderReview::class)]
 #[UsesClass(ResolvedModel::class)]
 #[UsesClass(Verdict::class)]
-#[UsesClass(Judgement::class)]
-#[UsesClass(JudgeRequest::class)]
+#[UsesClass(VerdictStepCall::class)]
+#[UsesClass(VerdictStepRequest::class)]
 #[UsesClass(Paths::class)]
 #[UsesClass(ProviderRateLimited::class)]
 #[UsesClass(ProviderFailedTransiently::class)]
@@ -74,11 +74,11 @@ final class AccountLimitedVendorTest extends TestCase
 
     public function testAJudgementOnAnAccountWithAFreePlaceReturnsTheVendorsJudgement(): void
     {
-        $judgement = new Judgement([]);
+        $judgement = new VerdictStepCall([]);
         $vendor = self::createStub(Vendor::class);
         $vendor->method('judge')->willReturn($judgement);
 
-        $result = $this->vendor($vendor)->judge('intakt', new JudgeRequest('Add a cart.', [], new UuidV7(), new Paths()));
+        $result = $this->vendor($vendor)->judge('intakt', new VerdictStepRequest('Add a cart.', [], new UuidV7(), new Paths()));
 
         self::assertSame($judgement, $result);
     }
@@ -110,7 +110,7 @@ final class AccountLimitedVendorTest extends TestCase
 
         $this->expectException(VendorAccountOut::class);
 
-        $this->vendor($vendor, $this->waiting(0))->judge('intakt', new JudgeRequest('Add a cart.', [], new UuidV7(), new Paths()));
+        $this->vendor($vendor, $this->waiting(0))->judge('intakt', new VerdictStepRequest('Add a cart.', [], new UuidV7(), new Paths()));
     }
 
     public function testARateLimitWhileEveryAccountOfTheVendorCoolsDownWaitsUntilTheFirstIsFree(): void

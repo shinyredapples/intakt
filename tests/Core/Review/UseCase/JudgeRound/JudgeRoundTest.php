@@ -12,22 +12,22 @@ use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Platform\Infrastructure\HeldCredentialRedactor;
 use Intakt\Core\Platform\Infrastructure\HeldCredentials;
 use Intakt\Core\Review\Contract\Checkout;
+use Intakt\Core\Review\Contract\DecidedFinding;
+use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FollowUp;
-use Intakt\Core\Review\Contract\JudgedFinding;
-use Intakt\Core\Review\Contract\JudgedFindings;
-use Intakt\Core\Review\Contract\Judgement;
-use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\NearLine;
 use Intakt\Core\Review\Contract\QuoteNearLines;
-use Intakt\Core\Review\Contract\RoundJudged;
+use Intakt\Core\Review\Contract\RoundDecided;
 use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Core\Review\Domain\CausesInOneHunk;
 use Intakt\Core\Review\Domain\FindingLedger;
 use Intakt\Core\Review\Domain\NearestChangedLines;
@@ -87,7 +87,7 @@ use Throwable;
 #[UsesClass(Paths::class)]
 #[CoversClass(CausesInOneHunk::class)]
 #[CoversClass(DiffHunks::class)]
-#[UsesClass(JudgedFindings::class)]
+#[UsesClass(DecidedFindings::class)]
 #[UsesClass(DroppedFinding::class)]
 #[UsesClass(NearestChangedLines::class)]
 #[UsesClass(DiffAddedLines::class)]
@@ -96,10 +96,10 @@ use Throwable;
 #[UsesClass(Checkout::class)]
 #[UsesClass(QuoteNearLines::class)]
 #[UsesClass(NearLine::class)]
-#[UsesClass(RoundJudged::class)]
+#[UsesClass(RoundDecided::class)]
 #[UsesClass(FollowUp::class)]
-#[UsesClass(Judgement::class)]
-#[UsesClass(JudgedFinding::class)]
+#[UsesClass(VerdictStepCall::class)]
+#[UsesClass(DecidedFinding::class)]
 #[UsesClass(Finding::class)]
 #[UsesClass(Verdict::class)]
 #[UsesClass(ReviewRound::class)]
@@ -131,7 +131,7 @@ final class JudgeRoundTest extends KernelTestCase
     public function testJudgingARoundRecordsJudgeDoneWithTheActIdsAndTheFollowUpIds(): void
     {
         $round = $this->completedRound();
-        $judgement = new Judgement([new JudgedFinding('F1', Mark::Act), new JudgedFinding('F2', Mark::Act), new JudgedFinding('F3', Mark::Defer)]);
+        $judgement = new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Act), new DecidedFinding('F3', Mark::Defer)]);
 
         $this->fixture->judge(new ScriptedJudgement($judgement))($this->judgingOf($round));
 
@@ -143,7 +143,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->roundReporting([$this->finding('A', Severity::P3)]);
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Defer)])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Defer)])))($this->judgingOf($round));
 
         self::assertSame(['approve', 'approve'], $this->recordedVotes());
     }
@@ -152,7 +152,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->roundReporting([$this->finding('A', Severity::P1), $this->finding('B', Severity::P2)]);
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))($this->judgingOf($round));
 
         self::assertSame(['F1' => null], $this->judgeDonePayloads()[0]['p1_keys']);
     }
@@ -161,7 +161,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->roundReporting([$this->finding('A', Severity::P3)]);
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act)])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Act)])))($this->judgingOf($round));
 
         self::assertSame(['changes', 'approve'], $this->recordedVotes());
     }
@@ -171,7 +171,7 @@ final class JudgeRoundTest extends KernelTestCase
         $gateGap = new Finding('A', Severity::P3, null, null, null, 'The cs gate misses this case.', FixableBy::Builder, false, 'cs', null, gate_gap: true);
         $round = $this->roundReporting([$gateGap, $this->finding('B', Severity::P3)]);
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act), new JudgedFinding('F2', Mark::Act)])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Act)])))($this->judgingOf($round));
 
         self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F2'], 'follow_ups' => ['F1']]], $this->judgeCalls());
     }
@@ -180,7 +180,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->roundReporting([new Finding('A', Severity::P3, null, null, null, 'The cs gate misses this case.', FixableBy::Builder, false, 'cs', null, gate_gap: true)]);
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act)])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Act)])))($this->judgingOf($round));
 
         self::assertSame(['approve', 'approve'], $this->recordedVotes());
     }
@@ -189,7 +189,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->roundReporting([new Finding('A', Severity::P1, null, null, null, 'The cs gate misses this case.', FixableBy::Builder, false, null, null, gate_gap: true)]);
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act)])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Act)])))($this->judgingOf($round));
 
         self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F1'], 'follow_ups' => []]], $this->judgeCalls());
         self::assertSame(['changes', 'approve'], $this->recordedVotes());
@@ -198,7 +198,7 @@ final class JudgeRoundTest extends KernelTestCase
     public function testAJudgeThatRejectsAP1AndDefersAP2LeavesBothOnTheActList(): void
     {
         $round = $this->completedRound();
-        $judgement = new Judgement([new JudgedFinding('F1', Mark::Reject), new JudgedFinding('F2', Mark::Defer), new JudgedFinding('F3', Mark::Reject)]);
+        $judgement = new VerdictStepCall([new DecidedFinding('F1', Mark::Reject), new DecidedFinding('F2', Mark::Defer), new DecidedFinding('F3', Mark::Reject)]);
 
         $this->fixture->judge(new ScriptedJudgement($judgement))($this->judgingOf($round));
 
@@ -209,7 +209,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->completedRound();
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))($this->judgingOf($round));
 
         self::assertSame(
             [['id' => 'F1', 'severity' => 'P1', 'text' => 'Text of A.', 'merged' => [], 'file' => null, 'line' => null, 'judge_note' => null, 'gate_gap' => false, 'title' => null, 'kind' => null, 'code_hash' => null], ['id' => 'F2', 'severity' => 'P2', 'text' => 'Text of B.', 'merged' => [], 'file' => null, 'line' => null, 'judge_note' => null, 'gate_gap' => false, 'title' => null, 'kind' => null, 'code_hash' => null], ['id' => 'F3', 'severity' => 'P3', 'text' => 'Text of C.', 'merged' => [], 'file' => null, 'line' => null, 'judge_note' => null, 'gate_gap' => false, 'title' => null, 'kind' => null, 'code_hash' => null]],
@@ -221,7 +221,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->completedRound();
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Reject, null, 'The branch is unreachable.')])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Reject, null, 'The branch is unreachable.')])))($this->judgingOf($round));
 
         $payload = $this->judgeDonePayloads()[0];
         self::assertSame(['F1', 'F2'], $payload['act']);
@@ -232,7 +232,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->completedRound();
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act), new JudgedFinding('F2', Mark::Defer, null, 'Needs its own design.')])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Defer, null, 'Needs its own design.')])))($this->judgingOf($round));
 
         $payload = $this->judgeDonePayloads()[0];
         self::assertSame(['F1', 'F2'], $payload['act']);
@@ -243,7 +243,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->completedRound();
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F2', Mark::Reject, null, 'Not a bug.')])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F2', Mark::Reject, null, 'Not a bug.')])))($this->judgingOf($round));
 
         self::assertNull($this->notesOf($this->judgeDonePayloads()[0])['F1']);
     }
@@ -252,7 +252,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->completedRound();
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Reject, null, " \n ")])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Reject, null, " \n ")])))($this->judgingOf($round));
 
         self::assertNull($this->notesOf($this->judgeDonePayloads()[0])['F1']);
     }
@@ -275,7 +275,7 @@ final class JudgeRoundTest extends KernelTestCase
         $_SERVER['APP_SECRET'] = " probe-judge-secret-value\n";
 
         try {
-            $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Reject, null, $note)])))($this->judgingOf($round));
+            $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Reject, null, $note)])))($this->judgingOf($round));
         } finally {
             if (null === $previous) {
                 unset($_SERVER['APP_SECRET']);
@@ -291,7 +291,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->completedRound();
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))($this->judgingOf($round));
 
         self::assertSame(RoundState::Judged, $this->fixture->round($round->id()->toRfc4122())->state());
     }
@@ -310,7 +310,7 @@ final class JudgeRoundTest extends KernelTestCase
         $round = $this->completedRound();
         $this->fixture->updates->progress = [];
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))($this->judgingOf($round));
 
         $last = array_last($this->fixture->updates->progress);
         self::assertInstanceOf(RoundProgress::class, $last);
@@ -322,7 +322,7 @@ final class JudgeRoundTest extends KernelTestCase
         $round = $this->completedRound();
         $this->fixture->updates->seen = [];
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))($this->judgingOf($round));
 
         self::assertSame([sprintf('round %s 2/2 judged', $round->id()->toRfc4122())], $this->fixture->updates->seen);
     }
@@ -330,7 +330,7 @@ final class JudgeRoundTest extends KernelTestCase
     public function testAReviewerMessageDeliveredAgainAfterTheJudgeStillShowsTheRoundJudged(): void
     {
         $round = $this->completedRound();
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))($this->judgingOf($round));
         $this->fixture->updates->seen = [];
 
         $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole([]));
@@ -342,25 +342,25 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->completedRound();
         $announced = [];
-        $this->fixture->events->addListener(RoundJudged::class, static function (RoundJudged $judged) use (&$announced): void {
+        $this->fixture->events->addListener(RoundDecided::class, static function (RoundDecided $judged) use (&$announced): void {
             $announced[] = $judged;
         });
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))($this->judgingOf($round));
 
-        self::assertEquals([new RoundJudged($round->id()->toRfc4122(), $round->checkoutRoot())], $announced);
+        self::assertEquals([new RoundDecided($round->id()->toRfc4122(), $round->checkoutRoot())], $announced);
     }
 
     public function testARoundJudgedAlreadyIsNotAnnouncedAgain(): void
     {
         $round = $this->completedRound();
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))($this->judgingOf($round));
         $announced = 0;
-        $this->fixture->events->addListener(RoundJudged::class, static function () use (&$announced): void {
+        $this->fixture->events->addListener(RoundDecided::class, static function () use (&$announced): void {
             ++$announced;
         });
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))($this->judgingOf($round));
 
         self::assertSame(0, $announced);
     }
@@ -368,12 +368,12 @@ final class JudgeRoundTest extends KernelTestCase
     public function testTheJudgeIsAskedAboutTheFindingsOfTheRoundUnderTheLedgerIdsWithItsTask(): void
     {
         $round = $this->completedRound();
-        $vendor = new ScriptedJudgement(new Judgement([]));
+        $vendor = new ScriptedJudgement(new VerdictStepCall([]));
 
         $this->fixture->judge($vendor)($this->judgingOf($round));
 
         $asked = $vendor->asked;
-        self::assertInstanceOf(JudgeRequest::class, $asked);
+        self::assertInstanceOf(VerdictStepRequest::class, $asked);
         self::assertSame(RoundFixture::TASK, $asked->task);
         self::assertSame([['F1', 'Text of A.'], ['F2', 'Text of B.'], ['F3', 'Text of C.']], $this->idsAndTexts($asked));
     }
@@ -381,12 +381,12 @@ final class JudgeRoundTest extends KernelTestCase
     public function testTheJudgeIsGivenTheFilesOfTheRoundsDiff(): void
     {
         $round = $this->completedRound();
-        $vendor = new ScriptedJudgement(new Judgement([]));
+        $vendor = new ScriptedJudgement(new VerdictStepCall([]));
 
         $this->fixture->judge($vendor)($this->judgingOf($round));
 
         $asked = $vendor->asked;
-        self::assertInstanceOf(JudgeRequest::class, $asked);
+        self::assertInstanceOf(VerdictStepRequest::class, $asked);
         self::assertSame(['src/Thing.php'], [...$asked->changedFiles]);
     }
 
@@ -400,12 +400,12 @@ final class JudgeRoundTest extends KernelTestCase
         foreach ($this->fixture->bus->messages as $message) {
             $this->fixture->deliver($message, $vendor);
         }
-        $judge = new ScriptedJudgement(new Judgement([]));
+        $judge = new ScriptedJudgement(new VerdictStepCall([]));
 
         $this->fixture->judge($judge)($this->judgingOf($round));
 
         $asked = $judge->asked;
-        self::assertInstanceOf(JudgeRequest::class, $asked);
+        self::assertInstanceOf(VerdictStepRequest::class, $asked);
         self::assertSame([['F1', 'Text of A.'], ['F2', 'Another defect.']], $this->idsAndTexts($asked));
     }
 
@@ -415,12 +415,12 @@ final class JudgeRoundTest extends KernelTestCase
         $this->fixture->start(1);
         $this->fixture->deliver($this->fixture->bus->messages[1], new VerdictPerRole([]));
         $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => $this->forTheModel('A')]));
-        $judge = new ScriptedJudgement(new Judgement([]));
+        $judge = new ScriptedJudgement(new VerdictStepCall([]));
 
         $this->fixture->judge($judge)($this->judgingOf($older));
 
         $asked = $judge->asked;
-        self::assertInstanceOf(JudgeRequest::class, $asked);
+        self::assertInstanceOf(VerdictStepRequest::class, $asked);
         self::assertSame([['R1-F1', 'Text of A.']], $this->idsAndTexts($asked));
     }
 
@@ -441,7 +441,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->fixture->start(1);
         $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole([]));
-        $vendor = new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act)]));
+        $vendor = new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Act)]));
 
         $this->fixture->judge($vendor)($this->judgingOf($round));
 
@@ -454,7 +454,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $shared = new Verdict(Decision::Changes, [$this->finding('A', Severity::P1), $this->finding('B', Severity::P2)], [], []);
         $round = $this->roundOfTwo($shared, $shared);
-        $model = new ScriptedJudgement(new Judgement([]));
+        $model = new ScriptedJudgement(new VerdictStepCall([]));
 
         $this->fixture->judge($model)($this->judgingOf($round));
 
@@ -469,7 +469,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $approve = new Verdict(Decision::Approve, [], [], []);
         $round = $this->roundOfTwo($approve, $approve);
-        $model = new ScriptedJudgement(new Judgement([]));
+        $model = new ScriptedJudgement(new VerdictStepCall([]));
 
         $this->fixture->judge($model)($this->judgingOf($round));
 
@@ -481,7 +481,7 @@ final class JudgeRoundTest extends KernelTestCase
     public function testWhenOneReviewerApprovesAndTheOtherRequestsChangesTheModelIsAsked(): void
     {
         $round = $this->roundOfTwo(new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []), new Verdict(Decision::Approve, [], [], []));
-        $model = new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Reject, null, 'Not a bug.')]));
+        $model = new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Reject, null, 'Not a bug.')]));
 
         $this->fixture->judge($model)($this->judgingOf($round));
 
@@ -493,7 +493,7 @@ final class JudgeRoundTest extends KernelTestCase
     public function testWhenTheBlockingFindingsAreNotSharedTheModelIsAsked(): void
     {
         $round = $this->roundOfTwo(new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []), new Verdict(Decision::Changes, [$this->finding('B', Severity::P1)], [], []));
-        $model = new ScriptedJudgement(new Judgement([]));
+        $model = new ScriptedJudgement(new VerdictStepCall([]));
 
         $this->fixture->judge($model)($this->judgingOf($round));
 
@@ -507,7 +507,7 @@ final class JudgeRoundTest extends KernelTestCase
             new Verdict(Decision::Changes, [$this->finding('A', Severity::P1), $this->finding('B', Severity::P2)], [], []),
             new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []),
         );
-        $model = new ScriptedJudgement(new Judgement([new JudgedFinding('F2', Mark::Defer, null, 'Needs its own design.')]));
+        $model = new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F2', Mark::Defer, null, 'Needs its own design.')]));
 
         $this->fixture->judge($model)($this->judgingOf($round));
 
@@ -523,7 +523,7 @@ final class JudgeRoundTest extends KernelTestCase
         $shared = new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []);
         $round = $this->roundOfTwo($shared, $shared);
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))($this->judgingOf($round));
 
         self::assertSame('plain_code', $this->judgeDonePayloads()[0]['path']);
     }
@@ -532,7 +532,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->roundOfTwo(new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []), new Verdict(Decision::Approve, [], [], []));
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act)])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Act)])))($this->judgingOf($round));
 
         self::assertSame('model', $this->judgeDonePayloads()[0]['path']);
     }
@@ -542,7 +542,7 @@ final class JudgeRoundTest extends KernelTestCase
         $round = $this->fixture->start(1);
         $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole([]));
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))($this->judgingOf($round));
 
         self::assertSame('plain_code', $this->judgeDonePayloads()[0]['path']);
     }
@@ -551,7 +551,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->roundReporting([$this->quoting('A', Severity::P1, '`grepName` is not defined.')]);
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))($this->judgingOf($round));
 
         self::assertSame('plain_code', $this->judgeDonePayloads()[0]['path']);
     }
@@ -562,7 +562,7 @@ final class JudgeRoundTest extends KernelTestCase
             new Verdict(Decision::Changes, [$this->finding('A', Severity::P1), $this->finding('C', Severity::P3)], [], []),
             new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []),
         );
-        $model = new ScriptedJudgement(new Judgement([new JudgedFinding('F2', Mark::Defer)]));
+        $model = new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F2', Mark::Defer)]));
 
         $this->fixture->judge($model)($this->judgingOf($round));
 
@@ -574,7 +574,7 @@ final class JudgeRoundTest extends KernelTestCase
     public function testASharedBlockingFindingCitedAtNearbyLinesOfOneHunkIsOneEntryWhenTheReviewersAgree(): void
     {
         $round = $this->roundOfTwo(new Verdict(Decision::Changes, [$this->sharedAt('A', 3)], [], []), new Verdict(Decision::Changes, [$this->sharedAt('B', 5)], [], []));
-        $model = new ScriptedJudgement(new Judgement([]));
+        $model = new ScriptedJudgement(new VerdictStepCall([]));
 
         $this->fixture->judge($model)($this->judgingOf($round));
 
@@ -590,7 +590,7 @@ final class JudgeRoundTest extends KernelTestCase
             new Verdict(Decision::Changes, [$this->sharedAt('A', 3), $this->finding('C', Severity::P3)], [], []),
             new Verdict(Decision::Changes, [$this->sharedAt('B', 5)], [], []),
         );
-        $model = new ScriptedJudgement(new Judgement([new JudgedFinding('F2', Mark::Defer)]));
+        $model = new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F2', Mark::Defer)]));
 
         $this->fixture->judge($model)($this->judgingOf($round));
 
@@ -604,7 +604,7 @@ final class JudgeRoundTest extends KernelTestCase
     public function testASharedBlockingFindingCitedMoreThanFiveLinesApartStaysTwoEntries(): void
     {
         $round = $this->roundOfTwo(new Verdict(Decision::Changes, [$this->sharedAt('A', 3)], [], []), new Verdict(Decision::Changes, [$this->sharedAt('B', 9)], [], []));
-        $model = new ScriptedJudgement(new Judgement([]));
+        $model = new ScriptedJudgement(new VerdictStepCall([]));
 
         $this->fixture->judge($model)($this->judgingOf($round));
 
@@ -617,7 +617,7 @@ final class JudgeRoundTest extends KernelTestCase
     public function testMatchingP1sAtLinesOneAndSevenAndAnotherReviewersAtLineNineMergeTheNearbyPairWithoutAModelCall(): void
     {
         $round = $this->roundOfTwo(new Verdict(Decision::Changes, [$this->sharedAt('A', 1), $this->sharedAt('B', 7)], [], []), new Verdict(Decision::Changes, [$this->sharedAt('C', 9)], [], []));
-        $model = new ScriptedJudgement(new Judgement([]));
+        $model = new ScriptedJudgement(new VerdictStepCall([]));
 
         $this->fixture->judge($model)($this->judgingOf($round));
 
@@ -632,7 +632,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $diff = "diff --git a/src/Thing.php b/src/Thing.php\n@@ -1,20 +1,20 @@\n-old\n+new\n";
         $round = $this->roundOfTwo(new Verdict(Decision::Changes, [$this->sharedAt('A', 3), $this->sharedAt('B', 7)], [], []), new Verdict(Decision::Changes, [$this->sharedAt('C', 11)], [], []), $diff);
-        $model = new ScriptedJudgement(new Judgement([]));
+        $model = new ScriptedJudgement(new VerdictStepCall([]));
 
         $this->fixture->judge($model)($this->judgingOf($round));
 
@@ -648,7 +648,7 @@ final class JudgeRoundTest extends KernelTestCase
             new Verdict(Decision::Changes, [$this->finding('A', Severity::P1), $this->finding('C', Severity::P3)], [], []),
             new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []),
         );
-        $model = new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Reject, null, 'forged'), new JudgedFinding('F2', Mark::Defer)]));
+        $model = new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Reject, null, 'forged'), new DecidedFinding('F2', Mark::Defer)]));
 
         $this->fixture->judge($model)($this->judgingOf($round));
 
@@ -664,7 +664,7 @@ final class JudgeRoundTest extends KernelTestCase
             new Verdict(Decision::Changes, [$this->sharedAt('A', 3), $this->atLine('B', Severity::P2, 5)], [], []),
             new Verdict(Decision::Changes, [$this->sharedAt('A', 3)], [], []),
         );
-        $model = new ScriptedJudgement(new Judgement([new JudgedFinding('F2', Mark::Defer, 'F1', 'Needs its own design.')]));
+        $model = new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F2', Mark::Defer, 'F1', 'Needs its own design.')]));
 
         $this->fixture->judge($model)($this->judgingOf($round));
 
@@ -681,7 +681,7 @@ final class JudgeRoundTest extends KernelTestCase
             new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []),
         );
 
-        $this->fixture->judge(new ScriptedJudgement(Judgement::everyBlockingFindingActs([$this->finding('F2', Severity::P2)])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(VerdictStepCall::everyBlockingFindingActs([$this->finding('F2', Severity::P2)])))($this->judgingOf($round));
 
         self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F1', 'F2', 'F3'], 'follow_ups' => []]], $this->judgeCalls());
         self::assertTrue($this->judgeDonePayloads()[0]['fallback']);
@@ -691,7 +691,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $approve = new Verdict(Decision::Approve, [$this->finding('C', Severity::P3)], [], []);
         $round = $this->roundOfTwo($approve, $approve);
-        $model = new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Defer)]));
+        $model = new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Defer)]));
 
         $this->fixture->judge($model)($this->judgingOf($round));
 
@@ -704,7 +704,7 @@ final class JudgeRoundTest extends KernelTestCase
         $round = $this->fixture->start(2);
         $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], [])]));
         $this->fixture->deliver($this->fixture->bus->messages[1], new VerdictPerRole([], new RuntimeException('The provider is down.')));
-        $model = new ScriptedJudgement(new Judgement([]));
+        $model = new ScriptedJudgement(new VerdictStepCall([]));
 
         $this->fixture->judge($model)($this->judgingOf($this->fixture->round($round->id()->toRfc4122())));
 
@@ -718,12 +718,12 @@ final class JudgeRoundTest extends KernelTestCase
         $this->fixture->start(1);
         $repeat = new Finding('F1', Severity::P1, null, null, null, 'Text of A, again.', FixableBy::Builder, true, null, null);
         $this->fixture->deliver($this->fixture->bus->messages[1], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$repeat], [], [])]));
-        $judge = new ScriptedJudgement(new Judgement([]));
+        $judge = new ScriptedJudgement(new VerdictStepCall([]));
 
         $this->fixture->judge($judge)($this->judgingOf($first));
 
         $asked = $judge->asked;
-        self::assertInstanceOf(JudgeRequest::class, $asked);
+        self::assertInstanceOf(VerdictStepRequest::class, $asked);
         self::assertSame([['F1', 'Text of A.']], $this->idsAndTexts($asked));
     }
 
@@ -731,7 +731,7 @@ final class JudgeRoundTest extends KernelTestCase
     public function testAnInvalidJudgeAnswerIsRecordedAsTheFallback(): void
     {
         $fallback = $this->completedRound();
-        $this->fixture->judge(new ScriptedJudgement(Judgement::everyBlockingFindingActs([$this->finding('F1', Severity::P1), $this->finding('F2', Severity::P2), $this->finding('F3', Severity::P3)])))($this->judgingOf($fallback));
+        $this->fixture->judge(new ScriptedJudgement(VerdictStepCall::everyBlockingFindingActs([$this->finding('F1', Severity::P1), $this->finding('F2', Severity::P2), $this->finding('F3', Severity::P3)])))($this->judgingOf($fallback));
 
         self::assertTrue($this->judgeDonePayloads()[0]['fallback']);
         self::assertSame([['round' => $fallback->id()->toRfc4122(), 'act' => ['F1', 'F2'], 'follow_ups' => []]], $this->judgeCalls());
@@ -741,7 +741,7 @@ final class JudgeRoundTest extends KernelTestCase
     public function testAFallbackThatMarksEveryFindingIsStillRecordedAsTheFallback(): void
     {
         $fallback = $this->completedRound();
-        $this->fixture->judge(new ScriptedJudgement(Judgement::everyBlockingFindingActs([$this->finding('F1', Severity::P1), $this->finding('F2', Severity::P1), $this->finding('F3', Severity::P1)])))($this->judgingOf($fallback));
+        $this->fixture->judge(new ScriptedJudgement(VerdictStepCall::everyBlockingFindingActs([$this->finding('F1', Severity::P1), $this->finding('F2', Severity::P1), $this->finding('F3', Severity::P1)])))($this->judgingOf($fallback));
 
         self::assertTrue($this->judgeDonePayloads()[0]['fallback']);
     }
@@ -749,7 +749,7 @@ final class JudgeRoundTest extends KernelTestCase
     public function testAJudgedRoundDeliveredAgainAsksTheJudgeNothingAndRecordsNoSecondJudgeDone(): void
     {
         $round = $this->completedRound();
-        $vendor = new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act)]));
+        $vendor = new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Act)]));
         $handler = $this->fixture->judge($vendor);
 
         $handler($this->judgingOf($round));
@@ -762,8 +762,8 @@ final class JudgeRoundTest extends KernelTestCase
     public function testARoundJudgedByAnotherWorkerDuringTheCallKeepsOnlyThatWorkersJudgeDone(): void
     {
         $round = $this->completedRound();
-        $first = new Judgement([new JudgedFinding('F1', Mark::Act)]);
-        $second = new Judgement([new JudgedFinding('F1', Mark::Defer)]);
+        $first = new VerdictStepCall([new DecidedFinding('F1', Mark::Act)]);
+        $second = new VerdictStepCall([new DecidedFinding('F1', Mark::Defer)]);
         $otherWorker = fn () => $this->fixture->judge(new ScriptedJudgement($first))($this->judgingOf($round));
 
         $this->fixture->judge(new ScriptedJudgement($second, $otherWorker))($this->judgingOf($round));
@@ -774,12 +774,12 @@ final class JudgeRoundTest extends KernelTestCase
     public function testAFindingQuotingANameAbsentFromTheChangeNeverReachesTheJudge(): void
     {
         $round = $this->roundReporting([$this->quoting('A', Severity::P1, '`grepName` is not defined.'), $this->quoting('B', Severity::P2, '`old` is still read.')]);
-        $judge = new ScriptedJudgement(new Judgement([]));
+        $judge = new ScriptedJudgement(new VerdictStepCall([]));
 
         $this->fixture->judge($judge)($this->judgingOf($round));
 
         $asked = $judge->asked;
-        self::assertInstanceOf(JudgeRequest::class, $asked);
+        self::assertInstanceOf(VerdictStepRequest::class, $asked);
         self::assertSame([['F2', '`old` is still read.']], $this->idsAndTexts($asked));
         self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F2'], 'follow_ups' => []]], $this->judgeCalls());
     }
@@ -788,12 +788,12 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $finding = new Finding('A', Severity::P1, 'src/Thing.php', 1, 'grepName', 'The command is built from user input.', FixableBy::Builder, false, null, null);
         $round = $this->roundReporting([$finding]);
-        $judge = new ScriptedJudgement(new Judgement([]));
+        $judge = new ScriptedJudgement(new VerdictStepCall([]));
 
         $this->fixture->judge($judge)($this->judgingOf($round));
 
         $asked = $judge->asked;
-        self::assertInstanceOf(JudgeRequest::class, $asked);
+        self::assertInstanceOf(VerdictStepRequest::class, $asked);
         self::assertSame([['F1', 'The command is built from user input.']], $this->idsAndTexts($asked));
     }
 
@@ -801,7 +801,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->roundReporting([$this->quoting('A', Severity::P1, '`grepName` is not defined.'), $this->quoting('B', Severity::P2, '`old` is still read.')]);
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))($this->judgingOf($round));
 
         self::assertSame(
             [['id' => 'F1', 'severity' => 'P1', 'text' => '`grepName` is not defined.', 'file' => 'src/Thing.php', 'line' => 1, 'reason' => 'none of its 1 quoted code fragments is in the change', 'nearest' => [], 'gate_gap' => false]],
@@ -817,7 +817,7 @@ final class JudgeRoundTest extends KernelTestCase
         $_SERVER['APP_SECRET'] = 'new';
 
         try {
-            $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+            $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))($this->judgingOf($round));
         } finally {
             if (null === $previous) {
                 unset($_SERVER['APP_SECRET']);
@@ -837,7 +837,7 @@ final class JudgeRoundTest extends KernelTestCase
         $this->checkOutThingHolding("new\n");
         $round = $this->roundReporting([$this->quoting('A', Severity::P1, '`newThing` is not defined.')]);
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))($this->judgingOf($round));
 
         self::assertSame(
             [['id' => 'F1', 'severity' => 'P1', 'text' => '`newThing` is not defined.', 'file' => 'src/Thing.php', 'line' => 1, 'reason' => 'none of its 1 quoted code fragments is in the change', 'nearest' => [['quote' => 'newThing', 'lines' => [['file' => 'src/Thing.php', 'line' => 1, 'text' => 'new']]]], 'gate_gap' => false]],
@@ -849,7 +849,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->roundReporting([new Finding('A', Severity::P1, 'src/Thing.php', 1, 'grepName', 'The command is built from user input.', FixableBy::Builder, false, null, null)]);
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))($this->judgingOf($round));
 
         self::assertSame([], $this->judgeDonePayloads()[0]['dropped']);
         self::assertSame(['F1'], $this->judgeDonePayloads()[0]['act']);
@@ -859,7 +859,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->roundReporting([$this->quoting('A', Severity::P1, '`grepName` is not defined.'), $this->quoting('B', Severity::P2, '`old` is still read.')]);
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))($this->judgingOf($round));
 
         self::assertSame([['id' => 'F2', 'severity' => 'P2', 'text' => '`old` is still read.', 'merged' => [], 'file' => 'src/Thing.php', 'line' => 1, 'judge_note' => null, 'gate_gap' => false, 'title' => null, 'kind' => null, 'code_hash' => null]], $this->judgeDonePayloads()[0]['findings']);
     }
@@ -868,7 +868,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->roundReporting([$this->atLine('A', Severity::P2, 3), $this->atLine('B', Severity::P1, 5)]);
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act), new JudgedFinding('F2', Mark::Act, 'F1')])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Act, 'F1')])))($this->judgingOf($round));
 
         $payload = $this->judgeDonePayloads()[0];
         self::assertSame(['F2' => 'F1'], $payload['same_cause']);
@@ -879,7 +879,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->roundReporting([$this->atLine('A', Severity::P2, 3), $this->atLine('B', Severity::P1, 5)]);
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act), new JudgedFinding('F2', Mark::Act)])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Act)])))($this->judgingOf($round));
 
         $payload = $this->judgeDonePayloads()[0];
         self::assertSame([], $payload['same_cause']);
@@ -890,7 +890,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->roundReporting([$this->atLine('A', Severity::P2, 3), $this->atLine('B', Severity::P1, 12)]);
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act), new JudgedFinding('F2', Mark::Act, 'F1')])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Act, 'F1')])))($this->judgingOf($round));
 
         $payload = $this->judgeDonePayloads()[0];
         self::assertSame([], $payload['same_cause']);
@@ -901,7 +901,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->roundReporting([$this->atLine('A', Severity::P2, 1), $this->atLine('B', Severity::P2, 5), $this->atLine('C', Severity::P2, 9)]);
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act), new JudgedFinding('F2', Mark::Act, 'F1'), new JudgedFinding('F3', Mark::Act, 'F2')])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Act, 'F1'), new DecidedFinding('F3', Mark::Act, 'F2')])))($this->judgingOf($round));
 
         $findings = $this->judgeDonePayloads()[0]['findings'];
         self::assertIsArray($findings);
@@ -912,7 +912,7 @@ final class JudgeRoundTest extends KernelTestCase
     {
         $round = $this->roundReporting([$this->quoting('A', Severity::P1, '`grepName` is not defined.'), $this->atLine('B', Severity::P2, 3)]);
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F2', Mark::Act, 'F1')])))($this->judgingOf($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F2', Mark::Act, 'F1')])))($this->judgingOf($round));
 
         self::assertSame([], $this->judgeDonePayloads()[0]['same_cause']);
     }
@@ -920,7 +920,7 @@ final class JudgeRoundTest extends KernelTestCase
     public function testARoundWhoseEveryFindingIsDroppedIsJudgedWithoutAskingTheJudge(): void
     {
         $round = $this->roundReporting([$this->quoting('A', Severity::P1, '`grepName` is not defined.')]);
-        $judge = new ScriptedJudgement(new Judgement([]));
+        $judge = new ScriptedJudgement(new VerdictStepCall([]));
 
         $this->fixture->judge($judge)($this->judgingOf($round));
 
@@ -1102,10 +1102,10 @@ final class JudgeRoundTest extends KernelTestCase
      */
     private function askedAbout(ReviewRound $round): array
     {
-        $judge = new ScriptedJudgement(new Judgement([]));
+        $judge = new ScriptedJudgement(new VerdictStepCall([]));
         $this->fixture->judge($judge)($this->judgingOf($round));
         $asked = $judge->asked;
-        self::assertInstanceOf(JudgeRequest::class, $asked);
+        self::assertInstanceOf(VerdictStepRequest::class, $asked);
 
         return $this->idsAndTexts($asked);
     }
@@ -1116,7 +1116,7 @@ final class JudgeRoundTest extends KernelTestCase
     private function askedOf(ScriptedJudgement $model): array
     {
         $asked = $model->asked;
-        self::assertInstanceOf(JudgeRequest::class, $asked);
+        self::assertInstanceOf(VerdictStepRequest::class, $asked);
 
         return $this->idsAndTexts($asked);
     }
@@ -1124,7 +1124,7 @@ final class JudgeRoundTest extends KernelTestCase
     /**
      * @return list<array{string, string}>
      */
-    private function idsAndTexts(JudgeRequest $request): array
+    private function idsAndTexts(VerdictStepRequest $request): array
     {
         return array_map(static fn (Finding $finding): array => [$finding->id, $finding->text], $request->findings);
     }

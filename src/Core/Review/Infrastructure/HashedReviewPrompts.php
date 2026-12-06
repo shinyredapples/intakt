@@ -15,7 +15,7 @@ final readonly class HashedReviewPrompts implements ReviewPrompts
 
     public function __construct(
         private string $reviewer = ReviewerPrompt::INSTRUCTIONS,
-        private string $judge = JudgePrompt::INSTRUCTIONS,
+        private string $judge = VerdictStepPrompt::INSTRUCTIONS,
         private string $writer = ReviewerPrompt::TECHNICAL_WRITER_INSTRUCTIONS,
     ) {
     }

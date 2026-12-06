@@ -6,9 +6,9 @@ namespace Intakt\Core\Review\Contract;
 
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// Matched by id because the judge's answer is data, and prose of a finding is never read; a gate-gap P3 is never on the act list, because a gate that misses a case gets a gate issue and not a send-back (decision D4 of #845): marked act or defer it is a follow-up, marked reject it is rejected, and without a mark it is on neither list, because only a judge's own mark may set a finding aside. Every P1 or P2 is always on the act list whatever its mark, a gate gap too, because the gate-gap flag is the reviewer's own unverified claim and must never take away the veto of a blocking finding nor let the fallback's act make a follow-up (a defer or reject keeps only the judge's note, as given, because the ledger redacts it when it stores it), and any other P3 with no mark or marked reject is on neither list.
+// Matched by id because the verdict step's answer is data, and prose of a finding is never read; a gate-gap P3 is never on the act list, because a gate that misses a case gets a gate issue and not a send-back (decision D4 of #845): marked act or defer it is a follow-up, marked reject it is rejected, and without a mark it is on neither list, because only the verdict step's own mark may set a finding aside. Every P1 or P2 is always on the act list whatever its mark, a gate gap too, because the gate-gap flag is the reviewer's own unverified claim and must never take away the veto of a blocking finding nor let the fallback's act make a follow-up (a defer or reject keeps only the verdict step's note, as given, because the ledger redacts it when it stores it), and any other P3 with no mark or marked reject is on neither list.
 #[Exclude]
-final readonly class JudgedFindings
+final readonly class DecidedFindings
 {
     /**
      * @param list<Finding>        $findings
@@ -23,10 +23,10 @@ final readonly class JudgedFindings
         public array $followUps,
         public array $dropped,
         public SameCause $sameCause,
-        // The P3 findings the judge marked reject, apart from the ones it gave no mark, because only a judge's own mark lets a changes verdict count as approval.
+        // The P3 findings the verdict step marked reject, apart from the ones it gave no mark, because only the verdict step's own mark lets a changes verdict count as approval.
         public array $rejected,
-        public JudgeNotes $notes,
-        // True when the fallback for an answer that cannot be read stands in for the judge, taken from the judgement that chose it, because the marks cannot tell: a fallback over P1 and P2 findings alone marks every one.
+        public VerdictStepNotes $notes,
+        // True when the fallback for an answer that cannot be read stands in for the verdict step, taken from the verdict step call that chose it, because the marks cannot tell: a fallback over P1 and P2 findings alone marks every one.
         public bool $fallback,
         public VerdictPath $path,
     ) {
@@ -36,16 +36,16 @@ final readonly class JudgedFindings
      * @param list<Finding>        $findings
      * @param list<DroppedFinding> $dropped
      */
-    public static function of(Judgement $judgement, array $findings, array $dropped = []): self
+    public static function of(VerdictStepCall $call, array $findings, array $dropped = []): self
     {
         $marks = [];
         $sameCause = new SameCause();
         $given = array_map(static fn (Finding $finding): string => $finding->id, $findings);
 
-        foreach ($judgement->marks as $judged) {
-            $marks[$judged->id] = $judged->mark;
-            if (null !== $judged->same_cause_as && $judged->same_cause_as !== $judged->id && in_array($judged->id, $given, true) && in_array($judged->same_cause_as, $given, true)) {
-                $sameCause = $sameCause->with($judged->id, $judged->same_cause_as);
+        foreach ($call->marks as $decided) {
+            $marks[$decided->id] = $decided->mark;
+            if (null !== $decided->same_cause_as && $decided->same_cause_as !== $decided->id && in_array($decided->id, $given, true) && in_array($decided->same_cause_as, $given, true)) {
+                $sameCause = $sameCause->with($decided->id, $decided->same_cause_as);
             }
         }
 
@@ -53,7 +53,7 @@ final readonly class JudgedFindings
         $deferred = array_values(array_filter($findings, static fn (Finding $finding): bool => self::deferred($finding, $marks[$finding->id] ?? null)));
         $rejected = array_values(array_filter($findings, static fn (Finding $finding): bool => self::rejected($finding, $marks[$finding->id] ?? null)));
 
-        return new self($findings, $actList, array_map(static fn (Finding $finding): FollowUp => new FollowUp($finding), $deferred), $dropped, $sameCause, $rejected, self::notesOf($judgement, $findings), $judgement->fallback(), $judgement->path());
+        return new self($findings, $actList, array_map(static fn (Finding $finding): FollowUp => new FollowUp($finding), $deferred), $dropped, $sameCause, $rejected, self::notesOf($call, $findings), $call->fallback(), $call->path());
     }
 
     private static function actedOn(Finding $finding, ?Mark $mark): bool
@@ -61,7 +61,7 @@ final readonly class JudgedFindings
         return self::blocking($finding) || (!self::neverActedOn($finding) && Mark::Act === $mark);
     }
 
-    // A gate-gap P3 or an owner's proposal the judge marked act is deferred as well, because a gate that misses a case gets a gate issue and a proposal waits for the owner, not a send-back.
+    // A gate-gap P3 or an owner's proposal the verdict step marked act is deferred as well, because a gate that misses a case gets a gate issue and a proposal waits for the owner, not a send-back.
     private static function deferred(Finding $finding, ?Mark $mark): bool
     {
         return !self::blocking($finding) && (self::neverActedOn($finding) ? in_array($mark, [Mark::Act, Mark::Defer], true) : Mark::Defer === $mark);
@@ -76,14 +76,14 @@ final readonly class JudgedFindings
     /**
      * @param list<Finding> $findings
      */
-    private static function notesOf(Judgement $judgement, array $findings): JudgeNotes
+    private static function notesOf(VerdictStepCall $call, array $findings): VerdictStepNotes
     {
         $blocking = array_map(static fn (Finding $finding): string => $finding->id, array_filter($findings, self::blocking(...)));
-        $notes = new JudgeNotes();
+        $notes = new VerdictStepNotes();
 
-        foreach ($judgement->marks as $judged) {
-            if (null !== $judged->note && Mark::Act !== $judged->mark && in_array($judged->id, $blocking, true)) {
-                $notes = $notes->with($judged->id, $judged->note);
+        foreach ($call->marks as $decided) {
+            if (null !== $decided->note && Mark::Act !== $decided->mark && in_array($decided->id, $blocking, true)) {
+                $notes = $notes->with($decided->id, $decided->note);
             }
         }
 

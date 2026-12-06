@@ -6,10 +6,10 @@ namespace Intakt\Core\Review\UseCase\SettleRejectedFindings;
 
 use Intakt\Core\Memory\Contract\CodeSnapshot;
 use Intakt\Core\Platform\Contract\Redactor;
+use Intakt\Core\Review\Contract\DecidedFinding;
+use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\Finding;
-use Intakt\Core\Review\Contract\JudgedFinding;
-use Intakt\Core\Review\Contract\JudgedFindings;
-use Intakt\Core\Review\Contract\Judgement;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\SettledCode;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -30,7 +30,7 @@ final readonly class RejectedFindings
     /**
      * @return list<SettleRejectedFinding>
      */
-    public function ofJudgement(ReviewRound $round, Judgement $judgement, JudgedFindings $judged): array
+    public function ofJudgement(ReviewRound $round, VerdictStepCall $judgement, DecidedFindings $judged): array
     {
         $settle = [];
 
@@ -57,9 +57,9 @@ final readonly class RejectedFindings
         }
     }
 
-    private function judgeReasonFor(Judgement $judgement, Finding $finding): string
+    private function judgeReasonFor(VerdictStepCall $judgement, Finding $finding): string
     {
-        $note = array_find($judgement->marks, static fn (JudgedFinding $judged): bool => $judged->id === $finding->id)?->note;
+        $note = array_find($judgement->marks, static fn (DecidedFinding $judged): bool => $judged->id === $finding->id)?->note;
 
         return null === $note || '' === trim($note) ? self::JUDGE_GAVE_NO_REASON : trim($note);
     }

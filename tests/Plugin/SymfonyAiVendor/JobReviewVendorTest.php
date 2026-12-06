@@ -20,7 +20,6 @@ use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\JobReviewer;
 use Intakt\Core\Review\Contract\JobVerdict;
-use Intakt\Core\Review\Contract\Judge;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewCeiling;
 use Intakt\Core\Review\Contract\Reviewer;
@@ -28,6 +27,7 @@ use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Core\Review\Contract\ReviewServerAccesses;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStep;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenUsageRow;
@@ -353,7 +353,7 @@ final class JobReviewVendorTest extends TestCase
         $clock = $this->clock;
         $usage = new UsageLedger($this->written, $clock, new NullLogger(), StoredSerializerFactory::create());
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 1);
-        $vendor = new SymfonyAiVendor($tiers, $resolver, $reviewer, self::createStub(Judge::class), $usage, $limit, $clock, self::createStub(ReviewServerAccesses::class));
+        $vendor = new SymfonyAiVendor($tiers, $resolver, $reviewer, self::createStub(VerdictStep::class), $usage, $limit, $clock, self::createStub(ReviewServerAccesses::class));
         $request = new ReviewRequest(
             new Checkout(sys_get_temp_dir()),
             new ReviewBrief(new ChangeUnderReview('alpha', 'Task', 'Diff'), [], 1),

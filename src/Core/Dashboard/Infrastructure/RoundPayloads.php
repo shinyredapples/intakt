@@ -14,8 +14,6 @@ use Intakt\Core\Ledger\Contract\PayloadDefaults;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\CatchUpOwed;
 use Intakt\Core\Review\Contract\DroppedFinding;
-use Intakt\Core\Review\Contract\JudgeDone;
-use Intakt\Core\Review\Contract\JudgeDoneFinding;
 use Intakt\Core\Review\Contract\ReviewerBlocked;
 use Intakt\Core\Review\Contract\ReviewerFailed;
 use Intakt\Core\Review\Contract\ReviewerFindingsRecorded;
@@ -23,6 +21,8 @@ use Intakt\Core\Review\Contract\ReviewerStarted;
 use Intakt\Core\Review\Contract\ReviewerStopped;
 use Intakt\Core\Review\Contract\ReviewStarted;
 use Intakt\Core\Review\Contract\VerdictReceived;
+use Intakt\Core\Review\Contract\VerdictStepDone;
+use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageSettled;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageStarted;
@@ -54,22 +54,22 @@ final readonly class RoundPayloads
     }
 
     // Only the judge's marks, with no findings, because the call stands where the finding text was not recorded (rounds judged before it was) or an entry is unreadable; judgedFindingsOf() reads the findings.
-    public function judgeOf(RecordedEvent $recorded): ?JudgeDone
+    public function judgeOf(RecordedEvent $recorded): ?VerdictStepDone
     {
-        return $this->payloads->ofWithout($recorded, JudgeDone::class, new PayloadDefaults(...self::UNRECORDED_FINDINGS));
+        return $this->payloads->ofWithout($recorded, VerdictStepDone::class, new PayloadDefaults(...self::UNRECORDED_FINDINGS));
     }
 
     /**
-     * @return list<JudgeDoneFinding>|null
+     * @return list<VerdictStepDoneFinding>|null
      */
     // Null when the row recorded no findings, so the page can tell a round judged before the text was recorded.
     public function judgedFindingsOf(RecordedEvent $recorded): ?array
     {
-        return $this->payloads->entriesOf($recorded, 'findings', JudgeDoneFinding::class);
+        return $this->payloads->entriesOf($recorded, 'findings', VerdictStepDoneFinding::class);
     }
 
     // False when an entry of the row's findings does not deserialize, or when an id the judge marked (on the act list, as a follow-up or in an entry's merges) is not among the findings read, because a count must not read part of the round as the whole; a row without findings is the marks-only kind the callers tell apart.
-    public function isEveryJudgedFindingRecorded(RecordedEvent $recorded, JudgeDone $judge): bool
+    public function isEveryJudgedFindingRecorded(RecordedEvent $recorded, VerdictStepDone $judge): bool
     {
         $row = json_decode($recorded->event->payload, true);
         $entries = is_array($row) ? ($row['findings'] ?? null) : null;
@@ -79,8 +79,8 @@ final readonly class RoundPayloads
         }
 
         $read = $this->judgedFindingsOf($recorded) ?? [];
-        $ids = array_map(static fn (JudgeDoneFinding $finding): string => $finding->id, $read);
-        $marked = array_merge([...$judge->act], [...$judge->followUps], ...array_map(static fn (JudgeDoneFinding $finding): array => [...$finding->merged], $read));
+        $ids = array_map(static fn (VerdictStepDoneFinding $finding): string => $finding->id, $read);
+        $marked = array_merge([...$judge->act], [...$judge->followUps], ...array_map(static fn (VerdictStepDoneFinding $finding): array => [...$finding->merged], $read));
 
         return count($entries) === count($read) && [] === array_diff($marked, $ids);
     }

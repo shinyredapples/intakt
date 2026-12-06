@@ -8,7 +8,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // Excluded because the round ledger and the stored serializer build it, not the container.
 #[Exclude]
-final readonly class JudgeDoneFinding
+final readonly class VerdictStepDoneFinding
 {
     public function __construct(
         public string $id,
@@ -19,14 +19,14 @@ final readonly class JudgeDoneFinding
         // Null by default, because a judge_done row written before the place was recorded holds neither.
         public ?string $file = null,
         public ?int $line = null,
-        // Null by default, because a judge_done row written before the judge's note was recorded holds none, and so does every finding the judge did not defer or reject as a P1 or P2.
+        // Null by default, because a judge_done row written before the verdict step's note was recorded holds none, and so does every finding the verdict step did not defer or reject as a P1 or P2.
         public ?string $judgeNote = null,
         // False by default, because a judge_done row written before the gate-gap marker was recorded holds none.
         public bool $gateGap = false,
         // Null by default, because a judge_done row written before titles and kinds were recorded holds neither, and those rows are never back-filled.
         public ?string $title = null,
         public ?FindingKind $kind = null,
-        // The hash of a P1's file at the judged head, taken while the round's checkout exists, so a rejecting escalation review of it is settled even after that checkout is gone; null for any other finding, one whose file could not be read, and a judge_done row written before it was recorded.
+        // The hash of a P1's file at the decided head, taken while the round's checkout exists, so a rejecting escalation review of it is settled even after that checkout is gone; null for any other finding, one whose file could not be read, and a judge_done row written before it was recorded.
         public ?string $codeHash = null,
     ) {
     }
