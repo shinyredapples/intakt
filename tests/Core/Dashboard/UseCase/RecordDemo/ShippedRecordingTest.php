@@ -91,7 +91,7 @@ final class ShippedRecordingTest extends TestCase
     // The file stores each payload as a JSON string with escaped slashes, so a path quoted in one only shows once decoded (#3232).
     public function testAHomeFolderQuotedInsideOneLedgerPayloadIsFoundByThePrivateTextCheck(): void
     {
-        $text = $this->shippedWith('repository', '/home/someone/work');
+        $text = $this->shippedWith('repository', '/Users/someone/work');
 
         self::assertDoesNotMatchRegularExpression(self::HOME_FOLDER, $text);
         self::assertSame(['the payload of ledger event 0'], $this->placesMatching(self::HOME_FOLDER, $text));
@@ -99,11 +99,11 @@ final class ShippedRecordingTest extends TestCase
 
     public function testAPayloadThatHoldsPrivateTextIsReportedByItsPlaceWithoutItsText(): void
     {
-        $places = $this->placesMatching(self::HOME_FOLDER, $this->shippedWith('task', 'synthetic-private-task in /home/someone/work'));
+        $places = $this->placesMatching(self::HOME_FOLDER, $this->shippedWith('task', 'synthetic-private-task in /Users/someone/work'));
 
         self::assertNotSame([], $places);
         self::assertStringNotContainsString('synthetic-private-task', implode("\n", $places));
-        self::assertStringNotContainsString('/home/someone', implode("\n", $places));
+        self::assertStringNotContainsString('/Users/someone', implode("\n", $places));
     }
 
     // Encoding the payload again would write the tab as \t, which the pattern's \s does not match.

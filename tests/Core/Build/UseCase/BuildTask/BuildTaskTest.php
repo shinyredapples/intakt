@@ -18,6 +18,8 @@ use Intakt\Core\Build\Contract\BuildRouting;
 use Intakt\Core\Build\Contract\BuildRoutingNotConfigured;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\Decisions;
+use Intakt\Core\Build\Contract\FailedCheck;
+use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Contract\SplitUmbrellas;
 use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Build\Contract\TierChoice;
@@ -177,6 +179,7 @@ use Intakt\Plugin\Forge\Contract\ChangeText;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\HeadReview;
 use Intakt\Plugin\Forge\Contract\JobCredentials;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChangeListing;
@@ -378,6 +381,9 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(SessionUsage::class)]
 #[UsesClass(BuildUsage::class)]
 #[UsesClass(UsageReading::class)]
+#[UsesClass(Rework::class)]
+#[UsesClass(FailedCheck::class)]
+#[UsesClass(HeadReview::class)]
 final class BuildTaskTest extends TestCase
 {
     private const string SCRIPT = __DIR__.'/../../../../../docker/job/build.sh';
@@ -440,6 +446,10 @@ final class BuildTaskTest extends TestCase
 
     /** @var list<string> */
     private array $openPullRequests = [];
+
+    private string $jobStartedAt = '';
+
+    private string $jobPrompt = '';
 
     public function testARemoteNamingAnotherGitHubRepositoryThanTheConfiguredOneIsRefusedBeforeAnythingIsRecordedPushedOrAskedOfTheForge(): void
     {
@@ -1819,6 +1829,172 @@ final class BuildTaskTest extends TestCase
         self::assertDirectoryDoesNotExist($this->clone);
     }
 
+    public function testAReworkStartsItsBuildJobFromTheSentBackHeadOfThePullRequestsBranch(): void
+    {
+        $ledger = new InMemoryLedger();
+        $sentBack = $this->sentBack($ledger);
+
+        (void) $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
+
+        self::assertSame($sentBack, $this->jobStartedAt);
+    }
+
+    public function testAReworkWhoseChecksPassPushesANewHeadOnTopOfTheSentBackOneAndOpensNoSecondPullRequest(): void
+    {
+        $ledger = new InMemoryLedger();
+        $sentBack = $this->sentBack($ledger);
+
+        $outcome = $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
+
+        self::assertSame([BuildStep::Push, null, false], [$outcome->last, $outcome->failure, $outcome->parked()]);
+        self::assertSame([BuildStep::Task, BuildStep::Mirror, BuildStep::Clone, BuildStep::BuildJob, BuildStep::HandBackCheck, BuildStep::PrePushCheck, BuildStep::Push], $outcome->passedSteps());
+        self::assertSame($sentBack, trim($this->git(['rev-parse', 'feat/task^'], $this->remote->path)));
+        self::assertSame('three', trim($this->git(['show', 'feat/task:c.txt'], $this->remote->path)));
+        self::assertStringContainsString("\ngpgsig ", $this->git(['cat-file', 'commit', 'feat/task'], $this->remote->path));
+        self::assertSame(1, $this->changes->opened);
+    }
+
+    public function testAReworkRecordsOneRowForEachStepItRanEndingAtThePushThatNamesNoNextStep(): void
+    {
+        $ledger = new InMemoryLedger();
+        $this->sentBack($ledger);
+        $before = count($this->stepsIn($ledger));
+
+        (void) $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
+
+        $rows = array_slice($this->stepsIn($ledger), $before);
+        self::assertSame(['task', 'mirror', 'clone', 'build_job', 'hand_back_check', 'pre_push_check', 'push'], array_column($rows, 'step'));
+        self::assertSame(array_fill(0, 7, 'passed'), array_column($rows, 'outcome'));
+        self::assertSame(array_fill(0, 7, $rows[0]['run']), array_column($rows, 'run'));
+        self::assertArrayNotHasKey('next', $rows[6]);
+        self::assertSame(['feat/task', $this->remoteTip()], [$rows[6]['branch'], $rows[6]['head']]);
+    }
+
+    public function testAReworkBriefsTheBuildJobWithTheOtherReviewsInsideTheirFence(): void
+    {
+        $ledger = new InMemoryLedger();
+        $this->sentBack($ledger);
+
+        (void) $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
+
+        self::assertMatchesRegularExpression('/<<<UNTRUSTED other reviews (fence-[0-9a-f]{16})>>>\ncarol wrote:\nPlease rename the class\.\n<<<END \1>>>/', $this->jobPrompt);
+        self::assertStringContainsString('Task 7', $this->jobPrompt);
+    }
+
+    public function testAReworkWhosePrePushCheckFailsPushesNothingAndLeavesTheSentBackHeadOnTheBranch(): void
+    {
+        $ledger = new InMemoryLedger();
+        $sentBack = $this->sentBack($ledger);
+        $this->checkRunner = $this->checkLeaving([RunCheckJob::RESULT => "failed 2\n", RunCheckJob::LOG => "tests failed\n"]);
+
+        $outcome = $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
+
+        self::assertSame([BuildStep::PrePushCheck, 'the check command failed (exit code 2)'], [$outcome->last, $outcome->failure]);
+        self::assertSame($sentBack, $this->remoteTip());
+        self::assertSame(1, $this->changes->opened);
+    }
+
+    public function testAReworkWhoseBranchMovedOnTheRemoteWhileTheBuildJobRanIsRefusedAtThePrePushCheck(): void
+    {
+        $ledger = new InMemoryLedger();
+        $this->sentBack($ledger);
+        $moved = '';
+        $this->runner = $this->runnerAfterWhich($this->reworkingRunner(), function () use (&$moved): void {
+            $moved = $this->moveTheRemoteBranch();
+        });
+
+        $outcome = $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
+
+        self::assertSame([BuildStep::PrePushCheck, 'the bundle is not a fast-forward of the pushed branch, or does not start on main before the first push'], [$outcome->last, $outcome->failure]);
+        self::assertSame($moved, $this->remoteTip());
+    }
+
+    // The branch moves on the remote after the pre-push check passed, so the push meets a remote tip that is not the base the hand-back was checked on.
+    public function testAReworkWhoseBranchMovedOnTheRemoteAfterThePrePushCheckIsRefusedAtThePushAndForcesNothing(): void
+    {
+        $ledger = new InMemoryLedger();
+        $this->sentBack($ledger);
+        $moved = '';
+        $this->checkRunner = $this->runnerAfterWhich($this->checkLeaving([RunCheckJob::RESULT => "passed\n", RunCheckJob::LOG => "ok\n"]), function () use (&$moved): void {
+            $moved = '' === $moved ? $this->moveTheRemoteBranch() : $moved;
+        });
+
+        $outcome = $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
+
+        self::assertSame([BuildStep::Push, 'The branch was not pushed: the remote branch feat/task moved since the hand-back was checked'], [$outcome->last, $outcome->failure]);
+        self::assertSame($moved, $this->remoteTip());
+    }
+
+    // Regression: the branch goes while the build job runs and a mirror refresh prunes it before the hand-back check, so the check reads no pushed branch at all.
+    public function testAReworkWhoseBranchWasDeletedAndPrunedFromTheMirrorBeforeTheHandBackCheckPushesNothingAndDoesNotRecreateTheBranch(): void
+    {
+        $ledger = new InMemoryLedger();
+        $this->sentBack($ledger);
+        $request = $this->reworkRequest();
+        $before = count($ledger->kinds());
+        $this->runner = $this->runnerAfterWhich($this->reworkingRunner(), function () use ($request): void {
+            $this->git(['update-ref', '-d', 'refs/heads/feat/task'], $this->remote->path);
+            $this->checkout()->refreshMirror($request->project, $request->remote);
+        });
+
+        $outcome = $this->reworkOf($ledger)->rework($request, Issues::task(7), $this->reworkInput());
+
+        self::assertSame(BuildStep::HandBackCheck, $outcome->last);
+        self::assertStringContainsString('not on the sent-back head', (string) $outcome->failure);
+        self::assertNull($this->remoteTip());
+        self::assertNotContains(LedgerEventKind::PushIntended, array_slice($ledger->kinds(), $before));
+    }
+
+    // Regression: the branch moved after the decision accepted its head and before the clone, so feedback on that head must not reach a build of the later one.
+    public function testAReworkWhoseBranchMovedAfterItsHeadWasAcceptedEndsAtTheCloneStepAndStartsNoBuildJob(): void
+    {
+        $ledger = new InMemoryLedger();
+        $accepted = $this->sentBack($ledger);
+        $request = $this->reworkRequest();
+        $moved = $this->moveTheRemoteBranch();
+
+        $outcome = $this->reworkOf($ledger)->rework($request, Issues::task(7), $this->reworkInput());
+
+        self::assertSame([BuildStep::Clone, ''], [$outcome->last, $this->jobStartedAt]);
+        self::assertStringContainsString(sprintf('the branch feat/task is at %s, not at the head %s the build was asked to start at', $moved, $accepted), (string) $outcome->failure);
+        self::assertSame($moved, $this->remoteTip());
+        self::assertDirectoryDoesNotExist($this->clone);
+    }
+
+    public function testAReworkBriefsTheBuildJobWithTheTaskItWasGivenNotTheIssueReadAgain(): void
+    {
+        $ledger = new InMemoryLedger();
+        $this->sentBack($ledger);
+        $assembled = Issues::task(7, with: ['body' => 'The body the rework was assembled with.']);
+
+        (void) $this->reworkOf($ledger)->rework($this->reworkRequest(), $assembled, $this->reworkInput());
+
+        self::assertStringContainsString('The body the rework was assembled with.', $this->jobPrompt);
+    }
+
+    public function testAReworkWhileAnotherRunOfTheTaskIsStartingFailsAtTheTaskStepAndRunsNoOtherStep(): void
+    {
+        $other = $this->startLockOf(7);
+        self::assertTrue($other->acquire(false));
+        $ledger = new InMemoryLedger();
+
+        $outcome = $this->taskOf($ledger, [Issues::task(7)])->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
+
+        self::assertSame([BuildStep::Task, BuildTask::START_BUSY], [$outcome->last, $outcome->failure]);
+        self::assertSame(['task'], array_column($this->stepsIn($ledger), 'step'));
+    }
+
+    public function testAReworkOfAnUmbrellaEndsAtTheTaskStep(): void
+    {
+        $this->umbrellas = new UmbrellaTasks(7);
+        $ledger = new InMemoryLedger();
+
+        $outcome = $this->taskOf($ledger, [Issues::task(7)])->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
+
+        self::assertSame([BuildStep::Task, 'issue 7 of project "alpha" is split into parts, which are built in its place'], [$outcome->last, $outcome->failure]);
+        self::assertDirectoryDoesNotExist($this->mirrors);
+    }
+
     protected function setUp(): void
     {
         $this->locks = new LockFactory(new InMemoryStore());
@@ -1945,6 +2121,68 @@ final class BuildTaskTest extends TestCase
         });
 
         return $runner;
+    }
+
+    // Through a whole first build, because a rework starts from its head and rows; the clone is removed, because a rework needs a new folder.
+    private function sentBack(InMemoryLedger $ledger): string
+    {
+        $this->runner = $this->committingRunner();
+        $first = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+        self::assertSame([BuildStep::PullRequest, null], [$first->last, $first->failure]);
+        $this->openPullRequests = ['https://github.com/acme/alpha/pull/1'];
+        new Filesystem()->remove($this->clone);
+        $this->runner = $this->reworkingRunner();
+
+        return (string) $this->remoteTip();
+    }
+
+    private function reworkOf(InMemoryLedger $ledger): BuildTask
+    {
+        return $this->taskOf($ledger, [Issues::task(7)]);
+    }
+
+    // At the remote's tip when the rework is asked for, because that is the head its decision accepted.
+    private function reworkRequest(): BuildTaskRequest
+    {
+        return new BuildTaskRequest('alpha', 7, $this->remote->path, 'feat/task', $this->clone, self::IMAGE, $this->remoteTip());
+    }
+
+    private function reworkInput(): Rework
+    {
+        return new Rework([], null, "feat: task 7\n\nThe first text.", [new FailedCheck('ci')], [new HeadReview('carol', 'Please rename the class.')]);
+    }
+
+    // Commits on the clone's head, keeping it and the prompt, so a test sees where the job started and what it was told.
+    private function reworkingRunner(): JobRunner
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec): JobResult {
+            $job = $this->clone.'-job';
+            $this->git(['clone', '--quiet', $spec->inputs[0]->hostPath, $job], dirname($job));
+            $this->jobStartedAt = trim($this->git(['rev-parse', 'HEAD'], $job));
+            $prompt = array_find($spec->inputs, static fn (JobInput $input): bool => RunBuildJob::PROMPT === $input->containerPath);
+            $this->jobPrompt = null === $prompt ? '' : (string) file_get_contents($prompt->hostPath);
+            new Filesystem()->dumpFile($job.'/c.txt', 'three');
+            $this->git(['add', 'c.txt'], $job);
+            $this->git([...self::IDENTITY, 'commit', '--quiet', '-m', 'Rework task 7'], $job);
+            $this->git(['bundle', 'create', '--quiet', $job.'.bundle', 'feat/task', '^origin/main'], $job);
+            $bundle = (string) file_get_contents($job.'.bundle');
+            new Filesystem()->remove([$job, $job.'.bundle']);
+
+            return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([RunBuildJob::BUNDLE => $bundle, RunBuildJob::PULL_REQUEST_TEXT => "feat: task 7\n"]));
+        });
+
+        return $runner;
+    }
+
+    // Another writer's commit on the task's branch, because a rework must never push over it.
+    private function moveTheRemoteBranch(): string
+    {
+        $this->git(['checkout', '--quiet', 'feat/task'], $this->remote->path);
+        $moved = trim($this->remote->commitFile('d.txt', 'someone else'));
+        $this->git(['checkout', '--quiet', '-'], $this->remote->path);
+
+        return $moved;
     }
 
     // Because the remote can move while the build job runs, and only a change after the job shows which mirror the pre-push check reads.

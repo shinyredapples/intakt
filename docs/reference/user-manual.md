@@ -751,7 +751,7 @@ A failed run is never reused, only the latest pass is kept, and a pass counts on
 For example:
 
 ```
-{"static":["cs","rector",...,"ratchet","docs","workflows","left-undone","ignored","ai-pins"],"order":["cs","phpstan","rector",...,"container","ratchet","docs","workflows","left-undone","ignored","routes","registration","ai-pins"]}
+{"static":["cs","rector",...,"ratchet","docs","workflows","left-undone","ignored","ai-pins","addresses"],"order":["cs","phpstan","rector",...,"container","ratchet","docs","workflows","left-undone","ignored","routes","registration","ai-pins","addresses"]}
 ```
 
 With any other argument beside it, `bin/check` runs no gate: it prints an `error` line with its usage and exits with 2. A normal `bin/check` run is unchanged: it still starts the static gates before the gates that run your change's code.
@@ -886,6 +886,24 @@ A failure names the exit code when the console exited with a nonzero one; no tex
 ## When `bin/check` reports an event subscriber
 
 Listeners are declared with Symfony's attributes, so the `architecture` gate refuses a class in `src/` that implements `EventSubscriberInterface`, and an interface in `src/` that extends it, with the finding `... should not implement Symfony\Component\EventDispatcher\EventSubscriberInterface because listeners use Symfony's attributes: declare each listener method with #[AsEventListener] instead of implementing EventSubscriberInterface`. Remove the interface and `getSubscribedEvents()`, and put `#[AsEventListener(event: ..., method: ..., priority: ...)]` on the class or the method, keeping the event and priority it subscribed with. Run `php bin/console debug:event-dispatcher <event>` to see the order afterwards. The rule judges named classes and interfaces in `src/`; an anonymous class (`new class implements EventSubscriberInterface`) is a known gap the rule does not check.
+
+## When `bin/check` reports a machine address
+
+The `addresses` gate of `bin/check` (also with `--fast`) reads every tracked file and every untracked file that `.gitignore` does not exclude, skipping binary files and reading a symlink's target, not following it. It refuses a private network address (the RFC 1918 IPv4 ranges) and an absolute path into a Linux host's home, service, add-on software or root-user directory. Each finding names the file, the line and the address, then says how to comply.
+
+Replace the address with `localhost`, loopback, a documentation address (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` or `2001:db8::/32`), or a relative path.
+
+Markdown emphasis does not hide a path. An `_` that opens it, as in `_/tmp/x_`, counts as no path character. A run of `_` right after a refused root closes emphasis wherever it opened, also at the end of an italic phrase, while `/srv_cache` names another directory.
+
+A path starts anywhere except inside a longer path or URL. A letter, a digit, `_`, `.`, `-`, `~` or `/` right before a root means it does not start a path, with two exceptions: the `-` of a shell default value (`${NAME:-` or `${NAME-`) starts one, and so does an earlier absolute path on the line that leads to it and that Linux resolves to `/` (such as `//`, `/./`, `/tmp/../` or `"/tmp/a b/../../`).
+
+So `root` in `mysql://root@db/app` is no path, but a `file://` or `file://localhost` path is (also with an extra `/`), and so is a path with `//` or `/tmp/../` before its root.
+
+An address passes inside a word (after or before a letter or digit), but not between the `_` of Markdown emphasis. Only in a `.php` file's code is a quoted string right after the `.` operator no path (not in a comment, heredoc or backtick command).
+
+The gate allows the exact container paths of the project's CI image only as a whole shell word (followed by the line end, whitespace, one of `,;)]}>`, or, in `--tmpfs <path>:<options>`, `:` and CI mount options separated by single commas). It exempts its own two test files.
+
+A symlink target passes that allowlist only when the whole target is such a path; any other target, such as an ordinary relative link, passes when it holds no refused address or path. An absolute target is also checked with `.`, `..` and repeated `/` resolved, as Linux reads it.
 
 ## When `bin/check` reports a Symfony AI version that is not pinned
 
@@ -1242,7 +1260,9 @@ A build that touches a sensitive path starts on the strong tier, whatever its la
 
 A rejection leaves the build tier unchanged and can start one automatic re-review of the same commit ([A P1 that comes back on the next head](#a-p1-that-comes-back-on-the-next-head)).
 
-To see the tier the rules choose, without calling any model, run `php bin/console intakt:build:tier <project> --label=model:strong --path=src/Foo.php --setback=stall` (`--label` and `--path` can be repeated; all options are optional). It prints the tier and why (`default`, `label`, `setback`, `confirmed-escalation` or `sensitive-path`); an unknown project fails with a message. A first build that `intakt:build:task` starts runs on the tier the rules choose from the task's labels alone (a first build has no paths, setback or escalation yet); no rework build asks the rules yet.
+To see the tier the rules choose, without calling any model, run `php bin/console intakt:build:tier <project> --label=model:strong --path=src/Foo.php --setback=stall` (`--label` and `--path` can be repeated; all options are optional). It prints the tier and why (`default`, `label`, `setback`, `confirmed-escalation` or `sensitive-path`); an unknown project fails with a message.
+
+A first build that `intakt:build:task` starts runs on the tier the rules choose from the task's labels alone (a first build has no paths, setback or escalation yet); a rework that `intakt:build:rework` starts asks the rules the same way and supplies no escalation outcome, so a setback or an escalation does not raise its tier yet.
 
 With `--change=<change>` (a branch, or a pull-request address such as `https://github.com/<owner>/<repo>/pull/<n>` in any letter case), both `intakt:build:tier` and `intakt:build:model` also read the escalation outcome of that change's latest head from the ledger. While its escalation review is still queued, they fail with "the escalation review of the change is still pending" and choose no tier. No build lane passes `--change` yet.
 
@@ -1252,7 +1272,17 @@ To choose the model of a build and record it, run `php bin/console intakt:build:
 
 ### Showing the queue of tasks
 
-To see the order in which Intakt would pick a project's tasks from its GitHub issues, run `php bin/console intakt:queue:show <project>`. It reads the open issues once and builds nothing. It prints the pick order first, one numbered line per task (`#<issue> <title>`, with `(rework of #<pull request>)` when the task has an open pull request), then the held tasks, each with its reason (for example `waits for #43`). The order that runs today puts the work on open pull requests first (a task an open pull request closes, for example with `Closes #<issue>`, or one whose pull request is on its branch, such as `feat/<issue>-<words>`), then the other tasks; inside each group it goes by priority (`urgent`, `high`, normal, `low`), then the earliest milestone due date. So an `urgent` task not started yet comes after the work on an open pull request. A task with an open pull request gets the `(rework of #<pull request>)` suffix. This is not yet the order the [design](../design/05-architecture/03-choosing-work.md) plans. An issue that is not eligible (without the project's eligibility label, or with `idea`) appears in neither list.
+To see the order in which Intakt would pick a project's tasks from its GitHub issues, run `php bin/console intakt:queue:show <project>`. It reads the open issues once and builds nothing. It prints the pick order first, one numbered line per task (`#<issue> <title>`, with `(rework of #<pull request>)` when the task has an open pull request), then the held tasks, each with its reason (for example `waits for #43`).
+
+The order that runs today puts the work on open pull requests first (a task an open pull request closes, for example with `Closes #<issue>`, or one whose pull request is on its branch, such as `feat/<issue>-<words>`), then the other tasks; inside each group it goes by priority (`urgent`, `high`, normal, `low`). So an `urgent` task not started yet comes after the work on an open pull request.
+
+Within one priority, the work on open pull requests goes by kind: first a pull request that was sent back (a failed check or a review asking for changes on its latest version), then one that conflicts with main and needs main merged, then the rest. Within one kind, the one more open tasks wait on (counted through the whole chain of `Waits for` lines) goes first, then the lowest issue number, whatever the milestones.
+
+The other tasks go by the earliest milestone due date within one priority.
+
+When GitHub cannot say for one of these pull requests whether it was sent back or whether it merges with main (GitHub works the second out only after it is first asked, so this can happen right after main moved), no order is printed, and the command fails as for a short listing; the next run usually has the answer.
+
+A task with an open pull request gets the `(rework of #<pull request>)` suffix. This is not yet the order the [design](../design/05-architecture/03-choosing-work.md) plans. An issue that is not eligible (without the project's eligibility label, or with `idea`) appears in neither list.
 
 Filling the build slots is one of the callers that read work intake: for each free slot it asks every project with a [weekly share](#the-weekly-share) above 0 for its next task. A project whose next task is `urgent` goes first (several such projects in the order of their weekly share); then the other projects follow in that order, and the first project with a task it can start takes the slot ([Running a build](#running-a-build)).
 
@@ -2108,9 +2138,11 @@ Two errors after the job are the exception: a job whose end Intakt could not wri
 
 The mirror refresh before the job, the regression tests of a bug and the pull request text check after it are not part of the time. Runs recorded before Intakt measured the job are not counted. Checks a builder runs inside its build job, and CI on the pushed head, are not counted. See [Full check runs per task](../architecture/check-runs.md).
 
-### Deciding a rework
+### Reworking a sent-back pull request
 
-`php bin/console intakt:build:rework <project> <pull request number>` decides whether a pull request may be reworked, and records the decision in the ledger. It starts no build, and nothing runs it on its own yet. It merges, reviews and labels nothing.
+`php bin/console intakt:build:rework <project> <pull request number> --remote=<remote> --directory=<folder> --image=<image>` decides whether a pull request may be reworked, and records the decision in the ledger. When it may, the command builds again on the pull request's own branch and pushes the new head to it, so the same pull request shows it. Nothing runs it on its own yet. It opens no pull request and merges, reviews and labels nothing.
+
+The three options mean what they mean for [`intakt:build:task`](#building-one-task), and all three are required: without one, the command says so and records nothing. A remote that is not the project's configured GitHub repository is refused the same way, with `rework not built: <reason>`, before anything is decided or counted.
 
 It accepts only an open pull request that this install's own push created, as its ledger records; the forge's author is not enough, since another install of the same App shares it. A pull request that was already open under the App when this install's push wrote to it (recorded as `updated_own`) does not count, also when this install's own earlier push stopped before it recorded the creation.
 
@@ -2122,11 +2154,11 @@ A CI run counts when it names this pull request, or when it names none and is no
 
 The review is the latest one the loop published for that head: a newer verdict still waiting to be published changes nothing yet.
 
-It prints `rework accepted: run <n> of 3`, then the input line below, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `nothing_to_rework` or `run_limit_reached`. It exits with 0 when the decision was accepted and the input below was assembled, and with 1 for a refusal.
+It prints `rework accepted: run <n> of 3`, then the input line and the steps below, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `nothing_to_rework` or `run_limit_reached`, and exits with 1 for a refusal.
 
-After an accepted decision it assembles the builder's input and prints `rework input assembled: <n> findings in the act list, <n> other reviews, <n> failed checks`; add `-v` to print the prompt the builder would receive, as plain text with control characters shown as escapes such as `\x07`.
+After an accepted decision it assembles the builder's input and prints `rework input assembled: <n> findings in the act list, <n> other reviews, <n> failed checks`; add `-v` to print the prompt the builder receives, as plain text with control characters shown as escapes such as `\x07`.
 
-The input is the task (the open issue the pull request's build run names), the findings of the latest judged round of Intakt's review of the current head (none when Intakt never reviewed it), the reviews others wrote on that head, the line comments on that head (each with its file and line), and the names of the checks that had failed when the rework was decided.
+The input is the task (the open issue the pull request's build run names), the pull request's branch (as this install's latest push to it recorded it), the findings of the latest judged round of Intakt's review of the current head (none when Intakt never reviewed it), the reviews others wrote on that head, the line comments on that head (each with its file and line), and the names of the checks that had failed when the rework was decided.
 
 The failed checks are read once, so a rerun that passes in between does not empty them. Other people's text and check names are fenced as untrusted, so the builder reads them as data.
 
@@ -2134,11 +2166,19 @@ Only reviews and comments by accounts with write access count. Intakt's own and 
 
 A review of an older head is left out, and so is a review by Intakt's own App that carries its hidden marker, with the line comments Intakt wrote on it; a line comment someone with write access added to that review stays, under their name, and anyone else's review that quotes the marker stays.
 
-If the task or the forge cannot be read, or the ledger refuses the `rework_input_assembled` row, it prints `rework input not assembled: <message>` and exits with 1; the decision stays recorded. The ledger gets a `rework_input_assembled` row with the counts only. Nothing here starts a build or pushes.
+If the task, its branch or the forge cannot be read, or the ledger refuses the `rework_input_assembled` row, it prints `rework input not assembled: <message>` and exits with 1; the decision stays recorded and nothing is built. The ledger gets a `rework_input_assembled` row with the counts only.
 
-The run limit is checked only after the other checks pass. Only accepted decisions count as runs, per pull request address, so a project pointed at another repository starts a new count. After the third, every further request is refused with `run_limit_reached`. The first such refusal is recorded as the notice that the task needs a person, one notice for the owner.
+Then it runs the steps of `intakt:build:task` on the pull request's branch: task, mirror, clone, build job, hand-back check, pre-push check and push. The build job starts at the sent-back head and gets the input above, with the task as it was read for the input.
 
-When the forge cannot be read, the pull request closed or got another head while it was checked, another decision of the same pull request is running or the ledger refuses the record, it prints `rework not decided: <message>`, exits with 1 and records nothing. See [Rework decision](../architecture/build-rework.md).
+When the branch moved or was deleted after the decision, the clone step fails and no build job runs, so feedback on one head is never applied to another. There is no pull request step: the pull request keeps its title and text, and shows the new head.
+
+It prints each step that passed, then `rework pushed: the new head is on <branch>, the branch of pull request <n>` and exits with 0. A failed step prints `<step> failed: <reason>` and exits with 1, and a parked task prints the parking line as `intakt:build:task` does.
+
+The push never forces: a branch that moved since the clone is refused and keeps its head, and a branch deleted meanwhile is refused and not recreated. Each step is a `build_step_ended` event; the passed `push` event holds the branch and the new head.
+
+The run limit is checked only after the other checks pass. Only accepted decisions count as runs, per pull request address, so a project pointed at another repository starts a new count. A run counts also when its build fails. After the third, every further request is refused with `run_limit_reached`. The first such refusal is recorded as the notice that the task needs a person, one notice for the owner.
+
+When the forge cannot be read, the pull request closed or got another head while it was checked, another decision of the same pull request is running or the ledger refuses the record, it prints `rework not decided: <message>`, exits with 1 and records nothing. See [Rework](../architecture/build-rework.md).
 
 ## Sizing a new task
 
@@ -2299,7 +2339,9 @@ A rate limit on that question stops the push the same way, and it can be tried a
 
 Its own pull request of the branch to another branch is never retargeted: Intakt opens a new one to main instead, and stops with an error when GitHub lists its own pull request without the branch it targets.
 
-A rework that corrects only the title or the text and keeps the commits updates the pull request too: with `change_opened` the ledger keeps a digest of the text (never the text itself), and the pull request is neither looked up nor written again only when the commits and the text are the ones last recorded and no later write to GitHub was started.
+A run with a pull request step (`intakt:build:task`) that corrects only the title or the text and keeps the commits updates the pull request too; `intakt:build:rework` has no pull request step and keeps the published title and text.
+
+With `change_opened` the ledger keeps a digest of the text (never the text itself), and the pull request is neither looked up nor written again only when the commits and the text are the ones last recorded and no later write to GitHub was started.
 
 Before Intakt writes to GitHub it notes that in the ledger (`change_intended`), so a title or text that reached GitHub while its own record failed is never taken for the one recorded before it: the next run's pull request step sends its text again. The phases are written to the ledger (`push_intended` before the push, `branch_pushed` after it, `change_intended` before the pull request is written, `change_opened` after it), so a crash neither pushes twice nor opens a second pull request.
 
