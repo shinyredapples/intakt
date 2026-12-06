@@ -241,14 +241,14 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     // Messenger runs the first message of a class alone until it knows the class does not batch, so the reviewers of the consumer's first round run one after the other.
     private function runTheFirstRound(TestContainer $app, ScriptDirectory $scripts): void
     {
-        $this->openRound($app);
+        $this->roundStartedAtOnce($app);
         $calls = $this->endedCallsAfter($scripts, 0, 2);
 
         self::assertCount(2, $calls);
     }
 
     // Number null, so each round is the change's next one.
-    private function openRound(TestContainer $app): string
+    private function roundStartedAtOnce(TestContainer $app): string
     {
         $round = new RequestedRound(SampleRepository::BRANCH, null, new ChangeSource($this->directory.'/sample', SampleRepository::BASE));
         $bus = $app->get(MessageBusInterface::class);
@@ -288,7 +288,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     private function reviewersOfOneRoundOverlap(TestContainer $app, ScriptDirectory $scripts): void
     {
         $before = count($scripts->calls());
-        $this->openRoundOnAQuietQueue($app);
+        $this->openRound($app);
         $calls = $this->endedCallsAfter($scripts, $before, 2);
         $round = new CallRecords($calls);
         $recorded = json_encode($calls, JSON_THROW_ON_ERROR);
@@ -298,10 +298,10 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         self::assertSame(2, $round->processes(), 'the two reviewers did not run in two workers: '.$recorded);
     }
 
-    // Opened once no message is left on the queue, because the workers may still write for the earlier round after its calls ended, and SQLite refuses the opening's write at once while they hold the write lock (see QuietQueue).
-    private function openRoundOnAQuietQueue(TestContainer $app): string
+    // Opened once no message is left on the queue, because the workers may still write for the earlier round after its calls ended, and SQLite refuses the opening's write at once while they hold the write lock (see QuietQueue). ConcurrentConsumerJourneyOrderTest forces that order on this method.
+    private function openRound(TestContainer $app): string
     {
-        return $this->quietQueue($app)->opened(fn (): string => $this->openRound($app));
+        return $this->quietQueue($app)->opened(fn (): string => $this->roundStartedAtOnce($app));
     }
 
     private function quietQueue(TestContainer $app): QuietQueue
@@ -313,12 +313,12 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     private function holdTheAccountCap(TestContainer $app, ScriptDirectory $scripts): void
     {
         $database = $this->instanceDatabase($app);
-        $held = new AccountPlaces($app->get(SemaphoreFactory::class), VendorAccountLimit::semaphoreKey(Provider::Anthropic), $app->getParameter(SymfonyAiVendorServices::ACCOUNT_PARALLEL_CALLS), $this->quietQueue($app))->allButOneOnceQuiet();
+        $held = $this->allPlacesButOne($app);
         $before = count($scripts->calls());
         $scripts->hold();
 
         try {
-            $round = $this->openRound($app);
+            $round = $this->roundStartedAtOnce($app);
             $this->waitUntil(fn (): bool => count($scripts->calls()) > $before && $this->aReviewerOfTheRoundWasRefused($app, $database, $round), 'one call started and one reviewer of this round queued again', $scripts);
             $whileHeld = array_slice($scripts->calls(), $before);
 
@@ -333,6 +333,15 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         }
 
         self::assertGreaterThanOrEqual($first->endedAt, $second->startedAt, 'the call over the cap started before the winning call ended');
+    }
+
+    // Taken only once the queue is quiet, because the workers of the earlier round give their places back only after their calls ended. ConcurrentConsumerJourneyOrderTest forces that order on this method.
+    /**
+     * @return list<SemaphoreInterface>
+     */
+    private function allPlacesButOne(TestContainer $app): array
+    {
+        return new AccountPlaces($app->get(SemaphoreFactory::class), VendorAccountLimit::semaphoreKey(Provider::Anthropic), $app->getParameter(SymfonyAiVendorServices::ACCOUNT_PARALLEL_CALLS), $this->quietQueue($app))->allButOneOnceQuiet();
     }
 
     private function instanceDatabase(TestContainer $app): InstanceDatabase
@@ -365,7 +374,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         $scripts->hold();
 
         try {
-            $round = $this->openRoundOnAQuietQueue($app);
+            $round = $this->openRound($app);
             $this->waitUntil(static fn (): bool => count($scripts->calls()) >= $before + 2, 'two held calls of the round', $scripts);
             $reviewer = $this->pressStopOfOneReviewer($dashboard, $app, $round);
             $held = array_slice($scripts->calls(), $before);
@@ -417,7 +426,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         $scripts->hold();
 
         try {
-            $round = $this->openRoundOnAQuietQueue($app);
+            $round = $this->openRound($app);
             $this->waitUntil(static fn (): bool => count($scripts->calls()) >= $before + 2, 'two held calls of the round', $scripts);
             $consumer->signal(SIGTERM);
 
@@ -460,7 +469,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         $before = count($scripts->calls());
         // At info level, because only there does its log name the limit it stopped on.
         $limited = $this->startedConsumer(ConsumerProcess::commandWithMessageLimit(self::CONCURRENCY, self::MESSAGE_LIMIT), ['INTAKT_LOG_LEVEL' => 'info']);
-        $cut = $this->openRound($app);
+        $cut = $this->roundStartedAtOnce($app);
 
         $this->assertEndedOnItsMessageLimit($limited);
         self::assertTrue(array_all(array_slice($scripts->calls(), $before), static fn (ScriptedCall $call): bool => null !== $call->endedAt), 'the consumer ended on its limit with a call still open: '.json_encode(array_slice($scripts->calls(), $before), JSON_THROW_ON_ERROR));
@@ -484,7 +493,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     {
         $afterLimit = count($scripts->calls());
         $replacement = $this->startedConsumer(ConsumerProcess::command(self::CONCURRENCY));
-        $next = $this->openRound($app);
+        $next = $this->roundStartedAtOnce($app);
         $reviewers = $this->reviewersOf($app, $next);
         $this->waitUntil(fn (): bool => array_all($reviewers, fn (string $reviewer): bool => $this->reviewerAnswered($app, $next, $reviewer)), sprintf('a verdict of each reviewer of round %s', $next), $scripts);
         $calls = array_slice($scripts->calls(), $afterLimit);
