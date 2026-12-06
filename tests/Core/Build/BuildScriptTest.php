@@ -288,7 +288,11 @@ final class BuildScriptTest extends TestCase
         preg_match("/^steps_filter='\n(.*?\n})'$/ms", (string) file_get_contents(self::SCRIPT), $filter);
 
         // The reporter's own limit of 20 seconds, so a filter that outlasts it fails here as it loses the steps there.
-        $run = new Process(['awk', '-v', 'bound=4194304', '-v', 'folder='.$this->work, $filter[1], $stream], env: ['LC_ALL' => 'C'], timeout: 20);
+        $run = new Process(
+            ['awk', '-v', 'bound=4194304', '-v', 'folder='.$this->work, $filter[1], $stream],
+            env: ['LC_ALL' => 'C'],
+            timeout: 20,
+        );
         $run->mustRun();
 
         self::assertSame(str_repeat("call\nresult\n", 5), $run->getOutput());
