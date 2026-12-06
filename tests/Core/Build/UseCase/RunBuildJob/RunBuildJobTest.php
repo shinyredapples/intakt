@@ -615,6 +615,47 @@ final class RunBuildJobTest extends TestCase
         self::assertSame(BuildStopCause::PerTaskTotal, $outcome->stopCause);
     }
 
+    public function testABuildWhoseRunningOutputIsRefusedAtEveryLookIsStillStoppedAtTheRunawayCeilingOnTheClock(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+
+        [$outcome, $looks] = $this->whenTheWatchLooks([[1000, null], [2299, null], [1, null]]);
+
+        self::assertSame([false, false, true], $looks);
+        self::assertSame([BuildVerdict::Built, 'BUNDLE', BuildStopCause::RunawayCeiling], [$outcome->verdict, $outcome->bundle, $outcome->stopCause]);
+    }
+
+    public function testABuildWhoseRunningOutputIsRefusedAtEveryLookIsStillStoppedAtThePerTaskTotalOnTheClock(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+        $this->earlier = new TaskSoFar(7000, 0);
+
+        [$outcome, $looks] = $this->whenTheWatchLooks([[1999, null], [1, null]]);
+
+        self::assertSame([false, true], $looks);
+        self::assertSame(BuildStopCause::PerTaskTotal, $outcome->stopCause);
+    }
+
+    public function testARefusedLookIsNeverProgressSoTheIdleStopCountsFromTheLastReadableLook(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+
+        [$outcome, $looks] = $this->whenTheWatchLooks([[300, $this->committed('a', $this->usageOf(42))], [599, null],[1, $this->committed('a', $this->usageOf(42))]]);
+
+        self::assertSame([false, false, true], $looks);
+        self::assertSame(BuildStopCause::NoProgress, $outcome->stopCause);
+    }
+
+    public function testARefusedLookLeavesNoCauseWhenTheJobsLogHoldsNoStopLine(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+
+        [$outcome, $looks] = $this->whenTheWatchLooks([[3300, null]], log: "claude exited with 0\n");
+
+        self::assertSame([true], $looks);
+        self::assertNull($outcome->stopCause);
+    }
+
     public function testATokenCountThatReachesTheRunawayCeilingBringsItsStopForward(): void
     {
         $this->limits = new BuildLimits(10, 600, 20, 10000, 9000);
@@ -1066,9 +1107,9 @@ final class RunBuildJobTest extends TestCase
         return [...$usage, RunBuildJob::PROGRESS => str_repeat($digit, 40)."\nidle\n"];
     }
 
-    // Each look comes after the clock moved on by its seconds, so the order of time and output is forced; a look that asks to wind down is signalled as the runner does once the engine took the signal, and the job then ends with its commits bundled and, as build.sh logs a session its trap ended, the stop line, unless $log says what the job logged instead.
+    // Each look comes after the clock moved on by its seconds, so the order of time and output is forced; a look without files is one whose output the runner refused; a look that asks to wind down is signalled as the runner does once the engine took the signal, and the job then ends with its commits bundled and, as build.sh logs a session its trap ended, the stop line, unless $log says what the job logged instead.
     /**
-     * @param list<array{int, array<string, string>}> $looks
+     * @param list<array{int, array<string, string>|null}> $looks
      *
      * @return array{BuildJobOutcome, list<bool>}
      */
@@ -1081,7 +1122,7 @@ final class RunBuildJobTest extends TestCase
             $stopped = false;
             foreach ($looks as [$seconds, $files]) {
                 $this->clock->sleep($seconds);
-                $answers[] = $windDown = $watcher->shouldWindDown(OutputFiles::of($files));
+                $answers[] = $windDown = null === $files ? $watcher->shouldWindDownSeeingNothing() : $watcher->shouldWindDown(OutputFiles::of($files));
                 if ($windDown && $signalTaken) {
                     $watcher->signalled();
                     $stopped = true;
