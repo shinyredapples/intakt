@@ -28,6 +28,8 @@ The `Core/Review` module's `Contract` holds the verdict a reviewer returns (plan
 
   The classes are `ReviewStarted`, `ReviewerStarted`, `VerdictReceived`, `CatchUpOwed`, `ReviewerFailed`, `ReviewerBlocked`, `ReviewerStopped`, `JudgeDone` and `ReviewerFindingsRecorded`.
 
+  `VerdictReceived` has `fallback_model` and `fallback_for` (issue #3125): the router model that answered and the configured model it stood in for, when a pinned fallback answered; both are left out otherwise, and a row written before reads with both null.
+
   `JudgeDone` has its `JudgeDoneFinding` list, its `DroppedFinding` list (`dropped`: each finding the quote check dropped before the judge, with its `reason`; a row written before the list existed reads with none) and `fallback` (true when the judge left a finding without its mark, as the fallback for an unreadable answer does; absent on rows written before, which read as null).
 
   `ReviewerFindingsRecorded` has its `findings` as one `FindingIds` and `severities` (a map from each reported id to the `Severity` of the reviewer's stored verdict, stored as its value; absent on rows written before, which read as null).

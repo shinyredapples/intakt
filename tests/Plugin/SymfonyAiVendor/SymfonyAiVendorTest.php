@@ -712,6 +712,55 @@ final class SymfonyAiVendorTest extends KernelTestCase
         self::assertSame([null, null], [$review->substitute, $review->substituteModel]);
     }
 
+    public function testThePinnedFallbackOfTheSameModelIsReturnedWithTheConfiguredModelItStoodInFor(): void
+    {
+        $review = $this->answeredOnTheOwnProviderBy('owner/primary:two')->review('alpha', Tier::Strong, $this->request());
+
+        self::assertSame(['owner/primary:two', 'owner/primary:one'], [$review->fallbackModel, $review->fallbackFor]);
+    }
+
+    public function testTheConfiguredModelAnsweringIsReturnedWithoutAFallback(): void
+    {
+        $review = $this->answeredOnTheOwnProviderBy('owner/primary:one')->review('alpha', Tier::Strong, $this->request());
+
+        self::assertSame([null, null, null, null], [$review->substitute, $review->substituteModel, $review->fallbackModel, $review->fallbackFor]);
+    }
+
+    public function testAnotherModelOnTheOwnProviderIsReturnedWithoutAFallback(): void
+    {
+        $review = $this->answeredOnTheOwnProviderBy('owner/other:two')->review('alpha', Tier::Strong, $this->request());
+
+        self::assertSame([null, null], [$review->fallbackModel, $review->fallbackFor]);
+    }
+
+    public function testAnUnpinnedAliasOfTheSameModelIsReturnedWithoutAFallback(): void
+    {
+        $review = $this->answeredOnTheOwnProviderBy('owner/primary')->review('alpha', Tier::Strong, $this->request());
+
+        self::assertSame([null, null, null, null], [$review->substitute, $review->substituteModel, $review->fallbackModel, $review->fallbackFor]);
+    }
+
+    public function testARoutingPolicyOfTheSameModelIsReturnedWithoutAFallback(): void
+    {
+        $review = $this->answeredOnTheOwnProviderBy('owner/primary:fastest')->review('alpha', Tier::Strong, $this->request());
+
+        self::assertSame([null, null], [$review->fallbackModel, $review->fallbackFor]);
+    }
+
+    public function testTheConfiguredPinWithOtherOptionsIsReturnedWithoutAFallback(): void
+    {
+        $review = $this->answeredOnTheOwnProviderBy('owner/primary:one?temperature=0')->review('alpha', Tier::Strong, $this->request());
+
+        self::assertSame([null, null], [$review->fallbackModel, $review->fallbackFor]);
+    }
+
+    public function testAPinnedFallbackCutBeforeItsAnswerIsReturnedBlockedWithoutAFallback(): void
+    {
+        $review = $this->cutOnTheOwnProviderBy('owner/primary:two')->review('alpha', Tier::Strong, $this->request());
+
+        self::assertSame([Decision::Blocked, null, null], [$review->verdict->verdict, $review->fallbackModel, $review->fallbackFor]);
+    }
+
     public function testTheStartedRowOfAReviewNamesTheModelItsTierResolvedTo(): void
     {
         $ledger = new InMemoryLedger();
@@ -1370,11 +1419,29 @@ final class SymfonyAiVendorTest extends KernelTestCase
      */
     private function answeredOnTheOwnProviderBy(string $model): SymfonyAiVendor
     {
-        $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['strong' => ['provider' => Provider::OpenAiCompatible->value, 'model' => 'owner/primary:one']]]], []);
         $answer = MockPlatformFactory::createPlatform(VerdictDocument::fromTheDesign()->json(), eventDispatcher: $this->dispatcher);
         $tiers = self::createStub(TierInvoker::class);
         $tiers->method('answering')->willReturn(new ResolvedModel(Provider::OpenAiCompatible, $model));
         $tiers->method('invoke')->willReturnCallback(static fn (ResolvedModel $answering, TierRequest $request): DeferredResult => $request->invokeOn($answer, $answering->model));
+
+        return $this->onTheOwnProvider($tiers);
+    }
+
+    /**
+     * @param non-empty-string $model
+     */
+    private function cutOnTheOwnProviderBy(string $model): SymfonyAiVendor
+    {
+        $tiers = self::createStub(TierInvoker::class);
+        $tiers->method('answering')->willReturn(new ResolvedModel(Provider::OpenAiCompatible, $model));
+        $tiers->method('invoke')->willThrowException(new IncompleteStreamException('No answer arrived.'));
+
+        return $this->onTheOwnProvider($tiers);
+    }
+
+    private function onTheOwnProvider(TierInvoker $tiers): SymfonyAiVendor
+    {
+        $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['strong' => ['provider' => Provider::OpenAiCompatible->value, 'model' => 'owner/primary:one']]]], []);
 
         return new SymfonyAiVendor($tiers, $resolver, $this->reviewer(), new JudgeAgent(new JudgePrompt(new Fence())), new UsageLedger(new InMemoryLedger(), new MockClock(self::NOW), new NullLogger(), StoredSerializerFactory::create()), $this->limit, new MockClock(self::NOW), self::createStub(ReviewServerAccesses::class));
     }

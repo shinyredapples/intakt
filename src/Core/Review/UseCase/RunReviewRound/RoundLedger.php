@@ -31,6 +31,7 @@ use Intakt\Core\Review\Contract\JudgingFailed;
 use Intakt\Core\Review\Contract\P1Keys;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\RecurringP1Found;
+use Intakt\Core\Review\Contract\RecurringP1HandedOver;
 use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\ReviewerBlocked;
 use Intakt\Core\Review\Contract\ReviewerFailed;
@@ -39,7 +40,6 @@ use Intakt\Core\Review\Contract\ReviewerStarted;
 use Intakt\Core\Review\Contract\ReviewerStopped;
 use Intakt\Core\Review\Contract\ReviewStarted;
 use Intakt\Core\Review\Contract\Severity;
-use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictReceived;
 use Intakt\Core\Review\Domain\OnePerPlace;
 use Intakt\Core\Review\Domain\ReviewRound;
@@ -47,6 +47,7 @@ use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\FindingKeys;
 use Intakt\Core\Review\Infrastructure\SettledCode;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
+use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Symfony\Component\DependencyInjection\Attribute\Target;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Symfony\Component\Serializer\SerializerInterface;
@@ -89,15 +90,18 @@ final readonly class RoundLedger
         $this->append(LedgerEventKind::ReviewerStarted, new ReviewerStarted(...$this->identify($reviewer), model: $this->modelOf($reviewer)), $reviewer->round()->id()->toRfc4122());
     }
 
-    // The mode goes with each verdict, because the mode of its moment is lost once the project is switched.
-    public function verdictReceived(RoundReviewer $reviewer, Verdict $verdict): void
+    // The mode goes with each verdict, because the mode of its moment is lost once the project is switched; so does a pinned fallback, because no catch-up row names the router provider that answered.
+    public function verdictReceived(RoundReviewer $reviewer, VendorReview $review): void
     {
+        $verdict = $review->verdict;
         $this->append(LedgerEventKind::VerdictReceived, new VerdictReceived(
             ...$this->identify($reviewer),
             decision: $verdict->verdict,
             findings: count($verdict->findings),
             mode: $this->modes->of($reviewer->round()->project()),
             reason: $verdict->blockedReason(),
+            fallbackModel: $review->fallbackModel,
+            fallbackFor: $review->fallbackFor,
         ));
     }
 
@@ -179,6 +183,11 @@ final readonly class RoundLedger
     public function recurringP1Found(RecurringP1Found $found): void
     {
         $this->append(LedgerEventKind::RecurringP1Found, $found);
+    }
+
+    public function recurringP1HandedOver(RecurringP1HandedOver $handedOver): void
+    {
+        $this->append(LedgerEventKind::RecurringP1HandedOver, $handedOver);
     }
 
     public function escalationVerdictReused(EscalationVerdictReused $reused): void
@@ -299,7 +308,7 @@ final readonly class RoundLedger
         }
     }
 
-    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|ReviewerFailed|ReviewerBlocked|ReviewerStopped|JudgeDone|JudgingFailed|ReviewerFindingsRecorded|RecurringP1Found|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted $payload, ?string $subject = null): void
+    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|ReviewerFailed|ReviewerBlocked|ReviewerStopped|JudgeDone|JudgingFailed|ReviewerFindingsRecorded|RecurringP1Found|RecurringP1HandedOver|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted $payload, ?string $subject = null): void
     {
         $result = $this->ledger->append(new LedgerEvent($kind, $this->serializer->serialize($payload, JsonEncoder::FORMAT), $subject));
 

@@ -7,6 +7,7 @@ namespace Intakt\Core\Lanes\Infrastructure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Types\Types;
 use Intakt\Core\Lanes\Domain\Branch;
 use PDO;
@@ -18,6 +19,8 @@ use Throwable;
 // Plain statements only, because MySQL and MariaDB refuse an upsert written as ON CONFLICT and an UPDATE that reads its own table in a subquery.
 final readonly class BuildSlots
 {
+    public const int ADMISSION_SLOT = 1;
+
     public function __construct(
         private Connection $connection,
     ) {
@@ -64,6 +67,21 @@ final readonly class BuildSlots
         );
 
         return 1 === $changed;
+    }
+
+    // Slot 1's row is the admission lock, because every claim of any slot must wait for the claim before it to commit its start before it reads the standing. PostgreSQL, MySQL and MariaDB lock the row until the transaction ends. SQLite has no FOR UPDATE (DBAL refuses it, and the ORM's row lock writes none there either) and needs none, because the claim that follows takes the database's write lock as the transaction's first statement.
+    public function lockAdmission(): void
+    {
+        if ($this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            return;
+        }
+
+        $this->connection->createQueryBuilder()
+            ->select('number')
+            ->from('build_slot')
+            ->where('number = '.self::ADMISSION_SLOT)
+            ->forUpdate()
+            ->fetchOne();
     }
 
     public function holding(string $project, int $task): ?int

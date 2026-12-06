@@ -55,9 +55,9 @@ When Intakt builds a task, these inputs decide its tier, the first that applies 
 4. A `model:<tier>` label on the task.
 5. The project's default tier.
 
-`intakt:build:tier <project> --change=<change>` shows the choice and its reason; no build lane passes the change yet ([details](../reference/user-manual.md#which-tier-a-build-starts-on)).
+`intakt:build:tier <project> --change=<change>` shows the choice and its reason. After the same P1 on a third head, it chooses none: the task is handed over to the Maintainer (decision planned). No build lane passes the change yet ([details](../reference/user-manual.md#which-tier-a-build-starts-on)).
 
-The build lane has as many build slots as you set `intakt.build.slots` to. `intakt:lanes:fill <project>` lets each free slot take the next task in order, after the same write-access check as any pick, and never two slots on the same branch; a queue worker does the taking. A task that cannot start gives its slot to the next task with `intakt:lanes:release <project> <task> <reason>`, and a restarted worker carries on from the database. Planned: starting the build itself and freeing the slot afterwards ([details](../reference/user-manual.md#running-a-build)).
+`intakt.build.slots` sets the number of build slots. `intakt:lanes:fill <project>` has a queue worker fill each free slot from the project furthest behind its weekly share, after the write-access check, never two per branch. A task that cannot start frees it with `intakt:lanes:release <project> <task> <reason>`; a restarted worker resumes from the database. Planned: starting the build itself and freeing the slot afterwards ([details](../reference/user-manual.md#running-a-build)).
 
 Before a build's pull request goes out, you can check its text yourself: `intakt:check:pull-request-text` takes the task and the pull request text, and says which Evidence items the text does not name and whether the body is too long; it records nothing. A build runs the same check before its push: a first miss stops the build before its push, with nothing pushed and the commits kept in the build folder, and a second in a row goes on to the reviewers. Planned: the build lane hands a first miss back to the Developer to redo only the text ([the command and an example](../reference/user-manual.md#the-check-before-a-push)).
 
@@ -81,7 +81,7 @@ With a pass of the same tree recorded today, `bin/check --reuse` runs only the a
 
 The `architecture` check refuses an event subscriber in `src/`; declare listeners with `#[AsEventListener]` ([event subscribers](../reference/user-manual.md#when-bincheck-reports-an-event-subscriber)). The `ai-pins` check wants each Symfony AI package at one exact version in `composer.json` ([Symfony AI pins](../reference/user-manual.md#when-bincheck-reports-a-symfony-ai-version-that-is-not-pinned)).
 
-A reviewer's role prompt must come from the owner's panel configuration or the sample project's fixed roles, so the `phpstan` gate limits where the objects that carry it are built: `new ReviewerRole` only in `ConfiguredPanels` and `SampleProject`, `new RoundReviewer` only in `ReviewRound` (`intakt.reviewerRole`), and `new ReviewerConversation` only in `ReviewWithReviewerHandler` and `SymfonyAiVendor` (`intakt.reviewerConversation`). Code under `tests/` is not checked ([details](../reference/user-manual.md#when-the-phpstan-gate-reports-a-prompt-message-finding)).
+A reviewer's role prompt must come from the panel configuration or the sample project's roles, so the `phpstan` gate limits where `ReviewerRole`, `RoundReviewer` and `ReviewerConversation` are built; `tests/` is not checked ([details](../reference/user-manual.md#when-the-phpstan-gate-reports-a-prompt-message-finding)).
 
 Modules hand each other typed objects: the `phpstan` gate refuses plain arrays in a public `Contract/` signature; a list of objects passes ([arrays in a contract](../reference/user-manual.md#when-bincheck-reports-an-array-in-a-contract)).
 
@@ -89,7 +89,7 @@ Every setting, option and rule is in the [complete reference](../reference/user-
 
 The `left-undone` check of `bin/check` refuses a new TODO, FIXME or XXX comment in the PHP, Twig, JavaScript, shell and YAML lines a change adds.
 
-Text that is not a comment does not count: a string, a line indented under a YAML `run: |`, or a shell here-document body (from `cat <<EOF` up to the `EOF` line). A comment after such a body still counts.
+Strings, lines indented under a YAML `run: |` and shell here-document bodies do not count; a comment after such a body does.
 
 A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([examples and exceptions](../reference/user-manual.md#when-the-left-undone-gate-reports-a-todo-comment-a-skipped-test-or-a-not-implemented-throw)).
 
@@ -97,7 +97,7 @@ A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([ex
 
 A second run for an issue with an open Intakt pull request, on any branch, stops at the task step.
 
-`intakt:build:rework <project> <number>` decides whether this install's sent-back pull request may be reworked, three times at most ([details](../reference/user-manual.md#deciding-a-rework)).
+`intakt:build:rework <project> <number>` decides whether this install's sent-back pull request may be reworked, three times at most. If so, it gathers the task, Intakt's findings, failed checks (one CI read) and fenced head reviews and line comments by writers, each under its author. Reviews by Intakt's App with its marker are skipped, `-v` prints literal text, and over ten pages fails ([details](../reference/user-manual.md#deciding-a-rework)).
 
 Intakt config routes and commands unlike their attributes fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 

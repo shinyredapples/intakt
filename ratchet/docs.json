@@ -107,7 +107,6 @@
     "docs/architecture/build-usage.md": {
       "1e77e0b219bebf60": 198,
       "432ba0115dfec2f5": 378,
-      "5e402b6ef1a4059d": 124,
       "8fa4d97a19b3e7b4": 449,
       "a3055bd5d11a33e4": 222,
       "accae0230c17803e": 113,
@@ -115,11 +114,8 @@
       "d1c6a2fe22ad88b7": 114
     },
     "docs/architecture/builder-prompt.md": {
-      "5c8d8c537136a7be": 180,
       "74eec47bf1cf081b": 207,
-      "8d5158e0878f6e96": 149,
-      "d56137f0c1738091": 116,
-      "f28df0ac2a4a8ea8": 163
+      "8d5158e0878f6e96": 149
     },
     "docs/architecture/capability-tiers.md": {
       "01becaab941aafbb": 129,
@@ -229,7 +225,6 @@
       "594652a8662632b3": 135,
       "5ba039aece032c70": 500,
       "5dfb6d0538a93fd5": 283,
-      "6527ccfea666e093": 857,
       "689a2ed210a6bd2c": 856,
       "6a4e36c8b998098d": 721,
       "6bc2289336d21f15": 1464,
@@ -246,7 +241,6 @@
       "aa4b67a71be6fee2": 1672,
       "acf6196b6bdbc160": 387,
       "ae8547c2fa3c9ab7": 401,
-      "b192078f1de06376": 259,
       "b2ea3ede81739827": 183,
       "b30a57ba3acab575": 614,
       "b5a4afdccf6dfd12": 2117,
@@ -299,7 +293,6 @@
     },
     "docs/architecture/demo-with-docker-compose.md": {
       "5939bb652dd87ed7": 265,
-      "7f3d5d6b6f86b1c4": 257,
       "8e8acfb14ee62925": 217,
       "a23b879aacb78afe": 111,
       "a6c79ebc3402ea7f": 130,
@@ -307,7 +300,6 @@
       "d41e735954da01eb": 82,
       "d64e3b5006d74d02": 173,
       "e4641eacb29986d8": 190,
-      "ea6d22d7d5882d43": 249,
       "f4e98c5c5344d938": 335
     },
     "docs/architecture/dependency-policy.md": {
@@ -402,7 +394,6 @@
     "docs/architecture/github-app-identity.md": {
       "19deb0fafa9ca180": 234,
       "441af8668687212f": 823,
-      "857e592636582ac6": 432,
       "8852ff491cd7bafe": 987,
       "cbc040a83d5f56a1": 665,
       "e375195cd25d3a59": 92,
@@ -524,8 +515,6 @@
       "76054240e2f97580": 81,
       "8ed664d78ccb90f1": 161,
       "96119f20c233b456": 228,
-      "9dff69ba5cb8eee4": 218,
-      "a00fc1e939d32620": 105,
       "b70ebbb241270c03": 167,
       "cb972aaec1562a8e": 113,
       "e559caa464ffca25": 123
@@ -767,7 +756,6 @@
       "3b6b23ae3c495523": 294,
       "8e4e98ad56b54896": 144,
       "9b5fceff6c789ea6": 302,
-      "c2795f787ba80b58": 85,
       "f8016d1d33a0c270": 115
     },
     "docs/architecture/sample-repository.md": {
@@ -1310,7 +1298,6 @@
       "5cc3a26fd7514602": 229,
       "5e11801820a5baa1": 136,
       "61f22f8c42abb81f": 134,
-      "64f07dcdb20a352f": 174,
       "670b5f5376ab8cf0": 111,
       "6c480f87bab36535": 228,
       "737e112e599aeb60": 406,
@@ -1337,7 +1324,6 @@
       "bed272435b9a8c2b": 245,
       "c428d0ba566d6a18": 150,
       "c47f844dd75ab271": 153,
-      "c4ab08434ecc867c": 347,
       "c4c5ed2f4fe200b3": 83,
       "c684e6ff0f19be27": 214,
       "c9fad4fbbb46755e": 119,
@@ -1429,7 +1415,6 @@
       "654e508bc726b21b": 310,
       "696165872a142348": 116,
       "6d72207c86efb855": 130,
-      "6da6ff247883d97a": 276,
       "82bee7aa495fac6f": 226,
       "89aacfb1a88ab53d": 279,
       "89f144ce1ed2662f": 133,
@@ -1483,7 +1468,6 @@
       "0b2e38a15d59f619": 205,
       "0faa28f87a9de0c7": 92,
       "21a93a682eccfa8f": 144,
-      "339c9f2f67cd1fda": 222,
       "465790c65e4701a5": 391,
       "5abfdf3047688310": 151,
       "795f686eb3f70b32": 81,
@@ -1528,10 +1512,8 @@
       "291c0eb100dbc8a2": 112,
       "60c1b9f6f6b77f37": 266,
       "784436b3bb2450f7": 84,
-      "af784080205cd614": 86,
       "cc7066cd3e879ede": 92,
       "ccd905c0ea8a7244": 126,
-      "eb9e74a35066d2c1": 169,
       "ec0adc1229ce7b94": 133
     },
     "docs/guide/symfony-in-intakt.md": {
@@ -1574,7 +1556,6 @@
       "f0ed9135674b48bf": 107
     },
     "docs/guide/the-journey-of-a-task.md": {
-      "0d26034a47e32aba": 243,
       "1179fc02de043bba": 150,
       "21238d232c85b016": 92,
       "4c8a5c638fbcaafb": 119,
@@ -1871,7 +1852,6 @@
       "3d535d96026f7c92": 127,
       "3e30249350224ed5": 143,
       "3ef18d5cf29c5054": 305,
-      "3f73bf908ae412fb": 403,
       "4191d7d1a6df5c33": 128,
       "4237f944478373b9": 244,
       "4254dbd53848b285": 159,
@@ -2054,7 +2034,6 @@
       "e5e0a0d59370bff7": 211,
       "e7d62d6bed7159f8": 115,
       "e824621edfd2e14b": 407,
-      "e8c45fe79c84b401": 353,
       "e8d4b374954be0e6": 217,
       "e8ea564e53a0cc30": 129,
       "e96a99f5a9aa985e": 212,
@@ -2074,7 +2053,6 @@
       "fb4b5c53d5ee497c": 122,
       "fb6bcdb6d88fdcfa": 110,
       "fbb54ed6cb66dc47": 154,
-      "fc0a26c82de92e96": 227,
       "fd3fac413f52b1cd": 151,
       "ff77d7ca1e452ef8": 380,
       "ffd6c7966790a883": 110
@@ -2107,9 +2085,6 @@
       "07eaddf29f8b7a51": 165,
       "9679b3fb36b2ea36": 133
     },
-    "docs/user/06-trends-and-status.md": {
-      "386f1152c1fdb0f4": 116
-    },
     "docs/user/07-keys-providers-and-costs.md": {
       "602cf84fa3dff0c4": 89
     },
@@ -2123,7 +2098,6 @@
     },
     "docs/user/README.md": {
       "52ca247a8ddacd61": 94,
-      "638637fbbd2174d0": 84,
       "8ae36fcb811fb757": 122,
       "ab8fe29b02f9cc52": 104,
       "e0fc5d37705d7441": 107,
@@ -2136,15 +2110,15 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14742,
+    "docs/guide/a-tour-of-the-dashboard.md": 14740,
     "docs/guide/accounts-and-costs.md": 3006,
-    "docs/guide/demo-walkthrough.md": 1987,
+    "docs/guide/demo-walkthrough.md": 1984,
     "docs/guide/glossary.md": 2246,
     "docs/guide/how-intakt-works.md": 4438,
-    "docs/guide/steering-intakt.md": 2395,
+    "docs/guide/steering-intakt.md": 2381,
     "docs/guide/symfony-in-intakt.md": 2648,
-    "docs/guide/the-engine-room.md": 6197,
-    "docs/guide/the-journey-of-a-task.md": 5364,
+    "docs/guide/the-engine-room.md": 6190,
+    "docs/guide/the-journey-of-a-task.md": 5354,
     "docs/guide/why-isnt-anything-happening.md": 2943,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4957,
     "docs/guide/writing-a-good-task.md": 2396,
@@ -2152,7 +2126,7 @@
     "docs/user/06-trends-and-status.md": 1668,
     "docs/user/08-when-something-goes-wrong.md": 2685,
     "docs/user/09-running-it-for-a-team.md": 1503,
-    "docs/user/README.md": 2475
+    "docs/user/README.md": 2474
   },
   "summaries": [
     "docs/architecture/README.md",

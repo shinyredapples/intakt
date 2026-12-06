@@ -214,6 +214,18 @@ final readonly class ReviewRounds
         });
     }
 
+    // The round's row, then its change's row, in a judging's order, because a hand-over is written under the change's lock.
+    /**
+     * @param Closure(ReviewRound): mixed $work
+     */
+    public function withLockedRoundAndChange(Uuid $roundId, Closure $work): void
+    {
+        $this->withLockedRound($roundId, function (ReviewRound $round) use ($work): void {
+            $this->findings->lockChangeOf($round);
+            $work($round);
+        });
+    }
+
     /**
      * @return list<Finding>
      */

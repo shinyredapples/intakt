@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Ai\Contract;
 use Intakt\Core\Ai\Contract\PinnedProvider;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
+use Intakt\Core\Ai\Contract\RouterPolicy;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -14,6 +15,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(ResolvedModel::class)]
 #[UsesClass(PinnedProvider::class)]
 #[UsesClass(Provider::class)]
+#[UsesClass(RouterPolicy::class)]
 final class ResolvedModelTest extends TestCase
 {
     public function testAnotherPinnedProviderOfTheSameModelIsTheSameModel(): void
@@ -60,5 +62,30 @@ final class ResolvedModelTest extends TestCase
     public function testTwoFineTunedModelsOfOneBaseAreNotTheSameModel(): void
     {
         self::assertFalse(new ResolvedModel(Provider::OpenAi, 'ft:gpt-4o-mini:org::one')->isTheSameModelAs(new ResolvedModel(Provider::OpenAi, 'ft:gpt-4o-mini:org::two')));
+    }
+
+    public function testTheSameModelAtAnotherRouterProviderIsAPinnedFallback(): void
+    {
+        self::assertTrue(new ResolvedModel(Provider::OpenAiCompatible, 'owner/model:two')->isPinnedFallbackOf(new ResolvedModel(Provider::OpenAiCompatible, 'owner/model:one')));
+    }
+
+    public function testAnUnpinnedAliasOfTheModelIsNoPinnedFallback(): void
+    {
+        self::assertFalse(new ResolvedModel(Provider::OpenAiCompatible, 'owner/model')->isPinnedFallbackOf(new ResolvedModel(Provider::OpenAiCompatible, 'owner/model:one')));
+    }
+
+    public function testARoutingPolicyOfTheModelIsNoPinnedFallback(): void
+    {
+        self::assertFalse(new ResolvedModel(Provider::OpenAiCompatible, 'owner/model:fastest')->isPinnedFallbackOf(new ResolvedModel(Provider::OpenAiCompatible, 'owner/model:one')));
+    }
+
+    public function testTheOwnPinWithOtherOptionsIsNoPinnedFallbackOfItself(): void
+    {
+        self::assertFalse(new ResolvedModel(Provider::OpenAiCompatible, 'owner/model:one?temperature=0')->isPinnedFallbackOf(new ResolvedModel(Provider::OpenAiCompatible, 'owner/model:one')));
+    }
+
+    public function testAnotherModelAtAnotherRouterProviderIsNoPinnedFallback(): void
+    {
+        self::assertFalse(new ResolvedModel(Provider::OpenAiCompatible, 'owner/other:two')->isPinnedFallbackOf(new ResolvedModel(Provider::OpenAiCompatible, 'owner/model:one')));
     }
 }

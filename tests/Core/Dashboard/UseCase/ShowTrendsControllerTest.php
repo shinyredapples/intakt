@@ -33,6 +33,7 @@ use Intakt\Core\Review\Contract\RoundEnding;
 use Intakt\Core\Review\Contract\RoundEndings;
 use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Core\Review\Contract\SampleChange;
+use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
 use Intakt\Tests\Support\FixedRoundEndings;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -59,6 +60,7 @@ use Symfony\Component\DomCrawler\Crawler;
 #[UsesClass(ConfiguredPrices::class)]
 final class ShowTrendsControllerTest extends DashboardPageTestCase
 {
+    use RemovedTeamNames;
     use DownloadedScriptStandIns;
 
     public function testTheTrendsPageLinksToHistoryAsASubTabAndMarksTrendsAsCurrent(): void
@@ -67,6 +69,16 @@ final class ShowTrendsControllerTest extends DashboardPageTestCase
 
         self::assertSame('Trends', $crawler->filter('.subtabs a[aria-current="page"]')->text());
         self::assertSame('/history', $crawler->filter('.subtabs a:not([aria-current])')->attr('href'));
+    }
+
+    public function testTheTrendsPageShowsNoRemovedTeamNameOutsideFormerly(): void
+    {
+        $this->givenAJudgedRoundWithTwoReporters();
+        $this->ledger->useTokens('r-1', 1000, 100);
+
+        $page = $this->browser->request('GET', '/trends');
+
+        self::assertPageNamesNoRemovedTeamName($page);
     }
 
     public function testAFreshInstallShowsTheWaitingOctopusAndNoTiles(): void
@@ -100,7 +112,7 @@ final class ShowTrendsControllerTest extends DashboardPageTestCase
 
         $headline = $this->browser->request('GET', '/trends')->filter('.bench-headline');
 
-        self::assertSame(sprintf('The review panel found %d of %d planted defects', $bench->found, $bench->planted), $headline->filter('.bench-result')->text());
+        self::assertSame(sprintf('The Code reviewers found %d of %d planted defects', $bench->found, $bench->planted), $headline->filter('.bench-result')->text());
         self::assertStringContainsString($bench->falseAlarms.(1 === $bench->falseAlarms ? ' false alarm' : ' false alarms').' in all', $headline->filter('.bench-meta')->text());
         if (null !== $bench->runs) {
             self::assertStringContainsString(' '.$bench->runs.(1 === $bench->runs ? ' run' : ' runs'), $headline->filter('.bench-meta')->text());
@@ -149,7 +161,7 @@ final class ShowTrendsControllerTest extends DashboardPageTestCase
 
         self::assertSame([
             'passes' => ['code_reviewer', 'Reviews run so far'],
-            'to-fix' => ['judge', 'Serious, kept by the judge'],
+            'to-fix' => ['judge', 'Serious, kept by the Code reviewers\' verdict step'],
             'alone' => ['code_reviewer', 'Findings no one else raised'],
             'verdict-time' => ['judge', 'Median, start to verdict'],
             'trends-cost' => ['judge', 'Mean over priced passes'],

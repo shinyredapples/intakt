@@ -545,6 +545,7 @@ M7 holds T39, T47 to T69, T75 to T80, T82, T89, T90, T92 to T97, T102, T103 and 
 - **Reference:** `test_escalation.py`.
 - **Acceptance:** each case above; a finding naming no regular file gets no key and is judged again.
 - **Evidence:** an escalation record from a scripted three-round task.
+- **Parts:** 1 (built): the recurrence, the finding key and the kept verdict. 2 (#1759, built): the escalation review and its Confirmed and Rejected outcomes. 3 (#1760, built): a P1 flagged on a third head is handed over and gets no tier. Not built yet: the Maintainer's decision on a handed-over task, and a rework lane that passes `--change`.
 - **Waits for:** T59, T60. **Size:** M. **Labels:** `class:core`, `priority:normal`.
 
 ### T62 Merge: signed fast-forward of the exact head

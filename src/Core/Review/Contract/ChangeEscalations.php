@@ -6,9 +6,10 @@ namespace Intakt\Core\Review\Contract;
 
 interface ChangeEscalations
 {
-    // The outcome for the rounds at the head of the change's latest round only, because a confirmation sends the next build to the strong tier, a rejection's re-review runs on the same head, and a newer head has not been escalated yet; confirmed wins when several findings were escalated.
+    // At the latest round's head only, because a confirmation sends the next build to the strong tier; confirmed wins. A hand-over stands until a newer head is judged without its key.
     /**
      * @throws EscalationStillPending
+     * @throws TaskHandedOverOnRecurringP1
      */
     public function outcomeAtLatestHead(string $project, string $change): ?EscalationOutcome;
 }

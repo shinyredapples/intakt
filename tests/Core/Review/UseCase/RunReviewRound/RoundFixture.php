@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
@@ -59,6 +60,7 @@ use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1Handler;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationRequests;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\HolderReReviews;
+use Intakt\Core\Review\UseCase\EscalateRecurringP1\StandingHandOvers;
 use Intakt\Core\Review\UseCase\IndexResolvedFindings\IndexResolvedFindings;
 use Intakt\Core\Review\UseCase\IndexResolvedFindings\IndexResolvedFindingsHandler;
 use Intakt\Core\Review\UseCase\JudgeRound\FailedJudgings;
@@ -100,6 +102,7 @@ use Intakt\Tests\Core\Review\UseCase\SettleRejectedFindings\QueuedSettlements;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\FlippableOutageStatus;
 use Intakt\Tests\Support\ScriptedConnectivity;
+use PHPUnit\Framework\Assert;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\TestContainer;
 use Symfony\Component\Clock\ClockInterface;
@@ -340,6 +343,11 @@ final readonly class RoundFixture
         return new RecurringP1s($this->rounds($this->entities), $ledger, $this->ledgerPayloads(), new FailedJudgings($failed, $ledger, $this->ledgerPayloads()));
     }
 
+    public function recordRecurringP1s(Ledger $ledger, InMemoryTransport $failed = new InMemoryTransport()): RecordRecurringP1s
+    {
+        return new RecordRecurringP1s($this->recurringP1s($ledger, $failed), $this->keptVerdicts(), $this->roundLedger($ledger), $this->escalations, new RoundLedgerReading($ledger, $this->ledgerPayloads(), new ConfiguredPrices([])));
+    }
+
     public function keptVerdicts(): KeptVerdicts
     {
         return new KeptVerdicts($this->entities, new MockClock('2026-11-21 10:00:00'));
@@ -348,10 +356,27 @@ final readonly class RoundFixture
     // A new handler on every delivery, because a restarted worker has one too and a redelivery must find the kept verdict in the database, not in the handler; other locks stand for a key lock that expired.
     public function escalate(EscalateRecurringP1 $message, EscalationReviews $reviews, ?LockFactory $locks = null): void
     {
-        $agent = new EscalationAgent(new EscalationPrompt(new Fence()), new VerdictPerRole(), $reviews, $this->container->get(Redactor::class));
-        $rounds = $this->rounds($this->entities);
+        $this->escalationHandler($reviews, $locks ?? $this->locks, $this->ledger)($message);
+    }
 
-        new EscalateRecurringP1Handler($rounds, new EscalationRequests($this->storedFindingsOn($this->entities)), $this->keptVerdicts(), $agent, $this->roundLedger($this->ledger), $this->escalationsOfChange(), new HolderReReviews($rounds, $this->ledger, $this->ledgerPayloads(), $this->reviewStarts), $locks ?? $this->locks, $this->rejectedFindings())($message);
+    // Moved after storing, because only an older install stored a round under another spelling.
+    public function moveToOldSpelling(string $change, string $oldSpelling): void
+    {
+        if ($this->entities->getConnection()->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
+            Assert::markTestSkipped('MySQL and MariaDB compare the address without letter case, so an old spelling that differs only in letter case shares the row of the canonical one there.');
+        }
+
+        foreach (['change_findings', 'review_round'] as $table) {
+            $this->entities->getConnection()->executeStatement(sprintf('UPDATE %s SET change_ref = ? WHERE change_ref = ?', $table), [$oldSpelling, $change]);
+        }
+
+        $this->entities->clear();
+    }
+
+    // Another ledger for the hand-over reads alone, so a test can commit a hand-over right after one of them.
+    public function escalateReadingHandOversFrom(Ledger $handOverReads, EscalateRecurringP1 $message, EscalationReviews $reviews): void
+    {
+        $this->escalationHandler($reviews, $this->locks, $handOverReads)($message);
     }
 
     public function escalationsOfChange(?Ledger $ledger = null): EscalationsOfChange
@@ -514,9 +539,18 @@ final readonly class RoundFixture
         return new ReviewerLeases($entities, $moves, $this->clock);
     }
 
-    private function escalationsOfChangeOn(EntityManagerInterface $entities, Ledger $ledger): EscalationsOfChange
+    private function escalationHandler(EscalationReviews $reviews, LockFactory $locks, Ledger $handOverReads): EscalateRecurringP1Handler
     {
-        return new EscalationsOfChange($this->rounds($entities), new KeptVerdicts($entities, $this->clock), $ledger, $this->ledgerPayloads());
+        $agent = new EscalationAgent(new EscalationPrompt(new Fence()), new VerdictPerRole(), $reviews, $this->container->get(Redactor::class));
+        $rounds = $this->rounds($this->entities);
+        $recorded = $this->escalationsOfChangeOn($this->entities, $this->ledger, $handOverReads);
+
+        return new EscalateRecurringP1Handler($rounds, new EscalationRequests($this->storedFindingsOn($this->entities)), $this->keptVerdicts(), $agent, $this->roundLedger($this->ledger), $recorded, new HolderReReviews($rounds, $this->ledger, $this->ledgerPayloads(), $this->reviewStarts), $locks, $this->rejectedFindings());
+    }
+
+    private function escalationsOfChangeOn(EntityManagerInterface $entities, Ledger $ledger, ?Ledger $handOverReads = null): EscalationsOfChange
+    {
+        return new EscalationsOfChange($this->rounds($entities), new KeptVerdicts($entities, $this->clock), $ledger, $this->ledgerPayloads(), new StandingHandOvers($handOverReads ?? $ledger, $this->ledgerPayloads()));
     }
 
     private function subject(): ReviewSubject
@@ -547,11 +581,6 @@ final readonly class RoundFixture
     private function storedFindingsOn(EntityManagerInterface $entities): StoredFindings
     {
         return new StoredFindings($entities, $this->serializer, $this->machine('state_machine.review_round'));
-    }
-
-    private function recordRecurringP1s(Ledger $ledger): RecordRecurringP1s
-    {
-        return new RecordRecurringP1s($this->recurringP1s($ledger), $this->keptVerdicts(), $this->roundLedger($ledger), $this->escalations, new RoundLedgerReading($ledger, $this->ledgerPayloads(), new ConfiguredPrices([])));
     }
 
     private function panelOf(int $reviewers): Panel
