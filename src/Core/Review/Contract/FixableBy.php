@@ -9,6 +9,6 @@ enum FixableBy: string
     case Developer = 'developer';
     case Owner = 'owner';
 
-    // An alias, not a case: the stored and published value is already "developer", and #4017 renames the code identifiers that still say Builder.
+    // A constant rather than a case because the schema is built from the cases and must not offer builder; kept until #4017 renames the code identifiers.
     public const self Builder = self::Developer;
 }
