@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Journeys\Support;
 
 use Closure;
+use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
@@ -14,6 +15,7 @@ use Intakt\Plugin\SymfonyAiVendor\Contract\SymfonyAiVendorServices;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\VendorAccountLimit;
 use Intakt\Tests\Journeys\ConcurrentConsumerJourneyTest;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\FrameworkBundle\Test\TestContainer;
 use Symfony\Component\Filesystem\Filesystem;
@@ -32,11 +34,10 @@ use Symfony\Component\Semaphore\Store\LockStore;
 
 // The journey's own round opening and place taking, called on a container whose workers are forced into the order that failed in CI, because only the journey's code decides whether it waits for them. It names no helper of the journey, so the same file runs against an earlier journey that opened and took its places at once.
 #[CoversClass(ConcurrentConsumerJourneyTest::class)]
+#[UsesClass(QueueReadHook::class)]
 final class ConcurrentConsumerJourneyOrderTest extends TestCase
 {
     private const int CAP = 3;
-    // One second, so the journey meets the workers busy and its wait budget is never what ends the test.
-    private const int WORKERS_FINISH_AFTER_SECONDS = 1;
 
     private string $file;
 
@@ -57,7 +58,6 @@ final class ConcurrentConsumerJourneyOrderTest extends TestCase
             $this->worker->commit();
             array_walk($taken, $this->queue->ack(...));
         });
-        sleep(self::WORKERS_FINISH_AFTER_SECONDS + 1);
 
         $this->expectException(LockWaitTimeoutException::class);
 
@@ -72,14 +72,26 @@ final class ConcurrentConsumerJourneyOrderTest extends TestCase
             array_walk($workers, static fn (SemaphoreInterface $place): null => $place->release());
             array_walk($taken, $this->queue->ack(...));
         });
-        sleep(self::WORKERS_FINISH_AFTER_SECONDS + 1);
-        $semaphores = $this->container()->get(SemaphoreFactory::class);
-        $key = VendorAccountLimit::semaphoreKey(Provider::Anthropic);
-        // Both kept, because a semaphore dropped at once gives its place back.
-        $first = $semaphores->createSemaphore($key, self::CAP);
-        $second = $semaphores->createSemaphore($key, self::CAP);
 
-        self::assertSame([true, false], [$first->acquire(), $second->acquire()]);
+        self::assertSame([true, false], $this->twoMorePlacesTakenOn($this->container()));
+    }
+
+    // Paused for seconds after the journey asked for the queue's services, because a journey that only looks those up and then acts has still not read the queue, so neither a lookup nor a timer may free the workers.
+    public function testTheWorkersStayBusyForAJourneyThatAsksForTheQueuesServicesPausesAndActs(): void
+    {
+        $taken = [...$this->messagesTakenBy(1), ...$this->aWorkerWritingForTheMessageItTook()];
+        $workers = [$this->aHeldPlace(), $this->aHeldPlace()];
+        $this->whenTheWorkersFinish(function () use ($taken, $workers): void {
+            $this->worker->commit();
+            array_walk($workers, static fn (SemaphoreInterface $place): null => $place->release());
+            array_walk($taken, $this->queue->ack(...));
+        });
+        $app = $this->container();
+        $app->get(SerializerInterface::class);
+        $app->get(Connection::class);
+        sleep(2);
+
+        self::assertSame([true, true, false], [$this->openingRefused($app), ...$this->twoMorePlacesTakenOn($app)]);
     }
 
     public function testTheJourneyOpensARoundOnlyAfterTheWorkerFinishedTheMessageItWritesFor(): void
@@ -113,19 +125,15 @@ final class ConcurrentConsumerJourneyOrderTest extends TestCase
     {
         $this->file = sys_get_temp_dir().'/intakt-journey-order-'.bin2hex(random_bytes(6)).'.db';
         $this->worker = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $this->file]);
-        $this->journey = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $this->file]);
+        $this->journey = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $this->file], new Configuration()->setMiddlewares([new QueueReadHook($this->workersFinishOnceTheJourneySeesTheirMessages(...))]));
         $this->queue = new DoctrineTransport(new QueueConnection([], $this->worker), new PhpSerializer());
         $this->queue->setup();
         $this->worker->executeStatement('CREATE TABLE verdict (reviewer VARCHAR(36) NOT NULL)');
         $this->semaphores = new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore())));
-        pcntl_async_signals(true);
     }
 
     protected function tearDown(): void
     {
-        pcntl_alarm(0);
-        pcntl_signal(SIGALRM, SIG_DFL);
-
         if ($this->worker->isTransactionActive()) {
             $this->worker->rollBack();
         }
@@ -170,10 +178,35 @@ final class ConcurrentConsumerJourneyOrderTest extends TestCase
         return $taken;
     }
 
-    // Kept until the journey asks for the database it watches the queue on, because a timer started here would let the workers finish during any pause before the journey's call, and an opening that never looks would then pass.
+    // Kept until the journey's own connection reads their messages on the queue (QueueReadHook), because a timer or a service lookup would let the workers finish during a pause, and an opening that never looks would then pass.
     private function whenTheWorkersFinish(Closure $finish): void
     {
         $this->workersFinish = $finish;
+    }
+
+    /**
+     * @return array{bool, bool}
+     */
+    private function twoMorePlacesTakenOn(TestContainer $app): array
+    {
+        $semaphores = $app->get(SemaphoreFactory::class);
+        $key = VendorAccountLimit::semaphoreKey(Provider::Anthropic);
+        // Both kept, because a semaphore dropped at once gives its place back.
+        $first = $semaphores->createSemaphore($key, self::CAP);
+        $second = $semaphores->createSemaphore($key, self::CAP);
+
+        return [$first->acquire(), $second->acquire()];
+    }
+
+    private function openingRefused(TestContainer $app): bool
+    {
+        try {
+            $app->get(MessageBusInterface::class)->dispatch(new ReviewWithReviewer('next-round-reviewer'));
+        } catch (LockWaitTimeoutException) {
+            return true;
+        }
+
+        return false;
     }
 
     private function journey(): ConcurrentConsumerJourneyTest
@@ -204,14 +237,7 @@ final class ConcurrentConsumerJourneyOrderTest extends TestCase
             SemaphoreFactory::class => $this->semaphores,
         ];
         $app = self::createStub(TestContainer::class);
-        $app->method('get')->willReturnCallback(function (string $id) use ($services): object {
-            // Only a journey that reads the queue asks for its serializer, so the workers stay busy for one that acts at once.
-            if (SerializerInterface::class === $id) {
-                $this->workersFinishWhileTheJourneyLooks();
-            }
-
-            return $services[$id] ?? self::fail('the journey asked for '.$id);
-        });
+        $app->method('get')->willReturnCallback(static fn (string $id): object => $services[$id] ?? self::fail('the journey asked for '.$id));
         $app->method('getParameter')->willReturnCallback(static fn (string $name): int => SymfonyAiVendorServices::ACCOUNT_PARALLEL_CALLS === $name ? self::CAP : self::fail('the journey asked for '.$name));
 
         return $app;
@@ -228,19 +254,14 @@ final class ConcurrentConsumerJourneyOrderTest extends TestCase
         return new Envelope($message, [new HandledStamp('round', 'journey-order')]);
     }
 
-    // From an alarm, because the journey's code waits on its own real clock, and the workers must finish while it waits, not before it looks.
-    private function workersFinishWhileTheJourneyLooks(): void
+    // Once, synchronously and before the journey gets the answer that still lists the messages, because only its next look may find the queue empty; that proves it waited for the workers.
+    private function workersFinishOnceTheJourneySeesTheirMessages(): void
     {
         $finish = $this->workersFinish;
         $this->workersFinish = null;
 
-        if (!$finish instanceof Closure) {
-            return;
-        }
-
-        pcntl_signal(SIGALRM, static function () use ($finish): void {
+        if ($finish instanceof Closure) {
             $finish();
-        });
-        pcntl_alarm(self::WORKERS_FINISH_AFTER_SECONDS);
+        }
     }
 }
