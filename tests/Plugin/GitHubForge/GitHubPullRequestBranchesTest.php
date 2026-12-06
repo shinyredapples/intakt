@@ -82,6 +82,26 @@ final class GitHubPullRequestBranchesTest extends TestCase
         $api->pullRequestBranches()->conflictsWithBase('alpha', $this->listed());
     }
 
+    public function testAPullRequestClosedSinceTheListingFailsTheConflictRead(): void
+    {
+        $api = new RecordedIssueApi();
+        $api->pages = [1 => $this->single(false, state: 'closed')];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub no longer shows pull request #12 open, so its work cannot be ranked.'));
+
+        $api->pullRequestBranches()->conflictsWithBase('alpha', $this->listed());
+    }
+
+    public function testAConflictReadWithoutAStateFails(): void
+    {
+        $api = new RecordedIssueApi();
+        $api->pages = [1 => json_encode([...$this->pull(12, 'feat/7'), 'mergeable' => false], JSON_THROW_ON_ERROR)];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed a pull request without "state".'));
+
+        $api->pullRequestBranches()->conflictsWithBase('alpha', $this->listed());
+    }
+
     public function testARateLimitedConflictReadFailsAsRateLimited(): void
     {
         $api = new RecordedIssueApi();
@@ -235,9 +255,9 @@ final class GitHubPullRequestBranchesTest extends TestCase
         return ['number' => $number, 'html_url' => 'https://github.com/acme/widgets/pull/'.$number, 'head' => ['ref' => $branch, 'sha' => self::HEAD], 'user' => ['login' => $author], 'updated_at' => '2026-11-10T10:00:00Z', 'body' => 'Closes #7'];
     }
 
-    private function single(?bool $mergeable, string $head = self::HEAD): string
+    private function single(?bool $mergeable, string $head = self::HEAD, string $state = 'open'): string
     {
-        return json_encode([...$this->pull(12, 'feat/7'), 'head' => ['ref' => 'feat/7', 'sha' => $head], 'mergeable' => $mergeable], JSON_THROW_ON_ERROR);
+        return json_encode([...$this->pull(12, 'feat/7'), 'state' => $state, 'head' => ['ref' => 'feat/7', 'sha' => $head], 'mergeable' => $mergeable], JSON_THROW_ON_ERROR);
     }
 
     private function listed(): BranchPullRequest

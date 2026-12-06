@@ -195,6 +195,22 @@ final class GitHubWorkSourceTest extends KernelTestCase
         self::assertEquals(new Task(8, 'Task 8', 12, 'chore/tidy-up'), $pick->task);
     }
 
+    public function testAWaitOnTheSecondTrustedPullRequestOfATaskPicksThatTaskFirst(): void
+    {
+        $this->reads->lists([
+            Issues::task(1),
+            Issues::task(2),
+            Issues::task(3, ['intakt'], with: ['body' => 'Waits for #52']),
+            Issues::pullRequest(50, 'Closes #1'),
+            Issues::pullRequest(51, 'Closes #2'),
+            Issues::pullRequest(52, 'Closes #2'),
+        ]);
+
+        $pick = $this->source()->nextWork('alpha', WorkerState::Free);
+
+        self::assertEquals(new Task(2, 'Task 2', 51, 'chore/tidy-up'), $pick->task);
+    }
+
     public function testATaskPassedOverIsSkippedWithoutAnyCheckAndTheNextOneIsPicked(): void
     {
         $this->reads->lists([Issues::task(7), Issues::task(8)]);

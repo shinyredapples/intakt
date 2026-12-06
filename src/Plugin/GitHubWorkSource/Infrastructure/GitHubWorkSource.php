@@ -172,7 +172,7 @@ final readonly class GitHubWorkSource implements WorkSource
         }
     }
 
-    // The pull requests read now go first, because one found only by its branch is not in the plan.
+    // The pull request read now joins every trusted one of the plan, because one found only by its branch is not in the plan and a wait on any of them stands for the task.
     /**
      * @param array<int, BranchPullRequest> $reworks
      *
@@ -180,7 +180,12 @@ final readonly class GitHubWorkSource implements WorkSource
      */
     private function waitingBehind(IntakePlan $plan, array $reworks): array
     {
-        return WaitingTasks::behind($plan->openTasks(), array_map(static fn (BranchPullRequest $pull): int => $pull->number, $reworks) + $plan->pullRequests);
+        $pullRequests = $plan->closingPullRequests;
+        foreach ($reworks as $task => $pull) {
+            $pullRequests[$task] = array_values(array_unique([$pull->number, ...$pullRequests[$task] ?? []]));
+        }
+
+        return WaitingTasks::behind($plan->openTasks(), $pullRequests);
     }
 
     /**

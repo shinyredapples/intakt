@@ -59,6 +59,11 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches, B
     public function conflictsWithBase(string $project, BranchPullRequest $pull): bool
     {
         $answer = $this->decode($this->read($this->repositories->addressOf($project)->path().'/pulls/'.$pull->number, []));
+        // A pull request closed after the listing keeps its head and its last `mergeable`, so only its state tells it is no longer work to rank.
+        if ('open' !== $this->text($answer, 'state')) {
+            throw new ForgeReadFailed(sprintf('GitHub no longer shows pull request #%d open, so its work cannot be ranked.', $pull->number));
+        }
+
         if ($this->text($answer, 'head', 'sha') !== $pull->head->hash) {
             throw new ForgeReadFailed(sprintf('GitHub holds pull request #%d on another head than the branch listing showed, so its work cannot be ranked.', $pull->number));
         }

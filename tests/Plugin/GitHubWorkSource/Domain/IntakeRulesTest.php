@@ -217,6 +217,20 @@ final class IntakeRulesTest extends TestCase
         self::assertSame([1 => [51, 52]], $plan->closingPullRequests);
     }
 
+    public function testAWaitOnTheSecondTrustedPullRequestOfATaskPutsThatTaskFirst(): void
+    {
+        $plan = $this->plan([
+            $this->row(Issues::task(1)),
+            $this->row(Issues::task(2)),
+            $this->row(Issues::task(3, ['intakt'], with: ['body' => 'Waits for #52'])),
+            $this->row(Issues::pullRequest(50, 'Fixes #1')),
+            $this->row(Issues::pullRequest(51, 'Fixes #2')),
+            $this->row(Issues::pullRequest(52, 'Fixes #2')),
+        ]);
+
+        self::assertSame([2, 1], array_map(static fn (QueuedIssue $task): int => $task->number(), $plan->ready));
+    }
+
     public function testAnEligibilityLabelATriageAccountAppliedMakesNoTask(): void
     {
         self::assertSame([], $this->readyOf([$this->row(Issues::task(1), $this->history('ana', ['intakt' => 'tom']))]));

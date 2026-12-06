@@ -26,14 +26,35 @@ final class WaitingTasksTest extends TestCase
 
     public function testAWaitOnTheOpenPullRequestOfATaskCountsForThatTask(): void
     {
-        $counts = WaitingTasks::behind([$this->task(1), $this->task(2, [50])], [1 => 50]);
+        $counts = WaitingTasks::behind([$this->task(1), $this->task(2, [50])], [1 => [50]]);
 
         self::assertSame(1, $counts[1]);
     }
 
+    public function testAWaitOnASecondPullRequestOfATaskCountsForThatTask(): void
+    {
+        $counts = WaitingTasks::behind([$this->task(1), $this->task(2), $this->task(3, [52])], [1 => [50], 2 => [51, 52]]);
+
+        self::assertSame([1 => 0, 2 => 1, 3 => 0], $counts);
+    }
+
+    public function testAWaitOnAPullRequestThatClosesTwoTasksCountsForBoth(): void
+    {
+        $counts = WaitingTasks::behind([$this->task(1), $this->task(2), $this->task(3, [50])], [1 => [50], 2 => [50]]);
+
+        self::assertSame([1 => 1, 2 => 1, 3 => 0], $counts);
+    }
+
+    public function testATaskBehindADiamondOfWaitsCountsOnce(): void
+    {
+        $counts = WaitingTasks::behind([$this->task(1), $this->task(2, [1]), $this->task(3, [1]), $this->task(4, [2, 3])], []);
+
+        self::assertSame([1 => 3, 2 => 1, 3 => 1, 4 => 0], $counts);
+    }
+
     public function testATaskWaitingOnItsOwnPullRequestDoesNotCountItself(): void
     {
-        $counts = WaitingTasks::behind([$this->task(1, [50])], [1 => 50]);
+        $counts = WaitingTasks::behind([$this->task(1, [50])], [1 => [50]]);
 
         self::assertSame([1 => 0], $counts);
     }
