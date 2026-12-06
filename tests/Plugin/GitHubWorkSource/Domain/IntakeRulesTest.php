@@ -361,6 +361,14 @@ final class IntakeRulesTest extends TestCase
         self::assertSame([2], $this->numbers($plan->ready));
     }
 
+    public function testOnlyOpenIssuesWithoutTheEligibilityLabelAreCandidatesForParkedTasksAndAnIdeaWithTheLabelIsNot(): void
+    {
+        $plan = new IntakeRules('intakt')->planOf([$this->row(Issues::task(1)), $this->row(Issues::task(2, ['bug'])), $this->row(Issues::task(3, ['intakt', 'idea'])), $this->row(Issues::pullRequest(4, ''))], []);
+
+        self::assertSame([2], $this->numbers($plan->unlabeled));
+        self::assertSame('intakt', $plan->eligibilityLabel);
+    }
+
     public function testATaskCarryingOnlyTheLoopsLabelIsNotEligible(): void
     {
         $rules = new IntakeRules('intakt');

@@ -24,7 +24,7 @@ final readonly class OpenPullRequests
         return new HeadsInFlightLimit($this->limit)->isOff();
     }
 
-    public function holdNewTasks(): bool
+    public function holdsNewTasks(): bool
     {
         return null !== $this->open && !new HeadsInFlightLimit($this->limit)->admitsABuildBeside($this->open);
     }

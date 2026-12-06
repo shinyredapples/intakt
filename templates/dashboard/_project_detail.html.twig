@@ -17,7 +17,7 @@
             {%- elseif pulls.limitOff -%}
                 {{ pulls.open }} open pull requests, no limit
             {%- else -%}
-                {{ pulls.open }} of {{ pulls.limit }} open pull requests{% if pulls.holdNewTasks %}: new tasks wait{% endif %}
+                {{ pulls.open }} of {{ pulls.limit }} open pull requests{% if pulls.holdsNewTasks %}: new tasks wait{% endif %}
             {%- endif -%}
         </p>
     </div>

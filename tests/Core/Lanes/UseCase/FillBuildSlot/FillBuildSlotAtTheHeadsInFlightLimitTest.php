@@ -130,8 +130,24 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => PHP_INT_MAX]), ['demo' => 0]);
 
         self::assertEquals([7], $this->heldBySlots());
-        self::assertSame([], $this->counted);
+        self::assertSame([], $this->logger->cleanLogs());
+    }
+
+    public function testALimitOfZeroStillRecordsTheCountTheProjectPageShows(): void
+    {
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 9]), ['demo' => 0]);
+
+        self::assertSame(['{"project":"demo","open":9,"limit":0,"held":false}'], $this->recordedCounts());
+        self::assertSame([0, 9], [$this->counts(['demo' => 0], 2)->of('demo')->limit, $this->counts(['demo' => 0], 2)->of('demo')->open]);
+    }
+
+    public function testACountTheWorkSourceCannotReadStartsANewTaskOfAProjectWithTheLimitOff(): void
+    {
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => null]), ['demo' => 0]);
+
+        self::assertEquals([7], $this->heldBySlots());
         self::assertSame([], $this->recordedCounts());
+        self::assertSame([], $this->logger->cleanLogs());
     }
 
     public function testAnUnsetLimitHoldsNewTasksOnceTheOpenPullRequestsReachTheBuildSlots(): void
@@ -182,7 +198,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         $counts = $this->counts(['demo' => 3], 2)->of('demo');
 
         self::assertSame([3, 2], [$counts->limit, $counts->open]);
-        self::assertFalse($counts->holdNewTasks());
+        self::assertFalse($counts->holdsNewTasks());
         self::assertNull($this->counts(['demo' => 3], 2)->of('other')->open);
     }
 

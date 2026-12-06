@@ -9,6 +9,7 @@ use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Contract\BranchPullRequest;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
+use Intakt\Plugin\GitHubForge\Contract\LabelRemoval;
 use Intakt\Plugin\GitHubForge\Contract\SteeringAccounts;
 use Intakt\Plugin\GitHubForge\Contract\TrustNotChecked;
 use Intakt\Plugin\GitHubWorkSource\Domain\ClosedUmbrellas;
@@ -135,17 +136,44 @@ final readonly class GitHubWorkSource implements WorkSource
         }
 
         try {
-            $open = $this->pullRequests->openOf($project, $plan);
-        } catch (ForgeReadFailed|ForgeRateLimited $failure) {
+            $open = array_values(array_filter($this->pullRequests->openOf($project, $plan), static fn (BranchPullRequest $pull): bool => !$pull->draft));
+            $parked = $this->parkedTasksOf($project, $plan, $open);
+        } catch (ForgeReadFailed|ForgeRateLimited|TrustNotChecked $failure) {
             $this->logger->warning('The open pull requests of project {project} could not be counted, so no new task of it starts: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
             return null;
         }
 
-        // Parked only by its task's branch, because a person's pull request that closes an unlabeled issue is still a head in flight.
-        $parked = $plan->parkedTasks();
+        // Parked only by its task's branch, because a person's pull request that closes a parked task by keyword from another branch is still a head in flight.
+        return count(array_filter($open, static fn (BranchPullRequest $pull): bool => !array_any($parked, static fn (int $task): bool => TaskBranchName::names($pull->branch, $task))));
+    }
 
-        return count(array_filter($open, static fn (BranchPullRequest $pull): bool => !$pull->draft && !array_any($parked, static fn (int $task): bool => TaskBranchName::names($pull->branch, $task))));
+    // Parked only when the history shows an account with write access took the eligibility label off last, because an issue that never carried it, or carries it beside `idea`, is not one the owner held, and a person's pull request on its branch is still a head in flight. Only an issue a counted pull request sits on the branch of is read, because each read is a forge call.
+    /**
+     * @param list<BranchPullRequest> $open
+     *
+     * @return list<int>
+     *
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     * @throws TrustNotChecked
+     */
+    private function parkedTasksOf(string $project, IntakePlan $plan, array $open): array
+    {
+        $steers = $this->accessAskedOncePerAccount($project);
+        $parked = [];
+        foreach ($plan->unlabeled as $issue) {
+            if (!array_any($open, static fn (BranchPullRequest $pull): bool => TaskBranchName::names($pull->branch, $issue->number()))) {
+                continue;
+            }
+
+            $removals = $this->histories->of($project, $issue->number(), $issue->updatedAt())->removals;
+            if (array_any($removals, static fn (LabelRemoval $removal): bool => $removal->label === $plan->eligibilityLabel && $steers($removal->removedBy))) {
+                $parked[] = $issue->number();
+            }
+        }
+
+        return $parked;
     }
 
     public function failedForGood(string $project, int $number, string $reason): void

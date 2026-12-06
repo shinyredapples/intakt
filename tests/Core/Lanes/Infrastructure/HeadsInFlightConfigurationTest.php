@@ -28,6 +28,13 @@ final class HeadsInFlightConfigurationTest extends TestCase
         self::assertSame(['alpha' => 0], HeadsInFlightConfiguration::limitsOf(['alpha'], ['alpha' => 0]));
     }
 
+    public function testAnExplicitNullStopsTheBootInsteadOfTakingTheBuildSlots(): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+
+        HeadsInFlightConfiguration::limitsOf(['alpha', 'beta'], ['beta' => null]);
+    }
+
     public function testProjectsNamedWithDigitsKeepTheirLimits(): void
     {
         self::assertSame([0 => 3, 7 => null], HeadsInFlightConfiguration::limitsOf([0, 7], [0 => 3]));

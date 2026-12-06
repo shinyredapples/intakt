@@ -25,16 +25,16 @@ final readonly class HeadsInFlightCheck
         return null === $task->reworkOf;
     }
 
-    // A count that cannot be read holds the project's new tasks, because a count taken as zero would start them past the limit.
+    // A count that cannot be read holds the project's new tasks, because a count taken as zero would start them past the limit. Counted with the limit off too, because the project page shows the newest count, and without one it would show none or a total from before the limit was turned off.
     public function holdsNewTasksOf(string $project): bool
     {
         $limit = $this->counts->limitOf($project);
-        if ($limit->isOff()) {
-            return false;
-        }
-
         $open = $this->workSource->openPullRequestCount($project);
         if (null === $open) {
+            if ($limit->isOff()) {
+                return false;
+            }
+
             $this->logger->warning('No new task of project {project} starts: its open pull requests could not be counted against its limit of {limit}.', ['project' => $project, 'limit' => $limit->heads]);
 
             return true;
@@ -42,10 +42,10 @@ final readonly class HeadsInFlightCheck
 
         $counted = new OpenPullRequests($limit->heads, $open);
         $this->counts->record($project, $counted);
-        if ($counted->holdNewTasks()) {
+        if ($counted->holdsNewTasks()) {
             $this->logger->info('No new task of project {project} starts: {open} open pull requests reach its limit of {limit}.', ['project' => $project, 'open' => $open, 'limit' => $limit->heads]);
         }
 
-        return $counted->holdNewTasks();
+        return $counted->holdsNewTasks();
     }
 }
