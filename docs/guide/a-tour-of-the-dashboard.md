@@ -119,7 +119,7 @@ The first line under the title tells a newcomer what the page is about in one se
 
 Every task in flight is a card, and its column says where it is now. **Waiting on you** is the first column on the left, the only one that needs you. Cards move through the other columns from left to right. The board is the page the dashboard opens on, and **Now** in the menu brings you back to it; **Open the review list** at its top leads to the list of every review round.
 
-Today the cards are the changes under review: one card per change, in **In review** while its latest round runs and in **Done** once that round is judged. A review that starts while the board is open shows up in **In review** without a reload, and moves to **Done** when it is judged.
+Today the cards are the changes under review: one card per change, in **In review** while its latest round runs and in **Done** once that round is checked. A review that starts while the board is open shows up in **In review** without a reload, and moves to **Done** when it is checked.
 
 Once its latest round has ended, a card leads with how it ended (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, above the title). Each card shows its project, its round (point at the word for what a round is), its reviewers and its cost, and a click on it opens its review page.
 
