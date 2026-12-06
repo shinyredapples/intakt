@@ -53,12 +53,6 @@ final class ContainerEnd
         return $this->refusal;
     }
 
-    // The worker check asks Process, which reaps a consumer killed from outside while stopped, so its PID may since belong to another process. The time between this read and the signal stays open, as before every kill of killWorker().
-    private function stillTheConsumer(RecordedProcess $consumer): bool
-    {
-        return ($this->entryOf)($consumer->pid)?->start === $consumer->started;
-    }
-
     private function recordedConsumer(): ?RecordedProcess
     {
         $pid = $this->consumer->pid();
@@ -122,6 +116,12 @@ final class ContainerEnd
         $this->refusal = $killed ? '' : 'SIGKILL not sent to the consumer';
 
         return $killed;
+    }
+
+    // The worker check asks Process, which reaps a consumer killed from outside while stopped, so its PID may since belong to another process. The time between this read and the signal stays open, as before every kill of killWorker().
+    private function stillTheConsumer(RecordedProcess $consumer): bool
+    {
+        return ($this->entryOf)($consumer->pid)?->start === $consumer->started;
     }
 
     private function now(): float

@@ -513,7 +513,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         });
     }
 
-    // Each is checked to be a worker of one of this test's consumers first, and killWorker() holds its PID through stopped parents up to the kill; only the window between its last read and the signal stays open, as journeys.md describes.
+    // Each is checked to be a worker of one of this test's consumers first, because a recorded PID may since belong to another process; killWorker() then holds it through stopped parents up to the kill, and only the window between its last read and the signal stays open (see docs/architecture/journeys.md).
     private function killTheWorkersStillInACall(): void
     {
         foreach ($this->scripts?->calls() ?? [] as $call) {

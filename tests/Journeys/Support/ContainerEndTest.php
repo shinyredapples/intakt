@@ -139,7 +139,7 @@ final class ContainerEndTest extends TestCase
         $clock = new MockClock('@1000');
         $reads = 0;
         $signals = [];
-        // The third read is the one before the kill: the first records the consumer, the second sees it stopped.
+        // Another start time from the third read on, because the first read records the consumer, the second sees it stopped and the third is the one before the kill.
         $entryOf = static function (int $pid) use (&$reads): ProcessEntry {
             return match (++$reads) {
                 1 => new ProcessEntry(1, self::START, 'S'),
