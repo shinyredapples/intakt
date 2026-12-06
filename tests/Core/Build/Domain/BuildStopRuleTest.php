@@ -485,6 +485,22 @@ final class BuildStopRuleTest extends TestCase
         self::assertSame(BuildStopCause::NoProgress, $this->rule->stopCause($watch));
     }
 
+    public function testObservingNothingIsNoProgressAndKeepsTheLastTokenCount(): void
+    {
+        $watch = $this->rule->startWatching($this->limits(), $this->progress(
+            tokens: 1_200,
+            content: 'a',
+        ), $this->nothingEarlier());
+        $this->clock->sleep(60);
+        $watch = $this->rule->observe($watch, $this->checking(1_300));
+        $checkSeenAt = $watch->lastProgressAt;
+
+        $this->clock->sleep(self::LOOK_SECONDS);
+        $watch = $this->rule->observeNothing($watch);
+
+        self::assertSame([$checkSeenAt, 1_300, false], [$watch->lastProgressAt, $watch->latest->tokensUsed, $watch->latest->checkRunning]);
+    }
+
     public function testOnlyRefusedLooksAfterARunningCheckStopTheBuildAtTheFirstLookAtTheIdleLimit(): void
     {
         $watch = $this->rule->startWatching($this->limits(), $this->progress(

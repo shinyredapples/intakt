@@ -63,6 +63,7 @@ use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\TaskNotQueued;
+use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkQueue;
@@ -268,7 +269,16 @@ final class GitHubWorkSourceTest extends KernelTestCase
 
         $queue = $this->source()->queue('alpha');
 
-        self::assertEquals([new Task(7, 'Task 7', 12, 'feat/7-add-intake'), new Task(8, 'Task 8', null, null)], $queue->ready());
+        self::assertEquals([new Task(7, 'Task 7', 12, 'feat/7-add-intake'), new Task(8, 'Task 8', null, null, TaskPriority::Urgent)], $queue->ready());
+    }
+
+    public function testAPickedTaskCarriesItsUrgentPriority(): void
+    {
+        $this->reads->lists([Issues::task(8, ['intakt', 'priority:urgent'])]);
+
+        $pick = $this->source()->nextWork('alpha', WorkerState::Free);
+
+        self::assertEquals(new Task(8, 'Task 8', null, null, TaskPriority::Urgent), $pick->task);
     }
 
     public function testATaskWhosePullRequestIsFoundOnlyByItsBranchIsQueuedAsAReworkOfIt(): void

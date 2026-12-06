@@ -29,6 +29,12 @@ final readonly class BuildStopRule
         return $watch->seeing($progress, $this->clock->now());
     }
 
+    #[NoDiscard]
+    public function observeNothing(BuildWatch $watch): BuildWatch
+    {
+        return $watch->seeingNothing();
+    }
+
     // In this order, because several causes can apply at once and only the first is recorded.
     #[NoDiscard]
     public function stopCause(BuildWatch $watch): ?BuildStopCause

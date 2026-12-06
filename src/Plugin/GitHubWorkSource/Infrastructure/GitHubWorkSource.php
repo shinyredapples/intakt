@@ -283,6 +283,6 @@ final readonly class GitHubWorkSource implements WorkSource
     {
         $rework = $reworks[$issue->number()] ?? null;
 
-        return new Task($issue->number(), $issue->title(), $rework?->number, $rework?->branch);
+        return new Task($issue->number(), $issue->title(), $rework?->number, $rework?->branch, $issue->priority()->asTaskPriority());
     }
 }
