@@ -76,6 +76,12 @@ final readonly class EndedStep
         return new self(BuildStep::BuildJob, null === $failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $failure, $job->stopCause, $job->usage, cause: self::causeOfStop($failure, $job->stopCause));
     }
 
+    // The job's stop cause and usage stay, but no cause, because what failed after the job ended (clearing or storing a parked question) is not what the stop did.
+    public static function failedAfterBuildJob(string $failure, BuildJobOutcome $job): self
+    {
+        return new self(BuildStep::BuildJob, BuildStepOutcome::Failed, $failure, $job->stopCause, $job->usage);
+    }
+
     // The job's stop cause and usage too, because a job can ask its question after it was stopped, and its usage still counts toward the per-task total.
     public static function asked(?BuildJobOutcome $job): self
     {

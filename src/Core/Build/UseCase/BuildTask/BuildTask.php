@@ -218,7 +218,7 @@ final readonly class BuildTask
 
         $notCleared = $this->unpark($run);
 
-        return null === $notCleared ? $outcome : EndedStep::ofBuildJob($notCleared, $outcome);
+        return null === $notCleared ? $outcome : EndedStep::failedAfterBuildJob($notCleared, $outcome);
     }
 
     /**
@@ -332,7 +332,7 @@ final readonly class BuildTask
         try {
             $this->parkedTasks->park($run, $asked->question, $asked->job);
         } catch (TaskNotParked $notParked) {
-            $this->record($run, $asked->job instanceof BuildJobOutcome ? EndedStep::ofBuildJob($notParked->getMessage(), $asked->job) : EndedStep::of(BuildStep::BuildJob, $notParked->getMessage()));
+            $this->record($run, $asked->job instanceof BuildJobOutcome ? EndedStep::failedAfterBuildJob($notParked->getMessage(), $asked->job) : EndedStep::of(BuildStep::BuildJob, $notParked->getMessage()));
 
             return new BuildTaskOutcome(BuildStep::BuildJob, $notParked->getMessage(), $task);
         }

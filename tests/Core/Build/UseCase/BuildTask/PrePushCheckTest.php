@@ -20,6 +20,8 @@ use Intakt\Core\HandBack\Contract\CheckVerdict;
 use Intakt\Core\HandBack\Contract\HandBack;
 use Intakt\Core\HandBack\Contract\HandBackBranchRefused;
 use Intakt\Core\HandBack\Contract\HandBackNotChecked;
+use Intakt\Core\HandBack\Contract\HandBackRefusal;
+use Intakt\Core\HandBack\Contract\RefusedHandBack;
 use Intakt\Core\HandBack\Contract\RegressionRun;
 use Intakt\Core\HandBack\Contract\RegressionRuns;
 use Intakt\Core\HandBack\Contract\RegressionTests;
@@ -52,6 +54,8 @@ use Throwable;
 #[UsesClass(JobCredentials::class)]
 #[UsesClass(CheckJobNotRecorded::class)]
 #[UsesClass(JobEventNotRecorded::class)]
+#[UsesClass(RefusedHandBack::class)]
+#[UsesClass(HandBackRefusal::class)]
 final class PrePushCheckTest extends TestCase
 {
     private string $folder = '';
@@ -124,12 +128,21 @@ final class PrePushCheckTest extends TestCase
     #[TestWith([CheckVerdict::LostContent, OutcomeCause::FailedChecks])]
     #[TestWith([CheckVerdict::TimedOut, OutcomeCause::FailedChecks])]
     #[TestWith([CheckVerdict::ConflictsWithMain, OutcomeCause::Conflict])]
-    #[TestWith([CheckVerdict::NotMerged, OutcomeCause::Conflict])]
+    #[TestWith([CheckVerdict::NotMerged, OutcomeCause::FailedChecks])]
+    #[TestWith([CheckVerdict::NotApplied, OutcomeCause::FailedChecks])]
+    #[TestWith([CheckVerdict::NoResult, OutcomeCause::FailedChecks])]
     public function testACheckJobThatDidNotPassNamesTheCauseOfItsVerdict(CheckVerdict $verdict, OutcomeCause $cause): void
     {
         $result = $this->passingCheck(self::createStub(RegressionTests::class), new NullLogger(), new CheckJobOutcome($verdict, jobSeconds: 90))->resultOf($this->request(), 'BUNDLE', TaskKind::Task);
 
         self::assertSame($cause, $result->cause);
+    }
+
+    public function testABundleTheCheckJobRefusesFailsForFailedChecksWithTheRefusalsFixedText(): void
+    {
+        $result = $this->passingCheck(self::createStub(RegressionTests::class), new NullLogger(), new RefusedHandBack(HandBackRefusal::NotFastForward))->resultOf($this->request(), 'BUNDLE', TaskKind::Task);
+
+        self::assertSame([HandBackRefusal::NotFastForward->reason(), OutcomeCause::FailedChecks], [$result->failure, $result->cause]);
     }
 
     public function testAPassedCheckJobNamesNoCause(): void
@@ -319,7 +332,7 @@ final class PrePushCheckTest extends TestCase
         return new PrePushCheck($jobs, new HandBackFile($checkout, new Filesystem(), $this->folder.'/hand-backs'), new NoRegressionTests(), new NullLogger());
     }
 
-    private function passingCheck(RegressionTests $regressionTests, LoggerInterface $logger, ?CheckJobOutcome $outcome = null): PrePushCheck
+    private function passingCheck(RegressionTests $regressionTests, LoggerInterface $logger, CheckJobOutcome|RefusedHandBack|null $outcome = null): PrePushCheck
     {
         $jobs = self::createStub(CheckJobs::class);
         $jobs->method('run')->willReturn($outcome ?? new CheckJobOutcome(CheckVerdict::Passed));

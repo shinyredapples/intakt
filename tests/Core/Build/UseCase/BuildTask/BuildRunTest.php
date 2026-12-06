@@ -139,6 +139,13 @@ final class BuildRunTest extends TestCase
         self::assertNull($this->causeIn($payload));
     }
 
+    public function testABuildJobThatBuiltAfterAStopButFailedAfterwardsKeepsItsStopCauseAndRecordsNoCause(): void
+    {
+        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::failedAfterBuildJob('the parked question could not be cleared', new BuildJobOutcome(BuildVerdict::Built, stopCause: BuildStopCause::RunawayCeiling)));
+
+        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"build_job","outcome":"failed","failure":"the parked question could not be cleared","stop_cause":"runaway_ceiling","usage":null}', $payload);
+    }
+
     #[TestWith([OutcomeCause::FailedChecks, 'failed_checks'])]
     #[TestWith([OutcomeCause::Conflict, 'conflict'])]
     public function testAFailedPrePushCheckRecordsTheCauseItNamed(OutcomeCause $cause, string $value): void

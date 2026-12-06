@@ -84,7 +84,8 @@ final readonly class PrePushCheck
             return $failure->getMessage();
         }
 
-        return $outcome instanceof RefusedHandBack ? $outcome->reason() : $outcome;
+        // A refused bundle judged the head (for example a branch the refreshed mirror shows is no longer a fast-forward), so it fails for failed checks like the hand-back check's refusal.
+        return $outcome instanceof RefusedHandBack ? new PrePushResult($outcome->reason(), null, cause: OutcomeCause::FailedChecks) : $outcome;
     }
 
     private function failureOfJob(CheckJobOutcome $outcome): ?string
@@ -128,11 +129,11 @@ final readonly class PrePushCheck
         return new PrePushResult(null, null);
     }
 
-    // A branch that does not merge with current main is a conflict, not a failed check, because the builder resolves it by merging main rather than by fixing its code; every other verdict but a pass ran in the check job and did not pass.
+    // Only a branch that conflicts with current main is a conflict, because the builder resolves it by merging main rather than by fixing its code; a merge git refused without a conflict, a bundle that did not apply, a job with no result and every other verdict but a pass are failed checks.
     private function causeOfJob(CheckJobOutcome $outcome): OutcomeCause
     {
         return match ($outcome->verdict) {
-            CheckVerdict::ConflictsWithMain, CheckVerdict::NotMerged => OutcomeCause::Conflict,
+            CheckVerdict::ConflictsWithMain => OutcomeCause::Conflict,
             default => OutcomeCause::FailedChecks,
         };
     }
