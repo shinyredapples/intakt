@@ -79,15 +79,17 @@ Routes whose controller is another vendor's class are skipped, but a numeric nam
 
 With a pass of the same tree recorded today, `bin/check --reuse` runs only the audit, otherwise every gate ([details](../reference/user-manual.md#running-bincheck-again-on-an-unchanged-tree)).
 
-The `architecture` check refuses an event subscriber in `src/`; declare listeners with `#[AsEventListener]` ([event subscribers](../reference/user-manual.md#when-bincheck-reports-an-event-subscriber)). The `ai-pins` check wants each Symfony AI package at one exact version in `composer.json` ([Symfony AI pins](../reference/user-manual.md#when-bincheck-reports-a-symfony-ai-version-that-is-not-pinned)).
+The `architecture` check refuses an event subscriber in `src/`; declare listeners with `#[AsEventListener]` ([event subscribers](../reference/user-manual.md#when-bincheck-reports-an-event-subscriber)). The `ai-pins` check wants each Symfony AI package at one exact version in `composer.json` ([pins](../reference/user-manual.md#when-bincheck-reports-a-symfony-ai-version-that-is-not-pinned)).
 
 A reviewer's role prompt must come from the panel configuration or the sample project's roles, so the `phpstan` gate limits where `ReviewerRole`, `RoundReviewer` and `ReviewerConversation` are built; `tests/` is not checked ([details](../reference/user-manual.md#when-the-phpstan-gate-reports-a-prompt-message-finding)).
 
-Modules hand each other typed objects: the `phpstan` gate refuses plain arrays in a public `Contract/` signature; a list of objects passes ([arrays in a contract](../reference/user-manual.md#when-bincheck-reports-an-array-in-a-contract)).
+Modules hand each other typed objects: the `phpstan` gate refuses plain arrays in a public `Contract/` signature; a list of objects passes ([details](../reference/user-manual.md#when-bincheck-reports-an-array-in-a-contract)).
+
+`addresses` refuses private addresses and host paths ([fixes](../reference/user-manual.md#when-bincheck-reports-a-machine-address)).
 
 Every setting, option and rule is in the [complete reference](../reference/user-manual.md).
 
-The `left-undone` check of `bin/check` refuses a new TODO, FIXME or XXX comment in the PHP, Twig, JavaScript, shell and YAML lines a change adds.
+The `left-undone` check refuses a new TODO, FIXME or XXX comment in PHP, Twig, JavaScript, shell and YAML lines a change adds.
 
 Strings, lines indented under a YAML `run: |` and shell here-document bodies do not count; a comment after such a body does.
 

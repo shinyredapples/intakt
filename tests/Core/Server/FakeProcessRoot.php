@@ -48,6 +48,7 @@ final readonly class FakeProcessRoot
             ['frankenphp', 'run', '--config', 'Caddyfile', '--adapter', 'caddyfile'],
             ['php', 'bin/console', 'messenger:consume', 'async', '--memory-limit=512M', '--time-limit=3600', '--quiet'],
             ['php', 'bin/console', 'messenger:consume', 'scheduler_watcher', 'scheduler_retention', '--memory-limit=512M', '--time-limit=3600', '--quiet'],
+            ['php', 'bin/console', 'messenger:consume', 'scheduler_resume', '--memory-limit=512M', '--time-limit=3600', '--quiet'],
         ]);
     }
 

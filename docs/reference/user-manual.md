@@ -521,7 +521,11 @@ docker run -d --name intakt -p 127.0.0.1:7781:7781 -v intakt-data:/app/var/data 
 - Two worker pools serve requests: `app` for the dashboard, and `mcp` for `/mcp/*` with its own thread limits (`MCP_WORKERS`, `MCP_MAX_THREADS`), so a streamed MCP answer cannot take the dashboard's threads. `APP_WORKERS` sets the dashboard's pool, `MAX_WAIT_TIME` how long a request waits for a free thread.
 - FrankenPHP's admin API listens on `localhost:2019` inside the container and nothing publishes it; read it with `docker exec intakt php bin/console intakt:server:status`.
 - A worker is replaced after `FRANKENPHP_LOOP_MAX` requests (default 500) and when it holds more than `WORKER_MEMORY_CEILING_MB` megabytes (default 256) after a request; it finishes sending the answer first, so no request fails. A crash is restarted by FrankenPHP itself.
-- The queue workers and the scheduler (see [Background work](#background-work)) run in the same container, beside the web server: `MESSENGER_CONSUMERS` workers (default 3, so the reviewers of a panel of three run at once) and one scheduler. When one of them stops, for any reason, it is started again a second later and the container logs `intakt: async ended with status 137, starting it again` (`scheduler_watcher` for the scheduler). A worker also ends on purpose after an hour or once it holds more than `WORKER_MEMORY_CEILING_MB` megabytes, between two messages, and is started again the same way. `docker stop` lets each worker finish the message it is on for up to 8 seconds, then stops what still runs; a message cut off is handed out again later.
+- The queue workers and the scheduler (see [Background work](#background-work)) run in the same container, beside the web server: `MESSENGER_CONSUMERS` workers (default 3, so the reviewers of a panel of three run at once), one scheduler and one resume worker, which resumes reviewers a network outage interrupted.
+
+  When one of them stops, for any reason, it is started again a second later and the container logs `intakt: async ended with status 137, starting it again` (`scheduler_watcher` for the scheduler, `scheduler_resume` for the resume worker).
+
+  A worker also ends on purpose after an hour or once it holds more than `WORKER_MEMORY_CEILING_MB` megabytes, between two messages, and is started again the same way. `docker stop` lets each worker finish the message it is on for up to 8 seconds, then stops what still runs; a message cut off is handed out again later.
 - Start the container with `--restart unless-stopped`, so Docker starts it again after a crash or a reboot. When the web server itself stops, the container stops the workers and the scheduler and exits, so this restart brings all of them back. The image has a health check (`intakt-healthcheck`) that runs `php bin/console intakt:server:health` (see [Checking the server](#checking-the-server)) and asks the dashboard every 30 seconds and, in the demo, also waits for the seed; read it with `docker inspect --format '{{.State.Health.Status}}' intakt` (`healthy` or `unhealthy`).
 
 ## Checking the server
@@ -547,7 +551,15 @@ unhealthy: the hub reports unhealthy
 
 `php bin/console intakt:doctor` runs the same checks for a person at the terminal (in the compose stack: `docker compose exec intakt php bin/console intakt:doctor`), and adds two the board cannot report about itself: the `web server` and the background `workers`. It prints one line per check, `web server`, `worker threads`, `server metrics`, `Mercure hub`, `workers` and `forge`: `pass: <check>`, or `fail: <check>: <problem>; fix: <what to do>`, with any line break or other control character in the text turned into a space. It exits with 0 only when every check passes. It changes nothing and calls no model. A refused `FRANKENPHP_ADMIN_URL` fails the three server checks as `cannot run`, without a request; the other checks still run.
 
-The `web server` check asks the dashboard's `/status` page at `http://localhost:<SERVER_PORT>` (7781 when unset), named as `localhost:<DASHBOARD_PORT>` (the same `Host` header the container's health check sends, though the health check asks `/` and the doctor asks `/status`), and waits 4 seconds at most. It fails when nothing answers or the answer is not a 2xx status, and as `cannot run`, without a request, when `SERVER_PORT` or `DASHBOARD_PORT` is not a port number from 1 to 65535; the other checks still run. Its fix says to set both where your install gets its environment: `.env.local`, or the env file or variables you give the container (`intakt.env` in the `docker run` example). The `workers` check looks in the process list for PHP running this install's `bin/console messenger:consume` with at least one `async` consumer and the `scheduler_watcher` consumer the container starts (a `grep` for those words, another program's `console` script or another install's consumer does not count), and fails naming each one that is missing. A worker of another user started with a relative `bin/console` may be yours, but the doctor cannot see which folder it runs in: the check then fails as `cannot run` and says to run the doctor as the user that runs the workers; a consumer that is restarting at that moment (each ends after an hour and starts again a second later) can show as missing, so run the doctor again. Run it inside the container, because outside it the process list is the host's. When the process list cannot be read, or none of its command lines can, the check fails as `cannot run`.
+The `web server` check asks the dashboard's `/status` page at `http://localhost:<SERVER_PORT>` (7781 when unset), named as `localhost:<DASHBOARD_PORT>` (the same `Host` header the container's health check sends, though the health check asks `/` and the doctor asks `/status`), and waits 4 seconds at most. It fails when nothing answers or the answer is not a 2xx status, and as `cannot run`, without a request, when `SERVER_PORT` or `DASHBOARD_PORT` is not a port number from 1 to 65535; the other checks still run.
+
+Its fix says to set both where your install gets its environment: `.env.local`, or the env file or variables you give the container (`intakt.env` in the `docker run` example).
+
+The `workers` check looks in the process list for PHP running this install's `bin/console messenger:consume` with at least one `async` consumer and the `scheduler_watcher` and `scheduler_resume` consumers the container starts (a `grep` for those words, another program's `console` script or another install's consumer does not count), and fails naming each one that is missing.
+
+A worker of another user started with a relative `bin/console` may be yours, but the doctor cannot see which folder it runs in: the check then fails as `cannot run` and says to run the doctor as the user that runs the workers. A consumer that is restarting at that moment (each ends after an hour and starts again a second later) can show as missing, so run the doctor again.
+
+Run it inside the container, because outside it the process list is the host's. When the process list cannot be read, or none of its command lines can, the check fails as `cannot run`.
 
 The `forge` check reads the GitHub App installation back, read-only, and compares it with `GITHUB_APP_PERMISSIONS` and `GITHUB_APP_REPOSITORIES`; it stops after 15 seconds at most. With `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID` and `GITHUB_APP_PRIVATE_KEY` all empty (no App) it passes without a request. It fails when `GITHUB_APP_ID` is empty while the installation ID or the private key is still set, when the App ID is not a number (spaces around the number are ignored), when the installation ID is empty, when the settings cannot be read, when the private key is not an RSA key that signs, when the installation does not match the settings, and as `cannot run` when GitHub refuses, does not answer in time or is rate limited, or while Intakt's own GitHub calls are paused for a rate limit (then it sends nothing). The board shows the same check as its **Forge** figure. For example:
 
@@ -590,7 +602,9 @@ If the reviewer cannot be blocked for any reason (the ledger cannot store it, th
 
 A reviewer whose call to the model fails is recorded as failed, with the kind of failure (for example a refused key), and the round goes on.
 
-When the call ends without a result (also a cut stream, otherwise blocked with `incomplete-stream`) and no outside host answers right after, the reviewer waits for the network instead (`outage_began` and `step_interrupted` in the ledger): no failure is counted, no restart is used and its agent session is kept. Picking it up again once the network is back is planned; until then its round waits.
+When the call ends without a result (also a cut stream, otherwise blocked with `incomplete-stream`) and no outside host answers right after, the reviewer waits for the network instead (`outage_began` and `step_interrupted` in the ledger): no failure is counted, no restart is used and its agent session is kept.
+
+The resume worker checks the network every five seconds while such a reviewer waits, and on the first passing check it resumes the reviewer in the same session (`outage_ended` and `step_resumed` in the ledger); until then its round waits.
 
 ## Checking that an install boots
 
@@ -753,7 +767,7 @@ A failed run is never reused, only the latest pass is kept, and a pass counts on
 For example:
 
 ```
-{"static":["cs","rector",...,"ratchet","docs","workflows","left-undone","ignored","ai-pins"],"order":["cs","phpstan","rector",...,"container","ratchet","docs","workflows","left-undone","ignored","routes","registration","ai-pins"]}
+{"static":["cs","rector",...,"ratchet","docs","workflows","left-undone","ignored","ai-pins","addresses"],"order":["cs","phpstan","rector",...,"container","ratchet","docs","workflows","left-undone","ignored","routes","registration","ai-pins","addresses"]}
 ```
 
 With any other argument beside it, `bin/check` runs no gate: it prints an `error` line with its usage and exits with 2. A normal `bin/check` run is unchanged: it still starts the static gates before the gates that run your change's code.
@@ -888,6 +902,24 @@ A failure names the exit code when the console exited with a nonzero one; no tex
 ## When `bin/check` reports an event subscriber
 
 Listeners are declared with Symfony's attributes, so the `architecture` gate refuses a class in `src/` that implements `EventSubscriberInterface`, and an interface in `src/` that extends it, with the finding `... should not implement Symfony\Component\EventDispatcher\EventSubscriberInterface because listeners use Symfony's attributes: declare each listener method with #[AsEventListener] instead of implementing EventSubscriberInterface`. Remove the interface and `getSubscribedEvents()`, and put `#[AsEventListener(event: ..., method: ..., priority: ...)]` on the class or the method, keeping the event and priority it subscribed with. Run `php bin/console debug:event-dispatcher <event>` to see the order afterwards. The rule judges named classes and interfaces in `src/`; an anonymous class (`new class implements EventSubscriberInterface`) is a known gap the rule does not check.
+
+## When `bin/check` reports a machine address
+
+The `addresses` gate of `bin/check` (also with `--fast`) reads every tracked file and every untracked file that `.gitignore` does not exclude, skipping binary files and reading a symlink's target, not following it. It refuses a private network address (the RFC 1918 IPv4 ranges) and an absolute path into a Linux host's home, service, add-on software or root-user directory. Each finding names the file, the line and the address, then says how to comply.
+
+Replace the address with `localhost`, loopback, a documentation address (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` or `2001:db8::/32`), or a relative path.
+
+Markdown emphasis does not hide a path. An `_` that opens it, as in `_/tmp/x_`, counts as no path character. A run of `_` right after a refused root closes emphasis wherever it opened, also at the end of an italic phrase, while `/srv_cache` names another directory.
+
+A path starts anywhere except inside a longer path or URL. A letter, a digit, `_`, `.`, `-`, `~` or `/` right before a root means it does not start a path, with two exceptions: the `-` of a shell default value (`${NAME:-` or `${NAME-`) starts one, and so does an earlier absolute path on the line that leads to it and that Linux resolves to `/` (such as `//`, `/./`, `/tmp/../` or `"/tmp/a b/../../`).
+
+So `root` in `mysql://root@db/app` is no path, but a `file://` or `file://localhost` path is (also with an extra `/`), and so is a path with `//` or `/tmp/../` before its root.
+
+An address passes inside a word (after or before a letter or digit), but not between the `_` of Markdown emphasis. Only in a `.php` file's code is a quoted string right after the `.` operator no path (not in a comment, heredoc or backtick command).
+
+The gate allows the exact container paths of the project's CI image only as a whole shell word (followed by the line end, whitespace, one of `,;)]}>`, or, in `--tmpfs <path>:<options>`, `:` and CI mount options separated by single commas). It exempts its own two test files.
+
+A symlink target passes that allowlist only when the whole target is such a path; any other target, such as an ordinary relative link, passes when it holds no refused address or path. An absolute target is also checked with `.`, `..` and repeated `/` resolved, as Linux reads it.
 
 ## When `bin/check` reports a Symfony AI version that is not pinned
 
@@ -1256,7 +1288,17 @@ To choose the model of a build and record it, run `php bin/console intakt:build:
 
 ### Showing the queue of tasks
 
-To see the order in which Intakt would pick a project's tasks from its GitHub issues, run `php bin/console intakt:queue:show <project>`. It reads the open issues once and builds nothing. It prints the pick order first, one numbered line per task (`#<issue> <title>`, with `(rework of #<pull request>)` when the task has an open pull request), then the held tasks, each with its reason (for example `waits for #43`). The order that runs today puts the work on open pull requests first (a task an open pull request closes, for example with `Closes #<issue>`, or one whose pull request is on its branch, such as `feat/<issue>-<words>`), then the other tasks; inside each group it goes by priority (`urgent`, `high`, normal, `low`), then the earliest milestone due date. So an `urgent` task not started yet comes after the work on an open pull request. A task with an open pull request gets the `(rework of #<pull request>)` suffix. This is not yet the order the [design](../design/05-architecture/03-choosing-work.md) plans. An issue that is not eligible (without the project's eligibility label, or with `idea`) appears in neither list.
+To see the order in which Intakt would pick a project's tasks from its GitHub issues, run `php bin/console intakt:queue:show <project>`. It reads the open issues once and builds nothing. It prints the pick order first, one numbered line per task (`#<issue> <title>`, with `(rework of #<pull request>)` when the task has an open pull request), then the held tasks, each with its reason (for example `waits for #43`).
+
+The order that runs today puts the work on open pull requests first (a task an open pull request closes, for example with `Closes #<issue>`, or one whose pull request is on its branch, such as `feat/<issue>-<words>`), then the other tasks; inside each group it goes by priority (`urgent`, `high`, normal, `low`). So an `urgent` task not started yet comes after the work on an open pull request.
+
+Within one priority, the work on open pull requests goes by kind: first a pull request that was sent back (a failed check or a review asking for changes on its latest version), then one that conflicts with main and needs main merged, then the rest. Within one kind, the one more open tasks wait on (counted through the whole chain of `Waits for` lines) goes first, then the lowest issue number, whatever the milestones.
+
+The other tasks go by the earliest milestone due date within one priority.
+
+When GitHub cannot say for one of these pull requests whether it was sent back or whether it merges with main (GitHub works the second out only after it is first asked, so this can happen right after main moved), no order is printed, and the command fails as for a short listing; the next run usually has the answer.
+
+A task with an open pull request gets the `(rework of #<pull request>)` suffix. This is not yet the order the [design](../design/05-architecture/03-choosing-work.md) plans. An issue that is not eligible (without the project's eligibility label, or with `idea`) appears in neither list.
 
 Filling the build slots is one of the callers that read work intake: for each free slot it asks every project with a [weekly share](#the-weekly-share) above 0 for its next task. A project whose next task is `urgent` goes first (several such projects in the order of their weekly share); then the other projects follow in that order, and the first project with a task it can start takes the slot ([Running a build](#running-a-build)).
 
@@ -2082,7 +2124,7 @@ It prints each step that passed (`task passed`, `mirror passed`, `clone passed`,
 
 It stops at the first step that fails, prints that step and its reason, exits with 1 and runs no later step; nothing is retried. Each step is recorded in the ledger as a `build_step_ended` event with an id of the run (the same for every step of one run), the step and whether it passed or failed, or `asked` for the build job of a parked task.
 
-The event also holds `stop_cause`, which for the build job of a stopped session names why it was stopped (`no_progress`, `runaway_ceiling` or `per_task_total`) and is null otherwise, and `usage`, which for the build job holds the tokens the session spent, read from its log, and is null otherwise (see [What a build spent](#what-a-build-spent); `php bin/console intakt:ledger:events` shows both).
+The event also holds `stop_cause`, which for the build job of a stopped session names why it was stopped (`no_progress`, `repeated_command`, `repeated_error`, `alternating_actions`, `runaway_ceiling` or `per_task_total`) and is null otherwise, and `usage`, which for the build job holds the tokens the session spent, read from its log, and is null otherwise (see [What a build spent](#what-a-build-spent); `php bin/console intakt:ledger:events` shows both).
 
 A row that records why a build did not end in a merge also holds `cause`: `no_progress`, `ceiling`, `failed_checks`, `conflict` or `question` (see [Outcome causes](../architecture/outcome-causes.md)). Other rows have no `cause` key.
 
@@ -2229,6 +2271,10 @@ Intakt also gives the build session a tool time limit: one command the Developer
 A running build shows progress when a commit changes content (spaces, blank lines and where a line breaks do not count, a line moved to another place does) and while a command the Developer started runs, a long check or test run included. A process it left in the background stops counting once it is older than the tool time limit.
 
 The job writes both into a small `progress` report every 10 seconds; a report that is missing or could not be taken counts as no progress. The Developer could change the report, but a forged report can only affect the Developer's own build: it can delay that build's stop, or make it stop early by hiding progress. The stop is recorded only when the session was still running when Intakt stopped it.
+
+A build over its allowance that is stuck in a pattern stops at the next look, without waiting for the idle limit: the same command with the same result four times in a row (`repeated_command`), the same error three times in a row, whatever the commands were (`repeated_error`), or two different commands taking turns for six steps (`alternating_actions`; one command whose result flips is none). Each counts as no progress (`cause: no_progress`).
+
+The job writes a fingerprint of each of the session's last 12 tool calls and results into its `progress` report, never their text; a `Bash` command counts as the same whatever description the session gave it. While a command runs, no pattern stops the build, and a look whose output could not be read never stops it for a pattern.
 
 The ceiling (`runaway_ceiling`) and the per-task total (`per_task_total`) stop a build the same way, whatever its progress. Both hold on Intakt's own clock: one build stops after 3300 seconds, 300 past its session's own cut, and a task once its builds' time reaches its total.
 
