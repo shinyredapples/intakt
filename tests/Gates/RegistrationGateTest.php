@@ -161,6 +161,48 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertStringContainsString('Route "probe_show_probe" of '.self::CONTROLLER.' could not be verified as an attribute route', implode("\n", $sandbox->gateResult(new RegistrationGate())->findings));
     }
 
+    public function testAConfigRouteThatOnlyTheBootLoadReplacesFailsTheGateAsACollectionThatChangesBetweenLoads(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', 'protected function configureContainer', "public static bool \$bootRoutesLoaded = false;\n\n    public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n        self::\$bootRoutesLoaded = true;\n    }\n\n    protected function configureContainer");
+        $sandbox->write('config/routes/replace.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    if (!\\Fixture\\Kernel::\$bootRoutesLoaded) {\n        \$routes->add('probe_show_probe', '/probe')->controller('".self::CONTROLLER."')->defaults(['source' => 'config']);\n    }\n};\n");
+
+        self::assertSame(['The routes "probe_show_probe" differ between loads of the route collection (the console\'s listing, the load while the kernel booted, the load the gate made), so the gate cannot judge a route collection that changes between loads. Make the routes the same on every load.'],$sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testARouteThatTheKernelLoadedWhileBootingButNotOnTheGatesLoadFailsTheGateAsACollectionThatChangesBetweenLoads(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->loadRoutesWhileBooting($sandbox);
+        $sandbox->write('config/routes/counted.php', "<?php\n\$GLOBALS['fixture_loads'] = (\$GLOBALS['fixture_loads'] ?? 0) + 1;\n\$even = 0 === \$GLOBALS['fixture_loads'] % 2;\n\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes) use (\$even): void {\n    if (\$even) {\n        \$routes->add('fixture_vendor', '/vendor-route')->controller('ArrayObject');\n    }\n};\n");
+
+        self::assertSame(['The routes "fixture_vendor" differ between loads of the route collection (the console\'s listing, the load while the kernel booted, the load the gate made), so the gate cannot judge a route collection that changes between loads. Make the routes the same on every load.'], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testARouteFileThatThrowsOnTheGatesLoadFailsTheGateWithoutRepeatingTheErrorMessage(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->loadRoutesWhileBooting($sandbox);
+        $sandbox->write('config/routes/throwing.php', "<?php\n\$GLOBALS['fixture_loads'] = (\$GLOBALS['fixture_loads'] ?? 0) + 1;\nif (1 < \$GLOBALS['fixture_loads']) {\n    throw new \\LogicException('configuration value: fixture-sensitive-value');\n}\n\nreturn static function (): void {\n};\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertStringEndsWith('debug:router exited with 255', implode("\n", $result->findings));
+        self::assertStringNotContainsString('fixture-sensitive-value', implode("\n", $result->findings));
+    }
+
+    public function testAPhpRouteFileThatDeclaresAFunctionOfAKernelThatLoadsItsRoutesWhileBootingFailsTheGateWithPhpsErrorLine(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->loadRoutesWhileBooting($sandbox);
+        $sandbox->write('config/routes/declaration.php', "<?php\nfunction fixture_route_helper(): string\n{\n    return '/vendor-route';\n}\n\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->add('fixture_vendor', fixture_route_helper())->controller('ArrayObject');\n};\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertFalse($result->isPassing());
+        self::assertStringContainsString('Cannot redeclare function fixture_route_helper()', implode("\n", $result->findings));
+    }
+
     #[DataProvider('copiesOfAnAttributeNobodyImports')]
     public function testAConfigRouteThatCopiesAnAttributeNobodyImportsFailsTheGate(string $import, string $file, string $routes): void
     {

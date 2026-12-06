@@ -123,11 +123,15 @@ final readonly class BootedConsole
             file_put_contents($list, json_encode($names, JSON_THROW_ON_ERROR));
             // Because a hook that builds what the kernel builds, such as attribute routes, must build it for the environment the console boots in, it gets that environment third.
             file_put_contents($hookFile, sprintf($hook, var_export($list, true), var_export($answer, true), var_export(self::ENVIRONMENT, true)));
-            $booted = $this->workspace->command([PHP_BINARY, '-d', 'auto_prepend_file='.$hookFile, $this->workspace->root.'/bin/console', 'debug:router', ...$arguments, ...self::OPTIONS], $this->environment());
+            // Because the console closes its output streams before the hook runs at shutdown, PHP's errors go to a file of their own.
+            $errorLog = $scratch->path.'/errors.log';
+            $booted = $this->workspace->command([PHP_BINARY, '-d', 'auto_prepend_file='.$hookFile, '-d', 'log_errors=1', '-d', 'error_log='.$errorLog, $this->workspace->root.'/bin/console', 'debug:router', ...$arguments, ...self::OPTIONS], $this->environment());
 
-            // Because the hook loads the change's code, which may write a configuration value to the error output, nothing the console prints in this run is repeated.
+            // Because the hook loads the change's code, which may write a configuration value to the error output, nothing the console prints in this run is repeated but PHP's own error for a name declared twice, which holds names alone and tells why a second load of a route file failed.
             if (!$booted->succeeded()) {
-                return 'debug:router exited with '.$booted->exitCode;
+                $redeclared = is_file($errorLog) ? preg_match('/Fatal error: +(Cannot (?:re)?declare (?:function |class |interface |trait |enum )?[\w\\\\]+(?:\(\))?)/', (string) file_get_contents($errorLog), $error) : 0;
+
+                return 'debug:router exited with '.$booted->exitCode.(1 === $redeclared ? ': '.$error[1] : '');
             }
 
             $read = is_file($answer) ? $this->answerFrom((string) file_get_contents($answer)) : null;

@@ -7,6 +7,7 @@ namespace Intakt\Gates;
 use Intakt\Gates\Registration\CommandsRegisteredByAttribute;
 use Intakt\Gates\Routing\RouteNamesFollowUseCases;
 use Intakt\Gates\Routing\RoutesUseTheirAttributes;
+use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
 final readonly class RegistrationGate implements RunsTheChangesCode
@@ -63,19 +64,31 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             }, $loading->getResolver()->getLoaders());
             $loading->setResolver(new LoaderResolver($loaders));
             $router = $kernel->getContainer()->get('router');
-            if ($router instanceof Router) {
-                Closure::bind(static function (Router $router): void {
-                    unset($router->collection);
-                }, null, Router::class)($router);
-            }
+            $booted = $router instanceof Router ? Closure::bind(static function (Router $router): ?RouteCollection {
+                $collection = $router->collection ?? null;
+                unset($router->collection);
+
+                return $collection;
+            }, null, Router::class)($router) : null;
             $routes = $router->getRouteCollection();
+            $fields = static fn (Route $route): array => [$route->getPath(), $route->getDefaults(), $route->getRequirements(), $route->getOptions(), $route->getHost(), $route->getSchemes(), $route->getMethods(), $route->getCondition()];
+            $before = $booted?->all() ?? [];
+            $after = null === $booted ? [] : $routes->all();
+            $changed = array_diff_key($before, $after) + array_diff_key($after, $before) + array_filter(array_intersect_key($before, $after), static fn (Route $route, int|string $name): bool => $fields($route) != $fields($after[$name]), ARRAY_FILTER_USE_BOTH);
+            if ([] !== $changed) {
+                file_put_contents(%2$s, json_encode(['changed' => array_map(strval(...), array_keys($changed))], JSON_THROW_ON_ERROR));
+
+                return;
+            }
             $configured = array_keys(array_filter($routes->all(), static fn (Route $route): bool => !$made->contains($route)));
             $loaded = array_filter($routes->getResources(), static fn (ResourceInterface $resource): bool => $resource instanceof ReflectionClassResource);
             $classes = array_map(static fn (ResourceInterface $resource): string => substr((string) $resource, strlen('reflection.')), array_values($loaded));
             $set = array_filter(array_map(static fn (Route $route): array => $route->getDefaults(), $routes->all()), static fn (array $defaults): bool => array_key_exists('_controller', $defaults));
             $isPair = static fn (mixed $controller): bool => is_array($controller) && 2 === count($controller) && is_string($controller[0] ?? null) && is_string($controller[1] ?? null);
             $unnamed = array_filter($set, static fn (array $defaults): bool => !is_string($defaults['_controller']) && !$isPair($defaults['_controller']));
-            file_put_contents(%2$s, json_encode(['classes' => $classes, 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'configured' => array_map(strval(...), $configured)], JSON_THROW_ON_ERROR));
+            $all = $routes->all();
+            $loadedRoutes = array_map(static fn (Route $route, int|string $name): array => [(string) $name, $route->getPath(), $route->getHost(), $route->getDefaults()], $all, array_keys($all));
+            file_put_contents(%2$s, json_encode(['classes' => $classes, 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'configured' => array_map(strval(...), $configured), 'routes' => $loadedRoutes], JSON_THROW_ON_ERROR));
         });
 
         PHP;
@@ -285,6 +298,13 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             return self::UNREADABLE.$loaded;
         }
 
+        // Because the gate tells attribute routes by the objects its own load made, a collection that differs from the one the kernel loaded while it booted, or from the one the console listed, cannot be judged, and the gate fails closed.
+        $changed = [] === $loaded['changed'] ? $this->routesThatDiffer($routes, $loaded['routes']) : $loaded['changed'];
+
+        if ([] !== $changed) {
+            return ['The routes "'.implode('", "', $changed).'" differ between loads of the route collection (the console\'s listing, the load while the kernel booted, the load the gate made), so the gate cannot judge a route collection that changes between loads. Make the routes the same on every load.'];
+        }
+
         // Because an object may serialize to a function's name or to two strings, a controller that is neither a string nor a pair of them in PHP is judged as one that names nothing, whatever the console's JSON shows.
         foreach ($loaded['unnamed'] as $name) {
             $routes->get($name)?->setDefault('_controller', null);
@@ -339,13 +359,13 @@ final readonly class RegistrationGate implements RunsTheChangesCode
      * @param list<string>              $names
      * @param array<int|string, string> $listed
      *
-     * @return array{classes: list<string>, unnamed: list<string>, configured: list<string>}|string
+     * @return array{classes: list<string>, unnamed: list<string>, configured: list<string>, changed: list<string>, routes: array<string, list<mixed>>|null}|string
      */
     private function loadedRoutes(array $names, array $listed, BootedConsole $console): array|string
     {
         // Because every route the console's JSON does not already refuse gives a name to read, routes that give none need no look at their real values.
         if ([] === $names) {
-            return ['classes' => [], 'unnamed' => [], 'configured' => []];
+            return ['classes' => [], 'unnamed' => [], 'configured' => [], 'changed' => [], 'routes' => null];
         }
 
         $kernel = $listed['kernel'] ?? null;
@@ -361,6 +381,22 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             return $answer;
         }
 
+        $changed = $this->stringsIn($answer->changed ?? []);
+
+        if (null === $changed) {
+            return 'the answer holds no list of routes that changed between loads';
+        }
+
+        if ([] !== $changed) {
+            return ['classes' => [], 'unnamed' => [], 'configured' => [], 'changed' => $changed, 'routes' => null];
+        }
+
+        $routes = $this->routesIn($answer->routes ?? null);
+
+        if (null === $routes) {
+            return 'the answer holds no list of the routes the hook loaded';
+        }
+
         $classes = $this->stringsIn($answer->classes ?? null);
         $unnamed = $this->stringsIn($answer->unnamed ?? null);
         $configured = $this->stringsIn($answer->configured ?? null);
@@ -369,7 +405,44 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             return 'the answer holds no list of imported classes, of routes that name no controller or of routes no attribute loader made';
         }
 
-        return ['classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'configured' => $configured];
+        return ['classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'configured' => $configured, 'changed' => [], 'routes' => $routes];
+    }
+
+    /**
+     * @return array<string, list<mixed>>|null
+     */
+    private function routesIn(mixed $answered): ?array
+    {
+        // Because the console's answer keeps its JSON objects and the listing's defaults are arrays, it is decoded once more.
+        $tuples = (array) json_decode(json_encode($answered, JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
+        $routes = [];
+
+        foreach ($tuples as $tuple) {
+            if (!is_array($tuple) || !array_is_list($tuple) || 4 !== count($tuple) || !is_string($tuple[0]) || !is_string($tuple[1]) || !is_string($tuple[2]) || !is_array($tuple[3])) {
+                return null;
+            }
+
+            $routes[$tuple[0]] = array_slice($tuple, 1);
+        }
+
+        return is_array($answered) && array_is_list($tuples) ? $routes : null;
+    }
+
+    /**
+     * @param array<string, list<mixed>>|null $loaded
+     *
+     * @return list<string>
+     */
+    private function routesThatDiffer(RouteCollection $listed, ?array $loaded): array
+    {
+        if (null === $loaded) {
+            return [];
+        }
+
+        $listing = array_map(static fn (Route $route): array => [$route->getPath(), $route->getHost(), $route->getDefaults()], $listed->all());
+        $differ = array_diff_key($listing, $loaded) + array_diff_key($loaded, $listing) + array_filter(array_intersect_key($listing, $loaded), static fn (array $route, int|string $name): bool => $route != $loaded[$name], ARRAY_FILTER_USE_BOTH);
+
+        return array_map(strval(...), array_keys($differ));
     }
 
     /**
