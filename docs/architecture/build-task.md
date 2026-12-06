@@ -4,7 +4,7 @@ Plan task T56, parts 1 (#2037), 2 (#2025), the hand-back check (#2116), the pre-
 
 `BuildTask::rework()` runs the same steps on a sent-back pull request's branch and ends at the push (#4396, see [A rework run](#a-rework-run)).
 
-The build lane (#1568) will call the same use case; it holds no slot, queue, admission, schedule or state machine, and one run builds one task. The remote, the branch, the folder and the job image are options the caller gives, as the single commands take them as arguments; no naming scheme derives them.
+The build lane (#1568) will call the same use case; it holds no slot, queue, admission, schedule or state machine, and one run builds one task. The remote, the folder and the job image are options the caller gives, as the single commands take them as arguments. The branch is an option of `intakt:build:task`; `intakt:build:rework` takes none and derives it from the ledger (the newest `change_opened` row of the pull request). No naming scheme derives any of them.
 
 ## The steps
 

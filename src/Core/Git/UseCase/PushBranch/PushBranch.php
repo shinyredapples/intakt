@@ -250,9 +250,14 @@ final readonly class PushBranch implements BranchPush
 
     private function intendPush(BranchPushRequest $request, string $head, ?string $remoteTip): void
     {
-        // A plain push, never a forced one: a branch that moved since the checked base is refused here, and git refuses a push that is not a fast-forward.
+        // Never a forced push: a branch that moved since the checked base is refused here, and the lease of the push refuses one that moves or goes after this read.
         if ($remoteTip !== $head && $remoteTip !== $request->accepted->base) {
             throw BranchNotPushed::because(sprintf('the remote branch %s moved since the hand-back was checked', $request->branch));
+        }
+
+        // Checked here, because a push whose lease holds overwrites the branch also when that is no fast-forward.
+        if (null !== $remoteTip && $remoteTip !== $head && !$this->git->descendsFrom($request->repository, $head, $remoteTip)) {
+            throw BranchNotPushed::because(sprintf('the new head of %s does not build on the remote branch, so pushing it would drop the branch\'s commits', $request->branch));
         }
 
         if (!$this->records->isIntended($request, $head)) {
@@ -264,7 +269,9 @@ final readonly class PushBranch implements BranchPush
     {
         $alreadyThere = $remoteTip === $head;
 
-        $exitCode = $alreadyThere ? 0 : $this->git->exitCodeAtRemote($request->repository, ['push', '--quiet', '--', $request->remote, $head.':'.self::BRANCHES.$request->branch]);
+        $ref = self::BRANCHES.$request->branch;
+        // Leased on the tip this push read, empty for a branch that was absent, because a plain push would recreate a branch deleted after the read and git checks the lease against the ref it updates.
+        $exitCode = $alreadyThere ? 0 : $this->git->exitCodeAtRemote($request->repository, ['push', '--quiet', '--force-with-lease='.$ref.':'.($remoteTip ?? ''), '--', $request->remote, $head.':'.$ref]);
 
         if (0 !== $exitCode) {
             return $this->refused($request, $head, $exitCode);
