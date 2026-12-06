@@ -27,3 +27,5 @@ Each cause is set where the step produces the outcome, never guessed from the st
 | `question` | `ParkedTasks`, in the `asked` row written before `task_parked` | `build_job` |
 
 A stopped job whose end failed (`BuildJobEndFailed`) records the cause of its stop too. A failed clone, a mirror failure, a refused push and a text check failure record no cause. The parking fallback row of a task that could not be parked has none either.
+
+Tests: `BuildTaskParksOnSqliteTest` stores `no_progress`, `ceiling`, `failed_checks` (a refused bundle), `conflict` (a pre-push check that conflicts with main) and `question` in SQLite ledger rows. `PrePushCheckTest` covers `failed_checks` for both regression refusals of a bug head and no cause for a proven fix. `PushStepTest` and `BuildTaskTest` cover the push conflict, the hand-back and pre-push causes, and the failures that record none.
