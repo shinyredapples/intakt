@@ -29,7 +29,7 @@ final class StoredFindingNormalizer implements NormalizerInterface, Denormalizer
     private const string JUDGE_NOTE = 'judge_note';
     private const string INNER = 'intakt_stored_finding_inner';
     private const string FIXABLE_BY = 'fixable_by';
-    private const string LEGACY_DEVELOPER = 'builder';
+    private const string OLD_BUILDER_VALUE = 'builder';
 
     /**
      * @param array<string, mixed> $context
@@ -83,7 +83,7 @@ final class StoredFindingNormalizer implements NormalizerInterface, Denormalizer
         unset($data[self::MERGED], $data[self::JUDGE_NOTE]);
 
         // Read as the Developer, because rows stored before the rename (#1728, decision 2) say builder; only stored rows may, so a reviewer's answer naming it stays refused.
-        if (self::LEGACY_DEVELOPER === ($data[self::FIXABLE_BY] ?? null)) {
+        if (self::OLD_BUILDER_VALUE ===($data[self::FIXABLE_BY] ?? null)) {
             $data[self::FIXABLE_BY] = FixableBy::Builder->value;
         }
 

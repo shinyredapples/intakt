@@ -30,7 +30,7 @@ The `Core/Review` module's `Contract` holds the verdict a reviewer returns (plan
 
   A stored finding that says `fixable_by: builder`, written before #4423 renamed the value to `developer`, reads as `developer` through `StoredFindingNormalizer` and is written back as `developer`. Only stored rows read the old value, so a reviewer's answer naming `builder` is still refused by the schema, and an unknown value still fails to read (`StoredFindingNormalizerTest`, `StoredJsonTest`, `StoredRoundFixableByTest`).
 
-  A release before #4423 cannot read `developer`, so the release that carries the rename declares a drain for stored state the old version cannot read ([Updates](../design/05-architecture/11-setup.md#updates), items 8 and 9).
+  A release before #4423 cannot read `developer`, so the release that carries the rename declares a drain for stored state the old version cannot read ([Updates](../design/05-architecture/11-setup.md#updates), items 8 and 9). The generated release notes list the pull request's title, so that title states the drain and its reason.
 
   It also has `StoredFindingNormalizer` for a finding's merged ids and judge note, and `StoredFindingIdsNormalizer` for the other lists of finding ids and the judge's same-cause links, and `StoredP1KeysNormalizer` for the P1 keys, below. It is a named serializer because a name converter on the application's default one would change how the model's answer is read.
 
