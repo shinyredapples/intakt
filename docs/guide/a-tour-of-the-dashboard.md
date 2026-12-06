@@ -276,7 +276,7 @@ The review page keeps to one message. Its main view shows the task, the owl's ca
 
 ## Alerts and notifications
 
-Every event that might need attention is sorted by one question: who can act on it. The diagram, the delivery record and the fallback notifier below are planned; today outages and hand-overs only appear on Waiting on you.
+Every event that might need attention is sorted by one question: who can act on it. The diagram, the delivery record and the fallback notifier below are planned; today alerts stay on the dashboard: outages and hand-overs appear on Waiting on you, and hand-overs also count on the board's Needs you card and the You badge.
 
 ```mermaid
 flowchart TD
