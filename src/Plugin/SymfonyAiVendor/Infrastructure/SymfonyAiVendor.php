@@ -84,19 +84,20 @@ final readonly class SymfonyAiVendor implements Vendor
         $attempt = fn (ResolvedModel $model, ReviewRequest $asked): Verdict => $this->verdictOn($model, $reserved($model, $asked), $asked);
         $unstreamed = fn (ReviewRequest $asked): Verdict => $this->unstreamedVerdictOn($answering, $reserved($answering, $asked), $asked);
         $first = fn (): Verdict => $attempt($answering, $this->inTimeLeft($answering, $request, $this->jobSecondsLeft($started)));
-        // The time left is counted once per attempt, before its reservation, so the job gets the time the decision to retry saw and the reservation cannot take it down to nothing.
-        $retry = function (MaxOutputTokensException|VerdictUnreadable|ChangesWithoutFindings|ProviderUnreachable|IncompleteStreamException $failure) use ($answering, $tier, $request, $started, $attempt, $unstreamed): Verdict {
-            $left = $this->jobSecondsLeft($started);
-            if ($this->runsInAJob($answering, $request) && $left <= 0) {
-                throw $failure;
-            }
-            $timed = $this->inTimeLeft($answering, $request, $left);
+        // Checked before the reservation, so none is made when only the margin is left, and read again after it, because the reservation takes time too: that reading is the job's limit, and at 0 or less the unused reservation is settled with no usage and the first failure stands.
+        $retry = function (MaxOutputTokensException|VerdictUnreadable|ChangesWithoutFindings|ProviderUnreachable|IncompleteStreamException $failure) use ($answering, $tier, $request, $started, $reserved, $unstreamed): Verdict {
+            $this->jobTimeLeft($answering, $request, $started) ?? throw $failure;
+            $timed = function (ResolvedModel $model, ReviewRequest $asked) use ($answering, $started, $reserved, $failure): Verdict {
+                $reservation = $reserved($model, $asked);
+
+                return $this->verdictOn($model, $reservation, $this->inTimeLeft($answering, $asked, $this->jobTimeLeft($answering, $asked, $started) ?? $this->unusedAfter($reservation, $failure)));
+            };
 
             return match (true) {
-                $failure instanceof MaxOutputTokensException, $failure instanceof VerdictUnreadable => $attempt($this->withMoreRoom($answering, $tier), $this->inNewConversation($timed)),
-                $failure instanceof ChangesWithoutFindings => $attempt($answering, $this->askedToNameFindings($timed)),
-                $failure instanceof ProviderUnreachable => $attempt($answering, $this->inNewConversation($timed)),
-                $answering->provider->streams() && !$failure->getPrevious() instanceof RetryableExceptionInterface => $this->unstreamedAfter($failure, fn (): Verdict => $unstreamed($this->inNewConversation($timed))),
+                $failure instanceof MaxOutputTokensException, $failure instanceof VerdictUnreadable => $timed($this->withMoreRoom($answering, $tier), $this->inNewConversation($request)),
+                $failure instanceof ChangesWithoutFindings => $timed($answering, $this->askedToNameFindings($request)),
+                $failure instanceof ProviderUnreachable => $timed($answering, $this->inNewConversation($request)),
+                $answering->provider->streams() && !$failure->getPrevious() instanceof RetryableExceptionInterface => $this->unstreamedAfter($failure, fn (): Verdict => $unstreamed($this->inNewConversation($request))),
                 default => throw $failure,
             };
         };
@@ -184,6 +185,22 @@ final readonly class SymfonyAiVendor implements Vendor
     private function runsInAJob(ResolvedModel $answering, ReviewRequest $request): bool
     {
         return $request->job instanceof JobReview && Provider::ClaudeCode === $answering->provider;
+    }
+
+    // Null when a job would have no time of its own; a review outside a job is never short of time here.
+    private function jobTimeLeft(ResolvedModel $answering, ReviewRequest $request, DateTimeImmutable $started): ?int
+    {
+        $left = $this->jobSecondsLeft($started);
+
+        return $this->runsInAJob($answering, $request) && $left <= 0 ? null : $left;
+    }
+
+    // Settled with no usage, because no job started for the reservation; the failure before it stands.
+    private function unusedAfter(UsageReservation $reservation, Throwable $failure): never
+    {
+        $this->usage->settle($reservation);
+
+        throw $failure;
     }
 
     // Twice the tier's default when the mapping sent none, because the model's own default stopped the call then.

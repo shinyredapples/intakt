@@ -13,6 +13,7 @@ use Intakt\Core\Ai\Contract\TierInvoker;
 use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Decision;
@@ -218,8 +219,7 @@ final class JobReviewVendorTest extends TestCase
         }
     }
 
-    // The retry's reservation is the ledger's third write; it takes the last second, so a second count of the time left would ask for a job of 0 seconds.
-    public function testARetryKeepsTheTimeLeftWhenItWasDecidedEvenIfItsReservationTakesTheLastSecond(): void
+    public function testARetryWithOneSecondLeftAfterItsReservationGetsAOneSecondJob(): void
     {
         $limits = [];
         $jobs = $this->createMock(JobReviewer::class);
@@ -233,19 +233,43 @@ final class JobReviewVendorTest extends TestCase
 
             return new JobVerdict($this->approve(), true, [$this->spent()], null);
         });
+
+        self::assertSame(Decision::Approve, $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class))->verdict);
+        self::assertSame([JobReview::LONGEST_SECONDS, 1], $limits);
+    }
+
+    // The retry's reservation is the ledger's third write; it takes the last second, so no time is left for a second job.
+    public function testARetryWhoseReservationTakesTheLastSecondStartsNoJobAndKeepsTheFirstFailure(): void
+    {
+        $limits = [];
+        $first = VerdictUnreadable::because('no verdict');
+        $jobs = $this->createMock(JobReviewer::class);
+        $jobs->expects(self::once())->method('review')->willReturnCallback(function (ReviewRequest $request, JobReview $job) use (&$limits, $first): JobVerdict {
+            $limits[] = $job->seconds;
+            $this->clock->sleep(ReviewCeiling::SECONDS - self::SETUP_SECONDS - 1);
+
+            return new JobVerdict($first, false, [$this->spent()], null);
+        });
         $ledger = self::createStub(Ledger::class);
         $writes = 0;
         $this->written = $ledger;
-        $ledger->method('append')->willReturnCallback(function () use (&$writes): AppendResult {
+        $ledger->method('append')->willReturnCallback(function (LedgerEvent $event) use (&$writes): AppendResult {
             if (3 === ++$writes) {
                 $this->clock->sleep(1);
             }
 
-            return AppendResult::appended(new UuidV7());
+            return $this->ledger->append($event);
         });
 
-        self::assertSame(Decision::Approve, $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class))->verdict);
-        self::assertSame([JobReview::LONGEST_SECONDS, 1], $limits);
+        try {
+            $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class));
+            self::fail('A retry with no time left was started or taken as a verdict.');
+        } catch (VerdictUnreadable $thrown) {
+            self::assertSame($first, $thrown);
+        }
+        self::assertSame([JobReview::LONGEST_SECONDS], $limits);
+        self::assertSame(['started', 'settled', 'started', 'settled'], array_column($this->ledger->payloads(), 'phase'));
+        self::assertSame([], $this->ledger->payloads()[3]['usages']);
     }
 
     /**
