@@ -62,6 +62,7 @@ final class AccountWindowsOnAClock implements AccountCooldowns
     {
         $this->startWindow($account, null);
         $this->rejectedUntil[$account->key()] = $this->ends[$account->key()];
+        unset($this->limitedUntil[$account->key()]);
     }
 
     #[Override]

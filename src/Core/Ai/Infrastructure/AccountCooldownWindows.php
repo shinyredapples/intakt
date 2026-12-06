@@ -61,7 +61,7 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
     {
         $this->underCauseLock($account, function () use ($account, $resetInSeconds): void {
             $this->coolDownFor($account, $resetInSeconds ?? self::SECONDS_WITHOUT_RESET);
-            $this->pool->deleteItem($this->limitedKey($account));
+            $this->dropLimitMark($account);
         });
     }
 
@@ -75,11 +75,12 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         $this->coolDownLimitedFor($account, $this->secondsUntilSpentWindowResets($account) ?? self::SECONDS_WITHOUT_RESET);
     }
 
-    // The marker ends with the window that runs, the rejection's minute or a limit set before it, so the account is retried when its cooldown ends like any other.
+    // The marker ends with the window that runs, the rejection's minute or a limit set before it, so the account is retried when its cooldown ends like any other; a limit's mark is dropped apart from it, so a rejection marker the cache refuses still leaves no limit behind.
     public function coolDownRejected(Account $account): void
     {
         $this->underCauseLock($account, function () use ($account): void {
             $this->coolDownFor($account, self::SECONDS_WITHOUT_RESET);
+            $this->dropLimitMark($account);
 
             $marker = $this->pool->getItem($this->rejectionKey($account))->set(true)->expiresAt($this->window($account)->getRetryAfter());
             $this->pool->save($marker);
@@ -115,7 +116,7 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
     // Read under the lock the writers take, so a window saved for a limit is never read before its mark.
     public function isLimited(Account $account): bool
     {
-        return $this->underCauseLock($account, fn (): bool => $this->isCoolingDown($account) && !$this->isRejected($account) && $this->pool->getItem($this->limitedKey($account))->isHit());
+        return $this->underCauseLock($account, fn (): bool => $this->isCoolingDown($account) && !$this->isRejected($account) && true === $this->pool->getItem($this->limitedKey($account))->get());
     }
 
     public function isEveryAccountLimited(Provider $provider): bool
@@ -242,6 +243,15 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         $marker = $this->pool->getItem($this->limitedKey($account))->set(true)->expiresAt($this->window($account)->getRetryAfter());
         if (!$this->pool->save($marker)) {
             $this->logger->warning('The limit mark of account {account} could not be saved.', ['account' => $account->key()]);
+        }
+    }
+
+    // Overwritten when the cache refuses the deletion, because an earlier limit's mark would otherwise stay in effect after a failure that is no limit; only a cache refusing both leaves it, and that is logged as an error. The overwrite outlives any window without reading one, because it never reads as a limit and the next limit replaces it.
+    private function dropLimitMark(Account $account): void
+    {
+        $key = $this->limitedKey($account);
+        if (!$this->pool->deleteItem($key) && !$this->pool->save($this->pool->getItem($key)->set(false)->expiresAfter(self::LONGEST_SECONDS))) {
+            $this->logger->error('The limit mark of account {account} could not be dropped.', ['account' => $account->key()]);
         }
     }
 

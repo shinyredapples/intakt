@@ -126,15 +126,18 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return array_first($this->platforms)->getModelCatalog();
     }
 
-    // A cooling pin counts as limited for the model it pins, because only a pinned router provider's 429 cools a pin (AccountPlatform::coolDownLimited()); the pin is read first, so an account window read after it decides with the latest cause, and a window that is not a limit (a rejection cools the account too) keeps the model an outage.
+    // A cooling pin counts as limited for the model it pins, because only a pinned router provider's 429 cools a pin (AccountPlatform::coolDownLimited()); the account is read before the pin, so a pin still cooling after the account was found free outlasted any other window and is the cause left, while a pin read first could end before an outage window that a later read then misses.
     private function isLimitedFor(Account $account, ?string $routerProvider): bool
     {
-        $pinCools = null !== $routerProvider && $this->pinnedCooldowns->isCoolingDown(new PinnedProvider($account, $routerProvider));
         if ($this->cooldowns->isLimited($account)) {
             return true;
         }
 
-        return $pinCools && !$this->cooldowns->isCoolingDown($account);
+        if (null === $routerProvider || $this->cooldowns->isCoolingDown($account)) {
+            return false;
+        }
+
+        return $this->pinnedCooldowns->isCoolingDown(new PinnedProvider($account, $routerProvider));
     }
 
     /**

@@ -25,6 +25,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\ClockInterface;
@@ -706,6 +707,47 @@ final class AccountCooldownWindowsTest extends TestCase
         self::assertSame(['The limit mark of account {account} could not be saved.'], array_column($logger->cleanLogs(), 1));
     }
 
+    // Forced order: the cache refuses to delete the mark of the limit that runs, so only its overwrite can end it.
+    public function testAFailureWhileALimitRunsWhoseMarkTheCacheRefusesToDeleteNoLongerReadsAsLimited(): void
+    {
+        $pool = new PoolRefusingWrites();
+        $cooldowns = $this->cooldownsOn($pool, new NullLogger());
+        $cooldowns->coolDownLimited($this->default(), 300);
+        $pool->refuseDeletionsOf('-limited-');
+
+        $cooldowns->coolDown($this->default(), null);
+
+        self::assertSame([true, false], [$cooldowns->isCoolingDown($this->default()), $cooldowns->isLimited($this->default())]);
+    }
+
+    // Forced order: the cache refuses the rejection's marker, so the rejection must still end the limit's mark on its own.
+    public function testAKeyRejectedWhileALimitRunsWhoseRejectionMarkerTheCacheRefusesNoLongerReadsAsLimited(): void
+    {
+        $pool = new PoolRefusingWrites();
+        $cooldowns = $this->cooldownsOn($pool, new NullLogger());
+        $cooldowns->coolDownLimited($this->default(), 300);
+        $pool->refuseSavesOf('-rejected-');
+
+        $cooldowns->coolDownRejected($this->default());
+
+        self::assertSame([true, false, false], [$cooldowns->isCoolingDown($this->default()), $cooldowns->isRejected($this->default()), $cooldowns->isLimited($this->default())]);
+    }
+
+    // Forced order: the cache refuses both ways of ending the mark, which is the one case left, so it is logged as an error.
+    public function testALimitMarkTheCacheRefusesToEndAfterAFailureIsLoggedAsAnError(): void
+    {
+        $pool = new PoolRefusingWrites();
+        $logger = new BufferingLogger();
+        $cooldowns = $this->cooldownsOn($pool, $logger);
+        $cooldowns->coolDownLimited($this->default(), 300);
+        $pool->refuseSavesOf('-limited-');
+        $pool->refuseDeletionsOf('-limited-');
+
+        $cooldowns->coolDown($this->default(), null);
+
+        self::assertSame([['error', 'The limit mark of account {account} could not be dropped.']], array_map(static fn (array $log): array => [$log[0], $log[1]], $logger->cleanLogs()));
+    }
+
     protected function setUp(): void
     {
         $this->pool = new ArrayAdapter();
@@ -741,6 +783,11 @@ final class AccountCooldownWindowsTest extends TestCase
     private function cooldowns(): AccountCooldownWindows
     {
         return $this->cooldownsAt(new NativeClock());
+    }
+
+    private function cooldownsOn(PoolRefusingWrites $pool, LoggerInterface $logger): AccountCooldownWindows
+    {
+        return new AccountCooldownWindows($this->readings, $pool, new LockFactory(new InMemoryStore()), new NativeClock(), $this->ledger, $logger, StoredSerializerFactory::create(), $this->accounts());
     }
 
     private function cooldownsAt(ClockInterface $clock): AccountCooldownWindows
