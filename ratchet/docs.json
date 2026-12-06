@@ -595,7 +595,6 @@
       "028d76cb5f537d71": 154,
       "3ace47c7908b0e21": 307,
       "66babda97e8c7615": 130,
-      "98c0275d61cbf34f": 143,
       "a93e40aeddd308c0": 111
     },
     "docs/architecture/module-layout.md": {
@@ -1819,7 +1818,6 @@
       "21911a6e338af7e1": 351,
       "219f8c616b1aa2e8": 103,
       "22807c3764d970e1": 278,
-      "2419cafaf71306dd": 83,
       "24f1a2a7dbd50224": 271,
       "2579d221e5383dba": 188,
       "258e62203a0588f4": 574,
@@ -2115,10 +2113,10 @@
     "docs/guide/demo-walkthrough.md": 1984,
     "docs/guide/glossary.md": 2246,
     "docs/guide/how-intakt-works.md": 4438,
-    "docs/guide/steering-intakt.md": 2381,
+    "docs/guide/steering-intakt.md": 2380,
     "docs/guide/symfony-in-intakt.md": 2648,
     "docs/guide/the-engine-room.md": 6190,
-    "docs/guide/the-journey-of-a-task.md": 5354,
+    "docs/guide/the-journey-of-a-task.md": 5353,
     "docs/guide/why-isnt-anything-happening.md": 2943,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4957,
     "docs/guide/writing-a-good-task.md": 2396,
@@ -2126,6 +2124,6 @@
     "docs/user/06-trends-and-status.md": 1668,
     "docs/user/08-when-something-goes-wrong.md": 2685,
     "docs/user/09-running-it-for-a-team.md": 1503,
-    "docs/user/README.md": 2470
+    "docs/user/README.md": 2464
   }
 }

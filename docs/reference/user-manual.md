@@ -1242,7 +1242,9 @@ A build that touches a sensitive path starts on the strong tier, whatever its la
 
 A rejection leaves the build tier unchanged and can start one automatic re-review of the same commit ([A P1 that comes back on the next head](#a-p1-that-comes-back-on-the-next-head)).
 
-To see the tier the rules choose, without calling any model, run `php bin/console intakt:build:tier <project> --label=model:strong --path=src/Foo.php --setback=stall` (`--label` and `--path` can be repeated; all options are optional). It prints the tier and why (`default`, `label`, `setback`, `confirmed-escalation` or `sensitive-path`); an unknown project fails with a message. A first build that `intakt:build:task` starts runs on the tier the rules choose from the task's labels alone (a first build has no paths, setback or escalation yet); a rework that `intakt:build:rework` starts asks the rules the same way and supplies no escalation outcome, so a setback or an escalation does not raise its tier yet.
+To see the tier the rules choose, without calling any model, run `php bin/console intakt:build:tier <project> --label=model:strong --path=src/Foo.php --setback=stall` (`--label` and `--path` can be repeated; all options are optional). It prints the tier and why (`default`, `label`, `setback`, `confirmed-escalation` or `sensitive-path`); an unknown project fails with a message.
+
+A first build that `intakt:build:task` starts runs on the tier the rules choose from the task's labels alone (a first build has no paths, setback or escalation yet); a rework that `intakt:build:rework` starts asks the rules the same way and supplies no escalation outcome, so a setback or an escalation does not raise its tier yet.
 
 With `--change=<change>` (a branch, or a pull-request address such as `https://github.com/<owner>/<repo>/pull/<n>` in any letter case), both `intakt:build:tier` and `intakt:build:model` also read the escalation outcome of that change's latest head from the ledger. While its escalation review is still queued, they fail with "the escalation review of the change is still pending" and choose no tier. No build lane passes `--change` yet.
 
@@ -2109,7 +2111,9 @@ A review of an older head is left out, and so is a review by Intakt's own App th
 
 If the task, its branch or the forge cannot be read, or the ledger refuses the `rework_input_assembled` row, it prints `rework input not assembled: <message>` and exits with 1; the decision stays recorded and nothing is built. The ledger gets a `rework_input_assembled` row with the counts only.
 
-Then it runs the steps of `intakt:build:task` on the pull request's branch: task, mirror, clone, build job, hand-back check, pre-push check and push. The build job starts at the sent-back head and gets the input above, with the task as it was read for the input. When the branch moved after the decision, the clone step fails and no build job runs, so feedback on one head is never applied to another. There is no pull request step: the pull request keeps its title and text, and shows the new head.
+Then it runs the steps of `intakt:build:task` on the pull request's branch: task, mirror, clone, build job, hand-back check, pre-push check and push. The build job starts at the sent-back head and gets the input above, with the task as it was read for the input.
+
+When the branch moved after the decision, the clone step fails and no build job runs, so feedback on one head is never applied to another. There is no pull request step: the pull request keeps its title and text, and shows the new head.
 
 It prints each step that passed, then `rework pushed: the new head is on <branch>, the branch of pull request <n>` and exits with 0. A failed step prints `<step> failed: <reason>` and exits with 1, and a parked task prints the parking line as `intakt:build:task` does.
 

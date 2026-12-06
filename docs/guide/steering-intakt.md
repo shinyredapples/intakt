@@ -59,7 +59,7 @@ Ask which tier (strong, standard or light) a build would start on, without model
 
 After the same P1 on a third head of `--change`, it prints an error until a judged review of a head first seen after that round lacks that P1, even with other findings. Full order: [which tier a build runs on](../user/README.md#which-tier-a-build-runs-on).
 
-A task's first build and a rework of its sent-back pull request (`intakt:build:rework`) both use the tier its labels pick. Neither passes a setback or an escalation yet, so a rework is not raised to strong after a failed round.
+First builds and reworks use the labels' tier; no setback or escalation raises it yet.
 
 ## Lines in the task text
 
