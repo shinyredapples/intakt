@@ -42,11 +42,12 @@ final class ConsumerProcess
     }
 
     /**
+     * @param list<string>          $command
      * @param array<string, string> $variables
      */
-    public static function startedIn(string $projectDirectory, int $concurrency, array $variables): self
+    public static function startedIn(string $projectDirectory, array $command, array $variables): self
     {
-        $process = new Process(self::command($concurrency), $projectDirectory, $variables, null, null);
+        $process = new Process($command, $projectDirectory, $variables, null, null);
         $process->start();
 
         return new self($process, new MonotonicClock(), new ProcParents()->entryOf(...));
@@ -60,10 +61,24 @@ final class ConsumerProcess
         return ['php', 'bin/console', 'messenger:consume', 'async', '--concurrency='.$concurrency, '--memory-limit='.self::MEMORY_LIMIT_MB.'M', '--time-limit=3600', '--quiet'];
     }
 
+    // Beside the entrypoint's options, because the image sets no message limit and a journey sets a low one only to see a consumer end on it.
+    /**
+     * @return list<string>
+     */
+    public static function commandWithMessageLimit(int $concurrency, int $messages): array
+    {
+        return [...self::command($concurrency), '--limit='.$messages];
+    }
+
     public function signal(int $signal): void
     {
         $this->signalledAt = $this->now();
         $this->process->signal($signal);
+    }
+
+    public function isRunning(): bool
+    {
+        return $this->process->isRunning();
     }
 
     // Null (late) whenever the measured time is over the limit, also when the consumer exits between the last poll and the check, because the time is measured after the exit is seen.
@@ -102,6 +117,42 @@ final class ConsumerProcess
         return $this->killRefusal;
     }
 
+    // As Docker ends a container once the entrypoint's grace is over: the consumer is stopped first and never resumed, so it cannot settle the messages of the workers killed under it, then each recorded worker is killed and the consumer last. Returns false, with the consumer resumed so that a later signal still ends it, when a step cannot be done; killRefusal() names the step.
+    /**
+     * @param list<RecordedProcess> $workers
+     */
+    public function killedWithItsWorkers(array $workers): bool
+    {
+        $consumer = $this->recordedConsumer();
+
+        if (!$consumer instanceof RecordedProcess) {
+            $this->killRefusal = 'the consumer has ended';
+
+            return false;
+        }
+
+        if (!$this->stoppedForGood($consumer)) {
+            $this->killRefusal = $this->lastCheck;
+
+            return false;
+        }
+
+        if (!array_all($workers, fn (RecordedProcess $worker): bool => $this->killWorker($worker->pid, $worker->started))) {
+            $this->resume([$consumer]);
+
+            return false;
+        }
+
+        if (!($this->send)($consumer->pid, SIGKILL)) {
+            $this->resume([$consumer]);
+            $this->killRefusal = 'SIGKILL not sent to the consumer';
+
+            return false;
+        }
+
+        return true;
+    }
+
     private function isKilled(int $pid, int $processStart): bool
     {
         $consumer = $this->recordedConsumer();
@@ -129,6 +180,22 @@ final class ConsumerProcess
         $this->resume(array_values(array_filter($stoppedHere, static fn (RecordedProcess $level): bool => in_array($level, [$consumer, ...$alive], true))));
 
         return [] === $alive;
+    }
+
+    // Resumed again when it never reads as stopped, because a consumer left stopped could not end on a later signal.
+    private function stoppedForGood(RecordedProcess $consumer): bool
+    {
+        if (!($this->send)($consumer->pid, SIGSTOP)) {
+            return $this->refusedAs('SIGSTOP not sent', $consumer, ($this->entryOf)($consumer->pid));
+        }
+
+        if ($this->readsAsStopped($consumer)) {
+            return true;
+        }
+
+        $this->resume([$consumer]);
+
+        return false;
     }
 
     // From the consumer's child down to the worker, or empty when the PID is not the recorded worker, because the stop must start at the top so no level can respawn the one below.

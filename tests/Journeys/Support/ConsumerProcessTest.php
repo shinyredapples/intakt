@@ -35,12 +35,76 @@ final class ConsumerProcessTest extends TestCase
         );
     }
 
+    public function testAConsumerWithAMessageLimitIsStartedWithThatLimitBesideTheEntrypointsOptions(): void
+    {
+        self::assertSame(
+            ['php', 'bin/console', 'messenger:consume', 'async', '--concurrency=2', '--memory-limit=256M', '--time-limit=3600', '--quiet', '--limit=1'],
+            ConsumerProcess::commandWithMessageLimit(2, 1),
+        );
+    }
+
     public function testAStartedConsumerEndsOnSigterm(): void
     {
-        $consumer = ConsumerProcess::startedIn(dirname(__DIR__, 3), 1, ['APP_ENV' => 'test']);
+        $consumer = ConsumerProcess::startedIn(dirname(__DIR__, 3), ConsumerProcess::command(1), ['APP_ENV' => 'test']);
         $consumer->signal(SIGTERM);
 
         self::assertNotNull($consumer->endedWithin(30.0));
+        self::assertFalse($consumer->isRunning());
+    }
+
+    public function testAConsumerStillRunsBeforeItEnds(): void
+    {
+        $clock = new MockClock('@1000');
+
+        self::assertTrue(new ConsumerProcess($this->runningUntil($clock, 1001.0), $clock, $this->entries([]))->isRunning());
+    }
+
+    // Stopped first and never resumed, because a consumer that ran on after its workers were killed would settle their messages, which a container's end never lets it do.
+    public function testAConsumerEndedAsAContainerEndsStaysStoppedWhileItsWorkersAreKilledAndIsKilledLast(): void
+    {
+        $table = $this->table();
+
+        self::assertTrue($this->killing($table)->killedWithItsWorkers([new RecordedProcess(200, self::START)]));
+        self::assertSame([[self::CONSUMER, SIGSTOP], [150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL], [150, SIGKILL], [self::CONSUMER, SIGKILL]], $table->signals());
+    }
+
+    public function testAConsumerEndedAsAContainerEndsKillsEachOfItsWorkers(): void
+    {
+        $table = $this->table();
+        $table->add(300, new ProcessEntry(self::CONSUMER, self::START, 'S'));
+
+        self::assertTrue($this->killing($table)->killedWithItsWorkers([new RecordedProcess(200, self::START), new RecordedProcess(300, self::START)]));
+        self::assertSame([[self::CONSUMER, SIGSTOP], [150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL], [150, SIGKILL], [300, SIGSTOP], [300, SIGKILL], [self::CONSUMER, SIGKILL]], $table->signals());
+    }
+
+    public function testAConsumerThatCannotBeStoppedIsNotKilledNorAreItsWorkers(): void
+    {
+        $table = $this->table(failsFor: [self::CONSUMER => SIGSTOP]);
+        $consumer = $this->killing($table);
+
+        self::assertFalse($consumer->killedWithItsWorkers([new RecordedProcess(200, self::START)]));
+        self::assertSame([[self::CONSUMER, SIGSTOP]], $table->signals());
+        self::assertSame('SIGSTOP not sent: PID 100 has the state S and the parent 1', $consumer->killRefusal());
+    }
+
+    // Resumed, so that the end of the test can still stop it with a signal instead of leaving a stopped process behind.
+    public function testAConsumerWhoseWorkerCannotBeKilledIsResumedAndNotKilled(): void
+    {
+        $table = $this->table(failsFor: [200 => SIGKILL]);
+        $consumer = $this->killing($table);
+
+        self::assertFalse($consumer->killedWithItsWorkers([new RecordedProcess(200, self::START)]));
+        self::assertSame([[self::CONSUMER, SIGSTOP], [150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL], [200, SIGCONT], [150, SIGCONT], [self::CONSUMER, SIGCONT]], $table->signals());
+        self::assertStringStartsWith('SIGKILL not sent', $consumer->killRefusal());
+    }
+
+    public function testARecordedProcessThatIsNoWorkerOfTheConsumerEndsTheKillWithTheConsumerResumed(): void
+    {
+        $table = $this->table();
+        $table->add(300, new ProcessEntry(1, self::START, 'S'));
+
+        self::assertFalse($this->killing($table)->killedWithItsWorkers([new RecordedProcess(300, self::START)]));
+        self::assertSame([[self::CONSUMER, SIGSTOP], [self::CONSUMER, SIGCONT]], $table->signals());
     }
 
     public function testAnExitWithinTheLimitReturnsTheMeasuredSeconds(): void

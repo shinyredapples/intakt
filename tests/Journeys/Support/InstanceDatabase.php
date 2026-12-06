@@ -53,16 +53,32 @@ final readonly class InstanceDatabase
      */
     public function reviewerRetriedAfter(string $reviewerId, string $failure): bool
     {
+        return array_any($this->messagesOf($reviewerId), static fn (Envelope $envelope): bool => $envelope->last(RedeliveryStamp::class) instanceof StampInterface && $envelope->last(ErrorDetailsStamp::class)?->getExceptionClass() === $failure);
+    }
+
+    // Any row of the reviewer's message on the queue, also one a consumer already took (a delivery time set), because a consumer killed before it settled the message leaves the row there until it is handed out again.
+    public function holdsReviewer(string $reviewerId): bool
+    {
+        return [] !== $this->messagesOf($reviewerId);
+    }
+
+    /**
+     * @return list<Envelope>
+     */
+    private function messagesOf(string $reviewerId): array
+    {
+        $messages = [];
+
         foreach ($this->connection->fetchAllAssociative('SELECT body, headers FROM messenger_messages WHERE queue_name = ?', [self::QUEUE]) as $row) {
             $envelope = $this->decoded(is_string($row['body']) ? $row['body'] : throw new UnexpectedValueException('A queued message has a body that is not text.'), $this->headers($row['headers']));
             $message = $envelope->getMessage();
 
-            if ($message instanceof ReviewWithReviewer && $message->reviewerId === $reviewerId && $envelope->last(RedeliveryStamp::class) instanceof StampInterface && $envelope->last(ErrorDetailsStamp::class)?->getExceptionClass() === $failure) {
-                return true;
+            if ($message instanceof ReviewWithReviewer && $message->reviewerId === $reviewerId) {
+                $messages[] = $envelope;
             }
         }
 
-        return false;
+        return $messages;
     }
 
     // A serializer that writes a `type` header (Messenger's Serializer) is read from its header keys alone, so a redelivery stamp counts by its key whatever its value; PhpSerializer writes no headers and keeps the class and the stamps in the body, so its rows are decoded by the transport's own serializer. Neither path searches text, so a message that only mentions a name counts as neither.
