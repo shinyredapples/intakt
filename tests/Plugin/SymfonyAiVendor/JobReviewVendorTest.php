@@ -1,0 +1,366 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Plugin\SymfonyAiVendor;
+
+use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Contract\ResolvedModel;
+use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Ai\Contract\TierInvoker;
+use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
+use Intakt\Core\Ledger\Contract\AppendResult;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Review\Contract\ChangeUnderReview;
+use Intakt\Core\Review\Contract\Checkout;
+use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\JobReview;
+use Intakt\Core\Review\Contract\JobReviewer;
+use Intakt\Core\Review\Contract\JobVerdict;
+use Intakt\Core\Review\Contract\ReviewBrief;
+use Intakt\Core\Review\Contract\ReviewCeiling;
+use Intakt\Core\Review\Contract\Reviewer;
+use Intakt\Core\Review\Contract\ReviewerConversation;
+use Intakt\Core\Review\Contract\ReviewRequest;
+use Intakt\Core\Review\Contract\ReviewServerAccesses;
+use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStep;
+use Intakt\Core\Review\Contract\VerdictUnreadable;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\SymfonyAiVendor\Contract\TokenUsageRow;
+use Intakt\Plugin\SymfonyAiVendor\Contract\UsageSettled;
+use Intakt\Plugin\SymfonyAiVendor\Contract\UsageStarted;
+use Intakt\Plugin\SymfonyAiVendor\Contract\UsageUnsettled;
+use Intakt\Plugin\SymfonyAiVendor\Infrastructure\AnsweringTier;
+use Intakt\Plugin\SymfonyAiVendor\Infrastructure\JobReportedNoUsage;
+use Intakt\Plugin\SymfonyAiVendor\Infrastructure\SymfonyAiVendor;
+use Intakt\Plugin\SymfonyAiVendor\Infrastructure\UsageLedger;
+use Intakt\Plugin\SymfonyAiVendor\Infrastructure\UsageReservation;
+use Intakt\Plugin\SymfonyAiVendor\Infrastructure\VendorAccountLimit;
+use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
+use Intakt\Tests\Support\StoredSerializerFactory;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
+use RuntimeException;
+use Symfony\AI\Platform\TokenUsage\TokenUsage;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Semaphore\SemaphoreFactory;
+use Symfony\Component\Semaphore\Store\LockStore;
+use Symfony\Component\Uid\UuidV7;
+
+// The job reviewer is a stand-in, because what is under test is how the vendor counts a job's approve and settles its usage, not the job itself.
+#[CoversClass(SymfonyAiVendor::class)]
+#[CoversClass(UsageLedger::class)]
+#[CoversClass(JobReportedNoUsage::class)]
+#[UsesClass(ConfiguredTierResolver::class)]
+#[UsesClass(ResolvedModel::class)]
+#[UsesClass(AnsweringTier::class)]
+#[UsesClass(UsageReservation::class)]
+#[UsesClass(UsageStarted::class)]
+#[UsesClass(UsageSettled::class)]
+#[UsesClass(UsageUnsettled::class)]
+#[UsesClass(TokenUsageRow::class)]
+#[UsesClass(VendorAccountLimit::class)]
+#[UsesClass(JobReview::class)]
+#[UsesClass(JobVerdict::class)]
+#[UsesClass(Verdict::class)]
+#[UsesClass(CommitId::class)]
+#[UsesClass(Account::class)]
+#[UsesClass(VerdictUnreadable::class)]
+final class JobReviewVendorTest extends TestCase
+{
+    // Repeated here, because SymfonyAiVendor keeps its margin for the clone and the work around a job private.
+    private const int SETUP_SECONDS = 300;
+
+    private InMemoryLedger $ledger;
+
+    // The ledger the usage is written to, the in-memory one unless a test needs a write that takes time.
+    private Ledger $written;
+
+    private MockClock $clock;
+
+    public function testAJobApproveWithoutAReadOfTheCheckoutIsBlockedAsAnUnreadApproval(): void
+    {
+        $verdict = $this->reviewed(new JobVerdict($this->approve(), false, [$this->spent()], null));
+
+        self::assertSame(Decision::Blocked, $verdict->verdict);
+        self::assertEquals(Verdict::unreadApproval(), $verdict);
+    }
+
+    public function testAJobApproveAfterAReadOfTheCheckoutCounts(): void
+    {
+        $verdict = $this->reviewed(new JobVerdict($this->approve(), true, [$this->spent()], null));
+
+        self::assertSame(Decision::Approve, $verdict->verdict);
+    }
+
+    public function testAJobsReportedUsageSettlesTheCall(): void
+    {
+        $spent = new TokenUsage(
+            promptTokens: 1200,
+            completionTokens: 80,
+            cachedTokens: 900,
+        );
+
+        $this->reviewed(new JobVerdict($this->approve(), true, [$spent], null));
+
+        $row = $this->settledRow();
+        self::assertSame([1200, 80, 900], [$row['prompt'], $row['completion'], $row['cached']]);
+    }
+
+    public function testAJobThatReportedNoUsageLeavesTheCallUnsettledInsteadOfSettlingZero(): void
+    {
+        $this->reviewed(new JobVerdict($this->approve(), true, [], null));
+
+        $unsettled = $this->ledger->payloads()[1];
+        self::assertSame(['unsettled', JobReportedNoUsage::class, []], [$unsettled['phase'], $unsettled['failure'], $unsettled['usages']]);
+    }
+
+    public function testAnUnreadableVerdictWithReportedUsageSettlesTheCallWithIt(): void
+    {
+        self::assertInstanceOf(VerdictUnreadable::class, $this->failureOf(new JobVerdict(VerdictUnreadable::because('no verdict'), false, [$this->spent()], new Account(Provider::ClaudeCode, 'team'))));
+        $row = $this->settledRow();
+        self::assertSame(['claude_code.team', 10, 2], [$row['account'], $row['prompt'], $row['completion']]);
+    }
+
+    public function testAFailedJobWithReportedUsageSettlesTheCallWithItAndFails(): void
+    {
+        $failure = new RuntimeException('The CLI failed.');
+
+        self::assertSame($failure, $this->failureOf(new JobVerdict($failure, false, [$this->spent()], null)));
+        self::assertSame('settled', $this->ledger->payloads()[1]['phase']);
+    }
+
+    public function testAFailedJobWhoseCliRanAndReportedNoUsageLeavesTheCallUnsettledForThatReason(): void
+    {
+        $failure = new RuntimeException('The CLI failed.');
+
+        self::assertSame($failure, $this->failureOf(new JobVerdict($failure, false, [], null)));
+        $unsettled = $this->ledger->payloads()[1];
+        self::assertSame(['unsettled', JobReportedNoUsage::class, []], [$unsettled['phase'], $unsettled['failure'], $unsettled['usages']]);
+    }
+
+    public function testAJobThatThrowsWithoutUsageLeavesTheCallUnsettledAndFailsTyped(): void
+    {
+        $jobs = self::createStub(JobReviewer::class);
+        $jobs->method('review')->willThrowException(new EveryAccountCoolingDown(Provider::ClaudeCode, 60));
+
+        try {
+            $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class));
+            self::fail('A job that threw was taken as a verdict.');
+        } catch (ProviderRateLimited) {
+        }
+
+        self::assertSame(['unsettled', EveryAccountCoolingDown::class], [$this->ledger->payloads()[1]['phase'], $this->ledger->payloads()[1]['failure']]);
+    }
+
+    public function testAnUnreadableJobVerdictIsTriedAgainInANewJobWhileOneStillFitsTheCeiling(): void
+    {
+        $jobs = $this->createMock(JobReviewer::class);
+        $answers = [new JobVerdict(VerdictUnreadable::because('no verdict'), false, [$this->spent()], null), new JobVerdict($this->approve(), true, [$this->spent()], null)];
+        $call = 0;
+        $jobs->expects(self::exactly(2))->method('review')->willReturnCallback(function () use ($answers, &$call): JobVerdict {
+            $this->clock->sleep(60);
+
+            return $answers[$call++];
+        });
+
+        self::assertSame(Decision::Approve, $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class))->verdict);
+    }
+
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function firstJobLengths(): iterable
+    {
+        yield 'a first job of 1600 seconds' => [1600];
+        yield 'a first job past the longest limit' => [JobReview::LONGEST_SECONDS + 1];
+    }
+
+    #[DataProvider('firstJobLengths')]
+    public function testASecondJobIsAskedForAtMostTheTimeLeftInTheHoldLessTheSetupMargin(int $firstJob): void
+    {
+        $started = $this->clock->now()->getTimestamp();
+        $limits = [];
+        $jobs = $this->createMock(JobReviewer::class);
+        $jobs->expects(self::exactly(2))->method('review')->willReturnCallback(function (ReviewRequest $request, JobReview $job) use ($firstJob, &$limits): JobVerdict {
+            $limits[] = $job->seconds;
+            $this->clock->sleep(1 === count($limits) ? $firstJob : $job->seconds);
+
+            return 1 === count($limits) ? new JobVerdict(VerdictUnreadable::because('no verdict'), false, [$this->spent()], null) : new JobVerdict($this->approve(), true, [$this->spent()], null);
+        });
+
+        self::assertSame(Decision::Approve, $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class))->verdict);
+        self::assertSame([JobReview::LONGEST_SECONDS, ReviewCeiling::SECONDS - $firstJob - self::SETUP_SECONDS], $limits);
+        self::assertLessThan(ReviewCeiling::SECONDS, $this->clock->now()->getTimestamp() - $started);
+    }
+
+    public function testAnUnreadableJobVerdictIsNotTriedAgainWhenOnlyTheSetupMarginIsLeft(): void
+    {
+        $jobs = $this->createMock(JobReviewer::class);
+        $jobs->expects(self::once())->method('review')->willReturnCallback(function (): JobVerdict {
+            $this->clock->sleep(ReviewCeiling::SECONDS - self::SETUP_SECONDS);
+
+            return new JobVerdict(VerdictUnreadable::because('no verdict'), false, [$this->spent()], null);
+        });
+
+        try {
+            $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class));
+            self::fail('An unreadable verdict was taken as a verdict.');
+        } catch (VerdictUnreadable) {
+        }
+    }
+
+    public function testARetryWithOneSecondLeftAfterItsReservationGetsAOneSecondJob(): void
+    {
+        $limits = [];
+        $jobs = $this->createMock(JobReviewer::class);
+        $jobs->expects(self::exactly(2))->method('review')->willReturnCallback(function (ReviewRequest $request, JobReview $job) use (&$limits): JobVerdict {
+            $limits[] = $job->seconds;
+            if (1 === count($limits)) {
+                $this->clock->sleep(ReviewCeiling::SECONDS - self::SETUP_SECONDS - 1);
+
+                return new JobVerdict(VerdictUnreadable::because('no verdict'), false, [$this->spent()], null);
+            }
+
+            return new JobVerdict($this->approve(), true, [$this->spent()], null);
+        });
+
+        self::assertSame(Decision::Approve, $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class))->verdict);
+        self::assertSame([JobReview::LONGEST_SECONDS, 1], $limits);
+    }
+
+    // The retry's reservation is the ledger's third write; it takes the last second, so no time is left for a second job.
+    public function testARetryWhoseReservationTakesTheLastSecondStartsNoJobAndKeepsTheFirstFailure(): void
+    {
+        $limits = [];
+        $first = VerdictUnreadable::because('no verdict');
+        $jobs = $this->createMock(JobReviewer::class);
+        $jobs->expects(self::once())->method('review')->willReturnCallback(function (ReviewRequest $request, JobReview $job) use (&$limits, $first): JobVerdict {
+            $limits[] = $job->seconds;
+            $this->clock->sleep(ReviewCeiling::SECONDS - self::SETUP_SECONDS - 1);
+
+            return new JobVerdict($first, false, [$this->spent()], null);
+        });
+        $ledger = self::createStub(Ledger::class);
+        $writes = 0;
+        $this->written = $ledger;
+        $ledger->method('append')->willReturnCallback(function (LedgerEvent $event) use (&$writes): AppendResult {
+            if (3 === ++$writes) {
+                $this->clock->sleep(1);
+            }
+
+            return $this->ledger->append($event);
+        });
+
+        try {
+            $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class));
+            self::fail('A retry with no time left was started or taken as a verdict.');
+        } catch (VerdictUnreadable $thrown) {
+            self::assertSame($first, $thrown);
+        }
+        self::assertSame([JobReview::LONGEST_SECONDS], $limits);
+        self::assertSame(['started', 'settled', 'started', 'settled'], array_column($this->ledger->payloads(), 'phase'));
+        self::assertSame([], $this->ledger->payloads()[3]['usages']);
+    }
+
+    /**
+     * @return iterable<string, array{Provider}>
+     */
+    public static function providersWithoutAJob(): iterable
+    {
+        yield 'an API key' => [Provider::Anthropic];
+        yield 'Codex' => [Provider::Codex];
+    }
+
+    #[DataProvider('providersWithoutAJob')]
+    public function testAnotherProviderReviewsInTheAppsOwnProcess(Provider $provider): void
+    {
+        $jobs = $this->createMock(JobReviewer::class);
+        $jobs->expects(self::never())->method('review');
+        $reviewer = $this->createMock(Reviewer::class);
+        $reviewer->expects(self::once())->method('review')->willReturn(Verdict::unreadApproval());
+
+        $this->reviewedOn($provider, $jobs, $reviewer);
+    }
+
+    protected function setUp(): void
+    {
+        $this->ledger = new InMemoryLedger();
+        $this->written = $this->ledger;
+        $this->clock = new MockClock('2026-11-19 10:00:00');
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function settledRow(): array
+    {
+        $settled = $this->ledger->payloads()[1];
+        self::assertSame('settled', $settled['phase']);
+        $usages = $settled['usages'];
+        self::assertIsArray($usages);
+        self::assertIsArray($usages[0]);
+
+        return $usages[0];
+    }
+
+    private function failureOf(JobVerdict $answer): RuntimeException
+    {
+        try {
+            $this->reviewed($answer);
+        } catch (RuntimeException $failure) {
+            return $failure;
+        }
+        self::fail('A failed job was taken as a verdict.');
+    }
+
+    private function approve(): Verdict
+    {
+        return new Verdict(Decision::Approve, [], [], []);
+    }
+
+    private function spent(): TokenUsage
+    {
+        return new TokenUsage(
+            promptTokens: 10,
+            completionTokens: 2,
+        );
+    }
+
+    private function reviewed(JobVerdict $answer): Verdict
+    {
+        $jobs = self::createStub(JobReviewer::class);
+        $jobs->method('review')->willReturn($answer);
+
+        return $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class));
+    }
+
+    private function reviewedOn(Provider $provider, JobReviewer $jobs, Reviewer $reviewer): Verdict
+    {
+        $answering = new ResolvedModel($provider, 'review-model');
+        $tiers = self::createStub(TierInvoker::class);
+        $tiers->method('answering')->willReturn($answering);
+        $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['strong' => ['provider' => $provider->value, 'model' => 'review-model']]]], []);
+        $clock = $this->clock;
+        $usage = new UsageLedger($this->written, $clock, new NullLogger(), StoredSerializerFactory::create());
+        $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 1);
+        $vendor = new SymfonyAiVendor($tiers, $resolver, $reviewer, self::createStub(VerdictStep::class), $usage, $limit, $clock, self::createStub(ReviewServerAccesses::class));
+        $request = new ReviewRequest(
+            new Checkout(sys_get_temp_dir()),
+            new ReviewBrief(new ChangeUnderReview('alpha', 'Task', 'Diff'), [], 1),
+            new ReviewerConversation('Review correctness', new UuidV7()),
+            job: new JobReview(new CommitId(str_repeat('a', 40)), 'correctness', $jobs),
+        );
+
+        return $vendor->review('alpha', Tier::Strong, $request)->verdict;
+    }
+}

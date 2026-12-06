@@ -45,6 +45,11 @@ final readonly class HandBackCheck
                 return EndedStep::ofFailedChecks(BuildStep::HandBackCheck, $result->reason());
             }
 
+            // A rework pushes only on its accepted head, because the push leases on this base and a deleted branch's base would recreate it.
+            if (null !== $request->head && $result->base !== $request->head) {
+                return sprintf('the branch %s is not on the sent-back head the rework was accepted for, so nothing is pushed', $request->branch);
+            }
+
             $this->checkout->takeCheckedHead($request->project, new BranchHead($request->branch, $result->head), $request->directory);
         } catch (ExceptionInterface $stopped) {
             // Caught first, because a process failure's message names the whole command line.

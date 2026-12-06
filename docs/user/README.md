@@ -57,7 +57,7 @@ When Intakt builds a task, these inputs decide its tier, the first that applies 
 
 `intakt:build:tier <project> --change=<change>` shows the choice and its reason. After the same P1 on a third head, it chooses none: the task is handed over to the Maintainer (decision planned). No build lane passes the change yet ([details](../reference/user-manual.md#which-tier-a-build-starts-on)).
 
-`intakt.build.slots` sets the number of build slots. `intakt:lanes:fill <project>` has a queue worker fill each free slot from the project furthest behind its weekly share, after the write-access check, never two per branch. A task that cannot start frees it with `intakt:lanes:release <project> <task> <reason>`; a restarted worker resumes from the database. Planned: starting the build itself and freeing the slot afterwards ([details](../reference/user-manual.md#running-a-build)).
+`intakt.build.slots` sets the number of build slots. `intakt:lanes:fill <project>` queues fills; a queue worker gives free slots to urgent tasks first, else to the project furthest behind its weekly share, never two per branch. A task that cannot start frees it with `intakt:lanes:release <project> <task> <reason>`; a restarted worker resumes from the database. Planned: starting the build, then freeing the slot ([details](../reference/user-manual.md#running-a-build)).
 
 Before a build's pull request goes out, you can check its text yourself: `intakt:check:pull-request-text` takes the task and the pull request text, and says which Evidence items the text does not name and whether the body is too long; it records nothing. A build runs the same check before its push: a first miss stops the build before its push, with nothing pushed and the commits kept in the build folder, and a second in a row goes on to the reviewers. Planned: the build lane hands a first miss back to the Developer to redo only the text ([the command and an example](../reference/user-manual.md#the-check-before-a-push)).
 
@@ -97,7 +97,7 @@ A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([ex
 
 A second run for an issue with an open Intakt pull request, on any branch, stops at the task step.
 
-`intakt:build:rework <project> <number>` decides whether this install's sent-back pull request may be reworked, three times at most. If so, it gathers the task, Intakt's findings, failed checks (one CI read) and fenced head reviews and line comments by writers, each under its author. Reviews by Intakt's App with its marker are skipped, `-v` prints literal text, and over ten pages fails ([details](../reference/user-manual.md#deciding-a-rework)).
+`intakt:build:rework <project> <number> --remote=<remote> --directory=<folder> --image=<image>` (all required) reworks this install's sent-back pull request, three times at most. It gathers the task, findings, failed checks and writers' reviews, then builds on the pull request's branch (read from the ledger, never typed) and pushes the new head signed, never forced, to it ([details](../reference/user-manual.md#reworking-a-sent-back-pull-request)).
 
 Intakt config routes and commands unlike their attributes fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 

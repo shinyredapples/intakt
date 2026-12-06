@@ -487,6 +487,24 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         self::assertStringContainsString('"step":"build_job","outcome":"passed","failure":null,"stop_cause":"runaway_ceiling","cause":"ceiling"', $payload);
     }
 
+    public function testABuildScriptWhoseRunningOutputIsRefusedAtEveryLookIsStillStoppedAtTheRunawayCeilingAndStoredWithTheCause(): void
+    {
+        // The link stands in the place of question.json before the commit, so every look after the commit is refused; build.sh removes that name at the end, so the output handed back is read and its stop line confirms the stop.
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+
+        [$looks, $payload, $refused] = $this->buildJobRowOfAWatchedScript(<<<'SH'
+            ln -s / "$INTAKT_JOB_OUTPUT/question.json"
+            echo 'built' > built.txt
+            git add built.txt
+            git commit --quiet -m 'feat: build the task'
+            printf 'feat: build the task\n' > PR.md
+            exec sleep 120
+            SH);
+
+        self::assertSame([[false, false, false, true], 4], [$looks, $refused]);
+        self::assertStringContainsString('"step":"build_job","outcome":"passed","failure":null,"stop_cause":"runaway_ceiling"', $payload);
+    }
+
     public function testABuildScriptWhoseEarlierJobsInTheLedgerAndItsOwnTimeReachTheTaskTotalIsStoppedWhateverItsUsageSays(): void
     {
         // Two earlier runs whose clone passed and that have no build_job row count as two full sessions, so 2000 seconds of this one reach the total of 8000.
@@ -557,7 +575,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
 
     // Each look moves the clock on by 1000 seconds; the stopped session's commit must come back in the bundle, and the build_job row is read from the SQLite ledger.
     /**
-     * @return array{list<bool>, string}
+     * @return array{list<bool>, string, int}
      */
     private function buildJobRowOfAWatchedScript(string $cli): array
     {
@@ -582,7 +600,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         $payload = $this->connection()->fetchOne("SELECT payload FROM ledger_event WHERE kind = 'build_step_ended' AND payload LIKE '%\"step\":\"build_job\"%'");
         self::assertIsString($payload);
 
-        return [$runner->looks, $payload];
+        return [$runner->looks, $payload, $runner->refusedLooks];
     }
 
     private function buildTask(?ListedIssue $task = null, ?JobRunner $runner = null, ?HandBackChecks $checks = null): BuildTask
