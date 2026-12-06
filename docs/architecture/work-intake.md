@@ -87,7 +87,7 @@ Tests: `tests/Plugin/GitHubWorkSource/Infrastructure/CompleteListingTest.php` (g
 
 ## Pick, queue and failure (`Infrastructure\GitHubWorkSource`)
 
-Issue #3308, part 1 of #2667. The container calls `queue` from `intakt:queue:show` (below) and `closeFinishedUmbrellas` from `intakt:umbrellas:close` ([Closing an umbrella](#closing-an-umbrella)), and the build lane's `FillBuildSlotHandler` calls `nextWork` for each build slot it fills ([The build lane](lanes.md#build-slots)), and `intakt:maintainer:flow-report` calls `openWork`; nothing calls `failedForGood` yet.
+Issue #3308, part 1 of #2667. The container calls `queue` from `intakt:queue:show` (below) and `closeFinishedUmbrellas` from `intakt:umbrellas:close` ([Closing an umbrella](#closing-an-umbrella)), and the build lane's `FillBuildSlotHandler` calls `nextWork` for each build slot it fills, and `queue` (through `UrgentWork`) when a full review cap leaves only urgent work ([The build lane](lanes.md#build-slots)), and `intakt:maintainer:flow-report` calls `openWork`; nothing calls `failedForGood` yet.
 
 For one free slot, `FillBuildSlotHandler` calls `nextWork` once for each project with a weekly share in a walk, because only the pick's `Task::$priority` tells whether the project offers urgent work, which goes first. It asks again only for a project whose pick another slot took meanwhile or a full review cap refused, and asks no project once the slot is taken. A claim outranked by another slot's start begins a new walk, which can ask every remaining project again.
 

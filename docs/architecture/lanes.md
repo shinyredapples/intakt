@@ -113,9 +113,9 @@ A project then costs one listing and one more pick per urgent task it offers, no
 
 The mark is written in that transaction, so an outranked claim rolls it back too. Claims pass the admission lock one at a time (on SQLite, the write lock), so two slots never both pass on one reading of the mark.
 
-Tests, on SQLite: `FillBuildSlotHandlerTest` covers a pause, a drain and both keeping both slots free without asking a project, a pause that ends at that moment, a full cap holding a normal task, a cap one head short of full, heads waiting for CI, a runner or landing not counting, and an unknown `head_wait`.
+Tests, on SQLite: `FillBuildSlotHandlerTest` covers a pause, a drain and both keeping both slots free without asking a project, a pause that ends at that moment, a full cap holding a normal task unrecorded, a full cap costing a project of 30 normal tasks one listing and two picks, a listing that came back short, a cap one head short of full, heads waiting for CI, a runner or landing not counting, and an unknown `head_wait`.
 
-For the urgent exception it covers one urgent task past the cap, one behind a normal rework of its project or behind another project's first pick, a second one waiting, the next one after a release, a mark left on a freed slot and no mark while the cap admits.
+For the urgent exception it covers one urgent task past the cap, one behind a normal rework of its project or behind another project's first pick, a lost urgent claim leaving the slot to the next urgent task, a second one waiting, the next one after a release, a mark left on a freed slot or on a slot the older release gave to other work, and no mark while the cap admits.
 
 Its forced orders are a pause placed between the pick and the claim (`testAPauseRecordedBetweenThePickAndTheClaimRollsTheClaimBack`), a drain placed in the same gap, after which slot 2 asks for nothing either (`testADrainRecordedBetweenThePickAndTheClaimRollsTheClaimBackAndKeepsBothSlotsFree`), and another slot's urgent start past the cap in the same gap (`testTwoUrgentClaimsPastAFullReviewCapStartOnlyTheFirstToCommit`). `FillBuildSlotOnTwoConnectionsTest::testTwoUrgentClaimsPastAFullReviewCapOnTwoConnectionsStartExactlyOne` runs two urgent claims on two connections to one SQLite file.
 
