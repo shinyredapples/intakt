@@ -681,14 +681,26 @@ final class BuildStopRuleTest extends TestCase
         self::assertSame([BuildStopCause::RunawayCeiling, BuildStopCause::PerTaskTotal], [$this->rule->stopCause($ceiling), $this->rule->stopCause($total)]);
     }
 
-    public function testARefusedLookKeepsTheStepsOfTheLastReadableLook(): void
+    public function testARefusedLookDuringARunningCheckDoesNotStopTheBuildForTheStepsOfTheLookBefore(): void
     {
         $watch = $this->rule->startWatching($this->limits(), $this->progress(1_200), $this->nothingEarlier());
 
         $this->clock->sleep(self::LOOK_SECONDS);
-        $watch = $this->rule->observeNothing($this->rule->observe($watch, $this->stuckWhileChecking(1_000)));
+        $watch = $this->rule->observe($watch, $this->stuckWhileChecking(1_300));
+        $this->clock->sleep(self::LOOK_SECONDS);
 
-        self::assertSame(BuildStopCause::RepeatedCommand, $this->rule->stopCause($watch));
+        self::assertNull($this->rule->stopCause($this->rule->observeNothing($watch)));
+    }
+
+    public function testAReadableLookAfterARefusedOneThatShowsAStuckPatternStopsTheBuild(): void
+    {
+        $watch = $this->rule->startWatching($this->limits(), $this->progress(1_200), $this->nothingEarlier());
+
+        $this->clock->sleep(self::LOOK_SECONDS);
+        $watch = $this->rule->observeNothing($this->rule->observe($watch, $this->stuckWhileChecking(1_300)));
+        $this->clock->sleep(self::LOOK_SECONDS);
+
+        self::assertSame(BuildStopCause::RepeatedCommand, $this->rule->stopCause($this->rule->observe($watch, $this->stuck(1_300))));
     }
 
     protected function setUp(): void

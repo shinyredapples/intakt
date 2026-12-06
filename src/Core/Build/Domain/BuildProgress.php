@@ -22,9 +22,9 @@ final readonly class BuildProgress
     ) {
     }
 
-    public function withNoCheckRunning(): self
+    public function unconfirmed(): self
     {
-        return clone($this, ['checkRunning' => false]);
+        return clone($this, ['checkRunning' => false, 'steps' => new RecentToolSteps()]);
     }
 
     public function differsFrom(self $earlier): bool

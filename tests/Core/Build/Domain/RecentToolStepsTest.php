@@ -36,6 +36,23 @@ final class RecentToolStepsTest extends TestCase
         self::assertSame(BuildStopCause::RepeatedError, $this->steps('bB', 'a!', 'a!', 'a!')->stuckPattern());
     }
 
+    public function testTheSameErrorOfThreeDifferentCommandsInARowIsARepeatedError(): void
+    {
+        self::assertSame(BuildStopCause::RepeatedError, $this->steps('bB', 'a!', 'c!', 'd!')->stuckPattern());
+    }
+
+    public function testThreeDifferentErrorsInARowAreNoPattern(): void
+    {
+        $steps = new RecentToolSteps([new ToolStep('a', 'X', true), new ToolStep('a', 'Y', true), new ToolStep('a', 'Z', true)]);
+
+        self::assertNull($steps->stuckPattern());
+    }
+
+    public function testTheSameResultOfThreeDifferentCommandsThatDidNotFailIsNoPattern(): void
+    {
+        self::assertNull($this->steps('bB', 'aA', 'cA', 'dA')->stuckPattern());
+    }
+
     public function testTheSameErrorTwiceIsNoPattern(): void
     {
         self::assertNull($this->steps('bB', 'cC', 'a!', 'a!')->stuckPattern());

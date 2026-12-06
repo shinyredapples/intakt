@@ -7,7 +7,7 @@ namespace Intakt\Core\Build\Domain;
 use NoDiscard;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// The session's last tool steps, in which a stuck session shows before its idle time is over; the counts are those of OpenHands' stuck detector (https://docs.openhands.dev/sdk/guides/agent-stuck-detector).
+// The session's last tool steps, in which a stuck session shows before its idle time is over.
 #[Exclude]
 final readonly class RecentToolSteps
 {
@@ -41,13 +41,13 @@ final readonly class RecentToolSteps
         return new self($steps);
     }
 
-    // The same failure checked first, because it is the shortest run and a run of the same error is also a run of the same result.
+    // The same error checked first, because it is the shortest run; it compares the results only, because a session that tries other commands and fails the same way each time is stuck as well.
     #[NoDiscard]
     public function stuckPattern(): ?BuildStopCause
     {
         return match (true) {
-            true === $this->repeated(self::SAME_ERROR)?->failed => BuildStopCause::RepeatedError,
-            $this->repeated(self::SAME_RESULT) instanceof ToolStep => BuildStopCause::RepeatedCommand,
+            $this->repeatsAnError() => BuildStopCause::RepeatedError,
+            $this->repeatsAStep() => BuildStopCause::RepeatedCommand,
             $this->alternates() => BuildStopCause::AlternatingActions,
             default => null,
         };
@@ -62,20 +62,18 @@ final readonly class RecentToolSteps
         return 'call' === $call[0] && 'call' !== $result[0];
     }
 
-    private function repeated(int $times): ?ToolStep
+    private function repeatsAnError(): bool
     {
-        $last = array_slice($this->steps, -$times);
-        if (count($last) < $times) {
-            return null;
-        }
+        $last = array_slice($this->steps, -self::SAME_ERROR);
 
-        foreach ($last as $step) {
-            if (!$step->sameAs($last[0])) {
-                return null;
-            }
-        }
+        return self::SAME_ERROR === count($last) && array_all($last, static fn (ToolStep $step): bool => $step->failed && $step->result === $last[0]->result);
+    }
 
-        return $last[0];
+    private function repeatsAStep(): bool
+    {
+        $last = array_slice($this->steps, -self::SAME_RESULT);
+
+        return self::SAME_RESULT === count($last) && array_all($last, static fn (ToolStep $step): bool => $step->sameAs($last[0]));
     }
 
     private function alternates(): bool
