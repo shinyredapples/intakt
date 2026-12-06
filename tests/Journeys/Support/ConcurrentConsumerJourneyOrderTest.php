@@ -158,7 +158,7 @@ final class ConcurrentConsumerJourneyOrderTest extends TestCase
      */
     private function journeyCalls(?Closure $call): mixed
     {
-        return null === $call ? self::fail('the journey method could not be bound') : $call($this->container());
+        return $call instanceof Closure ? $call($this->container()) : self::fail('the journey method could not be bound');
     }
 
     private function container(): TestContainer
