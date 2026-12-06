@@ -37,63 +37,51 @@ final class ReviewAdmissionTest extends TestCase
 
     public function testAHeadWithFinishedCiIsTakenBeforeAHeadWithPendingCi(): void
     {
-        $pending = $this->looked('pending', 'runs_in_progress.json', pendingSince: '09:00');
-        $finished = $this->looked('finished', 'runs_green.json', ciFinishedAt: '09:59');
+        $pending = $this->pending('pending', '09:00');
+        $finished = $this->finished('finished', '09:59');
 
         self::assertSame(['finished'], $this->admitted([$pending, $finished], 1));
     }
 
     public function testAHeadPendingForThirtyMinutesIsAdmittedByAge(): void
     {
-        $pending = $this->looked('pending', 'runs_in_progress.json', pendingSince: '09:30');
-
-        self::assertSame(['pending'], $this->admitted([$pending], 1));
+        self::assertSame(['pending'], $this->admitted([$this->pending('pending', '09:30')], 1));
     }
 
     public function testAHeadPendingForTwentyNineMinutesIsNotAdmitted(): void
     {
-        $pending = $this->looked('pending', 'runs_in_progress.json', pendingSince: '09:31');
-
-        self::assertSame([], $this->admitted([$pending], 1));
+        self::assertSame([], $this->admitted([$this->pending('pending', '09:31')], 1));
     }
 
     public function testAPendingHeadWithoutAPendingSinceIsNotAdmitted(): void
     {
-        $pending = $this->looked('pending', 'runs_in_progress.json');
-
-        self::assertSame([], $this->admitted([$pending], 1));
+        self::assertSame([], $this->admitted([$this->pending('pending', null)], 1));
     }
 
     public function testAFinishedHeadTakenFirstDoesNotLeaveASecondFreeSlotIdle(): void
     {
-        $pending = $this->looked('pending', 'runs_in_progress.json', pendingSince: '09:00');
-        $finished = $this->looked('finished', 'runs_green.json', ciFinishedAt: '09:59');
+        $pending = $this->pending('pending', '09:00');
+        $finished = $this->finished('finished', '09:59');
 
         self::assertSame(['finished', 'pending'], $this->admitted([$pending, $finished], 2));
     }
 
     public function testNoMoreHeadsAreTakenThanThereAreFreeSlots(): void
     {
-        $heads = [
-            $this->looked('first', 'runs_green.json', ciFinishedAt: '09:10'),
-            $this->looked('second', 'runs_green.json', ciFinishedAt: '09:20'),
-            $this->looked('aged', 'runs_in_progress.json', pendingSince: '09:00'),
-        ];
+        $heads = [$this->finished('first', '09:10'), $this->finished('second', '09:20'), $this->pending('aged', '09:00')];
 
         self::assertSame(['first', 'second'], $this->admitted($heads, 2));
     }
 
     public function testNoHeadIsTakenWithoutAFreeSlot(): void
     {
-        $finished = $this->looked('finished', 'runs_green.json', ciFinishedAt: '09:59');
-
-        self::assertSame([], $this->admitted([$finished], 0));
+        self::assertSame([], $this->admitted([$this->finished('finished', '09:59')], 0));
     }
 
     public function testFinishedHeadsAreTakenInTheOrderTheirCiFinished(): void
     {
-        $later = $this->looked('later', 'runs_green.json', ciFinishedAt: '09:50');
-        $earlier = $this->looked('earlier', 'runs_green.json', ciFinishedAt: '09:40');
+        $later = $this->finished('later', '09:50');
+        $earlier = $this->finished('earlier', '09:40');
 
         self::assertSame(['earlier', 'later'], $this->admitted([$later, $earlier], 2));
     }
@@ -101,16 +89,16 @@ final class ReviewAdmissionTest extends TestCase
     // A look that found CI finished but got no number writes no mark, so the head counts as finished now.
     public function testAFinishedHeadWithoutAMarkGoesAfterMarkedOnes(): void
     {
-        $unmarked = $this->looked('unmarked', 'runs_green.json');
-        $marked = $this->looked('marked', 'runs_green.json', ciFinishedAt: '09:59');
+        $unmarked = $this->finished('unmarked', null);
+        $marked = $this->finished('marked', '09:59');
 
         self::assertSame(['marked', 'unmarked'], $this->admitted([$unmarked, $marked], 2));
     }
 
     public function testAgedPendingHeadsAreTakenOldestFirst(): void
     {
-        $younger = $this->looked('younger', 'runs_in_progress.json', pendingSince: '09:20');
-        $older = $this->looked('older', 'runs_in_progress.json', pendingSince: '09:10');
+        $younger = $this->pending('younger', '09:20');
+        $older = $this->pending('older', '09:10');
 
         self::assertSame(['older'], $this->admitted([$younger, $older], 1));
     }
@@ -118,14 +106,14 @@ final class ReviewAdmissionTest extends TestCase
     // Red CI keeps the pendingSince an earlier pending look wrote, so only the latest look may decide.
     public function testAFailedHeadIsNeverTakenAlsoWhenItWasPendingLongAgo(): void
     {
-        $failed = $this->looked('failed', 'runs_failed.json', pendingSince: '09:00');
+        $failed = $this->looked('runs_failed.json', $this->head('failed', '09:00', null));
 
         self::assertSame([], $this->admitted([$failed], 1));
     }
 
     public function testAHeadWithoutRunsIsStillNotAdmittedThirtyMinutesLater(): void
     {
-        $withoutRuns = $this->looked('without runs', 'runs_none.json');
+        $withoutRuns = $this->looked('runs_none.json', $this->head('without runs', null, null));
         $this->clock->sleep(30 * 60);
 
         self::assertSame([], $this->admitted([$withoutRuns], 1));
@@ -143,9 +131,9 @@ final class ReviewAdmissionTest extends TestCase
         $this->clock = new MockClock('2026-12-06 10:00:00 UTC');
     }
 
-    private function looked(string $change, string $runs, ?string $pendingSince = null, ?string $ciFinishedAt = null): LookedHead
+    private function pending(string $change, ?string $since): LookedHead
     {
-        return new LookedHead($this->head($change, $pendingSince, $ciFinishedAt), HeadLook::of($this->recorded($runs)));
+        return $this->looked('runs_in_progress.json', $this->head($change, $since, null));
     }
 
     private function head(string $change, ?string $pendingSince, ?string $ciFinishedAt): ReviewLaneHead
@@ -153,6 +141,21 @@ final class ReviewAdmissionTest extends TestCase
         $queuedAt = $this->at('08:00');
 
         return new ReviewLaneHead(Uuid::v7(), 'alpha', $change, self::HEAD, $queuedAt, $this->atOrNull($pendingSince), $this->atOrNull($ciFinishedAt), 1, null === $ciFinishedAt ? null : 1);
+    }
+
+    private function at(string $time): DateTimeImmutable
+    {
+        return $this->clock->now()->modify($time);
+    }
+
+    private function atOrNull(?string $time): ?DateTimeImmutable
+    {
+        return null === $time ? null : $this->at($time);
+    }
+
+    private function looked(string $runs, ReviewLaneHead $head): LookedHead
+    {
+        return new LookedHead($head, HeadLook::of($this->recorded($runs)));
     }
 
     // Replays what GitHub answered through the real mapping, so the fold sees the runs a live read would give.
@@ -177,14 +180,9 @@ final class ReviewAdmissionTest extends TestCase
         return $answer;
     }
 
-    private function atOrNull(?string $time): ?DateTimeImmutable
+    private function finished(string $change, ?string $ciFinishedAt): LookedHead
     {
-        return null === $time ? null : $this->at($time);
-    }
-
-    private function at(string $time): DateTimeImmutable
-    {
-        return $this->clock->now()->modify($time);
+        return $this->looked('runs_green.json', $this->head($change, null, $ciFinishedAt));
     }
 
     /**
