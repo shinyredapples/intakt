@@ -24,7 +24,7 @@ Intakt is to replace that loop for the owner's own use ([plan](../plan.md#replac
   The intake order built today (`QueueOrder`) puts a task with an open pull request, found by closing keyword or by branch, before a fresh one, also an urgent one, and the build lane fills its slots from that per-project order: within a project, work on an open pull request still goes before an urgent new task ([Lanes](lanes.md)).
 
   Across projects, the build lane gives a free slot to a project whose next task is urgent before the weekly share order. Not built yet: the approved-head order across lanes and projects, so an approved head of one project does not yet go before another project's urgent task.
-- **Kind of work:** within one priority a rework of a sent-back head goes before a merge of main, and that before other open pull request work (a merge of main is not told apart yet).
+- **Kind of work:** within one priority a rework of a sent-back head goes before a merge of main, and that before other open pull request work (a merge of main is a head that conflicts with main).
 - **Why:** with about 30 `urgent` tasks queued, five builders started urgent first builds for three hours while approved pull requests waited, and the open pull requests grew from 5 to 12.
 
 ## Job containers instead of system users and sandboxes
