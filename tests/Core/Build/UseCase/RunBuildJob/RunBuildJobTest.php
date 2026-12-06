@@ -536,6 +536,19 @@ final class RunBuildJobTest extends TestCase
         self::assertNull($outcome->stopCause);
     }
 
+    public function testALongTestRunAfterAStuckPatternIsNotStoppedAndTheSamePatternAfterItsEndStopsTheBuild(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+        $actions = [RunBuildJob::ACTIONS => str_repeat('call '.str_repeat('a', 40)."\nresult ".str_repeat('b', 40)."\n", 4)];
+        $testing = [...$this->usageOf(42), ...$actions, RunBuildJob::PROGRESS => "\nrunning\n"];
+        $ended = [...$this->usageOf(42), ...$actions, RunBuildJob::PROGRESS => "\nidle\n"];
+
+        [$outcome, $looks] = $this->whenTheWatchLooks([[30, $testing], [300, $testing], [300, $testing], [30, $ended]]);
+
+        self::assertSame([false, false, false, true], $looks);
+        self::assertSame(BuildStopCause::RepeatedCommand, $outcome->stopCause);
+    }
+
     public function testABuildIdleAgainForTheIdleLimitAfterItsCheckEndedIsStopped(): void
     {
         $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);

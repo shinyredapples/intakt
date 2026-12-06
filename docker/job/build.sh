@@ -6,7 +6,7 @@
 # Each of the session's tool calls may run up to <tool time limit seconds>, so the builder's own bin/check ends inside its call instead of going to the background.
 # The builder's bin/check runs <gates at once> gates at the same time, a count the orchestrator hands over only when it is below what bin/check picks from the job's limits; when it is empty, INTAKT_GATE_SLOTS is left as the job's environment has it (unset unless the image sets it), so bin/check uses the job's limits (its CPUs and memory) to size its gates at once itself.
 # The session ends at its turn limit, when the allowance is used up or when the orchestrator stops it with SIGUSR1, and the script outlives it, so what it committed before is still bundled.
-# Writes build.log, usage.log (the id and usage of each of the session's messages), progress (the session's progress while it runs), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file) and question.json (only when QUESTION.json is a regular file) into INTAKT_JOB_OUTPUT.
+# Writes build.log, usage.log (the id and usage of each of the session's messages), progress (the session's progress while it runs), actions (fingerprints of the session's last tool calls and results while it runs), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file) and question.json (only when QUESTION.json is a regular file) into INTAKT_JOB_OUTPUT.
 set -u
 
 # The orchestrator's watch sends SIGUSR1 to end the session of a build that makes no progress; trapped from the start, because the signal must end the session only, never this script, which still bundles what the session committed.
@@ -145,6 +145,50 @@ index($0, "{\"type\":\"assistant\"") != 1 || substr($0, 20, 1) !~ /[,}]/ {
     }
     print line
     fflush()
+}'
+# Keeps the last 12 tool calls and tool results of the stream's end, for the actions report below: it writes the text of each to its own numbered file in the folder it is given and prints its kind (call, result or error), oldest first.
+# The text is the whole record without what differs between two runs of the same call (the ids and uuids of the message, the call and the session, the time, the usage and the durations), so the same call with the same result gives the same text.
+# A key is matched only after { or , and with its quote unescaped, because a quote inside a JSON string is always escaped, so a tool input or result can never be taken for one; anything else that differs only makes two steps differ, so a pattern is missed, never made up.
+# A line that does not end in } is the one the CLI is still writing, and the first line is left out when the stream was longer than the part read, because it was cut.
+steps_filter='
+function keep(kind,    s, at) {
+    s = $0
+    gsub(/[{,]"usage":\{[^{}]*(\{[^{}]*\}[^{}]*)*\}/, ",", s)
+    gsub(/[{,]"(id|tool_use_id|parent_tool_use_id)":"(msg|toolu|srvtoolu)_[A-Za-z0-9_-]*"/, ",", s)
+    gsub(/[{,]"(uuid|session_id)":"[0-9A-Fa-f-]*"/, ",", s)
+    gsub(/[{,]"timestamp":"[0-9TZ:.+-]*"/, ",", s)
+    gsub(/[{,]"(durationMs|duration_ms|durationSeconds)":[0-9.]*/, ",", s)
+    at = count % 12
+    kinds[at] = kind
+    texts[at] = s
+    lines[at] = NR
+    count++
+}
+{
+    read += length($0) + 1
+}
+substr($0, length($0)) != "}" {
+    next
+}
+index($0, "{\"type\":\"assistant\"") == 1 && $0 ~ /[{,]"type":"tool_use"/ {
+    keep("call")
+    next
+}
+index($0, "{\"type\":\"user\"") == 1 && $0 ~ /[{,]"type":"tool_result"/ {
+    keep($0 ~ /[{,]"is_error":true/ ? "error" : "result")
+}
+END {
+    written = 0
+    for (n = count > 12 ? count - 12 : 0; n < count; n++) {
+        at = n % 12
+        if (lines[at] == 1 && read > bound) {
+            continue
+        }
+        written++
+        printf "%s", texts[at] > (folder "/actions." written)
+        close(folder "/actions." written)
+        print kinds[at]
+    }
 }'
 # The only folders commands are looked up in after the session, because the builder can change files in any folder of the PATH the job starts with that it can write, such as a relative entry or one in HOME.
 system_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -324,13 +368,28 @@ exec 5>&-
 # so a long check or test run is progress, and a process the builder left in the background stops counting once no tool call can still wait on it.
 # The report reads the builder's clone and processes, so the builder can change or stop it, and the orchestrator takes it as figures the builder could forge: they can only delay the no-progress stop of its own build.
 # In a session of its own with the system folders as its PATH and git bounded, as the bundle step is; a report that could not be taken is replaced by one with the last fingerprint reported and no command running, because a stale report would show a command that ended as still running, and the report is replaced by a rename, so the orchestrator never reads one half written.
+# Before each report it writes the actions report: for each of the session's last 12 tool calls and results in the stream, oldest first, a line of its kind and git's hash of its text, read from at most the stream's last 4 MiB, so the watch sees a session stuck in a pattern.
+# Hashes only, because the tool results must not leave the job; one that could not be taken is replaced by an empty one, which shows no pattern, and it is replaced by a rename like the progress report.
+# The builder can change the stream too, so a forged actions report can only stop its own build early, as hiding progress can.
 # It reports only while this script runs, because a script killed before it ends the reporter would otherwise leave it running outside the container, as in the tests.
 # A process's age is told by the start /proc gives it against the start of an awk run for the purpose, both in clock ticks of 100 a second (USER_HZ, fixed for user space), because /proc/uptime can count from another start in a container.
 reporter=''
 if [ -n "$usage_awk" ] && [ -r /proc/self/stat ]; then
     PATH="$system_path" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null setsid sh -c '
-        git="$1" timeout="$2" awk="$3" base="$4" branch="$5" session="$6" limit="$7" work="$8" out="$9" script="${10}"
+        git="$1" timeout="$2" awk="$3" base="$4" branch="$5" session="$6" limit="$7" work="$8" out="$9" script="${10}" stream="${11}" steps="${12}"
         last=""
+        bound=4194304
+        actions() {
+            "$timeout" -k 1 20 tail -c "$((bound + 1))" -- "$stream" 2> /dev/null | LC_ALL=C "$timeout" -k 1 20 "$awk" -v bound="$bound" -v folder="$work" "$steps" > "$work/actions.kinds" 2> /dev/null || return 1
+            : > "$out/actions.next" || return 1
+            at=0
+            while IFS= read -r kind; do
+                at=$((at + 1))
+                hash="$("$timeout" -k 1 20 "$git" hash-object --no-filters --stdin < "$work/actions.$at")" || return 1
+                printf "%s %s\n" "$kind" "$hash" >> "$out/actions.next" || return 1
+            done < "$work/actions.kinds"
+            mv -f -- "$out/actions.next" "$out/actions"
+        }
         stripped() {
             case "$1" in
                 *[!0]*) "$timeout" -k 1 20 "$git" cat-file blob "$1" > "$work/progress.blob" 2> /dev/null || return 1;;
@@ -378,10 +437,11 @@ if [ -n "$usage_awk" ] && [ -r /proc/self/stat ]; then
             last="$fingerprint"
         }
         while kill -0 "$script" 2> /dev/null; do
+            actions || { : > "$out/actions.next" && mv -f -- "$out/actions.next" "$out/actions"; }
             report || { printf "%s\nidle\n" "$last" > "$out/progress.next" && mv -f -- "$out/progress.next" "$out/progress"; }
             sleep 10
         done
-    ' reporter "$bundle_git" "$bundle_timeout" "$usage_awk" "$base" "$branch" "$session" "$tool_time_limit" "${TMPDIR:-/work}" "$output" "$$" < /dev/null > /dev/null 2>&1 7<&- &
+    ' reporter "$bundle_git" "$bundle_timeout" "$usage_awk" "$base" "$branch" "$session" "$tool_time_limit" "${TMPDIR:-/work}" "$output" "$$" "$stream" "$steps_filter" < /dev/null > /dev/null 2>&1 7<&- &
     reporter=$!
 fi
 # The allowance ends the session only, never this script, so a cut session still reaches the bundle below; the watchdog is in a session of its own too, so its sleep goes with it.
