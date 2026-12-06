@@ -154,14 +154,14 @@ final class ReviewLaneHeadsTest extends KernelTestCase
         self::assertSame([['for_ci', 'for_reviewer'], '10:01'], [$waits, $this->queued()->ciFinishedAt?->format('H:i')]);
     }
 
-    public function testFinishedCiIsWrittenOnlyWhileItIsEmptyAndANewerReadMovesTheMarksRun(): void
+    public function testFinishedCiIsWrittenOnlyWhileItIsEmptyAndALaterReadMovesTheMarksReadTime(): void
     {
         $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
         $this->heads()->recordFinished($this->queued(), $this->at('10:01'), $this->at('09:59'));
 
         $this->heads()->recordFinished($this->queued(), $this->at('10:30'), $this->at('10:20'));
 
-        self::assertSame(['10:01', '10:20'], [$this->queued()->ciFinishedAt?->format('H:i'), $this->queued()->ciMarkRunAt?->format('H:i')]);
+        self::assertSame(['10:01', '10:20'], [$this->queued()->ciFinishedAt?->format('H:i'), $this->queued()->ciMarkReadAt?->format('H:i')]);
     }
 
     public function testANewHeadForAChangeWaitsForCiAgainAndALookAtTheReplacedHeadLeavesItAlone(): void
@@ -173,7 +173,7 @@ final class ReviewLaneHeadsTest extends KernelTestCase
 
         $this->heads()->recordFinished($read, $this->at('10:11'), $this->at('09:59'));
 
-        self::assertSame([[HeadWait::ForCi], null, null], [$this->heads()->waits(), $this->queued()->ciFinishedAt, $this->queued()->ciMarkRunAt]);
+        self::assertSame([[HeadWait::ForCi], null, null], [$this->heads()->waits(), $this->queued()->ciFinishedAt, $this->queued()->ciMarkReadAt]);
     }
 
     public function testAHeadWhoseCiFailedAfterItFinishedWaitsForCiAgain(): void
@@ -186,24 +186,24 @@ final class ReviewLaneHeadsTest extends KernelTestCase
         self::assertSame([[HeadWait::ForCi], null], [$this->heads()->waits(), $this->queued()->ciFinishedAt]);
     }
 
-    public function testARedReadOfRunsOlderThanTheGreenReadsLeavesTheFinishedCiAlone(): void
+    public function testARedReadThatStartedBeforeTheGreenReadLeavesTheFinishedCiAlone(): void
     {
         $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
         $this->heads()->recordFinished($this->queued(), $this->at('10:01'), $this->at('10:00'));
 
         $this->heads()->recordFailed($this->queued(), $this->at('09:59'));
 
-        self::assertSame([[HeadWait::ForReviewer], '10:01', '10:00'], [$this->heads()->waits(), $this->queued()->ciFinishedAt?->format('H:i'), $this->queued()->ciMarkRunAt?->format('H:i')]);
+        self::assertSame([[HeadWait::ForReviewer], '10:01', '10:00'], [$this->heads()->waits(), $this->queued()->ciFinishedAt?->format('H:i'), $this->queued()->ciMarkReadAt?->format('H:i')]);
     }
 
-    public function testAGreenReadOfRunsOlderThanTheRedReadsLeavesTheHeadWaitingForCi(): void
+    public function testAGreenReadThatStartedBeforeTheRedReadLeavesTheHeadWaitingForCi(): void
     {
         $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
         $this->heads()->recordFailed($this->queued(), $this->at('10:00'));
 
         $this->heads()->recordFinished($this->queued(), $this->at('10:01'), $this->at('09:59'));
 
-        self::assertSame([[HeadWait::ForCi], null, '10:00'], [$this->heads()->waits(), $this->queued()->ciFinishedAt, $this->queued()->ciMarkRunAt?->format('H:i')]);
+        self::assertSame([[HeadWait::ForCi], null, '10:00'], [$this->heads()->waits(), $this->queued()->ciFinishedAt, $this->queued()->ciMarkReadAt?->format('H:i')]);
     }
 
     public function testAFailedLookAtAReplacedHeadLeavesTheNewerHeadsFinishedCiAlone(): void
