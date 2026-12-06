@@ -323,6 +323,13 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         self::assertGreaterThanOrEqual($first->endedAt, $second->startedAt, 'the call over the cap started before the winning call ended');
     }
 
+    private function instanceDatabase(TestContainer $app): InstanceDatabase
+    {
+        $path = $app->get(Connection::class)->getParams()['path'] ?? null;
+
+        return InstanceDatabase::at(is_string($path) ? $path : self::fail('the instance database is no SQLite file'), $app->get(SerializerInterface::class));
+    }
+
     // Each place already held is released before a failed acquire fails the step, so a broken run never keeps the account's places filled until their TTL ends.
     /**
      * @return list<SemaphoreInterface>
@@ -345,13 +352,6 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         }
 
         return $held;
-    }
-
-    private function instanceDatabase(TestContainer $app): InstanceDatabase
-    {
-        $path = $app->get(Connection::class)->getParams()['path'] ?? null;
-
-        return InstanceDatabase::at(is_string($path) ? $path : self::fail('the instance database is no SQLite file'), $app->get(SerializerInterface::class));
     }
 
     // A ReviewerRateLimited comes from a busy account or from the provider's rate limit, and the scripted vendor never limits; the caller also sees only the winning call started, so the refused reviewer made no call of its own.

@@ -301,7 +301,7 @@ final class InstanceDatabaseTest extends KernelTestCase
         $this->connection->executeStatement('UPDATE messenger_messages SET headers = ?', [$headers]);
     }
 
-    // Read first, then written, in one transaction, as the round opening reads the change's last round before it stores the next.
+    // Read before the write in one transaction, because the round opening reads the change's last round before it stores the next, and only that order meets SQLite's refusal.
     private function failureOfARoundOpenedOn(Connection $journey): ?LockWaitTimeoutException
     {
         $journey->beginTransaction();
