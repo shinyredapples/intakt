@@ -128,7 +128,7 @@ final class ReadRoundToolsTest extends KernelTestCase
 
     public function testAFindingWithoutAQuoteAndASymbolAbsentFromTheChangeIsNotListedAsDropped(): void
     {
-        $round = $this->judgedRoundReporting([new Finding('A', Severity::P1, 'src/Thing.php', 1, 'grepName', 'The command is built from user input.', FixableBy::Builder, false, null, null)]);
+        $round = $this->judgedRoundReporting([new Finding('A', Severity::P1, 'src/Thing.php', 1, 'grepName', 'The command is built from user input.', FixableBy::Developer, false, null, null)]);
 
         $status = $this->statusTool()($round->id()->toRfc4122());
 
@@ -287,7 +287,7 @@ final class ReadRoundToolsTest extends KernelTestCase
             'line' => null,
             'symbol' => null,
             'text' => 'Text of A.',
-            'fixable_by' => FixableBy::Builder->value,
+            'fixable_by' => FixableBy::Developer->value,
             'repeat' => false,
             'requirement' => null,
             'evidence' => null,
@@ -308,7 +308,7 @@ final class ReadRoundToolsTest extends KernelTestCase
             null,
             null,
             'Text of A.',
-            FixableBy::Builder,
+            FixableBy::Developer,
             false,
             null,
             null,
@@ -459,7 +459,7 @@ final class ReadRoundToolsTest extends KernelTestCase
 
     private function findingAt(string $id): Finding
     {
-        return new Finding($id, Severity::P1, 'src/A.php', 7, null, 'Text of '.$id.'.', FixableBy::Builder, false, null, null);
+        return new Finding($id, Severity::P1, 'src/A.php', 7, null, 'Text of '.$id.'.', FixableBy::Developer, false, null, null);
     }
 
     private function judgedWithTwoFindingsAtOnePlace(): ReviewRound
@@ -504,7 +504,7 @@ final class ReadRoundToolsTest extends KernelTestCase
     // At one place, so a finding that is dropped would otherwise be merged with the other.
     private function quoting(string $id, string $text): Finding
     {
-        return new Finding($id, Severity::P1, 'src/Thing.php', 1, null, $text, FixableBy::Builder, false, null, null);
+        return new Finding($id, Severity::P1, 'src/Thing.php', 1, null, $text, FixableBy::Developer, false, null, null);
     }
 
     /**
@@ -521,6 +521,6 @@ final class ReadRoundToolsTest extends KernelTestCase
 
     private function finding(string $id, Severity $severity): Finding
     {
-        return new Finding($id, $severity, null, null, null, 'Text of '.$id.'.', FixableBy::Builder, false, null, null);
+        return new Finding($id, $severity, null, null, null, 'Text of '.$id.'.', FixableBy::Developer, false, null, null);
     }
 }
