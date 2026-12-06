@@ -29,24 +29,26 @@ final readonly class HandOverTask
         private TaskComments $comments,
         private LockFactory $locks,
         private ConfiguredRepositories $repositories,
+        private CurrentHandOver $current,
+        private NewestBuildStep $buildSteps,
     ) {
     }
 
-    // Under one lock per hand-over, taken without waiting, because the item check and its append, and the comment's read and post, must not interleave with a second hand-over of the same outcome.
+    // Under one lock per task, taken without waiting, because the choice of the hand-over, the item check and its append, and the comment's read and post, must not interleave with a second hand-over of the same task.
     /**
      * @throws TaskNotHandedOver
      */
     public function handOver(HandedOverTask $task): void
     {
         $this->confirmIssueNumber($task);
-        $lock = $this->locks->createLock($task->key());
+        $lock = $this->locks->createLock($task->lockName());
 
         if (!$lock->acquire()) {
             throw TaskNotHandedOver::busy($task->project, $task->task);
         }
 
         try {
-            $this->finished($task);
+            $this->finished($this->decided($task));
         } finally {
             $lock->release();
         }
@@ -61,6 +63,20 @@ final readonly class HandOverTask
         if ($task->task < 1) {
             throw TaskNotHandedOver::notAnIssue($task->project, $task->task);
         }
+    }
+
+    // Read under the lock, because a request that read the build step before a newer build and hand-over must neither add a second item nor key a new one on the older step; a hand-over recorded since the newest build step is this one, also one written before items named their build step (#4504, D2).
+    private function decided(HandedOverTask $task): HandedOverTask
+    {
+        $current = $this->current->of($task->project, $task->task);
+
+        if ($current instanceof HandedOverTask) {
+            return $current;
+        }
+
+        $newest = $this->buildSteps->of($task->project, $task->task);
+
+        return null === $newest ? $task : $task->keyedOn($newest);
     }
 
     /**
@@ -146,7 +162,7 @@ final readonly class HandOverTask
     }
 
     /**
-     * @param array<string, string> $fields
+     * @param array<string, ?string> $fields
      *
      * @throws TaskNotHandedOver
      */

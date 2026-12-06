@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Build\UseCase\HandOverTask;
 
 use Intakt\Core\Build\Contract\OutcomeCause;
+use Intakt\Core\Build\UseCase\HandOverTask\CurrentHandOver;
 use Intakt\Core\Build\UseCase\HandOverTask\HandedOverTask;
 use Intakt\Core\Build\UseCase\HandOverTask\UnfinishedHandOvers;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -20,6 +21,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(UnfinishedHandOvers::class)]
+#[UsesClass(CurrentHandOver::class)]
 #[UsesClass(HandedOverTask::class)]
 #[UsesClass(OutcomeCause::class)]
 #[UsesClass(LedgerEvent::class)]
@@ -38,7 +40,7 @@ final class UnfinishedHandOversTest extends TestCase
     {
         $this->itemOf($this->task());
 
-        self::assertEquals([$this->task()], new UnfinishedHandOvers($this->ledger)->ofPullRequest('acme/widgets', 9));
+        self::assertEquals([$this->task()], $this->unfinished()->ofPullRequest('acme/widgets', 9));
     }
 
     public function testAnItemWithItsCompletionIsFinished(): void
@@ -46,7 +48,7 @@ final class UnfinishedHandOversTest extends TestCase
         $this->itemOf($this->task());
         $this->recorded(new LedgerEvent(LedgerEventKind::HandOverCompleted, '{}', $this->task()->key()));
 
-        self::assertSame([], new UnfinishedHandOvers($this->ledger)->ofPullRequest('acme/widgets', 9));
+        self::assertSame([], $this->unfinished()->ofPullRequest('acme/widgets', 9));
     }
 
     public function testTwoItemsOfOneHandOverAreOneUnfinishedHandOver(): void
@@ -54,22 +56,22 @@ final class UnfinishedHandOversTest extends TestCase
         $this->itemOf($this->task());
         $this->itemOf($this->task());
 
-        self::assertCount(1, new UnfinishedHandOvers($this->ledger)->ofPullRequest('acme/widgets', 9));
+        self::assertCount(1, $this->unfinished()->ofPullRequest('acme/widgets', 9));
     }
 
     public function testAnItemOfAnotherPullRequestOrProjectIsNotThisRequests(): void
     {
         $this->itemOf($this->task());
 
-        self::assertSame([], new UnfinishedHandOvers($this->ledger)->ofPullRequest('acme/widgets', 90));
-        self::assertSame([], new UnfinishedHandOvers($this->ledger)->ofPullRequest('acme', 9));
+        self::assertSame([], $this->unfinished()->ofPullRequest('acme/widgets', 90));
+        self::assertSame([], $this->unfinished()->ofPullRequest('acme', 9));
     }
 
     public function testAnItemWhoseFieldsDoNotMakeItsSubjectIsSkipped(): void
     {
         $this->itemOf($this->task(), 'task-hand-over-other');
 
-        self::assertSame([], new UnfinishedHandOvers($this->ledger)->ofPullRequest('acme/widgets', 9));
+        self::assertSame([], $this->unfinished()->ofPullRequest('acme/widgets', 9));
     }
 
     public function testAnItemWithoutAnIssueNumberIsSkipped(): void
@@ -77,7 +79,7 @@ final class UnfinishedHandOversTest extends TestCase
         $payload = json_encode(['project' => 'acme/widgets', 'task' => 'seven', 'cause' => 'review_cycles', 'change' => self::PULL, 'head' => 'a1'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
         $this->recorded(new LedgerEvent(LedgerEventKind::TaskHandedOver, $payload, $this->task()->key()));
 
-        self::assertSame([], new UnfinishedHandOvers($this->ledger)->ofPullRequest('acme/widgets', 9));
+        self::assertSame([], $this->unfinished()->ofPullRequest('acme/widgets', 9));
     }
 
     public function testAnUnfinishedHandOverIsRebuiltWithTheBuildStepItsItemNamed(): void
@@ -85,16 +87,35 @@ final class UnfinishedHandOversTest extends TestCase
         $task = new HandedOverTask('acme/widgets', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1', 'step-9');
         $this->itemOf($task);
 
-        self::assertSame(['step-9'], array_map(static fn (HandedOverTask $unfinished): string => $unfinished->buildStep, new UnfinishedHandOvers($this->ledger)->ofPullRequest('acme/widgets', 9)));
+        self::assertSame(['step-9'], array_map(static fn (HandedOverTask $unfinished): string => $unfinished->buildStep, $this->unfinished()->ofPullRequest('acme/widgets', 9)));
     }
 
-    // Written before items named their build step, so its subject was keyed on the head and no rebuilt hand-over could make it.
-    public function testAnItemWithoutABuildStepIsSkipped(): void
+    // The reviewers' probe: written before items named their build step, under the head-based key, and still to be finished.
+    public function testAnItemWrittenBeforeItemsNamedTheirBuildStepIsUnfinishedUnderItsOldKey(): void
     {
+        $old = new HandedOverTask('acme/widgets', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1', null);
         $payload = json_encode(['project' => 'acme/widgets', 'task' => '7', 'cause' => 'review_cycles', 'change' => self::PULL, 'head' => 'a1'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
-        $this->recorded(new LedgerEvent(LedgerEventKind::TaskHandedOver, $payload, $this->task()->key()));
+        $this->recorded(new LedgerEvent(LedgerEventKind::TaskHandedOver, $payload, $old->key()));
 
-        self::assertSame([], new UnfinishedHandOvers($this->ledger)->ofPullRequest('acme/widgets', 9));
+        self::assertEquals([$old], $this->unfinished()->ofPullRequest('acme/widgets', 9));
+    }
+
+    // Because the build step took its item away, and finishing it would label an issue Intakt builds again.
+    public function testAnItemFollowedByABuildStepOfItsTaskIsNoLongerUnfinished(): void
+    {
+        $this->itemOf($this->task());
+        $this->recorded(new LedgerEvent(LedgerEventKind::BuildStepEnded, '{"project":"acme/widgets","task":"7","step":"push"}'));
+
+        self::assertSame([], $this->unfinished()->ofPullRequest('acme/widgets', 9));
+    }
+
+    public function testASecondItemOfTheTaskWithoutABuildStepBetweenIsNotItsCurrentHandOver(): void
+    {
+        $this->itemOf($this->task());
+        $this->recorded(new LedgerEvent(LedgerEventKind::HandOverCompleted, '{}', $this->task()->key()));
+        $this->itemOf(new HandedOverTask('acme/widgets', 7, OutcomeCause::ReviewCycles, self::PULL, 'b2', 'step-2'));
+
+        self::assertSame([], $this->unfinished()->ofPullRequest('acme/widgets', 9));
     }
 
     public function testAnItemWithAnUnknownCauseIsSkipped(): void
@@ -102,12 +123,17 @@ final class UnfinishedHandOversTest extends TestCase
         $payload = json_encode(['project' => 'acme/widgets', 'task' => '7', 'cause' => 'tired', 'change' => self::PULL, 'head' => 'a1'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
         $this->recorded(new LedgerEvent(LedgerEventKind::TaskHandedOver, $payload, $this->task()->key()));
 
-        self::assertSame([], new UnfinishedHandOvers($this->ledger)->ofPullRequest('acme/widgets', 9));
+        self::assertSame([], $this->unfinished()->ofPullRequest('acme/widgets', 9));
     }
 
     protected function setUp(): void
     {
         $this->ledger = new InMemoryLedger();
+    }
+
+    private function unfinished(): UnfinishedHandOvers
+    {
+        return new UnfinishedHandOvers($this->ledger, new CurrentHandOver($this->ledger));
     }
 
     private function task(): HandedOverTask

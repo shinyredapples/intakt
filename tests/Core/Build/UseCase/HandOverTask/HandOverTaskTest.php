@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Build\UseCase\HandOverTask;
 
 use Intakt\Core\Build\Contract\OutcomeCause;
+use Intakt\Core\Build\UseCase\HandOverTask\CurrentHandOver;
 use Intakt\Core\Build\UseCase\HandOverTask\HandedOverTask;
 use Intakt\Core\Build\UseCase\HandOverTask\HandOverTask;
+use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
 use Intakt\Core\Build\UseCase\HandOverTask\TaskNotHandedOver;
 use Intakt\Core\Dashboard\Domain\HandOverItem;
 use Intakt\Core\Dashboard\Domain\WaitingItem;
@@ -15,6 +17,8 @@ use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\ChangeAddress;
@@ -34,6 +38,10 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(HandOverTask::class)]
 #[CoversClass(HandedOverTask::class)]
 #[CoversClass(TaskNotHandedOver::class)]
+#[CoversClass(CurrentHandOver::class)]
+#[UsesClass(NewestBuildStep::class)]
+#[UsesClass(Mentions::class)]
+#[UsesClass(PayloadFields::class)]
 #[UsesClass(OutcomeCause::class)]
 #[UsesClass(LedgerEvent::class)]
 #[UsesClass(LedgerEventKind::class)]
@@ -91,10 +99,75 @@ final class HandOverTaskTest extends TestCase
     public function testATaskBuiltAgainAndHandedOverAfterItsNewBuildStepGetsANewCommentAndItem(): void
     {
         $this->handOver->handOver($this->task());
-        $this->handOver->handOver(new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, self::PULL, 'b2', 'step-2'));
+        $this->handOver->handOver(new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, self::PULL, 'b2', $this->buildStepRecorded()));
 
         self::assertCount(2, $this->comments->posted);
         self::assertCount(2, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
+    }
+
+    // The reviewers' probe: a second pull request of the same issue at the same build step is the same outcome.
+    public function testTwoPullRequestsOfOneIssueAtTheSameBuildStepGiveOneCommentAndOneWaitingItem(): void
+    {
+        $this->handOver->handOver($this->task());
+        $this->handOver->handOver(new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, 'https://github.com/acme/widgets/pull/10', 'b2', self::STEP));
+
+        self::assertCount(1, $this->comments->posted);
+        self::assertCount(1, new LedgerHandedOverTasks($this->ledger)->stillWaiting());
+    }
+
+    // The reviewers' probe: a request that read the build step before a newer build and hand-over.
+    public function testAnOlderRequestAfterANewerBuildAndHandOverAddsNoSecondWaitingItem(): void
+    {
+        $earlier = new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1', $this->buildStepRecorded());
+        $later = new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1', $this->buildStepRecorded());
+
+        $this->handOver->handOver($later);
+        $this->handOver->handOver($earlier);
+
+        self::assertCount(1, $this->comments->posted);
+        self::assertCount(1, new LedgerHandedOverTasks($this->ledger)->stillWaiting());
+    }
+
+    public function testARequestThatReadAnOlderBuildStepIsKeyedOnTheNewestOneReadUnderTheLock(): void
+    {
+        $earlier = new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1', $this->buildStepRecorded());
+        $newest = $this->buildStepRecorded();
+
+        $this->handOver->handOver($earlier);
+
+        self::assertStringContainsString('"build_step":"'.$newest.'"', $this->payloadOf(LedgerEventKind::TaskHandedOver));
+    }
+
+    // The reviewers' probe: a hand-over completed under the head-based key it was written with before #4504.
+    public function testATaskHandedOverBeforeTheUpgradeIsNotHandedOverAgain(): void
+    {
+        $old = new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1', null);
+        $this->ledger->append(new LedgerEvent(LedgerEventKind::TaskHandedOver, '{"project":"alpha","task":"7","cause":"review_cycles","change":"'.self::PULL.'","head":"a1"}', $old->key()));
+        $this->ledger->append(new LedgerEvent(LedgerEventKind::HandOverCompleted, '{"project":"alpha","task":"7"}', $old->key()));
+
+        $this->handOver->handOver($this->task());
+
+        self::assertSame([], $this->comments->posted);
+        self::assertCount(1, new LedgerHandedOverTasks($this->ledger)->stillWaiting());
+    }
+
+    public function testAHandOverLeftUnfinishedBeforeTheUpgradeIsFinishedUnderItsOldKey(): void
+    {
+        $old = new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1', null);
+        $this->ledger->append(new LedgerEvent(LedgerEventKind::TaskHandedOver, '{"project":"alpha","task":"7","cause":"review_cycles","change":"'.self::PULL.'","head":"a1"}', $old->key()));
+
+        $this->handOver->handOver($old);
+
+        self::assertSame([$old->key()], $this->comments->keys);
+        self::assertNotNull($this->ledger->newestOfKindAbout(LedgerEventKind::HandOverCompleted, $old->key()));
+    }
+
+    public function testTheKeyOfAHandOverChangesWithTheBuildStepAloneNotWithTheHeadOrPullRequest(): void
+    {
+        $key = $this->task()->key();
+
+        self::assertSame($key, new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, 'https://github.com/acme/widgets/pull/10', 'b2', self::STEP)->key());
+        self::assertNotSame($key, new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1', 'step-2')->key());
     }
 
     public function testTheNeedsYouItemNamesTheBuildStepItIsKeyedOn(): void
@@ -136,7 +209,25 @@ final class HandOverTaskTest extends TestCase
 
         self::assertCount(1, $cards);
         self::assertStringContainsString('the hand-over is not finished', $cards[0]->consequence);
-        self::assertStringNotContainsString('labelled the issue', $cards[0]->consequence);
+        self::assertStringNotContainsString('labelled the issue and commented once', $cards[0]->consequence);
+    }
+
+    // The reviewers' probe: both forge writes succeeded and only the completion row failed, so the card must not say a write is missing for sure.
+    public function testAFailedCompletionRecordLeavesACardSayingTheHandOverIsUnconfirmed(): void
+    {
+        $this->ledger->refused = LedgerEventKind::HandOverCompleted;
+
+        try {
+            $this->handOver->handOver($this->task());
+            self::fail('The completion record failed, so the hand-over must stop.');
+        } catch (TaskNotHandedOver) {
+            $cards = array_map(WaitingItem::ofHandOver(...), new LedgerHandedOverTasks($this->ledger)->stillWaiting());
+        }
+
+        self::assertCount(1, $this->labels->added);
+        self::assertCount(1, $this->comments->posted);
+        self::assertStringContainsString('has not confirmed that it labelled the issue and commented on it', $cards[0]->consequence);
+        self::assertStringNotContainsString('not written yet', $cards[0]->consequence);
     }
 
     public function testACompletedHandOverLeavesACardSayingTheIssueWasLabelledAndCommentedOn(): void
@@ -268,9 +359,10 @@ final class HandOverTaskTest extends TestCase
     public function testAHandOverThatOverlapsARunningOneIsRefusedAsBusyAndLeavesOneItem(): void
     {
         $refusals = [];
-        $second = new HandOverTask($this->ledger, $this->labels, $this->comments, $this->locks, $this->repositories());
+        $second = $this->handOverOn($this->ledger);
         $interleaving = self::createStub(Ledger::class);
         $interleaving->method('append')->willReturnCallback($this->ledger->append(...));
+        $interleaving->method('readOfKindsMentioning')->willReturnCallback($this->ledger->readOfKindsMentioning(...));
         $interleaving->method('newestOfKindAbout')->willReturnCallback(function (LedgerEventKind $kind, string $key) use ($second, &$refusals): ?RecordedEvent {
             $observed = $this->ledger->newestOfKindAbout($kind, $key);
 
@@ -285,7 +377,7 @@ final class HandOverTaskTest extends TestCase
             return $observed;
         });
 
-        new HandOverTask($interleaving, $this->labels, $this->comments, $this->locks, $this->repositories())->handOver($this->task());
+        $this->handOverOn($interleaving)->handOver($this->task());
 
         self::assertSame([TaskNotHandedOver::busy('alpha', 7)->getMessage()], $refusals);
         self::assertCount(1, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
@@ -306,7 +398,19 @@ final class HandOverTaskTest extends TestCase
         $this->labels = new PostedTaskLabels();
         $this->comments = new PostedTaskComments();
         $this->locks = new LockFactory(new InMemoryStore());
-        $this->handOver = new HandOverTask($this->ledger, $this->labels, $this->comments, $this->locks, $this->repositories());
+        $this->handOver = $this->handOverOn($this->ledger);
+    }
+
+    private function handOverOn(Ledger $ledger): HandOverTask
+    {
+        return new HandOverTask($ledger, $this->labels, $this->comments, $this->locks, $this->repositories(), new CurrentHandOver($ledger), new NewestBuildStep($ledger));
+    }
+
+    private function buildStepRecorded(): string
+    {
+        $this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, '{"project":"alpha","task":"7","step":"push"}'));
+
+        return (string) new NewestBuildStep($this->ledger)->of('alpha', 7);
     }
 
     private function repositories(): ConfiguredRepositories

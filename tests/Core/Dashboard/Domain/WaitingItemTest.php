@@ -46,8 +46,8 @@ final class WaitingItemTest extends TestCase
     {
         $item = WaitingItem::ofHandOver(new HandOverItem('alpha', 7, OutcomeCause::ReviewCycles, new DateTimeImmutable('2026-11-02T09:00:00+00:00')));
 
-        self::assertStringContainsString('the hand-over is not finished: the label or the comment on the issue is not written yet', $item->consequence);
-        self::assertStringNotContainsString('labelled the issue', $item->consequence);
+        self::assertStringContainsString('the hand-over is not finished: Intakt has not confirmed that it labelled the issue and commented on it, so the label or the comment may be missing', $item->consequence);
+        self::assertStringNotContainsString('labelled the issue and commented once', $item->consequence);
     }
 
     public function testAnOutageItemBelongsToNoProject(): void

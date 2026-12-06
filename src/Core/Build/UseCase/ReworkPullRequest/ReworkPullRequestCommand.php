@@ -76,8 +76,8 @@ final readonly class ReworkPullRequestCommand
             $io->writeln(sprintf('rework refused (%s): %s', $decision->refusal->value, $decision->refusal->inWords($input->number, DecideRework::MAX_RUNS)));
             $handOver = $this->handOverAtTheLimit($io, $request, $decision);
 
-            // Not reported twice, because this request already completed and reported this hand-over first.
-            if ($handOver instanceof HandedOverTask && !in_array($handOver->key(), $completed, true)) {
+            // Not reported twice, because this request already completed and reported this task's hand-over first, and a task has one hand-over until its next build step.
+            if ($handOver instanceof HandedOverTask && !in_array($handOver->task, $completed, true)) {
                 $this->reportedHandOver($io, $handOver);
             }
 
@@ -89,9 +89,9 @@ final readonly class ReworkPullRequestCommand
         return $this->assembled($io, $input, $decision);
     }
 
-    // Before any check of the request, because a hand-over that stopped halfway must be finished even when the pull request is no longer open or has nothing left to rework (#4503, D1). The keys of the hand-overs it completed, or null when one stopped again, so the request ends there and the next one tries again first.
+    // Before any check of the request, because a hand-over that stopped halfway must be finished even when the pull request is no longer open or has nothing left to rework (#4503, D1). The issues whose hand-overs it completed, or null when one stopped again, so the request ends there and the next one tries again first.
     /**
-     * @return ?list<string>
+     * @return ?list<int>
      */
     private function completedUnfinishedHandOvers(SymfonyStyle $io, ReworkPullRequestInput $input): ?array
     {
@@ -102,7 +102,7 @@ final readonly class ReworkPullRequestCommand
                 return null;
             }
 
-            $completed[] = $task->key();
+            $completed[] = $task->task;
         }
 
         return $completed;

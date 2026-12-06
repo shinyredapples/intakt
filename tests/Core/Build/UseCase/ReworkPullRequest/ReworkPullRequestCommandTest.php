@@ -42,6 +42,7 @@ use Intakt\Core\Build\UseCase\BuildTask\PushStep;
 use Intakt\Core\Build\UseCase\BuildTask\TaskAdmission;
 use Intakt\Core\Build\UseCase\HandOverTask\HandedOverTask;
 use Intakt\Core\Build\UseCase\HandOverTask\HandOverTask;
+use Intakt\Core\Build\UseCase\HandOverTask\CurrentHandOver;
 use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
 use Intakt\Core\Build\UseCase\HandOverTask\TaskNotHandedOver;
 use Intakt\Core\Build\UseCase\HandOverTask\UnfinishedHandOvers;
@@ -158,6 +159,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(TaskOfChange::class)]
 #[CoversClass(UnfinishedHandOvers::class)]
 #[CoversClass(NewestBuildStep::class)]
+#[CoversClass(CurrentHandOver::class)]
 #[CoversClass(ReworkInputNotAssembled::class)]
 #[CoversClass(BranchOfChange::class)]
 #[CoversClass(ReworkInput::class)]
@@ -1206,8 +1208,10 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $tasks = new TaskOfChange($this->ledger, $this->issues());
         $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger);
         $build = $this->buildTask();
-        $handOver = new HandOverTask($this->handOverLedger ?? $this->ledger, $this->labels, $this->comments, $this->locks, $this->repositories());
-        $application->addCommand(new ReworkPullRequestCommand($decide, $input, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $build, new PushRemoteCheck($this->repositories()), $tasks, $handOver, new UnfinishedHandOvers($this->handOverLedger ?? $this->ledger), new NewestBuildStep($this->ledger)));
+        $handOverLedger = $this->handOverLedger ?? $this->ledger;
+        $current = new CurrentHandOver($handOverLedger);
+        $handOver = new HandOverTask($handOverLedger, $this->labels, $this->comments, $this->locks, $this->repositories(), $current, new NewestBuildStep($handOverLedger));
+        $application->addCommand(new ReworkPullRequestCommand($decide, $input, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $build, new PushRemoteCheck($this->repositories()), $tasks, $handOver, new UnfinishedHandOvers($handOverLedger, $current), new NewestBuildStep($this->ledger)));
         $tester = new CommandTester($application->find('intakt:build:rework'));
         $tester->execute(['project' => $project, 'number' => $number, ...$this->buildOptions], $options);
 

@@ -11,12 +11,12 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final readonly class HandOverItem
 {
-    // Null until the hand-over's completion row is recorded, because only then are the label and the comment written (#4504, D3).
     public function __construct(
         public string $project,
         public int $task,
         public OutcomeCause $cause,
         public DateTimeImmutable $since,
+        // Null until the hand-over's completion row is recorded, because only that row confirms the label and the comment (#4504, D3).
         public ?DateTimeImmutable $completedAt = null,
     ) {
     }
