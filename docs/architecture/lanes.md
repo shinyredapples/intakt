@@ -8,7 +8,7 @@ A queue worker asks those projects for their next task and gives a free slot to 
 
 Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. The review cap and the in-flight limit exist as rules that nothing calls yet.
 
-The review lane keeps pushed heads in a queue, one per change; a head whose CI is pending stays there with a time to look again and holds nothing. Nothing queues heads or admits them to review yet ([The review lane's queue](#the-review-lanes-queue)).
+The review lane keeps pushed heads in a queue, one per change. Its admission step takes heads with finished CI first, then heads pending for 30 minutes; a pending head stays queued with a time to look again and holds nothing. Nothing in a running install queues or admits heads yet ([The review lane's queue](#the-review-lanes-queue)).
 
 The `Core/Lanes` module holds the state machine of a task in the build lane (plan T56, issue #4166, part 1 of #1568) and the two admission rules of the build lane: the review cap (issue #2573) and the limit on all heads in flight (issue #2574).
 
@@ -149,7 +149,7 @@ The rules and the machine: `tests/Core/Lanes/Domain/ReviewCapTest.php`, `tests/C
 
 ## The review lane's queue
 
-Built in issue #4478 (part 1 of #4454). The watcher does not queue heads yet (#4475), and no step admits a queued head to review yet (part 2 of #4454), so nothing in a running install calls the queue.
+The queue was built in issue #4478 and the admission step in issue #4479 (parts 1 and 2 of #4454). The watcher neither queues heads nor runs the admission step yet (#4475), so nothing in a running install calls either.
 
 **The queue.** `Domain\ReviewLaneHead` is one row of `review_lane_head` (migration `Version20261206110000`): a UUID, the project, the change (`change_id`), the head's commit, `look_again_at` and the nullable `pending_since`, both in UTC, with one row per project and change (a unique index). `Infrastructure\ReviewLaneHeads` writes it with plain conditional statements on the connection, so two turns that read the same row never overwrite each other's facts.
 
@@ -157,17 +157,24 @@ Built in issue #4478 (part 1 of #4454). The watcher does not queue heads yet (#4
 - When a concurrent insert wins (a unique violation), `queue()` starts over: it replaces that head, or inserts again when a review took it meanwhile. After three lost attempts it rethrows the violation and the push may be left unqueued: the exception reaches the caller (#4475), which has to queue the head again.
 - `takeForReview(entry)` removes the row only while it still has that entry's id. A head pushed for a change in review finds no row and is queued as the change's next turn, not dropped (unless `queue()` rethrows, as above). `queue()` does not remember heads already taken, so the same head queued again after its review is a new turn: the caller (#4475) queues each push once.
 - `recordPending(entry, at)` sets `pending_since` only while it is empty, and `lookAgainAt(entry, at)` sets `look_again_at`; both match the entry's id, which every replacement renews, so a turn that read a replaced entry leaves the newer one alone, also after pushes A, B, A.
+- `due(at)` lists the entries whose `look_again_at` is not after `at`, oldest look-again time first.
 
 **A look at a queued head.** `UseCase\LookAtQueuedHead\LookAtQueuedHead` reads the head's CI through the Forge contract `HeadChecks::ciStateOf()` and folds it with `Domain\HeadLook::of()`.
 
 The fold first drops a cancelled or queued run that a newer run of the same origin on the same head replaced (`CiState::withoutReplacedRuns()`, the rule the watcher's `AdmissionDecision` uses too). Then no runs is `NoRuns`; a failed run is `Finished`; a queued, unfinished or cancelled run is `Pending`; anything else is `Finished`. A `ForgeReadFailed`, or an answer about another head, is `Unread`.
 
-It reads the clock (`ClockInterface`) once after the read. `Pending` records `pending_since` (only while empty). `Pending`, `NoRuns` and `Unread` move `look_again_at` to 30 seconds later, the first delay of the design's pending-aware re-checks (the backoff is not built).
+`Pending` records `pending_since` at the clock's time (`ClockInterface`, only while empty). So a failed read never clears or overwrites a `pending_since` another turn wrote, and a head with no CI run never gets one (the missed CI start is #4455). The look moves no `look_again_at`, takes no review slot and no lane lock: the head stays in its queue, and the admission step decides whether it waits.
 
-So a failed read never clears or overwrites a `pending_since` another turn wrote, and a head with no CI run never gets one (the missed CI start is #4455). `Finished` leaves the row as it is for the admission step. The step takes no review slot and no lane lock: the head stays in its queue.
+**Admission.** `UseCase\AdmitToReviewLane\AdmitToReviewLane(freeSlots)` looks at every due head (`due(now)`) without any lock. `Domain\ReviewAdmission` then orders the heads it may take: `Finished` heads in queue order, then `Pending` heads whose `pending_since` is at least 30 minutes old, oldest first, so a slow pipeline is not starved. `NoRuns` and `Unread` never age in.
+
+Only then it tries the Symfony Lock `review-lane` without waiting. Holding it, it calls `takeForReview()` along that order until `freeSlots` heads are taken; a head replaced since its look is skipped, so its slot goes to the next head. It returns the taken heads.
+
+Afterwards every `Pending`, `NoRuns` or `Unread` head not taken gets `look_again_at` 30 seconds later, the first delay of the design's pending-aware re-checks (the backoff is not built). A finished head is never postponed. When the lock is busy, nothing is taken, and the first `freeSlots` heads of the order (the chosen ones) keep their time, so they are due for the next turn.
 
 Tests, on SQLite:
 
 - `tests/Core/Lanes/Infrastructure/ReviewLaneHeadsTest.php` (a second head replaces the first and resets its times, the same head keeps them, a head for a change in review is queued next, a replaced head is not taken, `pending_since` written only while empty, a replaced entry's turn leaves the newer one alone, also after pushes A, B, A).
 - `tests/Core/Lanes/Infrastructure/ReviewLaneHeadsRaceTest.php` (a competing insert forced between the update and the insert, taken by a review before the retry or left queued, and a queue that loses every attempt).
-- `tests/Core/Lanes/UseCase/LookAtQueuedHead/LookAtQueuedHeadTest.php` (a pending head, replayed from a recorded GitHub answer, goes back with a look-again time and holds nothing, an unreplaced cancelled run is pending, a queued run a newer green run replaced holds nothing, a head without runs still has no `pending_since` 30 minutes later, the forced order where one turn records pending and the other turn's read then fails, an answer about another head, finished CI).
+- `tests/Core/Lanes/UseCase/LookAtQueuedHead/LookAtQueuedHeadTest.php` (a pending head, replayed from a recorded GitHub answer, keeps its look-again time and holds nothing, an unreplaced cancelled run is pending, a queued run a newer green run replaced holds nothing, a head without runs still has no `pending_since` 30 minutes later, the forced order where one turn records pending and the other turn's read then fails, an answer about another head, finished CI).
+- `tests/Core/Lanes/Domain/ReviewAdmissionTest.php` (finished before pending, admitted at exactly 30 minutes, not one second earlier, never without runs or unread, oldest pending first, the chosen heads, which heads look again).
+- `tests/Core/Lanes/UseCase/AdmitToReviewLane/AdmitToReviewLaneTest.php` (on recorded GitHub answers and a `MockClock`: a finished head before one pending for 30 minutes, a head pending for 30 minutes admitted, a head without runs still not admitted 30 minutes later, a busy lane lock leaving the chosen head due, a pending head not taken getting a look-again time while the lock stays free during the read, two free slots both used, a head replaced between its look and its take freeing its slot, a head not yet due not read).
