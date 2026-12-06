@@ -61,17 +61,25 @@ final class InterruptedStepContractTest extends TestCase
         self::assertSame([], $this->ledger->kinds());
     }
 
-    public function testAStepIsResumedOnceForOneInterruptionAndAgainForANewOne(): void
+    public function testAStepIsResumedOnceForOneInterruptionHoweverOftenItIsPolled(): void
     {
         $this->steps->waiting = [new InterruptedStep('build-1', 'session-0b7e', 1)];
         $this->poll();
+        $this->poll();
+
+        self::assertSame([1], array_map(static fn (InterruptedStep $step): int => $step->interruption, $this->steps->resumed));
+        self::assertSame([LedgerEventKind::StepResumed], $this->ledger->kinds());
+    }
+
+    public function testAStepIsResumedAgainForANewInterruption(): void
+    {
+        $this->steps->waiting = [new InterruptedStep('build-1', 'session-0b7e', 1)];
         $this->poll();
 
         $this->steps->waiting = [new InterruptedStep('build-1', 'session-0b7e', 2)];
         $this->poll();
 
         self::assertSame([1, 2], array_map(static fn (InterruptedStep $step): int => $step->interruption, $this->steps->resumed));
-        self::assertSame([LedgerEventKind::StepResumed, LedgerEventKind::StepResumed], $this->ledger->kinds());
     }
 
     public function testTheResumeRowNamesTheStepItsSessionAndItsInterruption(): void
