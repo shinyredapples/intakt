@@ -41,6 +41,26 @@ final class JudgedRoundFindingsPageTest extends DashboardPageTestCase
         self::assertPageNamesNoRemovedTeamName($page);
     }
 
+    public function testARoundCheckedBeforeTheFindingTextWasKeptNamesNoRemovedTeamName(): void
+    {
+        $this->ledger->startRoundOf('feat/thing', 'round-1', 1);
+        $this->ledger->judgeMarksOnly('round-1', ['F1'], ['F2']);
+
+        $page = $this->browser->request('GET', '/reviews/round-1/record');
+
+        self::assertPageNamesNoRemovedTeamName($page);
+    }
+
+    public function testARoundCheckedBeforeTheFindingTextWasKeptWithNoMarksNamesNoRemovedTeamName(): void
+    {
+        $this->ledger->startRoundOf('feat/thing', 'round-1', 1);
+        $this->ledger->judgeMarksOnly('round-1', [], []);
+
+        $page = $this->browser->request('GET', '/reviews/round-1/record');
+
+        self::assertPageNamesNoRemovedTeamName($page);
+    }
+
     public function testAJudgedFindingIsACardWithItsSeverityChipFileAndLineAndTheCallInWords(): void
     {
         $this->ledger->startRoundOf('feat/thing', 'round-1', 1);

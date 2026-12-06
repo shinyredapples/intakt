@@ -4,10 +4,10 @@
     {% elseif reviewed.findings is empty and reviewed.dropped is empty and reviewed.findingTextRecorded %}
     <p class="muted">The reviewers reported no findings, so the Code reviewers' verdict step had nothing to mark.</p>
     {% elseif reviewed.findings is empty and reviewed.dropped is empty %}
-    <p class="muted">This round's findings were not recorded, because it was judged before Intakt kept them, and the Code reviewers' verdict step marked none to act on or follow up.</p>
+    <p class="muted">This round's findings were not recorded, because it was checked before Intakt kept them, and the Code reviewers' verdict step marked none to act on or follow up.</p>
     {% else %}
     {% if not reviewed.findingTextRecorded %}
-    <p class="muted">This round's findings were not recorded, because it was judged before Intakt kept them; only the ids the Code reviewers' verdict step marked are shown.</p>
+    <p class="muted">This round's findings were not recorded, because it was checked before Intakt kept them; only the ids the Code reviewers' verdict step marked are shown.</p>
     {% endif %}
     {% if reviewed.findings is not empty %}
     <ul class="finding-cards" aria-label="Findings of round {{ reviewed.round }}">

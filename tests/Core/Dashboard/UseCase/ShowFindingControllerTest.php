@@ -34,7 +34,15 @@ final class ShowFindingControllerTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/reviews/round-1/findings/F1');
 
         self::assertPageNamesNoRemovedTeamName($page);
-        self::assertSame('Code reviewers', $page->filter('.finding-judge .who-name')->text());
+    }
+
+    public function testAFindingPageAttributesItsDispositionToTheVerdictStep(): void
+    {
+        $this->givenAFindingToFix();
+
+        $page = $this->browser->request('GET', '/reviews/round-1/findings/F1');
+
+        self::assertSame("Code reviewers' verdict step", $page->filter('.finding-judge .who-name')->text());
     }
 
     public function testAFindingsPageLeadsWithItsUrgencyHeadlineAndPlace(): void
