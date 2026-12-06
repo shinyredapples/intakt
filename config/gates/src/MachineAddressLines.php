@@ -89,13 +89,9 @@ final readonly class MachineAddressLines
             return [];
         }
 
-        $paths = [];
-
-        foreach (array_unique([$this->text, $this->resolved()]) as $target) {
-            foreach ($this->pathsStartingIn($target, 0, []) as [$path]) {
-                $paths[] = 'machine path '.rtrim($path, '.,');
-            }
-        }
+        $targets = array_values(array_unique([$this->text, $this->resolved()]));
+        $starts = array_merge(...array_map(fn (string $target): array => $this->pathsStartingIn($target, 0, []), $targets));
+        $paths = array_map(static fn (array $start): string => 'machine path '.rtrim($start[0], '.,'), $starts);
 
         return [...$this->privateAddressesIn($this->text), ...array_values(array_unique($paths))];
     }
@@ -199,13 +195,9 @@ final readonly class MachineAddressLines
 
         foreach ($matches[0] as $index => [, $offset]) {
             [$path, $after] = $this->wholePathAt($line, $offset);
-            $closesEmphasis = null !== $matches['closing'][$index][0];
+            $ends = null === $matches['closing'][$index][0] || 1 === preg_match(self::EMPHASIS_OPENING, substr($line, 0, $offset));
 
-            if ($closesEmphasis && 1 !== preg_match(self::EMPHASIS_OPENING, substr($line, 0, $offset))) {
-                continue;
-            }
-
-            if ($this->startsAPath($line, $offset) && !isset($suffixes[$lineStart + $offset - 1])) {
+            if ($ends && $this->startsAPath($line, $offset) && !isset($suffixes[$lineStart + $offset - 1])) {
                 $starts[] = [$path, $after, substr($line, 0, $offset)];
             }
         }
