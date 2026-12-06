@@ -57,7 +57,7 @@ final readonly class InstanceDatabase
             $envelope = $this->decoded(is_string($row['body']) ? $row['body'] : throw new UnexpectedValueException('A queued message has a body that is not text.'), $this->headers($row['headers']));
             $message = $envelope->getMessage();
 
-            if ($message instanceof ReviewWithReviewer && $message->reviewerId === $reviewerId &&$envelope->last(RedeliveryStamp::class) instanceof StampInterface && $envelope->last(ErrorDetailsStamp::class)?->getExceptionClass() === $failure) {
+            if ($message instanceof ReviewWithReviewer && $message->reviewerId === $reviewerId && $envelope->last(RedeliveryStamp::class) instanceof StampInterface && $envelope->last(ErrorDetailsStamp::class)?->getExceptionClass() === $failure) {
                 return true;
             }
         }
