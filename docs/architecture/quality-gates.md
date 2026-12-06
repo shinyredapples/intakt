@@ -253,7 +253,7 @@ Only a class an attribute import loaded counts as declaring its routes. A run of
 
 The hook then loads the routes once, so a PHP route file may declare a function or class. Only when the kernel's own `boot()` already loaded a collection does it load them again through the wrapped `routing.loader`. An attribute import that reaches no wrapped `AttributeClassLoader` records nothing, so its routes count as configured and the gate refuses them (it fails closed).
 
-The hook records a later load than the one `debug:router` lists, so it also answers the name, order, path, host and defaults of each route it loaded, with every object replaced by a mark that matches anything, since an object is never serialized there. When they differ from the listed routes (a PHP route file required once, a branch on a static), the gate fails closed with `the routes the hook loaded differ from the routes the console lists`.
+The hook records a later load than the one `debug:router` lists, so it also answers the name, order, path, host and defaults of each route it loaded, with every object replaced by a mark that matches anything, since an object is never serialized there. When they differ from the listed routes (`RoutesTheHookLoaded`; a PHP route file required once, a branch on a static), the gate fails closed with `the routes the hook loaded differ from the routes the console lists`.
 
 A class that is not among them, such as an abstract one, is answered with no routes, so a config route that copies an attribute nobody imports is a finding.
 

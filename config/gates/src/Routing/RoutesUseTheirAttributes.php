@@ -192,12 +192,6 @@ final readonly class RoutesUseTheirAttributes
         };
     }
 
-    // Because a vendor controller is the vendor's to route, it passes, unless it takes the place of an attribute route, where moving it under a name of its own is the fix, not moving it into an attribute.
-    private function vendorReplacement(string $name): ?string
-    {
-        return in_array($name, $this->replacing, true) ? sprintf('Route "%s" is served by a vendor controller in place of the route an attribute import loaded under that name: give the vendor route a name of its own.', $name) : null;
-    }
-
     private function classIn(mixed $read): ?string
     {
         return is_array($read) && is_string($read['class'] ?? null) && is_array($read['routes'] ?? null) ? $read['class'] : null;
@@ -207,6 +201,12 @@ final readonly class RoutesUseTheirAttributes
     private function isOwn(string $class): bool
     {
         return 0 === strncasecmp($class, self::OWN_NAMESPACE, strlen(self::OWN_NAMESPACE));
+    }
+
+    // Because a vendor controller is the vendor's to route, it passes, unless it takes the place of an attribute route, where moving it under a name of its own is the fix, not moving it into an attribute.
+    private function vendorReplacement(string $name): ?string
+    {
+        return in_array($name, $this->replacing, true) ? sprintf('Route "%s" is served by a vendor controller in place of the route an attribute import loaded under that name: give the vendor route a name of its own.', $name) : null;
     }
 
     private function unloadable(string $name): string

@@ -6,9 +6,8 @@ namespace Intakt\Gates;
 
 use Intakt\Gates\Registration\CommandsRegisteredByAttribute;
 use Intakt\Gates\Routing\RouteNamesFollowUseCases;
+use Intakt\Gates\Routing\RoutesTheHookLoaded;
 use Intakt\Gates\Routing\RoutesUseTheirAttributes;
-use JsonException;
-use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
 final readonly class RegistrationGate implements RunsTheChangesCode
@@ -100,7 +99,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             $isPair = static fn (mixed $controller): bool => is_array($controller) && 2 === count($controller) && is_string($controller[0] ?? null) && is_string($controller[1] ?? null);
             $unnamed = array_filter($set, static fn (array $defaults): bool => !is_string($defaults['_controller']) && !$isPair($defaults['_controller']));
             $plain = static function (mixed $value) use (&$plain): mixed {
-                return is_object($value) ? OBJECT_MARK :(is_array($value) ? array_map($plain, $value) : $value);
+                return is_object($value) ? OBJECT_MARK : (is_array($value) ? array_map($plain, $value) : $value);
             };
             $listing = array_map(static fn (Route $route): array => [$route->getPath(), $route->getHost(), $plain($route->getDefaults())], $final->all());
             file_put_contents(%2$s, json_encode(['classes' => array_values(array_unique($classes)), 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'replaced' => array_map(strval(...), array_keys($replaced)), 'listing' => json_encode($listing, JSON_THROW_ON_ERROR)], JSON_THROW_ON_ERROR));
@@ -227,8 +226,6 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         });
 
         PHP;
-
-    private const string OBJECT = "\0object";
 
     private const string UNREADABLE = 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: ';
 
@@ -384,14 +381,14 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         }
 
         // Because --help describes the command instead of running it, the console loads no routes before the hook does.
-        $answer = $console->answerAtShutdown(str_replace('OBJECT_MARK', var_export(self::OBJECT, true), self::READ_IMPORTS), [$kernel], ['--help']);
+        $answer = $console->answerAtShutdown(str_replace('OBJECT_MARK', var_export(RoutesTheHookLoaded::OBJECT, true), self::READ_IMPORTS), [$kernel], ['--help']);
 
         if (is_string($answer)) {
             return $answer;
         }
 
         // Because the classes and replacements are recorded on a later load than the one the listed routes come from, a load that gives other routes (a PHP file required once, a branch on a static) fails closed.
-        if (!$this->listsTheSameRoutes($routes, $answer->listing ?? null)) {
+        if (!new RoutesTheHookLoaded($answer->listing ?? null)->areThoseListedIn($routes)) {
             return 'the routes the hook loaded differ from the routes the console lists, so which of them attribute imports loaded cannot be told';
         }
 
@@ -400,34 +397,6 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         $replaced = $this->stringsIn($answer->replaced ?? null);
 
         return in_array(null, [$classes, $unnamed, $replaced], true) ? 'the answer holds no list of imported classes, of routes that name no controller or of routes that replace an attribute route' : ['classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'replaced' => $replaced];
-    }
-
-    // Because the console lists what the routes it loaded first serve, while the hook records the classes and replacements of a later load, the two must name the same routes in the same order with the same path, host and defaults.
-    private function listsTheSameRoutes(RouteCollection $routes, mixed $listing): bool
-    {
-        try {
-            $loaded = is_string($listing) ? json_decode($listing, true, 512, JSON_THROW_ON_ERROR) : null;
-        } catch (JsonException) {
-            return false;
-        }
-
-        $listed = array_map(static fn (Route $route): array => [$route->getPath(), $route->getHost(), $route->getDefaults()], $routes->all());
-
-        return $this->matches($listed, $loaded);
-    }
-
-    // Because the hook never serializes an object, which may serialize to anything and differently in each run, an object it loaded matches whatever the console lists in its place.
-    private function matches(mixed $listed, mixed $loaded): bool
-    {
-        if (self::OBJECT === $loaded) {
-            return true;
-        }
-
-        if (!is_array($listed) || !is_array($loaded)) {
-            return $listed === $loaded;
-        }
-
-        return array_keys($listed) === array_keys($loaded) && array_all($listed, fn (mixed $value, int|string $key): bool => $this->matches($value, $loaded[$key]));
     }
 
     /**
