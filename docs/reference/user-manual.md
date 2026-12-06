@@ -123,7 +123,7 @@ An outage item stays only while the outage lasts: once a newer usage reading of 
 
 The newest reading counts by the time it was taken, not by when it was stored: an older reading that is stored late, after a newer one has cleared the outage, never replaces the newer one, so the item does not come back.
 
-Each item is a card with the Maintainer (a tortoise, with its name "Maintainer" written beside it) and these parts:
+An outage item is a card with the Maintainer (a tortoise, with its name "Maintainer" written beside it) and these parts:
 
 - A first line saying what waits ("No usage of account claude_code.main has been read since 2026-11-02 08:00 UTC").
 - A line with "All projects" (an outage concerns every project, so the project filter never hides it) and how long it has waited ("Waiting 2 h 5 min").
@@ -131,6 +131,15 @@ Each item is a card with the Maintainer (a tortoise, with its name "Maintainer" 
 - One button saying what happens next.
 
 The button opens the public status page of the account's provider (Anthropic's for Anthropic and Claude Code accounts, OpenAI's for OpenAI and Codex accounts) and says that it shows whether the provider reports trouble. Other providers have none, so their button reads "See the queue on the board" and says that it shows the build queue on the board (the board has no filter for one account).
+
+A hand-over item is a card with the Developer (a beaver, with its name "Developer" written beside it) and these parts:
+
+- A first line naming the task, its project and why it was handed over ("Issue 7 of alpha was handed over to you (review_cycles)").
+- A line with the project's name and how long it has waited.
+- What happens meanwhile (Intakt stopped working on the task, labelled the issue and commented once why; a person decides what happens next).
+- One button, "See the task on the board", which opens the board with the task's cards.
+
+A hand-over item leaves the page when the task is built again.
 
 Both add that the card leaves when readings return, because readings usually return by themselves. The octopus waits once at the top, beside how many things need you; a card has an amber edge. From 1100 pixels wide the button sits on the right of the words; on a narrower window everything is one column with the button last. When nothing waits, the page says **Nothing needs you**. Answering an item on the page itself comes later.
 
