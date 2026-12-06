@@ -115,6 +115,13 @@ final class FailedReviewJobTest extends KernelTestCase
         self::assertSame('the review job refused to run the reviewer', $reviewer->failure());
     }
 
+    public function testACliThatExitedCleanlyWithAnEmptyAnswerWhileOfflineStaysInterrupted(): void
+    {
+        $reviewer = $this->reviewedIn($this->endingWith(JobCause::Exited, "claude_code started\nclaude_code exited with 0\n"), Reachability::Offline);
+
+        self::assertSame(ReviewerState::Interrupted, $reviewer->state());
+    }
+
     public function testAFailingReviewJobIsGivenACheckoutOfTheExactHeadAndEgressToItsVendorOnly(): void
     {
         $this->reviewedIn($this->endingWith(JobCause::TimedOut, "claude_code started\n"));

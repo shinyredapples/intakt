@@ -30,7 +30,6 @@ final class ReviewJobFailureTest extends TestCase
         yield 'no CLI exit' => [ReviewJobFailure::withoutCliExit(Provider::ClaudeCode, []), 'the review job did not report how the reviewer\'s CLI exited'];
         yield 'ended' => [ReviewJobFailure::ended(Provider::ClaudeCode, 2, []), 'the review job failed after the reviewer\'s CLI may have run'];
         yield 'CLI failed' => [ReviewJobFailure::cliFailed(Provider::ClaudeCode, 1, []), 'the reviewer\'s CLI in the review job failed'];
-        yield 'unreadable answer' => [ReviewJobFailure::unreadableAnswer(Provider::ClaudeCode, []), 'the reviewer\'s CLI gave no answer the review job can read'];
     }
 
     #[DataProvider('failures')]
@@ -45,5 +44,10 @@ final class ReviewJobFailureTest extends TestCase
 
         self::assertStringContainsString(self::FROM_OUTSIDE, $failure->getMessage());
         self::assertStringNotContainsString(self::FROM_OUTSIDE, $failure->keySafeInWords());
+    }
+
+    public function testAnAnswerNobodyCanReadHasNoWordsOfItsOwnYet(): void
+    {
+        self::assertNull(ReviewJobFailure::unreadableAnswer(Provider::ClaudeCode, [])->keySafeInWords());
     }
 }

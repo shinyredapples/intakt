@@ -19,7 +19,7 @@ final class ReviewJobFailure extends RuntimeException implements ReportableFailu
      */
     private function __construct(
         string $message,
-        private readonly string $inWords,
+        private readonly ?string $inWords,
         // What the CLI reported before it failed, because those tokens were spent all the same; empty when it reported none or never ran.
         public readonly array $usage = [],
         public readonly ReviewJobStage $stage = ReviewJobStage::BeforeTheCli,
@@ -94,11 +94,11 @@ final class ReviewJobFailure extends RuntimeException implements ReportableFailu
      */
     public static function unreadableAnswer(Provider $provider, array $usage): self
     {
-        return new self(sprintf('The reviewer\'s CLI %s gave no answer the review job can read.', $provider->value), 'the reviewer\'s CLI gave no answer the review job can read', $usage, ReviewJobStage::AfterTheCli);
+        return new self(sprintf('The reviewer\'s CLI %s gave no answer the review job can read.', $provider->value), null, $usage, ReviewJobStage::AfterTheCli);
     }
 
     #[Override]
-    public function keySafeInWords(): string
+    public function keySafeInWords(): ?string
     {
         return $this->inWords;
     }
