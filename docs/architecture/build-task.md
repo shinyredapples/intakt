@@ -138,7 +138,7 @@ Only a passed `push` row of a run that goes on to the pull request step carries 
 - **Build job:** the tier comes from the routing rules as in step 4 (the task's labels, no paths, setback or escalation). Unlike the brief of `run()`, the brief carries the `Rework`, so `BuilderPrompt` adds the fenced act list, other reviews, failed check names and published text.
 - **End:** `BuildRun::stepsAfterTheTask()` leaves out `pull_request`, so the run ends at a passed `push` (`BuildTaskOutcome::$last` is `push`) and opens or updates no pull request. The forge shows the new head on the open pull request; its title and text stay as they are.
 
-The push is the plain fast-forward push of [The push step](#the-push-step): a branch that moved on the remote since the clone is refused at the pre-push check or the push, and nothing is forced.
+The hand-back check requires the sent-back head as its base: when the base it read is not exactly `<head>` (the branch moved, or was deleted and a mirror refresh pruned it), the step fails with `the branch <branch> is not on the sent-back head the rework was accepted for, so nothing is pushed` (`BuildTaskTest::testAReworkWhoseBranchWasDeletedAndPrunedFromTheMirrorBeforeTheHandBackCheckPushesNothingAndDoesNotRecreateTheBranch`). The push is then leased on the remote tip it read, which must be that head, and refused when the new head does not build on it (`git merge-base --is-ancestor`), so a moved or deleted branch is neither overwritten nor recreated, as [Branch push](branch-push.md) says.
 
 ## The parked-task record
 
