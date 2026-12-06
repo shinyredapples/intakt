@@ -78,12 +78,16 @@ final class MachineAddressLinesTest extends TestCase
         yield 'a path in Markdown emphasis' => ['Backups go to _/srv/backups_.', 'machine path /srv/backups_'];
         yield 'a path in strong Markdown emphasis' => ['__/opt/x__', 'machine path /opt/x__'];
         yield 'parent segments after a path in Markdown emphasis' => ['_/tmp/x/../../srv/example_', 'machine path /srv/example_'];
-        yield 'a bare root in Markdown emphasis' => ['The service directory is _/srv_.', 'machine path /srv_'];
-        yield 'a bare root in strong Markdown emphasis' => ['The home directory is __/home__.', 'machine path /home__'];
-        yield 'a bare root of an empty file authority in Markdown emphasis' => ['The service directory is _file:///srv_.', 'machine path /srv_'];
-        yield 'a bare root after a local file host in Markdown emphasis' => ['The service directory is _file://localhost/srv_.', 'machine path /srv_'];
-        yield 'a bare root after a local file host and a dot in Markdown emphasis' => ['The service directory is _file://localhost/./srv_.', 'machine path /srv_'];
-        yield 'a bare root after a name with a plus sign in Markdown emphasis' => ['The service directory is _/tmp/build+cache/../../srv_.', 'machine path /srv_'];
+        yield 'a bare root in Markdown emphasis' => ['The service directory is _/srv_.', 'machine path /srv'];
+        yield 'a bare root in strong Markdown emphasis' => ['The home directory is __/home__.', 'machine path /home'];
+        yield 'a bare root of an empty file authority in Markdown emphasis' => ['The service directory is _file:///srv_.', 'machine path /srv'];
+        yield 'a bare root after a local file host in Markdown emphasis' => ['The service directory is _file://localhost/srv_.', 'machine path /srv'];
+        yield 'a bare root after a local file host and a dot in Markdown emphasis' => ['The service directory is _file://localhost/./srv_.', 'machine path /srv'];
+        yield 'a bare root after a name with a plus sign in Markdown emphasis' => ['The service directory is _/tmp/build+cache/../../srv_.', 'machine path /srv'];
+        yield 'a bare root closing a Markdown emphasis phrase' => ['Open _the service directory /srv_ before restarting.', 'machine path /srv'];
+        yield 'a bare root closing a strong Markdown emphasis phrase' => ['Back up __the home directory /home__ first.', 'machine path /home'];
+        yield 'a bare root of an empty file authority closing a Markdown emphasis phrase' => ['Open _the service directory file:///srv_ before restarting.', 'machine path /srv'];
+        yield 'a bare root closing a Markdown emphasis phrase at the end of a line' => ['Backups live in _the add-on directory /opt_', 'machine path /opt'];
     }
 
     #[DataProvider('refusedPhpLines')]
@@ -127,7 +131,9 @@ final class MachineAddressLinesTest extends TestCase
         yield 'a longer directory name' => ['/rootfs, /root-ca and /homes/x'];
         yield 'a relative path' => ['tests/home/x and var/srv/x'];
         yield 'a relative path under names with underscores' => ['_build/srv/x, cache_/opt/x and my_dir/home/x'];
-        yield 'a root directory name with an underscore' => ['See `/srv_cache` and /opt_ for the working copy.'];
+        yield 'a root directory name with an underscore' => ['See `/srv_cache` for the working copy.'];
+        yield 'a bare root after a name ending in an underscore' => ['foo_/srv_'];
+        yield 'a bare root after a relative name in Markdown emphasis' => ['_docs/srv_'];
         yield 'the container home' => ['mkdir /home/ci'];
         yield 'a carriage return' => ["WORKDIR /home/ci\r\ndocs: 192.0.2.4\r"];
         yield 'the container home as a mount' => ['--tmpfs /home/ci'];
