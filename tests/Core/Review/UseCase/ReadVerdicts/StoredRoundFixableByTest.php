@@ -26,7 +26,7 @@ use Symfony\Component\Uid\UuidV7;
 #[CoversClass(StoredVerdicts::class)]
 final class StoredRoundFixableByTest extends KernelTestCase
 {
-    // As the stored serializer wrote a reviewer's verdict before the fixable-by value was renamed to developer (#4423).
+    // Kept as main's stored serializer wrote it, because the rows an install already holds say builder until #4423 renamed the value.
     private const string VERDICT_STORED_BEFORE_THE_RENAME = '{"verdict":"changes","findings":[{"id":"a","severity":"P2","file":"src\/A.php","line":7,"symbol":null,"text":"Broken.","fixable_by":"builder","repeat":false,"requirement":null,"evidence":null,"regression":false,"gate_gap":false,"title":null,"kind":null,"merged":[]}],"resolved":[],"follow_ups":[]}';
 
     private RoundFixture $fixture;
