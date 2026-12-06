@@ -45,9 +45,9 @@ flowchart TD
 - **Moving up when it struggles:** if the same check keeps failing or a reviewer keeps finding the same problem, the next attempt gets a stronger model.
 - **Measured, not guessed:** whether a job may start depends on the account's measured use, not on Intakt's estimate. A running job is never stopped just because the window is nearly full or the estimate was too low.
 
-  Three things end it: once past its allowance it makes no progress for a set time (no new content and no command of its own running, such as a test run), it reaches a ceiling (a few times its allowance, or 55 minutes), or the task reaches its total across all its attempts.
+  Past its allowance it ends after a set time without progress (no new content, no command of its own running, such as a test run), or at once when it repeats itself (one command, one error, or two actions in turn). A ceiling (a few times its allowance, or 55 minutes) or the task's total ends it too.
 
-  The last two catch a runaway the progress check misses, on a subscription too. A stopped build keeps its commits, so the next attempt or the Maintainer starts from them.
+  These two catch a runaway, on a subscription too. A stopped build keeps its commits, so the next attempt or the Maintainer starts from them.
 
   On an account that bills overage past the subscription, the guards that are lenient on a subscription turn strict: with no fresh usage reading, nothing new starts, a call already running past the ceiling is not let finish, and (planned) your spending cap applies if you set one.
 - **Why an account can show an old reading (planned):** now and then the AI company's latest answer about an account's use is missing or unusable. Intakt then shows the last good reading together with the time it was taken, so a "100% used" that is hours old, from before the window refilled, is plainly marked as old. If an answer simply leaves out a window, Intakt takes that window as not used yet, because the company leaves out windows that saw no use lately. An answer with no window at all counts as no reading.
@@ -86,7 +86,7 @@ The pull requests Intakt opened itself are handed over to it: the loop leaves th
 
 ## Several projects on one install
 
-Each project gets a **share** of the week, for example 70% and 30%. A project with nothing to build lends its share to the others; when it has work again, it goes first until it has caught up. For now a share orders only the build slots, counted in builds started, and a share of 0 keeps the project out of them. *(Planned:)* a share of 0 also pauses its reviews and open pull requests.
+Each project gets a **share** of the week, for example 70% and 30%. An urgent task gets a free build slot first. Otherwise a project with nothing to build lends its share to the others and, with work again, goes first until it has caught up. For now shares order only build slots, counted in builds started; a share of 0 keeps a project out. *(Planned:)* it also pauses its reviews and open pull requests.
 
 ## Where the money goes, and how to spend less
 

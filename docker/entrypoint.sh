@@ -175,6 +175,7 @@ web() {
 # Plain php, not frankenphp php-cli, until the SIGTERM probe of plan task T28 passes on FrankenPHP 1.13.4.
 # The limits end a consumer on purpose, so what it leaks is dropped; the loop below starts it again.
 # Quiet, because nothing tells when a consumer has printed its start banner, which then followed the dashboard address; Symfony still prints an error at quiet verbosity.
+# Several processes, not one with --concurrency (#2724): the issue's SIGTERM case failed (during a review the concurrent consumer still runs when the stop's grace ends, ConcurrentConsumerJourneyTest), so its rule keeps this form; a plain worker also finishes its running message first, so this is no regression, and --concurrency would add amphp/parallel to the image.
 async() {
     exec php bin/console messenger:consume async --memory-limit="${WORKER_MEMORY_CEILING_MB}M" --time-limit=3600 --quiet
 }

@@ -5,6 +5,24 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Job;
 
 use Closure;
+use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Build\Contract\BuildBrief;
+use Intakt\Core\Build\Contract\Decisions;
+use Intakt\Core\Build\Domain\BuildLimits;
+use Intakt\Core\Build\Domain\BuildProgress;
+use Intakt\Core\Build\Domain\BuildStopRule;
+use Intakt\Core\Build\Domain\BuildWatch;
+use Intakt\Core\Build\Domain\TaskSoFar;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
+use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
+use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
+use Intakt\Core\Build\UseCase\RunBuildJob\GitStream;
+use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
+use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
+use Intakt\Core\Build\UseCase\RunBuildJob\RunningBuildWatch;
+use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
+use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\EgressHosts;
 use Intakt\Core\Job\Contract\ImageVolumes;
@@ -97,6 +115,18 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(JobOutputRefused::class)]
 #[UsesClass(DockerEngineFailed::class)]
 #[UsesClass(JobEventNotRecorded::class)]
+#[UsesClass(RunningBuildWatch::class)]
+#[UsesClass(BuildStopRule::class)]
+#[UsesClass(BuildWatch::class)]
+#[UsesClass(BuildLimits::class)]
+#[UsesClass(BuildProgress::class)]
+#[UsesClass(TaskSoFar::class)]
+#[UsesClass(BuildJob::class)]
+#[UsesClass(BuildBrief::class)]
+#[UsesClass(BuildJobObserver::class)]
+#[UsesClass(BundleTrees::class)]
+#[UsesClass(IsolatedSessionLog::class)]
+#[UsesClass(RecordedBuildStops::class)]
 final class ContainerJobRunnerTest extends TestCase
 {
     private const int MEMORY = 512 * 1024 * 1024;
@@ -110,7 +140,7 @@ final class ContainerJobRunnerTest extends TestCase
     private FakeDockerEngine $engine;
     private InMemoryLedger $ledger;
     private InMemoryStore $locks;
-    /** @var list<array{int, list<string>}> */
+    /** @var list<array{0: int, 1: list<string>|null, 2?: bool}> */
     private array $looks = [];
 
     public function testAJobRunsWithAReadOnlyRootAndAWorkAreaOnTmpfs(): void
@@ -142,21 +172,21 @@ final class ContainerJobRunnerTest extends TestCase
 
     public function testInputsAreMountedReadOnlyAndTheOutputDirectoryIsTheOnlyWritableMount(): void
     {
-        $this->whenJobRuns($this->spec('build-1', [new JobInput('/srv/mirror/sample.git', '/input/repository')]));
+        $this->whenJobRuns($this->spec('build-1', [new JobInput('/data/mirror/sample.git', '/input/repository')]));
 
         $mounts = $this->mountsOf('build-1');
         self::assertSame([
-            ['Type' => 'bind', 'Source' => '/srv/mirror/sample.git', 'Target' => '/input/repository', 'ReadOnly' => true],
+            ['Type' => 'bind', 'Source' => '/data/mirror/sample.git', 'Target' => '/input/repository', 'ReadOnly' => true],
             ['Type' => 'bind', 'Source' => $this->root.'/build-1', 'Target' => '/output', 'ReadOnly' => false],
         ], $mounts);
     }
 
     public function testAKeptFolderIsMountedWritableAfterTheOutputDirectoryAndNamedInTheEnvironment(): void
     {
-        $this->whenJobRuns(new JobSpec(new JobId('install-1'), 'sample:latest', new JobCommand('true'), [], new JobLimits(self::MEMORY, 1.0, 60), JobEgress::none(), new JobKeptFolder('/srv/installs/1')));
+        $this->whenJobRuns(new JobSpec(new JobId('install-1'), 'sample:latest', new JobCommand('true'), [], new JobLimits(self::MEMORY, 1.0, 60), JobEgress::none(), new JobKeptFolder('/data/installs/1')));
 
         self::assertSame(
-            ['Type' => 'bind', 'Source' => '/srv/installs/1', 'Target' => '/kept', 'ReadOnly' => false],
+            ['Type' => 'bind', 'Source' => '/data/installs/1', 'Target' => '/kept', 'ReadOnly' => false],
             array_last($this->mountsOf('install-1')),
         );
         $environment = $this->engine->definitionOf('install-1')['Env'];
@@ -399,7 +429,7 @@ final class ContainerJobRunnerTest extends TestCase
         self::assertSame([30], array_column($this->looks, 0));
     }
 
-    public function testAWatchedJobWhoseRunningOutputTheRunnerWouldRefuseIsNotLookedAtAndNotSignalled(): void
+    public function testAWatchedJobWhoseRunningOutputTheRunnerWouldRefuseIsStillAskedAboutEveryThirtySecondsAndSignalledWhenItsWatcherAsks(): void
     {
         $this->engine->hang('build-1');
         $this->engine->windDownOnSignal('build-1');
@@ -408,14 +438,37 @@ final class ContainerJobRunnerTest extends TestCase
 
             return [0, false];
         });
+        $watcher = $this->watcherSaying(false, true);
 
         try {
-            $this->whenJobRuns($this->spec('build-1'), watcher: $this->watcherSaying(true));
+            $this->whenJobRuns($this->longSpec('build-1'), watcher: $watcher);
             self::fail('the output at the end must still be refused');
         } catch (JobOutputRefused) {
         }
 
-        self::assertSame([[], []], [$this->looks, $this->engine->signalsOf('build-1')]);
+        self::assertSame([[30, null], [60, null]], $this->looks);
+        self::assertSame([['SIGUSR1'], 1], [$this->engine->signalsOf('build-1'), $watcher->signalledTimes]);
+    }
+
+    public function testABuildWhoseRunningOutputIsRefusedAtEveryLookIsStoppedAtTheTimeCeilingOnTheMockClock(): void
+    {
+        $this->engine->hang('build-1');
+        $this->engine->windDownOnSignal('build-1');
+        $this->engine->behaveAs('build-1', static function (string $output): array {
+            symlink('/', $output.'/escape');
+
+            return [0, false];
+        });
+
+        try {
+            $this->whenJobRuns($this->longSpec('build-1'), watcher: $this->buildWatchWithACeilingOf(100));
+            self::fail('the output at the end must still be refused');
+        } catch (JobOutputRefused) {
+        }
+
+        self::assertSame([[30, null, false], [60, null, false], [90, null, false], [120, null, true]], $this->looks, 'The first look at or past the ceiling of 100 seconds is the one at 120.');
+        self::assertSame(['SIGUSR1'], $this->engine->signalsOf('build-1'));
+        self::assertFalse($this->engine->wasKilled('build-1'));
     }
 
     public function testAnImageThatDeclaresVolumesIsRefusedBeforeAContainerIsCreated(): void
@@ -717,7 +770,7 @@ final class ContainerJobRunnerTest extends TestCase
 
     public function testTheStartCheckRunsBeforeTheJobsCommandAndChecksItsInputs(): void
     {
-        $this->whenJobRuns($this->spec('build-1', [new JobInput('/srv/mirror/sample.git', '/input/repository')]));
+        $this->whenJobRuns($this->spec('build-1', [new JobInput('/data/mirror/sample.git', '/input/repository')]));
 
         $definition = $this->engine->definitionOf('build-1');
         self::assertIsArray($definition['Entrypoint']);
@@ -758,7 +811,7 @@ final class ContainerJobRunnerTest extends TestCase
     {
         $this->engine->jobStandardError('build-1', self::FAILED_INPUT_CHECK);
 
-        $this->whenJobRuns($this->spec('build-1', [new JobInput('/srv/mirror/sample.git', '/input/repository')]));
+        $this->whenJobRuns($this->spec('build-1', [new JobInput('/data/mirror/sample.git', '/input/repository')]));
 
         self::assertSame([LedgerEventKind::JobStartCheckFailed, LedgerEventKind::JobEnded], $this->ledger->kinds());
         self::assertSame(['job' => 'build-1', 'check' => 'input', 'reason' => '/input/repository is not readable'], $this->ledger->payloads()[0]);
@@ -773,7 +826,7 @@ final class ContainerJobRunnerTest extends TestCase
             return [0, false];
         });
 
-        $this->whenJobRuns($this->spec('build-1', [new JobInput('/srv/mirror/sample.git', '/input/repository')]));
+        $this->whenJobRuns($this->spec('build-1', [new JobInput('/data/mirror/sample.git', '/input/repository')]));
 
         self::assertSame([LedgerEventKind::JobStartCheckFailed, LedgerEventKind::JobEnded], $this->ledger->kinds());
         self::assertSame('input', $this->ledger->payloads()[0]['check'] ?? null);
@@ -783,7 +836,7 @@ final class ContainerJobRunnerTest extends TestCase
     {
         $this->engine->jobStandardError('build-1', self::FAILED_INPUT_CHECK."intakt-start-check: full mode\n");
 
-        $this->whenJobRuns($this->spec('build-1', [new JobInput('/srv/mirror/sample.git', '/input/repository')]));
+        $this->whenJobRuns($this->spec('build-1', [new JobInput('/data/mirror/sample.git', '/input/repository')]));
 
         self::assertSame([LedgerEventKind::JobStartCheckFailed, LedgerEventKind::JobEnded], $this->ledger->kinds());
         self::assertSame(['job' => 'build-1', 'check' => 'input', 'reason' => '/input/repository is not readable'], $this->ledger->payloads()[0]);
@@ -1084,14 +1137,14 @@ final class ContainerJobRunnerTest extends TestCase
     {
         $started = $this->engine->clock->now()->getTimestamp();
 
-        return new class(array_values($answers), function (JobOutput $soFar) use ($started): void {
-            $this->looks[] = [$this->engine->clock->now()->getTimestamp() - $started, $this->namesOf($soFar)];
+        return new class(array_values($answers), function (?JobOutput $soFar) use ($started): void {
+            $this->looks[] = [$this->engine->clock->now()->getTimestamp() - $started, $soFar instanceof JobOutput ? $this->namesOf($soFar) : null];
         }) implements JobWatcher {
             public int $signalledTimes = 0;
 
             /**
-             * @param list<bool>               $answers
-             * @param Closure(JobOutput): void $record
+             * @param list<bool>                $answers
+             * @param Closure(?JobOutput): void $record
              */
             public function __construct(private array $answers, private readonly Closure $record)
             {
@@ -1104,9 +1157,63 @@ final class ContainerJobRunnerTest extends TestCase
                 return count($this->answers) > 1 ? array_shift($this->answers) : (bool) array_first($this->answers);
             }
 
+            public function shouldWindDownSeeingNothing(): bool
+            {
+                ($this->record)(null);
+
+                return count($this->answers) > 1 ? array_shift($this->answers) : (bool) array_first($this->answers);
+            }
+
             public function signalled(): void
             {
                 ++$this->signalledTimes;
+            }
+        };
+    }
+
+    // The build's own watch on the engine's clock, so the time limits are the ones a build has; each look is recorded with the watch's answer.
+    private function buildWatchWithACeilingOf(int $seconds): JobWatcher
+    {
+        $started = $this->engine->clock->now()->getTimestamp();
+        $job = new BuildJob('demo', $this->root, 'task', new BuildBrief('task', new Decisions(), null), Tier::Standard, 'intakt-job-demo:1', new TaskSoFar(0, 0));
+        $watch = new RunningBuildWatch(
+            $job,
+            new BuildLimits(10, 600, 1000, 10000, 9000, $seconds),
+            new BuildStopRule($this->engine->clock),
+            new RecordedBuildStops(),
+            new IsolatedSessionLog(__DIR__.'/../../../vendor/autoload.php'),
+            new BuildJobObserver($this->engine->clock, new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())),
+        );
+
+        return new readonly class($watch, function (?JobOutput $soFar, bool $windDown) use ($started): void {
+            $this->looks[] = [$this->engine->clock->now()->getTimestamp() - $started, $soFar instanceof JobOutput ? $this->namesOf($soFar) : null, $windDown];
+        }) implements JobWatcher {
+            /**
+             * @param Closure(?JobOutput, bool): void $record
+             */
+            public function __construct(private RunningBuildWatch $watch, private Closure $record)
+            {
+            }
+
+            public function shouldWindDown(JobOutput $soFar): bool
+            {
+                $windDown = $this->watch->shouldWindDown($soFar);
+                ($this->record)($soFar, $windDown);
+
+                return $windDown;
+            }
+
+            public function shouldWindDownSeeingNothing(): bool
+            {
+                $windDown = $this->watch->shouldWindDownSeeingNothing();
+                ($this->record)(null, $windDown);
+
+                return $windDown;
+            }
+
+            public function signalled(): void
+            {
+                $this->watch->signalled();
             }
         };
     }

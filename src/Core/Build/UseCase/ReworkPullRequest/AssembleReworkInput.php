@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
-use Intakt\Core\Build\Contract\BuildBrief;
-use Intakt\Core\Build\Contract\Decisions;
 use Intakt\Core\Build\Contract\FailedCheck;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -19,11 +17,12 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadReviews;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 
-// Reads and records only, because starting the job and pushing are a later part (#4395, D5); the input is the task, the act list of the latest judged round of the head, other reviewers' texts of the head and the names of the failed checks (#4395, D2).
+// Reads and records only, because the rework run builds and pushes (#4396); the input is the task, the head's act list, other reviews, failed check names (#4395, D2) and the branch.
 final readonly class AssembleReworkInput
 {
     public function __construct(
         private TaskOfChange $tasks,
+        private BranchOfChange $branches,
         private HeadActList $actLists,
         private HeadReviews $reviews,
         private ChangeTexts $texts,
@@ -40,14 +39,14 @@ final readonly class AssembleReworkInput
      * @throws ForgeRateLimited
      * @throws ReworkInputNotAssembled
      */
-    public function assemble(ReworkRequest $request, OpenChange $change, array $failedChecks): BuildBrief
+    public function assemble(ReworkRequest $request, OpenChange $change, array $failedChecks): ReworkInput
     {
         $rework = $this->reworkOf($request, $change, $failedChecks);
-        $brief = new BuildBrief($this->tasks->textOf($request, $change), new Decisions(), $rework);
+        $input = new ReworkInput($this->tasks->taskOf($request, $change), $this->branches->branchOf($request, $change), $rework, $change->head->hash);
 
         $this->record($request, $change, $rework);
 
-        return $brief;
+        return $input;
     }
 
     /**

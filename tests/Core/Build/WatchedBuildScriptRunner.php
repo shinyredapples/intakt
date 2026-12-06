@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Build;
 
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEnd;
+use Intakt\Core\Job\Contract\JobOutput;
 use Intakt\Core\Job\Contract\JobOutputRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
@@ -22,10 +23,12 @@ final class WatchedBuildScriptRunner implements JobRunner
 {
     private const string SCRIPT = __DIR__.'/../../../docker/job/build.sh';
 
-    private const string COMMITTED = '/\A[0-9a-f]{40}\nidle\n\z/';
+    private const string COMMITTED = '/\A[0-9a-f]{40}\nidle\n(?:(?:call|result|error) [0-9a-f]{40}\n)*\z/';
 
     /** @var list<bool> */
     public array $looks = [];
+
+    public int $refusedLooks = 0;
 
     private ?Process $script = null;
 
@@ -82,21 +85,21 @@ final class WatchedBuildScriptRunner implements JobRunner
         return $this->script;
     }
 
-    // True once the watcher asked to wind down, because the script was then signalled and only its end is left to wait for.
+    // True once the watcher asked to wind down, because the script was then signalled and only its end is left to wait for; a refused output is still a look, as the runner takes it.
     private function lookedAt(JobWatcher $watcher, JobOutputDirectories $outputs, string $output): bool
     {
         try {
             $soFar = $outputs->read($output);
         } catch (JobOutputRefused) {
-            return false;
+            $soFar = null;
         }
 
-        if (1 !== preg_match(self::COMMITTED, $soFar->contents('progress') ?? '')) {
+        if (1 !== preg_match(self::COMMITTED, $this->reportIn($soFar, $output))) {
             return false;
         }
 
         $this->clock->sleep($this->secondsPerLook);
-        $this->looks[] = $windDown = $watcher->shouldWindDown($soFar);
+        $this->looks[] = $windDown = $this->asks($watcher, $soFar);
 
         if ($windDown) {
             $this->script?->signal(SIGUSR1);
@@ -104,5 +107,28 @@ final class WatchedBuildScriptRunner implements JobRunner
         }
 
         return $windDown;
+    }
+
+    // A refused output's report is read past the runner's bounds, because its look must still come after the commit as a readable one does; the watcher never sees it.
+    private function reportIn(?JobOutput $soFar, string $output): string
+    {
+        if ($soFar instanceof JobOutput) {
+            return $soFar->contents('progress') ?? '';
+        }
+
+        $report = is_file($output.'/progress') ? file_get_contents($output.'/progress') : false;
+
+        return false === $report ? '' : $report;
+    }
+
+    private function asks(JobWatcher $watcher, ?JobOutput $soFar): bool
+    {
+        if ($soFar instanceof JobOutput) {
+            return $watcher->shouldWindDown($soFar);
+        }
+
+        ++$this->refusedLooks;
+
+        return $watcher->shouldWindDownSeeingNothing();
     }
 }

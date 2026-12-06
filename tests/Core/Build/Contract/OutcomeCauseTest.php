@@ -13,7 +13,17 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(OutcomeCause::class)]
 final class OutcomeCauseTest extends TestCase
 {
+    #[TestWith([OutcomeCause::ReviewCycles, 'review_cycles'])]
+    #[TestWith([OutcomeCause::ProtectedPaths, 'protected_paths'])]
+    public function testTheReviewAndOwnerCausesKeepTheirStoredValue(OutcomeCause $cause, string $stored): void
+    {
+        self::assertSame($stored, $cause->value);
+    }
+
     #[TestWith([BuildStopCause::NoProgress, OutcomeCause::NoProgress])]
+    #[TestWith([BuildStopCause::RepeatedCommand, OutcomeCause::NoProgress])]
+    #[TestWith([BuildStopCause::RepeatedError, OutcomeCause::NoProgress])]
+    #[TestWith([BuildStopCause::AlternatingActions, OutcomeCause::NoProgress])]
     #[TestWith([BuildStopCause::RunawayCeiling, OutcomeCause::Ceiling])]
     #[TestWith([BuildStopCause::PerTaskTotal, OutcomeCause::Ceiling])]
     public function testAStopCauseMapsToTheCauseOfTheOutcomeItEnded(BuildStopCause $stop, OutcomeCause $expected): void

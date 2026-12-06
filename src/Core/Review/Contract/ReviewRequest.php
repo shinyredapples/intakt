@@ -14,6 +14,8 @@ final readonly class ReviewRequest
         public ReviewerConversation $conversation,
         // Only a round's reviewer step has one, because only its step stores the id and can resume it.
         public ?AgentSession $agentSession = null,
+        // Null on an install without a container engine, because such an install reviews in the app's own process.
+        public ?JobReview $job = null,
     ) {
     }
 }

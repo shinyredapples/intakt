@@ -32,10 +32,10 @@ final readonly class BuildWatch
         return clone($this, ['latest' => $progress]);
     }
 
-    // A look whose output was refused keeps the idle time running and forgets a reported running check, because that report can no longer be confirmed.
+    // A look whose output was refused keeps the idle time running and forgets a reported running check and the reported tool steps, because neither can be confirmed any more: steps kept without the check that ruled them out could stop a long test run.
     #[NoDiscard]
     public function seeingNothing(): self
     {
-        return clone($this, ['latest' => $this->latest->withNoCheckRunning()]);
+        return clone($this, ['latest' => $this->latest->unconfirmed()]);
     }
 }

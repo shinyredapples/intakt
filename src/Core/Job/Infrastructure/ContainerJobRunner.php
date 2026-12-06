@@ -62,21 +62,26 @@ final readonly class ContainerJobRunner implements JobRunner
         }
     }
 
-    // A running job's output that the runner would refuse is no look at all, because the job writes it and the refusal at its end still applies.
     /**
      * @param Closure(): bool $signal
      */
     private function lookAt(JobWatcher $watcher, string $directory, Closure $signal): void
     {
+        if ($this->asks($watcher, $directory) && $signal()) {
+            $watcher->signalled();
+        }
+    }
+
+    // A running job's output that the runner would refuse is still a look, because the job writes it and must not escape the watcher's clock that way; the refusal at its end still applies.
+    private function asks(JobWatcher $watcher, string $directory): bool
+    {
         try {
             $soFar = $this->outputs->read($directory);
         } catch (JobOutputRefused) {
-            return;
+            return $watcher->shouldWindDownSeeingNothing();
         }
 
-        if ($watcher->shouldWindDown($soFar) && $signal()) {
-            $watcher->signalled();
-        }
+        return $watcher->shouldWindDown($soFar);
     }
 
     // Recorded with its reason, so a job that ran in its reduced mode is never taken for one that could do everything it was told.

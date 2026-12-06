@@ -29,7 +29,13 @@ final readonly class BuildStopRule
         return $watch->seeing($progress, $this->clock->now());
     }
 
-    // In this order, because several causes can apply at once and only the first is recorded.
+    #[NoDiscard]
+    public function observeNothing(BuildWatch $watch): BuildWatch
+    {
+        return $watch->seeingNothing();
+    }
+
+    // In this order, because several causes can apply at once and only the first is recorded; a stuck pattern needs no idle time, and a running check rules it out, because a long test run is progress.
     #[NoDiscard]
     public function stopCause(BuildWatch $watch): ?BuildStopCause
     {
@@ -39,8 +45,7 @@ final readonly class BuildStopRule
             $this->reachedTheTaskTotal($watch, $now) => BuildStopCause::PerTaskTotal,
             $this->reachedTheCeiling($watch, $now) => BuildStopCause::RunawayCeiling,
             $this->isUnderItsAllowance($watch), $watch->latest->checkRunning => null,
-            $this->isIdlePastTheLimit($watch, $now) => BuildStopCause::NoProgress,
-            default => null,
+            default => $watch->latest->steps->stuckPattern() ?? $this->idleCause($watch, $now),
         };
     }
 
@@ -62,9 +67,9 @@ final readonly class BuildStopRule
         return $watch->latest->tokensUsed < $watch->limits->allowanceTokens;
     }
 
-    private function isIdlePastTheLimit(BuildWatch $watch, DateTimeImmutable $now): bool
+    private function idleCause(BuildWatch $watch, DateTimeImmutable $now): ?BuildStopCause
     {
-        return $this->secondsBetween($watch->lastProgressAt, $now) >= $watch->limits->idleSeconds;
+        return $this->secondsBetween($watch->lastProgressAt, $now) >= $watch->limits->idleSeconds ? BuildStopCause::NoProgress : null;
     }
 
     // Whole seconds from Unix timestamps and microseconds in integers, because a zone's local time can gain an hour when daylight saving time ends, and floats round a difference of exactly a limit to just below it.

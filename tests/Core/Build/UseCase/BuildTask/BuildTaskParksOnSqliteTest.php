@@ -310,6 +310,9 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
     }
 
     #[TestWith([BuildStopCause::NoProgress])]
+    #[TestWith([BuildStopCause::RepeatedCommand])]
+    #[TestWith([BuildStopCause::RepeatedError])]
+    #[TestWith([BuildStopCause::AlternatingActions])]
     #[TestWith([BuildStopCause::RunawayCeiling])]
     #[TestWith([BuildStopCause::PerTaskTotal])]
     public function testAStoppedBuildJobIsStoredWithItsStopCauseInTheBuildJobLedgerRow(BuildStopCause $cause): void
@@ -487,6 +490,24 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         self::assertStringContainsString('"step":"build_job","outcome":"passed","failure":null,"stop_cause":"runaway_ceiling","cause":"ceiling"', $payload);
     }
 
+    public function testABuildScriptWhoseRunningOutputIsRefusedAtEveryLookIsStillStoppedAtTheRunawayCeilingAndStoredWithTheCause(): void
+    {
+        // The link stands in the place of question.json before the commit, so every look after the commit is refused; build.sh removes that name at the end, so the output handed back is read and its stop line confirms the stop.
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+
+        [$looks, $payload, $refused] = $this->buildJobRowOfAWatchedScript(<<<'SH'
+            ln -s / "$INTAKT_JOB_OUTPUT/question.json"
+            echo 'built' > built.txt
+            git add built.txt
+            git commit --quiet -m 'feat: build the task'
+            printf 'feat: build the task\n' > PR.md
+            exec sleep 120
+            SH);
+
+        self::assertSame([[false, false, false, true], 4], [$looks, $refused]);
+        self::assertStringContainsString('"step":"build_job","outcome":"passed","failure":null,"stop_cause":"runaway_ceiling"', $payload);
+    }
+
     public function testABuildScriptWhoseEarlierJobsInTheLedgerAndItsOwnTimeReachTheTaskTotalIsStoppedWhateverItsUsageSays(): void
     {
         // Two earlier runs whose clone passed and that have no build_job row count as two full sessions, so 2000 seconds of this one reach the total of 8000.
@@ -506,6 +527,50 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
 
         self::assertSame([false, true], $looks);
         self::assertStringContainsString('"step":"build_job","outcome":"passed","failure":null,"stop_cause":"per_task_total","cause":"ceiling","usage":{"reading":"read","input_tokens":1,', $payload);
+    }
+
+    public function testABuildScriptThatRepeatsACommandWithTheSameResultIsStoppedAtItsFirstLookAndStoredWithTheCause(): void
+    {
+        [$looks, $payload] = $this->buildJobRowOfAStuckScript(array_fill(0, 4, ['bin/check --fast', 'FAILURES! Tests: 3, Failures: 1.', false]));
+
+        self::assertSame([true], $looks);
+        self::assertStringContainsString('"step":"build_job","outcome":"passed","failure":null,"stop_cause":"repeated_command","cause":"no_progress"', $payload);
+    }
+
+    public function testABuildScriptThatRepeatsAnErrorIsStoppedAtItsFirstLookAndStoredWithTheCause(): void
+    {
+        [$looks, $payload] = $this->buildJobRowOfAStuckScript([
+            ['composer instal', 'Command "instal" is not defined.', true],
+            ['composer instal --no-scripts', 'Command "instal" is not defined.', true],
+            ['composer instal --quiet', 'Command "instal" is not defined.', true],
+        ]);
+
+        self::assertSame([true], $looks);
+        self::assertStringContainsString('"step":"build_job","outcome":"passed","failure":null,"stop_cause":"repeated_error","cause":"no_progress"', $payload);
+    }
+
+    public function testABuildScriptThatAlternatesTwoActionsIsStoppedAtItsFirstLookAndStoredWithTheCause(): void
+    {
+        $stash = ['git stash', 'Saved working directory', false];
+        $pop = ['git stash pop', 'Dropped refs/stash@{0}', false];
+        [$looks, $payload] = $this->buildJobRowOfAStuckScript([$stash, $pop, $stash, $pop, $stash, $pop]);
+
+        self::assertSame([true], $looks);
+        self::assertStringContainsString('"step":"build_job","outcome":"passed","failure":null,"stop_cause":"alternating_actions","cause":"no_progress"', $payload);
+    }
+
+    public function testABuildScriptThatRunsDifferentCommandsIsNotStoppedBeforeItsIdleTime(): void
+    {
+        [$looks, $payload] = $this->buildJobRowOfAStuckScript([
+            ['bin/check --fast', 'FAILURES! Tests: 3, Failures: 1.', false],
+            ['vendor/bin/phpunit tests/OneTest.php', 'OK (1 test)', false],
+            ['bin/check --fast', 'FAILURES! Tests: 3, Failures: 1.', false],
+            ['git commit -m fix', '[task 1a2b3c] fix', false],
+        ]);
+
+        // The first look shows the commit, so the idle limit of 600 seconds counts from it and is reached at the 21st look.
+        self::assertSame([...array_fill(0, 20, false), true], $looks);
+        self::assertStringContainsString('"stop_cause":"no_progress","cause":"no_progress"', $payload);
     }
 
     protected function setUp(): void
@@ -557,12 +622,60 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
 
     // Each look moves the clock on by 1000 seconds; the stopped session's commit must come back in the bundle, and the build_job row is read from the SQLite ledger.
     /**
-     * @return array{list<bool>, string}
+     * @return array{list<bool>, string, int}
      */
     private function buildJobRowOfAWatchedScript(string $cli): array
     {
         $history = new BuildHistory();
         $runner = new WatchedBuildScriptRunner($history, $cli, $this->clock, 1000);
+        $checks = self::createStub(HandBackChecks::class);
+        $checks->method('check')->willReturn(new RefusedHandBack(HandBackRefusal::Unreadable));
+
+        try {
+            (void) $this->buildTask(
+                runner: $runner,
+                checks: $checks,
+            )->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
+
+            self::assertStringContainsString("claude stopped by the orchestrator, its commits are kept\n", (string) file_get_contents($history->folder.'/output/build.log'));
+            $history->inMirror('fetch', '--quiet', $history->folder.'/output/'.RunBuildJob::BUNDLE, 'refs/heads/task:refs/heads/fetched');
+            self::assertSame('built', $history->inMirror('show', 'refs/heads/fetched:built.txt'));
+        } finally {
+            $history->remove();
+        }
+
+        $payload = $this->connection()->fetchOne("SELECT payload FROM ledger_event WHERE kind = 'build_step_ended' AND payload LIKE '%\"step\":\"build_job\"%'");
+        self::assertIsString($payload);
+
+        return [$runner->looks, $payload, $runner->refusedLooks];
+    }
+
+    // The CLI writes its tool steps as valid stream JSON, as the CLI's stream does, each message with its own ids and usage, and commits only once the progress report holds all of them, so the first look already sees them; each look moves the clock on by 30 seconds, far inside the idle limit of 600, and the 10 tokens of each message pass the allowance.
+    /**
+     * @param list<array{string, string, bool}> $steps
+     *
+     * @return array{list<bool>, string}
+     */
+    private function buildJobRowOfAStuckScript(array $steps): array
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+        $records = '';
+        foreach ($steps as $at => [$command, $result, $failed]) {
+            $call = ['type' => 'assistant', 'message' => ['id' => 'msg_0'.$at, 'type' => 'message', 'role' => 'assistant', 'content' => [['type' => 'tool_use', 'id' => 'toolu_0'.$at, 'name' => 'Bash', 'input' => ['command' => $command, 'description' => 'Attempt '.$at]]], 'usage' => ['input_tokens' => 9, 'output_tokens' => 1, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0]], 'session_id' => '5e55', 'uuid' => 'a'.$at];
+            $answer = ['type' => 'user', 'message' => ['role' => 'user', 'content' => [['tool_use_id' => 'toolu_0'.$at, 'type' => 'tool_result', 'content' => $result, 'is_error' => $failed]]], 'session_id' => '5e55', 'uuid' => 'b'.$at];
+            $records .= sprintf("printf '%%s\\n' %s %s\n", escapeshellarg(json_encode($call, JSON_THROW_ON_ERROR)), escapeshellarg(json_encode($answer, JSON_THROW_ON_ERROR)));
+        }
+        $lines = 1 + 2 * count($steps);
+        $history = new BuildHistory();
+        $runner = new WatchedBuildScriptRunner($history, <<<SH
+            {$records}
+            until [ "\$(grep -c . "\$INTAKT_JOB_OUTPUT/progress" 2> /dev/null)" = {$lines} ]; do sleep 0.1; done
+            echo 'built' > built.txt
+            git add built.txt
+            git commit --quiet -m 'feat: build the task'
+            printf 'feat: build the task\\n' > PR.md
+            exec sleep 120
+            SH, $this->clock, 30);
         $checks = self::createStub(HandBackChecks::class);
         $checks->method('check')->willReturn(new RefusedHandBack(HandBackRefusal::Unreadable));
 
