@@ -270,9 +270,13 @@ These classes replace the listed ones, and when one differs, a last `debug:route
 
 A route of an `Intakt\` class passes only when an attribute class loader made it and the attribute routes of its class hold one with the same name, the same path and the same method (compared without regard to case). Anything else could not be verified as an attribute route: config registers or replaces it, or a factory returns a class no import loaded. The finding names the route and its class, and says what to do for either cause.
 
-Which routes an attribute class loader made is answered by the `READ_IMPORTS` run. The hook boots the kernel untouched, because a kernel's own `boot()` may expect no container yet. Then it wraps every `AttributeClassLoader` among the routing loaders, also the one inside each `AttributeFileLoader` and `AttributeDirectoryLoader`, so the wrapper records each route object it returns. Every listed route that is not one of those objects is answered by name as configured. An attribute import that reaches no wrapped `AttributeClassLoader` makes its routes count as configured, so the gate refuses them (it fails closed).
+Which routes an attribute class loader made is answered by the `READ_IMPORTS` run. The hook boots the kernel untouched, because a kernel's own `boot()` may expect no container yet. Then it wraps every `AttributeClassLoader` among the routing loaders, also the one inside each `AttributeFileLoader` and `AttributeDirectoryLoader`, so the wrapper records each route object it returns.
 
-When the boot already loaded the routes (a kernel or bundle that loads them while it boots), the hook keeps that collection and drops it from the router, so the router loads it again through the wrappers. The hook compares the two: the same route names, and for each route the same path, defaults, requirements, options, host, schemes, HTTP methods and condition. The gate then compares the path, host and defaults of each route it loaded with the `debug:router` listing it judges, since the console's own kernel booted first in that process and may have loaded other routes.
+Every listed route that is not one of those objects is answered by name as configured. An attribute import that reaches no wrapped `AttributeClassLoader` makes its routes count as configured, so the gate refuses them (it fails closed).
+
+When the boot already loaded the routes (a kernel or bundle that loads them while it boots), the hook keeps that collection and drops it from the router, so the router loads it again through the wrappers. The hook compares the two: the same route names, and for each route the same path, defaults, requirements, options, host, schemes, HTTP methods and condition.
+
+The gate then compares the path, host and defaults of each route it loaded with the `debug:router` listing it judges, since the console's own kernel booted first in that process and may have loaded other routes.
 
 The hook describes its routes with FrameworkBundle's `JsonDescriptor`, which `debug:router` uses, so an enum default reads as it does in the listing. A controller that names no class and method is described as `null` on both sides, because serializing it could call it.
 
@@ -284,7 +288,7 @@ The routes "x" differ between loads of the route collection (the console's listi
 
 The second load runs each PHP route file again in one process, so a route file that declares a function or class fails with PHP's `Cannot redeclare` error, which the gate's finding repeats. Write such a file so it loads twice: guard the function with `function_exists`, or use a closure or a class in its own autoloaded file. This happens only in a kernel that loads its routes while it boots.
 
-It repeats neither the path nor the method, because the console lists both with their parameters resolved and a value may be a secret:
+The finding for a route that cannot be verified repeats neither the path nor the method, because the console lists both with their parameters resolved and a value may be a secret:
 
 ```
 Route "x" of <Class> could not be verified as an attribute route: no route that a #[Route] of a class an attribute import loaded declares has its name, path and method, or config replaces that route. If config registers or replaces the route, remove it there and declare #[Route(name: 'x')] on the controller method; if a factory returns this class, register the class itself as a controller with #[Route].
@@ -297,7 +301,9 @@ A route whose class the console cannot load gets a finding that asks for an exis
 - an unresolved name outside `Intakt\`, such as an unknown service ID;
 - a route without a `_controller` default.
 
-A config route that replaces an imported attribute route under its name is refused, whatever it repeats or changes (defaults, requirements, host, condition or HTTP methods), because Symfony keeps one route per name and only the route object the attribute loader made shows the attribute's own properties. An attribute import with a `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own, also when a config route replaces its route under the attribute's bare path or name.
+A config route that replaces an imported attribute route under its name is refused, whatever it repeats or changes (defaults, requirements, host, condition or HTTP methods), because Symfony keeps one route per name and only the route object the attribute loader made shows the attribute's own properties.
+
+An attribute import with a `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own, also when a config route replaces its route under the attribute's bare path or name.
 
 An import changes the routes the attribute loader made in place, so a host, condition, HTTP method or default that an attribute import adds is not judged, except a host that holds `{_controller}`, which is refused as above.
 
