@@ -14,6 +14,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
+use Symfony\Component\Serializer\Exception\ExceptionInterface;
 use Symfony\Component\Serializer\Normalizer\AbstractNormalizer;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 
@@ -75,6 +76,48 @@ final class StoredFindingNormalizerTest extends TestCase
 
         self::assertArrayNotHasKey('judge_note', $normalized);
         self::assertSame(['F2'], $normalized['merged']);
+    }
+
+    public function testAStoredFindingFixableByBuilderLoadsAsFixableByTheDeveloper(): void
+    {
+        self::assertSame(FixableBy::Developer, $this->read('builder')->fixable_by);
+    }
+
+    public function testAStoredFindingFixableByDeveloperLoadsAsFixableByTheDeveloper(): void
+    {
+        self::assertSame(FixableBy::Developer, $this->read('developer')->fixable_by);
+    }
+
+    public function testAStoredFindingFixableByTheOwnerStaysFixableByTheOwner(): void
+    {
+        self::assertSame(FixableBy::Owner, $this->read('owner')->fixable_by);
+    }
+
+    public function testAStoredBuilderRowWrittenAgainStillSaysBuilder(): void
+    {
+        $written = StoredSerializerFactory::create()->serialize($this->read('builder'), JsonEncoder::FORMAT);
+
+        self::assertStringContainsString('"fixable_by":"builder"', $written);
+        self::assertStringNotContainsString('"fixable_by":"developer"', $written);
+    }
+
+    public function testAFindingFixableByTheOwnerIsWrittenAsTheOwner(): void
+    {
+        self::assertStringContainsString('"fixable_by":"owner"', StoredSerializerFactory::create()->serialize($this->read('owner'), JsonEncoder::FORMAT));
+    }
+
+    public function testAStoredFindingWithAnUnknownFixableByValueIsRefused(): void
+    {
+        $this->expectException(ExceptionInterface::class);
+
+        $this->read('judge');
+    }
+
+    private function read(string $fixableBy): Finding
+    {
+        $row = '{"id":"a","severity":"P2","file":"src/A.php","line":7,"symbol":null,"text":"Broken.","fixable_by":"'.$fixableBy.'","repeat":false,"requirement":null,"evidence":null,"regression":false}';
+
+        return StoredSerializerFactory::create()->deserialize($row, Finding::class, JsonEncoder::FORMAT);
     }
 
     /**

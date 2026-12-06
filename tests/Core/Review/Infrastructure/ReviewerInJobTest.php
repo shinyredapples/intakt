@@ -405,7 +405,7 @@ final class ReviewerInJobTest extends TestCase
     {
         $this->expectException(VerdictUnreadable::class);
 
-        $this->reviewInJob($this->answering("```json\n".'{"verdict":"changes","findings":[{"id":"","severity":"P1","file":null,"line":null,"symbol":null,"text":"","fixable_by":"builder","repeat":false,"requirement":null,"evidence":null,"regression":false}],"resolved":[],"follow_ups":[]}'."\n```"));
+        $this->reviewInJob($this->answering("```json\n".'{"verdict":"changes","findings":[{"id":"","severity":"P1","file":null,"line":null,"symbol":null,"text":"","fixable_by":"developer","repeat":false,"requirement":null,"evidence":null,"regression":false}],"resolved":[],"follow_ups":[]}'."\n```"));
     }
 
     public function testAVerdictResolvingAnIdThatWasNotOpenIsUnreadable(): void

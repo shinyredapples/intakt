@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\Infrastructure;
 
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingIds;
+use Intakt\Core\Review\Contract\FixableBy;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 use Symfony\Component\Serializer\Exception\LogicException;
 use Symfony\Component\Serializer\Exception\UnexpectedValueException;
@@ -27,6 +28,7 @@ final class StoredFindingNormalizer implements NormalizerInterface, Denormalizer
     private const string MERGED = 'merged';
     private const string JUDGE_NOTE = 'judge_note';
     private const string INNER = 'intakt_stored_finding_inner';
+    private const string FIXABLE_BY = 'fixable_by';
 
     /**
      * @param array<string, mixed> $context
@@ -42,6 +44,11 @@ final class StoredFindingNormalizer implements NormalizerInterface, Denormalizer
         $normalized = $this->normalizer->normalize($data, $format, [...$context, self::INNER => true]);
         if (!is_array($normalized)) {
             throw new LogicException(sprintf('A "%s" did not normalize to an array.', Finding::class));
+        }
+
+        // Written with the old name until every release a rollback can reach reads the new one, so a round written now still loads after a rollback.
+        if (FixableBy::Developer->value === ($normalized[self::FIXABLE_BY] ?? null)) {
+            $normalized[self::FIXABLE_BY] = FixableBy::Builder->value;
         }
 
         if ($this->writes(self::MERGED, $context)) {
@@ -78,6 +85,7 @@ final class StoredFindingNormalizer implements NormalizerInterface, Denormalizer
         $merged = array_key_exists(self::MERGED, $data) ? $this->idsIn($data[self::MERGED]) : new FindingIds();
         $note = $this->noteIn($data[self::JUDGE_NOTE] ?? null);
         unset($data[self::MERGED], $data[self::JUDGE_NOTE]);
+        $data = $this->withCurrentFixableBy($data);
 
         $finding = $this->denormalizer->denormalize($data, Finding::class, $format, [...$context, self::INNER => true])->withMerged($merged);
 
@@ -143,5 +151,20 @@ final class StoredFindingNormalizer implements NormalizerInterface, Denormalizer
         }
 
         throw new UnexpectedValueException('The judge note of a stored finding must be a string.');
+    }
+
+    // A row stored before the rename says builder, and #1728 decision 2 keeps it loading as the developer.
+    /**
+     * @param array<array-key, mixed> $data
+     *
+     * @return array<array-key, mixed>
+     */
+    private function withCurrentFixableBy(array $data): array
+    {
+        if (FixableBy::Builder->value === ($data[self::FIXABLE_BY] ?? null)) {
+            $data[self::FIXABLE_BY] = FixableBy::Developer->value;
+        }
+
+        return $data;
     }
 }

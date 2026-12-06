@@ -43,6 +43,11 @@ final readonly class AppendRefusingLedger implements Ledger
         return $this->reads->newestOfKindAbout($kind, $subject);
     }
 
+    public function newestOfKind(LedgerEventKind $kind): ?RecordedEvent
+    {
+        return $this->reads->newestOfKind($kind);
+    }
+
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         return $this->reads->readOfKindWithoutSubject($kind);
