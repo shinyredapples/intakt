@@ -135,13 +135,17 @@ Before the comparison below, `DocsRenamedPages` finds renamed pages by their mov
 
 A page listed on the target branch counts as renamed when it is gone from the tree and from the list, and a new file names a page the target branch has neither listed nor as a file. That file may hold only keys and a page entry of the old file. Its old entries then move to the new path (`DocsRatchetList::withRenamedPages()`), so a page renamed together with its file passes.
 
-A file moved to a page that existed on the target branch, or from a page that still exists, counts as new. So does a file carrying a key its old file lacked.
+A file with only a page entry has no key to compare, so the page text must show the move: at least half of the paragraph keys of the new page in the tree occur on the old page as the target branch has it (read with `git show`).
+
+Several renames are paired in path order of the new pages. Each takes, among the old files whose counts hold, the one with the smallest ceilings, so renames whose counts all hold pass.
+
+A file moved to a page that existed on the target branch, or from a page that still exists, counts as new. So do a file carrying a key its old file lacked and a file with only a page entry whose page keeps less than half of the old page's paragraphs. A chain of renames (`a.md` to `b.md`, `b.md` to `c.md`) is not recognized, since `b.md` stays listed, and fails.
 
 With git, the list is compared with the list at the merge base with the target branch (`--base`, files found with `git ls-tree` and read with `git show`, compared by `DocsListGrowth`). A paragraph key or a page the target branch does not list, which includes every entry of a new file, fails. So do a ceiling above the target branch's and a `cleanup` other than the target branch's. Each finding names the file of its page.
 
 A target branch without a list has nothing to compare with. A malformed or unreadable one fails (`ratchet/docs on the target branch: unreadable, so the change cannot be compared with it (<git error>); fetch the target branch again`).
 
-Until the list is split, `ratchet/docs.json` is still read when `ratchet/docs/` holds no file, with the same rules, and its findings name that file. Its shape is `{"cleanup": "#<issue>", "paragraphs": {"<page>.md": {"<key>": <words>}}, "pages": {"<page>.md": <words>}}`.
+Until the list is split, `ratchet/docs.json` is still read when `ratchet/docs/` holds no file, with the same rules, and its findings name that file. Once the target branch has a file under `ratchet/docs/`, the tree is read as split only (`DocsRatchetList::fromSplitFiles()`), so a missing `cleanup.json` fails even beside `ratchet/docs.json`. Its shape is `{"cleanup": "#<issue>", "paragraphs": {"<page>.md": {"<key>": <words>}}, "pages": {"<page>.md": <words>}}`.
 
 Without a base the gate fails with `no base branch found, pass --base=<ref>`. A tree without git skips only the comparison, with the note `target branch comparison skipped, no git history in this tree`.
 
