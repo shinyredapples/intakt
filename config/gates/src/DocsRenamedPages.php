@@ -111,7 +111,7 @@ final readonly class DocsRenamedPages
     {
         $newKeys = array_unique($this->keysOf($this->treePages[$new] ?? null));
 
-        return null !== $oldPage && [] !== $newKeys && 2 * count(array_intersect($newKeys, $this->keysOf($oldPage))) >= count($newKeys);
+        return $oldPage instanceof MarkdownPage && [] !== $newKeys && 2 * count(array_intersect($newKeys, $this->keysOf($oldPage))) >= count($newKeys);
     }
 
     /**
