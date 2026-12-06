@@ -29,7 +29,7 @@ final readonly class WaitingItem
     {
         return new self(
             sprintf('Issue %d of %s was handed over to you (%s)', $item->task, $item->project, $item->cause->value),
-            'Intakt stopped working on this task, labelled the issue and commented once why. A person decides what happens next.',
+            'Intakt stopped working on this task and labels the issue and comments once why; the next rework request of its pull request finishes a label or comment that failed. A person decides what happens next.',
             $item->since,
             'See the task on the board',
             null,

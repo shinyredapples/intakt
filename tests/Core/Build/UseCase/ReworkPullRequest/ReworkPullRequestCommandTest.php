@@ -726,17 +726,43 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertCount(1, [...$this->ledger->readOfKind(LedgerEventKind::HandOverCompleted)]);
     }
 
-    public function testAHandOverThatStoppedAgainIsReportedAndLeftForTheNextRequest(): void
+    public function testAHandOverThatStoppedAgainEndsTheRequestBeforeItsDecision(): void
     {
         $this->stoppedHandOverAfterItsRecord();
         $this->runs = [$this->ciRunOf(self::PULL, CiRunState::Succeeded)];
         $this->labels->failing = true;
+        $decisions = count([...$this->ledger->readOfKind(LedgerEventKind::ReworkRefused)]);
+
+        $tester = $this->rework();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringStartsWith('not handed over: ', $tester->getDisplay());
+        self::assertStringNotContainsString('rework refused', $tester->getDisplay());
+        self::assertCount($decisions, [...$this->ledger->readOfKind(LedgerEventKind::ReworkRefused)]);
+        self::assertCount(0, [...$this->ledger->readOfKind(LedgerEventKind::HandOverCompleted)]);
+    }
+
+    public function testAHandOverThatStoppedAgainEndsTheRequestBeforeItsOptionsAreChecked(): void
+    {
+        $this->stoppedHandOverAfterItsRecord();
+        $this->labels->failing = true;
+        $this->buildOptions = [];
 
         $display = $this->rework()->getDisplay();
 
         self::assertStringStartsWith('not handed over: ', $display);
-        self::assertStringEndsWith("rework refused (nothing_to_rework): the current head of pull request 7 has no red CI run and no review asking for changes\n", $display);
-        self::assertCount(0, [...$this->ledger->readOfKind(LedgerEventKind::HandOverCompleted)]);
+        self::assertStringNotContainsString('option is required', $display);
+    }
+
+    public function testAStoppedHandOverCompletedFirstIsReportedOnceThoughTheRequestIsRefusedAtTheLimitAgain(): void
+    {
+        $this->stoppedHandOverAfterItsRecord();
+
+        $display = $this->rework()->getDisplay();
+
+        self::assertSame(1, substr_count($display, 'handed over: issue 42'));
+        self::assertStringContainsString('rework refused (run_limit_reached)', $display);
+        self::assertCount(1, $this->comments->posted);
     }
 
     public function testACompletedHandOverIsNotCompletedAgainByALaterRequest(): void
@@ -1154,7 +1180,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $application = new Application();
         $tasks = new TaskOfChange($this->ledger, $this->issues());
         $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger);
-        $handOver = new HandOverTask($this->handOverLedger ?? $this->ledger, $this->labels, $this->comments, $this->locks);
+        $handOver = new HandOverTask($this->handOverLedger ?? $this->ledger, $this->labels, $this->comments, $this->locks, $this->repositories());
         $application->addCommand(new ReworkPullRequestCommand($decide, $input, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $this->buildTask(), new PushRemoteCheck($this->repositories()), $tasks, $handOver, new UnfinishedHandOvers($this->handOverLedger ?? $this->ledger)));
         $tester = new CommandTester($application->find('intakt:build:rework'));
         $tester->execute(['project' => $project, 'number' => $number, ...$this->buildOptions], $options);

@@ -8,9 +8,11 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
 use Intakt\Plugin\GitHubForge\Contract\TaskComments;
 use Intakt\Plugin\GitHubForge\Contract\TaskLabels;
@@ -26,6 +28,7 @@ final readonly class HandOverTask
         private TaskLabels $labels,
         private TaskComments $comments,
         private LockFactory $locks,
+        private ConfiguredRepositories $repositories,
     ) {
     }
 
@@ -70,6 +73,7 @@ final readonly class HandOverTask
         }
 
         $this->itemRecorded($task);
+        $this->confirmRepository($task);
         $this->labelled($task);
         $this->commented($task);
         $this->completed($task);
@@ -91,6 +95,19 @@ final readonly class HandOverTask
         }
 
         $this->appended(LedgerEventKind::TaskHandedOver, $task, ['cause' => $task->cause->value, 'change' => $task->change, 'head' => $task->head]);
+    }
+
+    // Before either write, because the forge writes to the repository the project names now, and a project pointed elsewhere since the item would get the old issue number labelled and commented on in an unrelated repository. A project naming no repository is left to the label write, which then has nowhere to go and fails.
+    /**
+     * @throws TaskNotHandedOver
+     */
+    private function confirmRepository(HandedOverTask $task): void
+    {
+        $configured = $this->repositories->nameOf($task->project);
+
+        if (null !== $configured && strtolower($configured) !== ChangeAddress::repository($task->change)) {
+            throw TaskNotHandedOver::otherRepository($task->project, $task->task, $configured);
+        }
     }
 
     /**

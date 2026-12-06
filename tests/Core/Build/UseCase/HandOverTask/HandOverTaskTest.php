@@ -15,6 +15,8 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Core\Review\Contract\ChangeAddress;
+use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
 use Intakt\Tests\Core\Build\ReadBackLedger;
 use Intakt\Tests\Core\Build\UseCase\SizeTask\KindRefusingLedger;
@@ -36,6 +38,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(RecordedEvent::class)]
 #[UsesClass(RecordedEvents::class)]
 #[UsesClass(KeyedComment::class)]
+#[UsesClass(ChangeAddress::class)]
 final class HandOverTaskTest extends TestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/9';
@@ -44,6 +47,7 @@ final class HandOverTaskTest extends TestCase
     private PostedTaskLabels $labels;
     private PostedTaskComments $comments;
     private LockFactory $locks;
+    private ?string $configured = 'acme/widgets';
     private HandOverTask $handOver;
 
     public function testAHandOverLabelsTheIssueCommentsOnceAndAddsANeedsYouItem(): void
@@ -126,6 +130,51 @@ final class HandOverTaskTest extends TestCase
         }
     }
 
+    public function testAHandOverRetriedAfterItsProjectWasPointedAtAnotherRepositoryWritesNothingThereAndStaysUnfinished(): void
+    {
+        $this->labels->failing = true;
+
+        try {
+            $this->handOver->handOver($this->task());
+            self::fail('The label write failed, so the hand-over must stop.');
+        } catch (TaskNotHandedOver) {
+            $this->labels->failing = false;
+        }
+
+        $this->configured = 'acme/gadgets';
+
+        try {
+            $this->handOver->handOver($this->task());
+            self::fail('The pull request is not of the project\'s repository now, so the hand-over must stop.');
+        } catch (TaskNotHandedOver $stopped) {
+            self::assertStringContainsString('is not of the repository "acme/gadgets"', $stopped->getMessage());
+        }
+
+        self::assertSame([], $this->labels->added);
+        self::assertSame([], $this->comments->posted);
+        self::assertSame([LedgerEventKind::TaskHandedOver], $this->kinds());
+    }
+
+    public function testAPullRequestOfTheProjectsRepositorySpelledInAnotherCaseIsHandedOver(): void
+    {
+        $this->configured = 'Acme/Widgets';
+
+        $this->handOver->handOver($this->task());
+
+        self::assertSame([['alpha', 7, HandOverTask::LABEL]], $this->labels->added);
+    }
+
+    public function testAnAddressThatNamesNoGitHubRepositoryIsNotWrittenToTheProjectsRepository(): void
+    {
+        $this->expectException(TaskNotHandedOver::class);
+
+        try {
+            $this->handOver->handOver(new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, 'https://example.com/acme/widgets/pull/9', 'a1'));
+        } finally {
+            self::assertSame([], $this->labels->added);
+        }
+    }
+
     public function testTwoTasksOfOneProjectKeepSeparateHandOvers(): void
     {
         $this->handOver->handOver($this->task());
@@ -158,7 +207,7 @@ final class HandOverTaskTest extends TestCase
     public function testAHandOverThatOverlapsARunningOneIsRefusedAsBusyAndLeavesOneItem(): void
     {
         $refusals = [];
-        $second = new HandOverTask($this->ledger, $this->labels, $this->comments, $this->locks);
+        $second = new HandOverTask($this->ledger, $this->labels, $this->comments, $this->locks, $this->repositories());
         $interleaving = self::createStub(Ledger::class);
         $interleaving->method('append')->willReturnCallback($this->ledger->append(...));
         $interleaving->method('newestOfKindAbout')->willReturnCallback(function (LedgerEventKind $kind, string $key) use ($second, &$refusals): ?RecordedEvent {
@@ -175,7 +224,7 @@ final class HandOverTaskTest extends TestCase
             return $observed;
         });
 
-        new HandOverTask($interleaving, $this->labels, $this->comments, $this->locks)->handOver($this->task());
+        new HandOverTask($interleaving, $this->labels, $this->comments, $this->locks, $this->repositories())->handOver($this->task());
 
         self::assertSame([TaskNotHandedOver::busy('alpha', 7)->getMessage()], $refusals);
         self::assertCount(1, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
@@ -196,7 +245,15 @@ final class HandOverTaskTest extends TestCase
         $this->labels = new PostedTaskLabels();
         $this->comments = new PostedTaskComments();
         $this->locks = new LockFactory(new InMemoryStore());
-        $this->handOver = new HandOverTask($this->ledger, $this->labels, $this->comments, $this->locks);
+        $this->handOver = new HandOverTask($this->ledger, $this->labels, $this->comments, $this->locks, $this->repositories());
+    }
+
+    private function repositories(): ConfiguredRepositories
+    {
+        $repositories = self::createStub(ConfiguredRepositories::class);
+        $repositories->method('nameOf')->willReturnCallback(fn (): ?string => $this->configured);
+
+        return $repositories;
     }
 
     private function task(): HandedOverTask
