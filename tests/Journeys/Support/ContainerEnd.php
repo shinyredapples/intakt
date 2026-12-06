@@ -48,15 +48,15 @@ final class ContainerEnd
         return $killed;
     }
 
+    public function refusal(): string
+    {
+        return $this->refusal;
+    }
+
     // The worker check asks Process, which reaps a consumer killed from outside while stopped, so its PID may since belong to another process. The time between this read and the signal stays open, as before every kill of killWorker().
     private function stillTheConsumer(RecordedProcess $consumer): bool
     {
         return ($this->entryOf)($consumer->pid)?->start === $consumer->started;
-    }
-
-    public function refusal(): string
-    {
-        return $this->refusal;
     }
 
     private function recordedConsumer(): ?RecordedProcess

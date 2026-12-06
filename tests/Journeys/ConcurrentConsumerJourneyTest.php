@@ -483,7 +483,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     private function assertEndedOnItsMessageLimit(ConsumerProcess $limited): void
     {
         self::assertNotNull($limited->endedWithin(self::WAIT_SECONDS), 'the consumer did not end on its message limit');
-        self::assertSame(0, $limited->exitCode(),'the consumer at its message limit did not exit successfully: '.$limited->errorOutput());
+        self::assertSame(0, $limited->exitCode(), 'the consumer at its message limit did not exit successfully: '.$limited->errorOutput());
         self::assertStringContainsString(sprintf('Worker stopped due to maximum count of %d messages processed', self::MESSAGE_LIMIT), $limited->errorOutput(), 'the consumer ended, but its log names no message limit');
     }
 
