@@ -14,4 +14,17 @@ Plan task T25 runs review rounds on purpose where providers fail and records how
 | Long run, a rate limit without reset arrives after five tool rounds on Anthropic and on OpenAI | `blocked`; each call is `started` and `unsettled` once, none `settled` | `role-1 reviewer blocked, Every provider of the tier is out: anthropic for N s, openai for N s.`, the same reason without the role in its `reviewer_blocked` event | `LongRunTest.php` |
 | Long run that answers after five tool rounds (control) | the verdict's own decision (`approve`); the call is `settled` once | none | `LongRunTest.php` |
 
+## Telling a rate limit from an outage
+
+A wait reads as a rate limit only by a positive mark, never by a missing failure mark (issue #4437):
+
+1. Only a provider's 429 saves a limit mark (`AccountCooldowns::coolDownLimited()` and `coolDownUntilPlanResets()`). `AccountCooldownWindows` saves it after the account's window was saved, under one lock per account (`account-cooldown-cause-<account>`, apart from the limiter's own lock), and lets it expire with the window. A retryable failure (`coolDown()`) and a rejected key (`coolDownRejected()`) save none; `coolDown()` also drops the mark of a window that runs.
+2. `isLimited(Account)` is true only while the account cools down, kept its key and carries the mark, read under the same lock. `isEveryAccountLimited(Provider)` is true only when every account of the provider is limited.
+3. A pinned router provider's 429 cools only the pin, so `AccountFailoverPlatform::isEveryAccountLimited(model)` also counts an account as limited when the model's pin cools and the account window itself does not.
+4. `TierPlatform` asks after the wait read and carries the answer as `isRateLimited` on `EveryAccountCoolingDown` and `ProviderOutage`. Nothing reads the flag yet.
+
+So a refused mark save (logged as `The limit mark of account {account} could not be saved.`), a 429 refused beside a running outage window, a window that ends between the wait read and the question, an account that is free or left out by its measured room, and a rejected key all read as not rate limited. An unsure case errs toward the outage, never toward a limit. The cases are in `tests/Core/Ai/Infrastructure/AccountCooldownWindowsTest.php`, `TierPlatformRateLimitTest.php` and `TierPlatformPinnedProviderTest.php`.
+
+## Tiers without substitutes
+
 A tier without substitutes does not end on a rate limit: its reviewers wait together for the account's reset (`ReviewerRateLimited` with the reset as the retry delay, see [Review rounds](review-rounds.md)) and are reviewed then, as the design asks (`docs/design/05-architecture/06-budget-and-model-planner.md`, cooldowns per quota account); `RateLimitedReviewerTest.php` and `SameVendorAccountFailoverTest.php` cover that wait.

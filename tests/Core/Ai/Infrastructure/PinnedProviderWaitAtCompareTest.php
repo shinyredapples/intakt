@@ -279,7 +279,7 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
         $clock = $this->clock;
         $ends = new ArrayObject(['team' => $clock->now()->modify('+3 seconds')]);
         $accounts = $this->accounts = self::createStub(AccountCooldowns::class);
-        $accounts->method('coolDown')->willReturnCallback(static function (Account $account) use ($clock, $ends): void {
+        $accounts->method('coolDownLimited')->willReturnCallback(static function (Account $account) use ($clock, $ends): void {
             $ends[$account->name] = $clock->now()->modify('+2 seconds');
             $clock->sleep(4);
         });

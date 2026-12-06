@@ -112,10 +112,29 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return $this->secondsUntilStartable($decision, $read);
     }
 
+    // Asked after a wait read, so a tier can tell a rate limit from an outage; every account must be limited for the model, and an account that is free, rejected its key or cools for anything else reads as not limited, so an unsure read ends as an outage (issue #4437).
+    public function isEveryAccountLimited(string|Model $model): bool
+    {
+        $routerProvider = $this->modelWaits->routerProviderOf($model);
+
+        return array_all(array_keys($this->platforms), fn (string $name): bool => $this->isLimitedFor(new Account($this->provider, $name), $routerProvider));
+    }
+
     #[Override]
     public function getModelCatalog(): ModelCatalogInterface
     {
         return array_first($this->platforms)->getModelCatalog();
+    }
+
+    // A cooling pin counts as limited for the model it pins, because only a pinned router provider's 429 cools a pin (AccountPlatform::coolDownLimited()); the pin is read first, so an account window read after it decides with the latest cause, and a window that is not a limit (a rejection cools the account too) keeps the model an outage.
+    private function isLimitedFor(Account $account, ?string $routerProvider): bool
+    {
+        $pinCools = null !== $routerProvider && $this->pinnedCooldowns->isCoolingDown(new PinnedProvider($account, $routerProvider));
+        if ($this->cooldowns->isLimited($account)) {
+            return true;
+        }
+
+        return $pinCools && !$this->cooldowns->isCoolingDown($account);
     }
 
     /**

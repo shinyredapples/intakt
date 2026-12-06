@@ -123,6 +123,27 @@ final class TierPlatformPinnedProviderTest extends TestCase
         self::assertSame(120, $out->secondsUntilAnAccountIsFree);
     }
 
+    public function testACoolingPinCountsAsARateLimitForTheModelItPins(): void
+    {
+        $this->pins->coolDown($this->pin(), 120);
+
+        $out = $this->failureOf(fn (): object => $this->tiers($this->router(MockPlatformFactory::createPlatform('first')), [])->answering('demo', Tier::Strong));
+
+        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
+        self::assertTrue($out->isRateLimited);
+    }
+
+    public function testACoolingPinBesideAnAccountOutageIsNoRateLimit(): void
+    {
+        $this->pins->coolDown($this->pin(), 120);
+        $this->accounts->coolDown(new Account(self::ROUTER, Account::DEFAULT), null);
+
+        $out = $this->failureOf(fn (): object => $this->tiers($this->router(MockPlatformFactory::createPlatform('first')), [])->answering('demo', Tier::Strong));
+
+        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
+        self::assertSame([120, false], [$out->secondsUntilAnAccountIsFree, $out->isRateLimited]);
+    }
+
     public function testAPinnedLimitReadFromAStreamIsReportedAsTheModelsWaitWhileTheAccountReadsFree(): void
     {
         $router = $this->router(MockPlatformFactory::createPlatform(static fn (): StreamResult => new StreamResult((static function (): Generator {

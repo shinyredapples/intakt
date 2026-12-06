@@ -574,6 +574,138 @@ final class AccountCooldownWindowsTest extends TestCase
         self::assertSame(0, $this->cooldowns()->secondsUntilAnAccountIsFree(Provider::ClaudeCode));
     }
 
+    public function testAnAccountCooledForAProvidersLimitReadsAsLimited(): void
+    {
+        $cooldowns = $this->cooldowns();
+
+        $cooldowns->coolDownLimited($this->default(), 300);
+
+        self::assertTrue($cooldowns->isLimited($this->default()));
+        self::assertEqualsWithDelta(300, $this->secondsUntilFree($this->default()), 1);
+    }
+
+    public function testAnAccountWaitingForItsPlansResetReadsAsLimited(): void
+    {
+        $cooldowns = $this->cooldowns();
+
+        $cooldowns->coolDownUntilPlanResets($this->default());
+
+        self::assertTrue($cooldowns->isLimited($this->default()));
+    }
+
+    public function testAnAccountCooledForAFailureDoesNotReadAsLimited(): void
+    {
+        $cooldowns = $this->cooldowns();
+
+        $cooldowns->coolDown($this->default(), null);
+
+        self::assertTrue($cooldowns->isCoolingDown($this->default()));
+        self::assertFalse($cooldowns->isLimited($this->default()));
+    }
+
+    public function testAFreeAccountDoesNotReadAsLimited(): void
+    {
+        self::assertFalse($this->cooldowns()->isLimited($this->default()));
+    }
+
+    public function testARejectedKeyDoesNotReadAsLimited(): void
+    {
+        $cooldowns = $this->cooldowns();
+
+        $cooldowns->coolDownRejected($this->default());
+
+        self::assertFalse($cooldowns->isLimited($this->default()));
+    }
+
+    public function testAKeyRejectedWhileALimitRunsNoLongerReadsAsLimited(): void
+    {
+        $cooldowns = $this->cooldowns();
+        $cooldowns->coolDownLimited($this->default(), 300);
+
+        $cooldowns->coolDownRejected($this->default());
+
+        self::assertFalse($cooldowns->isLimited($this->default()));
+    }
+
+    public function testALimitRefusedBesideARunningFailureWindowDoesNotReadAsLimited(): void
+    {
+        $cooldowns = $this->cooldowns();
+        $cooldowns->coolDown($this->default(), null);
+
+        $cooldowns->coolDownLimited($this->default(), 300);
+
+        self::assertFalse($cooldowns->isLimited($this->default()));
+        self::assertEqualsWithDelta(60, $this->secondsUntilFree($this->default()), 1);
+    }
+
+    public function testAFailureWhileALimitRunsKeepsTheLimitsEndButNoLongerReadsAsLimited(): void
+    {
+        $cooldowns = $this->cooldowns();
+        $cooldowns->coolDownLimited($this->default(), 300);
+
+        $cooldowns->coolDown($this->default(), null);
+
+        self::assertFalse($cooldowns->isLimited($this->default()));
+        self::assertEqualsWithDelta(300, $this->secondsUntilFree($this->default()), 1);
+    }
+
+    public function testAProviderWhoseEveryAccountIsLimitedReadsAsEveryAccountLimited(): void
+    {
+        $cooldowns = $this->cooldowns();
+
+        $cooldowns->coolDownLimited($this->default(), 300);
+        $cooldowns->coolDownLimited($this->team(), 300);
+
+        self::assertTrue($cooldowns->isEveryAccountLimited(Provider::Anthropic));
+    }
+
+    public function testAProviderWhoseEveryAccountFailedDoesNotReadAsEveryAccountLimited(): void
+    {
+        $cooldowns = $this->cooldowns();
+
+        $cooldowns->coolDown($this->default(), null);
+        $cooldowns->coolDown($this->team(), null);
+
+        self::assertFalse($cooldowns->isEveryAccountLimited(Provider::Anthropic));
+    }
+
+    public function testAProviderWithOneLimitedAndOneFailedAccountDoesNotReadAsEveryAccountLimited(): void
+    {
+        $cooldowns = $this->cooldowns();
+
+        $cooldowns->coolDownLimited($this->default(), 300);
+        $cooldowns->coolDown($this->team(), null);
+
+        self::assertFalse($cooldowns->isEveryAccountLimited(Provider::Anthropic));
+    }
+
+    public function testAProviderWithOneLimitedAndOneFreeAccountDoesNotReadAsEveryAccountLimited(): void
+    {
+        $cooldowns = $this->cooldowns();
+
+        $cooldowns->coolDownLimited($this->default(), 300);
+
+        self::assertFalse($cooldowns->isEveryAccountLimited(Provider::Anthropic));
+    }
+
+    public function testAProviderWithoutAccountsDoesNotReadAsEveryAccountLimited(): void
+    {
+        self::assertFalse($this->cooldowns()->isEveryAccountLimited(Provider::ClaudeCode));
+    }
+
+    // Forced order: the cache saves the window and refuses only the limit mark, so the window stays and the cause is unknown.
+    public function testALimitMarkTheCacheRefusesKeepsTheWindowReadsAsNotLimitedAndIsLogged(): void
+    {
+        $logger = new BufferingLogger();
+        $cooldowns = new AccountCooldownWindows($this->readings, new RefusingTheLimitMark(), new LockFactory(new InMemoryStore()), new NativeClock(), $this->ledger, $logger, StoredSerializerFactory::create(), $this->accounts());
+
+        $cooldowns->coolDownLimited($this->default(), 300);
+
+        self::assertSame([true, false], [$cooldowns->isCoolingDown($this->default()), $cooldowns->isLimited($this->default())]);
+        self::assertSame([LedgerEventKind::AccountCooledDown], $this->ledger->kinds());
+        self::assertSame(['The limit mark of account {account} could not be saved.'], array_column($logger->cleanLogs(), 1));
+    }
+
     protected function setUp(): void
     {
         $this->pool = new ArrayAdapter();

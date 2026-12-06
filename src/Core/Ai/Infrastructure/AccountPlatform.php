@@ -169,6 +169,7 @@ final readonly class AccountPlatform implements PlatformInterface
             $failure instanceof RateLimitExceededException => fn () => $this->coolDownLimited($failure->getRetryAfter() ?? $this->retryAfterHeaderOf($answer)),
             // A revoked or wrong key will not work on the next call either, so the account is out like a limited one and the call goes elsewhere; remembered as a rejection so no call waits for it.
             $failure instanceof AuthenticationException => fn () => $this->cooldowns->coolDownRejected($this->account),
+            // Cooled without a limit mark, because an outage must never read as a rate limit (issue #4437).
             $failure instanceof RetryableExceptionInterface => fn () => $this->cooldowns->coolDown($this->account, null),
             default => null,
         };
@@ -261,7 +262,7 @@ final readonly class AccountPlatform implements PlatformInterface
             if (null === $retryAfter && $this->account->provider->spendsAPlan()) {
                 $this->cooldowns->coolDownUntilPlanResets($this->account);
             } else {
-                $this->cooldowns->coolDown($this->account, $retryAfter);
+                $this->cooldowns->coolDownLimited($this->account, $retryAfter);
             }
             // Boundary: any failure of the account store is logged, because the provider's 429 must still reach the caller.
         } catch (Throwable $notSaved) {

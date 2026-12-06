@@ -725,7 +725,7 @@ final class PinnedProviderCooldownTest extends TestCase
     public function testAPinned429LeavesTheAccountStoreAloneAndTheCallerGetsThePinsWait(): void
     {
         $accounts = self::createStub(AccountCooldowns::class);
-        $accounts->method('coolDown')->willThrowException(new RuntimeException('The disk is full.'));
+        $accounts->method('coolDownLimited')->willThrowException(new RuntimeException('The disk is full.'));
         $limited = new RateLimitExceededException(120);
         $logger = new BufferingLogger();
         $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => new FailingWhenRead($limited)], $accounts, $this->clock, $logger, $this->pins, new OwnersOrderRanking(), new PicksInMemory());

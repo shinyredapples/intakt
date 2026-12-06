@@ -109,10 +109,18 @@ final readonly class TierPlatform implements TierInvoker
 
         $wait = $this->secondsUntilStart($own);
         if (0 < $wait) {
-            throw new EveryAccountCoolingDown($own->provider, $wait);
+            throw $this->isEveryAccountLimited($own) ? EveryAccountCoolingDown::rateLimited($own->provider, $wait) : new EveryAccountCoolingDown($own->provider, $wait);
         }
 
         return $own;
+    }
+
+    // Asked after the wait read and only through positive limit marks, so a window that ended in between or a cause that was never marked reads as an outage, never as a limit (issue #4437); like the wait, through the provider's own platform when it can tell a model's pin.
+    private function isEveryAccountLimited(ResolvedModel $model): bool
+    {
+        $platform = $this->platforms->has($model->provider->value) ? $this->platforms->get($model->provider->value) : null;
+
+        return $platform instanceof AccountFailoverPlatform ? $platform->isEveryAccountLimited($model->model) : $this->cooldowns->isEveryAccountLimited($model->provider);
     }
 
     // The own model first, then its pinned fallbacks, then every other substitute in the order listed, because a fallback that serves the same model owes no catch-up.
@@ -162,8 +170,11 @@ final readonly class TierPlatform implements TierInvoker
         }
 
         $seconds = $wait($model);
+        if (0 >= $seconds) {
+            return null;
+        }
 
-        return 0 < $seconds ? ProviderOutage::coolingDown($provider, $seconds) : null;
+        return $this->isEveryAccountLimited($model) ? ProviderOutage::rateLimited($provider, $seconds) : ProviderOutage::coolingDown($provider, $seconds);
     }
 
     // The provider's own platform reads each account's window together with the model's pinned router provider and ranks the free accounts by measured room (AccountFailoverPlatform) in one read, so a pin that outlasts its account window or a provider whose every account is at its ceiling still keeps the model out, and a window that ends while the platform is built is not kept by an earlier provider-wide read; the account windows alone decide for a platform that cannot tell.

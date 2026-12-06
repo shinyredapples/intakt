@@ -102,7 +102,9 @@ When an account the call sent to failed otherwise, the failover's error stays. W
 
 `Infrastructure\AccountCooldownWindows` implements `AccountCooldowns` with Symfony RateLimiter and the application's `LockFactory`: a `fixed_window` limiter of one call per account key, anchored (`anchor_at`) at the end of the cooldown with a one-month interval (the shortest the RateLimiter anchors). Its cache pool is `intakt.ai.account_cooldowns` (`config/packages/cache.yaml`: `cache.app` on this host's filesystem, so every worker shares it; an array pool in tests).
 
-A cooldown lasts the reset the provider sent; without one (`coolDown()` given `null`) it lasts 60 seconds. At most 86400 seconds in every case. A rejected key (`coolDownRejected()`) always cools for 60 seconds.
+A cooldown lasts the reset the provider sent; without one (`coolDownLimited()` or `coolDown()` given `null`) it lasts 60 seconds. At most 86400 seconds in every case. A rejected key (`coolDownRejected()`) always cools for 60 seconds.
+
+**Limit marks (issue #4437).** A provider's 429 cools the account through `coolDownLimited()` (or `coolDownUntilPlanResets()`); a retryable failure such as a 503 goes through `coolDown()`. Only the 429 path saves a limit mark (`account-cooldown-limited-<account>`, beside the rejection mark), once the window itself was saved, expiring with the window. `isLimited(Account)` and `isEveryAccountLimited(Provider)` read it; the rule and its cases are in [Provider failure cases](provider-failure-cases.md#telling-a-rate-limit-from-an-outage).
 
 `AccountPlatform::coolDownLimited()` calls `coolDownUntilPlanResets()` instead for a `RateLimitExceededException` without a reset on an account whose provider `spendsAPlan()` (`claude_code`, `codex`; issue #1749: a spent Codex plan, `CodexAccountFailure::UsageLimitReached`, names no reset). That cooldown lasts until the latest `resetsAt` still ahead among the account's windows whose last reading through `Budget\Contract\MeasuredUse::of()` is at or above 100 percent, else 60 seconds.
 
