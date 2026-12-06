@@ -2051,7 +2051,7 @@ It stops at the first step that fails, prints that step and its reason, exits wi
 
 The event also holds `stop_cause`, which for the build job of a stopped session names why it was stopped (`no_progress`, `runaway_ceiling` or `per_task_total`) and is null otherwise, and `usage`, which for the build job holds the tokens the session spent, read from its log, and is null otherwise (see [What a build spent](#what-a-build-spent); `php bin/console intakt:ledger:events` shows both).
 
-An event whose step ended the run for one of the outcome causes also holds `cause`: `no_progress` or `ceiling` for a stopped build job that failed, `failed_checks` for a refused hand-back or a failed pre-push check, `conflict` for a branch that conflicts with main, `question` for a parked task. Other events have no `cause` ([Outcome causes](../architecture/outcome-causes.md)).
+An event whose step ended the run for one of the outcome causes also holds `cause`: `no_progress` or `ceiling` for a stopped build job that failed, `failed_checks` for a refused hand-back or a pre-push check that judged the head and failed it, `conflict` for a branch that conflicts with main, `question` for a parked task. Other events have no `cause` ([Outcome causes](../architecture/outcome-causes.md)).
 
 A passed `push` event also holds `branch` and `head`, the branch and the signed head it pushed, and a passed `pull_request` event holds `change`, the pull request it opened.
 

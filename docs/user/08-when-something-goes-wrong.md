@@ -100,8 +100,8 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 ## You want to know why a task did not merge
 
 - **What you see:** a build or a pull request ended without a merge.
-- **Why:** Intakt records one cause for every such outcome: `no_progress`, `ceiling`, `failed_checks`, `protected_paths`, `review_cycles`, `conflict` or `question`.
-- **What to do:** run `php bin/console intakt:ledger:events` and read `cause` in the task's last row: a failed build step, a parked question, the notice that the rework runs are used up, or the ask for the owner's approval of protected paths. Nothing else shows the cause yet.
+- **Why:** Intakt records a cause for the outcomes it can tell apart today: a build step that failed because the session was stopped (`no_progress`, `ceiling`), because the checks failed (`failed_checks`) or because the branch conflicts with main (`conflict`); a build that asked a question (`question`); a pull request whose rework runs are used up (`review_cycles`); and a handed-over head that touches protected paths (`protected_paths`). A failure that says nothing about the work (a clone or a job that could not run, for example) has no cause.
+- **What to do:** run `php bin/console intakt:ledger:events` and read `cause` in the event that names the outcome: the failed `build_step_ended` row; for a question, the `build_step_ended` row with the outcome `asked`, just before `task_parked`; `task_needs_person` when the rework runs are used up; `owner_asked` for protected paths. Nothing else shows the cause yet.
 
 ## A step stops because the disk is low
 
