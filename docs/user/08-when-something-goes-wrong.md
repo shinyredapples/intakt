@@ -53,8 +53,8 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 ## The network is down
 
 - **What you see:** a start is refused ("offline"), or a reviewer shows **Waiting for the network** and its interruptions.
-- **Why:** offline, nothing new starts or counts as failed. Nothing resumes that reviewer yet: its round ends ["no outcome in time"](#the-round-ends-with-no-outcome-in-time).
-- **What to do:** once online, start the review again. Queued reviewers and the watcher retry themselves.
+- **Why:** offline, nothing new starts or counts as failed. Intakt checks the network every few seconds and, once it answers, resumes that reviewer in its own conversation.
+- **What to do:** wait. A refused start you start again yourself; waiting and queued reviewers and the watcher go on by themselves.
 
 ## The round ends with "no outcome in time"
 
