@@ -6,7 +6,7 @@ namespace Intakt\Tests\Journeys\Support;
 
 use Closure;
 use Doctrine\DBAL\Driver;
-use Doctrine\DBAL\Driver\Connection as DriverConnection;
+use Doctrine\DBAL\Driver\Connection;
 use Doctrine\DBAL\Driver\Middleware;
 use Doctrine\DBAL\Driver\Middleware\AbstractConnectionMiddleware;
 use Doctrine\DBAL\Driver\Middleware\AbstractDriverMiddleware;
@@ -33,7 +33,7 @@ final readonly class QueueReadHook implements Middleware
     {
         return new class($driver, $this->readsOfTheQueue(...)) extends AbstractDriverMiddleware {
             /**
-             * @param Closure(DriverConnection): DriverConnection $watch
+             * @param Closure(Connection): Connection $watch
              */
             public function __construct(Driver $driver, private readonly Closure $watch)
             {
@@ -41,20 +41,20 @@ final readonly class QueueReadHook implements Middleware
             }
 
             #[Override]
-            public function connect(array $params): DriverConnection
+            public function connect(array $params): Connection
             {
                 return ($this->watch)(parent::connect($params));
             }
         };
     }
 
-    private function readsOfTheQueue(DriverConnection $connection): DriverConnection
+    private function readsOfTheQueue(Connection $connection): Connection
     {
         return new class($connection, $this->watched(...)) extends AbstractConnectionMiddleware {
             /**
              * @param Closure(Result): Result $watch
              */
-            public function __construct(DriverConnection $connection, private readonly Closure $watch)
+            public function __construct(Connection $connection, private readonly Closure $watch)
             {
                 parent::__construct($connection);
             }
