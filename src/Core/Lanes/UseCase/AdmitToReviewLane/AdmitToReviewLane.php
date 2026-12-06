@@ -11,6 +11,7 @@ use Intakt\Core\Lanes\Domain\ReadHead;
 use Intakt\Core\Lanes\Domain\ReviewAdmission;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
@@ -54,7 +55,7 @@ final readonly class AdmitToReviewLane
         return $this->heads->inReview() < $this->slots;
     }
 
-    // A head whose read failed is looked at again later and keeps its pending moment, because the read said nothing about its CI.
+    // A head whose read failed, or whose CI never started, is looked at again later without starting its wait, because such a read says nothing about a running pipeline.
     /**
      * @return list<ReadHead>
      */
@@ -62,20 +63,32 @@ final readonly class AdmitToReviewLane
     {
         $read = [];
         foreach ($this->heads->dueAt($now) as $head) {
-            $finished = $this->ciHasFinished($head);
-            if (null === $finished) {
-                $this->heads->lookAgain($head, $head->pendingSince, $now->modify(self::LOOK_AGAIN_AFTER));
+            $readHead = $this->readCiOf($head, $now);
+            if (!$readHead instanceof ReadHead) {
+                $this->heads->lookAgain($head, null, $now->modify(self::LOOK_AGAIN_AFTER));
 
                 continue;
             }
 
-            $read[] = $finished ? ReadHead::finished($head) : ReadHead::pending($head, $now);
+            $read[] = $readHead;
         }
 
         return $read;
     }
 
-    private function ciHasFinished(ReviewLaneHead $head): ?bool
+    // A head with no run and no wait yet is left to the missed-start path (#4426, part 2), so it is never admitted by age; one whose runs vanished while it waited keeps its age.
+    private function readCiOf(ReviewLaneHead $head, DateTimeImmutable $now): ?ReadHead
+    {
+        $ci = $this->ciOf($head);
+
+        return match (true) {
+            !$ci instanceof CiState, $ci->isEmpty() && !$head->pendingSince instanceof DateTimeImmutable => null,
+            $ci->hasFinished() => ReadHead::finished($head),
+            default => ReadHead::pending($head, $now),
+        };
+    }
+
+    private function ciOf(ReviewLaneHead $head): ?CiState
     {
         try {
             $ci = $this->checks->ciStateOf($head->project, new CommitId($head->head));
@@ -84,10 +97,9 @@ final readonly class AdmitToReviewLane
         }
 
         // An answer for another head says nothing about this one, so it counts as a failed read.
-        return $ci->head->hash === $head->head ? $ci->hasFinished() : null;
+        return $ci->head->hash === $head->head ? $ci : null;
     }
 
-    // Also the head about to be admitted by age, so it keeps its pending moment when the lane lock is busy or the slots fill first.
     /**
      * @param list<ReadHead> $read
      */
@@ -95,9 +107,15 @@ final readonly class AdmitToReviewLane
     {
         foreach ($read as $head) {
             if (!$head->hasFinishedCi()) {
-                $this->heads->lookAgain($head->head, $head->pendingSince, $now->modify(self::LOOK_AGAIN_AFTER));
+                $this->heads->lookAgain($head->head, $head->pendingSince, $this->lookAgainAt($head, $now));
             }
         }
+    }
+
+    // A head the lane may admit by age stays due, so a busy lane lock or a slot a finished head took first never postpones it.
+    private function lookAgainAt(ReadHead $head, DateTimeImmutable $now): ?DateTimeImmutable
+    {
+        return $this->admission->admitsByAge($head, $now) ? null : $now->modify(self::LOOK_AGAIN_AFTER);
     }
 
     // Tried without waiting, because a busy lock means another turn is admitting; the head then stays due for the next turn.

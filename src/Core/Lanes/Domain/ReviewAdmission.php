@@ -21,13 +21,17 @@ final readonly class ReviewAdmission
             ?? $this->longestPendingPastTheAge($heads, $now);
     }
 
+    public function admitsByAge(ReadHead $read, DateTimeImmutable $now): bool
+    {
+        return !$read->hasFinishedCi() && $read->pendingSince <= $now->modify('-'.self::ADMITTED_BY_AGE_AFTER);
+    }
+
     /**
      * @param list<ReadHead> $heads
      */
     private function longestPendingPastTheAge(array $heads, DateTimeImmutable $now): ?ReadHead
     {
-        $limit = $now->modify('-'.self::ADMITTED_BY_AGE_AFTER);
-        $aged = array_values(array_filter($heads, static fn (ReadHead $read): bool => !$read->hasFinishedCi() && $read->pendingSince <= $limit));
+        $aged = array_values(array_filter($heads, fn (ReadHead $read): bool => $this->admitsByAge($read, $now)));
         usort($aged, static fn (ReadHead $a, ReadHead $b): int => $a->pendingSince <=> $b->pendingSince);
 
         return array_first($aged);

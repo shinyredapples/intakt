@@ -139,15 +139,19 @@ The review lane takes pushed heads by the state of their CI (issue #4454, part 1
 
 **The queue.** `Domain\ReviewLaneHead` is one row of `review_lane_head` (migration `Version20261206100000`, key project and change): the head's sha, `queued_at` (its place), `pending_since` (when the lane first read its CI as pending), `look_again_at` and `in_review_since`. A head holds a review slot only while `in_review_since` is set.
 
-`Infrastructure\ReviewLaneHeads` writes with plain conditional statements: `queue()` inserts and keeps the first place of a head queued twice, `dueAt(now)` lists the heads not in review whose look-again time is unset or past, oldest place first, `lookAgain()` and `takeIntoReview()` change a row only while it still holds that head and no slot.
+`Infrastructure\ReviewLaneHeads` writes with plain conditional statements. `queue()` inserts; the same head queued again changes nothing, and a new head of a queued change replaces the old one, keeps the change's place and clears its pending moment, look-again time and review slot, so it waits for its own admission. `dueAt(now)` lists the heads not in review whose look-again time is unset or past, oldest place first.
+
+`lookAgain()` and `takeIntoReview()` change a row only while it still holds that head and no slot. `lookAgain()` never replaces a stored `pending_since`, so a failed read in one turn cannot erase the first pending read another turn saved meanwhile.
 
 **One turn.** `UseCase\AdmitToReviewLane\AdmitToReviewLane` reads the clock once and does nothing while every review slot is taken (the slots are `intakt.build.slots`, because review capacity follows build capacity). Otherwise it reads each due head's CI through the forge contract's `HeadChecks::ciStateOf()`. `CiState::hasFinished()` decides: a failed run finishes it, as does a set of runs with none queued, running or cancelled once the runs a newer run of the same origin replaced are dropped (`CiState::withoutReplacedRuns()`, the same fold the watcher's `AdmissionDecision` uses).
 
-Every pending head goes back to the queue with `look_again_at` 60 seconds later and keeps its first `pending_since`, all before the lane lock is asked for, so a wait for CI holds neither the lock nor a slot. A failed read, or an answer for another head, is looked at again 60 seconds later without starting or changing its wait.
+Every pending head goes back to the queue with its first `pending_since`, all before the lane lock is asked for, so a wait for CI holds neither the lock nor a slot. Its `look_again_at` is 60 seconds later, except for a head already pending 30 minutes: it stays due, so a busy lock or a slot a finished head took first never postpones it.
+
+A failed read, an answer for another head, or a head with no CI run and no wait yet is looked at again 60 seconds later without starting or changing its wait. A CI that never started is the missed-start path (#4426, part 2), so such a head is never admitted by age; a head whose runs vanish after its wait started keeps its age.
 
 **Which head.** `Domain\ReviewAdmission::next()` takes the first head with finished CI in queue order (red counts as finished: sending it back before any reviewer is #4428). Only when none has finished does it take a pending head whose `pending_since` is 30 minutes (`ADMITTED_BY_AGE_AFTER`) or more before now, the longest pending first.
 
-The age counts from the lane's first pending read, never from a run's creation time, because a rerun keeps its first attempt's creation time; a head whose runs vanish while it waits keeps its age. A head is read at most once per look-again time, so one crossing 30 minutes between two reads is admitted at the next read.
+The age counts from the lane's first pending read, never from a run's creation time, because a rerun keeps its first attempt's creation time. A head is read at most once per look-again time, so one crossing 30 minutes between two reads is admitted at the next read.
 
 **The lane lock.** The chosen head is taken under the Lock component's lock `intakt.lanes.review_lane` (`LanesServices::REVIEW_LANE_LOCK`, one for the install), tried without waiting: the free-slot count is checked again and `in_review_since` written while it is held, then it is released. A busy lock takes nothing and writes nothing for that head, so it stays due for the next turn.
 

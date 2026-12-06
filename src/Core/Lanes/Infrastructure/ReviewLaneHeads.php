@@ -22,7 +22,7 @@ final readonly class ReviewLaneHeads
     ) {
     }
 
-    // A duplicate means the head is queued already, which keeps its place.
+    // A duplicate means the change is queued already, which keeps its place.
     public function queue(string $project, OpenChange $change, DateTimeImmutable $at): void
     {
         try {
@@ -32,7 +32,7 @@ final readonly class ReviewLaneHeads
                 ['project' => Types::STRING, 'change_ref' => Types::STRING, 'head' => Types::STRING, 'queued_at' => self::UTC_INSTANT],
             );
         } catch (UniqueConstraintViolationException) {
-            return;
+            $this->replaceTheHeadOf($project, $change);
         }
     }
 
@@ -58,11 +58,11 @@ final readonly class ReviewLaneHeads
         return is_numeric($count) ? (int) $count : throw new LogicException('The count of heads in review is unreadable.');
     }
 
-    // Only while the row still holds this head and no slot, so a head pushed or taken meanwhile is left as it is.
-    public function lookAgain(ReviewLaneHead $head, ?DateTimeImmutable $pendingSince, DateTimeImmutable $at): void
+    // Only while the row still holds this head and no slot, so a head pushed or taken meanwhile is left as it is; a stored pending moment is never replaced, because another turn may have saved an earlier one meanwhile.
+    public function lookAgain(ReviewLaneHead $head, ?DateTimeImmutable $pendingSince, ?DateTimeImmutable $at): void
     {
         $this->connection->executeStatement(
-            'UPDATE review_lane_head SET pending_since = ?, look_again_at = ? WHERE project = ? AND change_ref = ? AND head = ? AND in_review_since IS NULL',
+            'UPDATE review_lane_head SET pending_since = COALESCE(pending_since, ?), look_again_at = ? WHERE project = ? AND change_ref = ? AND head = ? AND in_review_since IS NULL',
             [$pendingSince, $at, $head->project, $head->change, $head->head],
             [self::UTC_INSTANT, self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
         );
@@ -78,6 +78,16 @@ final readonly class ReviewLaneHeads
         );
 
         return 1 === $changed;
+    }
+
+    // A new head starts its CI wait afresh and needs its own admission, because the old head's CI and review say nothing about it (docs/design/05-architecture/08-merge.md#waiting-for-ci); the change keeps its place.
+    private function replaceTheHeadOf(string $project, OpenChange $change): void
+    {
+        $this->connection->executeStatement(
+            'UPDATE review_lane_head SET head = ?, pending_since = NULL, look_again_at = NULL, in_review_since = NULL WHERE project = ? AND change_ref = ? AND head <> ?',
+            [$change->head->hash, $project, $change->id->value, $change->head->hash],
+            [Types::STRING, Types::STRING, Types::STRING, Types::STRING],
+        );
     }
 
     /**
