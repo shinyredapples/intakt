@@ -10,6 +10,7 @@ use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\BuildStart;
@@ -67,11 +68,14 @@ use Symfony\Component\Messenger\Exception\RecoverableExceptionInterface;
 #[UsesClass(LaneTaskTransition::class)]
 #[UsesClass(LaneTaskStateMachine::class)]
 #[UsesClass(LaneTaskMarkingStore::class)]
+#[UsesClass(BuildClaimedTask::class)]
 final class FillBuildSlotHandlerTest extends KernelTestCase
 {
     private const string WEDNESDAY = '2026-12-02 10:00:00';
 
     private int $slotCount = 2;
+
+    private QueuedBuilds $builds;
 
     public function testEachOfTwoSlotsTakesOneTaskInTheGivenOrder(): void
     {
@@ -262,6 +266,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             32768,
             ['demo' => 100],
             new MockClock($this->utc(self::WEDNESDAY)),
+            $this->builds,
         );
 
         $handler(new FillBuildSlot('demo', 32768));
@@ -551,10 +556,100 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertSame(['waiting', 'waiting'], $this->placesOf(7, 8));
     }
 
+    public function testATakenClaimQueuesExactlyOneBuildOfThatTaskInThatSlotAfterTheClaimCommitted(): void
+    {
+        $this->fill(2, [7, 3]);
+
+        self::assertEquals([new BuildClaimedTask('demo', 7, 2, null)], $this->builds->messages);
+        self::assertSame([false], $this->builds->sentInATransaction);
+    }
+
+    public function testATakenReworkQueuesItsBuildOnThePullRequestsBranch(): void
+    {
+        $this->fillFrom(1, $this->source([new Task(7, 'First issue', 42, 'feat/7-first-issue')]));
+
+        self::assertEquals([new BuildClaimedTask('demo', 7, 1, 'feat/7-first-issue')], $this->builds->messages);
+    }
+
+    // Forced order: slot 1 holds task 7 and a stale reader still offers only 7 to slot 2, so every claim of slot 2 is lost.
+    public function testALostClaimQueuesNoBuild(): void
+    {
+        $this->fill(1, [7]);
+        $offeredEvenIfHeld = self::createStub(WorkSource::class);
+        $offeredEvenIfHeld->method('nextWork')->willReturn(WorkPick::picked(new Task(7, 'Task', null, null)));
+
+        $this->fillFrom(2, $offeredEvenIfHeld);
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertEquals([new BuildClaimedTask('demo', 7, 1, null)], $this->builds->messages);
+    }
+
+    public function testAClaimLostOnABranchAnotherSlotHoldsQueuesOnlyTheBuildOfTheTaskTakenInstead(): void
+    {
+        $tasks = [new Task(7, 'First issue', 42, 'feat/7-first-issue'), new Task(8, 'Second issue', 42, 'feat/7-first-issue'), new Task(9, 'Independent issue', null, null)];
+
+        $this->fillFrom(1, $this->source($tasks));
+        $this->fillFrom(2, $this->source($tasks));
+
+        self::assertEquals([new BuildClaimedTask('demo', 7, 1, 'feat/7-first-issue'), new BuildClaimedTask('demo', 9, 2, null)], $this->builds->messages);
+    }
+
+    // Forced order as in the outranked claim above: slot 1's claim of alpha's task 7 is outranked by slot 2's start, so only slot 2's start of 7 and slot 1's start of beta's 8 queue a build.
+    public function testAnOutrankedClaimQueuesNoBuild(): void
+    {
+        $shares = ['alpha' => 50, 'beta' => 50];
+        $slotTwoFirst = function () use ($shares): void {
+            $this->fillAmong(2, $this->sourceByProject(['alpha' => $this->tasksNumbered(7), 'beta' => $this->tasksNumbered(8)]), $shares);
+        };
+
+        $this->fillAmong(1, $this->sourceByProject(['alpha' => $this->tasksNumbered(7, 9), 'beta' => $this->tasksNumbered(8)], $slotTwoFirst), $shares);
+
+        self::assertEquals([new BuildClaimedTask('alpha', 7, 2, null), new BuildClaimedTask('beta', 8, 1, null)], $this->builds->messages);
+    }
+
+    public function testAFillOutrankedInEveryWalkQueuesNoBuild(): void
+    {
+        $byProject = ['alpha' => $this->tasksNumbered(7), 'beta' => $this->tasksNumbered(8)];
+        $askedFirst = '';
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(function (string $project) use ($byProject, &$askedFirst): WorkPick {
+            if ('' === $askedFirst) {
+                $askedFirst = $project;
+
+                return WorkPick::picked($byProject[$project][0]);
+            }
+
+            $this->recordStarts($askedFirst, $askedFirst);
+            $askedFirst = '';
+
+            return WorkPick::picked($byProject[$project][0]);
+        });
+        $thrown = null;
+
+        try {
+            $this->fillAmong(1, $source, ['alpha' => 50, 'beta' => 50]);
+        } catch (SlotStillOutranked $outranked) {
+            $thrown = $outranked;
+        }
+
+        self::assertInstanceOf(SlotStillOutranked::class, $thrown);
+        self::assertSame([], $this->builds->messages);
+    }
+
+    public function testAFillOfASlotAnotherWorkerTookQueuesNoSecondBuild(): void
+    {
+        $this->fill(1, [7]);
+
+        $this->fill(1, [3]);
+
+        self::assertEquals([new BuildClaimedTask('demo', 7, 1, null)], $this->builds->messages);
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
         new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+        $this->builds = new QueuedBuilds($this->connection());
     }
 
     /**
@@ -716,6 +811,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             $this->slotCount,
             $shares,
             $clock,
+            $this->builds,
         );
     }
 }

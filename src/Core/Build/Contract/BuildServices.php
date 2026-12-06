@@ -11,6 +11,8 @@ final readonly class BuildServices
 
     public const string SLOTS = 'intakt.build.slots';
 
+    public const string CLONES_DIRECTORY = 'intakt.build.clones_directory';
+
     public const string TOOL_TIME_LIMIT = 'intakt.build.tool_time_limit_seconds';
 
     public const string ALLOWANCE_TOKENS = 'intakt.build.allowance_tokens';
