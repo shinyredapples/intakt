@@ -109,21 +109,29 @@ final readonly class FillBuildSlotHandler
 
         // Each turn takes a project away or turns one urgent pick into normal work, so the walk ends.
         while (null !== $project = $walk->nextContender()) {
-            $claim = $this->fillFromTheProject($project, $walk);
-            if ($claim instanceof Walk) {
-                $walk = $claim;
-
-                continue;
+            $walk = $this->afterTheTurnOf($project, $walk);
+            if (!$walk instanceof Walk) {
+                return $walk;
             }
-
-            if (Claim::Lost !== $claim) {
-                return Claim::Taken === $claim ? [] : $walk->contenders;
-            }
-
-            $walk = $walk->without($project);
         }
 
         return [];
+    }
+
+    // A walk goes on without a project found empty, or with a project stepped aside; a taken slot ends the fill and an outranked claim leaves the contenders to the next walk.
+    /**
+     * @return Walk|list<string>
+     */
+    private function afterTheTurnOf(string $project, Walk $walk): Walk|array
+    {
+        $claim = $this->fillFromTheProject($project, $walk);
+
+        return match (true) {
+            $claim instanceof Walk => $claim,
+            Claim::Lost === $claim => $walk->without($project),
+            Claim::Taken === $claim => [],
+            Claim::Outranked === $claim => $walk->contenders,
+        };
     }
 
     // Every contender is asked once before any claim, because only its pick tells whether it offers urgent work.
