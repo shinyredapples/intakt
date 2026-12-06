@@ -80,7 +80,7 @@ final class UsageLedger implements Ledger
     }
 
     #[Override]
-    public function newestOfKinds(LedgerEventKind ...$kinds): ?RecordedEvent
+    public function newestOfKind(LedgerEventKind $kind): ?RecordedEvent
     {
         return null;
     }

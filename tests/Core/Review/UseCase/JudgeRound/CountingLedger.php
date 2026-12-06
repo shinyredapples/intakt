@@ -54,9 +54,9 @@ final class CountingLedger implements Ledger
     }
 
     #[Override]
-    public function newestOfKinds(LedgerEventKind ...$kinds): ?RecordedEvent
+    public function newestOfKind(LedgerEventKind $kind): ?RecordedEvent
     {
-        return $this->ledger->newestOfKinds(...$kinds);
+        return $this->ledger->newestOfKind($kind);
     }
 
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents

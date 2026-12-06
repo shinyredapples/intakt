@@ -45,7 +45,8 @@ final class DoctrineLedgerOnSqliteTest extends KernelTestCase
         }
         $this->selects->clear();
 
-        self::assertSame('ended 20', $this->ledger->newestOfKinds(LedgerEventKind::OutageBegan, LedgerEventKind::OutageEnded)?->event->payload);
+        self::assertSame('began 20', $this->ledger->newestOfKind(LedgerEventKind::OutageBegan)?->event->payload);
+        self::assertSame('ended 20', $this->ledger->newestOfKind(LedgerEventKind::OutageEnded)?->event->payload);
 
         self::assertCount(2, $this->selects->queries());
         foreach ($this->selects->queries() as [$sql, $params]) {

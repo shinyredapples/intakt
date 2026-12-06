@@ -122,7 +122,7 @@ final class DoctrineLedgerTest extends KernelTestCase
         self::assertStringEndsWith('LIMIT 1', $sql[0]);
     }
 
-    public function testTheNewestOfKindsReadReturnsTheLastAppendedEventOfAnyOfTheKindsWhateverItsSubject(): void
+    public function testTheNewestOfKindReadReturnsTheLastAppendedEventOfThatKindWhateverItsSubject(): void
     {
         $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
 
@@ -130,21 +130,20 @@ final class DoctrineLedgerTest extends KernelTestCase
             self::assertTrue($ledger->append(new LedgerEvent($kind, $payload, $subject))->succeeded());
         }
 
-        $newest = $ledger->newestOfKinds(LedgerEventKind::OutageBegan, LedgerEventKind::OutageEnded);
+        $newest = $ledger->newestOfKind(LedgerEventKind::OutageBegan);
 
         self::assertSame(['began again', 'round-2'], [$newest?->event->payload, $newest?->event->subject]);
     }
 
-    public function testTheNewestOfKindsReadReturnsNullWithoutAKindOrWithoutAMatchingEvent(): void
+    public function testTheNewestOfKindReadReturnsNullWithoutAMatchingEvent(): void
     {
         $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
         self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::StepInterrupted, 'other kind', 'round-1'))->succeeded());
 
-        self::assertNull($ledger->newestOfKinds());
-        self::assertNull($ledger->newestOfKinds(LedgerEventKind::OutageBegan, LedgerEventKind::OutageEnded));
+        self::assertNull($ledger->newestOfKind(LedgerEventKind::OutageBegan));
     }
 
-    public function testTheNewestOfKindsReadFetchesOneRowPerKindWithOneEqualityQueryEach(): void
+    public function testTheNewestOfKindReadFetchesOneRowWithOneEqualityQuery(): void
     {
         $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
         self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::OutageBegan, 'began', 'round-1'))->succeeded());
@@ -153,14 +152,12 @@ final class DoctrineLedgerTest extends KernelTestCase
         self::assertInstanceOf(DebugDataHolder::class, $queries);
         $queries->reset();
 
-        $ledger->newestOfKinds(LedgerEventKind::OutageBegan, LedgerEventKind::OutageEnded, LedgerEventKind::OutageBegan);
+        $ledger->newestOfKind(LedgerEventKind::OutageEnded);
 
         $sql = array_column(array_merge(...array_values($queries->getData())), 'sql');
-        self::assertCount(2, $sql);
-        foreach ($sql as $query) {
-            self::assertIsString($query);
-            self::assertMatchesRegularExpression('/WHERE \w+\.kind = \? ORDER BY \w+\.position DESC LIMIT 1$/', $query);
-        }
+        self::assertCount(1, $sql);
+        self::assertIsString($sql[0]);
+        self::assertMatchesRegularExpression('/WHERE \w+\.kind = \? ORDER BY \w+\.position DESC LIMIT 1$/', $sql[0]);
     }
 
     public function testAReadWithoutSubjectReturnsOnlyTheEventsOfThatKindAppendedWithoutOneInTheOrderTheyWereAppended(): void

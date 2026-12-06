@@ -124,15 +124,17 @@ final readonly class WatcherLedger
     }
 
     // Only the newest row of each outage kind, because every interruption writes a began row and the resume poll asks every five seconds (maintainer decision 4 of #4362); open unless the newest ended row names the newest began row, so a began row committed after the poll's last read stays open whatever the order of the rows.
+    // The ended row is read first: an end and a newer began committed between the two reads then leave the newer outage open, where the other order would pair the old began with its end and report no outage.
     public function openOutage(): ?Uuid
     {
-        $began = $this->ledger->newestOfKinds(LedgerEventKind::OutageBegan);
+        $ended = $this->outageNamedBy($this->ledger->newestOfKind(LedgerEventKind::OutageEnded));
+        $began = $this->ledger->newestOfKind(LedgerEventKind::OutageBegan);
 
         if (!$began instanceof RecordedEvent) {
             return null;
         }
 
-        return $began->id->toRfc4122() === $this->outageNamedBy($this->ledger->newestOfKinds(LedgerEventKind::OutageEnded)) ? null : $began->id;
+        return $began->id->toRfc4122() === $ended ? null : $began->id;
     }
 
     public function outageEnded(Uuid $outage, OutageEnded $ended): void

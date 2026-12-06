@@ -101,28 +101,20 @@ final readonly class DoctrineLedger implements Ledger
         return $record instanceof EventRecord ? $this->eventOf($record) : null;
     }
 
-    // One equality query per kind, because with an IN list the database sorts every matching row before the limit, while the kind and position index lets each query stop at its first row.
-    public function newestOfKinds(LedgerEventKind ...$kinds): ?RecordedEvent
+    // An equality on the kind, because with an IN list the database sorts every matching row before the limit, while the kind and position index lets the query stop at its first row.
+    public function newestOfKind(LedgerEventKind $kind): ?RecordedEvent
     {
         $manager = $this->registry->getManager();
         assert($manager instanceof EntityManagerInterface);
-        $newest = null;
+        $record = $manager->createQueryBuilder()->select('event')->from(EventRecord::class, 'event')
+            ->where('event.kind = :kind')
+            ->setParameter('kind', $kind->value)
+            ->orderBy('event.position', 'DESC')
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
 
-        foreach (array_unique(array_map(static fn (LedgerEventKind $kind): string => $kind->value, $kinds)) as $kind) {
-            $record = $manager->createQueryBuilder()->select('event')->from(EventRecord::class, 'event')
-                ->where('event.kind = :kind')
-                ->setParameter('kind', $kind)
-                ->orderBy('event.position', 'DESC')
-                ->setMaxResults(1)
-                ->getQuery()
-                ->getOneOrNullResult();
-
-            if ($record instanceof EventRecord && (!$newest instanceof EventRecord || $record->position > $newest->position)) {
-                $newest = $record;
-            }
-        }
-
-        return $newest instanceof EventRecord ? $this->eventOf($newest) : null;
+        return $record instanceof EventRecord ? $this->eventOf($record) : null;
     }
 
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents

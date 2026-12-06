@@ -63,9 +63,9 @@ final class InMemoryLedger implements Ledger
     }
 
     #[Override]
-    public function newestOfKinds(LedgerEventKind ...$kinds): ?RecordedEvent
+    public function newestOfKind(LedgerEventKind $kind): ?RecordedEvent
     {
-        $position = array_key_last(array_filter($this->events, static fn (LedgerEvent $event): bool => in_array($event->kind, $kinds, true)));
+        $position = array_key_last(array_filter($this->events, static fn (LedgerEvent $event): bool => $kind === $event->kind));
 
         // An id fixed by the position, because a caller compares two reads of the same row.
         return null === $position ? null : new RecordedEvent(Uuid::v5(Uuid::fromString(Uuid::NAMESPACE_OID), (string) $position), $this->events[$position], new DateTimeImmutable('2026-11-28T12:00:00Z'));

@@ -105,7 +105,7 @@ Tests of the step: `AgentSessionResumeTest` covers the id and account stored mid
 
 `ResumeInterruptedStepsHandler` takes the lock `watcher-resume-interrupted-steps` without waiting; while another poll holds it, the poll does nothing. Under the lock it reads:
 
-- **The outage state:** `WatcherLedger::openOutage()` returns the id of the newest `outage_began` row unless the newest `outage_ended` row names it in its `outage` field, and `null` otherwise. `Ledger::newestOfKinds()` fetches each of those two rows alone, whatever its subject, never the outage history.
+- **The outage state:** `WatcherLedger::openOutage()` returns the id of the newest `outage_began` row unless the newest `outage_ended` row names it in its `outage` field, and `null` otherwise. `Ledger::newestOfKind()` fetches each of those two rows alone, whatever its subject, never the outage history. The ended row is read first, so an end and a newer began committed between the two reads leave the newer outage open (`OutageReadBetweenCommitsTest`).
 - **The waiting steps:** `Review/Contract/InterruptedSteps::waiting()` lists every reviewer in `ReviewerState::Interrupted`, with its session and its count of interruptions. A step whose newest `step_resumed` row (the step is its subject) names the same interruption is left out.
 
 With neither, the poll returns without asking `Connectivity`. Otherwise it asks once. On `Offline` it returns and writes nothing: no failure is counted, nothing backs off or escalates, and no one is asked. The poll is the only clock; the agent's text is never read.
