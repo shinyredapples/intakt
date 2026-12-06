@@ -253,21 +253,9 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
         $this->heads()->recordFinished($this->queued($project, $change), new MockClock(self::WEDNESDAY)->now(), 1);
     }
 
-    private function fill(int $slot, WorkSource $source, int $cap): void
+    private function urgent(int $number): Task
     {
-        new FillBuildSlotHandler(
-            $source,
-            new BuildSlots($this->connection()),
-            new LaneTasks($this->manager()),
-            new BuildStarts($this->manager()),
-            $this->manager(),
-            self::getContainer()->get('state_machine.lane_task'),
-            2,
-            ['alpha' => 100],
-            new MockClock(self::WEDNESDAY),
-            new ReviewCapAdmission($this->heads(), $cap, $this->log, new BuildSlots($this->connection())),
-            new UrgentWork($source),
-        )(new FillBuildSlot('alpha', $slot));
+        return new Task($number, 'Task '.$number, null, null, TaskPriority::Urgent);
     }
 
     /**
@@ -292,9 +280,21 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
         return $source;
     }
 
-    private function urgent(int $number): Task
+    private function fill(int $slot, WorkSource $source, int $cap): void
     {
-        return new Task($number, 'Task '.$number, null, null, TaskPriority::Urgent);
+        new FillBuildSlotHandler(
+            $source,
+            new BuildSlots($this->connection()),
+            new LaneTasks($this->manager()),
+            new BuildStarts($this->manager()),
+            $this->manager(),
+            self::getContainer()->get('state_machine.lane_task'),
+            2,
+            ['alpha' => 100],
+            new MockClock(self::WEDNESDAY),
+            new ReviewCapAdmission($this->heads(), $cap, $this->log, new BuildSlots($this->connection())),
+            new UrgentWork($source),
+        )(new FillBuildSlot('alpha', $slot));
     }
 
     private function normal(int $number): Task
@@ -326,14 +326,17 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
     }
 
     /**
-     * @return list<mixed>
+     * @return list<int>
      */
     private function markedSlots(): array
     {
-        return $this->connection()->fetchFirstColumn('SELECT number FROM build_slot WHERE past_review_cap_start IS NOT NULL ORDER BY number');
+        $this->manager()->clear();
+        $slots = $this->manager()->getRepository(BuildSlot::class)->findBy([], ['number' => 'ASC']);
+
+        return array_values(array_map(static fn (BuildSlot $slot): int => $slot->number(), array_filter($slots, static fn (BuildSlot $slot): bool => $slot->pastReviewCapStart() instanceof Uuid)));
     }
 
-    // The statements of the release before this one, which knows neither the mark nor the slot of a start.
+    // Copied from the release before this one, because the test must write exactly what that release writes: it knows neither the mark nor the slot of a start.
     private function olderReleaseFreesAndStartsAgain(int $slot, int $task): void
     {
         $this->connection()->executeStatement('UPDATE build_slot SET task = NULL, project = NULL, branch = NULL WHERE number = ?', [$slot]);

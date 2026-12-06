@@ -77,7 +77,7 @@ final class UrgentWorkTest extends TestCase
         self::assertNull(new UrgentWork($source)->nextOf('alpha', new PassedOverTasks(8)));
     }
 
-    // A source with an incomplete listing that picks the first task not passed over, in the order given.
+    // The listing is incomplete, so that every normal task is passed over through a pick of its own.
     private function picking(Task ...$tasks): WorkSource
     {
         $source = self::createStub(WorkSource::class);

@@ -23,7 +23,7 @@ final readonly class BuildStart
         public string $project,
         #[ORM\Column(name: 'started_at', type: 'utc_datetime_immutable')]
         public DateTimeImmutable $startedAt,
-        // Empty on the starts the release before this column recorded, which is how a mark past the review cap tells that release started a build after it.
+        // Nullable, because the release before this column records starts without it, and an empty slot is how a mark past the review cap sees that release start a build after it.
         #[ORM\Column(type: Types::BIGINT, nullable: true)]
         public ?int $slot = null,
     ) {

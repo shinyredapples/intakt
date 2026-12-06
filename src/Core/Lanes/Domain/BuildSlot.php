@@ -50,4 +50,9 @@ final readonly class BuildSlot
     {
         return $this->branch;
     }
+
+    public function pastReviewCapStart(): ?Uuid
+    {
+        return $this->pastReviewCapStart;
+    }
 }

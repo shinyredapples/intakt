@@ -81,7 +81,7 @@ final readonly class BuildSlots
         );
     }
 
-    // The release before the mark existed frees and claims a slot without touching it, also for the same task again, but it charges every start it makes with no slot: a held slot of the mark's project counts only while no such start came at or after the marked one. A start of that release elsewhere in the project ends the mark too, which lets one more urgent build past the cap after a rollback rather than hold one for good.
+    // Counted only while no start with an empty slot of the mark's project came at or after the marked one, because the release before the mark existed frees and claims a slot without touching it, also for the same task again, and charges every start it makes with no slot. A start of that release elsewhere in the project ends the mark too, since one more urgent build past the cap after a rollback is better than none for good.
     public function holdABuildPastTheReviewCap(): bool
     {
         return false !== $this->connection->fetchOne(

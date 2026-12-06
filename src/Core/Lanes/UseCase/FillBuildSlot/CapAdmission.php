@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 
-// PastTheCap is the design's one exception to a full review cap: before a walk it means only urgent work may still start, and for a task about to be claimed it admits that urgent task and asks for its claim to be marked.
+// One enum for the check before a walk and the one inside a claim, because PastTheCap is the same exception to a full review cap in both (docs/design/05-architecture/03-choosing-work.md, step 5): only urgent work may still start, and its claim is marked.
 enum CapAdmission: string
 {
     case WithinTheCap = 'within_the_cap';
