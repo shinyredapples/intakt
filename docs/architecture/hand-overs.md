@@ -4,7 +4,9 @@ Part 2 of #349. A hand-over tells the owner that a task needs a person. It label
 
 ## Steps
 
-`Build/UseCase/HandOverTask/HandOverTask::handOver()` takes a `HandedOverTask` (project, issue number, an `OutcomeCause`, the pull request and head it was decided on, and `stoppedAfter`: null when the caller stops the task now, or the task's newest build step when an earlier request stopped it, see [An earlier stop](#an-earlier-stop)). It refuses an issue number below 1 before any record (`TaskNotHandedOver::notAnIssue()`). It then takes a Symfony Lock per task (`HandedOverTask::lockName()`) without waiting; a held lock throws `TaskNotHandedOver::busy()`. Under the lock it reads the key and runs four steps in order:
+`Build/UseCase/HandOverTask/HandOverTask::handOver()` takes a `HandedOverTask` (project, issue number, an `OutcomeCause`, the pull request and head it was decided on, and `stoppedAfter`, see [An earlier stop](#an-earlier-stop)).
+
+It refuses an issue number below 1 before any record (`TaskNotHandedOver::notAnIssue()`). It then takes a Symfony Lock per task (`HandedOverTask::lockName()`) without waiting; a held lock throws `TaskNotHandedOver::busy()`. Under the lock it reads the key and runs four steps in order:
 
 1. A `task_handed_over` row with the project, task, `cause`, `change` and `head`. It is the Needs-you item.
 2. The label `intakt:needs-you` (`HandOverTask::LABEL`), through the GitHub contract `TaskLabels::add()`, which reuses `GitHubLabelWrites`. GitHub's add-labels endpoint creates a label the repository does not have yet, so setup creates none.
@@ -21,11 +23,17 @@ A run first looks for `hand_over_completed` and stops if it finds one; `handOver
 
 ## An earlier stop
 
-A `HandedOverTask` with a `stoppedAfter` is a recovery: it names the build step that was the task's newest when it was stopped. Under the lock, `handOver()` compares it with the task's newest build step now (`HandedOverTask::isBuiltOnSince()`). When they differ, the task was built on since the stop, so the stop is over: `handOver()` writes nothing and returns false, unless a `task_handed_over` row under the current key exists, which it then finishes as above. `HandedOverTask::stoppedNow()` drops `stoppedAfter` for a caller that stops the task now.
+`stoppedAfter` is null when the caller stops the task now. A `HandedOverTask` with a `stoppedAfter` is a recovery: it names the build step that was the task's newest when an earlier request stopped it (empty before any).
+
+Under the lock, `handOver()` compares it with the task's newest build step now (`HandedOverTask::isBuiltOnSince()`). When they differ, the task was built on since the stop, so the stop is over: `handOver()` writes nothing and returns false, unless a `task_handed_over` row under the current key exists, which it then finishes as above. `HandedOverTask::stoppedNow()` drops `stoppedAfter` for a caller that stops the task now.
 
 ## The caller
 
-`intakt:build:rework` hands the task over from the `task_needs_person` row of its pull request (cause `review_cycles`), which is written once per pull request. `ReworkPullRequest/DueHandOvers::of()` finds the newest such row by project and pull request number, and only when its `change` is that number's pull request in the project's configured repository (`ConfiguredRepositories::nameOf()`, compared through `ChangeAddress::sameChange()`). So a row written while the project pointed at another repository makes nothing due; a project without a configured repository skips this check. It finds the task through `TaskOfChange::numberOf()`, and sets `stoppedAfter` to the task's newest `build_step_ended` row before the notice, from one ordered read of both kinds.
+`intakt:build:rework` hands the task over from the `task_needs_person` row of its pull request (cause `review_cycles`), which is written once per pull request.
+
+`ReworkPullRequest/DueHandOvers::of()` finds the newest such row by project and pull request number, and only when its `change` is that number's pull request in the project's configured repository (`ConfiguredRepositories::nameOf()`, compared through `ChangeAddress::sameChange()`). So a row written while the project pointed at another repository makes nothing due; a project without a configured repository skips this check.
+
+It finds the task through `TaskOfChange::numberOf()`, and sets `stoppedAfter` to the task's newest `build_step_ended` row before the notice, from one ordered read of both kinds.
 
 The command hands over in two places:
 
@@ -42,4 +50,8 @@ The board's Needs you card and the You badge (`WaitingCount`) count these items 
 
 The card's text says the issue was labelled and commented on only when the item is completed; before that it says the hand-over is not finished and the label or the comment is not written yet.
 
-Tests: `HandOverTaskTest` (label, one comment, one item, repeat, two heads without a build step between, a new build step, failed label, stopped after the item, refused record, issue 0 and 1, an overlapping hand-over refused as busy), `GitHubTaskLabelsTest`, `ReworkPullRequestCommandTest` (the hand-over at the limit, a stopped one finished once CI is green, no hand-over of a task built on since when nothing stops it, and one new hand-over when it is refused at the limit again), `DueHandOversTest` (an old notice after a new build step, a task stopped now, a second hand-over finished by the recovery, a notice of another repository, another spelling and no configured repository), `LedgerHandedOverTasksTest` (the card of a failed label write and of a completed hand-over), `WaitingItemTest`, `WaitingCountTest`, `ShowBoardControllerTest`, `ListWaitingControllerTest` and `StatusReadModelTest`.
+Tests: `HandOverTaskTest` (label, one comment, one item, repeat, two heads without a build step between, a new build step, failed label, stopped after the item, refused record, issue 0 and 1, an overlapping hand-over refused as busy) and `GitHubTaskLabelsTest`.
+
+Tests of the caller: `ReworkPullRequestCommandTest` (the hand-over at the limit, a stopped one finished once CI is green, no hand-over of a task built on since when nothing stops it, and one new hand-over when it is refused at the limit again), `DueHandOversTest` (an old notice after a new build step, a task stopped now, a second hand-over finished by the recovery, a notice of another repository, another spelling and no configured repository).
+
+Tests of the item: `LedgerHandedOverTasksTest` (the card of a failed label write and of a completed hand-over), `WaitingItemTest`, `WaitingCountTest`, `ShowBoardControllerTest`, `ListWaitingControllerTest` and `StatusReadModelTest`.
