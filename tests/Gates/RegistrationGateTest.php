@@ -33,6 +33,7 @@ final class RegistrationGateTest extends SandboxTestCase
     private const string CONTROLLER = 'Intakt\Core\Probe\UseCase\ShowProbe\ShowProbeController';
     private const string ENDPOINT = 'Intakt\Core\Probe\UseCase\ShowProbe\Endpoint';
     private const string MARKER = 'markeroftheenvironment';
+    private const string REPLACEMENT = 'Route "probe_show_probe" replaces a route an attribute import loaded under the same name, so it is registered in config whatever it repeats or changes: remove the route from config, or give it a name of its own.';
 
     public function testRoutesRegisteredWithTheRouteAttributePassTheGate(): void
     {
@@ -83,6 +84,54 @@ final class RegistrationGateTest extends SandboxTestCase
 
         self::assertTrue($run->failed('registration'), $run->output());
         self::assertStringContainsString('Route "probe_show_probe" of '.self::CONTROLLER.' could not be verified as an attribute route', $run->findingsOf('registration'));
+    }
+
+    public function testAConfigRouteThatReplacesAPrefixedImportsRouteUnderTheAttributesBarePathFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->prefix('/admin');");
+        $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: /probe\n    controller: ".self::CONTROLLER."\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertContains(self::REPLACEMENT, $result->findings);
+    }
+
+    #[DataProvider('replacementsOfAnImportedAttributeRoute')]
+    public function testAConfigRouteThatReplacesAnImportedAttributeRouteUnderItsNameFailsTheGate(string $prepare, string $file, string $routes): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', 'protected function configureContainer', $prepare.'protected function configureContainer');
+        $sandbox->write($file, $routes);
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame([self::REPLACEMENT], $result->findings);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function replacementsOfAnImportedAttributeRoute(): iterable
+    {
+        $yaml = "probe_show_probe:\n    path: /probe\n    controller: ".self::CONTROLLER."\n";
+        $default = $yaml."    defaults:\n        source: config\n";
+        $bootLoadsTheRoutes = "public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n    }\n\n    ";
+
+        yield 'another default in YAML' => ['', 'config/routes/probe.yaml', $default];
+        yield 'another default in PHP config' => ['', 'config/routes/probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->add('probe_show_probe', '/probe')->controller('".self::CONTROLLER."')->defaults(['source' => 'config']);\n};\n"];
+        yield 'an exact repeat' => ['', 'config/routes/probe.yaml', $yaml];
+        yield 'another default after a boot that loaded the routes' => [$bootLoadsTheRoutes, 'config/routes/probe.yaml', $default];
+    }
+
+    public function testASecondImportOfTheSameAttributeClassThatReplacesNothingPassesTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute');\n        \$routes->import('".self::CONTROLLER."', 'attribute');");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame([], $result->findings);
     }
 
     #[DataProvider('copiesOfAnAttributeNobodyImports')]

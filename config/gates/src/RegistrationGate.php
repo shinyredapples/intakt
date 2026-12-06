@@ -11,25 +11,90 @@ use Symfony\Component\Routing\RouteCollection;
 
 final readonly class RegistrationGate implements RunsTheChangesCode
 {
-    // Because a PHP route file may declare a function or class, which a second load in one process would declare again, the classes attribute imports loaded are read in a run whose command loads no routes, so this hook's load is the only one; because the console's JSON turns an object into whatever it serializes to, a controller's type is judged here, on the value Symfony serves, without calling anything of it, and the answer carries route names alone.
+    // Because a PHP route file may declare a function or class, which a second load in one process would declare again, the classes attribute imports loaded are read in a run whose command loads no routes, so this hook's load is the only one unless the kernel's own boot() already loaded them; because preBoot() would change the state boot() sees, the kernel boots untouched and only then is every AttributeClassLoader the router reaches wrapped in one that records the classes and the Route objects each load gives, so an import that reaches no wrapped loader counts as configured; because a config route under the name of an attribute route is a new object, also when it repeats every property, while a prefix changes the loaded objects themselves, the answer names each route with a controller whose object no attribute load gave under its name; because the console's JSON turns an object into whatever it serializes to, a controller's type is judged here, on the value Symfony serves, without calling anything of it, and the answer carries route names alone.
     private const string READ_IMPORTS = <<<'PHP'
         <?php
 
+        use Symfony\Component\Config\Loader\LoaderResolver;
+        use Symfony\Component\Config\Loader\LoaderResolverInterface;
         use Symfony\Component\Config\Resource\ReflectionClassResource;
         use Symfony\Component\Config\Resource\ResourceInterface;
+        use Symfony\Component\Routing\Loader\AttributeClassLoader;
+        use Symfony\Component\Routing\Loader\AttributeFileLoader;
         use Symfony\Component\Routing\Route;
+        use Symfony\Component\Routing\RouteCollection;
+        use Symfony\Component\Routing\Router;
 
         register_shutdown_function(static function (): void {
             [$kernelClass] = json_decode((string) file_get_contents(%1$s), true, 512, JSON_THROW_ON_ERROR);
             $kernel = new $kernelClass(%3$s, false);
             $kernel->boot();
-            $routes = $kernel->getContainer()->get('router')->getRouteCollection();
-            $loaded = array_filter($routes->getResources(), static fn (ResourceInterface $resource): bool => $resource instanceof ReflectionClassResource);
-            $classes = array_map(static fn (ResourceInterface $resource): string => substr((string) $resource, strlen('reflection.')), array_values($loaded));
+            $container = $kernel->getContainer();
+            $router = $container->get('router');
+            $loader = $container->get('routing.loader');
+            $made = [];
+            $classes = [];
+            $record = static function (RouteCollection $routes) use (&$made, &$classes): RouteCollection {
+                foreach ($routes->all() as $name => $route) {
+                    $made[$name][] = $route;
+                }
+                $loaded = array_filter($routes->getResources(), static fn (ResourceInterface $resource): bool => $resource instanceof ReflectionClassResource);
+                array_push($classes, ...array_map(static fn (ResourceInterface $resource): string => substr((string) $resource, strlen('reflection.')), array_values($loaded)));
+
+                return $routes;
+            };
+            $wrappers = new SplObjectStorage();
+            $wrapped = static function (AttributeClassLoader $inner) use ($record, $wrappers): AttributeClassLoader {
+                $wrappers[$inner] ??= new class($inner, $record) extends AttributeClassLoader {
+                    public function __construct(private readonly AttributeClassLoader $inner, private readonly Closure $record)
+                    {
+                    }
+
+                    public function load(mixed $class, ?string $type = null): RouteCollection
+                    {
+                        return ($this->record)($this->inner->load($class, $type));
+                    }
+
+                    public function supports(mixed $resource, ?string $type = null): bool
+                    {
+                        return $this->inner->supports($resource, $type);
+                    }
+
+                    public function getResolver(): LoaderResolverInterface
+                    {
+                        return $this->inner->getResolver();
+                    }
+
+                    public function setResolver(LoaderResolverInterface $resolver): void
+                    {
+                        $this->inner->setResolver($resolver);
+                    }
+
+                    protected function configureRoute(Route $route, ReflectionClass $class, ReflectionMethod $method, object $attr): void
+                    {
+                    }
+                };
+
+                return $wrappers[$inner];
+            };
+            $resolver = $loader->getResolver();
+            $loaders = [];
+            foreach ($resolver->getLoaders() as $each) {
+                if ($each instanceof AttributeFileLoader) {
+                    $held = new ReflectionProperty(AttributeFileLoader::class, 'loader');
+                    $held->setValue($each, $wrapped($held->getValue($each)));
+                }
+                $loaders[] = $each instanceof AttributeClassLoader ? $wrapped($each) : $each;
+            }
+            new ReflectionProperty(LoaderResolver::class, 'loaders')->setValue($resolver, $loaders);
+            $bootLoaded = new ReflectionProperty(Router::class, 'collection')->isInitialized($router);
+            $routes = $router->getRouteCollection();
+            $final = $bootLoaded ? $loader->load(new ReflectionProperty(Router::class, 'resource')->getValue($router), $router->getOption('resource_type')) : $routes;
+            $replaced = array_filter($final->all(), static fn (Route $route, int|string $name): bool => $route->hasDefault('_controller') && isset($made[$name]) && !in_array($route, $made[$name], true), ARRAY_FILTER_USE_BOTH);
             $set = array_filter(array_map(static fn (Route $route): array => $route->getDefaults(), $routes->all()), static fn (array $defaults): bool => array_key_exists('_controller', $defaults));
             $isPair = static fn (mixed $controller): bool => is_array($controller) && 2 === count($controller) && is_string($controller[0] ?? null) && is_string($controller[1] ?? null);
             $unnamed = array_filter($set, static fn (array $defaults): bool => !is_string($defaults['_controller']) && !$isPair($defaults['_controller']));
-            file_put_contents(%2$s, json_encode(['classes' => $classes, 'unnamed' => array_map(strval(...), array_keys($unnamed))], JSON_THROW_ON_ERROR));
+            file_put_contents(%2$s, json_encode(['classes' => array_values(array_unique($classes)), 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'replaced' => array_map(strval(...), array_keys($replaced))], JSON_THROW_ON_ERROR));
         });
 
         PHP;
@@ -270,7 +335,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             return self::UNREADABLE.$read;
         }
 
-        return new RoutesUseTheirAttributes($classOfService, $read['routes'], $read['functions'])->findingsIn($routes);
+        return new RoutesUseTheirAttributes($classOfService, $read['routes'], $read['functions'], $loaded['replaced'])->findingsIn($routes);
     }
 
     /**
@@ -293,13 +358,13 @@ final readonly class RegistrationGate implements RunsTheChangesCode
      * @param list<string>              $names
      * @param array<int|string, string> $listed
      *
-     * @return array{classes: list<string>, unnamed: list<string>}|string
+     * @return array{classes: list<string>, unnamed: list<string>, replaced: list<string>}|string
      */
     private function loadedRoutes(array $names, array $listed, BootedConsole $console): array|string
     {
         // Because every route the console's JSON does not already refuse gives a name to read, routes that give none need no look at their real values.
         if ([] === $names) {
-            return ['classes' => [], 'unnamed' => []];
+            return ['classes' => [], 'unnamed' => [], 'replaced' => []];
         }
 
         $kernel = $listed['kernel'] ?? null;
@@ -317,8 +382,9 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
         $classes = $this->stringsIn($answer->classes ?? null);
         $unnamed = $this->stringsIn($answer->unnamed ?? null);
+        $replaced = $this->stringsIn($answer->replaced ?? null);
 
-        return null === $classes || null === $unnamed ? 'the answer holds no list of imported classes or of routes that name no controller' : ['classes' => [$kernel, ...$classes], 'unnamed' => $unnamed];
+        return null === $classes || null === $unnamed || null === $replaced ? 'the answer holds no list of imported classes, of routes that name no controller or of routes that replace an attribute route' : ['classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'replaced' => $replaced];
     }
 
     /**
