@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\UseCase\RunBuildJob;
 
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Build\Contract\BuildBrief;
+use Intakt\Core\Build\Domain\TaskSoFar;
 use Intakt\Core\Job\Contract\JobId;
 
 final readonly class BuildJob
@@ -19,6 +20,8 @@ final readonly class BuildJob
         // The planner's choice, so the model comes from the project's tier map, never from the caller.
         public Tier $tier,
         public string $image,
+        // None by default, because a job started by hand with intakt:build:run belongs to no run of a task.
+        public TaskSoFar $earlier = new TaskSoFar(0, 0),
     ) {
     }
 

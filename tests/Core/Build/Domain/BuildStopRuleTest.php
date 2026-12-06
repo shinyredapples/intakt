@@ -307,14 +307,30 @@ final class BuildStopRuleTest extends TestCase
         self::assertNull($this->rule->stopCause($watch));
     }
 
-    public function testABuildReachingTheSessionAllowanceOnTheClockStopsAtTheCeilingWhateverItsTokens(): void
+    public function testABuildAtTheScriptsCutOnTheClockIsNotYetAtTheCeiling(): void
+    {
+        $watch = $this->rule->startWatching(new BuildLimits(5_000_000, 600, 20_000_000, 50_000_000, 9_000), $this->progress(
+            tokens: 0,
+            content: 'a',
+        ), $this->nothingEarlier());
+
+        $this->clock->sleep(BuildLimits::SESSION_SECONDS);
+        $watch = $this->rule->observe($watch, $this->progress(
+            tokens: 0,
+            content: 'b',
+        ));
+
+        self::assertNull($this->rule->stopCause($watch));
+    }
+
+    public function testABuildReachingTheCeilingInSecondsOnTheClockStopsWhateverItsTokens(): void
     {
         $watch = $this->rule->startWatching($this->limits(), $this->progress(
             tokens: 0,
             content: 'a',
         ), $this->nothingEarlier());
 
-        $this->clock->sleep(BuildLimits::SESSION_SECONDS - 1);
+        $this->clock->sleep(BuildLimits::SESSION_SECONDS + BuildLimits::CEILING_MARGIN_SECONDS - 1);
         $watch = $this->rule->observe($watch, $this->progress(
             tokens: 0,
             content: 'b',
@@ -366,13 +382,13 @@ final class BuildStopRuleTest extends TestCase
         self::assertSame(BuildStopCause::PerTaskTotal, $this->rule->stopCause($watch));
     }
 
-    public function testABuildStartedAtAMomentWithMicrosecondsStopsAtTheCeilingExactlyAtTheSessionAllowance(): void
+    public function testABuildStartedAtAMomentWithMicrosecondsStopsAtTheCeilingExactlyAtItsSeconds(): void
     {
         $clock = new MockClock('2038-01-19T02:24:08.000003Z');
         $rule = new BuildStopRule($clock);
         $watch = $rule->startWatching(new BuildLimits(10, 600, 100, 1000, 9000), new BuildProgress(0, '', [], false), $this->nothingEarlier());
 
-        $clock->sleep(BuildLimits::SESSION_SECONDS);
+        $clock->sleep(BuildLimits::SESSION_SECONDS + BuildLimits::CEILING_MARGIN_SECONDS);
 
         self::assertSame(BuildStopCause::RunawayCeiling, $rule->stopCause($watch));
     }
@@ -585,7 +601,7 @@ final class BuildStopRuleTest extends TestCase
         $this->clock->sleep(10);
         $ceiling = $this->rule->observe($watch, $this->checking(self::CEILING));
         $total = $this->rule->observe($continuation, $this->checking(1_300));
-        $this->clock->sleep(BuildLimits::SESSION_SECONDS);
+        $this->clock->sleep(BuildLimits::SESSION_SECONDS + BuildLimits::CEILING_MARGIN_SECONDS);
         $onTheClock = $this->rule->observe($watch, $this->checking(1_300));
 
         self::assertSame(BuildStopCause::RunawayCeiling, $this->rule->stopCause($ceiling));

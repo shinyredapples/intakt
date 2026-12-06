@@ -1,0 +1,3 @@
+## Symfony components
+
+| Messenger 8.2 `messenger:consume --concurrency` | the concurrent consumer journey starts one `messenger:consume async --concurrency=2` consumer with the options the image's entrypoint gives its async consumer, and shows two reviewers of one round overlapping in two workers while the per-account cap (a Semaphore) still refuses a call over it, which is retried after a place frees; `amphp/parallel`, which a concurrency above 1 needs, is a dev dependency, so journeys have it, while the image (installed with `--no-dev`) does not and its consumers still handle one message at a time per process | in progress | #2723 (parts #3018, #3019, #4237), `tests/Journeys/ConcurrentConsumerJourneyTest.php` |

@@ -111,7 +111,7 @@ final class CheckBuildLimitsPassTest extends TestCase
         $container = $this->containerWith([BuildServices::TASK_TOTAL_TOKENS => 0]);
 
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessageIs('The build limits under parameters: are refused: Every build limit must be at least 1, not allowance 1000, idle 600 s, ceiling 4000, per-task total 0, per-task total 9000 s and ceiling 3000 s.');
+        $this->expectExceptionMessageIs('The build limits under parameters: are refused: Every build limit must be at least 1, not allowance 1000, idle 600 s, ceiling 4000, per-task total 0, per-task total 9000 s and ceiling 3300 s.');
 
         new CheckBuildLimitsPass()->process($container);
     }
