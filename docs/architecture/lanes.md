@@ -33,7 +33,7 @@ A new task is `waiting`. A pushed task that is sent back for a rework takes `sen
 
 ## Build slots
 
-The number of slots is the existing parameter `intakt.build.slots` (`BuildServices::SLOTS`, 1 by default). `Domain\BuildSlot` is one row of `build_slot` (migration `Version20261128110000`): the slot's number and, while it holds a task, the id of that `lane_task`, the project and the branch, or none, and whether its build was admitted past the review cap (`past_review_cap`, `BuildSlot::isPastTheReviewCap()`).
+The number of slots is the existing parameter `intakt.build.slots` (`BuildServices::SLOTS`, 1 by default). `Domain\BuildSlot` is one row of `build_slot` (migration `Version20261128110000`): the slot's number and, while it holds a task, the id of that `lane_task`, the project and the branch, or none, and the task whose build was admitted past the review cap (`past_review_cap_task`; `BuildSlot::isPastTheReviewCap()` holds while the slot still holds that task).
 
 The rows appear on a slot's first use, so a changed count needs no migration: a slot that is filled with an empty order, an incomplete queue or no task the work source picks still gets its free row.
 
@@ -53,7 +53,7 @@ Each pick goes through T47's order and its checks before a pick (write access, a
 
 A pick of `nothing`, or a source that offers a passed-over task again, means the project offers nothing: it leaves the order, its share goes to the others, and the next project is tried. With no project left, the slot stays free.
 
-For the task picked, the handler records a `waiting` row if the lane lacks one, then in one transaction (`Infrastructure\BuildSlots::inOneTransaction()`) takes the admission lock, claims the slot, asks `BuildAdmission::refusal()` again, reads the task's row again under a row lock and, when it is still `waiting`, runs `confirmStillFurthestBehind()`, applies `start` and commits. Otherwise the transaction, with the claim, is rolled back.
+For the task picked (at a full review cap only an urgent one, see below), the handler records a `waiting` row if the lane lacks one, then in one transaction (`Infrastructure\BuildSlots::inOneTransaction()`) takes the admission lock, claims the slot, asks `BuildAdmission::refusal()` again, reads the task's row again under a row lock and, when it is still `waiting`, runs `confirmStillFurthestBehind()`, applies `start` and commits. Otherwise the transaction, with the claim, is rolled back.
 
 A task that is not `waiting`, that another slot already holds or that a full review cap refuses, is added to `passedOver` and the next pick is asked for.
 
@@ -101,13 +101,13 @@ Both stop admission alike. The guard's order (drain before pause, [Measured use]
 
 Nothing writes `head_wait` yet (`LaneTask::recordTheHeadWait()` has no caller outside tests): the review lane (plan T57) records the phase of each pushed head, so until then the cap never fills on an install.
 
-**One urgent build past the cap.** While `ReviewCap::admitsABuildBeside()` refuses, only a `TaskPriority::Urgent` task starts, and only while no slot holds a build already admitted past the cap. Its claim sets the slot's `past_review_cap` column (same migration, false by default), and `BuildSlots::release()` clears it with the slot, so the next urgent task may start past the cap once that build has left its slot.
+**One urgent build past the cap.** While `ReviewCap::admitsABuildBeside()` refuses, only a `TaskPriority::Urgent` task starts, and only while no slot holds a build already admitted past the cap. Its claim writes the id of its `lane_task` into the slot's nullable `past_review_cap_task` column (same migration), and `BuildSlots::release()` clears it with the slot, so the next urgent task may start past the cap once that build has left its slot.
 
-Only a slot that holds a task counts its mark, and every claim clears the mark first. The release before this column existed frees a slot without clearing it, so after a rollback of the image and a new upgrade an empty slot never uses up the urgent exception.
+Only a slot still holding the task its mark names counts (`BuildSlots::holdABuildPastTheReviewCap()`), and every claim clears the mark first. The release before this column existed frees and claims a slot without touching it, so after a rollback of the image and a new upgrade neither an empty slot nor a slot that release gave to other work uses up the urgent exception.
 
-**Checked twice.** Before a walk, `admitsNoBuild()` (a hold, or a full cap with an urgent build already past it) keeps the fill from asking any project. Inside the claim's transaction, after the admission lock and the claim, `refusal()` reads the holds, the heads and the marks again. A hold gives `Claim::Held`: the claim is rolled back, the walk ends and the slot stays free.
+**Checked twice.** Before a walk, `admitsNoBuild()` (a hold, or a full cap with an urgent build already past it) keeps the fill from asking any project. Inside the claim's transaction, after the admission lock and the claim, `refusal()` reads the holds, the heads and the marks again. A hold, or a full cap with an urgent build already past it, gives `Claim::Held`: the claim is rolled back, the walk ends and the slot stays free.
 
-A full cap gives `Claim::Capped` for that task only: the claim is rolled back and the task is passed over like a lost claim, so the project's next pick, or the next project, is tried. An urgent task behind a normal rework, in the same project or another, still starts past the cap.
+**Only urgent work at a full cap.** Before it claims a normal task, the walk asks `BuildAdmission::admitsOnlyUrgentWork()`. At a full cap it neither records nor claims that task: it reads the project's `WorkSource::queue()` once, passes over every normal task listed there and asks `nextWork()` once more, so the pick is the project's urgent work, still through the source's checks. A project then costs one listing and at most one more pick per lost urgent claim, not a pick and a `waiting` row per task. A normal task picked again (a listing that came back short, or a task listed after it) ends the project's turn. A normal claim that a cap filled after this check meets gives `Claim::Capped` in `refusal()` and the same search. An urgent task behind a normal rework, in the same project or another, still starts past the cap.
 
 The mark is written in that transaction, so an outranked claim rolls it back too. Claims pass the admission lock one at a time (on SQLite, the write lock), so two slots never both pass on one reading of the mark.
 
