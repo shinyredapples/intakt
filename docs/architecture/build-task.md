@@ -113,7 +113,7 @@ Each step appends one `LedgerEventKind::BuildStepEnded` (`build_step_ended`) eve
 - `change`: only in a passed `pull_request` row: the id of the pull request the step opened or updated (`ChangeId::$value`, for GitHub the pull request's address), which [a second run](#a-second-run) reads.
 - `next`, `branch` and `head`: only in a passed `push` row: `next` is `pull_request` (see below), `branch` the `<branch>` the run pushed and `head` the signed head it pushed, which [a second run](#a-second-run) reads.
 
-`UseCase/BuildTask/EndedStep` holds the step, outcome, failure, stop cause, usage, check seconds, change, branch and head one row records (`EndedStep::ofBuildJob()` takes the stop cause and usage from the job's outcome, `EndedStep::ofPrePushCheck()` the failure and check seconds from the `PrePushResult`, `EndedStep::ofPush()` the pushed branch and head, `EndedStep::ofPullRequest()` the opened pull request's `ChangeId`).
+`UseCase/BuildTask/EndedStep` holds the step, outcome, failure, stop cause, usage, check seconds, change, branch, head and outcome cause one row records (`EndedStep::ofBuildJob()` takes the stop cause and usage from the job's outcome, `EndedStep::ofPrePushCheck()` the failure and check seconds from the `PrePushResult`, `EndedStep::ofPush()` the pushed branch and head, `EndedStep::ofPullRequest()` the opened pull request's `ChangeId`).
 
 `EndedStep::ofFailedChecks()` and `EndedStep::ofConflict()` give a failed step its [outcome cause](outcome-causes.md). A `MainConflicts` outcome of the push makes `PushStep::outcomeOf()` return such an `EndedStep`, with the conflict cause, in place of the failure text.
 
