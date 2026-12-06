@@ -103,6 +103,34 @@ final class ReviewLaneHeadsTest extends KernelTestCase
         self::assertSame(['10:10', null], [$queued->lookAgainAt->format('H:i'), $queued->pendingSince]);
     }
 
+    public function testATurnThatReadAHeadPushedAgainAfterAReplacementLeavesTheFreshEntryAlone(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $read = $this->queued();
+        $this->heads()->queue($this->pushed(self::SECOND), $this->at('10:00'));
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:01'));
+
+        $this->heads()->recordPending($read, $this->at('10:02'));
+        $this->heads()->lookAgainAt($read, $this->at('10:03'));
+        $taken = $this->heads()->takeForReview($read);
+
+        $queued = $this->queued();
+        self::assertSame([false, self::FIRST, '10:01', null], [$taken, $queued->head, $queued->lookAgainAt->format('H:i'), $queued->pendingSince]);
+    }
+
+    public function testATurnThatReadTheCurrentEntryWritesItsTimes(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $this->heads()->queue($this->pushed(self::SECOND), $this->at('10:00'));
+        $read = $this->queued();
+
+        $this->heads()->recordPending($read, $this->at('10:02'));
+        $this->heads()->lookAgainAt($read, $this->at('10:03'));
+
+        $queued = $this->queued();
+        self::assertSame(['10:03', '10:02'], [$queued->lookAgainAt->format('H:i'), $queued->pendingSince?->format('H:i')]);
+    }
+
     public function testHeadsOfOtherChangesAndProjectsAreQueuedApart(): void
     {
         $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));

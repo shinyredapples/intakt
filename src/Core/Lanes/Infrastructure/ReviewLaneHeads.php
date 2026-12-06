@@ -19,6 +19,8 @@ use Symfony\Component\Uid\Uuid;
 final readonly class ReviewLaneHeads
 {
     private const string UTC_INSTANT = 'utc_datetime_immutable';
+    // Each lost attempt means a competing turn inserted or took the change's head meanwhile, so a few attempts cover every real interleaving and an endless race still fails loudly.
+    private const int QUEUE_ATTEMPTS = 3;
 
     public function __construct(
         private EntityManagerInterface $manager,
@@ -28,15 +30,21 @@ final readonly class ReviewLaneHeads
     // A head for a change in review has no queued row, because the review took it out, so it is inserted as the change's next turn.
     public function queue(PushedHead $pushed, DateTimeImmutable $at): void
     {
-        if ($this->replace($pushed, $at)) {
-            return;
-        }
+        for ($attempt = 1; ; ++$attempt) {
+            if ($this->replace($pushed, $at) || $this->holds($pushed)) {
+                return;
+            }
 
-        try {
-            $this->insert($pushed, $at);
-        } catch (UniqueConstraintViolationException) {
-            // Another turn inserted a head for the change between the update and the insert, so this newer head replaces it.
-            $this->replace($pushed, $at);
+            try {
+                $this->insert($pushed, $at);
+
+                return;
+            } catch (UniqueConstraintViolationException $lost) {
+                // Another turn inserted a head for the change after the update, and a review may take that row before the next attempt, so the attempt starts over.
+                if (self::QUEUE_ATTEMPTS === $attempt) {
+                    throw $lost;
+                }
+            }
         }
     }
 
@@ -54,38 +62,47 @@ final readonly class ReviewLaneHeads
     public function recordPending(ReviewLaneHead $queued, DateTimeImmutable $at): void
     {
         $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET pending_since = ? WHERE project = ? AND change_id = ? AND head = ? AND pending_since IS NULL',
-            [$at, $queued->project, $queued->change, $queued->head],
-            [self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
+            'UPDATE review_lane_head SET pending_since = ? WHERE id = ? AND pending_since IS NULL',
+            [$at, $queued->id],
+            [self::UTC_INSTANT, UuidType::NAME],
         );
     }
 
-    // Keyed by the head as well, so a turn that read a replaced head leaves the newer head's times alone.
+    // Keyed by the entry's id, which every replacement renews, so a turn that read a replaced entry leaves the newer one alone, even when the same head was pushed again.
     public function lookAgainAt(ReviewLaneHead $queued, DateTimeImmutable $at): void
     {
         $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET look_again_at = ? WHERE project = ? AND change_id = ? AND head = ?',
-            [$at, $queued->project, $queued->change, $queued->head],
-            [self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
+            'UPDATE review_lane_head SET look_again_at = ? WHERE id = ?',
+            [$at, $queued->id],
+            [self::UTC_INSTANT, UuidType::NAME],
         );
     }
 
-    // Removes the head only while it is still the queued one, so a newer head queued meanwhile stays for the next turn.
+    // Removes the entry only while it is still the queued one, so a newer head queued meanwhile stays for the next turn.
     public function takeForReview(ReviewLaneHead $queued): bool
     {
         return 1 === $this->connection()->executeStatement(
-            'DELETE FROM review_lane_head WHERE project = ? AND change_id = ? AND head = ?',
-            [$queued->project, $queued->change, $queued->head],
+            'DELETE FROM review_lane_head WHERE id = ?',
+            [$queued->id],
+            [UuidType::NAME],
         );
     }
 
-    // The same head queued again matches no row here and meets the unique index on insert, so it keeps its times: nothing about its CI changed.
+    // A new id marks the replacement as a new entry; the same head queued again matches no row here and is held already, so it keeps its times: nothing about its CI changed.
     private function replace(PushedHead $pushed, DateTimeImmutable $at): bool
     {
         return 0 < $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET head = ?, look_again_at = ?, pending_since = NULL WHERE project = ? AND change_id = ? AND head <> ?',
-            [$pushed->head->hash, $at, $pushed->project, $pushed->change->value, $pushed->head->hash],
-            [Types::STRING, self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
+            'UPDATE review_lane_head SET id = ?, head = ?, look_again_at = ?, pending_since = NULL WHERE project = ? AND change_id = ? AND head <> ?',
+            [Uuid::v7(), $pushed->head->hash, $at, $pushed->project, $pushed->change->value, $pushed->head->hash],
+            [UuidType::NAME, Types::STRING, self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
+        );
+    }
+
+    private function holds(PushedHead $pushed): bool
+    {
+        return false !== $this->connection()->fetchOne(
+            'SELECT 1 FROM review_lane_head WHERE project = ? AND change_id = ? AND head = ?',
+            [$pushed->project, $pushed->change->value, $pushed->head->hash],
         );
     }
 

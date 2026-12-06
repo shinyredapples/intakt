@@ -21,6 +21,9 @@ use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
+use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -32,12 +35,17 @@ use Symfony\Component\Clock\MockClock;
 #[Group('persistence')]
 #[CoversClass(LookAtQueuedHead::class)]
 #[CoversClass(HeadLook::class)]
+#[CoversClass(CiState::class)]
+#[UsesClass(GitHubCiRuns::class)]
+#[UsesClass(GitHubMoments::class)]
+#[UsesClass(RepositoryAddress::class)]
 #[UsesClass(ReviewLaneHeads::class)]
 #[UsesClass(ReviewLaneHead::class)]
 #[UsesClass(PushedHead::class)]
 final class LookAtQueuedHeadTest extends KernelTestCase
 {
-    private const string HEAD = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    // The head the recorded GitHub answers name.
+    private const string HEAD = '1111111111111111111111111111111111111111';
 
     private MockClock $clock;
 
@@ -45,7 +53,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
     {
         $this->queue();
 
-        $look = $this->lookWith($this->answering(CiRunState::Unfinished))($this->queued());
+        $look = $this->lookWith($this->recorded('runs_in_progress.json'))($this->queued());
 
         $queued = $this->queued();
         self::assertSame([HeadLook::Pending, '10:00:30', '10:00:00'], [$look, $queued->lookAgainAt->format('H:i:s'), $queued->pendingSince?->format('H:i:s')]);
@@ -58,6 +66,24 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         $this->queue();
 
         self::assertSame(HeadLook::Pending, $this->lookWith($this->answering(CiRunState::Queued))($this->queued()));
+    }
+
+    public function testAnUnreplacedCancelledRunIsPendingAndLooksAgain(): void
+    {
+        $this->queue();
+
+        $look = $this->lookWith($this->recorded('runs_cancelled.json'))($this->queued());
+
+        self::assertSame([HeadLook::Pending, '10:00:30', '10:00:00'], [$look, $this->queued()->lookAgainAt->format('H:i:s'), $this->queued()->pendingSince?->format('H:i:s')]);
+    }
+
+    public function testAQueuedRunThatANewerGreenRunOfTheSameOriginReplacedHoldsTheHeadNoLonger(): void
+    {
+        $this->queue();
+
+        $look = $this->lookWith($this->recorded('runs_queued_and_newer_green.json'))($this->queued());
+
+        self::assertSame([HeadLook::Finished, null], [$look, $this->queued()->pendingSince]);
     }
 
     public function testAHeadWithoutRunsGetsALookAgainTimeAndNoPendingSinceAlsoThirtyMinutesLater(): void
@@ -142,6 +168,30 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         $forge->method('ciStateOf')->willReturn(new CiState(new CommitId(self::HEAD), array_values(array_map($this->ciRun(...), $states))));
 
         return $forge;
+    }
+
+    // Replays what GitHub answered through the real mapping, so the fold sees the runs a live read would give.
+    private function recorded(string $runs): HeadChecks
+    {
+        $head = new CommitId(self::HEAD);
+        $answers = ['workflow_runs' => $this->fixture($runs), 'check_suites' => $this->fixture('suites_none.json')];
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willReturn(new CiState($head, new GitHubCiRuns(new GitHubMoments(), new MockClock('2026-11-25 10:00:00 UTC'))->ofHead(new RepositoryAddress('acme', 'widgets'), $head, $answers)));
+
+        return $forge;
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function fixture(string $name): array
+    {
+        $content = file_get_contents(dirname(__DIR__, 4).'/Plugin/GitHubForge/Fixtures/'.$name);
+        self::assertIsString($content);
+        $answer = json_decode($content, true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($answer);
+
+        return $answer;
     }
 
     private function ciRun(CiRunState $state): CiRun
