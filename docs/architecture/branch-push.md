@@ -79,7 +79,7 @@ A push that cannot go on is a `ReportableFailure`: `BranchNotPushed` (the reason
 
    The pull request also depends on the text: the forge is skipped only when the last record of this project, branch and head among `change_intended` and `change_opened`, in ledger order and narrowed to the branch (`Ledger::readOfKindsMentioning()`), is a `change_opened` that carries the digest of the text at hand and the main at hand as its `base`.
 
-   A rework that corrects only the title or the body and keeps the commits therefore calls `openOrUpdate` again, which updates the open pull request, and appends another `change_intended` and `change_opened`.
+   A later run whose pull request step brings only a corrected title or body for the same head therefore calls `openOrUpdate` again, which updates the open pull request, and appends another `change_intended` and `change_opened`. The rework run of `intakt:build:rework` has no pull request step, so it never does ([Rework](build-rework.md#the-rework-run)).
 
 The last record decides, not the first, so a text that goes back to an earlier wording reaches the forge again; a record without a digest counts for no text, and neither does one whose `opening` is not `created` or `updated` (a line written before openings were recorded, or an `updated_own` line), so a retry of the same head and text asks the forge again and records how it got there ([Pull requests handed to Intakt](handed-to-intakt.md)).
 
