@@ -82,6 +82,26 @@ An `approve` from a `claude_code` reviewer in a review job counts only when the 
 
 An `approve` from a reviewer that does not read the checkout (`claude_code`, `codex`) counts only when its own call shows a read through the round's review server (for a call a limit moved to another account of the provider, only the read of the account that answered counts, `Ai\Infrastructure\AnsweringRawResult`); otherwise `SymfonyAiVendor::readOrRefused()` turns it into `Verdict::unreadApproval()`, a `blocked` verdict. For `claude_code` that means the CLI's stream reports the server `connected` in its `init` event and holds at least one answered call of the server's tools (#1407); the exact events are in [AI providers](ai-providers.md). Tests: `tests/Plugin/SymfonyAiVendor/ClaudeCodeReviewerTest.php`, `CodexReviewerTest.php`.
 
+## Where a reviewer runs
+
+A reviewer answers in one of two places. The detail of the job path is in [Review job](review-job.md); this section says which path a review takes and what differs on each.
+
+**The install decides first.** `JobReviews::of()` (`Core\Review\UseCase\RunReviewRound\JobReviews`) returns a `JobReview` only when `ContainerEngine::isConfigured()` is true, that is, when `INTAKT_CONTAINER_ENGINE` (`ContainerEngine::VARIABLE`) names an engine. Without one it returns null, and every review of that install runs in the app's own process.
+
+**The provider decides next.** `SymfonyAiVendor::runsInAJob()` is true only for a `JobReview` request answered by `Provider::ClaudeCode`. A Codex reviewer never runs in a job, because the job's Codex has no tool that reads a file. An API-key provider never runs in a job, because the review image holds no CLI for it.
+
+**The job path** is `SymfonyAiVendor::jobVerdictOn()`, which calls `JobReview::answerTo()` and so `ReviewerInJob::review()`. That class takes a clone of the head from `HeadClones::cloneAt()` and gets the ranked account's login from `AccountLogins::claudeCode()`. It then runs `ReviewJob::run()` on the clone and removes the clone in a `finally`. A removal that fails keeps the result.
+
+**Reading the answer.** `ReviewerInJob` reads the job's text through `VerdictInText` in the form `AnswerForm::ProseAroundBlock`, because the job's CLI cannot hold its answer to a schema. It then validates the answer with `ValidatorInterface` in code, as no platform's validator sees it. After that it applies the same rules as `ReviewerAgent`: `OwnerProposals` on the docs lane, the cut-approval refusal through `Verdict::cutApproval()`, and `OpenFindingIds`.
+
+**A read is confirmed from the head, not from the text.** `HeadClones::holdsARegularFileOf()` checks that the CLI's own `readFiles` name a regular file of the head. `SymfonyAiVendor::jobReadOrRefused()` turns an approve without that read into `Verdict::unreadApproval()`.
+
+**Failures are settled.** A `ReviewJobFailure` with the stage `ReviewJobStage::BeforeTheCli` is rethrown, and the vendor records it as a failure with no usage. Any later failure, and an answer that cannot be read (`VerdictUnreadable`), is kept in a `JobVerdict` with the usage the CLI reported and the login's account. The vendor settles the call with `UsageLedger::settleReported()`, or leaves it unsettled when the job reported no usage (`JobReportedNoUsage`).
+
+**The in-process path** is `SymfonyAiVendor::verdictOn()` after the job check: `ReviewerAgent` through a `TierRoutedPlatform`. A provider with `Provider::readsTheCheckout()` true reads the checkout through its own toolbox. `ClaudeCode` and `Codex` are given the round's review server through `serverOptions()`, and `SymfonyAiVendor::readOrRefused()` counts an approve only when their own call shows a read through it. Without access to the server the vendor returns `Verdict::noTools()`.
+
+**Time.** `JobReview::LONGEST_SECONDS` (1800) is the most a job gets. `SymfonyAiVendor::jobSecondsLeft()` takes the reviewer's hold (`ReviewCeiling::SECONDS`) less the time used and `JOB_SETUP_SECONDS` (300), and `JobReview::within()` lowers the job to that. At 0 or less no job starts: `within()` refuses it, and a retry rethrows the first failure.
+
 ## Checks a reviewer runs
 
 A head Intakt builds keeps its gating checks, as strict as before: the pre-push [check job](check-job.md) runs `bin/check --fast` (`PhpGateSteps::CHECK`), and CI runs the whole check on the pushed head. A local change has none; its author checks it.
