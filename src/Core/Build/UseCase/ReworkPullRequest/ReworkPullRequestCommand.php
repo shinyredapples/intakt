@@ -106,21 +106,6 @@ final readonly class ReworkPullRequestCommand
         return $completed;
     }
 
-    private function reportedHandOver(SymfonyStyle $io, HandedOverTask $task): bool
-    {
-        try {
-            $this->handOver->handOver($task);
-        } catch (TaskNotHandedOver $failure) {
-            $io->writeln('not handed over: '.$failure->getMessage());
-
-            return false;
-        }
-
-        $io->writeln(sprintf('handed over: issue %d is labelled %s and waits for you', $task->task, HandOverTask::LABEL));
-
-        return true;
-    }
-
     private function refusalOf(ReworkPullRequestInput $input): ?string
     {
         foreach (['remote' => $input->remote, 'directory' => $input->directory, 'image' => $input->image] as $name => $value) {
@@ -151,6 +136,21 @@ final readonly class ReworkPullRequestCommand
         }
 
         return new HandedOverTask($request->project, $task, OutcomeCause::ReviewCycles, $decision->change->id->value, $decision->change->head->hash);
+    }
+
+    private function reportedHandOver(SymfonyStyle $io, HandedOverTask $task): bool
+    {
+        try {
+            $this->handOver->handOver($task);
+        } catch (TaskNotHandedOver $failure) {
+            $io->writeln('not handed over: '.$failure->getMessage());
+
+            return false;
+        }
+
+        $io->writeln(sprintf('handed over: issue %d is labelled %s and waits for you', $task->task, HandOverTask::LABEL));
+
+        return true;
     }
 
     // After the accepted line, which keeps its text, so a failure here leaves the decision recorded and says only that no input exists.
