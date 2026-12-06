@@ -600,6 +600,9 @@ final class BuildTaskTest extends TestCase
     }
 
     #[TestWith([BuildStopCause::NoProgress])]
+    #[TestWith([BuildStopCause::RepeatedCommand])]
+    #[TestWith([BuildStopCause::RepeatedError])]
+    #[TestWith([BuildStopCause::AlternatingActions])]
     #[TestWith([BuildStopCause::RunawayCeiling])]
     #[TestWith([BuildStopCause::PerTaskTotal])]
     public function testABuildStoppedWhileItRanHandsBackItsCommitsThroughTheHandBackAndPrePushChecksToThePush(BuildStopCause $cause): void
@@ -616,6 +619,9 @@ final class BuildTaskTest extends TestCase
     }
 
     #[TestWith([BuildStopCause::NoProgress])]
+    #[TestWith([BuildStopCause::RepeatedCommand])]
+    #[TestWith([BuildStopCause::RepeatedError])]
+    #[TestWith([BuildStopCause::AlternatingActions])]
     #[TestWith([BuildStopCause::RunawayCeiling])]
     #[TestWith([BuildStopCause::PerTaskTotal])]
     public function testABuildStoppedWhileItRanNamesItsStopCauseInTheBuildJobLedgerRowOnly(BuildStopCause $cause): void
@@ -645,6 +651,9 @@ final class BuildTaskTest extends TestCase
     }
 
     #[TestWith([BuildStopCause::NoProgress])]
+    #[TestWith([BuildStopCause::RepeatedCommand])]
+    #[TestWith([BuildStopCause::RepeatedError])]
+    #[TestWith([BuildStopCause::AlternatingActions])]
     #[TestWith([BuildStopCause::RunawayCeiling])]
     #[TestWith([BuildStopCause::PerTaskTotal])]
     public function testAStoppedBuildJobThatHandedBackNoCommitNamesItsStopCauseInTheFailedBuildJobRow(BuildStopCause $cause): void
@@ -672,6 +681,9 @@ final class BuildTaskTest extends TestCase
     }
 
     #[TestWith([BuildStopCause::NoProgress])]
+    #[TestWith([BuildStopCause::RepeatedCommand])]
+    #[TestWith([BuildStopCause::RepeatedError])]
+    #[TestWith([BuildStopCause::AlternatingActions])]
     #[TestWith([BuildStopCause::RunawayCeiling])]
     #[TestWith([BuildStopCause::PerTaskTotal])]
     public function testAStoppedBuildJobWhoseEndEventIsNotRecordedNamesItsStopCauseInTheFailedBuildJobRow(BuildStopCause $cause): void
@@ -686,6 +698,9 @@ final class BuildTaskTest extends TestCase
     }
 
     #[TestWith([BuildStopCause::NoProgress])]
+    #[TestWith([BuildStopCause::RepeatedCommand])]
+    #[TestWith([BuildStopCause::RepeatedError])]
+    #[TestWith([BuildStopCause::AlternatingActions])]
     #[TestWith([BuildStopCause::RunawayCeiling])]
     #[TestWith([BuildStopCause::PerTaskTotal])]
     public function testAStoppedBuildJobWhoseDockerEngineFailsAtItsEndNamesItsStopCauseInTheFailedBuildJobRow(BuildStopCause $cause): void

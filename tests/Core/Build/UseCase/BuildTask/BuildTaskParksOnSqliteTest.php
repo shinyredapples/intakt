@@ -310,6 +310,9 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
     }
 
     #[TestWith([BuildStopCause::NoProgress])]
+    #[TestWith([BuildStopCause::RepeatedCommand])]
+    #[TestWith([BuildStopCause::RepeatedError])]
+    #[TestWith([BuildStopCause::AlternatingActions])]
     #[TestWith([BuildStopCause::RunawayCeiling])]
     #[TestWith([BuildStopCause::PerTaskTotal])]
     public function testAStoppedBuildJobIsStoredWithItsStopCauseInTheBuildJobLedgerRow(BuildStopCause $cause): void

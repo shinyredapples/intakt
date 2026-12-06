@@ -2051,7 +2051,7 @@ It prints each step that passed (`task passed`, `mirror passed`, `clone passed`,
 
 It stops at the first step that fails, prints that step and its reason, exits with 1 and runs no later step; nothing is retried. Each step is recorded in the ledger as a `build_step_ended` event with an id of the run (the same for every step of one run), the step and whether it passed or failed, or `asked` for the build job of a parked task.
 
-The event also holds `stop_cause`, which for the build job of a stopped session names why it was stopped (`no_progress`, `runaway_ceiling` or `per_task_total`) and is null otherwise, and `usage`, which for the build job holds the tokens the session spent, read from its log, and is null otherwise (see [What a build spent](#what-a-build-spent); `php bin/console intakt:ledger:events` shows both).
+The event also holds `stop_cause`, which for the build job of a stopped session names why it was stopped (`no_progress`, `repeated_command`, `repeated_error`, `alternating_actions`, `runaway_ceiling` or `per_task_total`) and is null otherwise, and `usage`, which for the build job holds the tokens the session spent, read from its log, and is null otherwise (see [What a build spent](#what-a-build-spent); `php bin/console intakt:ledger:events` shows both).
 
 A row that records why a build did not end in a merge also holds `cause`: `no_progress`, `ceiling`, `failed_checks`, `conflict` or `question` (see [Outcome causes](../architecture/outcome-causes.md)). Other rows have no `cause` key.
 
@@ -2180,6 +2180,10 @@ Intakt also gives the build session a tool time limit: one command the Developer
 A running build shows progress when a commit changes content (spaces, blank lines and where a line breaks do not count, a line moved to another place does) and while a command the Developer started runs, a long check or test run included. A process it left in the background stops counting once it is older than the tool time limit.
 
 The job writes both into a small `progress` report every 10 seconds; a report that is missing or could not be taken counts as no progress. The Developer could change the report, but a forged report can only affect the Developer's own build: it can delay that build's stop, or make it stop early by hiding progress. The stop is recorded only when the session was still running when Intakt stopped it.
+
+A build over its allowance that is stuck in a pattern stops at the next look, without waiting for the idle limit: the same command with the same result four times in a row (`repeated_command`), the same command with the same error three times (`repeated_error`), or two steps taking turns for six steps (`alternating_actions`). Each counts as no progress (`cause: no_progress`).
+
+The job writes a fingerprint of each of the session's last 12 tool calls and results into an `actions` report beside `progress`, never their text. While a command runs, no pattern stops the build.
 
 The ceiling (`runaway_ceiling`) and the per-task total (`per_task_total`) stop a build the same way, whatever its progress. Both hold on Intakt's own clock: one build stops after 3300 seconds, 300 past its session's own cut, and a task once its builds' time reaches its total.
 

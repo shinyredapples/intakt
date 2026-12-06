@@ -2,13 +2,14 @@
 
 Progress, not spend, ends a build: one over its allowance keeps going while it makes progress, until the runaway ceiling or the per-task total applies ([Budget and model planner](../design/05-architecture/06-budget-and-model-planner.md), "Allowance per task"). Plain code in `src/Core/Build/Domain/` decides when a running build stops and names the cause.
 
-The watch of a running build feeds it while the job runs and stops a build that makes no progress, reaches the runaway ceiling or reaches the per-task total ([below](#the-watch-of-a-running-build)); the pages follow with T60 (#1737). The limits are configured, and a recorded cause reaches the ledger (below).
+The watch of a running build feeds it while the job runs and stops a build that makes no progress or is stuck in a pattern, reaches the runaway ceiling or reaches the per-task total ([below](#the-watch-of-a-running-build)); the pages follow with T60 (#1737). The limits are configured, and a recorded cause reaches the ledger (below).
 
 ## In short
 
 - `BuildStopRule` decides from what a running build shows: a build at the per-task total stops with `per_task_total`, one at the ceiling with `runaway_ceiling`, and one over its allowance that makes no progress for the idle limit with `no_progress`.
+- A build over its allowance stuck in a pattern of tool steps stops at once, before its idle time is over: `repeated_command`, `repeated_error` or `alternating_actions`, each recorded with the outcome cause `no_progress`; never while a check runs ([below](#a-stuck-pattern)).
 - Progress is a change of content in the branch (whitespace, blank lines and where a line breaks do not count, a moved line does), a change of the failing tests, or a command of the session running. The live watch sees only content changes and running commands: failing test names are not available to it while the job runs.
-- `RunningBuildWatch` looks every 30 seconds at the `progress` report `build.sh` writes; a missing or failed report is nothing new.
+- `RunningBuildWatch` looks every 30 seconds at the `progress` and `actions` reports `build.sh` writes; a missing or failed report is nothing new and shows no steps.
 - The runaway ceiling and the per-task total rest on the orchestrator's clock; a token count can only bring their stop forward. A refused look is never progress and clears a reported running check, and it still asks the watch, so a builder that makes its running output unreadable is stopped on the same clock.
 - A stop ends the session only with `SIGUSR1`; the script still bundles its commits. The cause is recorded only when the engine took the signal and `build.log` holds the script's stop line.
 - The script's own cut at the session allowance stays the first stop, and the watch's ceiling in seconds is the backstop for a builder that defeated it: when the script's cut ends the session first, the job keeps the outcome that cut gives, with no watch cause recorded.
@@ -23,14 +24,14 @@ At each look the watch reads the `usage.log` written so far through `IsolatedSes
 
 A look whose output the runner refused (a link or a named pipe the builder left in the output folder) still asks the watch, through `JobWatcher::shouldWindDownSeeingNothing()`: the watch feeds `BuildStopRule::observeNothing()`, which takes it as no progress and keeps the last token figure, then asks `stopCause()` the same way, so the clock limits still hold and the refusal can only bring a stop forward:
 
-1. A cause (`per_task_total`, `runaway_ceiling` or `no_progress`): the watch keeps the first one it finds and asks the runner to wind the job down, which sends `SIGUSR1`. Only when the engine took the signal (a 204, not the 409 of a job that ended meanwhile) does the runner call `JobWatcher::signalled()`, where the watch notes it. `build.sh` ends the session only, still bundles what it committed and logs the stop ([Build job](build-job.md#in-the-container)). The watch asks again at each later look.
+1. A cause (`per_task_total`, `runaway_ceiling`, a stuck pattern or `no_progress`): the watch keeps the first one it finds and asks the runner to wind the job down, which sends `SIGUSR1`. Only when the engine took the signal (a 204, not the 409 of a job that ended meanwhile) does the runner call `JobWatcher::signalled()`, where the watch notes it. `build.sh` ends the session only, still bundles what it committed and logs the stop ([Build job](build-job.md#in-the-container)). The watch asks again at each later look.
 2. No cause: the build goes on.
 
-Once the job ended, `RunBuildJob` calls `RunningBuildWatch::recordTheStopShownIn()` with its output. It records the cause the watch kept, which can be any of the three, with `RecordedBuildStops::record()` only when the signal was taken and `build.log` holds the line `claude stopped by the orchestrator, its commits are kept`. `build.sh` logs that line only when its trap's own kill ended a session whose leader still ran (not reaped, not a zombie) and the session then ended by `SIGKILL`, status 137.
+Once the job ended, `RunBuildJob` calls `RunningBuildWatch::recordTheStopShownIn()` with its output. It records the cause the watch kept, which can be any of the six, with `RecordedBuildStops::record()` only when the signal was taken and `build.log` holds the line `claude stopped by the orchestrator, its commits are kept`. `build.sh` logs that line only when its trap's own kill ended a session whose leader still ran (not reaped, not a zombie) and the session then ended by `SIGKILL`, status 137.
 
 The engine also takes the signal while the script hands back after the session ended by itself, and the builder can write the line, so neither alone records a cause; a job that ended by itself carries none.
 
-A forged `usage.log` or progress report can only change when its own build stops: showing progress it did not make delays the no-progress stop, hiding progress it made brings the stop forward; a forged high count can only stop its own build early.
+A forged `usage.log`, progress report or actions report can only change when its own build stops: showing progress it did not make delays the no-progress stop, hiding progress it made or showing a pattern it did not repeat brings the stop forward; a forged high count can only stop its own build early.
 
 The ceiling and the per-task total rest on the orchestrator's clock and the times it wrote to the ledger, so the clock is the stop that always holds: a forged low or removed `usage.log` cannot put either off, and a token count can only bring one forward.
 
@@ -54,9 +55,9 @@ A high token count an earlier build stored in the ledger can also bring a later 
 
 ## The ledger names the cause
 
-`BuildTask` writes the cause into the `stop_cause` key of the `build_job` step's `build_step_ended` row, as the `BuildStopCause` value (`no_progress`, `runaway_ceiling` or `per_task_total`), through `UseCase/BuildTask/EndedStep`. The row names it whether the step passed, failed or asked: the `asked` row that `ParkedTasks::park()` writes for a stopped job that ends with a question records its cause, and a stopped job that handed back no commit, whose earlier parked question could not be cleared, or whose parking the database refused (the failed row of a refused parking) still records its cause beside the failure. A stopped job whose end failed (`BuildJobEndFailed`, from `JobEventNotRecorded` or `DockerEngineFailed` after the runner was called) records its cause in the failed row too, beside the same failure text as before. Every other row, and the row of a job that was not stopped, holds `stop_cause: null`; rows written before this key existed lack it, and no reader reads it yet ([Build task, The ledger](build-task.md#the-ledger)). Beside it, the `usage` key holds the tokens the session reported in its `usage.log`, read in a separate process ([Build usage](build-usage.md)).
+`BuildTask` writes the cause into the `stop_cause` key of the `build_job` step's `build_step_ended` row, as the `BuildStopCause` value (`no_progress`, `repeated_command`, `repeated_error`, `alternating_actions`, `runaway_ceiling` or `per_task_total`), through `UseCase/BuildTask/EndedStep`. The row names it whether the step passed, failed or asked: the `asked` row that `ParkedTasks::park()` writes for a stopped job that ends with a question records its cause, and a stopped job that handed back no commit, whose earlier parked question could not be cleared, or whose parking the database refused (the failed row of a refused parking) still records its cause beside the failure. A stopped job whose end failed (`BuildJobEndFailed`, from `JobEventNotRecorded` or `DockerEngineFailed` after the runner was called) records its cause in the failed row too, beside the same failure text as before. Every other row, and the row of a job that was not stopped, holds `stop_cause: null`; rows written before this key existed lack it, and no reader reads it yet ([Build task, The ledger](build-task.md#the-ledger)). Beside it, the `usage` key holds the tokens the session reported in its `usage.log`, read in a separate process ([Build usage](build-usage.md)).
 
-The same row also holds `cause`, the `OutcomeCause` the stop maps to: `no_progress`, or `ceiling` for both ceilings ([Outcome causes](outcome-causes.md)).
+The same row also holds `cause`, the `OutcomeCause` the stop maps to: `no_progress` for it and the three stuck patterns, or `ceiling` for both ceilings ([Outcome causes](outcome-causes.md)).
 
 ## What a build job shows
 
@@ -65,6 +66,8 @@ The same row also holds `cause`, the `OutcomeCause` the stop maps to: `no_progre
 While the job runs, `observeRunning()` makes one of the output written so far for the [watch](#the-watch-of-a-running-build): the clock's time, the usage read, no failing tests, and the content fingerprint and whether a command runs from the `progress` report (`RunBuildJob::PROGRESS`) that `build.sh` writes while the session runs ([Build job](build-job.md#in-the-container)). The report has two lines: a fingerprint of 40 or 64 lowercase hex digits or nothing, then `running` or `idle`.
 
 A report that is missing or not in exactly that form gives the fingerprint of the watch's latest look (`observeRunning()`'s third argument) and no command running. So it is nothing new: never progress and never a fresh start of the idle time, and a builder that breaks it only makes its own build look idle.
+
+The same look reads the `actions` report (`RunBuildJob::ACTIONS`) into the observation's `RecentToolSteps`: at most 12 lines of `call`, `result` or `error`, each with a hash of 40 or 64 lowercase hex digits ([Build job](build-job.md#in-the-container)). A report that is missing or not in exactly that form shows no steps, so breaking it only makes the session look less stuck. An ended job's observation shows no steps.
 
 The observation keeps two parts apart: the builder's token count can bring the runaway ceiling or the per-task total forward, and the orchestrator's clock sets the latest stop for both:
 
@@ -87,11 +90,12 @@ Two stop timings are known gaps that touch only the label or the logged status: 
 
 - `BuildLimits`: the allowance in tokens, the idle limit in seconds, the runaway ceiling in tokens, the per-task total in tokens and in seconds across continuations, and the ceiling in seconds. That defaults to 3300: `SESSION_SECONDS` (3000, the session allowance `RunBuildJob::ALLOWANCE_SECONDS` takes) plus `CEILING_MARGIN_SECONDS` (300); no setting. Every limit must be at least 1; a ceiling below the allowance, or a per-task total of seconds below `SESSION_SECONDS`, is refused with `BuildLimitsRefused`. The container builds it from configuration (below).
 - `BuildObservation`, `TrustedBuildFigures` and `UntrustedBuildFigures`: what a build job showed, its trusted and untrusted figures apart ([What a build job shows](#what-a-build-job-shows)).
-- `BuildProgress`: what the caller saw at one moment: tokens used by this build, a content fingerprint, the failing tests (failure output by test name) and whether a check is running.
+- `BuildProgress`: what the caller saw at one moment: tokens used by this build, a content fingerprint, the failing tests (failure output by test name), whether a check is running and the session's `RecentToolSteps` (none by default).
+- `RecentToolSteps` and `ToolStep`: the session's last tool steps, each a call's fingerprint, its result's fingerprint and whether the result was an error, and the stuck pattern they show ([A stuck pattern](#a-stuck-pattern)).
 - `TaskSoFar`: the seconds and tokens of the task's earlier build jobs.
 - `BuildWatch`: the readonly state the caller keeps between looks: the limits, the `TaskSoFar`, when the watch started, the latest `BuildProgress` and when progress was last seen. `seeing()` takes a readable look; `seeingNothing()` takes a look whose output was refused. `BuildStopRule` is a shared service and keeps no state of one build.
 - `BuildStopRule`: `startWatching()` begins a watch from the limits, the first `BuildProgress` and the `TaskSoFar` (no default), `observe()` returns the next watch for a new `BuildProgress`, `observeNothing()` the next watch for a look whose output was refused, and `stopCause()` returns a `BuildStopCause`, or null to let the build go on. Time comes only from the injected `ClockInterface`.
-- `BuildStopCause`: `no_progress`, `runaway_ceiling` or `per_task_total`.
+- `BuildStopCause`: `no_progress`, `repeated_command`, `repeated_error`, `alternating_actions`, `runaway_ceiling` or `per_task_total`.
 - `RunningBuildWatch` (in `UseCase/RunBuildJob/`, a `JobWatcher`): the watch of one running build ([The watch of a running build](#the-watch-of-a-running-build)).
 
 ## The configured limits
@@ -121,15 +125,32 @@ A refused look (`BuildWatch::seeingNothing()`) is never progress, so the idle li
 1. The task's earlier jobs' seconds plus this build's time since the watch started, on the orchestrator's clock, reached the per-task total in seconds, or their tokens plus this build's tokens reached the per-task total in tokens: `per_task_total`.
 2. This build's time since the watch started reached the ceiling in seconds (3300, 300 past the script's cut), or its tokens reached the runaway ceiling: `runaway_ceiling`.
 3. The build is under its allowance, or a check is running: it goes on.
-4. No progress for the idle limit or longer: `no_progress`.
+4. The latest look's tool steps show a stuck pattern: `repeated_error`, `repeated_command` or `alternating_actions`, whatever the time since the last progress.
+5. No progress for the idle limit or longer: `no_progress`.
 
 The ceiling and the per-task total stop a build whatever its progress, also while a check runs; a forged low token count is still caught by the time. A build under its allowance is never stopped for lack of progress. Each stop comes at the first look at or after its limit. A per-task total of exactly one session stops a first session with `per_task_total` at the moment of the script's cut.
 
+## A stuck pattern
+
+`RecentToolSteps::paired()` pairs each `call` of the actions report with the result right after it. Anything else (a result without its call, two calls in a row) breaks the run, so only the steps after the last break count, and a call still waiting for its result leaves no steps. It keeps the last 6 steps. `stuckPattern()` then looks, as OpenHands' [stuck detector](https://docs.openhands.dev/sdk/guides/agent-stuck-detector) does, for:
+
+1. The same step (call and result) three times in a row, and an error: `repeated_error`.
+2. The same step four times in a row: `repeated_command`.
+3. Two different steps taking turns for six steps: `alternating_actions`.
+
+A step is the same only when its call, its result and whether it failed are all the same. A running check rules every pattern out, because a long test run is progress; a refused look keeps the steps of the last readable look. The counts are constants, with no setting.
+
 Elapsed time is the whole seconds between the two Unix timestamps, with a second borrowed when the microseconds went backwards, all in integers, so a limit is reached exactly when that many seconds have passed. A sum is checked as the figure against the limit less the earlier figure, so a huge earlier total never turns into a float.
 
-Tests: `tests/Core/Build/Domain/BuildStopRuleTest.php` moves a `MockClock` between looks to force each case, a start at a moment with microseconds that stops exactly at its limit and an earlier total of tokens near `PHP_INT_MAX` included. `tests/Core/Build/Domain/BuildLimitsTest.php` covers the refused limits; `tests/Core/Build/Infrastructure/CheckBuildLimitsPassTest.php` covers the values the pass refuses and allows, and `tests/Core/Build/UseCase/RunBuildJob/BuildLimitsConfigTest.php` boots a kernel with other limits and shows `RunBuildJob` holding them.
+Tests: `tests/Core/Build/Domain/BuildStopRuleTest.php` moves a `MockClock` between looks to force each case, a start at a moment with microseconds that stops exactly at its limit and an earlier total of tokens near `PHP_INT_MAX` included.
 
-`tests/Core/Build/UseCase/RunBuildJob/BuildJobObserverTest.php` covers each figure with a `MockClock` (the usage as the reader gave it, token reports in `build.log` not read, the clock's time, no bundle, a bundle without tips, failure lines in the log, no check running). `tests/Core/Build/Domain/BuildObservationTest.php` shows the token figure taken from the caller whatever the usage says, and forged progress in the untrusted part still stopped at the ceiling, at the ceiling in seconds on the clock with a count of 0, and at the per-task total.
+`BuildStopRuleTest` also stops a build stuck in a pattern 30 seconds after its start and right after a content change, never one whose check runs or one under its allowance, lets the per-task total and the ceiling win over a pattern, and keeps the steps over a refused look. `tests/Core/Build/Domain/RecentToolStepsTest.php` covers each pattern at its count and one step short of it, the pairing and its breaks.
+
+`tests/Core/Build/Domain/BuildLimitsTest.php` covers the refused limits; `tests/Core/Build/Infrastructure/CheckBuildLimitsPassTest.php` covers the values the pass refuses and allows, and `tests/Core/Build/UseCase/RunBuildJob/BuildLimitsConfigTest.php` boots a kernel with other limits and shows `RunBuildJob` holding them.
+
+`tests/Core/Build/UseCase/RunBuildJob/BuildJobObserverTest.php` covers each figure with a `MockClock` (the usage as the reader gave it, token reports in `build.log` not read, the clock's time, no bundle, a bundle without tips, failure lines in the log, no check running).
+
+`BuildJobObserverTest` reads the tool steps of an actions report of 12 lines and shows none for a missing report, an ended job, or one of 13 lines, an unknown kind, a short or uppercase hash, no final line break or other text. `tests/Core/Build/Domain/BuildObservationTest.php` shows the token figure taken from the caller whatever the usage says, and forged progress in the untrusted part still stopped at the ceiling, at the ceiling in seconds on the clock with a count of 0, and at the per-task total.
 
 `tests/Core/Build/UseCase/RunBuildJob/BundleTreesTest.php` builds real bundles with git against a separate input clone. An empty commit, also the first, a commit of only whitespace or blank lines, a new file of only whitespace and a line wrapped across two keep the fingerprint. A commit that changes a file, moves an added line to the end of its file or changes the end of a line longer than git's output chunks changes it, and a long line hashes the same each time.
 
@@ -161,7 +182,7 @@ A build under its allowance and one without a readable usage log are not stopped
 
 `RunBuildJobTest` also stops a build whose commits keep changing at the ceiling of 3300 seconds, and one whose `usage.log` is forged low or removed at the same ceiling. One whose earlier jobs' 7000 seconds plus its own 2000 reach the total of 9000 stops with `per_task_total`, whatever its log says. A token count at the ceiling or at the task's tokens less the earlier ones brings each stop forward. Each keeps its bundle.
 
-`RunBuildJobTest` shows a build past its token allowance that keeps making progress under every limit not stopped, and a session the script's own cut ended first recording no watch cause.
+`RunBuildJobTest` shows a build whose actions report repeats a step not stopped while its check runs past the idle limit, and stopped with `repeated_command` at the first look after the check ended. It shows a build past its token allowance that keeps making progress under every limit not stopped, and a session the script's own cut ended first recording no watch cause.
 
 In `RunBuildJobTest` a report not in its exact form shows neither content nor a running command. A missing report after one of content is nothing new, so the stop still comes at the idle limit after that content.
 
@@ -172,6 +193,8 @@ A stop the engine did not take leaves no cause, also when the log holds the stop
 `BuildTaskParksOnSqliteTest` runs the real `build.sh` with a scripted CLI that commits and then idles, under `tests/Core/Build/WatchedBuildScriptRunner.php`. That runner looks at the output as the runner does, moves a `MockClock` 300 seconds per look from the first report that shows the commit and no command running, and sends the script `SIGUSR1`.
 
 The test shows the looks `[false, false, true]`, the stop line in `build.log`, the commit in the bundle and `no_progress` in the `build_job` row on the install's database. A CLI that breaks git (an invalid line in `.git/config`) once a report shows its commit's fingerprint with its command running, and then ends that command and waits for the stop, gives the same looks and cause: the report that cannot be taken says `idle` with the last fingerprint.
+
+With the clock moved 30 seconds per look, a CLI that writes the same tool step four times, the same error three times or two steps in turn six times, in the CLI's stream form with its own ids and usage each time, and then commits shows the looks `[true]`. Each is stored with its cause (`repeated_command`, `repeated_error`, `alternating_actions`) and `cause` `no_progress`, its commit in the bundle. A CLI whose four steps differ is stopped with `no_progress` only at the 21st look, 600 seconds after its commit.
 
 With the clock moved 1000 seconds per look, a CLI that writes no `usage.log` shows the looks `[false, false, false, true]`: only the look at 4000 seconds is past the 3300-second ceiling. It is stored with `runaway_ceiling`, its commit in the bundle. Two earlier runs whose `clone` passed and that have no `build_job` row count as two full sessions, so with a total of 8000 seconds the looks are `[false, true]`, stored with `per_task_total`.
 

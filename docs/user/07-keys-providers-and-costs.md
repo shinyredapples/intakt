@@ -56,6 +56,8 @@ A build went past its allowance but keeps fixing tests. It may go on while it ma
 
 Intakt watches a running build. One over its allowance that shows no progress for the idle limit is stopped, and keeps its commits. While it runs, two things count as progress: a commit that changes content (not only spaces, blank lines or where a line breaks), and a command of the Developer's that is still running, such as a long check or test run.
 
+A build over its allowance that goes round in circles is stopped sooner, without waiting for the idle limit: the same command with the same result four times in a row, the same error three times, or two actions taking turns six times. A long check or test run is never taken for one. The ledger names the pattern, and the build counts as making no progress.
+
 The ceiling and the per-task total now stop builds on Intakt's clock: one build after 55 minutes, a task at its total time. You can set the limits ([user manual](../reference/user-manual.md#the-build-limits)).
 
 The ledger line of a stopped build's job step names why, also when the job then fails at its end, for example because Docker failed. Intakt confirms a stop from what the job handed back; if the runner fails first, no cause is recorded.
