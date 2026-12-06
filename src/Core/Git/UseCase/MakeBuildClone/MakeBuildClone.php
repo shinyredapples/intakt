@@ -60,7 +60,8 @@ final readonly class MakeBuildClone
             if ($this->mirrorHolds($mirror, $task)) {
                 $this->fetch($directory, $mirror, '+'.$task.':'.$task);
             } else {
-                $this->startAtMain($directory, $task, $main, $branch->head);
+                $this->refuseAMissingBranchAskedToStartAtAHead($directory, $task, $branch->head);
+                $this->startAtMain($directory, $task, $main);
             }
 
             $this->requireHead($directory, $task, $branch->head);
@@ -220,13 +221,16 @@ final readonly class MakeBuildClone
         return $this->run($this->inMirror($mirror, ['show-ref', '--verify', '--quiet', $ref]))->isSuccessful();
     }
 
-    private function startAtMain(string $directory, string $task, string $main, ?string $head): void
+    // Because a branch asked to start at a head must already exist: one deleted after main took that head would otherwise come back from main and pass the head check.
+    private function refuseAMissingBranchAskedToStartAtAHead(string $directory, string $task, ?string $head): void
     {
-        // Because a branch asked to start at a head must already exist: one deleted after main took that head would otherwise come back from main and pass the head check.
         if (null !== $head) {
             throw BuildCloneNotMade::at($directory, sprintf('the mirror holds no branch %s at the head %s the build was asked to start at', substr($task, strlen(self::BRANCHES)), $head));
         }
+    }
 
+    private function startAtMain(string $directory, string $task, string $main): void
+    {
         $this->mustRun($this->hardened->call($directory, 'update-ref', $task, $main), $directory);
     }
 
