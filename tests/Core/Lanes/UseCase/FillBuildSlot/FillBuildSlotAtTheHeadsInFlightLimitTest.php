@@ -139,7 +139,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         $this->fill(1, $source, ['demo' => 2]);
         $this->fill(1, $source, ['demo' => 2]);
 
-        self::assertSame(['demo'], $this->counted);
+        self::assertSame(['demo', 'demo'], $this->counted, 'the first fill counts once and once more before the claim; the second fill counts nothing');
     }
 
     public function testBelowTheLimitANewTaskStartsAndTheCountIsRecorded(): void
@@ -147,7 +147,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 1]), ['demo' => 2]);
 
         self::assertEquals([7], $this->heldBySlots());
-        self::assertSame(['{"project":"demo","open":1,"limit":2,"held":false}'], $this->recordedCounts());
+        self::assertSame(array_fill(0, 2, '{"project":"demo","open":1,"limit":2,"held":false}'), $this->recordedCounts());
     }
 
     public function testALimitOfZeroStartsANewTaskAtAnyCountOfOpenPullRequests(): void
