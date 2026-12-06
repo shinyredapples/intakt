@@ -75,16 +75,16 @@ final class LedgerKindPositionMigrationTest extends TestCase
     /**
      * @return list<mixed>
      */
-    private function triggersOf(Connection $connection): array
+    private function indexesOf(Connection $connection): array
     {
-        return $connection->fetchFirstColumn("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'ledger_event' ORDER BY name");
+        return $connection->fetchFirstColumn("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'ledger_event'");
     }
 
     /**
      * @return list<mixed>
      */
-    private function indexesOf(Connection $connection): array
+    private function triggersOf(Connection $connection): array
     {
-        return $connection->fetchFirstColumn("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'ledger_event'");
+        return $connection->fetchFirstColumn("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'ledger_event' ORDER BY name");
     }
 }
