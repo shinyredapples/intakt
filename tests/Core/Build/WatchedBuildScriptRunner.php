@@ -27,6 +27,8 @@ final class WatchedBuildScriptRunner implements JobRunner
     /** @var list<bool> */
     public array $looks = [];
 
+    public int $refusedLooks = 0;
+
     private ?Process $script = null;
 
     public function __construct(
@@ -82,21 +84,22 @@ final class WatchedBuildScriptRunner implements JobRunner
         return $this->script;
     }
 
-    // True once the watcher asked to wind down, because the script was then signalled and only its end is left to wait for.
+    // True once the watcher asked to wind down, because the script was then signalled and only its end is left to wait for; a refused output is still a look, as the runner takes it.
     private function lookedAt(JobWatcher $watcher, JobOutputDirectories $outputs, string $output): bool
     {
         try {
             $soFar = $outputs->read($output);
         } catch (JobOutputRefused) {
-            return false;
+            $soFar = null;
         }
 
-        if (1 !== preg_match(self::COMMITTED, $soFar->contents('progress') ?? '')) {
+        if (1 !== preg_match(self::COMMITTED, null === $soFar ? $this->reportPast($output) : ($soFar->contents('progress') ?? ''))) {
             return false;
         }
 
         $this->clock->sleep($this->secondsPerLook);
-        $this->looks[] = $windDown = $watcher->shouldWindDown($soFar);
+        $this->refusedLooks += null === $soFar ? 1 : 0;
+        $this->looks[] = $windDown = null === $soFar ? $watcher->shouldWindDownSeeingNothing() : $watcher->shouldWindDown($soFar);
 
         if ($windDown) {
             $this->script?->signal(SIGUSR1);
@@ -104,5 +107,13 @@ final class WatchedBuildScriptRunner implements JobRunner
         }
 
         return $windDown;
+    }
+
+    // Read past the runner's bounds only to time a refused look after the commit, as a readable one is timed; the watcher never sees it.
+    private function reportPast(string $output): string
+    {
+        $report = is_file($output.'/progress') ? file_get_contents($output.'/progress') : false;
+
+        return false === $report ? '' : $report;
     }
 }
