@@ -126,7 +126,7 @@ final class FailedReviewJobTest extends KernelTestCase
         $runner = self::createStub(JobRunner::class);
         $runner->method('run')->willReturnCallback(function (JobSpec $spec) use ($log, $end): JobResult {
             $this->ran = $spec;
-            $this->commitsInTheClone = array_values(array_filter(explode("\n", $this->git($spec->inputs[0]->hostPath, 'rev-list', '--all'))));
+            $this->commitsInTheClone = array_values(array_filter(explode("\n", $this->git($spec->inputs[0]->hostPath, 'rev-list', '--all')), static fn (string $line): bool => '' !== $line));
 
             return new JobResult($end, OutputFiles::of([
                 ReviewJob::ANSWER => '{"type":"result","is_error":true,"result":"","usage":{"input_tokens":100,"output_tokens":20}}'."\n",
@@ -154,6 +154,11 @@ final class FailedReviewJobTest extends KernelTestCase
         );
     }
 
+    private function git(string $directory, string ...$arguments): string
+    {
+        return new Process(['git', ...$arguments], $directory)->mustRun()->getOutput();
+    }
+
     private function commit(string $content): string
     {
         file_put_contents($this->folder.'/source/Cart.php', $content);
@@ -161,10 +166,5 @@ final class FailedReviewJobTest extends KernelTestCase
         $this->git($this->folder.'/source', ...[...self::IDENTITY, 'commit', '--quiet', '--message', 'change']);
 
         return trim($this->git($this->folder.'/source', 'rev-parse', 'HEAD'));
-    }
-
-    private function git(string $directory, string ...$arguments): string
-    {
-        return new Process(['git', ...$arguments], $directory)->mustRun()->getOutput();
     }
 }
