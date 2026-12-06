@@ -255,7 +255,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
   - Now, keyed `board`, with the home icon.
   - You, keyed `waiting`, whose `count` is `waiting_count()` (`Infrastructure/WaitingCount` over `OwnerNotices::stillRunningOldestFirst()` plus `WaitingCount::handedOver()`, the same items the You page shows). It is rendered only when above zero, as an amber `span.count.needs` hidden from screen readers, with the link named "You, N waiting".
 
-    On the You page itself `ListWaitingController` passes `waiting_listed`, the count of the list it renders, so one response reads the notices once and never shows an item without its count.
+    On the You page itself `ListWaitingController` passes `waiting_listed`, the count of the list it renders, so one response reads the notices and the hand-overs once and never shows an item without its count.
   - History, keyed `history`, current on `/history` and, through `rail_section`, on its Trends sub-tab.
 
   `more_items` holds Projects, then Team keyed `team` with the `team` icon and `phone_bar: true`, then Settings keyed `settings` with the `settings` icon, as DESIGN.md's rail orders them.

@@ -65,7 +65,7 @@ Under the title "Board", one line in muted text says what is going on. On a new 
 
 The line says nothing of what waits for you, which the Needs you card says.
 
-While something waits for you (a notice the Waiting on you page, below, lists, such as an outage), a **Needs you** card under the title and any banners shows the waiting octopus and the number of decisions ("1 decision", "3 decisions"). It also shows "Oldest since" the time the oldest one was noticed (UTC, with its date when it is from an earlier day), and opens the Waiting on you page; the board's own octopus is then hidden.
+While something waits for you (an item the Waiting on you page, below, lists: a task handed over to you or an outage), a **Needs you** card under the title and any banners shows the waiting octopus and the number of decisions ("1 decision", "3 decisions"). It also shows "Oldest since" the time the oldest one began waiting (UTC, with its date when it is from an earlier day), and opens the Waiting on you page; the board's own octopus is then hidden.
 
 Between the status line (below) and the columns, **Working now** shows one card per change in progress: each review whose latest round runs and each task a build of `intakt:build:task` works on. A card has its title, its project, a chip saying "Reviewing" or "Building" and the path Plan, Build, Check, Review, Merge, done steps filled and later ones outlined.
 
@@ -81,7 +81,7 @@ A card whose latest round (the one it shows and opens) was stored as a replay (a
 
 Each round keeps its own mark: a round started before its project was marked as a replay stays live, so a card whose latest round is live has no label. A replay round started after a live round of the same change gives its card the label.
 
-Waiting on you is pinned as the first column and is a little wider than the others. It is meant for cards that wait for you. No card waits there yet (the outage notices Intakt records are listed on the Waiting on you page, below, not as cards), so it holds no card and counts 0.
+Waiting on you is pinned as the first column and is a little wider than the others. It is meant for cards that wait for you. No card waits there yet (hand-overs and outage notices are listed on the Waiting on you page, below, not as cards), so it holds no card and counts 0.
 
 Every column on the board without a card, on a new install and after, says in one line what will appear in it and when, for example "What only you can decide appears here when Intakt asks you" in Waiting on you and "Reviews appear here while a panel reviews a change" in In review.
 
@@ -132,6 +132,8 @@ An outage item is a card with the Maintainer (a tortoise, with its name "Maintai
 
 The button opens the public status page of the account's provider (Anthropic's for Anthropic and Claude Code accounts, OpenAI's for OpenAI and Codex accounts) and says that it shows whether the provider reports trouble. Other providers have none, so their button reads "See the queue on the board" and says that it shows the build queue on the board (the board has no filter for one account).
 
+Both outage buttons add that the card leaves when readings return, because readings usually return by themselves.
+
 A hand-over item is a card with the Developer (a beaver, with its name "Developer" written beside it) and these parts:
 
 - A first line naming the task, its project and why it was handed over ("Issue 7 of alpha was handed over to you (review_cycles)").
@@ -141,7 +143,7 @@ A hand-over item is a card with the Developer (a beaver, with its name "Develope
 
 A hand-over item leaves the page when the task is built again.
 
-Both add that the card leaves when readings return, because readings usually return by themselves. The octopus waits once at the top, beside how many things need you; a card has an amber edge. From 1100 pixels wide the button sits on the right of the words; on a narrower window everything is one column with the button last. When nothing waits, the page says **Nothing needs you**. Answering an item on the page itself comes later.
+The octopus waits once at the top, beside how many things need you; a card has an amber edge. From 1100 pixels wide the button sits on the right of the words; on a narrower window everything is one column with the button last. When nothing waits, the page says **Nothing needs you**. Answering an item on the page itself comes later.
 
 Beside the list, from 1500 pixels wide, or under it on a narrower window, the page shows two panels. **Meanwhile** lists the reviews running now, longest running first, each as "`<change>` of `<project>` is in review, round `<n>`" with a link to its review page and how long it has run ("No review is running now." when none runs); building tasks join it later.
 
