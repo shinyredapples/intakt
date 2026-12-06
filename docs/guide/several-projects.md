@@ -13,7 +13,7 @@ flowchart TD
 ```
 
 - **Shares:** each project gets a share of the week, for example 70% and 30%. When a build slot comes free, an urgent task of any project gets it first. Otherwise it goes to the project furthest behind its share of the week, counted in builds started since Monday. Inside that project, the slot takes the project's own next task.
-- **Nothing is wasted:** a project with nothing to build lends its share to the others. When it has work again, it goes first until it has caught up.
+- **Nothing is wasted:** a project with nothing to build lends its share to the others. When it has work again, it goes first until it has caught up, except that another project's urgent task still gets a free build slot before it.
 - *(Planned:)* **The build order beats shares:** the next free slot goes, in any project, first to what an approved pull request still needs, then to `urgent` fixes of open pull requests, then to other fixes of open pull requests, then to `urgent` new tasks, then to the rest. Among approved pull requests the one approved first goes first, whichever project it is in. Shares decide only in the later steps, between projects whose next work is in the same step.
 - **A share of 0** keeps the project out of the build slots. *(Planned:)* it will pause the project fully: nothing new built or reviewed for it, open pull requests included, so it spends none of the allowance. A job already running finishes, and its work carries on when you raise the share again.
 - *(Planned:)* **Reviews aren't rationed by share** (except a share of 0, which pauses them): the review lane takes turns between projects, so no project's finished work waits on another's.
