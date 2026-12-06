@@ -358,12 +358,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         return new Task($number, 'Task '.$number, null, null);
     }
 
-    private function urgent(int $number): Task
-    {
-        return new Task($number, 'Task '.$number, null, null, TaskPriority::Urgent);
-    }
-
-    // Two finished heads of another project fill the review cap of 2 that fill() admits with.
+    // Two heads, because fill() admits with a review cap of 2; finished, because a head still waiting for CI holds no place under the cap.
     private function fillTheReviewCap(): void
     {
         $heads = new ReviewLaneHeads($this->manager());
@@ -373,6 +368,11 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
             self::assertInstanceOf(ReviewLaneHead::class, $queued);
             $heads->recordFinished($queued, new MockClock(self::WEDNESDAY.' UTC')->now(), 1);
         }
+    }
+
+    private function urgent(int $number): Task
+    {
+        return new Task($number, 'Task '.$number, null, null, TaskPriority::Urgent);
     }
 
     private function onPullRequest(int $number, int $pullRequest): Task

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot;
 
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\CapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\UrgentWork;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
@@ -21,6 +22,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(PassedOverTasks::class)]
 #[UsesClass(WorkPick::class)]
 #[UsesClass(WorkQueue::class)]
+#[UsesClass(CapAdmission::class)]
 final class UrgentWorkTest extends TestCase
 {
     public function testACompleteListingPassesOverEveryNormalTaskWithoutAPick(): void
@@ -32,6 +34,26 @@ final class UrgentWorkTest extends TestCase
         $passedOver = new UrgentWork($source)->passingOverNormalWorkOf('alpha', new PassedOverTasks(3));
 
         self::assertSame([true, true, false, true], [$passedOver->contains(3), $passedOver->contains(7), $passedOver->contains(8), $passedOver->contains(9)]);
+    }
+
+    public function testWithinTheCapNothingIsPassedOverAndNothingIsListed(): void
+    {
+        $source = $this->createMock(WorkSource::class);
+        $source->expects(self::never())->method('queue');
+
+        $passedOver = new PassedOverTasks(3);
+
+        self::assertSame($passedOver, new UrgentWork($source)->passingOverNormalWorkAt(CapAdmission::WithinTheCap, 'alpha', $passedOver));
+    }
+
+    public function testPastTheCapTheNormalWorkIsPassedOver(): void
+    {
+        $source = self::createStub(WorkSource::class);
+        $source->method('queue')->willReturn(WorkQueue::listed([$this->normal(7), $this->urgent(8)], []));
+
+        $passedOver = new UrgentWork($source)->passingOverNormalWorkAt(CapAdmission::PastTheCap, 'alpha', new PassedOverTasks());
+
+        self::assertSame([true, false], [$passedOver->contains(7), $passedOver->contains(8)]);
     }
 
     public function testAnIncompleteListingPassesOverEachNormalPickUntilAnUrgentOne(): void

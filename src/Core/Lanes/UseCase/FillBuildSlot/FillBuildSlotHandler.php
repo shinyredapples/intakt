@@ -137,11 +137,7 @@ final readonly class FillBuildSlotHandler
         $passedOver = [];
 
         foreach ($order as $project) {
-            $passedOver[$project] = new PassedOverTasks(...$this->tasks->notWaiting($project));
-            if (CapAdmission::PastTheCap === $admission) {
-                $passedOver[$project] = $this->urgentWork->passingOverNormalWorkOf($project, $passedOver[$project]);
-            }
-
+            $passedOver[$project] = $this->urgentWork->passingOverNormalWorkAt($admission, $project, new PassedOverTasks(...$this->tasks->notWaiting($project)));
             $firstPicks[$project] = $this->nextPickOf($project, $passedOver[$project], $admission);
         }
 

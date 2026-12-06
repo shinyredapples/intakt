@@ -17,6 +17,12 @@ final readonly class UrgentWork
     ) {
     }
 
+    // Below a full cap any task may start, so nothing is passed over and the work source's own pick stands.
+    public function passingOverNormalWorkAt(CapAdmission $admission, string $project, PassedOverTasks $passedOver): PassedOverTasks
+    {
+        return CapAdmission::PastTheCap === $admission ? $this->passingOverNormalWorkOf($project, $passedOver) : $passedOver;
+    }
+
     // One listing passes over every normal ready task at once. A listing that came back short must not hide urgent work behind a task it could not read, so the picks themselves are passed over then, one at a time.
     public function passingOverNormalWorkOf(string $project, PassedOverTasks $passedOver): PassedOverTasks
     {
