@@ -397,6 +397,13 @@ final class MarkdownPageTest extends TestCase
         self::assertEquals(new MarkdownSummary(0, true), $summary);
     }
 
+    public function testAHeadingIndentedUnderANestedBareListMarkerAddsNoSummaryWords(): void
+    {
+        $summary = $this->page('# Title', '## In short', '', '- a', '  -', '      ### Detail', '', '## Details')->summary();
+
+        self::assertEquals(new MarkdownSummary(1, true), $summary);
+    }
+
     public function testAListInsideAQuoteEndsWithTheQuoteSoAnIndentedHeadingBelowEndsTheSummary(): void
     {
         $summary = $this->page('## In short', '', '> - One.', '', '  ## Details', '', 'Body.')->summary();
