@@ -40,7 +40,7 @@ final class PoolRefusingWrites extends ArrayAdapter
     #[Override]
     public function deleteItem(mixed $key): bool
     {
-        return !$this->isNamed((string) $key, $this->refusedDeletions) && parent::deleteItem($key);
+        return !$this->isNamed($key, $this->refusedDeletions) && parent::deleteItem($key);
     }
 
     /**

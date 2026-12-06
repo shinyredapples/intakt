@@ -207,6 +207,15 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         return self::LIMITER.'-limited-'.$account->key();
     }
 
+    // Overwritten when the cache refuses the deletion, because an earlier limit's mark would otherwise stay in effect after a failure that is no limit; only a cache refusing both leaves it, and that is logged as an error. The overwrite outlives any window without reading one, because it never reads as a limit and the next limit replaces it.
+    private function dropLimitMark(Account $account): void
+    {
+        $key = $this->limitedKey($account);
+        if (!$this->pool->deleteItem($key) && !$this->pool->save($this->pool->getItem($key)->set(false)->expiresAfter(self::LONGEST_SECONDS))) {
+            $this->logger->error('The limit mark of account {account} could not be dropped.', ['account' => $account->key()]);
+        }
+    }
+
     // One lock per account around every write of a window's cause and every read of it, so a reader never sees a limit's window without its mark; named apart from the limiter's own lock, which is taken inside it, always in this order, so the two never wait on each other.
     /**
      * @template T
@@ -243,15 +252,6 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         $marker = $this->pool->getItem($this->limitedKey($account))->set(true)->expiresAt($this->window($account)->getRetryAfter());
         if (!$this->pool->save($marker)) {
             $this->logger->warning('The limit mark of account {account} could not be saved.', ['account' => $account->key()]);
-        }
-    }
-
-    // Overwritten when the cache refuses the deletion, because an earlier limit's mark would otherwise stay in effect after a failure that is no limit; only a cache refusing both leaves it, and that is logged as an error. The overwrite outlives any window without reading one, because it never reads as a limit and the next limit replaces it.
-    private function dropLimitMark(Account $account): void
-    {
-        $key = $this->limitedKey($account);
-        if (!$this->pool->deleteItem($key) && !$this->pool->save($this->pool->getItem($key)->set(false)->expiresAfter(self::LONGEST_SECONDS))) {
-            $this->logger->error('The limit mark of account {account} could not be dropped.', ['account' => $account->key()]);
         }
     }
 

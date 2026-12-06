@@ -745,7 +745,8 @@ final class AccountCooldownWindowsTest extends TestCase
 
         $cooldowns->coolDown($this->default(), null);
 
-        self::assertSame([['error', 'The limit mark of account {account} could not be dropped.']], array_map(static fn (array $log): array => [$log[0], $log[1]], $logger->cleanLogs()));
+        $logs = $logger->cleanLogs();
+        self::assertSame([['error'], ['The limit mark of account {account} could not be dropped.']], [array_column($logs, 0), array_column($logs, 1)]);
     }
 
     protected function setUp(): void
