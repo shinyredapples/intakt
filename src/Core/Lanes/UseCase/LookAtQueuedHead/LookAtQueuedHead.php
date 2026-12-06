@@ -32,20 +32,20 @@ final readonly class LookAtQueuedHead
     public function __invoke(ReviewLaneHead $queued): HeadLook
     {
         $ci = $this->read($queued);
-        $look = null === $ci ? HeadLook::Unread : HeadLook::of($ci);
-        $newestRun = null === $ci ? null : $this->newestRunOf($ci);
+        $look = $ci instanceof CiState ? HeadLook::of($ci) : HeadLook::Unread;
+        $newestRun = $ci instanceof CiState ? $this->newestRunOf($ci) : null;
         $now = $this->clock->now();
 
         if (HeadLook::Pending === $look) {
             $this->heads->recordPending($queued, $now);
         }
 
-        if (HeadLook::Finished === $look && null !== $newestRun) {
+        if (HeadLook::Finished === $look && $newestRun instanceof DateTimeImmutable) {
             $this->heads->recordFinished($queued, $now, $newestRun);
         }
 
         // Only red clears the mark, because a failed read or a running rerun is no proof that a head an earlier look found green turned red.
-        if (HeadLook::Failed === $look && null !== $newestRun) {
+        if (HeadLook::Failed === $look && $newestRun instanceof DateTimeImmutable) {
             $this->heads->recordFailed($queued, $newestRun);
         }
 
@@ -72,7 +72,7 @@ final readonly class LookAtQueuedHead
     // Orders two reads by what the forge saw rather than by when each turn wrote, because a rerun or a late workflow always starts after the runs an older read saw.
     private function newestRunOf(CiState $ci): ?DateTimeImmutable
     {
-        return array_reduce($ci->runs, static fn (?DateTimeImmutable $newest, CiRun $run): DateTimeImmutable => null === $newest || $run->startedAt > $newest ? $run->startedAt : $newest);
+        return array_reduce($ci->runs, static fn (?DateTimeImmutable $newest, CiRun $run): DateTimeImmutable => !$newest instanceof DateTimeImmutable || $run->startedAt > $newest ? $run->startedAt : $newest);
     }
 
     // The forge's answer is untrusted, so an answer about another head counts as no read at all.
