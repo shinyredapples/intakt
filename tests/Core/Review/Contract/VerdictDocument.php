@@ -22,7 +22,7 @@ final readonly class VerdictDocument
             ['verdict' => 'changes', 'resolved' => ['F1', 'F2'], 'follow_ups' => ['...']],
             [
                 'id' => 'F3', 'severity' => 'P1', 'file' => '...', 'line' => 12, 'symbol' => '...',
-                'text' => '...', 'fixable_by' => 'builder', 'repeat' => false, 'requirement' => '...',
+                'text' => '...', 'fixable_by' => 'developer', 'repeat' => false, 'requirement' => '...',
                 'evidence' => ['probe' => '...', 'output' => '...'],
                 'regression' => false,
                 'gate_gap' => false,

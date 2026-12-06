@@ -8,7 +8,7 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 
 ## In short
 
-- **Login:** one input file, only for `claude_code`, put into the CLI's environment alone and redacted from all that is stored or posted.
+- **Login:** one input file, for `claude_code` or `codex`, put into the CLI's environment (`claude_code`) or its own `CODEX_HOME` (`codex`) and redacted from all that is stored or posted.
 - **Stage:** a failure says whether it came before or after the CLI. Anything that shows the CLI (its start or exit line, or an answer) counts as after; so does an output that cannot be read.
 - **Usage:** a failure after the CLI carries what the events report, so the call can be settled.
 - **Reads:** `readFiles` comes from the CLI's own events, never from the model's text.
@@ -19,9 +19,13 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 
 A Codex review in a job is not built yet: the job's Codex has its shell off, which is the only way it reads files, so each of its approvals would be blocked as unread.
 
-The job holds one credential: the login token its request carries (`ReviewJobRequest::$login`, of the account the call runs on, which `AccountLogins::claudeCode()` gives `ReviewerInJob` for the account the ranking by measured room picks), never another account's. It is a read-only input file of its own, `/input/login` (mode 0600 under `var/prompts/`, removed after the job; a failed removal leaves it for the sweep in step 4), which `review.sh` puts into the CLI's environment only.
+The job holds one credential: the login token its request carries (`ReviewJobRequest::$login`, of the account the call runs on, which `AccountLogins::claudeCode()` gives `ReviewerInJob` for the account the ranking by measured room picks), never another account's.
 
-Its value is redacted from the CLI's events before they are parsed, and from everything stored or posted. `ReviewJob` reads the script's start and exit lines from the raw log, because a login that is part of a line would hide it, and redacts the log before it reads the refusal reason.
+It is a read-only input file of its own, `/input/login` (mode 0600 under `var/prompts/`, removed after the job; a failed removal leaves it for the sweep in step 4), which `review.sh` puts into the CLI's environment only for `claude_code`, and for `codex` into `auth.json` of a `CODEX_HOME` of its own (below).
+
+Its value is redacted from the CLI's events before they are parsed, and from everything stored or posted. A `codex` login is a whole `auth.json`, so `ReviewJobRequest::withoutLogin()` redacts each string under its `tokens` and its `OPENAI_API_KEY` on its own as well as the whole text; a `codex` login that is no JSON, and every `claude_code` login, is redacted as a whole.
+
+`ReviewJob` reads the script's start and exit lines from the raw log, because a login that is part of a line would hide it, and redacts the log before it reads the refusal reason.
 
 The verdict's own JSON may escape any character, so `VerdictInText` writes that JSON again without escapes and redacts its keys and values (`ReviewJobRequest::withoutLogin()`) before it maps them; JSON that cannot be read or written again is refused.
 
@@ -77,9 +81,13 @@ The start line is the last step before the CLI. After the checks below and befor
 
 The prompt and `answer` are opened once, and the CLI gets what was opened; the script appends to the log for each of its lines.
 
-The sixth, `<login file>`, is optional and for `claude_code` alone (with `codex` it is `a login is for claude_code only`, and `ReviewJobRequest` refuses a login unless both the reviewer's model and the login's account are `claude_code`). After the checkout checks the script reads it with `cat` into an unexported variable; a failed or empty read is `the login cannot be read`, before the CLI runs.
+The sixth, `<login file>`, is optional and for `claude_code` or `codex`. `ReviewJobRequest` refuses a login unless both the reviewer's model and the login's account have that provider. After the checkout checks the script reads it with `cat` into an unexported variable; a failed or empty read is `the login cannot be read`, before the CLI runs.
 
 The CLI gets the content as `CLAUDE_CODE_OAUTH_TOKEN`, set on its own command, so no other command of the script sees it.
+
+For `codex` the script makes the folder `codex-home` under the job's tmpfs work area (mode 0700) and writes the content there as `auth.json` (mode 0600), refusing with `the codex login cannot be placed` before the CLI runs.
+
+The `codex` CLI gets `CODEX_HOME`, pointing at `codex-home`, in its own command's environment only. The login's contents stay in `auth.json`, never in an argument or an environment variable, and an image's `OPENAI_API_KEY` is dropped. The job never refreshes the login: egress stays `chatgpt.com`. Every feature `run_codex` switches off stays off, the shell included.
 
 The script first turns off every shell option that is on, because bash as the image's `sh` takes its options from `SHELLOPTS` and `BASHOPTS`: tracing would write the login to the log, `allexport` would export it to every command, and `errexit`, `noclobber` or `lastpipe` would end the script without its reason or its exit line. Only `posix` and bash's default `globasciiranges` stay.
 
@@ -93,7 +101,7 @@ What the CLI itself writes to its errors stays in the raw log, of which `ReviewJ
 
 1. **Environment.** Every exported `GIT_*` variable is unset before the first git call (the image may set `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_CONFIG_COUNT` and the like), and so is `NODE_OPTIONS`, which would load code into the CLI (`BASH_ENV` is unset above). Only `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1` and `GIT_ATTR_NOSYSTEM=1` are set, so git reads no global or system settings and no system attributes file.
 2. **Proxy only.** `NO_PROXY`, `no_proxy`, `ALL_PROXY` and `all_proxy` are unset, so no request of the CLI bypasses the proxy. `HTTPS_PROXY` must be set, and `https_proxy`, `HTTP_PROXY` and `http_proxy` must equal it (`the job has no egress proxy`); `INTAKT_JOB_EGRESS` must not be empty (`the job has no egress allowlist`); and a job in its reduced mode is refused (`the start check failed: <INTAKT_REDUCED_MODE>`). The job's internal network has no way out but its proxy, which lets through only the allowlist.
-3. **Provider and prompt.** `claude_code` or `codex`; any other value is `no reviewer CLI for the provider <provider>`. The prompt file must be a readable regular file (`the prompt cannot be read`), and a given login file a readable one that is not empty (`the login cannot be read`); with a login, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` and `CLAUDE_CODE_OAUTH_TOKEN` of the image are unset before the CLI.
+3. **Provider and prompt.** `claude_code` or `codex`; any other value is `no reviewer CLI for the provider <provider>`. The prompt file must be a readable regular file (`the prompt cannot be read`), and a given login file a readable one that is not empty (`the login cannot be read`); with a login, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` and `CLAUDE_CODE_OAUTH_TOKEN` of the image are unset before the CLI (for `codex` with a login, `OPENAI_API_KEY`, `CODEX_API_KEY`, `OPENAI_BASE_URL` and `CODEX_HOME`).
 4. **Git 2.40 or later.** `git --version` must print `git version <major>.<minor>...` with 2.40 or later (`the checkout checks need git 2.40 or later, found: <what it printed>`), because step 8 runs `status --attr-source`, which an older git refuses as an unknown option. Debian 12 (git 2.39) and Ubuntu 22.04 (git 2.34) install an older git, so a review image whose last stage is one of them is refused for every review; Debian 13 and Ubuntu 24.04 install 2.40 or later.
 5. **Read-only.** `<checkout>` must not be a link (`the checkout is a link`), because `find` does not descend into a link it is given, so a link to a folder would hide every writable entry in it; the job mounts a real folder. `<checkout>/.git` must be a folder, not a link (`the checkout has no .git folder of its own`), and no file or folder in the checkout, its `.git` included, may be writable for the job's user (`the checkout is writable`), as on a read-only mount: `find <checkout> -exec` tests each entry with `[ -w ]`, which follows a link to its target, and an entry `find` cannot read refuses the checkout too. A writable file stays writable inside a read-only folder, so checking the two folders alone is not enough.
 6. **Clone settings only.** `.git/commondir`, `.git/config.worktree`, `.git/objects/info/alternates` and `.git/info/attributes` are refused (`the checkout has .git/<file>`); `git clone` writes none of them, and attributes such as `ident` would let a changed file compare equal to the head. And `.git/config` must be a regular file. `git config --file .git/config --list` may hold only what `git clone` or `git init` writes on Linux: `core.repositoryformatversion` 0 or 1, `core.filemode=true`, `core.bare=false`, `core.logallrefupdates=true`, `extensions.objectformat` `sha1` or `sha256`, `remote.origin.url`, `remote.origin.fetch`, `branch.<name>.remote` and `branch.<name>.merge`; any other setting or value (an fsmonitor, a hooks path, a filter, an include, `core.filemode=false`) is `the checkout has a setting a clone does not write`, and git never runs it. A non-empty `.git/info/exclude` is not refused, because `git clone` writes one with comment lines.
