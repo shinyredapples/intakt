@@ -43,7 +43,7 @@ It refuses a project that is not configured (`intakt.watcher.projects`) without 
 
 A fill that finds its slot taken asks no project, so the extra fills ask nothing once the slot is taken; while the slot stays empty, each of them repeats every project's lookup, up to N squared work-source calls for N projects with a share.
 
-`FillBuildSlotHandler` ignores a slot number below 1 or above the count and opens slot 1's row (the admission lock, below) and the slot's own. Each walk over the projects starts only while the slot is free and the review cap admits a build ([below](#the-review-cap-in-the-fill)). It orders the projects with a share above 0 by `ShareStanding` over `BuildStarts::thisWeek()` ([Weekly shares](#weekly-shares-and-the-build-start-ledger)) and asks each once for its first pick, `WorkSource::nextWork(project, free, passedOver)` (`UseCase\FillBuildSlot\Walk`).
+`FillBuildSlotHandler` ignores a slot number below 1 or above the count and opens slot 1's row (the admission lock, below) and the slot's own. Each walk over the projects starts only while the slot is free and the review cap admits a build, or at a full cap admits one urgent build past it ([below](#the-review-cap-in-the-fill)). It orders the projects with a share above 0 by `ShareStanding` over `BuildStarts::thisWeek()` ([Weekly shares](#weekly-shares-and-the-build-start-ledger)) and asks each once for its first pick, `WorkSource::nextWork(project, free, passedOver)` (`UseCase\FillBuildSlot\Walk`).
 
 **Urgent work first.** Projects whose current pick is `TaskPriority::Urgent` (the `priority:urgent` label, carried on `Task::$priority`) are tried first, in standing order among themselves, then the others in standing order. The first project with an eligible task takes the slot, and the walk claims its first pick without asking again. A project that steps aside (below) gets a new pick, so its standing follows that pick. A slot is given out only when a project has eligible work.
 
@@ -93,7 +93,7 @@ PostgreSQL waits for the admission lock without limit by default. With a `lock_t
 
 ## The review cap in the fill
 
-Built in issue #4497 (part 1 of #1570). `UseCase\FillBuildSlot\ReviewCapAdmission` reads `ReviewLaneHeads::waits()` and asks `Domain\ReviewCap` whether it admits a build. The cap is the container parameter `intakt.lanes.review_cap` (`LanesServices::REVIEW_CAP`, set in `config/services.yaml`); a value below 1 stops the fill with `ReviewCapMustBePositive`.
+Built in issue #4497 (part 1 of #1570). `UseCase\FillBuildSlot\ReviewCapAdmission` reads `ReviewLaneHeads::waits()` and asks `Domain\ReviewCap` whether it admits a build; at a full cap it asks `BuildSlots::holdABuildPastTheReviewCap()` too ([below](#one-urgent-build-past-the-cap)). The cap is the container parameter `intakt.lanes.review_cap` (`LanesServices::REVIEW_CAP`, set in `config/services.yaml`); a value below 1 stops the fill with `ReviewCapMustBePositive`.
 
 The count is install-wide, because the reviewers review every project's heads. A queued head whose CI a look found finished and green (`ci_finished_at` set, emptied when a later look finds it red) is `ForReviewer` and holds the cap; any other queued head is `ForCi` and does not. Heads in review are not counted yet: `takeForReview()` removes their row, and no step admits heads to review (part 2 of #4454).
 
@@ -145,7 +145,7 @@ Tests: `tests/Core/Lanes/Domain/ShareStandingTest.php` (the order, a forced orde
 
 **A task that cannot start never idles its slot** (`docs/design/05-architecture/06-budget-and-model-planner.md`). `intakt:lanes:release <project> <task> <reason>` (`UseCase\ReleaseBuildSlot\ReleaseBuildSlotCommand`) refuses a project that is not configured, a reason that is empty after trimming, and a task no slot holds (`BuildSlots::holding()`), dispatching nothing. Otherwise it dispatches `ReleaseBuildSlot` (project, the slot that holds the task, task, trimmed reason) to the `async` transport. Nothing else calls it yet, because no job starter exists in the lane.
 
-`ReleaseBuildSlotHandler` runs in one `BuildSlots::inOneTransaction()`: first `BuildSlots::release()` empties the slot's task, project and branch, only where the slot still holds that task (its id read by the statement itself, so the write is the transaction's first statement, as the claim is).
+`ReleaseBuildSlotHandler` runs in one `BuildSlots::inOneTransaction()`: first `BuildSlots::release()` empties the slot's task, project, branch and mark past the review cap, only where the slot still holds that task (its id read by the statement itself, so the write is the transaction's first statement, as the claim is).
 
 Then the task's row is read again under the row lock, and when `park` is enabled it is applied, the reason recorded and the entity manager flushed. The handler then reads the stored place back (`LaneTasks::storedPlaceOf()`), because a flush that matched no row raises nothing.
 
