@@ -8,6 +8,8 @@ A queue worker asks those projects for their next task and gives a free slot to 
 
 Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. A project's new tasks wait while its open pull requests reach its in-flight limit (`heads_in_flight`, its build slots when unset, 0 for off); reworks and merges of main still start. The review cap exists as a rule that nothing calls yet.
 
+The review lane keeps pushed heads in a queue, one per change; a head whose CI is pending stays there with a time to look again and holds nothing. Nothing queues heads or admits them to review yet ([The review lane's queue](#the-review-lanes-queue)).
+
 The `Core/Lanes` module holds the state machine of a task in the build lane (plan T56, issue #4166, part 1 of #1568) and the two admission rules of the build lane: the review cap (issue #2573) and the limit on all heads in flight (issue #2574).
 
 The build slots on Messenger are built (plan T56, issue #4167, part 2 of #1568), and so are the release of a slot whose task cannot start and the recovery of a killed consumer (issue #4168, part 3 of #1568), and urgent work first in the fill (issue #4297).
@@ -172,3 +174,28 @@ A negative or non-whole limit stops the boot (`tests/Core/Lanes/Infrastructure/H
 The count on recorded forge answers in `tests/Plugin/GitHubWorkSource/GitHubWorkSourceTest.php` (drafts left out, also on the branch of an unlabelled issue; a person's counted, also on a task-shaped branch of an unlabelled issue; one for an issue labelled `idea` counted; a short or failed read gives null); the project page line, with and without a limit, in `tests/Core/Dashboard/UseCase/ShowProjectControllerTest.php`.
 
 The rules and the machine: `tests/Core/Lanes/Domain/ReviewCapTest.php`, `tests/Core/Lanes/Domain/HeadsInFlightLimitTest.php`, `tests/Core/Lanes/Infrastructure/LaneTaskStateMachineTest.php` (every transition and every refused one), `tests/Core/Lanes/Domain/LaneTaskPersistenceTest.php` (the place survives a reload, on SQLite).
+
+## The review lane's queue
+
+Built in issue #4478 (part 1 of #4454). The watcher does not queue heads yet (#4475), and no step admits a queued head to review yet (part 2 of #4454), so nothing in a running install calls the queue.
+
+**The queue.** `Domain\ReviewLaneHead` is one row of `review_lane_head` (migration `Version20261206110000`): a UUID, the project, the change (`change_id`), the head's commit, `look_again_at` and the nullable `pending_since`, both in UTC, with one row per project and change (a unique index). `Infrastructure\ReviewLaneHeads` writes it with plain conditional statements on the connection, so two turns that read the same row never overwrite each other's facts.
+
+- `queue(PushedHead, at)` (`Domain\PushedHead`: the project, the change and the head's commit) inserts the head, due at `at` and not pending. A different head for a queued change replaces the queued one under a new id and resets `look_again_at` to `at` and `pending_since` to empty; the same head queued again keeps its id and times. It runs outside a caller's transaction.
+- When a concurrent insert wins (a unique violation), `queue()` starts over: it replaces that head, or inserts again when a review took it meanwhile. After three lost attempts it rethrows the violation and the push may be left unqueued: the exception reaches the caller (#4475), which has to queue the head again.
+- `takeForReview(entry)` removes the row only while it still has that entry's id. A head pushed for a change in review finds no row and is queued as the change's next turn, not dropped (unless `queue()` rethrows, as above). `queue()` does not remember heads already taken, so the same head queued again after its review is a new turn: the caller (#4475) queues each push once.
+- `recordPending(entry, at)` sets `pending_since` only while it is empty, and `lookAgainAt(entry, at)` sets `look_again_at`; both match the entry's id, which every replacement renews, so a turn that read a replaced entry leaves the newer one alone, also after pushes A, B, A.
+
+**A look at a queued head.** `UseCase\LookAtQueuedHead\LookAtQueuedHead` reads the head's CI through the Forge contract `HeadChecks::ciStateOf()` and folds it with `Domain\HeadLook::of()`.
+
+The fold first drops a cancelled or queued run that a newer run of the same origin on the same head replaced (`CiState::withoutReplacedRuns()`, the rule the watcher's `AdmissionDecision` uses too). Then no runs is `NoRuns`; a failed run is `Finished`; a queued, unfinished or cancelled run is `Pending`; anything else is `Finished`. A `ForgeReadFailed`, or an answer about another head, is `Unread`.
+
+It reads the clock (`ClockInterface`) once after the read. `Pending` records `pending_since` (only while empty). `Pending`, `NoRuns` and `Unread` move `look_again_at` to 30 seconds later, the first delay of the design's pending-aware re-checks (the backoff is not built).
+
+So a failed read never clears or overwrites a `pending_since` another turn wrote, and a head with no CI run never gets one (the missed CI start is #4455). `Finished` leaves the row as it is for the admission step. The step takes no review slot and no lane lock: the head stays in its queue.
+
+Tests, on SQLite:
+
+- `tests/Core/Lanes/Infrastructure/ReviewLaneHeadsTest.php` (a second head replaces the first and resets its times, the same head keeps them, a head for a change in review is queued next, a replaced head is not taken, `pending_since` written only while empty, a replaced entry's turn leaves the newer one alone, also after pushes A, B, A).
+- `tests/Core/Lanes/Infrastructure/ReviewLaneHeadsRaceTest.php` (a competing insert forced between the update and the insert, taken by a review before the retry or left queued, and a queue that loses every attempt).
+- `tests/Core/Lanes/UseCase/LookAtQueuedHead/LookAtQueuedHeadTest.php` (a pending head, replayed from a recorded GitHub answer, goes back with a look-again time and holds nothing, an unreplaced cancelled run is pending, a queued run a newer green run replaced holds nothing, a head without runs still has no `pending_since` 30 minutes later, the forced order where one turn records pending and the other turn's read then fails, an answer about another head, finished CI).

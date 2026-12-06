@@ -91,6 +91,13 @@ final readonly class ReviewerMoves
         $this->ledger->stepInterrupted($reviewer, $now);
     }
 
+    // No transition, because the reviewer is interrupted already; only the count and the rows of a new interruption.
+    public function interruptAgain(RoundReviewer $reviewer, DateTimeImmutable $now): void
+    {
+        $reviewer->recordInterruption();
+        $this->ledger->stepInterrupted($reviewer, $now);
+    }
+
     // A new conversation, because the store refuses one that was already started; the agent session id stays for the resume.
     public function resume(RoundReviewer $reviewer, DateTimeImmutable $now): void
     {

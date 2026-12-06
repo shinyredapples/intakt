@@ -60,7 +60,6 @@
     },
     "docs/architecture/build-allowance.md": {
       "1315cd0075d7a4da": 162,
-      "49e8d23c6aa2f205": 176,
       "710d533f627b3e65": 305,
       "e0dacf9cf25b78bf": 303
     },
@@ -181,7 +180,6 @@
       "583905fd7bdad50d": 589,
       "5c73ec9475215d06": 158,
       "710eee2e5ac5f4ef": 181,
-      "7a1600e462d07f26": 336,
       "a470092f51fd21d2": 228,
       "b02365574027ca2c": 495,
       "c113c69cb758526c": 467,
@@ -335,8 +333,6 @@
       "ece5da8be3a3449f": 106
     },
     "docs/architecture/doctor.md": {
-      "3dcceeb6073080c7": 261,
-      "a6c5978e311111c8": 370,
       "b3ec4d89b6c1bd6d": 92,
       "db34807af7e21179": 259,
       "e177888ec2dae84c": 98
@@ -534,7 +530,6 @@
       "96243ee9e5e3a8c4": 835,
       "a920423824c5f92e": 423,
       "b11d4bac9b77a59f": 164,
-      "b2bf26bf06f50ccd": 246,
       "bc1574fbd6e92ee3": 1235,
       "c23c3f10bf2dd5bc": 668,
       "c5456478398ac260": 298,
@@ -978,7 +973,6 @@
       "0d2f4ed136d78885": 524,
       "0e39d0a0db6459ed": 173,
       "10022ca0643a84de": 386,
-      "13da02719b902743": 114,
       "1d4b661b42f9274c": 150,
       "220e8d2f19d8becb": 195,
       "26089ec2b76ebf12": 115,
@@ -1645,7 +1639,6 @@
       "2db18159b7ef0be4": 390,
       "3020129be0ffca4e": 85,
       "3557fb3ae30d6fe0": 89,
-      "377294a1165ddb7c": 96,
       "3a0dfe63cbe17178": 498,
       "3d7e29a4865daea1": 301,
       "3e18d0f873353c8d": 113,
@@ -1944,14 +1937,12 @@
       "9df34d7b76c5ccf9": 386,
       "a0cdb9c0a02de023": 800,
       "a0d56cbb3b0fa59c": 252,
-      "a23ba222b457ceb9": 266,
       "a38f476ce2d6efeb": 242,
       "a484124cd2b008ed": 206,
       "a4e6299b2aab6cc3": 722,
       "a589dd97a8069a98": 85,
       "a5d24bbe26af0b1b": 159,
       "a82f36bd6f6d751a": 236,
-      "a87b0a6b9157f34d": 125,
       "a945e930d7924b4b": 89,
       "aa0d5aef63450d97": 157,
       "aa790a8f56dfad30": 169,
@@ -2098,7 +2089,7 @@
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1516,
     "docs/user/06-trends-and-status.md": 1664,
-    "docs/user/08-when-something-goes-wrong.md": 2681,
+    "docs/user/08-when-something-goes-wrong.md": 2675,
     "docs/user/09-running-it-for-a-team.md": 1503,
     "docs/user/README.md": 2463
   }

@@ -258,7 +258,7 @@ final class ComposerPolicyTest extends TestCase
         yield 'the fallback namespace' => [['autoload' => ['psr-4' => ['' => 'src/']]], 'maps autoload outside its own namespace or folder'];
         yield 'a folder above the package' => [['autoload' => ['psr-4' => ['Symfony\\' => '../../payload/']]], 'maps autoload outside its own namespace or folder'];
         yield 'a folder above the package in a list' => [['autoload' => ['psr-4' => ['Symfony\\' => ['src/', 'src\\..\\..\\..\\payload']]]], 'maps autoload outside its own namespace or folder'];
-        yield 'an absolute folder' => [['autoload' => ['psr-4' => ['Symfony\\' => '/srv/payload/']]], 'maps autoload outside its own namespace or folder'];
+        yield 'an absolute folder' => [['autoload' => ['psr-4' => ['Symfony\\' => '/data/payload/']]], 'maps autoload outside its own namespace or folder'];
         yield 'a stream wrapper' => [['autoload' => ['psr-0' => ['Symfony\\' => 'phar://payload.phar/']]], 'maps autoload outside its own namespace or folder'];
         yield 'another vendor\'s namespace in PSR-0' => [['autoload' => ['psr-0' => ['Intakt_' => 'src/']]], 'maps autoload outside its own namespace or folder'];
         yield 'autoload that is no map' => [['autoload' => 'bootstrap.php'], 'its autoload cannot be checked'];

@@ -56,7 +56,7 @@ final class JobSpecTest extends TestCase
 
     public function testAnInputBesideTheWorkAreaIsAccepted(): void
     {
-        $input = new JobInput('/srv/mirror', '/workspace');
+        $input = new JobInput('/data/mirror', '/workspace');
 
         self::assertSame('/workspace', $input->containerPath);
     }
@@ -67,19 +67,19 @@ final class JobSpecTest extends TestCase
     public static function refusedInputs(): iterable
     {
         yield 'a relative host path' => ['mirror', '/input'];
-        yield 'a relative container path' => ['/srv/mirror', 'input'];
-        yield 'the root' => ['/srv/mirror', '/'];
-        yield 'the work area' => ['/srv/mirror', '/work'];
-        yield 'inside the work area' => ['/srv/mirror', '/work/repository'];
-        yield 'the output directory' => ['/srv/mirror', '/output'];
-        yield 'inside the output directory through dots' => ['/srv/mirror', '/input/../output/bundle'];
-        yield 'the kept folder' => ['/srv/mirror', '/kept'];
-        yield 'inside the kept folder' => ['/srv/mirror', '/kept/vendor'];
+        yield 'a relative container path' => ['/data/mirror', 'input'];
+        yield 'the root' => ['/data/mirror', '/'];
+        yield 'the work area' => ['/data/mirror', '/work'];
+        yield 'inside the work area' => ['/data/mirror', '/work/repository'];
+        yield 'the output directory' => ['/data/mirror', '/output'];
+        yield 'inside the output directory through dots' => ['/data/mirror', '/input/../output/bundle'];
+        yield 'the kept folder' => ['/data/mirror', '/kept'];
+        yield 'inside the kept folder' => ['/data/mirror', '/kept/vendor'];
     }
 
     public function testAnAbsoluteKeptFolderIsAccepted(): void
     {
-        self::assertSame('/srv/installs/1', new JobKeptFolder('/srv/installs/1')->hostPath);
+        self::assertSame('/data/installs/1', new JobKeptFolder('/data/installs/1')->hostPath);
     }
 
     public function testARelativeKeptFolderIsRefused(): void
