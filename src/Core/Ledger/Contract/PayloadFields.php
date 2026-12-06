@@ -41,6 +41,14 @@ final readonly class PayloadFields
         return is_int($value) ? $value : null;
     }
 
+    // No fields for a value that is not an object, so a reader of a nested record handles a malformed one like a missing one.
+    public function within(string $field): self
+    {
+        $value = $this->fields[$field] ?? null;
+
+        return new self(is_array($value) ? array_filter($value, is_string(...), ARRAY_FILTER_USE_KEY) : []);
+    }
+
     // Unlike lacks(), a field written as null is present, because some rows tell an explicit null apart from a field written before it existed.
     public function has(string $field): bool
     {

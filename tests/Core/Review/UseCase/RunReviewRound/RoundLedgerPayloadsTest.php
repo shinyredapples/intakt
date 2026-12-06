@@ -55,6 +55,7 @@ use Intakt\Core\Review\Infrastructure\StoredP1KeysNormalizer;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
+use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -86,6 +87,7 @@ use Symfony\Component\Serializer\SerializerInterface;
 #[UsesClass(FindingKeys::class)]
 #[UsesClass(FindingKey::class)]
 #[UsesClass(Verdict::class)]
+#[UsesClass(VendorReview::class)]
 #[UsesClass(JudgedFindings::class)]
 #[UsesClass(FindingIds::class)]
 #[UsesClass(SameCause::class)]
@@ -185,7 +187,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         $rounds = $this->roundLedger($ledger);
 
         $rounds->reviewerStarted($reviewer);
-        $rounds->verdictReceived($reviewer, Verdict::noTools());
+        $rounds->verdictReceived($reviewer, new VendorReview(Verdict::noTools()));
 
         self::assertSame([$reviewer->round()->id()->toRfc4122(), null], $ledger->subjects());
     }
@@ -212,7 +214,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         $reviewer = new RoundFixture(self::getContainer())->start(1)->reviewers()[0];
         $ledger = new InMemoryLedger();
 
-        $this->roundLedger($ledger)->verdictReceived($reviewer, Verdict::noTools());
+        $this->roundLedger($ledger)->verdictReceived($reviewer, new VendorReview(Verdict::noTools()));
 
         self::assertSame(Verdict::noTools()->findings[0]->text, $ledger->payloads()[0]['reason']);
     }
@@ -222,7 +224,49 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         $received = $this->serializer()->deserialize(self::IDENTITY.',"decision":"blocked","findings":1,"mode":"live"}', VerdictReceived::class, JsonEncoder::FORMAT);
 
         self::assertInstanceOf(VerdictReceived::class, $received);
-        self::assertNull($received->reason);
+        self::assertSame([null, null, null], [$received->reason, $received->fallbackModel, $received->fallbackFor]);
+    }
+
+    public function testAVerdictAnsweredByAPinnedFallbackIsWrittenWithTheAnsweringAndTheConfiguredModel(): void
+    {
+        $received = new VerdictReceived(
+            self::ROUND,
+            self::REVIEWER,
+            'security',
+            Tier::Strong,
+            Decision::Approve,
+            0,
+            ProjectMode::Live,
+            fallbackModel: 'owner/model:together',
+            fallbackFor: 'owner/model:deepinfra',
+        );
+
+        self::assertSame(self::IDENTITY.',"decision":"approve","findings":0,"mode":"live","fallback_model":"owner\/model:together","fallback_for":"owner\/model:deepinfra"}', $this->written($received));
+        self::assertEquals($received, $this->serializer()->deserialize($this->written($received), VerdictReceived::class, JsonEncoder::FORMAT));
+    }
+
+    public function testAVerdictAPinnedFallbackAnsweredRecordsTheRouterModelThatAnswered(): void
+    {
+        $reviewer = new RoundFixture(self::getContainer())->start(1)->reviewers()[0];
+        $ledger = new InMemoryLedger();
+
+        $this->roundLedger($ledger)->verdictReceived($reviewer, new VendorReview(
+            new Verdict(Decision::Approve, [], [], []),
+            fallbackModel: 'owner/model:together',
+            fallbackFor: 'owner/model:deepinfra',
+        ));
+
+        self::assertSame(['owner/model:together', 'owner/model:deepinfra'], [$ledger->payloads()[0]['fallback_model'] ?? null, $ledger->payloads()[0]['fallback_for'] ?? null]);
+    }
+
+    public function testAVerdictTheConfiguredModelAnsweredRecordsNoFallbackKeys(): void
+    {
+        $reviewer = new RoundFixture(self::getContainer())->start(1)->reviewers()[0];
+        $ledger = new InMemoryLedger();
+
+        $this->roundLedger($ledger)->verdictReceived($reviewer, new VendorReview(new Verdict(Decision::Approve, [], [], [])));
+
+        self::assertSame(['round', 'reviewer', 'role', 'tier', 'decision', 'findings', 'mode'], array_keys($ledger->payloads()[0]));
     }
 
     public function testAnOwedCatchUpIsWrittenWithItsSubstitute(): void
