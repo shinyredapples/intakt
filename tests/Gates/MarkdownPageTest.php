@@ -260,6 +260,13 @@ final class MarkdownPageTest extends TestCase
         self::assertEquals(new MarkdownSummary(2, true), $this->page('## In short', '', '-   > -   ### A', '', '    >     Real text.', '', '## Body')->summary());
     }
 
+    public function testAParagraphInAQuoteInsideAListItemAfterAnItemOpenedOnTheQuoteLineIsMeasured(): void
+    {
+        $paragraphs = $this->page('- > -   ### Heading', '  >     '.$this->words(81))->paragraphs();
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $paragraphs));
+    }
+
     public function testACommentInAQuoteInsideAListItemInAQuoteHoldsNoSummaryWords(): void
     {
         self::assertEquals(new MarkdownSummary(0, true), $this->page('## In short', '', '> - > <!--', '>   >', '>   > Hidden words', '>   > -->', '', '## Body')->summary());

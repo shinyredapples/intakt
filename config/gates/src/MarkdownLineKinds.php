@@ -93,6 +93,7 @@ final readonly class MarkdownLineKinds
             $content = $this->fencedItems[$index] ?? $content;
             $kind = isset($tableRows[$index]) ? MarkdownLineKind::Table : $this->kindOf($content, $previous, $open);
             $listsByDepth = $this->continuesAParagraph($kind, $previous, $this->withinItem($content, $open)) ? $listsByDepth : $this->listsAfter($listsByDepth, $depth, $this->openLists($kind, $content, $open));
+            $listsByDepth = $this->withInlineQuote($listsByDepth, $content, $depth);
             $kinds[] = MarkdownLineKind::CodeItem === $kind ? MarkdownLineKind::Code : $kind;
             $openItems[] = $listsByDepth[$depth] ?? $open;
         }
@@ -201,5 +202,24 @@ final readonly class MarkdownLineKinds
         $outer[$depth] = $lists;
 
         return $outer;
+    }
+
+    // Because "- > -   text" opens a quote and an item inside it on one line, the next line in that quote goes on at that inner item's content column. A line without both opens neither.
+    /**
+     * @param array<int, list<int>> $listsByDepth
+     *
+     * @return array<int, list<int>>
+     */
+    private function withInlineQuote(array $listsByDepth, string $content, int $depth): array
+    {
+        [$open] = new MarkdownContainers()->entered($content, []);
+        $quotes = array_keys($open, null, true);
+        $inner = [] === $quotes ? null : ($open[array_last($quotes) + 1] ?? null);
+
+        if (null !== $inner) {
+            $listsByDepth[$depth + count($quotes)] = [$inner];
+        }
+
+        return $listsByDepth;
     }
 }
