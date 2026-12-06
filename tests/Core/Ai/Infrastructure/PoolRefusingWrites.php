@@ -34,19 +34,19 @@ final class PoolRefusingWrites extends ArrayAdapter
     #[Override]
     public function save(CacheItemInterface $item): bool
     {
-        return !self::isNamed($item->getKey(), $this->refusedSaves) && parent::save($item);
+        return !$this->isNamed($item->getKey(), $this->refusedSaves) && parent::save($item);
     }
 
     #[Override]
     public function deleteItem(mixed $key): bool
     {
-        return !self::isNamed((string) $key, $this->refusedDeletions) && parent::deleteItem($key);
+        return !$this->isNamed((string) $key, $this->refusedDeletions) && parent::deleteItem($key);
     }
 
     /**
      * @param list<string> $keyParts
      */
-    private static function isNamed(string $key, array $keyParts): bool
+    private function isNamed(string $key, array $keyParts): bool
     {
         return array_any($keyParts, static fn (string $part): bool => str_contains($key, $part));
     }
