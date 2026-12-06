@@ -13,6 +13,8 @@ final readonly class ScriptDirectory
 {
     private const string SCRIPT = 'script.json';
 
+    private const string HOLD = 'hold';
+
     /**
      * @param Closure(string, string): bool $link
      */
@@ -29,6 +31,25 @@ final readonly class ScriptDirectory
     public function arm(float $weight, array $answers): void
     {
         new Filesystem()->dumpFile($this->path.'/'.self::SCRIPT, json_encode(['weight' => $weight, 'answers' => $answers], JSON_THROW_ON_ERROR));
+    }
+
+    // Read on every call, never kept for the process like the script, because a journey holds and releases the calls of workers that already run.
+    public function hold(): void
+    {
+        new Filesystem()->dumpFile($this->path.'/'.self::HOLD, '');
+    }
+
+    public function release(): void
+    {
+        new Filesystem()->remove($this->path.'/'.self::HOLD);
+    }
+
+    // The stat cache cleared first, because a worker asks again and again in one process and PHP would answer from its cache.
+    public function isHeld(): bool
+    {
+        clearstatcache(true, $this->path.'/'.self::HOLD);
+
+        return file_exists($this->path.'/'.self::HOLD);
     }
 
     /**

@@ -9,7 +9,6 @@ use Intakt\Core\Build\Domain\BuildProgress;
 use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\BuildStopRule;
 use Intakt\Core\Build\Domain\BuildWatch;
-use Intakt\Core\Build\Domain\TaskSoFar;
 use Intakt\Core\Job\Contract\JobOutput;
 use Intakt\Core\Job\Contract\JobWatcher;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
@@ -25,6 +24,8 @@ final class RunningBuildWatch implements JobWatcher
 
     private bool $signalled = false;
 
+    private ?BuildStopCause $cause = null;
+
     public function __construct(
         private readonly BuildJob $job,
         BuildLimits $limits,
@@ -33,19 +34,23 @@ final class RunningBuildWatch implements JobWatcher
         private readonly IsolatedSessionLog $sessionLog,
         private readonly BuildJobObserver $observer,
     ) {
-        // Started with the job, so a build that never shows progress is idle from its start; the ceiling and the per-task total are out of reach until the watch reads the earlier jobs from the ledger (#4122), so a build past either must still meet the idle limit.
-        $this->watch = $rule->startWatching(
-            new BuildLimits($limits->allowanceTokens, $limits->idleSeconds, PHP_INT_MAX, PHP_INT_MAX, PHP_INT_MAX, PHP_INT_MAX),
-            new BuildProgress(0, '', [], false),
-            new TaskSoFar(0, 0),
-        );
+        // Started with the job, so a build that never shows progress is idle from its start and its own time toward the ceiling and the per-task total starts on the orchestrator's clock.
+        $this->watch = $rule->startWatching($limits, new BuildProgress(0, '', [], false), $job->earlier);
     }
 
     public function shouldWindDown(JobOutput $soFar): bool
     {
         $this->watch = $this->rule->observe($this->watch, $this->progressIn($soFar));
 
-        return BuildStopCause::NoProgress === $this->rule->stopCause($this->watch);
+        return $this->stopsHere();
+    }
+
+    // The clock limits still apply to a look whose output was refused, so the builder's refusal can only bring a stop forward.
+    public function shouldWindDownSeeingNothing(): bool
+    {
+        $this->watch = $this->rule->observeNothing($this->watch);
+
+        return $this->stopsHere();
     }
 
     // Only noted, because a job that ended by itself between the look and the signal was not stopped.
@@ -57,8 +62,8 @@ final class RunningBuildWatch implements JobWatcher
     // Recorded only when both hold, because neither the engine's answer nor the job's output alone proves that a session was stopped: the engine takes the signal during the hand-back too, and the builder can write the log line.
     public function recordTheStopShownIn(JobOutput $ended): void
     {
-        if ($this->signalled && 1 === preg_match(self::SESSION_STOPPED, $ended->contents(RunBuildJob::LOG) ?? '')) {
-            $this->stops->record($this->job, BuildStopCause::NoProgress);
+        if ($this->signalled && $this->cause instanceof BuildStopCause && 1 === preg_match(self::SESSION_STOPPED, $ended->contents(RunBuildJob::LOG) ?? '')) {
+            $this->stops->record($this->job, $this->cause);
         }
     }
 
@@ -68,5 +73,13 @@ final class RunningBuildWatch implements JobWatcher
         $tokens = $usage->usage?->total() ?? 0;
 
         return $this->observer->observeRunning($soFar, $usage, $this->watch->latest->contentFingerprint)->progress($tokens);
+    }
+
+    // The first cause found is kept, because the look that asked to wind down is the one the signal answers.
+    private function stopsHere(): bool
+    {
+        $this->cause ??= $this->rule->stopCause($this->watch);
+
+        return $this->cause instanceof BuildStopCause;
     }
 }

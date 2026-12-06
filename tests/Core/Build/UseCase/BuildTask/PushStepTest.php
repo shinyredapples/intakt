@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
+use Intakt\Core\Build\Contract\BuildStep;
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\UseCase\BuildTask\AcceptedChange;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
+use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
 use Intakt\Core\Build\UseCase\BuildTask\PushStep;
 use Intakt\Core\Git\Contract\BranchNotPushed;
 use Intakt\Core\Git\Contract\BranchPush;
@@ -62,6 +65,8 @@ use Throwable;
 #[UsesClass(BuildCheckoutFailed::class)]
 #[UsesClass(UnsignedCommitRefused::class)]
 #[UsesClass(AcceptedChange::class)]
+#[UsesClass(EndedStep::class)]
+#[UsesClass(OutcomeCause::class)]
 #[UsesClass(HardenedGit::class)]
 #[UsesClass(GitCall::class)]
 #[UsesClass(AcceptedHandBack::class)]
@@ -119,7 +124,26 @@ final class PushStepTest extends TestCase
     {
         $failure = $this->stepOf($this->pushReturning(new MainConflicts(new Paths('src/<builder chosen>.php', 'b.txt'))))->outcomeOf($this->request(), new AcceptedChange($this->accepted(), $this->text()));
 
-        self::assertSame('the branch conflicts with main, so nothing was pushed (conflicting paths: 2)', $failure);
+        self::assertInstanceOf(EndedStep::class, $failure);
+        self::assertSame('the branch conflicts with main, so nothing was pushed (conflicting paths: 2)', $failure->failure);
+    }
+
+    public function testABranchThatConflictsWithMainRecordsTheConflictCause(): void
+    {
+        $failure = $this->stepOf($this->pushReturning(new MainConflicts(new Paths('a.txt'))))->outcomeOf($this->request(), new AcceptedChange($this->accepted(), $this->text()));
+
+        self::assertInstanceOf(EndedStep::class, $failure);
+        self::assertSame(BuildStep::Push, $failure->step);
+        self::assertSame(OutcomeCause::Conflict, $failure->cause);
+    }
+
+    public function testAPushTheRemoteRefusesRecordsNoCause(): void
+    {
+        $this->scenario->checkOutTheBranchIn($this->forge);
+
+        $failure = $this->stepOf($this->scenario->push())->outcomeOf($this->request(), new AcceptedChange($this->accepted(), $this->text()));
+
+        self::assertIsString($failure);
     }
 
     public function testAnUnsignedCommitGivesTheRefusalAsTheFailure(): void
@@ -169,7 +193,7 @@ final class PushStepTest extends TestCase
         $this->scenario->remove();
     }
 
-    private function stringOf(PushedBranch|string $outcome): string
+    private function stringOf(PushedBranch|EndedStep|string $outcome): string
     {
         self::assertIsString($outcome);
 

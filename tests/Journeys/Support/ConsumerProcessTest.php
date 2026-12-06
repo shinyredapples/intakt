@@ -35,12 +35,54 @@ final class ConsumerProcessTest extends TestCase
         );
     }
 
+    public function testAConsumerWithAMessageLimitIsStartedWithThatLimitBesideTheEntrypointsOptions(): void
+    {
+        self::assertSame(
+            ['php', 'bin/console', 'messenger:consume', 'async', '--concurrency=2', '--memory-limit=256M', '--time-limit=3600', '--quiet', '--limit=1'],
+            ConsumerProcess::commandWithMessageLimit(2, 1),
+        );
+    }
+
     public function testAStartedConsumerEndsOnSigterm(): void
     {
-        $consumer = ConsumerProcess::startedIn(dirname(__DIR__, 3), 1, ['APP_ENV' => 'test']);
+        $consumer = ConsumerProcess::startedIn(dirname(__DIR__, 3), ConsumerProcess::command(1), ['APP_ENV' => 'test']);
         $consumer->signal(SIGTERM);
 
         self::assertNotNull($consumer->endedWithin(30.0));
+        self::assertFalse($consumer->isRunning());
+    }
+
+    public function testAnEndedProcessNamesItsExitCodeAndItsErrorOutput(): void
+    {
+        $consumer = ConsumerProcess::startedIn(dirname(__DIR__, 3), ['php', '-r', 'fwrite(STDERR, "stopped on its limit"); exit(3);'], []);
+
+        self::assertNotNull($consumer->endedWithin(30.0));
+        self::assertSame(3, $consumer->exitCode());
+        self::assertSame('stopped on its limit', $consumer->errorOutput());
+    }
+
+    public function testARunningProcessHasNoExitCodeYet(): void
+    {
+        $consumer = ConsumerProcess::startedIn(dirname(__DIR__, 3), ['php', '-r', 'sleep(30);'], []);
+
+        try {
+            self::assertNull($consumer->exitCode());
+        } finally {
+            $consumer->signal(SIGKILL);
+            $consumer->endedWithin(30.0);
+        }
+    }
+
+    public function testAConsumerStillRunsBeforeItEnds(): void
+    {
+        $clock = new MockClock('@1000');
+
+        self::assertTrue(new ConsumerProcess($this->runningUntil($clock, 1001.0), $clock, $this->entries([]))->isRunning());
+    }
+
+    public function testARunningConsumerNamesItsPid(): void
+    {
+        self::assertSame(self::CONSUMER, $this->running($this->entries([]))->pid());
     }
 
     public function testAnExitWithinTheLimitReturnsTheMeasuredSeconds(): void
