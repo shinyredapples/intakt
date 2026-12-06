@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
-// The content of one file ratchet/docs/<page>.md.json.
+// Because the page is named by the file's path, its file holds only the entries of that one page.
 final readonly class DocsRatchetPageFile
 {
     private const array SECTIONS = ['pages', 'paragraphs'];

@@ -53,8 +53,6 @@ final readonly class DocsRatchetList
     // Because a failure names its file, the string result is the path of the file that is missing or malformed.
     /**
      * @param array<string, string> $files
-     *
-     * @return self|string
      */
     public static function fromFiles(array $files): self|string
     {
@@ -96,8 +94,6 @@ final readonly class DocsRatchetList
     /**
      * @param array<string, string> $files
      * @param list<string>          $pageFiles
-     *
-     * @return self|string
      */
     private static function fromSplitFiles(array $files, array $pageFiles): self|string
     {
@@ -114,7 +110,7 @@ final readonly class DocsRatchetList
             $page = self::pageOfFile($path);
             $file = null === $page ? null : DocsRatchetPageFile::fromJson($files[$path]);
 
-            if (null === $file) {
+            if (!$file instanceof DocsRatchetPageFile) {
                 return $path;
             }
 
