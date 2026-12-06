@@ -753,11 +753,6 @@ final class AccountCooldownWindowsTest extends TestCase
         return new AccountCooldownWindows($this->readings, $this->pool, $locks, new NativeClock(), $ledger, new NullLogger(), StoredSerializerFactory::create(), $this->accounts());
     }
 
-    private function cooldownsOn(CacheItemPoolInterface $pool): AccountCooldownWindows
-    {
-        return new AccountCooldownWindows($this->readings, $pool, new LockFactory(new InMemoryStore()), new NativeClock(), $this->ledger, new NullLogger(), StoredSerializerFactory::create(), $this->accounts());
-    }
-
     // Saves every other item in the test's pool, so the window itself is kept and only the named items are refused.
     private function poolRefusing(string $keyPart): CacheItemPoolInterface
     {
@@ -766,6 +761,11 @@ final class AccountCooldownWindowsTest extends TestCase
         $pool->method('save')->willReturnCallback(fn (CacheItemInterface $item): bool => !str_contains($item->getKey(), $keyPart) && $this->pool->save($item));
 
         return $pool;
+    }
+
+    private function cooldownsOn(CacheItemPoolInterface $pool): AccountCooldownWindows
+    {
+        return new AccountCooldownWindows($this->readings, $pool, new LockFactory(new InMemoryStore()), new NativeClock(), $this->ledger, new NullLogger(), StoredSerializerFactory::create(), $this->accounts());
     }
 
     /**

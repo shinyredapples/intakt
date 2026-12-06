@@ -358,7 +358,7 @@ final class TierPlatformTest extends TestCase
         return new AccountCooldownWindows(self::createStub(MeasuredUse::class), $pool, new LockFactory(new InMemoryStore()), new NativeClock(), new InMemoryLedger(), new NullLogger(), StoredSerializerFactory::create(), [Provider::Anthropic->value => [Account::DEFAULT]]);
     }
 
-    // The account's only rejection read before the wait is the selection's own; the second is the cause read's, taken just before it looks at the window.
+    // Cleared on the second rejection read, because the first is the selection's own before the wait and the second comes from the cause read just before it looks at the window.
     private function poolEndingTheWindowBeforeTheCauseIsRead(): CacheItemPoolInterface
     {
         $cache = new ArrayAdapter();

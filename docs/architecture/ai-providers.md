@@ -72,7 +72,9 @@ That `FailoverPlatform` gets a `NullLogger`, because it logs the provider's exce
 
 Each call gets a new `FailoverPlatform`, because it keys its rate limiter by platform class, which every account of a provider shares, and calls a platform that failed again on the next call (`upstream/ai-failover-platform-retries-a-failed-platform/`). Its own limiter is a `no_limit` one, since the cooldowns decide.
 
-`AccountPlatform` cools its account down on a `RateLimitExceededException` or another `RetryableExceptionInterface` (no reset). The second goes through `AccountCooldowns::coolDownAfterAFailure()`, which saves the window with no cause. Only a limit (`coolDown()`, `coolDownUntilPlanResets()`) saves a "limited" marker beside its window, holding the window's end and written under the RateLimiter's own lock of the account's window. `isEveryCoolingAccountLimited()` reads window and marker under that lock and is true only when an account cools and every cooling account (rejected keys aside) carries the marker of the window that runs; see [Provider failure cases](provider-failure-cases.md). A limit cools it until `getRetryAfter()`. When that is null, it lasts until the `Retry-After` header of the raw HTTP answer, pinned model or not, read as described under "Pinned provider cooldowns" below with the 60-second fallback and the one-day cap, or a subscription plan's measured reset when neither gives a wait (below).
+`AccountPlatform` cools its account down on a `RateLimitExceededException` or another `RetryableExceptionInterface` (no reset). A limit cools it until `getRetryAfter()`. When that is null, it lasts until the `Retry-After` header of the raw HTTP answer, pinned model or not, read as described under "Pinned provider cooldowns" below with the 60-second fallback and the one-day cap, or a subscription plan's measured reset when neither gives a wait (below).
+
+The other retryable failure goes through `AccountCooldowns::coolDownAfterAFailure()`, which saves the window with no cause. Only a limit (`coolDown()`, `coolDownUntilPlanResets()`) saves a "limited" marker beside its window, holding the window's end, under the RateLimiter's own lock of the account's window. `isEveryCoolingAccountLimited()` reads window and marker under that lock; see [Provider failure cases](provider-failure-cases.md).
 
 Either can be thrown when the call is sent, later through the `DeferredResult`'s `onError()` (a limit can arrive when the answer is read), or while a stream is read. A stream reports it through the `Infrastructure\AccountStreamFailures` listener's `onError(ErrorEvent)` that an `onConvert()` callback adds to a `StreamResult` (the `onError()` does not fire while a stream is read).
 
@@ -102,7 +104,9 @@ When an account the call sent to failed otherwise, the failover's error stays. W
 
 `Infrastructure\AccountCooldownWindows` implements `AccountCooldowns` with Symfony RateLimiter and the application's `LockFactory`: a `fixed_window` limiter of one call per account key, anchored (`anchor_at`) at the end of the cooldown with a one-month interval (the shortest the RateLimiter anchors). Its cache pool is `intakt.ai.account_cooldowns` (`config/packages/cache.yaml`: `cache.app` on this host's filesystem, so every worker shares it; an array pool in tests).
 
-A cooldown lasts the reset the provider sent; without one (`coolDown()` given `null`) it lasts 60 seconds. At most 86400 seconds in every case. A rejected key (`coolDownRejected()`) and a transient failure (`coolDownAfterAFailure()`) always cool for 60 seconds.
+A cooldown lasts the reset the provider sent; without one (`coolDown()` given `null`) it lasts 60 seconds. At most 86400 seconds in every case. A rejected key (`coolDownRejected()`) always cools for 60 seconds.
+
+A transient failure (`coolDownAfterAFailure()`) also always cools for 60 seconds.
 
 `AccountPlatform::coolDownLimited()` calls `coolDownUntilPlanResets()` instead for a `RateLimitExceededException` without a reset on an account whose provider `spendsAPlan()` (`claude_code`, `codex`; issue #1749: a spent Codex plan, `CodexAccountFailure::UsageLimitReached`, names no reset). That cooldown lasts until the latest `resetsAt` still ahead among the account's windows whose last reading through `Budget\Contract\MeasuredUse::of()` is at or above 100 percent, else 60 seconds.
 
