@@ -30,7 +30,7 @@ final readonly class ReviewLaneHeads
     // A head for a change in review has no queued row, because the review took it out, so it is inserted as the change's next turn.
     public function queue(PushedHead $pushed, DateTimeImmutable $at): void
     {
-        for ($attempt = 1; ; ++$attempt) {
+        for ($attempt = 1;; ++$attempt) {
             if ($this->replace($pushed, $at) || $this->holds($pushed)) {
                 return;
             }
