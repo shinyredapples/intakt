@@ -23,37 +23,43 @@ final class QueueReadHookTest extends TestCase
      */
     private array $seen = [];
 
-    public function testAReadThatFindsMessagesRunsTheHookBeforeTheReaderGetsTheAnswer(): void
+    public function testAPresenceQueryThatFindsAMessageRunsTheHookBeforeTheReaderGetsTheAnswer(): void
     {
-        $this->other->insert(QueueReadHook::QUEUE_TABLE, ['body' => 'a message']);
+        $this->other->insert('messenger_messages', ['body' => 'a message']);
 
-        $answer = $this->watched()->fetchOne('SELECT body FROM messenger_messages WHERE body = ?', ['a message']);
+        $answer = $this->watched()->fetchOne(InstanceDatabase::ANY_MESSAGE, ['default']);
 
-        self::assertSame(['a message', ['hook ran'], []], [$answer, $this->seen, $this->other->fetchFirstColumn('SELECT body FROM messenger_messages')]);
+        self::assertSame([1, ['hook ran'], []], [$answer, $this->seen, $this->other->fetchFirstColumn('SELECT body FROM messenger_messages')]);
     }
 
-    public function testAReadOfAnEmptyQueueLeavesTheHookAlone(): void
+    public function testAPresenceQueryOfAnEmptyQueueLeavesTheHookAlone(): void
     {
-        $answer = $this->watched()->fetchAllAssociative('SELECT body FROM messenger_messages');
+        $answer = $this->watched()->fetchOne(InstanceDatabase::ANY_MESSAGE, ['default']);
 
-        self::assertSame([[], []], [$answer, $this->seen]);
+        self::assertSame([false, []], [$answer, $this->seen]);
     }
 
-    public function testAReadOfAnotherTableLeavesTheHookAlone(): void
+    public function testACountOfAnEmptyQueueLeavesTheHookAlone(): void
     {
-        $this->other->executeStatement('CREATE TABLE verdict (reviewer VARCHAR(36) NOT NULL)');
-        $this->other->insert('verdict', ['reviewer' => 'a reviewer']);
+        $answer = $this->watched()->fetchOne('SELECT COUNT(*) FROM messenger_messages');
 
-        $answer = $this->watched()->fetchOne('SELECT reviewer FROM verdict');
+        self::assertSame([0, []], [$answer, $this->seen]);
+    }
 
-        self::assertSame(['a reviewer', []], [$answer, $this->seen]);
+    public function testAnotherReadOfTheQueueThatFindsAMessageLeavesTheHookAlone(): void
+    {
+        $this->other->insert('messenger_messages', ['body' => 'a message']);
+
+        $answer = $this->watched()->fetchOne('SELECT body FROM messenger_messages WHERE queue_name = ?', ['default']);
+
+        self::assertSame(['a message', []], [$answer, $this->seen]);
     }
 
     protected function setUp(): void
     {
         $this->file = sys_get_temp_dir().'/intakt-queue-read-hook-'.bin2hex(random_bytes(6)).'.db';
         $this->other = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $this->file]);
-        $this->other->executeStatement('CREATE TABLE messenger_messages (body TEXT NOT NULL)');
+        $this->other->executeStatement("CREATE TABLE messenger_messages (body TEXT NOT NULL, queue_name TEXT NOT NULL DEFAULT 'default')");
     }
 
     protected function tearDown(): void

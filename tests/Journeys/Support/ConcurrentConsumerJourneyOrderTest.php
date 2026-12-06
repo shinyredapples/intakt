@@ -178,7 +178,7 @@ final class ConcurrentConsumerJourneyOrderTest extends TestCase
         return $taken;
     }
 
-    // Kept until the journey's own connection reads their messages on the queue (QueueReadHook), because a timer or a service lookup would let the workers finish during a pause, and an opening that never looks would then pass.
+    // Kept until the journey's own presence query finds their messages on the queue (QueueReadHook), because a timer or a service lookup would let the workers finish during a pause, and an opening that never looks would then pass.
     private function whenTheWorkersFinish(Closure $finish): void
     {
         $this->workersFinish = $finish;

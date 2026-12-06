@@ -16,11 +16,9 @@ use Doctrine\DBAL\Driver\Result;
 use Doctrine\DBAL\Driver\Statement;
 use Override;
 
-// Lets a test act at the moment a connection sees messages on the queue, because a worker released on a timer or on a service lookup would let a journey that never reads the queue pass.
+// Lets a test act at the moment the journey's presence query (InstanceDatabase::ANY_MESSAGE) finds a message, because a worker released on a timer, a service lookup or any other read of the queue (a count answers even on an empty queue) would let a journey that never waits for the queue to drain pass.
 final readonly class QueueReadHook implements Middleware
 {
-    public const string QUEUE_TABLE = 'messenger_messages';
-
     /**
      * @param Closure(): void $onMessagesSeen
      */
@@ -31,7 +29,7 @@ final readonly class QueueReadHook implements Middleware
     #[Override]
     public function wrap(Driver $driver): Driver
     {
-        return new class($driver, $this->readsOfTheQueue(...)) extends AbstractDriverMiddleware {
+        return new class($driver, $this->presenceQueries(...)) extends AbstractDriverMiddleware {
             /**
              * @param Closure(Connection): Connection $watch
              */
@@ -48,7 +46,7 @@ final readonly class QueueReadHook implements Middleware
         };
     }
 
-    private function readsOfTheQueue(Connection $connection): Connection
+    private function presenceQueries(Connection $connection): Connection
     {
         return new class($connection, $this->watched(...)) extends AbstractConnectionMiddleware {
             /**
@@ -64,7 +62,7 @@ final readonly class QueueReadHook implements Middleware
             {
                 $statement = parent::prepare($sql);
 
-                if (!str_contains($sql, QueueReadHook::QUEUE_TABLE)) {
+                if (InstanceDatabase::ANY_MESSAGE !== $sql) {
                     return $statement;
                 }
 
@@ -84,18 +82,10 @@ final readonly class QueueReadHook implements Middleware
                     }
                 };
             }
-
-            #[Override]
-            public function query(string $sql): Result
-            {
-                $result = parent::query($sql);
-
-                return str_contains($sql, QueueReadHook::QUEUE_TABLE) ? ($this->watch)($result) : $result;
-            }
         };
     }
 
-    // Only the reads that return the whole answer at once, because freeing the cursor before the hook runs would cut a row-by-row read short; it is freed so the hook's own writes never wait on this read's SQLite lock.
+    // The cursor is freed before the hook runs so the hook's own writes never wait on this read's SQLite lock.
     private function watched(Result $result): Result
     {
         return new class($result, $this->onMessagesSeen) extends AbstractResultMiddleware {
@@ -110,37 +100,9 @@ final readonly class QueueReadHook implements Middleware
             #[Override]
             public function fetchOne(): mixed
             {
-                return $this->seen(parent::fetchOne());
-            }
+                $answer = parent::fetchOne();
 
-            #[Override]
-            public function fetchAllNumeric(): array
-            {
-                return $this->seen(parent::fetchAllNumeric());
-            }
-
-            #[Override]
-            public function fetchAllAssociative(): array
-            {
-                return $this->seen(parent::fetchAllAssociative());
-            }
-
-            #[Override]
-            public function fetchFirstColumn(): array
-            {
-                return $this->seen(parent::fetchFirstColumn());
-            }
-
-            /**
-             * @template T
-             *
-             * @param T $answer
-             *
-             * @return T
-             */
-            private function seen(mixed $answer): mixed
-            {
-                if (false !== $answer && [] !== $answer) {
+                if (false !== $answer) {
                     $this->free();
                     ($this->onMessagesSeen)();
                 }
