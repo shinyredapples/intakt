@@ -106,15 +106,40 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
 
         self::assertEquals([7, 8], $this->heldBySlots());
         self::assertSame(['building', 'building', 'unseen'], $this->placesOf(7, 8, 9));
-        self::assertSame(['demo'], $this->counted);
     }
 
-    public function testAReworkStartsAtTheLimitWithoutCountingTheOpenPullRequests(): void
+    public function testAReworkStartsAtTheLimitAndTheCountIsStillRecorded(): void
     {
         $this->fill(1, $this->source(['demo' => [$this->onPullRequest(7, 12)]], ['demo' => 5]), ['demo' => 2]);
 
         self::assertEquals([7], $this->heldBySlots());
-        self::assertSame([], $this->counted);
+        self::assertSame(['{"project":"demo","open":5,"limit":2,"held":true}'], $this->recordedCounts());
+    }
+
+    public function testAProjectWithTheLimitOffAndNoTaskReadyStillRecordsItsOpenPullRequests(): void
+    {
+        $this->fill(1, $this->source(['demo' => []], ['demo' => 3]), ['demo' => 0]);
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame(3, $this->counts(['demo' => 0], $this->slots)->of('demo')->open);
+    }
+
+    public function testAProjectAtItsLimitWithNoTaskReadyRecordsItsNewestCount(): void
+    {
+        $this->fill(1, $this->source(['demo' => []], ['demo' => 4]), ['demo' => 2]);
+
+        self::assertSame(['{"project":"demo","open":4,"limit":2,"held":true}'], $this->recordedCounts());
+    }
+
+    public function testAFilledSlotDoesNotCountTheOpenPullRequests(): void
+    {
+        $source = $this->source(['demo' => [$this->fresh(7), $this->fresh(8)]], ['demo' => 0]);
+        $this->slots = 1;
+
+        $this->fill(1, $source, ['demo' => 2]);
+        $this->fill(1, $source, ['demo' => 2]);
+
+        self::assertSame(['demo'], $this->counted);
     }
 
     public function testBelowTheLimitANewTaskStartsAndTheCountIsRecorded(): void

@@ -119,7 +119,7 @@ final readonly class FillBuildSlotHandler
         return [];
     }
 
-    // Every contender is asked once before any claim, because only its pick tells whether it offers urgent work.
+    // Every contender is asked once before any claim, because only its pick tells whether it offers urgent work. Its open pull requests are counted here too, whatever it offers, because the project page shows the newest count, and a project with no new task ready (or its limit off) would otherwise keep showing none or an old total.
     /**
      * @param list<string> $order
      */
@@ -127,13 +127,15 @@ final readonly class FillBuildSlotHandler
     {
         $firstPicks = [];
         $passedOver = [];
+        $heldAtTheLimit = [];
 
         foreach ($order as $project) {
             $passedOver[$project] = new PassedOverTasks(...$this->tasks->notWaiting($project));
             $firstPicks[$project] = $this->workSource->nextWork($project, WorkerState::Free, $passedOver[$project])->task;
+            $heldAtTheLimit[$project] = $this->headsInFlight->holdsNewTasksOf($project);
         }
 
-        return new Walk($slot, $order, $firstPicks, $passedOver);
+        return new Walk($slot, $order, $firstPicks, $passedOver, $heldAtTheLimit);
     }
 
     // An outranked claim hands every contender still in the walk to the next walk, because each of them still has work that the newer standing must order again.
@@ -160,7 +162,7 @@ final readonly class FillBuildSlotHandler
 
         while ($this->slots->isFree($walk->slot)) {
             // A source that offers a passed-over task again would loop for ever, so the project offers nothing instead.
-            if (!$task instanceof Task || $passedOver->contains($task->number) || $this->isHeldAtTheLimit($project, $task)) {
+            if (!$task instanceof Task || $passedOver->contains($task->number) || $this->isHeldAtTheLimit($project, $task, $walk)) {
                 return Claim::Lost;
             }
 
@@ -180,10 +182,10 @@ final readonly class FillBuildSlotHandler
         return Claim::Taken;
     }
 
-    // Counted only for a new task, because each count is a forge read; the order puts work on open pull requests first, so behind a held new task only new tasks wait and the project offers nothing.
-    private function isHeldAtTheLimit(string $project, Task $task): bool
+    // The order puts work on open pull requests first, so behind a held new task only new tasks wait and the project offers nothing.
+    private function isHeldAtTheLimit(string $project, Task $task, Walk $walk): bool
     {
-        return HeadsInFlightCheck::startsANewTask($task) && $this->headsInFlight->holdsNewTasksOf($project);
+        return HeadsInFlightCheck::startsANewTask($task) && $walk->holdsNewTasksOf($project);
     }
 
     // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal.

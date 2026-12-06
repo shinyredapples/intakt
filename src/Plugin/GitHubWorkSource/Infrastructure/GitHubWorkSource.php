@@ -136,7 +136,7 @@ final readonly class GitHubWorkSource implements WorkSource
         try {
             $open = $this->pullRequests->openOf($project, $plan);
         } catch (ForgeReadFailed|ForgeRateLimited $failure) {
-            $this->logger->warning('The open pull requests of project {project} could not be counted, so no new task of it starts: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+            $this->logger->warning('The open pull requests of project {project} could not be counted: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
             return null;
         }
