@@ -66,12 +66,20 @@ final readonly class HandOverTask
     }
 
     // Read under the lock, because a request that read the build step before a newer build and hand-over must neither add a second item nor key a new one on the older step; a hand-over recorded since the newest build step is this one, also one written before items named their build step (#4504, D2).
+    /**
+     * @throws TaskNotHandedOver
+     */
     private function decided(HandedOverTask $task): HandedOverTask
     {
         $current = $this->current->of($task->project, $task->task);
 
         if ($current instanceof HandedOverTask) {
             return $current;
+        }
+
+        // Refused, not keyed on the newer step, because a recorded hand-over a build step has overtaken is one recovery chose before that build, and the new build's outcome is not decided yet.
+        if ($this->ledger->newestOfKindAbout(LedgerEventKind::TaskHandedOver, $task->key()) instanceof RecordedEvent) {
+            throw TaskNotHandedOver::superseded($task->project, $task->task);
         }
 
         $newest = $this->buildSteps->of($task->project, $task->task);

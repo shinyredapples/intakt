@@ -118,6 +118,18 @@ final class UnfinishedHandOversTest extends TestCase
         self::assertSame([], $this->unfinished()->ofPullRequest('acme/widgets', 9));
     }
 
+    // The reviewers' probe (F2), because the later row of the same build completed, so the hand-over is finished whatever the earlier row lacks.
+    public function testALegacyItemIsFinishedWhenALaterItemOfTheSameBuildCompleted(): void
+    {
+        $this->recorded(new LedgerEvent(LedgerEventKind::BuildStepEnded, '{"project":"acme/widgets","task":"7","step":"push"}'));
+        $this->itemOf(new HandedOverTask('acme/widgets', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1', null));
+        $b2 = new HandedOverTask('acme/widgets', 7, OutcomeCause::ReviewCycles, self::PULL, 'b2', null);
+        $this->itemOf($b2);
+        $this->recorded(new LedgerEvent(LedgerEventKind::HandOverCompleted, '{}', $b2->key()));
+
+        self::assertSame([], $this->unfinished()->ofPullRequest('acme/widgets', 9));
+    }
+
     public function testAnItemWithAnUnknownCauseIsSkipped(): void
     {
         $payload = json_encode(['project' => 'acme/widgets', 'task' => '7', 'cause' => 'tired', 'change' => self::PULL, 'head' => 'a1'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);

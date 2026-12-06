@@ -47,26 +47,26 @@ final readonly class LedgerHandedOverTasks
     public function in(iterable $events): array
     {
         $items = [];
+        $keys = [];
 
         foreach ($events as $recorded) {
-            $items = match ($recorded->event->kind) {
-                LedgerEventKind::TaskHandedOver => $this->withHandOver($items, $recorded),
-                LedgerEventKind::HandOverCompleted => $this->completed($items, $recorded),
-                LedgerEventKind::BuildStepEnded => $this->builtAgain($items, PayloadFields::of($recorded)),
-                default => $items,
+            match ($recorded->event->kind) {
+                LedgerEventKind::TaskHandedOver => $this->withHandOver($items, $keys, $recorded),
+                LedgerEventKind::HandOverCompleted => $this->completed($items, $keys, $recorded),
+                LedgerEventKind::BuildStepEnded => $this->builtAgain($items, $keys, PayloadFields::of($recorded)),
+                default => null,
             };
         }
 
-        return array_values(array_filter($items));
+        return array_values($items);
     }
 
-    // A key seen once stays taken, also after its item left, so a second row of one hand-over never brings it back.
+    // One item per task until its next build step, because rows written before hand-overs were keyed on the build step can name one build under two keys (#4504, D2). A key seen once stays taken, also after its item left, so a second row of one hand-over never brings it back.
     /**
-     * @param array<string, ?HandOverItem> $items
-     *
-     * @return array<string, ?HandOverItem>
+     * @param array<string, HandOverItem> $items
+     * @param array<string, ?string>      $keys
      */
-    private function withHandOver(array $items, RecordedEvent $recorded): array
+    private function withHandOver(array &$items, array &$keys, RecordedEvent $recorded): void
     {
         $key = $recorded->event->subject;
         $fields = PayloadFields::of($recorded);
@@ -74,37 +74,50 @@ final readonly class LedgerHandedOverTasks
         $task = $fields->text('task');
         $cause = OutcomeCause::tryFrom($fields->text('cause') ?? '');
 
-        if (null === $key || array_key_exists($key, $items) || null === $project || null === $task || !ctype_digit($task) || !$cause instanceof OutcomeCause) {
-            return $items;
+        if (null === $key || array_key_exists($key, $keys) || null === $project || null === $task || !ctype_digit($task) || !$cause instanceof OutcomeCause) {
+            return;
         }
 
-        return [...$items, $key => new HandOverItem($project, (int) $task, $cause, $recorded->recordedAt)];
+        $of = $this->taskOf($project, $task);
+        $keys[$key] = $of;
+        $items[$of] ??= new HandOverItem($project, (int) $task, $cause, $recorded->recordedAt);
     }
 
-    // Matched on the subject alone, because the completion row shares its hand-over's key, and a row of a key without a waiting item changes nothing.
+    // Matched on the subject, because the completion row shares its hand-over's key, and any completed hand-over of the task since its build step labelled the issue and commented on it; a key whose item left changes nothing.
     /**
-     * @param array<string, ?HandOverItem> $items
-     *
-     * @return array<string, ?HandOverItem>
+     * @param array<string, HandOverItem> $items
+     * @param array<string, ?string>      $keys
      */
-    private function completed(array $items, RecordedEvent $recorded): array
+    private function completed(array &$items, array $keys, RecordedEvent $recorded): void
     {
-        $key = $recorded->event->subject;
-        $item = null === $key ? null : $items[$key] ?? null;
+        $of = null === $recorded->event->subject ? null : $keys[$recorded->event->subject] ?? null;
 
-        return $item instanceof HandOverItem ? [...$items, $key => $item->completed($recorded->recordedAt)] : $items;
+        if (null !== $of && isset($items[$of])) {
+            $items[$of] = $items[$of]->completed($recorded->recordedAt);
+        }
     }
 
     /**
-     * @param array<string, ?HandOverItem> $items
-     *
-     * @return array<string, ?HandOverItem>
+     * @param array<string, HandOverItem> $items
+     * @param array<string, ?string>      $keys
      */
-    private function builtAgain(array $items, PayloadFields $step): array
+    private function builtAgain(array &$items, array &$keys, PayloadFields $step): void
     {
-        return array_map(
-            static fn (?HandOverItem $item): ?HandOverItem => $item instanceof HandOverItem && $item->project === $step->text('project') && (string) $item->task === $step->text('task') ? null : $item,
-            $items,
-        );
+        $project = $step->text('project');
+        $task = $step->text('task');
+
+        if (null === $project || null === $task) {
+            return;
+        }
+
+        $of = $this->taskOf($project, $task);
+        unset($items[$of]);
+        $keys = array_map(static fn (?string $taskOf): ?string => $of === $taskOf ? null : $taskOf, $keys);
+    }
+
+    // Length-prefixed, so no project name can make another project's task.
+    private function taskOf(string $project, string $task): string
+    {
+        return strlen($project).':'.$project.strlen($task).':'.$task;
     }
 }

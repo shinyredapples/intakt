@@ -162,6 +162,41 @@ final class HandOverTaskTest extends TestCase
         self::assertNotNull($this->ledger->newestOfKindAbout(LedgerEventKind::HandOverCompleted, $old->key()));
     }
 
+    // The reviewers' probe (F1), because recovery chose this hand-over before a new build step was recorded, and keying it on that step would comment before the rework decision.
+    public function testAnUnfinishedHandOverOvertakenByANewBuildStepIsRefusedWithoutAWriteOrASecondItem(): void
+    {
+        $this->ledger->append(new LedgerEvent(LedgerEventKind::TaskHandedOver, '{"project":"alpha","task":"7","cause":"review_cycles","change":"'.self::PULL.'","head":"a1","build_step":"'.self::STEP.'"}', $this->task()->key()));
+        $this->buildStepRecorded();
+
+        try {
+            $this->handOver->handOver($this->task());
+            self::fail('A new build step was recorded since the item, so the hand-over must stop.');
+        } catch (TaskNotHandedOver $refusal) {
+            self::assertStringContainsString('superseded', $refusal->getMessage());
+        }
+
+        self::assertSame([], $this->comments->posted);
+        self::assertSame([], $this->labels->added);
+        self::assertCount(1, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
+    }
+
+    // The reviewers' probe (F2), because two rows written before the upgrade for heads a1 and b2 of one build are one hand-over, and the completed one is it.
+    public function testLegacyHandOversOfOneBuildWithOnlyTheLaterCompletedGiveNoSecondCommentAndOneCompletedItem(): void
+    {
+        $this->buildStepRecorded();
+        $a1 = $this->legacyItemOn('a1');
+        $b2 = $this->legacyItemOn('b2');
+        $this->ledger->append(new LedgerEvent(LedgerEventKind::HandOverCompleted, '{"project":"alpha","task":"7"}', $b2->key()));
+
+        $this->handOver->handOver($a1);
+
+        $waiting = new LedgerHandedOverTasks($this->ledger)->stillWaiting();
+        self::assertSame([], $this->comments->posted);
+        self::assertNull($this->ledger->newestOfKindAbout(LedgerEventKind::HandOverCompleted, $a1->key()));
+        self::assertCount(1, $waiting);
+        self::assertNotNull($waiting[0]->completedAt);
+    }
+
     public function testTheKeyOfAHandOverChangesWithTheBuildStepAloneNotWithTheHeadOrPullRequest(): void
     {
         $key = $this->task()->key();
@@ -366,7 +401,7 @@ final class HandOverTaskTest extends TestCase
         $interleaving->method('newestOfKindAbout')->willReturnCallback(function (LedgerEventKind $kind, string $key) use ($second, &$refusals): ?RecordedEvent {
             $observed = $this->ledger->newestOfKindAbout($kind, $key);
 
-            if (LedgerEventKind::TaskHandedOver === $kind) {
+            if (LedgerEventKind::TaskHandedOver === $kind && [] === $refusals) {
                 try {
                     $second->handOver($this->task());
                 } catch (TaskNotHandedOver $refused) {
@@ -411,6 +446,14 @@ final class HandOverTaskTest extends TestCase
         $this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, '{"project":"alpha","task":"7","step":"push"}'));
 
         return (string) new NewestBuildStep($this->ledger)->of('alpha', 7);
+    }
+
+    private function legacyItemOn(string $head): HandedOverTask
+    {
+        $legacy = new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, self::PULL, $head, null);
+        $this->ledger->append(new LedgerEvent(LedgerEventKind::TaskHandedOver, '{"project":"alpha","task":"7","cause":"review_cycles","change":"'.self::PULL.'","head":"'.$head.'"}', $legacy->key()));
+
+        return $legacy;
     }
 
     private function repositories(): ConfiguredRepositories

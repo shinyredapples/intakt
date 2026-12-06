@@ -8,8 +8,9 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 
-// The first hand-over of a task since its newest build step, whatever head, pull request or key it names, because a task is handed over again only after Intakt recorded a new build step for it (#4504, D2); read in append order, so a build step clears the one before it.
+// The hand-over of a task since its newest build step, whatever head, pull request or key it names, because a task is handed over again only after Intakt recorded a new build step for it (#4504, D2); read in append order, so a build step clears the ones before it.
 final readonly class CurrentHandOver
 {
     public function __construct(
@@ -17,9 +18,20 @@ final readonly class CurrentHandOver
     ) {
     }
 
+    // The first completed one, else the first, because rows written before items named their build step can name one build under two head-based keys, and finishing the other key of a completed one would comment a second time.
     public function of(string $project, int $task): ?HandedOverTask
     {
-        $current = null;
+        $since = $this->sinceNewestBuildStep($project, $task);
+
+        return array_find($since, $this->isCompleted(...)) ?? array_first($since);
+    }
+
+    /**
+     * @return list<HandedOverTask>
+     */
+    private function sinceNewestBuildStep(string $project, int $task): array
+    {
+        $since = [];
 
         foreach ($this->ledger->readOfKindsMentioning(new Mentions(sprintf('"task":"%d"', $task)), LedgerEventKind::TaskHandedOver, LedgerEventKind::BuildStepEnded) as $recorded) {
             $payload = PayloadFields::of($recorded);
@@ -29,9 +41,24 @@ final readonly class CurrentHandOver
                 continue;
             }
 
-            $current = LedgerEventKind::BuildStepEnded === $recorded->event->kind ? null : $current ?? HandedOverTask::recordedIn($recorded);
+            if (LedgerEventKind::BuildStepEnded === $recorded->event->kind) {
+                $since = [];
+
+                continue;
+            }
+
+            $handOver = HandedOverTask::recordedIn($recorded);
+
+            if ($handOver instanceof HandedOverTask) {
+                $since[$handOver->key()] = $handOver;
+            }
         }
 
-        return $current;
+        return array_values($since);
+    }
+
+    private function isCompleted(HandedOverTask $handOver): bool
+    {
+        return $this->ledger->newestOfKindAbout(LedgerEventKind::HandOverCompleted, $handOver->key()) instanceof RecordedEvent;
     }
 }

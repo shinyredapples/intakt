@@ -69,6 +69,24 @@ final class LedgerHandedOverTasksTest extends TestCase
         self::assertCount(1, $this->waiting());
     }
 
+    // Because rows written before hand-overs were keyed on the build step can name one build under two keys (#4504, D2).
+    public function testTwoHandOversOfOneTaskWithNoBuildStepBetweenWaitAsOneItem(): void
+    {
+        $this->ledger->handOverTask('alpha', 7, 'review_cycles');
+        $this->ledger->handOverTaskAgain(7, 'review_cycles');
+
+        self::assertCount(1, $this->waiting());
+    }
+
+    public function testACompletionRowOfTheTasksOtherHandOverOfTheSameBuildCompletesItsItem(): void
+    {
+        $this->ledger->handOverTask('alpha', 7, 'review_cycles');
+        $this->ledger->handOverTaskAgain(7, 'review_cycles');
+        $this->ledger->completeHandOver('task-hand-over-2');
+
+        self::assertNotNull(array_first(new LedgerHandedOverTasks($this->ledger)->stillWaiting())?->completedAt);
+    }
+
     public function testARowOfAnEarlierHandOverAfterItEndedDoesNotBringItBack(): void
     {
         $this->ledger->handOverTask('alpha', 7, 'review_cycles');
