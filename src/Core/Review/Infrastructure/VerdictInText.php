@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Infrastructure;
 
 use Closure;
+use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
 use JsonException;
@@ -109,10 +110,27 @@ final readonly class VerdictInText
     private function deserialized(string $content): ReviewerAnswer
     {
         try {
-            return $this->serializer->deserialize($content, ReviewerAnswer::class, JsonEncoder::FORMAT, self::STRICT);
+            $answer = $this->serializer->deserialize($content, ReviewerAnswer::class, JsonEncoder::FORMAT, self::STRICT);
         } catch (TypeError $error) {
             // Kept so a constructor's type error still fails the mapping, because serializers before 8.2.0-BETA2 passed an object on as a list of findings: upstream/serializer-object-collection-accepts-any-object
             throw new UnexpectedValueException($error->getMessage(), $error->getCode(), $error);
         }
+
+        return $this->withoutTheOldFixableBy($answer);
+    }
+
+    // The old name is read back only from stored rows (#1728 decision 2); a reviewer names the developer by its new name, as the maintainer decided on 2026-12-06.
+    /**
+     * @throws UnexpectedValueException
+     */
+    private function withoutTheOldFixableBy(ReviewerAnswer $answer): ReviewerAnswer
+    {
+        foreach ($answer->findings as $finding) {
+            if (FixableBy::Builder === $finding->fixable_by) {
+                throw new UnexpectedValueException(sprintf('A finding is fixable by "%s" or "%s"; "%s" is no longer accepted in an answer.', FixableBy::Developer->value, FixableBy::Owner->value, FixableBy::Builder->value));
+            }
+        }
+
+        return $answer;
     }
 }
