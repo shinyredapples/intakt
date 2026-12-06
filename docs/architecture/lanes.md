@@ -59,6 +59,8 @@ Tests of the admission, on SQLite: `FillBuildSlotHandlerTest` (the project furth
 
 PostgreSQL waits for the admission lock without limit by default. With a `lock_timeout` set, its timeout (SQLSTATE `55P03`) is no `RetryableException` in DBAL, so the handler's immediate retry does not catch it, and Messenger retries the message.
 
+**Order inside one project.** The pick takes, within one effective priority, a rework of a sent-back head (a change request or a failed check on the current head) before a merge of main, and that before other work on an open pull request; every kind goes before a new task of the same priority. `QueueOrder` of `Plugin/GitHubWorkSource` holds it, with the kinds from `KindsOfReworks` ([Work intake](work-intake.md)); `tests/Plugin/GitHubWorkSource/Domain/QueueOrderTest.php` forces each order. A merge of main is not told apart from other work yet, because no forge read gives that signal.
+
 ## Weekly shares and the build-start ledger
 
 The weekly shares, the ledger of build starts and the share standing are built (issue #4326, part 1 of #4296), and the fill orders projects by them (issue #4327, part 2 of #4296, see [Build slots](#build-slots)). Reviews and open pull requests do not read them yet.
