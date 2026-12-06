@@ -203,6 +203,14 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertStringContainsString('Cannot redeclare function fixture_route_helper()', implode("\n", $result->findings));
     }
 
+    public function testAConfigRouteOfAVendorClassWithAnEnumDefaultPassesTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('config/routes/vendor.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->add('fixture_vendor', '/vendor-route')->controller('ArrayObject')->defaults(['mode' => \\RoundingMode::HalfEven]);\n};\n");
+
+        self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
     #[DataProvider('copiesOfAnAttributeNobodyImports')]
     public function testAConfigRouteThatCopiesAnAttributeNobodyImportsFailsTheGate(string $import, string $file, string $routes): void
     {
