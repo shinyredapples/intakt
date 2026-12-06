@@ -101,18 +101,16 @@ final readonly class PendingHeads
         return $stored instanceof PendingHead && $stored->openChange()->head->equals($head->head) ? $stored->waitAt($now) : new CiWait($now, null, $now);
     }
 
-    // Only while the row still holds this head and has no nudge, because a moved head must not inherit the nudge of the one before; false when it lost.
+    // In one statement, with the commit, because a listing that moves the row between a read and a write would otherwise give the new commit this one's nudge; false when the row no longer holds this head or it was nudged already.
     public function markNudged(string $project, OpenChange $head): bool
     {
-        $stored = $this->stored($project, $head);
+        return $this->markOnce($project, $head, 'nudgedHead', ['nudgedAt' => PendingHead::momentOf($this->clock->now())]);
+    }
 
-        if (!$stored instanceof PendingHead || $stored->openChange()->head->hash !== $head->head->hash || !$stored->nudge($this->clock->now())) {
-            return false;
-        }
-
-        $this->entities->flush();
-
-        return true;
+    // Kept on the row, not removed, because the listing names the same commit again whenever the pull request is touched and that commit must not be nudged and handed over twice; false when another worker did it first or the row moved on.
+    public function markHandedOver(string $project, OpenChange $head): bool
+    {
+        return $this->markOnce($project, $head, 'handedOverHead', []);
     }
 
     public function failuresOf(string $project, OpenChange $head): int
@@ -193,6 +191,29 @@ final readonly class PendingHeads
             ->getQuery()
             ->execute();
         $this->dropLoaded($this->keyOf($project, $settled));
+    }
+
+    /**
+     * @param array<string, string> $alongside
+     */
+    private function markOnce(string $project, OpenChange $head, string $marker, array $alongside): bool
+    {
+        $update = $this->entities->createQueryBuilder()
+            ->update(PendingHead::class, 'p')
+            ->set('p.'.$marker, ':head')
+            ->where(sprintf('p.project = :project AND p.change = :change AND p.head = :head AND (p.%1$s IS NULL OR p.%1$s <> :head)', $marker))
+            ->setParameter('project', $project)
+            ->setParameter('change', $head->id->value)
+            ->setParameter('head', $head->head->hash);
+
+        foreach ($alongside as $field => $value) {
+            $update->set('p.'.$field, ':'.$field)->setParameter($field, $value);
+        }
+
+        $changed = $update->getQuery()->execute();
+        $this->dropLoaded($this->keyOf($project, $head));
+
+        return 1 === $changed;
     }
 
     // Read again by its key rather than refreshed, because a worker keeps its entity manager, another worker may have moved or settled the row, and a refresh of a deleted row keeps its old values.

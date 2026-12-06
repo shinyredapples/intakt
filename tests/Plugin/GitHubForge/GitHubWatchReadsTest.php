@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use DateTimeImmutable;
 use Intakt\Core\Watcher\Domain\AdmissionDecision;
+use Intakt\Core\Watcher\Domain\CiWait;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeIdEmpty;
@@ -56,6 +58,7 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 #[CoversClass(GitHubMoments::class)]
 #[CoversClass(WatchedRepositories::class)]
 #[UsesClass(AdmissionDecision::class)]
+#[UsesClass(CiWait::class)]
 #[UsesClass(PullRequestAddress::class)]
 #[UsesClass(ChangeId::class)]
 #[UsesClass(ChangeIdEmpty::class)]
@@ -322,7 +325,7 @@ final class GitHubWatchReadsTest extends TestCase
     {
         $this->runs = 'runs_cancelled_and_green_in_the_same_second_without_their_pull_request.json';
 
-        self::assertSame(HeadAdmission::Pending, new AdmissionDecision()->admissionOf($this->state()));
+        self::assertSame(HeadAdmission::Pending, new AdmissionDecision()->admissionOf($this->state(), $this->freshWait()));
     }
 
     public function testAQueuedPullRequestRunWhosePullRequestGitHubLeftOutIsUnfinished(): void
@@ -387,7 +390,7 @@ final class GitHubWatchReadsTest extends TestCase
         $this->ciNow = '2026-11-02 09:31:01 UTC';
 
         self::assertSame([CiRunState::Succeeded, CiRunState::Succeeded], $this->statesOfHead());
-        self::assertSame(HeadAdmission::Green, new AdmissionDecision()->admissionOf($this->state()));
+        self::assertSame(HeadAdmission::Green, new AdmissionDecision()->admissionOf($this->state(), $this->freshWait()));
     }
 
     public function testAQueuedCheckSuiteOfNoWorkflowRunWithoutCheckRunsStaysUnfinishedAtTheCeiling(): void
@@ -525,7 +528,7 @@ final class GitHubWatchReadsTest extends TestCase
         $this->runs = 'runs_linked_queued_and_newer_green.json';
         $this->suites = 'suites_linked_queued_and_newer_green.json';
 
-        self::assertSame(HeadAdmission::Green, new AdmissionDecision()->admissionOf($this->state()));
+        self::assertSame(HeadAdmission::Green, new AdmissionDecision()->admissionOf($this->state(), $this->freshWait()));
     }
 
     public function testAGreenRunCreatedAfterItsOwnQueuedSuiteDoesNotReplaceThatSuite(): void
@@ -533,7 +536,7 @@ final class GitHubWatchReadsTest extends TestCase
         $this->runs = 'runs_green_created_after_its_queued_suite.json';
         $this->suites = 'suites_linked_queued_and_newer_green.json';
 
-        self::assertSame(HeadAdmission::Pending, new AdmissionDecision()->admissionOf($this->state()));
+        self::assertSame(HeadAdmission::Pending, new AdmissionDecision()->admissionOf($this->state(), $this->freshWait()));
     }
 
     public function testAHeadWhoseQueuedRunAndSuiteANewerRunAndSuiteOfTheSameSecondReplacedIsGreen(): void
@@ -541,7 +544,7 @@ final class GitHubWatchReadsTest extends TestCase
         $this->runs = 'runs_linked_queued_and_newer_green_in_one_second.json';
         $this->suites = 'suites_linked_queued_and_newer_green_in_one_second.json';
 
-        self::assertSame(HeadAdmission::Green, new AdmissionDecision()->admissionOf($this->state()));
+        self::assertSame(HeadAdmission::Green, new AdmissionDecision()->admissionOf($this->state(), $this->freshWait()));
     }
 
     public function testTwoWorkflowRunsLinkedToOneCheckSuiteRaiseAReadFailure(): void
@@ -797,6 +800,14 @@ final class GitHubWatchReadsTest extends TestCase
     private function statesOfHead(): array
     {
         return array_map(static fn (CiRun $run): CiRunState => $run->state, $this->state()->runs);
+    }
+
+    // Just started, so the answer follows from the runs alone and never from the age of the wait.
+    private function freshWait(): CiWait
+    {
+        $now = new DateTimeImmutable('2026-11-02T10:00:00+00:00');
+
+        return new CiWait($now, null, $now);
     }
 
     private function state(): CiState

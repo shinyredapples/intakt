@@ -31,7 +31,7 @@ final readonly class HeadDecision
 
     public function startsRound(): bool
     {
-        return HeadAdmission::Green === $this->admission;
+        return $this->admission->startsRound();
     }
 
     // Red CI and a failed boot alike, because only a new head or a new listing of the pull request can change either answer.

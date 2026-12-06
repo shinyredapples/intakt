@@ -39,8 +39,16 @@ final class PendingHead
     #[ORM\Column(name: 'pending_since', length: 26, options: ['default' => ''])]
     private string $pendingSince;
 
+    // Kept with the commit it was for, because a listing that moves the row to another commit writes only what it changed and must not pass this nudge on.
+    #[ORM\Column(name: 'nudged_head', length: 64, nullable: true)]
+    private ?string $nudgedHead = null;
+
     #[ORM\Column(name: 'nudged_at', length: 26, nullable: true)]
-    private ?string $nudgedAt;
+    private ?string $nudgedAt = null;
+
+    // Kept on the row instead of removing it, because a listing that names the same commit again must not nudge it and hand it over a second time.
+    #[ORM\Column(name: 'handed_over_head', length: 64, nullable: true)]
+    private ?string $handedOverHead = null;
 
     public function __construct(
         #[ORM\Id]
@@ -71,21 +79,11 @@ final class PendingHead
 
     public function waitAt(DateTimeImmutable $now): CiWait
     {
-        $nudged = null === $this->nudgedAt ? null : $this->parse($this->nudgedAt);
+        $nudged = $this->head === $this->nudgedHead && null !== $this->nudgedAt ? $this->parse($this->nudgedAt) : null;
+        // The read-again time stands in for a row a worker of the previous release queued, because it writes no start of the wait.
+        $since = '' === $this->pendingSince ? $this->readAgainAt : $this->pendingSince;
 
-        return new CiWait($this->parse($this->pendingSince), $nudged, $now);
-    }
-
-    // False when the head was nudged already, so one nudge is never recorded twice.
-    public function nudge(DateTimeImmutable $now): bool
-    {
-        if (null !== $this->nudgedAt) {
-            return false;
-        }
-
-        $this->nudgedAt = self::momentOf($now);
-
-        return true;
+        return new CiWait($this->parse($since), $nudged, $now);
     }
 
     public function failuresOf(OpenChange $head): int
@@ -111,7 +109,7 @@ final class PendingHead
 
     public function isDueAt(DateTimeImmutable $now): bool
     {
-        return $this->readAgainAt <= self::momentOf($now);
+        return $this->head !== $this->handedOverHead && $this->readAgainAt <= self::momentOf($now);
     }
 
     public function openChange(): OpenChange
@@ -122,7 +120,6 @@ final class PendingHead
     private function startWait(DateTimeImmutable $since): void
     {
         $this->pendingSince = self::momentOf($since);
-        $this->nudgedAt = null;
     }
 
     private function parse(string $moment): DateTimeImmutable

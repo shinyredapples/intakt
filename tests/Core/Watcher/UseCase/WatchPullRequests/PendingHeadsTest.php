@@ -188,6 +188,54 @@ final class PendingHeadsTest extends KernelTestCase
         self::assertFalse($this->pending->waitOf('alpha', $moved)->wasNudged());
     }
 
+    public function testAHeadMovedByAListingThatReadTheRowBeforeANudgeDoesNotInheritThatNudge(): void
+    {
+        $this->pending->enqueue('alpha', [RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z')]);
+        $this->entities->getEventManager()->addEventListener([Events::postLoad], new StatementOnFirstLoad($this->entities->getConnection(), 'UPDATE watcher_pending_head SET nudged_head = head, nudged_at = ?', ['2026-11-02 10:00:00.000000']));
+        $moved = RecordedForge::change('7', 'b', '2026-11-02T10:00:00Z');
+
+        $this->pending->enqueue('alpha', [$moved]);
+
+        self::assertFalse($this->pending->waitOf('alpha', $moved)->wasNudged());
+    }
+
+    public function testAHeadHandedOverIsMarkedOnceAndNotDueAgainWhenTheListingNamesTheSameCommit(): void
+    {
+        $head = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
+        $this->pending->enqueue('alpha', [$head]);
+
+        self::assertTrue($this->pending->markHandedOver('alpha', $head));
+        self::assertFalse($this->pending->markHandedOver('alpha', $head));
+
+        $this->pending->enqueue('alpha', [RecordedForge::change('7', 'a', '2026-11-02T10:05:00Z')]);
+
+        self::assertSame([], $this->dueHeads());
+    }
+
+    public function testAHeadHandedOverIsDueAgainOnceTheListingMovesItToAnotherCommit(): void
+    {
+        $head = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
+        $this->pending->enqueue('alpha', [$head]);
+        $this->pending->markHandedOver('alpha', $head);
+
+        $this->pending->enqueue('alpha', [RecordedForge::change('7', 'b', '2026-11-02T10:05:00Z')]);
+
+        self::assertSame([str_repeat('b', 40)], $this->dueHeads());
+    }
+
+    public function testARowQueuedWithoutTheStartOfItsWaitIsAgedFromItsReadAgainTime(): void
+    {
+        $head = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
+        $this->pending->enqueue('alpha', [$head]);
+        $this->entities->getConnection()->executeStatement("UPDATE watcher_pending_head SET pending_since = ''");
+        $this->clock->modify('+30 minutes');
+
+        $wait = $this->pending->waitOf('alpha', $head);
+
+        self::assertTrue($wait->hasLastedAtLeast(1800));
+        self::assertFalse($wait->hasLastedAtLeast(1801));
+    }
+
     protected function setUp(): void
     {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');

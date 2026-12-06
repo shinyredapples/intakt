@@ -40,7 +40,7 @@ final readonly class WatcherLedger
         $kind = match ($decision->admission) {
             HeadAdmission::Pending, HeadAdmission::MissedStart => LedgerEventKind::HeadPending,
             HeadAdmission::Red, HeadAdmission::FailedBoot => LedgerEventKind::HeadRed,
-            HeadAdmission::Green => null,
+            HeadAdmission::Green, HeadAdmission::AdmittedByAge => null,
         };
 
         if (null !== $kind) {

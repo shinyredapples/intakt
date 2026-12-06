@@ -53,9 +53,21 @@ final class AdmissionDecisionTest extends TestCase
         self::assertSame([$finished, $pending, $missed], $ordered);
     }
 
+    public function testAHeadAdmittedByAgeIsTakenAfterEveryFinishedHeadAndBeforeAWaitingOne(): void
+    {
+        $aged = new HeadDecision($this->open('1'), HeadAdmission::AdmittedByAge);
+        $pending = new HeadDecision($this->open('2'), HeadAdmission::Pending);
+        $finished = new HeadDecision($this->open('3'), HeadAdmission::Green);
+
+        $ordered = new AdmissionDecision()->order([$aged, $pending, $finished]);
+
+        self::assertSame([$finished, $aged, $pending], $ordered);
+    }
+
     public function testAHeadPendingForThirtyMinutesIsAdmittedByAge(): void
     {
-        self::assertSame(HeadAdmission::Green, $this->admitted(1800, CiRunState::Unfinished));
+        self::assertSame(HeadAdmission::AdmittedByAge, $this->admitted(1800, CiRunState::Unfinished));
+        self::assertTrue(new HeadDecision($this->open('1'), HeadAdmission::AdmittedByAge)->startsRound());
     }
 
     public function testAHeadPendingForJustUnderThirtyMinutesStaysPending(): void

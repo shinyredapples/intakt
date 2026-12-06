@@ -92,9 +92,11 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
+use Intakt\Plugin\Forge\Contract\CiStartNudge;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
 use Intakt\Plugin\Forge\Contract\RoundStatusLabel;
@@ -134,6 +136,7 @@ use Symfony\Component\Messenger\Exception\HandlerFailedException;
 #[CoversClass(SettleHeads::class)]
 #[CoversClass(SettleHead::class)]
 #[CoversClass(HeadsWithoutRound::class)]
+#[CoversClass(MissedCiStarts::class)]
 #[CoversClass(HeadBackOff::class)]
 #[CoversClass(FailedHeads::class)]
 #[CoversClass(HeadFailure::class)]
@@ -433,6 +436,66 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame(['1'], $this->nudges->nudged);
         self::assertNotContains(LedgerEventKind::HeadHandedOver, $this->ledger->kinds());
         self::assertNotContains(LedgerEventKind::RoundQueued, $this->ledger->kinds());
+    }
+
+    public function testAHeadHandedOverForAMissedStartIsNotNudgedOrHandedOverAgainWhenTheListingNamesTheSameCommit(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('1', self::NO_RUNS, '2026-11-02T09:00:00Z'));
+        $this->tickEvery('+1 minute', 21);
+        self::assertContains(LedgerEventKind::HeadHandedOver, $this->ledger->kinds());
+        $this->listing->opens('alpha', RecordedForge::change('1', self::NO_RUNS, '2026-11-02T10:30:00Z'));
+        $readsBefore = count($this->checks->asked);
+
+        $this->tickEvery('+1 minute', 25);
+
+        self::assertSame(['1'], $this->nudges->nudged);
+        self::assertSame(1, count(array_keys($this->ledger->kinds(), LedgerEventKind::HeadHandedOver, true)));
+        self::assertCount($readsBefore, $this->checks->asked);
+    }
+
+    public function testANudgeThatFindsThePullRequestOnAnotherHeadIsNotMarkedAndHandsNothingOver(): void
+    {
+        $this->nudges->outcome = CiStartNudge::HeadMoved;
+        $this->listing->opens('alpha', RecordedForge::change('1', self::NO_RUNS, '2026-11-02T09:00:00Z'));
+
+        $this->tickEvery('+1 minute', 11);
+
+        self::assertSame(['1'], $this->nudges->nudged);
+        self::assertFalse(new PendingHeads($this->entities, $this->clock)->waitOf('alpha', RecordedForge::change('1', self::NO_RUNS, '2026-11-02T09:00:00Z'))->wasNudged());
+        self::assertNotContains(LedgerEventKind::HeadHandedOver, $this->ledger->kinds());
+    }
+
+    public function testANudgeThatFindsThePullRequestClosedHandsTheHeadOverAtOnce(): void
+    {
+        $this->nudges->outcome = CiStartNudge::NotOpen;
+        $this->listing->opens('alpha', RecordedForge::change('1', self::NO_RUNS, '2026-11-02T09:00:00Z'));
+
+        $this->tickEvery('+1 minute', 11);
+
+        self::assertSame(MissedCiStarts::CLOSED, $this->causeOf(LedgerEventKind::HeadHandedOver));
+    }
+
+    public function testANudgeThatLeftThePullRequestClosedHandsTheHeadOverInTheSameTick(): void
+    {
+        $this->nudges->outcome = CiStartNudge::LeftClosed;
+        $this->listing->opens('alpha', RecordedForge::change('1', self::NO_RUNS, '2026-11-02T09:00:00Z'));
+
+        $this->tickEvery('+1 minute', 11);
+
+        self::assertSame(['1'], $this->nudges->nudged);
+        self::assertSame(MissedCiStarts::LEFT_CLOSED, $this->causeOf(LedgerEventKind::HeadHandedOver));
+    }
+
+    public function testANudgeTheForgeKeepsRefusingCountsEveryRefusalTowardTheHandOver(): void
+    {
+        $this->nudges->during = static fn (): never => throw new ForgeWriteFailed('GitHub answered 422 to a write.');
+        $head = RecordedForge::change('1', self::NO_RUNS, '2026-11-02T09:00:00Z');
+        $this->listing->opens('alpha', $head);
+        $this->tickEvery('+1 minute', 11);
+
+        $this->tickEvery('+5 minutes', 3);
+
+        self::assertGreaterThan(1, new PendingHeads($this->entities, $this->clock)->failuresOf('alpha', $head));
     }
 
     public function testAHeadWhoseCiReadAForgePauseRefusedIsReadAgainOnceThePauseHasEndedAndNotBefore(): void

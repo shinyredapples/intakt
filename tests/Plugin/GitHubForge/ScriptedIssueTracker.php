@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use Closure;
 use Intakt\Plugin\GitHubForge\Contract\PartIssue;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
@@ -63,6 +64,9 @@ final class ScriptedIssueTracker
     // What GitHub stores other than what was sent, for a create GitHub does not keep as sent.
     /** @var array<string, mixed> */
     public array $storedOtherwise = [];
+
+    // Answers every request about a pull request when set, so a test can script its state and each write to it.
+    public ?Closure $pullRequests = null;
 
     // Kept across runs, because a later run reads what an earlier run's create kept there.
     public InMemoryLedger $ledger;
@@ -125,6 +129,13 @@ final class ScriptedIssueTracker
     private function answer(string $method, string $url, array $options): ResponseInterface
     {
         $this->requests[] = $method.' '.$url;
+
+        if ($this->pullRequests instanceof Closure && str_contains($url, '/pulls/')) {
+            $answer = ($this->pullRequests)($method, $options);
+            assert($answer instanceof ResponseInterface);
+
+            return $answer;
+        }
 
         if (null !== $this->refusal) {
             return new MockResponse('{"message":"Refused"}', ['http_code' => $this->refusal]);

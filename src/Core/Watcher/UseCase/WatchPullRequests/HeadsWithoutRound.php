@@ -32,7 +32,8 @@ final readonly class HeadsWithoutRound
             return;
         }
 
-        $this->pending->clearFailures($project, $decision->change);
+        // Before the failures are cleared, because a nudge the forge keeps refusing must count toward the hand-over of a failing head.
         $this->missedStarts->handle($project, $decision);
+        $this->pending->clearFailures($project, $decision->change);
     }
 }

@@ -24,7 +24,7 @@ final readonly class AdmissionDecision
         return match (true) {
             $ci->has(CiRunState::Failed) => HeadAdmission::Red,
             $ci->isEmpty() => $wait->hasHadNoRunFor(self::MISSED_START_SECONDS) ? HeadAdmission::MissedStart : HeadAdmission::Pending,
-            $ci->has(CiRunState::Queued), $ci->has(CiRunState::Unfinished), $ci->has(CiRunState::Cancelled) => $wait->hasLastedAtLeast(self::ADMITTED_BY_AGE_SECONDS) ? HeadAdmission::Green : HeadAdmission::Pending,
+            $ci->has(CiRunState::Queued), $ci->has(CiRunState::Unfinished), $ci->has(CiRunState::Cancelled) => $wait->hasLastedAtLeast(self::ADMITTED_BY_AGE_SECONDS) ? HeadAdmission::AdmittedByAge : HeadAdmission::Pending,
             default => HeadAdmission::Green,
         };
     }
@@ -37,7 +37,7 @@ final readonly class AdmissionDecision
      */
     public function order(array $decisions): array
     {
-        usort($decisions, static fn (HeadDecision $a, HeadDecision $b): int => $a->waits() <=> $b->waits());
+        usort($decisions, static fn (HeadDecision $a, HeadDecision $b): int => $a->admission->rank() <=> $b->admission->rank());
 
         return $decisions;
     }
