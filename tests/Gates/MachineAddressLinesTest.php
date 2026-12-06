@@ -118,7 +118,7 @@ final class MachineAddressLinesTest extends TestCase
         yield 'the quoted container home' => ['cd "/home/ci" && ls'];
         yield 'a parent segment that stays below a directory' => ['/tmp/a/../srv/x and https://x.com/../opt'];
         yield 'a parent segment that stays below a quoted name with a space' => ['cd "/tmp/build cache/../srv/x"'];
-        yield 'an address inside a word' =>['v10.1.2.3 and 10.1.2.3a'];
+        yield 'an address inside a word' => ['v10.1.2.3 and 10.1.2.3a'];
         yield 'dot segments inside a relative path' => ['tests/./srv/x, var/../opt/x and https://x.com///home'];
     }
 
