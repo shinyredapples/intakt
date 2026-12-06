@@ -192,7 +192,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame(self::GREEN, $this->lane()()?->head);
     }
 
-    // Forced order: the outer turn's read fails after an inner turn saved the head's first pending read.
+    // In a forced order, because only an inner turn saving the first pending read before the outer turn's read fails shows the race.
     public function testAFailedReadKeepsThePendingMomentAnotherTurnSavedMeanwhile(): void
     {
         $this->queue('1', self::PENDING);
