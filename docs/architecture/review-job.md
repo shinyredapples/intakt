@@ -19,7 +19,7 @@ A Codex review in a job is not built yet: the job's Codex has its shell off, whi
 
 The job holds one credential: the login token its request carries (`ReviewJobRequest::$login`, of the account the call runs on, which `AccountLogins::claudeCode()` gives `ReviewerInJob` for the account the ranking by measured room picks), never another account's. It is a read-only input file of its own, `/input/login` (mode 0600 under `var/prompts/`, removed after the job; a failed removal leaves it for the sweep in step 4), which `review.sh` puts into the CLI's environment only for `claude_code`, and for `codex` into `auth.json` of a `CODEX_HOME` of its own (below).
 
-Its value is redacted from the CLI's events before they are parsed, and from everything stored or posted. `ReviewJob` reads the script's start and exit lines from the raw log, because a login that is part of a line would hide it, and redacts the log before it reads the refusal reason.
+Its value is redacted from the CLI's events before they are parsed, and from everything stored or posted. A `codex` login is a whole `auth.json`, so `ReviewJobRequest::withoutLogin()` redacts each string under its `tokens` and its `OPENAI_API_KEY` on its own as well as the whole text; a `codex` login that is no JSON, and every `claude_code` login, is redacted as a whole. `ReviewJob` reads the script's start and exit lines from the raw log, because a login that is part of a line would hide it, and redacts the log before it reads the refusal reason.
 
 The verdict's own JSON may escape any character, so `VerdictInText` writes that JSON again without escapes and redacts its keys and values (`ReviewJobRequest::withoutLogin()`) before it maps them; JSON that cannot be read or written again is refused.
 

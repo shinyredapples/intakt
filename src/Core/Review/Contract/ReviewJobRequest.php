@@ -43,9 +43,26 @@ final readonly class ReviewJobRequest
         if (!$this->login instanceof AccountLogin) {
             return $text;
         }
-        $spans = new HeldCredentialSpans()->in($text, $this->login->token());
+        $spans = new HeldCredentialSpans()->in($text, ...$this->secretsOf($this->login));
 
         // A failed match would leave the rest unredacted, so nothing of the text goes on.
         return $spans instanceof RedactedSpans ? $spans->replacedIn($text) : Redaction::MARKER;
+    }
+
+    // A Codex login is a whole auth.json, and a CLI that leaks it quotes one token of it, never the file; every value under its tokens is held, so a new token kind Codex adds is held too.
+    /**
+     * @return list<string>
+     */
+    private function secretsOf(#[SensitiveParameter] AccountLogin $login): array
+    {
+        $token = $login->token();
+        $contents = Provider::Codex === $login->account->provider ? json_decode($token, true) : null;
+        if (!is_array($contents)) {
+            return [$token];
+        }
+        $held = is_array($contents['tokens'] ?? null) ? $contents['tokens'] : [];
+        $held[] = $contents['OPENAI_API_KEY'] ?? null;
+
+        return [$token, ...array_values(array_filter($held, is_string(...)))];
     }
 }
