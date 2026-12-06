@@ -272,7 +272,9 @@ An object the booting kernel has set answers with its class, and a listed servic
 
 These classes replace the listed ones, and when one differs, a last `debug:router` run reads the attributes again. A route whose `_controller` is a function builds and initializes no service, because Symfony never calls that service's factory: of a name that only such routes give, the run only asks whether the container has it.
 
-A route of an `Intakt\` class passes only when the attribute routes of its class hold one with the same name, the same path and the same method (compared without regard to case), and the route is the one an attribute import produced. A route no attribute declares could not be verified as an attribute route: config registers it, or a factory returns a class no import loaded. The finding names the route and its class, and says what to do for either cause.
+A route of an `Intakt\` class passes only when the attribute routes of its class hold one with the same name, the same path and the same method (compared without regard to case), and the route is the one an attribute import produced.
+
+A route no attribute declares could not be verified as an attribute route: config registers it, or a factory returns a class no import loaded. The finding names the route and its class, and says what to do for either cause.
 
 It repeats neither the path nor the method, because the console lists both with their parameters resolved and a value may be a secret:
 

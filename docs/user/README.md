@@ -99,7 +99,7 @@ A second run for an issue with an open Intakt pull request, on any branch, stops
 
 `intakt:build:rework <project> <number>` decides whether this install's sent-back pull request may be reworked, three times at most. If so, it gathers the task, Intakt's findings, failed checks (one CI read) and fenced head reviews and line comments by writers, each under its author. Reviews by Intakt's App with its marker are skipped, `-v` prints literal text, and over ten pages fails ([details](../reference/user-manual.md#deciding-a-rework)).
 
-Intakt routes set in config, and commands unlike their attributes, fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
+Intakt config routes, and commands unlike their attributes, fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 
 The `ignored` check refuses a tracked file that `.gitignore` excludes. Untrack it with `git --literal-pathspecs rm --cached -- '<path>'`, each `'` in the path written as `'\''`, or keep it with a negated rule in `.gitignore` ([how](../reference/user-manual.md#when-the-ignored-gate-reports-a-tracked-file-that-gitignore-excludes)).
 
