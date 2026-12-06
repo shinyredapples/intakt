@@ -945,7 +945,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
     {
         self::clockAt('2026-11-01T12:00:00+00:00');
         $this->noticesAre(new OutageNotice(new Account(Provider::ClaudeCode, 'main'), new DateTimeImmutable('2026-11-01T08:00:00+00:00'), new DateTimeImmutable('2026-11-01T11:00:00+00:00')));
-        $this->ledger->handOverTask('alpha', 7, 'review_cycles', 'task-hand-over-1', new DateTimeImmutable('2026-11-01T10:30:00+00:00'));
+        $this->ledger->handOverTaskAt('alpha', 7, new DateTimeImmutable('2026-11-01T10:30:00+00:00'));
 
         $card = $this->browser->request('GET', '/?board=1')->filter('a.needs-you');
 

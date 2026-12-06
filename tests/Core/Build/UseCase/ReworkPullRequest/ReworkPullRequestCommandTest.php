@@ -167,7 +167,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     private PostedTaskComments $comments;
 
-    // The ledger the hand-over writes to, when a test stops it before its first record.
+    // Apart from the rework's ledger, because a test stops the hand-over before its first record without refusing the rework's own rows.
     private ?Ledger $handOverLedger = null;
 
     public function testAPullRequestOfAnotherAuthorIsRefusedWithItsReason(): void

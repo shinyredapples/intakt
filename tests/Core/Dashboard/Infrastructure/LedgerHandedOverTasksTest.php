@@ -63,7 +63,7 @@ final class LedgerHandedOverTasksTest extends TestCase
     {
         $this->ledger->handOverTask('alpha', 7, 'review_cycles');
         $this->ledger->passBuildStep('alpha', '7', 'build_job');
-        $this->ledger->handOverTask('alpha', 7, 'review_cycles', 'task-hand-over-2');
+        $this->ledger->handOverTaskAgain(7, 'review_cycles');
 
         self::assertCount(1, $this->waiting());
     }
@@ -80,7 +80,7 @@ final class LedgerHandedOverTasksTest extends TestCase
     public function testARowWithAnUnknownCauseOrNoIssueNumberIsSkipped(): void
     {
         $this->ledger->handOverTask('alpha', 7, 'tired');
-        $this->ledger->handOverTask('alpha', -1, 'review_cycles', 'task-hand-over-2');
+        $this->ledger->handOverTaskAgain(-1, 'review_cycles');
 
         self::assertSame([], $this->waiting());
     }

@@ -154,7 +154,7 @@ final class HandOverTaskTest extends TestCase
         self::assertSame([['alpha', 1, HandOverTask::LABEL]], $this->labels->added);
     }
 
-    // The second hand-over starts while the first has read that no item exists and has not appended it yet, the order that wrote two items before the lock.
+    // Forced from inside the first one's item check, because that order wrote two items before the lock.
     public function testAHandOverThatOverlapsARunningOneIsRefusedAsBusyAndLeavesOneItem(): void
     {
         $refusals = [];

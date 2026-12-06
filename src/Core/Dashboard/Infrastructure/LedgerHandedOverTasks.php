@@ -38,8 +38,9 @@ final readonly class LedgerHandedOverTasks
         return $this->in($this->ledger->readOfKindsMentioning(new Mentions(...$tasks), LedgerEventKind::TaskHandedOver, LedgerEventKind::BuildStepEnded));
     }
 
+    // In append order, because a build step recorded after a hand-over is what takes its item away.
     /**
-     * @param iterable<RecordedEvent> $events in append order
+     * @param iterable<RecordedEvent> $events
      *
      * @return list<HandOverItem>
      */

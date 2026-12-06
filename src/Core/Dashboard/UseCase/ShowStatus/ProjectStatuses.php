@@ -182,7 +182,7 @@ final readonly class ProjectStatuses
         return $items;
     }
 
-    // From the same read as the other sections, with the board's rule for when a hand-over still waits.
+    // From the same read as the other sections, because a second read could hold rows the others miss; the board's rule decides when a hand-over still waits.
     /**
      * @return array<string, list<array<string, mixed>>>
      */
