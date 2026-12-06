@@ -20,6 +20,7 @@ use Intakt\Core\Dashboard\Domain\ProjectStatus;
 use Intakt\Core\Dashboard\Infrastructure\ConfiguredProjects;
 use Intakt\Core\Dashboard\Infrastructure\ProjectCards;
 use Intakt\Core\Dashboard\UseCase\ListProjects\ListProjectsController;
+use Intakt\Core\Lanes\Contract\OpenPullRequests;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
@@ -323,7 +324,7 @@ final class ListProjectsControllerTest extends DashboardPageTestCase
     {
         $twig = self::getContainer()->get(Environment::class);
         self::assertInstanceOf(Environment::class, $twig);
-        $card = new ProjectCard('alpha', 0, 0, 0, 1, null, TokenFigures::none(), Cost::none(), [], [], []);
+        $card = new ProjectCard('alpha', 0, 0, 0, 1, null, TokenFigures::none(), Cost::none(), [], [], [], new OpenPullRequests(1));
         $href = (string) new Crawler($twig->render('dashboard/_project_cards.html.twig', ['projects' => [$card]]))->filter('[data-project="alpha"] .waits')->attr('href');
         $this->ledger->startRound('round-1', 'alpha');
 
