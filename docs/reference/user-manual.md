@@ -1554,7 +1554,7 @@ A project without `heads_in_flight` has the number of build slots (`intakt.build
 
 The count takes every open pull request of the project, whoever opened it and whatever its branch is named. Drafts are not counted, so turn a pull request into a draft to park it. When the count cannot be read, no new task of the project starts, unless the limit is 0.
 
-A free build slot counts every project once after asking for work, also one with no task ready or a weekly share of 0. Counts are read only while at least one project has a weekly share above 0, because otherwise no slot asks for work.
+A free build slot takes a first count of every project after asking for work, also of one with no task ready or a weekly share of 0. A project that count let through may be counted again before one of its new tasks starts. Counts are read only while at least one project has a weekly share above 0, because otherwise no slot asks for work.
 
 Only a count that could be read is recorded in the ledger as `heads_in_flight_counted`, also with the limit at 0, and the project page shows the newest one against the limit, for example `3 of 4 open pull requests`, or `3 open pull requests, no limit`. To go back to the earlier default, set the limit to twice the review cap.
 

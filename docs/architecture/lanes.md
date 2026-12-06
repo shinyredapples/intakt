@@ -145,7 +145,7 @@ Anything else (the slot holds another task, the task is not `building`, the park
 
 **Which heads count.** `Contract\HeadWait` is the closed set of phases a pushed head waits in:
 
-| Case | Value | Counts against the review cap | Counts against the in-flight limit |
+| Case | Value | Counts against the review cap | Counts against the in-flight limit (its pull request open, not a draft) |
 |---|---|---|---|
 | `ForReviewer` | `for_reviewer` | yes: queued for a reviewer | yes |
 | `InReview` | `in_review` | yes: a reviewer is reading it | yes |
@@ -153,7 +153,7 @@ Anything else (the slot holds another task, the task is not `building`, the park
 | `ForRunner` | `for_runner` | no | yes |
 | `ForLanding` | `for_landing` | no | yes |
 
-`HeadWait::holdsTheReviewCap()` is the one home of the review cap's rule. A head waiting for CI, for a CI runner or for the landing step does not count against the cap, because no reviewer can move it and a cap filled with such heads would stop the builders while the review worker has nothing to review. Those heads still count against the in-flight limit, which counts every pushed, unmerged head.
+`HeadWait::holdsTheReviewCap()` is the one home of the review cap's rule. A head waiting for CI, for a CI runner or for the landing step does not count against the cap, because no reviewer can move it and a cap filled with such heads would stop the builders while the review worker has nothing to review. Those heads still count against the in-flight limit, which counts every open pull request of the project that is not a draft, whatever phase its head waits in. A pushed branch without an open pull request, or with a draft one, does not count.
 
 **Review cap.** `Domain\ReviewCap` takes the cap (the number of heads waiting for a reviewer at which builders stop) and refuses a value below 1 with `ReviewCapMustBePositive`. `admitsABuildBeside(list<HeadWait>)` counts the heads in flight that hold the cap and admits a build while that count is below the cap: with a cap of 2, one head in review beside any number of heads waiting for CI, a runner or landing admits a build; two heads waiting for a reviewer stop it.
 
@@ -175,7 +175,7 @@ GitHub's work source reads it from the branch listing checked against the tick's
 
 With every share at 0 there are no contenders, so no walk runs and nothing is counted.
 
-A project counted before another in the walk is counted again (`HeadsInFlightCheck::stillHoldsNewTasksOf()`) just before a new task of it is claimed, so a pull request opened while a later project was counted still holds it. The last project counted (`Walk::countedLast()`) and a project with the limit off are not counted twice.
+A project counted before another in the walk is counted again (`HeadsInFlightCheck::stillHoldsNewTasksOf()`) only when its first count admitted new tasks and its limit is above 0, just before each attempt to claim a new task of it. A recount that reaches the limit, or cannot be read, holds the task and no claim is tried, so a pull request opened while a later project was counted still holds it. The last project counted (`Walk::countedLast()`), a project its first count already held and a project with the limit off are not counted twice.
 
 The forge count cannot be locked, so a pull request opened during a walk can let one fresh build start past the limit, and the next fill holds the project.
 
