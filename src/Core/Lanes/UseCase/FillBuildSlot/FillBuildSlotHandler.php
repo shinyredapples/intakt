@@ -194,14 +194,14 @@ final readonly class FillBuildSlotHandler
         return Claim::Taken;
     }
 
-    // The order puts work on open pull requests first, so behind a held new task only new tasks wait and the project offers nothing. A pull request opened while the walk read another project's count, or counted another project again, is missing from the walk's count of this one, so every new task is counted again just before its claim, as the last read before it. The forge count cannot be locked, so a pull request opened between that read and the claim is not seen (issue #4460, maintainer decision on the recount).
+    // The order puts work on open pull requests first, so behind a held new task only new tasks wait and the project offers nothing. The walk counted the projects in turn, so a pull request opened while a later project was counted is missing from this project's count: such a project is counted again just before the claim, after every other read of the walk.
     private function isHeldAtTheLimit(string $project, Task $task, Walk $walk): bool
     {
         if (!HeadsInFlightCheck::startsANewTask($task)) {
             return false;
         }
 
-        return $walk->holdsNewTasksOf($project) || $this->headsInFlight->stillHoldsNewTasksOf($project);
+        return $walk->holdsNewTasksOf($project) || (!$walk->countedLast($project) && $this->headsInFlight->stillHoldsNewTasksOf($project));
     }
 
     // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal.

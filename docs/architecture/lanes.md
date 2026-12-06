@@ -151,17 +151,15 @@ GitHub's work source reads it from the branch listing checked against the tick's
 
 **The hold.** `UseCase\FillBuildSlot\HeadsInFlightCheck` holds fresh builds only (`Task::$reworkOf` null): a rework or a merge of main replaces a head already counted, so it starts at the limit.
 
-`FillBuildSlotHandler` gives each configured project one first count in each walk of a free slot, after every contender's first pick and whatever the project offers (`Walk::holdsNewTasksOf()`), so a pull request opened while a later contender was asked still counts, and a project with no task ready or a weekly share of 0 still records its count; the answer is applied only to a new task.
+`FillBuildSlotHandler` asks it once per configured project in each walk of a free slot, after every contender's first pick and whatever the project offers (`Walk::holdsNewTasksOf()`), so a pull request opened while a later contender was asked still counts, and a project with no task ready or a weekly share of 0 still records its count; the answer is applied only to a new task.
 
 With every share at 0 there are no contenders, so no walk runs and nothing is counted.
 
-A second count is read only for a new task of a project with the limit on that the first count did not hold: `HeadsInFlightCheck::stillHoldsNewTasksOf()` reads it just before the claim, as its last read, so a pull request opened while another project was counted still holds it. A rework, a merge of main and a project with the limit off get no second count.
-
-The forge count cannot be locked, so a pull request opened between that read and the claim is not seen, and the limit can be passed by the pull requests opened in that window (issue #4460, maintainer decision on the recount).
+A project counted before another in the walk is counted again (`HeadsInFlightCheck::stillHoldsNewTasksOf()`) just before a new task of it is claimed, so a pull request opened while a later project was counted still holds it. The last project counted (`Walk::countedLast()`) and a project with the limit off are not counted twice.
 
 With the limit off it still counts and records, so the project page has a current total, but it never holds, also when the count is null.
 
-With the limit on, a project at the limit or with a count of null offers no new task and the next project is tried. The work source orders work on open pull requests before new tasks, so behind a held new task only new tasks wait.
+At the limit, or with a count of null, the project offers nothing and the next project is tried. The work source orders work on open pull requests before new tasks, so behind a held new task only new tasks wait.
 
 The count is read before the admission lock, not under it: a start does not open a pull request, so no claim changes the count, and a forge read would hold every other slot's admission.
 
