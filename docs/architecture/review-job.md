@@ -83,7 +83,7 @@ The sixth, `<login file>`, is optional and for `claude_code` or `codex`. `Review
 
 The CLI gets the content as `CLAUDE_CODE_OAUTH_TOKEN`, set on its own command, so no other command of the script sees it.
 
-For `codex` the script makes the folder `codex-home` under the job's tmpfs work area (mode 0700) and writes the content there as `auth.json` (mode 0600), refusing with `the codex login cannot be placed` before the CLI runs. `CODEX_HOME` is set on the `codex` command alone, never an argument or an exported variable, and an image's `OPENAI_API_KEY` is dropped. The job never refreshes the login: egress stays `chatgpt.com`. Every feature `run_codex` switches off stays off, the shell included.
+For `codex` the script makes the folder `codex-home` under the job's tmpfs work area (mode 0700) and writes the content there as `auth.json` (mode 0600), refusing with `the codex login cannot be placed` before the CLI runs. The `codex` CLI gets `CODEX_HOME`, pointing at `codex-home`, in its own command's environment only. The login's contents stay in `auth.json`, never in an argument or an environment variable, and an image's `OPENAI_API_KEY` is dropped. The job never refreshes the login: egress stays `chatgpt.com`. Every feature `run_codex` switches off stays off, the shell included.
 
 The script first turns off every shell option that is on, because bash as the image's `sh` takes its options from `SHELLOPTS` and `BASHOPTS`: tracing would write the login to the log, `allexport` would export it to every command, and `errexit`, `noclobber` or `lastpipe` would end the script without its reason or its exit line. Only `posix` and bash's default `globasciiranges` stay.
 

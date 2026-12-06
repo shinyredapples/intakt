@@ -45,6 +45,20 @@ final class ReviewJobRequestTest extends TestCase
         self::assertSame('{"t":"[redacted]"}', $this->codexRequest(self::CODEX_LOGIN)->withoutLogin('{"t":"PLANT-access"}'));
     }
 
+    public function testATokenWithACharacterThatJsonEscapesIsRedactedInItsEscapedForm(): void
+    {
+        $login = '{"tokens":{"access_token":"PLANT/access"}}';
+
+        self::assertSame('{"t":"[redacted]"}', $this->codexRequest($login)->withoutLogin('{"t":"PLANT\/access"}'));
+    }
+
+    public function testACodexLoginWithAnEmptyAccountIdStillRedactsItsTokens(): void
+    {
+        $login = '{"tokens":{"access_token":"PLANT-access","account_id":""}}';
+
+        self::assertSame('Bearer [redacted] failed', $this->codexRequest($login)->withoutLogin('Bearer PLANT-access failed'));
+    }
+
     public function testThePartsOfACodexLoginThatAreNoSecretStayInTheText(): void
     {
         self::assertSame('refreshed 2026-12-01T00:00:00Z', $this->codexRequest(self::CODEX_LOGIN)->withoutLogin('refreshed 2026-12-01T00:00:00Z'));
