@@ -1,0 +1,76 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Lanes\UseCase\LookAtQueuedHead;
+
+use DateTimeImmutable;
+use Intakt\Core\Lanes\Domain\HeadLook;
+use Intakt\Core\Lanes\Domain\ReviewLaneHead;
+use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Plugin\Forge\Contract\CiState;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\HeadChecks;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\Clock\ClockInterface;
+
+// A wait for CI holds nothing (docs/design/05-architecture/08-merge.md): the head stays in its queue with a time to look again, and this step takes no review slot and no lane lock.
+final readonly class LookAtQueuedHead
+{
+    // The first early re-check of the design's pending-aware backoff; the backoff itself is not built yet.
+    private const int LOOK_AGAIN_AFTER_SECONDS = 30;
+
+    public function __construct(
+        private HeadChecks $forge,
+        private ReviewLaneHeads $heads,
+        private ClockInterface $clock,
+        private LoggerInterface $logger,
+    ) {
+    }
+
+    public function __invoke(ReviewLaneHead $queued): HeadLook
+    {
+        $look = $this->lookAt($queued);
+        $now = $this->clock->now();
+
+        if (HeadLook::Pending === $look) {
+            $this->heads->recordPending($queued, $now);
+        }
+
+        if ($look->looksAgain()) {
+            $this->heads->lookAgainAt($queued, $this->lookAgainAfter($now));
+        }
+
+        return $look;
+    }
+
+    private function lookAt(ReviewLaneHead $queued): HeadLook
+    {
+        try {
+            $ci = $this->forge->ciStateOf($queued->project, $queued->commitId());
+        } catch (ForgeReadFailed $failure) {
+            $this->logger->warning('Could not read the CI of a queued head.', ['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head, 'reason' => $failure->getMessage()]);
+
+            return HeadLook::Unread;
+        }
+
+        return $this->answersFor($queued, $ci) ? HeadLook::of($ci) : HeadLook::Unread;
+    }
+
+    // The forge's answer is untrusted, so an answer about another head counts as no read at all.
+    private function answersFor(ReviewLaneHead $queued, CiState $ci): bool
+    {
+        if ($ci->head->equals($queued->commitId())) {
+            return true;
+        }
+
+        $this->logger->warning('The forge answered the CI of another head.', ['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head, 'answered' => $ci->head->hash]);
+
+        return false;
+    }
+
+    private function lookAgainAfter(DateTimeImmutable $now): DateTimeImmutable
+    {
+        return $now->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SECONDS));
+    }
+}
