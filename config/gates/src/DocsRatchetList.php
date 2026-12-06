@@ -87,22 +87,7 @@ final readonly class DocsRatchetList
      */
     public function withRenamedPages(array $renamed): self
     {
-        $paragraphs = $this->paragraphs;
-        $pages = $this->pages;
-
-        foreach ($renamed as $old => $new) {
-            if (isset($paragraphs[$old]) && !isset($this->paragraphs[$new])) {
-                $paragraphs[$new] = $paragraphs[$old];
-                unset($paragraphs[$old]);
-            }
-
-            if (isset($pages[$old]) && !isset($this->pages[$new])) {
-                $pages[$new] = $pages[$old];
-                unset($pages[$old]);
-            }
-        }
-
-        return new self($this->cleanup, $paragraphs, $pages, $this->layout);
+        return new self($this->cleanup, self::renamedIn($this->paragraphs, $renamed), self::renamedIn($this->pages, $renamed), $this->layout);
     }
 
     public function paragraphCeiling(string $page, string $key): ?int
@@ -147,6 +132,26 @@ final readonly class DocsRatchetList
             array_filter(array_map(static fn (DocsRatchetPageFile $file): ?int => $file->pages, $byPage), static fn (?int $pages): bool => null !== $pages),
             DocsRatchetLayout::Split,
         );
+    }
+
+    /**
+     * @template T
+     *
+     * @param array<string, T>      $entries
+     * @param array<string, string> $renamed
+     *
+     * @return array<string, T>
+     */
+    private static function renamedIn(array $entries, array $renamed): array
+    {
+        $moved = $entries;
+
+        foreach (array_filter($renamed, static fn (string $new, string $old): bool => isset($entries[$old]) && !isset($entries[$new]), ARRAY_FILTER_USE_BOTH) as $old => $new) {
+            $moved[$new] = $entries[$old];
+            unset($moved[$old]);
+        }
+
+        return $moved;
     }
 
     private static function cleanupOf(?string $json): ?string

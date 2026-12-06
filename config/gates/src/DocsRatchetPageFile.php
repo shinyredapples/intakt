@@ -29,10 +29,9 @@ final readonly class DocsRatchetPageFile
         }
 
         $paragraphs = self::paragraphsOf($fields);
-        // Because a JSON null is no count, a present member must hold one; only an absent member means the page has no page entry.
-        $pages = $fields['pages'] ?? null;
+        $pages = self::pagesOf($fields);
 
-        if (null === $paragraphs || array_key_exists('pages', $fields) && !DocsRatchetValues::isCount($pages)) {
+        if (null === $paragraphs || false === $pages) {
             return null;
         }
 
@@ -53,5 +52,20 @@ final readonly class DocsRatchetPageFile
         $keys = DocsRatchetValues::fieldsOf($fields['paragraphs']);
 
         return null === $keys || [] === $keys ? null : DocsRatchetValues::keyCountsOf($keys);
+    }
+
+    // Because a JSON null is no count, a present member must hold one; only an absent member means the page has no page entry, and false means a malformed one.
+    /**
+     * @param array<int|string, mixed> $fields
+     */
+    private static function pagesOf(array $fields): int|false|null
+    {
+        if (!array_key_exists('pages', $fields)) {
+            return null;
+        }
+
+        $pages = $fields['pages'];
+
+        return DocsRatchetValues::isCount($pages) ? $pages : false;
     }
 }
