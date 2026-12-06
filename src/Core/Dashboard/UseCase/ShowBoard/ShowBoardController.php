@@ -66,6 +66,7 @@ final readonly class ShowBoardController
 
         // One reading for the Needs you card and the You badge, so a notice that clears meanwhile cannot show one without the other.
         $waiting = $this->waiting->stillRunningOldestFirst();
+        $handedOver = $this->waiting->handedOver();
 
         return $this->variesByDevice(new Response($this->pages->render($request, 'dashboard/board.html.twig', [
             'board' => $board,
@@ -73,7 +74,8 @@ final readonly class ShowBoardController
             'failing_mains' => array_map($this->redactedMain(...), $this->failingMains->in($events)),
             'working' => $board->whoIsWorking(),
             'waiting' => $waiting,
-            'waiting_listed' => count($waiting),
+            'handed_over' => $handedOver,
+            'waiting_listed' => count($waiting) + count($handedOver),
             'now' => $this->clock->now(),
             'columns' => $board->shownColumns(),
             'coming_next' => $board->comingNext(),
@@ -110,7 +112,7 @@ final readonly class ShowBoardController
     private function quietRoundOf(Board $board): ?RedirectResponse
     {
         $newest = $board->newestReviewAtRest();
-        if (!$newest instanceof Review || [] !== $this->waiting->stillRunningOldestFirst()) {
+        if (!$newest instanceof Review || [] !== $this->waiting->stillRunningOldestFirst() || [] !== $this->waiting->handedOver()) {
             return null;
         }
 
