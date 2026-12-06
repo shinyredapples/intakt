@@ -12,7 +12,6 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Domain\BudgetGuard;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\DoctrineInstallWideFailures;
-use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Outage\Contract\Reachability;
