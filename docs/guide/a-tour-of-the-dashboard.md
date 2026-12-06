@@ -18,7 +18,7 @@ With the live connection down, a list still shows everything written down. A run
 
 - **Board** (`/`): every change under review as a card in the column of where it is now, with a count on each column (see [The board](#the-board) below).
 - **Status** (`/lanes`): reached from the quiet status line above the board's columns ("Running smoothly · 1 reviewer working" or "Quiet · nobody working"). It repeats that line and shows a card for each reviewer at work, newest review first. Build slots, job runners and budgets are not built yet, so the page does not show them.
-- **Waiting on you** (`/waiting`): what only you can act on, oldest first; today the outages of AI accounts whose usage Intakt can no longer read (see [The Waiting on you page](#waiting-on-you) below).
+- **Waiting on you** (`/waiting`): what only you can act on, oldest first; today the outages of AI accounts whose usage Intakt can no longer read, and handed-over tasks (see [The Waiting on you page](#waiting-on-you) below).
 - **Setup wizard** (`/setup`): five short steps, one per page. The board's **Set up Intakt** button opens the first step until the first review or task has run; after that the button is on the Projects page, and the address still works. A row of five numbered markers at the top shows where you are, and each one takes you to its step; the steps before yours are marked done. On a phone you see only the bars and a line such as "Step 3 of 5: AI account", and the buttons stay at the bottom of the screen. Every step has **Back** and **Continue**, except that the first has no Back and the last no Continue.
   1. **Repository:** paste your repository's address and press **Check the address**. Intakt says what is wrong (empty, not on GitHub, or not a repository address) or shows "GitHub, repository owner/name". It does not keep the address yet (planned): for now you set it in the project file.
   2. **GitHub App:** the button that creates Intakt's app on GitHub does nothing yet (planned); for now the app's details go in the configuration.
@@ -254,19 +254,21 @@ This is the only column that needs you. Its cards and the notifications on your 
 - a broken part of Intakt itself (red), such as an expired login, with the cause and since when;
 - a dated chore, such as renewing an AI token or login before it expires.
 
-Anything Intakt or its Maintainer can settle never shows up here.
+Anything Intakt or its Maintainer can settle never shows here.
 
-**The Waiting on you page.** **Waiting on you** in the menu opens a page with the octopus waiting at the top and how many things need you, then one card each, oldest first. Today it lists one kind: a usage outage, when Intakt has not been able to read how much of an AI account's limit is used for 3 hours.
+**The Waiting on you page.** **Waiting on you** in the menu opens a page with the octopus, how many things need you and one card each, oldest first. Today it lists handed-over tasks and usage outages (Intakt has not read how much of an AI account's limit is used for 3 hours).
 
-Each card shows the Maintainer (the tortoise, with its name written beside it), says what is wrong, how long it has waited and what happens meanwhile (at most one call at a time starts on that account, and none while one of its windows stands at its limit, so builds queue), and offers one tap with a line saying what happens next: **Open the provider's status page** (or **See the queue on the board**, for a provider without one).
+A task is handed over when its pull request used all its rework runs. Its card shows the Developer, the issue, project and cause, and says Intakt labelled the issue `intakt:needs-you` and commented once (the next rework request finishes a failed label or comment). It links to the board, counts in **Needs you** and **You**, and leaves when the task is built again.
 
-You do not need to do anything else: readings usually come back by themselves, and the card says it leaves when they do. On a wide screen the button sits beside the words; on a narrower one it comes last. Once a newer reading of the account arrives, the item leaves the open page by itself; without live updates, it goes when the page next loads.
+An outage card shows the Maintainer (the tortoise, named beside it), says what is wrong, how long it has waited and what happens meanwhile (at most one call at a time starts on that account, and none while one of its windows stands at its limit, so builds queue), and offers one tap, saying what happens next: **Open the provider's status page** (or **See the queue on the board**, for a provider without one).
 
-If saving that end fails, the reading is not kept either, so the item stays and the next reading ends it. It stays off even if that reading is removed later, because Intakt keeps when the outage ended (only an outage that ended before Intakt kept these ends can come back). When nothing waits, the page says **Nothing needs you**. The cards of the other kinds above arrive later, and so does answering an item on the page itself.
+Readings usually come back by themselves; the card says it leaves when they do. On a wide screen the button sits beside the words, else last. A newer reading of the account removes the item from the open page; without live updates, from the next load.
 
-Two short panels sit beside the list on a wide screen and under it on a smaller one. **Meanwhile** shows what Intakt is doing while it waits for you: each review running now, with how long it has run and a link to watch it. Building tasks will show there too, later. **You handled today** lists what left the list today, with the time it left.
+If saving that end fails, the reading is not kept either and the next reading ends the item. It stays off even if that reading is removed later, because Intakt keeps when the outage ended (only an outage that ended before Intakt kept these ends can come back). When nothing waits, the page says **Nothing needs you**. Cards of the other kinds above, and answering an item on the page, come later.
 
-Both panels update by themselves while the page is open; without the live connection, reload to see newer changes.
+Two short panels sit beside the list (under it on a small screen). **Meanwhile** shows what Intakt does while it waits: each review running now, with how long it has run and a link to watch it. Builds join later. **You handled today** lists what left the list today, with the time it left.
+
+Without the live connection, reload to see newer changes in the panels.
 
 ## One review, in two views
 
@@ -274,7 +276,7 @@ The review page keeps to one message. Its main view shows the task, the owl's ca
 
 ## Alerts and notifications
 
-Every event that might need attention is sorted by one question: who can act on it. The diagram, the delivery record and the fallback notifier below are planned; today a usage outage only appears on the Waiting on you page.
+Every event that might need attention is sorted by one question: who can act on it. The diagram, the delivery record and the fallback notifier below are planned; today alerts stay on the dashboard (Waiting on you, Needs you, You).
 
 ```mermaid
 flowchart TD
@@ -289,7 +291,7 @@ flowchart TD
 
 - **Nobody needs to act:** progress, recoveries ("the reviewer works again"), counts and the list of what Intakt approved by itself. These are on the board and in the status, and never notify. A short GitHub outage is one of these too (planned): that project waits a few minutes and goes on by itself, the other projects keep going, and it does not need you; only GitHub staying unreachable for about half an hour halts that project and notifies you, with the last error.
 - **The Maintainer can act:** a stuck task, a broken check, a label in the wrong place, a conflict with main. It gets the item first; you hear about it only if it can't settle it, as a decision with its options and recommendation.
-- **Only you can act:** an approval, a question only you can answer, an expired login, a halt only you may clear. You get one notification and a card, at the same moment (planned; today an outage only shows on the Waiting on you page).
+- **Only you can act:** an approval, a question only you can answer, an expired login, a halt only you may clear. You get one notification and a card, at the same moment (planned).
 - **Once each:** a notification is sent once per item and change, not again every few minutes. The card stays until the reason is gone, then clears without you dismissing it.
 - **Nothing is lost (planned):** every notice is recorded with whether it was delivered. If your phone can't be reached, the card says so and the fallback notifier is tried.
 - **Not yet yours:** a change still in review or being fixed doesn't ask you anything. You are asked once it has passed review and CI. (Planned:) The exception is a decision only you can make, such as a new package from an outside company: it is asked as soon as it shows up.

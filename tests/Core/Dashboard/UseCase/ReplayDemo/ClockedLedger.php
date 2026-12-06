@@ -72,6 +72,11 @@ final class ClockedLedger implements Ledger
         return array_last([...$this->readOfKindAbout($kind, $subject)]);
     }
 
+    public function newestOfKind(LedgerEventKind $kind): ?RecordedEvent
+    {
+        return array_last(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => $kind === $recorded->event->kind)));
+    }
+
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         return new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => $kind === $recorded->event->kind && null === $recorded->event->subject)));

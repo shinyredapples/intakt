@@ -4,13 +4,13 @@
 
 ## A review that will not finish
 
-It is Friday afternoon. A review started half an hour ago, and one reviewer still shows as running. Most surprises in Intakt show a reason on screen. This chapter lists the common ones: what you see, why, and what to do.
+It is Friday afternoon. A review started half an hour ago, and one reviewer still shows as running. This chapter lists common surprises: what you see, why, and what to do.
 
 ## First steps
 
 1. In the folder with Intakt's `compose.yaml`, run `docker compose exec intakt php bin/console intakt:doctor`. It works even when the dashboard does not start, and it changes nothing.
 2. Read its six lines: the web server (the dashboard answers), the worker threads (a worker is ready to take a request), the server metrics (its figures can be read), the Mercure hub (live updates work), the workers (the background workers that move reviews and builds run) and the forge (the GitHub App works). Each says `pass`, or `fail` with the problem and, after `fix:`, what to do. Fix those first. The forge line also fails when you cleared only `GITHUB_APP_ID`: to run without a GitHub App, empty all three App settings.
-3. Open **You** in the menu. Anything only you can decide shows up there, oldest first. When the page says **Nothing needs you**, the hold-up is elsewhere; the cases below find it.
+3. Open **You** in the menu. Anything only you can decide shows up there, oldest first. If it says **Nothing needs you**, see the cases below.
 
 ![The Waiting on you page: the octopus above "Nothing needs you, Intakt keeps building and reviewing. When it needs a decision, it shows up here", then the sections Meanwhile, "No review is running now", and You handled today](../assets/guide/waiting-on-you.webp)
 
@@ -18,11 +18,11 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 - **What you see:** a task has no pull request, or its pull request is not merged.
 - **Why:** each such outcome records a cause: `no_progress` or `ceiling` (over its allowance), `failed_checks` (a refused bundle, a failed check, or a bug fix without a working regression test), `conflict` (with main), `question`, `review_cycles` (all rework runs used) or `protected_paths` (waits for the owner). A failed clone, a mirror failure or a refused push records none.
-- **What to do:** run `php bin/console intakt:ledger:events` and read `cause` in the failed step's `build_step_ended` row, the `asked` build step before `task_parked`, `task_needs_person` or `owner_asked`.
+- **What to do:** a task out of rework runs gets the label `intakt:needs-you`, one comment and a **You** item with its cause. Else run `php bin/console intakt:ledger:events` and read `cause` in the failed step's `build_step_ended` row, the `asked` build step before `task_parked`, `task_needs_person` or `owner_asked`.
 
 ## Intakt stops at start with "not a log level"
 
-- **What you see:** Intakt does not start, and the output says "INTAKT_LOG_LEVEL is set to a value that is not a log level: use one of emergency, alert, critical, error, warning, notice, info, debug."
+- **What you see:** Intakt does not start; the output says "INTAKT_LOG_LEVEL is set to a value that is not a log level: use one of emergency, alert, critical, error, warning, notice, info, debug."
 - **Why:** `INTAKT_LOG_LEVEL` holds something other than one of those levels in lower case, or is empty. The message does not repeat the value, so a key set there by mistake is not printed.
 - **What to do:** set `INTAKT_LOG_LEVEL` to one of the listed levels (`warning` is the usual one, `info` shows more), or remove it from `.env.local` and your environment to get `warning`, then start Intakt again.
 
@@ -46,21 +46,21 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 ## A reviewer reads Failed
 
-- **What you see:** **Failed** with a reason in plain words, such as "stopped at its output limit" or "the model endpoint could not be reached".
-- **Why:** the reviewer could not give a usable verdict, even after Intakt asked it once more. A failed reviewer never counts as an approval.
+- **What you see:** **Failed** with a plain reason, such as "stopped at its output limit" or "the model endpoint could not be reached".
+- **Why:** no usable verdict came, even after one more try (a failed or timed-out review job gets none). A failed reviewer never counts as an approval.
 - **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
 
 ## The network is down
 
 - **What you see:** a start is refused ("offline"), or a reviewer shows **Waiting for the network** and its interruptions.
-- **Why:** offline, nothing new starts or counts as failed. Nothing resumes that reviewer yet: its round ends ["no outcome in time"](#the-round-ends-with-no-outcome-in-time).
-- **What to do:** once online, start the review again. Queued reviewers and the watcher retry themselves.
+- **Why:** offline, nothing new starts and a cut-off reviewer waits, then resumes its conversation.
+- **What to do:** wait. Start a refused start again; the rest goes on by itself.
 
 ## The round ends with "no outcome in time"
 
 - **What you see:** the review ends blocked with the reason "no outcome in time".
 - **Why:** the round did not end within its upper wait. Most often no background worker was running.
-  Rarely, its judging failed and was parked behind more than 500 other messages, so Intakt waited instead of reporting "the judging failed".
+  Rarely, its verdict step failed and was parked behind over 500 other messages, so Intakt waited instead of reporting "the judging failed".
 - **What to do:** the container runs its workers for you. Outside it, start one with `php bin/console messenger:consume async`, then review again.
 
 ## The cost reads "unknown"
@@ -89,7 +89,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
   1. Open **Projects**, then **Health**. The broken count on Projects comes from Intakt's last background check (opening Health does not update it), so it can be a minute old; before the first check it shows none.
   2. Read the red rows first. Each gives the cause, since when it fails, and a fix when there is one. For the server and GitHub rows, **See it on the board** shows the server figures, also on a phone.
   3. Fix it as the row says; the row turns back once the part answers. While a project is watched, the page refreshes itself about once a minute. With none watched, Health is fresh each time you load it, and the count on Projects updates with the next background job.
-  4. A fixed login turns grey, never green: the page makes no model call, so it cannot prove it works. A login the AI vendor refused stays red while Intakt waits to try again, then turns grey, and red again if that try is refused.
+  4. A fixed login turns grey, never green: the page makes no model call to prove it works. A login the AI vendor refused stays red while Intakt waits to try again, then turns grey, and red again if that try is refused.
 
 ## The dashboard is slow
 

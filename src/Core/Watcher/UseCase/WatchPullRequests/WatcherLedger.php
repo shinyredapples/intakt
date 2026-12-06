@@ -9,7 +9,11 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Outage\Contract\OutageEnded;
+use Intakt\Core\Outage\Contract\StepResumed;
 use Intakt\Core\Review\Contract\BootOutcome;
+use Intakt\Core\Review\Contract\InterruptedStep;
 use Intakt\Core\Watcher\Contract\FailingMain;
 use Intakt\Core\Watcher\Contract\FailingMains;
 use Intakt\Core\Watcher\Contract\WatcherLineRecorded;
@@ -21,6 +25,7 @@ use Intakt\Core\Watcher\Domain\HeadFailure;
 use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Uid\Uuid;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 final readonly class WatcherLedger
@@ -118,6 +123,39 @@ final readonly class WatcherLedger
         $this->append(LedgerEventKind::HeadBootSkipped, $this->headOf($project, $green) + ['cause' => BootGate::UNTRUSTED_AUTHOR]);
     }
 
+    // Only the newest row of each outage kind, because every interruption writes a began row and the resume poll asks every five seconds (maintainer decision 4 of #4362); open unless the newest ended row names the newest began row, so a began row committed after the poll's last read stays open whatever the order of the rows. The ended row is read first, so an end and a newer began committed between the two reads leave the newer outage open instead of pairing the old began with its end.
+    public function openOutage(): ?Uuid
+    {
+        $ended = $this->outageNamedBy($this->ledger->newestOfKind(LedgerEventKind::OutageEnded));
+        $began = $this->ledger->newestOfKind(LedgerEventKind::OutageBegan);
+
+        if (!$began instanceof RecordedEvent) {
+            return null;
+        }
+
+        return $began->id->toRfc4122() === $ended ? null : $began->id;
+    }
+
+    public function outageEnded(Uuid $outage, OutageEnded $ended): void
+    {
+        $this->append(LedgerEventKind::OutageEnded, ['outage' => $outage->toRfc4122(), 'reachability' => $ended->reachability->value, 'since' => $ended->since->format(DATE_ATOM)]);
+    }
+
+    // The step is the subject, so the check below reads one row per waiting step.
+    public function stepResumed(StepResumed $resumed): void
+    {
+        $this->append(LedgerEventKind::StepResumed, ['step' => $resumed->step, 'session' => $resumed->session, 'interruption' => $resumed->interruption], $resumed->step);
+    }
+
+    // A step resumed for this interruption still waits until a worker takes its message, so it must not be sent again; a later interruption is a new one to resume.
+    public function resumeSent(InterruptedStep $step): bool
+    {
+        $newest = $this->ledger->newestOfKindAbout(LedgerEventKind::StepResumed, $step->step);
+        $payload = $newest instanceof RecordedEvent ? json_decode($newest->event->payload, true, 512, JSON_THROW_ON_ERROR) : null;
+
+        return is_array($payload) && $step->interruption === ($payload['interruption'] ?? null);
+    }
+
     /**
      * @return array{project: string, main: string, tool_fingerprint: string, state: string, reason: string}
      */
@@ -150,12 +188,20 @@ final readonly class WatcherLedger
         return $decision->failedBoot instanceof FailedBoot ? ['cause' => FailedBoot::CAUSE, 'reason' => $decision->failedBoot->reason] : [];
     }
 
+    private function outageNamedBy(?RecordedEvent $ended): ?string
+    {
+        $payload = $ended instanceof RecordedEvent ? json_decode($ended->event->payload, true, 512, JSON_THROW_ON_ERROR) : null;
+        $outage = is_array($payload) ? $payload['outage'] ?? null : null;
+
+        return is_string($outage) ? $outage : null;
+    }
+
     /**
      * @param array<string, mixed> $payload
      */
-    private function append(LedgerEventKind $kind, array $payload): void
+    private function append(LedgerEventKind $kind, array $payload, ?string $subject = null): void
     {
-        $result = $this->ledger->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR)));
+        $result = $this->ledger->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR), $subject));
 
         if (!$result->succeeded()) {
             throw WatcherEventNotRecorded::for($kind->value, (string) $result->failure);

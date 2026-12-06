@@ -20,6 +20,8 @@ parameters:
     !php/const Intakt\Core\Job\Contract\JobServices::EGRESS_PROXY_IMAGE: intakt-egress-proxy
     # The build slots that run at once on this host (at least 1); with more than one slot, max(2, processors / slots), at most 8, is a ceiling for the gates each builder's bin/check runs at once, handed over only when it is below what bin/check picks from the job's limits, which today's limits never allow (docs/reference/user-manual.md#running-a-build).
     !php/const Intakt\Core\Build\Contract\BuildServices::SLOTS: 1
+    # The heads with finished, green CI waiting for a reviewer, across all projects, at which a build slot stays free (at least 1). 2 because the design sets no number and one head in review beside one queued keeps a single reviewer busy without letting built work go stale (docs/architecture/lanes.md#the-review-cap-in-the-fill).
+    !php/const Intakt\Core\Lanes\Contract\LanesServices::REVIEW_CAP: 2
     # The seconds one tool call of the builder's session may run (at least 1, below the session's 3000-second allowance), above the slowest bin/check --fast, because checks of 7 to 9 minutes on a shared host ran past the CLI's 10-minute default and went to the background (docs/reference/user-manual.md#running-a-build).
     !php/const Intakt\Core\Build\Contract\BuildServices::TOOL_TIME_LIMIT: 1500
     # The limits that end a build over its allowance (docs/reference/user-manual.md#the-build-limits); literal whole numbers of at least 1, the ceiling not below the allowance and the per-task seconds not below the session's 3000-second allowance, checked when the container is built. Starting points to tune from recorded stop causes, because no sizing sets them yet; the per-task seconds are three full sessions.

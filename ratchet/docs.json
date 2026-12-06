@@ -60,7 +60,6 @@
     },
     "docs/architecture/build-allowance.md": {
       "1315cd0075d7a4da": 162,
-      "49e8d23c6aa2f205": 176,
       "710d533f627b3e65": 305,
       "e0dacf9cf25b78bf": 303
     },
@@ -181,7 +180,6 @@
       "583905fd7bdad50d": 589,
       "5c73ec9475215d06": 158,
       "710eee2e5ac5f4ef": 181,
-      "7a1600e462d07f26": 336,
       "a470092f51fd21d2": 228,
       "b02365574027ca2c": 495,
       "c113c69cb758526c": 467,
@@ -211,12 +209,10 @@
       "2f47c26180fbfc37": 323,
       "31112d15c1d3f55e": 697,
       "3378317e0e6604c2": 93,
-      "3a035ec6fee2b849": 560,
       "3a67567aae6c75eb": 2015,
       "3da632542064163f": 596,
       "3f6f4af4c1478740": 92,
       "42f810187d3eecd4": 1228,
-      "43a408ecdd5c1dd6": 740,
       "46aec36cb97ce94a": 787,
       "55f31c1723952947": 100,
       "593b82ca74cfe36f": 286,
@@ -314,7 +310,6 @@
     "docs/architecture/development-diagnostics.md": {
       "a89cfd2b69adddc9": 514,
       "a8f4c5a489acc3ad": 96,
-      "b62a80a36d7b7998": 203,
       "d064326c93fc7a53": 418
     },
     "docs/architecture/development-setup.md": {
@@ -335,8 +330,6 @@
       "ece5da8be3a3449f": 106
     },
     "docs/architecture/doctor.md": {
-      "3dcceeb6073080c7": 261,
-      "a6c5978e311111c8": 370,
       "b3ec4d89b6c1bd6d": 92,
       "db34807af7e21179": 259,
       "e177888ec2dae84c": 98
@@ -496,10 +489,8 @@
       "8732f2925e18f230": 408,
       "9ea944fb891c92f3": 131,
       "a0ddc968e8d78056": 217,
-      "c1b31c611100daa5": 195,
       "c5b8e58ecdca1f8e": 101,
       "c9ccc1ee8e44c18c": 902,
-      "d0818aa1523d9e39": 177,
       "d210c91afa5bbb9b": 120,
       "eca923d5fb2063e7": 148,
       "fa6359aab6ca6807": 368
@@ -535,7 +526,6 @@
       "96243ee9e5e3a8c4": 835,
       "a920423824c5f92e": 423,
       "b11d4bac9b77a59f": 164,
-      "b2bf26bf06f50ccd": 246,
       "bc1574fbd6e92ee3": 1235,
       "c23c3f10bf2dd5bc": 668,
       "c5456478398ac260": 298,
@@ -980,7 +970,6 @@
       "0d2f4ed136d78885": 524,
       "0e39d0a0db6459ed": 173,
       "10022ca0643a84de": 386,
-      "13da02719b902743": 114,
       "1d4b661b42f9274c": 150,
       "220e8d2f19d8becb": 195,
       "26089ec2b76ebf12": 115,
@@ -1523,7 +1512,6 @@
       "23239700fa8dab33": 110,
       "26adf27ab5dd8e52": 84,
       "274ae08c40d7f059": 128,
-      "2c2085286662fcf2": 139,
       "2dbd727974361897": 139,
       "4055f97b6a5b1c3d": 133,
       "440efefdc02701d7": 108,
@@ -1649,7 +1637,6 @@
       "2db18159b7ef0be4": 390,
       "3020129be0ffca4e": 85,
       "3557fb3ae30d6fe0": 89,
-      "377294a1165ddb7c": 96,
       "3a0dfe63cbe17178": 498,
       "3d7e29a4865daea1": 301,
       "3e18d0f873353c8d": 113,
@@ -1929,7 +1916,6 @@
       "8968e6c0145e7002": 278,
       "8d4128528fc01d6b": 406,
       "8d82a8e81ccba9ed": 85,
-      "8ec0dda06d26b7bc": 149,
       "909f09fed4cfc900": 130,
       "90ada6fb608e81d4": 171,
       "90b071370285f7e2": 216,
@@ -1949,14 +1935,12 @@
       "9df34d7b76c5ccf9": 386,
       "a0cdb9c0a02de023": 800,
       "a0d56cbb3b0fa59c": 252,
-      "a23ba222b457ceb9": 266,
       "a38f476ce2d6efeb": 242,
       "a484124cd2b008ed": 206,
       "a4e6299b2aab6cc3": 722,
       "a589dd97a8069a98": 85,
       "a5d24bbe26af0b1b": 159,
       "a82f36bd6f6d751a": 236,
-      "a87b0a6b9157f34d": 125,
       "a945e930d7924b4b": 89,
       "aa0d5aef63450d97": 157,
       "aa790a8f56dfad30": 169,
@@ -2089,22 +2073,22 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14740,
+    "docs/guide/a-tour-of-the-dashboard.md": 14734,
     "docs/guide/accounts-and-costs.md": 3006,
     "docs/guide/demo-walkthrough.md": 1984,
-    "docs/guide/glossary.md": 2245,
+    "docs/guide/glossary.md": 2243,
     "docs/guide/how-intakt-works.md": 4438,
     "docs/guide/steering-intakt.md": 2380,
     "docs/guide/symfony-in-intakt.md": 2648,
-    "docs/guide/the-engine-room.md": 6188,
+    "docs/guide/the-engine-room.md": 6181,
     "docs/guide/the-journey-of-a-task.md": 5353,
     "docs/guide/why-isnt-anything-happening.md": 2943,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4955,
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1516,
     "docs/user/06-trends-and-status.md": 1668,
-    "docs/user/08-when-something-goes-wrong.md": 2681,
+    "docs/user/08-when-something-goes-wrong.md": 2674,
     "docs/user/09-running-it-for-a-team.md": 1503,
-    "docs/user/README.md": 2463
+    "docs/user/README.md": 2462
   }
 }

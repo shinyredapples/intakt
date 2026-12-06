@@ -13,7 +13,7 @@ Your first live review ran on one key. Now you want the real setup: two labs on 
 | `anthropic` | Claude through the API | `ANTHROPIC_API_KEY` |
 | `openai` | GPT through the API | `OPENAI_API_KEY` |
 | `openai_compatible` | any endpoint that speaks the OpenAI API, Hugging Face among them | `OPENAI_COMPATIBLE_BASE_URL` and `OPENAI_COMPATIBLE_API_KEY` |
-| `claude_code` | a reviewer or the judge on a Claude subscription | `CLAUDE_CODE_OAUTH_TOKEN` |
+| `claude_code` | a reviewer or the verdict step on a Claude subscription | `CLAUDE_CODE_OAUTH_TOKEN` |
 | `codex` | a reviewer on a Codex subscription | a login file, see the reference |
 
 A provider without its key is switched off, and Intakt still starts. Step 3 of the setup wizard, **Add an AI account**, lists each one, for example: Provider "openai" is disabled: set OPENAI_API_KEY to enable it.
@@ -52,15 +52,17 @@ Each reviewer names a tier. So one changed line moves every reviewer on that tie
 
 ## When a build runs long
 
-A build went past its allowance but keeps fixing tests. It may go on while it makes progress. Two limits stop it even then: the runaway ceiling for one build, and the per-task total across its continuations. A build stopped by either keeps the commits it made, and they are checked and pushed like any other.
+A build past its allowance may go on while it makes progress. Two limits stop it even then: the runaway ceiling for one build, and the per-task total across its continuations. A stopped build keeps its commits, and they are checked and pushed like any other.
 
-Intakt watches a running build. One over its allowance that shows no progress for the idle limit is stopped, and keeps its commits. While it runs, two things count as progress: a commit that changes content (not only spaces, blank lines or where a line breaks), and a command of the Developer's that is still running, such as a long check or test run.
+Intakt watches a running build. One over its allowance with no progress for the idle limit is stopped. Progress is a commit that changes content (not only spaces, blank lines or line breaks), or a command of the Developer's still running, such as a long test run.
 
-The ceiling and the per-task total now stop builds on Intakt's clock: one build after 55 minutes, a task at its total time. You can set the limits ([user manual](../reference/user-manual.md#the-build-limits)).
+One that goes round in circles is stopped at once: the same command and result four times in a row, the same error three times, or two different actions taking turns six times. A long test run is never one. The ledger names the pattern, as no progress.
 
-The ledger line of a stopped build's job step names why, also when the job then fails at its end, for example because Docker failed. Intakt confirms a stop from what the job handed back; if the runner fails first, no cause is recorded.
+The ceiling and the per-task total stop builds on Intakt's clock: one build after 55 minutes, a task at its total time. You can set the limits ([user manual](../reference/user-manual.md#the-build-limits)).
 
-To see what Intakt reads from a finished build, run `intakt:build:run` with `-v`. It prints, marked untrusted because the build wrote them, the tokens of its usage file and a fingerprint of what its commits changed (an empty commit, or one that changes only spaces, blank lines or where a line breaks, does not change it). Failing tests cannot be seen from outside the build yet ([user manual](../reference/user-manual.md#the-observed-figures)).
+The ledger line of a stopped build's job step names why, also when the job then fails at its end (say, Docker failed). Intakt confirms a stop from what the job handed back; if the runner fails first, no cause is recorded.
+
+To see what Intakt reads from a finished build, run `intakt:build:run -v`. It prints, marked untrusted, the tokens of its usage file and a fingerprint of what its commits changed (an empty commit, or one changing only whitespace, does not change it). Failing tests cannot be seen from outside yet ([user manual](../reference/user-manual.md#the-observed-figures)).
 
 ## What a build spent
 
