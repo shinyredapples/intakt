@@ -9,7 +9,7 @@ The watch of a running build feeds it while the job runs and stops a build that 
 - `BuildStopRule` decides from what a running build shows: a build at the per-task total stops with `per_task_total`, one at the ceiling with `runaway_ceiling`, and one over its allowance that makes no progress for the idle limit with `no_progress`.
 - Progress is a change of content in the branch (whitespace, blank lines and where a line breaks do not count, a moved line does), a change of the failing tests, or a command of the session running. The live watch sees only content changes and running commands: failing test names are not available to it while the job runs.
 - `RunningBuildWatch` looks every 30 seconds at the `progress` report `build.sh` writes; a missing or failed report is nothing new.
-- The runaway ceiling and the per-task total rest on the orchestrator's clock; a token count can only bring their stop forward. A refused look is never progress and clears a reported running check.
+- The runaway ceiling and the per-task total rest on the orchestrator's clock; a token count can only bring their stop forward. A refused look is never progress and clears a reported running check, and it still asks the watch, so a builder that makes its running output unreadable is stopped on the same clock.
 - A stop ends the session only with `SIGUSR1`; the script still bundles its commits. The cause is recorded only when the engine took the signal and `build.log` holds the script's stop line.
 - The script's own cut at the session allowance stays the first stop, and the watch's ceiling in seconds is the backstop for a builder that defeated it: when the script's cut ends the session first, the job keeps the outcome that cut gives, with no watch cause recorded.
 
