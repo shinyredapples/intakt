@@ -1040,7 +1040,11 @@ A new PHPStan rule can be switched on before the code is clean: the violations i
 
 The `docs` gate keeps the documentation readable. A paragraph in `README.md` or under `docs/` may hold at most 80 words, and a page under `docs/user/` or `docs/guide/` at most 1500 words. A finding names the file, the line for a paragraph, and the limit, and says how to fix it: split the paragraph or page, or cut words.
 
-Paragraphs and pages that were already too long are listed in `ratchet/docs.json`, a list apart from the PHPStan ratchet lists above. It names its cleanup issue in a required `cleanup` key, such as `"cleanup": "#4053"`, and it may only shrink: a new entry, a higher count or another cleanup issue fails. Deleting the list fails; an empty list is valid.
+Paragraphs and pages that were already too long are listed in `ratchet/docs/`, a list apart from the PHPStan ratchet lists above. It holds one JSON file per listed page, at the page's path plus `.json` (`ratchet/docs/docs/guide/long.md.json`), so two changes to different pages do not conflict. `ratchet/docs/cleanup.json` names the cleanup issue, such as `"cleanup": "#4053"`.
+
+The list may only shrink: a new file or entry, a higher count or another cleanup issue fails. Delete a page's file when no entry is left, and move it when the page is renamed. The moved file may only keep or lower the old file's entries; a file with only a page count also needs at least half of the page's paragraphs unchanged.
+
+A link in place of a file fails. Deleting `cleanup.json` fails; a list of only `cleanup.json` is valid. While neither the target branch nor the tree holds a file under `ratchet/docs/`, `ratchet/docs.json` is still read.
 
 A paragraph is listed by a hash of its text after each run of whitespace is collapsed to one space. Rewrapping its lines or changing its spacing keeps its allowance. Changing its words makes it new, so it must then meet the limit, and so does a second copy of a listed paragraph on the same page.
 

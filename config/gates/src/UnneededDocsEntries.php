@@ -20,14 +20,16 @@ final readonly class UnneededDocsEntries
         $findings = [];
 
         foreach ($list->paragraphs as $path => $keys) {
-            array_push($findings, ...$this->paragraphFindings($path, $keys, $pages[$path] ?? null));
+            $page = $pages[$path] ?? null;
+            array_push($findings, ...$this->named($list, $path, $page instanceof MarkdownPage ? $this->paragraphFindings($path, $keys, $page) : [$this->missingPage($path, $list)]));
         }
 
         foreach ($list->pages as $path => $ceiling) {
-            $findings[] = $this->pageFinding($path, $ceiling, $pages[$path] ?? null);
+            $page = $pages[$path] ?? null;
+            array_push($findings, ...$this->named($list, $path, [$page instanceof MarkdownPage ? $this->pageFinding($path, $ceiling, $page) : $this->missingPage($path, $list)]));
         }
 
-        return array_map(static fn (string $finding): string => DocsRatchetList::PATH.': '.$finding, array_values(array_filter($findings, static fn (string $finding): bool => '' !== $finding)));
+        return array_values(array_unique($findings));
     }
 
     /**
@@ -35,12 +37,8 @@ final readonly class UnneededDocsEntries
      *
      * @return list<string>
      */
-    private function paragraphFindings(string $path, array $keys, ?MarkdownPage $page): array
+    private function paragraphFindings(string $path, array $keys, MarkdownPage $page): array
     {
-        if (!$page instanceof MarkdownPage) {
-            return ['page '.$path.' no longer exists; remove its entry'];
-        }
-
         $words = [];
 
         foreach ($page->paragraphs() as $paragraph) {
@@ -56,12 +54,26 @@ final readonly class UnneededDocsEntries
         return array_values(array_filter($findings, static fn (string $finding): bool => '' !== $finding));
     }
 
-    private function pageFinding(string $path, int $ceiling, ?MarkdownPage $page): string
+    // Because a renamed page leaves its file behind, the finding says where the file belongs.
+    private function missingPage(string $path, DocsRatchetList $list): string
     {
-        if (!$page instanceof MarkdownPage) {
-            return 'page '.$path.' no longer exists; remove its entry';
-        }
+        return DocsRatchetLayout::Legacy === $list->layout
+            ? 'page '.$path.' no longer exists; remove its entry'
+            : 'page '.$path.' no longer exists; delete this file, or move it to the new path of the page if it was renamed';
+    }
 
+    /**
+     * @param list<string> $findings
+     *
+     * @return list<string>
+     */
+    private function named(DocsRatchetList $list, string $path, array $findings): array
+    {
+        return array_map(static fn (string $finding): string => $list->fileOf($path).': '.$finding, array_values(array_filter($findings, static fn (string $finding): bool => '' !== $finding)));
+    }
+
+    private function pageFinding(string $path, int $ceiling, MarkdownPage $page): string
+    {
         if (!$this->limits->limitsPage($path)) {
             return 'page '.$path.' has no page limit (only pages under '.$this->limits->limitedFolders().' do); remove its entry';
         }

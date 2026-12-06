@@ -11,6 +11,7 @@ final readonly class DocsGate implements Gate
     public function __construct(
         private MarkdownReader $reader,
         private DocsLimits $limits = new DocsLimits(),
+        private DocsRatchetFiles $files = new DocsRatchetFiles(),
     ) {
     }
 
@@ -21,16 +22,11 @@ final readonly class DocsGate implements Gate
 
     public function run(Workspace $workspace): GateResult
     {
-        $file = $workspace->root.'/'.DocsRatchetList::PATH;
+        $files = $this->files->inTree($workspace->root);
+        $list = $this->files->splitOnBranch($workspace) ? DocsRatchetList::fromSplitFiles($files) : DocsRatchetList::fromFiles($files);
 
-        if (!is_file($file)) {
-            return GateResult::failedBecause($this->name(), DocsRatchetList::PATH.': missing'.self::SHRINK_ONLY);
-        }
-
-        $list = DocsRatchetList::fromJson((string) file_get_contents($file));
-
-        if (!$list instanceof DocsRatchetList) {
-            return GateResult::failedBecause($this->name(), DocsRatchetList::PATH.': malformed, expected '.DocsRatchetList::SHAPE.' with the cleanup issue as #<number>, each page a path ending in .md and each count a positive whole number');
+        if (is_string($list)) {
+            return GateResult::failedBecause($this->name(), isset($files[$list]) ? DocsRatchetList::malformedFinding($list) : $list.': missing'.self::SHRINK_ONLY);
         }
 
         return $this->checked($workspace, $list);
@@ -53,7 +49,7 @@ final readonly class DocsGate implements Gate
                 : GateResult::withFindings($this->name(), $findings);
         }
 
-        $findings = [...$findings, ...$this->targetBranchFindings($workspace, $list)];
+        $findings = [...$findings, ...$this->targetBranchFindings($workspace, $list, $pages)];
 
         return [] === $findings ? GateResult::passed($this->name()) : GateResult::withFindings($this->name(), $findings);
     }
@@ -91,20 +87,22 @@ final readonly class DocsGate implements Gate
             // A listed key allows only its first paragraph on the page, so copying an oversized paragraph cannot add violations.
             foreach ($page->paragraphs() as $paragraph) {
                 $key = $paragraph->key();
-                $findings[] = $this->paragraphFinding($path, $paragraph, isset($allowed[$key]) ? null : $list->paragraphCeiling($path, $key));
+                $findings[] = $this->paragraphFinding($path, $paragraph, isset($allowed[$key]) ? null : $list);
                 $allowed[$key] = true;
             }
 
-            $findings[] = $this->limits->limitsPage($path) ? $this->pageFinding($path, $page->words(), $list->pageCeiling($path)) : '';
+            $findings[] = $this->limits->limitsPage($path) ? $this->pageFinding($path, $page->words(), $list) : '';
         }
 
         return array_values(array_filter($findings, static fn (string $finding): bool => '' !== $finding));
     }
 
     /**
+     * @param array<string, MarkdownPage> $pages
+     *
      * @return list<string>
      */
-    private function targetBranchFindings(Workspace $workspace, DocsRatchetList $list): array
+    private function targetBranchFindings(Workspace $workspace, DocsRatchetList $list, array $pages): array
     {
         $mergeBase = $workspace->mergeBase();
 
@@ -113,28 +111,57 @@ final readonly class DocsGate implements Gate
         }
 
         try {
-            $baseList = $this->baseListOf($workspace, $mergeBase);
+            $baseFiles = $this->files->onBranch($workspace, $mergeBase);
+            // Because the list arrives with its gate, a target branch without one has nothing to compare with.
+            $base = [] === $baseFiles ? null : DocsRatchetList::fromFiles($baseFiles);
+            $renamed = $base instanceof DocsRatchetList ? $this->renamedPages($workspace, $mergeBase, new DocsRenamedPages($base, $list, $pages)) : [];
         } catch (ScopeFailure $failure) {
-            return [DocsRatchetList::PATH.' on the target branch: unreadable, so the change cannot be compared with it ('.$failure->getMessage().'); fetch the target branch again'];
+            return ['ratchet/docs on the target branch: unreadable, so the change cannot be compared with it ('.$failure->getMessage().'); fetch the target branch again'];
         }
 
-        // Because the list arrives with its gate, a target branch without one has nothing to compare with.
-        if (null === $baseList) {
-            return [];
+        if (is_string($base)) {
+            return [$base.' on the target branch: '.(isset($baseFiles[$base]) ? 'malformed' : 'missing').', so the change cannot be compared with it; fix the list on the target branch first'];
         }
 
-        $base = DocsRatchetList::fromJson($baseList);
-
-        if (!$base instanceof DocsRatchetList) {
-            return [DocsRatchetList::PATH.' on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'];
-        }
-
-        return new DocsListGrowth()->between($base, $list);
+        return $base instanceof DocsRatchetList ? new DocsListGrowth()->between($base->withRenamedPages($renamed), $list) : [];
     }
 
-    private function paragraphFinding(string $path, MarkdownParagraph $paragraph, ?int $ceiling): string
+    /**
+     * @return array<string, string>
+     *
+     * @throws ScopeFailure
+     */
+    private function renamedPages(Workspace $workspace, string $mergeBase, DocsRenamedPages $renamed): array
+    {
+        $added = [] === $renamed->gone() ? [] : $renamed->added();
+        $newPages = array_values(array_diff($added, $this->files->presentOnBranch($workspace, $mergeBase, $added)));
+
+        return [] === $newPages ? [] : $renamed->between($newPages, $this->pagesOnBranch($workspace, $mergeBase, $renamed->gone()));
+    }
+
+    /**
+     * @param list<string> $paths
+     *
+     * @return array<string, MarkdownPage>
+     *
+     * @throws ScopeFailure
+     */
+    private function pagesOnBranch(Workspace $workspace, string $mergeBase, array $paths): array
+    {
+        $pages = [];
+
+        // An old page that is not valid UTF-8 has no paragraphs to compare, so a file with only a page count cannot pair with it.
+        foreach (array_filter($this->files->textsOnBranch($workspace, $mergeBase, $paths), static fn (string $text): bool => mb_check_encoding($text, 'UTF-8')) as $path => $text) {
+            $pages[$path] = $this->reader->pageOf($path, $text);
+        }
+
+        return $pages;
+    }
+
+    private function paragraphFinding(string $path, MarkdownParagraph $paragraph, ?DocsRatchetList $list): string
     {
         $words = $paragraph->words;
+        $ceiling = $list?->paragraphCeiling($path, $paragraph->key());
 
         if ($words <= DocsLimits::PARAGRAPH_WORDS || (null !== $ceiling && $words <= $ceiling)) {
             return '';
@@ -144,11 +171,13 @@ final readonly class DocsGate implements Gate
 
         return null === $ceiling
             ? $where.'the limit of '.DocsLimits::PARAGRAPH_WORDS.' words per paragraph; split it or cut words'
-            : $where.'its ceiling of '.$ceiling.' words in '.DocsRatchetList::PATH.' and the limit of '.DocsLimits::PARAGRAPH_WORDS.' words per paragraph; split it or cut words to at most '.$ceiling;
+            : $where.'its ceiling of '.$ceiling.' words in '.$list->fileOf($path).' and the limit of '.DocsLimits::PARAGRAPH_WORDS.' words per paragraph; split it or cut words to at most '.$ceiling;
     }
 
-    private function pageFinding(string $path, int $words, ?int $ceiling): string
+    private function pageFinding(string $path, int $words, DocsRatchetList $list): string
     {
+        $ceiling = $list->pageCeiling($path);
+
         if ($words <= DocsLimits::PAGE_WORDS || (null !== $ceiling && $words <= $ceiling)) {
             return '';
         }
@@ -157,28 +186,6 @@ final readonly class DocsGate implements Gate
 
         return null === $ceiling
             ? $where.'the limit of '.DocsLimits::PAGE_WORDS.' words per page in '.$this->limits->limitedFolders().'; split it into pages or cut words'
-            : $where.'its ceiling of '.$ceiling.' words in '.DocsRatchetList::PATH.' and the limit of '.DocsLimits::PAGE_WORDS.' words per page; cut it to at most '.$ceiling.' words';
-    }
-
-    // Because a failed read must not pass as a missing list, the tree is listed first and only a list it lacks counts as absent.
-    private function baseListOf(Workspace $workspace, string $mergeBase): ?string
-    {
-        $listed = $workspace->git(['ls-tree', '--name-only', $mergeBase, '--', DocsRatchetList::PATH]);
-
-        if (!$listed->succeeded()) {
-            throw new ScopeFailure($listed->firstErrorLine());
-        }
-
-        if ('' === trim($listed->output)) {
-            return null;
-        }
-
-        $shown = $workspace->git(['show', $mergeBase.':'.DocsRatchetList::PATH]);
-
-        if (!$shown->succeeded()) {
-            throw new ScopeFailure($shown->firstErrorLine());
-        }
-
-        return $shown->output;
+            : $where.'its ceiling of '.$ceiling.' words in '.$list->fileOf($path).' and the limit of '.DocsLimits::PAGE_WORDS.' words per page; cut it to at most '.$ceiling.' words';
     }
 }
