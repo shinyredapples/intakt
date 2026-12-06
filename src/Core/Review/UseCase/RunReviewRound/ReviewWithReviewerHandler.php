@@ -131,13 +131,9 @@ final readonly class ReviewWithReviewerHandler
             $this->leases->handBack($reviewer);
 
             throw ReviewerMovesToAnotherAccount::now();
-        } catch (VerdictUnreadable $unreadable) {
+            // Not the offline path for a failed job, because a job that ran and failed is a reviewer failure, never an interruption.
+        } catch (VerdictUnreadable|ReviewJobFailed $unreadable) {
             $this->leases->recordFailure($reviewer, $unreadable->keySafeInWords() ?? $unreadable::class);
-
-            return;
-        } catch (ReviewJobFailed $failed) {
-            // Not the offline path, because a job that ran and failed is a reviewer failure, never an interruption.
-            $this->leases->recordFailure($reviewer, $failed->inWords);
 
             return;
         } catch (AgentSessionNotFound) {
