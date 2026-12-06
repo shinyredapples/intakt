@@ -72,10 +72,16 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
     {
         $this->rework();
 
-        $rows = array_values(array_filter(array_map(static fn (RecordedEvent $recorded): PayloadFields => PayloadFields::of($recorded), [...$this->ledger()->readOfKind(LedgerEventKind::BuildStepEnded)]), static fn (PayloadFields $fields): bool => 'run-1' !== $fields->text('run')));
+        $rows = array_values(array_filter(array_map(PayloadFields::of(...), [...$this->ledger()->readOfKind(LedgerEventKind::BuildStepEnded)]), static fn (PayloadFields $fields): bool => 'run-1' !== $fields->text('run')));
         self::assertSame(['task', 'mirror', 'clone', 'build_job', 'hand_back_check', 'pre_push_check', 'push'], array_map(static fn (PayloadFields $fields): ?string => $fields->text('step'), $rows));
         self::assertSame(['feat/10', $this->onTheRemote('rev-parse', 'feat/10'), null], [$rows[6]->text('branch'), $rows[6]->text('head'), $rows[6]->text('next')]);
         self::assertCount(1, [...$this->ledger()->readOfKind(LedgerEventKind::BranchPushed)]);
+    }
+
+    public static function tearDownAfterClass(): void
+    {
+        self::compiledContainers()->remove();
+        parent::tearDownAfterClass();
     }
 
     protected function setUp(): void
@@ -124,12 +130,6 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         $this->remote->remove();
         parent::tearDown();
         $this->containers->restoreTheSharedCache();
-    }
-
-    public static function tearDownAfterClass(): void
-    {
-        self::compiledContainers()->remove();
-        parent::tearDownAfterClass();
     }
 
     private static function compiledContainers(): CompiledContainers
