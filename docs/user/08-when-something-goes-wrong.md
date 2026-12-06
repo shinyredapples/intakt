@@ -80,9 +80,9 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 - **What you see:** reviews stall, or the Projects page shows a red broken count beside **Health**.
 - **Why:** a part of Intakt itself is broken: the web server, the live-update hub, the GitHub connection or an account's Codex login.
 - **What to do:**
-  1. Open **Projects**, then **Health**. The broken count on Projects comes from the last check Intakt made in the background (opening Health does not update it), so it can be a minute or so old; before the first check it shows no count.
+  1. Open **Projects**, then **Health**. The broken count on Projects comes from Intakt's last background check, not from opening Health, so it can be a minute old; before the first check it shows none.
   2. Read the red rows first. Each gives the cause and since when it was first seen failing, and a fix when one is available. For the server and GitHub rows, **See it on the board** shows the board's server figures, also on a phone.
-  3. Fix it as the row says; the row turns back once the part answers. While at least one project is watched, the page refreshes by itself about once a minute. With no watched project, Health is fresh each time you load it, and the count on Projects updates with Intakt's next background job.
+  3. Fix it as the row says; the row turns back once the part answers. With a watched project, the page refreshes about once a minute; without one, Health is fresh on each load and the count on Projects updates with the next background job.
   4. A login you fixed turns grey, never green: the page makes no model call, so it cannot prove a login works. A login the AI vendor refused shows red while Intakt waits before trying it again; then it turns grey, and turns red again if the next try is refused too.
 
 ## The dashboard is slow
@@ -99,13 +99,13 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 
 ## A task did not merge
 
-- **What you see:** a build or pull request ended without a merge.
-- **Why:** a build stop, failed checks, a conflict, a question, review cycles and protected paths record a [`cause`](../architecture/outcome-causes.md). A failed clone, a mirror failure or a refused push records none.
-- **What to do:** run `php bin/console intakt:ledger:events` and read `cause` in:
-  1. `build_step_ended` for a build stop, failed checks or a conflict.
-  2. the `asked` build step before `task_parked` for a question.
-  3. `task_needs_person` for review cycles.
-  4. `owner_asked` for protected paths.
+- **What you see:** work ended without a merge.
+- **Why:** each outcome below has a [`cause`](../architecture/outcome-causes.md); a failed clone, a mirror failure or a refused push records none.
+- **What to do:** read `cause` in `php bin/console intakt:ledger:events`:
+  1. `build_step_ended`: a build stop, failed checks or a conflict.
+  2. the `asked` step before `task_parked`: a question.
+  3. `task_needs_person`: review cycles.
+  4. `owner_asked`: protected paths.
 
 ## A step stops because the disk is low
 
