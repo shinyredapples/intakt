@@ -58,7 +58,7 @@ Intakt watches a running build. One over its allowance that shows no progress fo
 
 The ceiling and the per-task total now stop builds on Intakt's clock: one build after 55 minutes, a task at its total time. You can set the limits ([user manual](../reference/user-manual.md#the-build-limits)).
 
-The ledger line of a stopped build's job step names why, also when the job then fails at its end, for example because Docker failed. Intakt confirms a no-progress stop from what the job handed back; if the runner fails first, no cause is recorded.
+The ledger line of a stopped build's job step names why, also when the job then fails at its end, for example because Docker failed. Intakt confirms a stop from what the job handed back; if the runner fails first, no cause is recorded.
 
 To see what Intakt reads from a finished build, run `intakt:build:run` with `-v`. It prints, marked untrusted because the build wrote them, the tokens of its usage file and a fingerprint of what its commits changed (an empty commit, or one that changes only spaces, blank lines or where a line breaks, does not change it). Failing tests cannot be seen from outside the build yet ([user manual](../reference/user-manual.md#the-observed-figures)).
 
