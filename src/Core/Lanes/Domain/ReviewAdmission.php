@@ -51,13 +51,13 @@ final readonly class ReviewAdmission
     private function agedPending(array $heads, DateTimeImmutable $now): array
     {
         $since = $now->modify(sprintf('-%d seconds', self::ADMIT_PENDING_AFTER_SECONDS));
-        $aged = array_values(array_filter($heads, static fn (LookedHead $looked): bool => HeadLook::Pending === $looked->look && null !== $looked->head->pendingSince && $looked->head->pendingSince <= $since));
+        $aged = array_values(array_filter($heads, static fn (LookedHead $looked): bool => HeadLook::Pending === $looked->look && $looked->head->pendingSince instanceof DateTimeImmutable && $looked->head->pendingSince <= $since));
 
         return $this->oldestFirst($aged, static fn (LookedHead $looked): DateTimeImmutable => $looked->head->pendingSince ?? $now);
     }
 
     /**
-     * @param list<LookedHead>                      $heads
+     * @param list<LookedHead>                        $heads
      * @param callable(LookedHead): DateTimeImmutable $moment
      *
      * @return list<ReviewLaneHead>
