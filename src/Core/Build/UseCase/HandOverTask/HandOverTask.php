@@ -84,6 +84,11 @@ final readonly class HandOverTask
         return $newest;
     }
 
+    private function isItemRecorded(KeyedHandOver $handOver): bool
+    {
+        return $this->ledger->newestOfKindAbout(LedgerEventKind::TaskHandedOver, $handOver->key) instanceof RecordedEvent;
+    }
+
     /**
      * @throws TaskNotHandedOver
      */
@@ -104,11 +109,6 @@ final readonly class HandOverTask
     private function isCompleted(KeyedHandOver $handOver): bool
     {
         return $this->ledger->newestOfKindAbout(LedgerEventKind::HandOverCompleted, $handOver->key) instanceof RecordedEvent;
-    }
-
-    private function isItemRecorded(KeyedHandOver $handOver): bool
-    {
-        return $this->ledger->newestOfKindAbout(LedgerEventKind::TaskHandedOver, $handOver->key) instanceof RecordedEvent;
     }
 
     // Not again when a row of the hand-over exists, because a second row would show the owner a second item for one outcome.

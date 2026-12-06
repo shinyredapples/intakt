@@ -16,7 +16,7 @@ final readonly class HandedOverTask
         public OutcomeCause $cause,
         public string $change,
         public string $head,
-        // The task's newest build step when an earlier request stopped it, empty before any; null when the caller stops the task now.
+        // Null when the caller stops the task now, because only an earlier stop can be older than a build; else the task's newest build step at that stop, empty before any.
         public ?string $stoppedAfter = null,
     ) {
     }

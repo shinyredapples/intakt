@@ -68,7 +68,7 @@ final class DueHandOversTest extends TestCase
     private HandOverTask $handOver;
     private ?string $repository = 'acme/widgets';
 
-    // The reviewers' probe: before the fix the old notice handed the rebuilt task over again, with a second label write, a second comment and a new item.
+    // Kept as the reviewers' probe wrote it, because before the fix the old notice handed the rebuilt task over again, with a second label write, a second comment and a new item.
     public function testAnOldLimitNoticeDoesNotHandARebuiltTaskOverAgain(): void
     {
         $this->stoppedAtTheLimit();
@@ -130,7 +130,7 @@ final class DueHandOversTest extends TestCase
         self::assertTrue($this->recover());
     }
 
-    // Before the fix a project pointed at another repository labelled and commented on the unrelated issue 42 there.
+    // Because before the fix a project pointed at another repository labelled and commented on the unrelated issue 42 there.
     public function testALimitNoticeOfARepositoryTheProjectNoLongerPointsAtIsNotDue(): void
     {
         $this->stoppedAtTheLimit();
@@ -180,11 +180,17 @@ final class DueHandOversTest extends TestCase
         $this->handOver = new HandOverTask($this->ledger, $this->labels, $this->comments, new LockFactory(new InMemoryStore()));
     }
 
-    // The pull request step that names the task, then the limit notice, as the rework command records them.
+    // The pull request step first, because the notice names only the pull request and that step's row names its task.
     private function stoppedAtTheLimit(): void
     {
         $this->append(LedgerEventKind::BuildStepEnded, ['project' => 'acme', 'task' => '42', 'run' => 'r1', 'step' => 'pull_request', 'outcome' => 'passed', 'change' => self::PULL]);
         $this->append(LedgerEventKind::TaskNeedsPerson, ['project' => 'acme', 'number' => '9', 'change' => self::PULL, 'head' => 'a1', 'reason' => 'run_limit_reached', 'cause' => 'review_cycles', 'runs' => '3']);
+    }
+
+    // As the command does first on every request, because the finding was this path running before any decision.
+    private function recover(): bool
+    {
+        return $this->handOver->handOver($this->due());
     }
 
     private function buildStepEnded(string $project, string $task): void
@@ -192,10 +198,12 @@ final class DueHandOversTest extends TestCase
         $this->append(LedgerEventKind::BuildStepEnded, ['project' => $project, 'task' => $task, 'run' => 'r2', 'step' => 'build_job', 'outcome' => 'passed']);
     }
 
-    // What the command does first on every request, before its decision.
-    private function recover(): bool
+    /**
+     * @param array<string, string> $fields
+     */
+    private function append(LedgerEventKind $kind, array $fields): void
     {
-        return $this->handOver->handOver($this->due());
+        self::assertTrue($this->ledger->append(new LedgerEvent($kind, json_encode($fields, JSON_THROW_ON_ERROR)))->succeeded());
     }
 
     private function due(): HandedOverTask
@@ -212,13 +220,5 @@ final class DueHandOversTest extends TestCase
         $repositories->method('nameOf')->willReturn($this->repository);
 
         return new DueHandOvers($this->ledger, new TaskOfChange($this->ledger, self::createStub(IssueReads::class)), $repositories);
-    }
-
-    /**
-     * @param array<string, string> $fields
-     */
-    private function append(LedgerEventKind $kind, array $fields): void
-    {
-        self::assertTrue($this->ledger->append(new LedgerEvent($kind, json_encode($fields, JSON_THROW_ON_ERROR)))->succeeded());
     }
 }
