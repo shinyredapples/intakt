@@ -77,7 +77,7 @@ Intakt's own changes are checked this way: the version before it writes data, th
 ## Moving to another machine
 
 1. Pause Intakt and wait until nothing is running.
-2. Stop the old container (`docker stop intakt`), so nothing writes to the volume while you copy it and the pause can't run out and start new work.
+2. Stop the old container (`docker stop intakt`), so nothing writes to the volume while you copy it and the pause cannot run out.
 3. Copy the data volume to the new machine.
 4. Start Intakt there with the same volume; it picks up where it stopped.
 5. Remove the old container, so two copies never run against the same repositories.

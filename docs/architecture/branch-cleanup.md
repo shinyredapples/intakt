@@ -122,7 +122,7 @@ Before the write, the id must name a commit in the archive (`<id>^{commit}`), so
 
 Any failure (no mirror, a commit the mirror lacks, an id that is not a commit, a mirror `HardenedGit` refuses because of its `info/attributes`, a git error) is a `BranchNotArchived`.
 
-`newestOf(project, branch)` finds the newest archive of a branch. It writes nothing and takes no lock. It lists `refs/intakt/archive/` with `for-each-ref` and keeps the refs of the shape `archive()` writes whose part after the moment is exactly the branch name, so `topic` never picks up an archive of `topic/child`. The newest is the latest moment, then the highest count (no count is 1, and `-10` is newer than `-9`). It returns an `ArchivedBranch` with that ref, its commit and the moment.
+`newestOf(project, branch)` finds the newest archive of a branch. It writes nothing and takes no lock. It lists `refs/intakt/archive/` with `for-each-ref`, keeping refs of the shape `archive()` writes whose part after the moment is exactly the branch name, so `topic` never picks up an archive of `topic/child`. The newest is the latest moment, then the highest count (no count is 1, and `-10` is newer than `-9`). It returns an `ArchivedBranch` with that ref, its commit and the moment.
 
 A refused project name, a project without an archive repository (`the project "<project>" has no branch archive`), a failed listing and a branch without an archive (`the project "<project>" has no archive of the branch "<branch>"`) are a `BranchNotArchived`.
 
