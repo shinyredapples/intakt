@@ -283,6 +283,17 @@ final class MirrorBranchArchiveTest extends TestCase
         }
     }
 
+    public function testAnArchiveRefWithAnImpossibleMomentIsNotTakenForAnArchive(): void
+    {
+        $this->mirror();
+        $this->archiver()->archive($this->head('topic', $this->topicHead));
+        $this->git($this->archivePath(), 'update-ref', 'refs/intakt/archive/20261305T202020Z/other', $this->topicHead);
+
+        $this->expectException(BranchNotArchived::class);
+
+        $this->archiver()->newestOf('alpha', 'other');
+    }
+
     public function testAProjectWithNoArchiveRepositoryIsReportedAsNotArchived(): void
     {
         try {
