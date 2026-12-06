@@ -51,7 +51,7 @@ final class ResumeInterruptedStepsEndToEndTest extends KernelTestCase
 
     PHP_WRAP;
 
-    // The first run starts its thread and is then cut off, as the network leaves it; the resume answers on the same thread.
+    // Cut off right after its thread started, because a network outage leaves the Codex CLI with its id out and no answer; the resume then answers on that thread.
     private const string FAKE_CODEX = <<<'PHP_WRAP'
     #!/usr/bin/env php
     <?php
@@ -118,6 +118,12 @@ final class ResumeInterruptedStepsEndToEndTest extends KernelTestCase
         new Filesystem()->remove($this->root);
     }
 
+    private function fakeCli(string $name, string $script): void
+    {
+        new Filesystem()->dumpFile($this->root.'/bin/'.$name, $script);
+        chmod($this->root.'/bin/'.$name, 0o700);
+    }
+
     /**
      * @return array{0: array{cwd: string, home: string, arguments: list<string>}, 1: array{cwd: string, home: string, arguments: list<string>}, 2: string}
      */
@@ -156,7 +162,7 @@ final class ResumeInterruptedStepsEndToEndTest extends KernelTestCase
         return [$cut, $resumed, $stored->agentSessionId()];
     }
 
-    // FailedHeads writes head_failed or head_handed_over and counts on the pending head; InstallWideFailures writes an item failure or the shared back-off hold.
+    // Read from their tables as well as the ledger, because FailedHeads also counts on the pending head and InstallWideFailures writes an item failure or the shared back-off hold without a ledger line.
     private function assertNothingCountedAsAFailure(): void
     {
         $connection = $this->rounds->entities->getConnection();
@@ -164,16 +170,10 @@ final class ResumeInterruptedStepsEndToEndTest extends KernelTestCase
         self::assertNotContains(LedgerEventKind::ReviewerFailed, $kinds);
         self::assertNotContains(LedgerEventKind::HeadFailed, $kinds);
         self::assertNotContains(LedgerEventKind::HeadHandedOver, $kinds);
-        self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM watcher_pending_head WHERE failures > 0'));
-        self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM budget_item_failure'));
-        self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM budget_shared_hold'));
+        self::assertEquals(0, $connection->fetchOne('SELECT COUNT(*) FROM watcher_pending_head WHERE failures > 0'));
+        self::assertEquals(0, $connection->fetchOne('SELECT COUNT(*) FROM budget_item_failure'));
+        self::assertEquals(0, $connection->fetchOne('SELECT COUNT(*) FROM budget_shared_hold'));
         self::assertNull($this->rounds->reviewer($this->rounds->bus->messages[0]->reviewerId)->failure());
-    }
-
-    private function fakeCli(string $name, string $script): void
-    {
-        new Filesystem()->dumpFile($this->root.'/bin/'.$name, $script);
-        chmod($this->root.'/bin/'.$name, 0o700);
     }
 
     /**

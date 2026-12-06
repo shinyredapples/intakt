@@ -35,7 +35,6 @@ use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorAccountOut;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Symfony\Component\Messenger\MessageBusInterface;
-use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Throwable;
 
 #[AsCommandHandler]
@@ -92,15 +91,9 @@ final readonly class ReviewWithReviewerHandler
         $this->progress->publishLatest($roundId);
     }
 
-    // Queued again instead of thrown, because a thrown wait goes through Messenger's retry, whose delay grows and whose last failure blocks the reviewer.
-    // An interrupted reviewer's resume is not queued again but interrupted once more, because a delayed copy would wait out its delay after the next passing check, which alone resumes it.
     private function waitForTheStartGate(ReviewWithReviewer $command): void
     {
-        if ($this->leases->recordInterruptedAgain($command->reviewerId)) {
-            return;
-        }
-
-        $this->commands->dispatch($command, [new DelayStamp(self::START_WAIT_SECONDS * 1000)]);
+        new StartGateWait($this->leases, $this->commands)->wait($command);
     }
 
     private function review(RoundReviewer $reviewer): void

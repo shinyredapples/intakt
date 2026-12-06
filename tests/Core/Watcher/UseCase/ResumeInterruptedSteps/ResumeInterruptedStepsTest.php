@@ -15,6 +15,7 @@ use Intakt\Core\Review\UseCase\ResumeInterruptedStep\ResumeInterruptedStepHandle
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMoves;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
+use Intakt\Core\Review\UseCase\RunReviewRound\StartGateWait;
 use Intakt\Core\Watcher\UseCase\ResumeInterruptedSteps\ResumeInterruptedSteps;
 use Intakt\Core\Watcher\UseCase\ResumeInterruptedSteps\ResumeInterruptedStepsHandler;
 use Intakt\Core\Watcher\UseCase\ResumeInterruptedSteps\ResumeInterruptedStepsSchedule;
@@ -34,6 +35,7 @@ use Symfony\Component\Scheduler\RecurringMessage;
 #[CoversClass(ReviewWithReviewerHandler::class)]
 #[CoversClass(ReviewerLeases::class)]
 #[CoversClass(ReviewerMoves::class)]
+#[CoversClass(StartGateWait::class)]
 #[CoversClass(ResumeInterruptedStepsSchedule::class)]
 #[CoversClass(ResumeInterruptedStepHandler::class)]
 #[CoversClass(StoredInterruptedSteps::class)]
