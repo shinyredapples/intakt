@@ -325,9 +325,9 @@ flowchart TD
 
   When the recorded demo review was played back, a **Demo review** toggle next to the title is pressed, with a check mark, while the figures include it; press it to count without it, and again to count it back. Before any review it shows the waiting octopus and one button, **Start the first review**, the same as on the setup wizard's last step.
 
-  At the bottom, **Up next** lists the review rounds going on now, the ones the board shows under In review, except a round that ended without the judge's call. **In progress** is for a round whose reviewers have started (with which reviewers), **Waiting to start** for a round no reviewer has picked up yet, and after those a round the watcher queued for a pull request that has not started yet ("Pull request 7", "Queued, not started yet").
+  At the bottom, **Up next** lists the review rounds going on now, the ones the board shows under In review, except a round that ended without a verdict. **In progress** is for a round whose reviewers have started (with which reviewers), **Waiting to start** for a round no reviewer has picked up yet, and after those a round the watcher queued for a pull request that has not started yet ("Pull request 7", "Queued, not started yet").
 
-  Each started round is a link to its review page; a queued round gets its link once it starts. When nothing is going on it says "Nothing running or queued.". The page keeps itself current: Up next moves when a round opens or a reviewer starts, passes count a round when it starts, findings once the judge decides, and all follow the demo's playback.
+  Each started round is a link to its review page; a queued round gets its link once it starts. When nothing is going on it says "Nothing running or queued.". The page keeps itself current: Up next moves when a round opens or a reviewer starts, passes count a round when it starts, findings once the verdict step decides, and all follow the demo's playback.
 
   The bench headline stays the published run, and a page without the demo keeps leaving it out. Without live updates, reload it to see newer rounds. Planned on the same page: tasks created versus finished per day (is the queue growing?), merges per day, review findings per merge, and how long tasks take from ready to merged, split into waiting, building, review and waiting on you.
 
