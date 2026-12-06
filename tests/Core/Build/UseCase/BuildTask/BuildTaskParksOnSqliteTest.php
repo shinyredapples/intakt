@@ -456,7 +456,10 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         $jobs = self::createStub(CheckJobs::class);
         $jobs->method('run')->willReturn(new CheckJobOutcome(CheckVerdict::ConflictsWithMain));
 
-        (void) $this->buildTask(checks: $checks, jobs: $jobs)->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
+        (void) $this->buildTask(
+            checks: $checks,
+            jobs: $jobs,
+        )->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
 
         $payload = $this->connection()->fetchOne("SELECT payload FROM ledger_event WHERE kind = 'build_step_ended' ORDER BY position DESC LIMIT 1");
         self::assertIsString($payload);
