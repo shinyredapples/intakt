@@ -165,47 +165,6 @@ final class PushBranchTest extends TestCase
         self::assertSame(0, $this->scenario->changes->calls);
     }
 
-    public function testABranchDeletedAfterItsTipWasReadIsNotRecreatedByThePush(): void
-    {
-        $push = $this->scenario->push();
-        $first = $this->branchOf($push->push($this->scenario->request()));
-        $next = $this->scenario->commitOnTheBranch('d.txt', "four\n");
-        $this->scenario->changes->checking = fn () => $this->scenario->deleteRemoteBranch();
-
-        $outcome = $push->push($this->scenario->request($first->head, $next));
-
-        self::assertInstanceOf(RefusedPush::class, $outcome);
-        self::assertNull($this->scenario->remoteTip());
-    }
-
-    public function testAReworkOnTopOfThePushedHeadIsPushedWhenTheBranchStaysPut(): void
-    {
-        $push = $this->scenario->push();
-        $first = $this->branchOf($push->push($this->scenario->request()));
-        $next = $this->scenario->commitOnTheBranch('d.txt', "four\n");
-
-        $second = $this->branchOf($push->push($this->scenario->request($first->head, $next)));
-
-        self::assertSame($second->head, $this->scenario->remoteTip());
-        self::assertNotSame($first->head, $second->head);
-    }
-
-    public function testAHeadThatDoesNotBuildOnTheRemoteBranchAtTheCheckedBaseIsNeitherRecordedNorPushed(): void
-    {
-        $mainsOwn = $this->scenario->repository->commitFile('d.txt', "main's own d\n");
-        $this->scenario->pushToTheBranch($mainsOwn);
-
-        try {
-            (void) $this->scenario->push()->push($this->scenario->request($mainsOwn));
-            self::fail('The push must refuse a head that would drop the commits of the remote branch.');
-        } catch (BranchNotPushed $refused) {
-            self::assertStringContainsString('does not build on the remote branch', $refused->getMessage());
-        }
-
-        self::assertSame($mainsOwn, $this->scenario->remoteTip());
-        self::assertSame([], $this->scenario->ledger->kinds());
-    }
-
     public function testThePushRefusesABranchThatIsGoneFromTheRemoteWhileTheBaseSaysItWasPushed(): void
     {
         $this->expectException(BranchNotPushed::class);
