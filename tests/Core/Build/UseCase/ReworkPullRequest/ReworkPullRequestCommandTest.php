@@ -223,6 +223,8 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     private ?string $taskNumber = '42';
 
+    private ?ListedIssue $task = null;
+
     private string $folder;
 
     /** @var array<string, string> */
@@ -257,6 +259,18 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $prompt = new Filesystem()->readFile($this->folder.'/received/prompt.md');
         self::assertMatchesRegularExpression('/<<<UNTRUSTED other reviews (fence-[0-9a-f]{16})>>>\ncarol wrote:\nPlease rename the class\.\n<<<END \1>>>/', $prompt);
         self::assertStringContainsString('Add the thing', $prompt);
+    }
+
+    public function testThePreviewOfABugTasksReworkIsThePromptItsBuildJobGets(): void
+    {
+        $this->openedHere();
+        $this->task = new ListedIssue(42, 'Fix the thing', "## When\nI open it.\n## Today\nIt fails.\n## Expected\nIt opens.\n## Must keep working\nThe rest.", new IssueLabels('bug'), 'owner', new DateTimeImmutable('2026-12-01T10:00:00Z'), null, false);
+
+        $display = $this->rework(options: ['verbosity' => OutputInterface::VERBOSITY_VERBOSE])->getDisplay();
+
+        $prompt = new Filesystem()->readFile($this->folder.'/received/prompt.md');
+        self::assertStringContainsString('This task is a bug.', $prompt);
+        self::assertStringContainsString("failed checks\n".$prompt."\ntask passed\n", $display);
     }
 
     public function testAReworkWhosePushIsRefusedSaysSoAndFails(): void
@@ -941,7 +955,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     private function issues(): IssueReads
     {
         $issues = self::createStub(IssueReads::class);
-        $issues->method('readOpen')->willReturn(new ListedIssue(42, 'Add the thing', 'Make the thing.', new IssueLabels(), 'owner', new DateTimeImmutable('2026-12-01T10:00:00Z'), null, false));
+        $issues->method('readOpen')->willReturn($this->task ?? new ListedIssue(42, 'Add the thing', 'Make the thing.', new IssueLabels(), 'owner', new DateTimeImmutable('2026-12-01T10:00:00Z'), null, false));
 
         return $issues;
     }
