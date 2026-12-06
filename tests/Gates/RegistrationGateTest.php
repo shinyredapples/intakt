@@ -10,6 +10,7 @@ use Intakt\Gates\Mode;
 use Intakt\Gates\Registration\CommandDefinitions;
 use Intakt\Gates\Registration\CommandsRegisteredByAttribute;
 use Intakt\Gates\Registration\CommandsUseTheirAttribute;
+use Intakt\Gates\Registration\ReloadedRoutes;
 use Intakt\Gates\RegistrationGate;
 use Intakt\Gates\Routing\RoutesUseTheirAttributes;
 use Intakt\Gates\ScratchDirectory;
@@ -24,6 +25,7 @@ use Symfony\Component\HttpFoundation\Response;
 #[CoversClass(CommandsRegisteredByAttribute::class)]
 #[CoversClass(CommandDefinitions::class)]
 #[CoversClass(CommandsUseTheirAttribute::class)]
+#[CoversClass(ReloadedRoutes::class)]
 #[UsesClass(BootedConsole::class)]
 #[UsesClass(ConsoleErrors::class)]
 #[UsesClass(ScratchDirectory::class)]

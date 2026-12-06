@@ -5,101 +5,13 @@ declare(strict_types=1);
 namespace Intakt\Gates;
 
 use Intakt\Gates\Registration\CommandsRegisteredByAttribute;
+use Intakt\Gates\Registration\ReloadedRoutes;
 use Intakt\Gates\Routing\RouteNamesFollowUseCases;
 use Intakt\Gates\Routing\RoutesUseTheirAttributes;
-use stdClass;
-use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
 final readonly class RegistrationGate implements RunsTheChangesCode
 {
-    // Because a PHP route file may declare a function or class, which a second load in one process would declare again, the classes attribute imports loaded are read in a run whose command loads no routes, so this hook's load is the only one; because the console's JSON turns an object into whatever it serializes to, a controller's type is judged here, on the value Symfony serves, without calling anything of it, and the answer carries route names alone; because a later config route replaces an attribute route of the same name with another object, whatever it repeats, each attribute class loader the routing loaders hold, also inside an attribute file or folder loader, is wrapped before the load, after the kernel booted untouched, since its own boot may expect no container yet, and a collection that boot already loaded is dropped from the router so the wrapped loaders load it again (a PHP route file that declares a function then fails, as it would in any second load), to record the route objects it makes, an import's prefix or host changes those objects in place, and every listed route that is not one of them is answered as configured; the routes are described with the descriptor debug:router uses, so an enum default reads as it does in the listing, and a controller judged as naming nothing is described as null, since serializing it would call it.
-    private const string READ_IMPORTS = <<<'PHP'
-        <?php
-
-        use Symfony\Bundle\FrameworkBundle\Console\Descriptor\JsonDescriptor;
-        use Symfony\Component\Config\Loader\LoaderResolver;
-        use Symfony\Component\Config\Resource\ReflectionClassResource;
-        use Symfony\Component\Config\Resource\ResourceInterface;
-        use Symfony\Component\Console\Output\BufferedOutput;
-        use Symfony\Component\Routing\Loader\AttributeClassLoader;
-        use Symfony\Component\Routing\Loader\AttributeFileLoader;
-        use Symfony\Component\Routing\Route;
-        use Symfony\Component\Routing\RouteCollection;
-        use Symfony\Component\Routing\Router;
-
-        register_shutdown_function(static function (): void {
-            [$kernelClass] = json_decode((string) file_get_contents(%1$s), true, 512, JSON_THROW_ON_ERROR);
-            $kernel = new $kernelClass(%3$s, false);
-            $kernel->boot();
-            $made = new SplObjectStorage();
-            $recorded = static fn (AttributeClassLoader $loader): AttributeClassLoader => new class($loader, $made) extends AttributeClassLoader {
-                public function __construct(private readonly AttributeClassLoader $loader, private readonly SplObjectStorage $made)
-                {
-                }
-
-                public function load(mixed $class, ?string $type = null): RouteCollection
-                {
-                    $routes = $this->loader->load($class, $type);
-                    array_map($this->made->attach(...), array_values($routes->all()));
-
-                    return $routes;
-                }
-
-                public function supports(mixed $resource, ?string $type = null): bool
-                {
-                    return $this->loader->supports($resource, $type);
-                }
-
-                protected function configureRoute(Route $route, ReflectionClass $class, ReflectionMethod $method, object $attr): void
-                {
-                }
-            };
-            $loading = $kernel->getContainer()->get('routing.loader');
-            $loaders = array_map(static function (object $loader) use ($recorded): object {
-                if ($loader instanceof AttributeFileLoader) {
-                    Closure::bind(static function (AttributeFileLoader $file) use ($recorded): void {
-                        $file->loader = $recorded($file->loader);
-                    }, null, AttributeFileLoader::class)($loader);
-                }
-
-                return $loader instanceof AttributeClassLoader ? $recorded($loader) : $loader;
-            }, $loading->getResolver()->getLoaders());
-            $loading->setResolver(new LoaderResolver($loaders));
-            $router = $kernel->getContainer()->get('router');
-            $booted = $router instanceof Router ? Closure::bind(static function (Router $router): ?RouteCollection {
-                $collection = $router->collection ?? null;
-                unset($router->collection);
-
-                return $collection;
-            }, null, Router::class)($router) : null;
-            $routes = $router->getRouteCollection();
-            $fields = static fn (Route $route): array => [$route->getPath(), $route->getDefaults(), $route->getRequirements(), $route->getOptions(), $route->getHost(), $route->getSchemes(), $route->getMethods(), $route->getCondition()];
-            $before = $booted?->all() ?? [];
-            $after = null === $booted ? [] : $routes->all();
-            $changed = array_diff_key($before, $after) + array_diff_key($after, $before) + array_filter(array_intersect_key($before, $after), static fn (Route $route, int|string $name): bool => $fields($route) != $fields($after[$name]), ARRAY_FILTER_USE_BOTH);
-            if ([] !== $changed) {
-                file_put_contents(%2$s, json_encode(['changed' => array_map(strval(...), array_keys($changed))], JSON_THROW_ON_ERROR));
-
-                return;
-            }
-            $configured = array_keys(array_filter($routes->all(), static fn (Route $route): bool => !$made->contains($route)));
-            $loaded = array_filter($routes->getResources(), static fn (ResourceInterface $resource): bool => $resource instanceof ReflectionClassResource);
-            $classes = array_map(static fn (ResourceInterface $resource): string => substr((string) $resource, strlen('reflection.')), array_values($loaded));
-            $set = array_filter(array_map(static fn (Route $route): array => $route->getDefaults(), $routes->all()), static fn (array $defaults): bool => array_key_exists('_controller', $defaults));
-            $isPair = static fn (mixed $controller): bool => is_array($controller) && 2 === count($controller) && is_string($controller[0] ?? null) && is_string($controller[1] ?? null);
-            $unnamed = array_filter($set, static fn (array $defaults): bool => !is_string($defaults['_controller']) && !$isPair($defaults['_controller']));
-            $copies = new RouteCollection();
-            foreach ($routes->all() as $name => $route) {
-                $copies->add((string) $name, array_key_exists($name, $unnamed) ? (clone $route)->setDefault('_controller', null) : $route);
-            }
-            $described = new BufferedOutput();
-            new JsonDescriptor()->describe($described, $copies);
-            file_put_contents(%2$s, json_encode(['classes' => $classes, 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'configured' => array_map(strval(...), $configured), 'routes' => json_decode($described->fetch(), false, 512, JSON_THROW_ON_ERROR)], JSON_THROW_ON_ERROR));
-        });
-
-        PHP;
-
     // Because only the booted console resolves every import, environment and closure of the config, the attributes are read there with Symfony's own loader, for the environment the routes were listed in; Symfony calls a controller name that is a function before it looks up a service of that ID, so functions are read first, before loading a class may declare one; a class alias may name an application class under any namespace, so each name is answered with the class it reflects to, and only application classes have their attributes read, and of them only those an attribute import loaded, which Symfony's AttributeClassLoader records as a resource of the route collection, so a config route that copies an attribute nobody imports is told from it, and an abstract class, which no import loads, is answered with no routes; the kernel class comes first in the list, then the classes imports loaded, an empty name and the names to read; every name is autoloaded before one is read, since loading a later class may declare an earlier name's alias; a numeric route name reaches the loop as an integer key, so it is cast back to the string it is; the router lists each path with its container parameters resolved, so Symfony's own router resolves a path that holds a percent sign, with the parameters of a kernel booted for it, and one it cannot resolve is answered with no path.
     private const string READ_ATTRIBUTES = <<<'PHP'
         <?php
@@ -299,22 +211,16 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
         // Because a synthetic service is whatever object is set at run time, its declared class says nothing and it stands for no name; only the kernel is known to be the class listed.
         $listed = array_diff_key(array_fill_keys($this->servicesIn($listings, 'synthetic'), ''), ['kernel' => '']) + $listed;
-        $loaded = $this->loadedRoutes(new RoutesUseTheirAttributes($listed, [], [])->namesToReadIn($routes), $listed, $console);
+        $loaded = new ReloadedRoutes($console)->loadedFor(new RoutesUseTheirAttributes($listed, [], [])->namesToReadIn($routes), $listed);
 
         if (is_string($loaded)) {
             return self::UNREADABLE.$loaded;
         }
 
-        // Because an object may serialize to a function's name or to two strings, a controller that is neither a string nor a pair of them in PHP is judged as one that names nothing, whatever the console's JSON shows; the hook describes such a controller as null too, since serializing it would call it.
-        foreach ($loaded['unnamed'] as $name) {
-            $routes->get($name)?->setDefault('_controller', null);
-        }
+        $changes = $this->changesIn($routes, $loaded);
 
-        // Because the gate tells attribute routes by the objects its own load made, a collection that differs from the one the kernel loaded while it booted, or from the one the console listed, cannot be judged, and the gate fails closed.
-        $changed = [] === $loaded['changed'] ? $this->routesThatDiffer($routes, $loaded['routes']) : $loaded['changed'];
-
-        if ([] !== $changed) {
-            return ['The routes "'.implode('", "', $changed).'" differ between loads of the route collection (the console\'s listing, the load while the kernel booted, the load the gate made), so the gate cannot judge a route collection that changes between loads. Make the routes the same on every load.'];
+        if ([] !== $changes) {
+            return $changes;
         }
 
         $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($listed, [], [])->namesToReadIn($routes), $loaded['classes'], $console);
@@ -363,109 +269,21 @@ final readonly class RegistrationGate implements RunsTheChangesCode
     }
 
     /**
-     * @param list<string>              $names
-     * @param array<int|string, string> $listed
-     *
-     * @return array{classes: list<string>, unnamed: list<string>, configured: list<string>, changed: list<string>, routes: array<int|string, list<mixed>>|null}|string
-     */
-    private function loadedRoutes(array $names, array $listed, BootedConsole $console): array|string
-    {
-        // Because every route the console's JSON does not already refuse gives a name to read, routes that give none need no look at their real values.
-        if ([] === $names) {
-            return ['classes' => [], 'unnamed' => [], 'configured' => [], 'changed' => [], 'routes' => null];
-        }
-
-        $kernel = $listed['kernel'] ?? null;
-
-        if (null === $kernel) {
-            return 'the service list names no kernel class';
-        }
-
-        // Because --help describes the command instead of running it, the console loads no routes before the hook does.
-        $answer = $console->answerAtShutdown(self::READ_IMPORTS, [$kernel], ['--help']);
-
-        if (is_string($answer)) {
-            return $answer;
-        }
-
-        $changed = $this->stringsIn($answer->changed ?? []);
-
-        if (null === $changed) {
-            return 'the answer holds no list of routes that changed between loads';
-        }
-
-        if ([] !== $changed) {
-            return ['classes' => [], 'unnamed' => [], 'configured' => [], 'changed' => $changed, 'routes' => null];
-        }
-
-        $routes = $this->routesIn($answer->routes ?? null);
-
-        if (null === $routes) {
-            return 'the answer holds no list of the routes the hook loaded';
-        }
-
-        $classes = $this->stringsIn($answer->classes ?? null);
-        $unnamed = $this->stringsIn($answer->unnamed ?? null);
-        $configured = $this->stringsIn($answer->configured ?? null);
-
-        if (in_array(null, [$classes, $unnamed, $configured], true)) {
-            return 'the answer holds no list of imported classes, of routes that name no controller or of routes no attribute loader made';
-        }
-
-        return ['classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'configured' => $configured, 'changed' => [], 'routes' => $routes];
-    }
-
-    /**
-     * @return array<int|string, list<mixed>>|null
-     */
-    private function routesIn(mixed $answered): ?array
-    {
-        if (!is_array($answered) && !$answered instanceof stdClass) {
-            return null;
-        }
-
-        // Because the console's answer keeps its JSON objects and the listing's defaults are arrays, it is decoded once more; the hook describes its routes with the descriptor debug:router uses, so a value reads as it does in the listing.
-        $described = (array) json_decode(json_encode($answered, JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
-        $routes = [];
-
-        foreach ($described as $name => $route) {
-            $host = is_array($route) ? $route['host'] ?? 'ANY' : null;
-
-            if (!is_array($route) || !is_string($route['path'] ?? null) || !is_array($route['defaults'] ?? null) || !is_string($host)) {
-                return null;
-            }
-
-            $routes[$name] = [$route['path'], 'ANY' === $host ? '' : $host, $route['defaults']];
-        }
-
-        return $routes;
-    }
-
-    /**
-     * @param array<int|string, list<mixed>>|null $loaded
+     * @param array{unnamed: list<string>, changed: list<string>, routes: array<int|string, list<mixed>>|null} $loaded
      *
      * @return list<string>
      */
-    private function routesThatDiffer(RouteCollection $listed, ?array $loaded): array
+    private function changesIn(RouteCollection $routes, array $loaded): array
     {
-        if (null === $loaded) {
-            return [];
+        // Because an object may serialize to a function's name or to two strings, a controller that is neither a string nor a pair of them in PHP is judged as one that names nothing, whatever the console's JSON shows; the hook describes such a controller as null too, since serializing it would call it.
+        foreach ($loaded['unnamed'] as $name) {
+            $routes->get($name)?->setDefault('_controller', null);
         }
 
-        $listing = array_map(static fn (Route $route): array => [$route->getPath(), $route->getHost(), $route->getDefaults()], $listed->all());
-        $differ = array_diff_key($listing, $loaded) + array_diff_key($loaded, $listing) + array_filter(array_intersect_key($listing, $loaded), static fn (array $route, int|string $name): bool => $route != $loaded[$name], ARRAY_FILTER_USE_BOTH);
+        // Because the gate tells attribute routes by the objects its own load made, a collection that differs from the one the kernel loaded while it booted, or from the one the console listed, cannot be judged, and the gate fails closed.
+        $changed = [] === $loaded['changed'] ? ReloadedRoutes::thatDiffer($routes, $loaded['routes']) : $loaded['changed'];
 
-        return array_map(strval(...), array_keys($differ));
-    }
-
-    /**
-     * @return list<string>|null
-     */
-    private function stringsIn(mixed $answered): ?array
-    {
-        $strings = is_array($answered) ? array_values(array_filter($answered, is_string(...))) : null;
-
-        return $strings === $answered ? $strings : null;
+        return [] === $changed ? [] : ['The routes "'.implode('", "', $changed).'" differ between loads of the route collection (the console\'s listing, the load while the kernel booted, the load the gate made), so the gate cannot judge a route collection that changes between loads. Make the routes the same on every load.'];
     }
 
     /**
@@ -486,7 +304,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             return $answer;
         }
 
-        $functions = $this->stringsIn($answer['functions'] ?? null);
+        $functions = ReloadedRoutes::stringsIn($answer['functions'] ?? null);
 
         if (null === $functions) {
             return 'the answer holds no list of functions';

@@ -125,13 +125,12 @@ final readonly class BootedConsole
             file_put_contents($hookFile, sprintf($hook, var_export($list, true), var_export($answer, true), var_export(self::ENVIRONMENT, true)));
             // Because the console closes its output streams before the hook runs at shutdown, PHP's errors go to a file of their own.
             $errorLog = $scratch->path.'/errors.log';
+            file_put_contents($errorLog, '');
             $booted = $this->workspace->command([PHP_BINARY, '-d', 'auto_prepend_file='.$hookFile, '-d', 'log_errors=1', '-d', 'error_log='.$errorLog, $this->workspace->root.'/bin/console', 'debug:router', ...$arguments, ...self::OPTIONS], $this->environment());
 
             // Because the hook loads the change's code, which may write a configuration value to the error output, nothing the console prints in this run is repeated but PHP's own error for a name declared twice, which holds names alone and tells why a second load of a route file failed.
             if (!$booted->succeeded()) {
-                $redeclared = is_file($errorLog) ? preg_match('/Fatal error: +(Cannot (?:re)?declare (?:function |class |interface |trait |enum )?[\w\\\\]+(?:\(\))?)/', (string) file_get_contents($errorLog), $error) : 0;
-
-                return 'debug:router exited with '.$booted->exitCode.(1 === $redeclared ? ': '.$error[1] : '');
+                return 'debug:router exited with '.$booted->exitCode.$this->redeclarationIn($errorLog);
             }
 
             $read = is_file($answer) ? $this->answerFrom((string) file_get_contents($answer)) : null;
@@ -188,6 +187,11 @@ final readonly class BootedConsole
     {
         // Because a warmed prod container is never compiled again, it can hold routes the tree no longer has; each run builds the kernel in a cache of its own.
         return ['APP_CACHE_DIR' => $this->cache->path, 'APP_BUILD_DIR' => $this->cache->path, 'APP_DEBUG' => false, 'SHELL_VERBOSITY' => false];
+    }
+
+    private function redeclarationIn(string $errorLog): string
+    {
+        return 1 === preg_match('/Fatal error: +(Cannot (?:re)?declare (?:function |class |interface |trait |enum )?[\w\\\\]+(?:\(\))?)/', (string) file_get_contents($errorLog), $error) ? ': '.$error[1] : '';
     }
 
     private function decoded(string $json): mixed
