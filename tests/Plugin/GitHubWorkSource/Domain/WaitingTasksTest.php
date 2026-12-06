@@ -61,18 +61,18 @@ final class WaitingTasksTest extends TestCase
     }
 
     /**
-     * @return Closure(QueuedIssue, int): list<int>
-     */
-    private function asWritten(): Closure
-    {
-        return static fn (QueuedIssue $waiting, int $number): array => [$number];
-    }
-
-    /**
      * @param list<int> $waitsFor
      */
     private function task(int $number, array $waitsFor = []): QueuedIssue
     {
         return new QueuedIssue(new ItemReading(Issues::task($number), $waitsFor, [], []));
+    }
+
+    /**
+     * @return Closure(QueuedIssue, int): list<int>
+     */
+    private function asWritten(): Closure
+    {
+        return static fn (QueuedIssue $waiting, int $number): array => [$number];
     }
 }

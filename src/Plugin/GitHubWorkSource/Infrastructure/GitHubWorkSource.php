@@ -138,23 +138,6 @@ final readonly class GitHubWorkSource implements WorkSource
         return $plan instanceof IntakePlan ? $this->umbrellas->closeFinished($project, $plan) : null;
     }
 
-    // Nothing rather than reworks left out, because a task taken for a fresh build may have a pull request open, and the order depends on it.
-    /**
-     * @param list<QueuedIssue> $tasks
-     *
-     * @return array<int, BranchPullRequest>|null
-     */
-    private function reworksOrNone(string $project, IntakePlan $plan, array $tasks): ?array
-    {
-        try {
-            return $this->pullRequests->reworksOf($project, $plan, $tasks);
-        } catch (ForgeReadFailed|ForgeRateLimited|TrustNotChecked $failure) {
-            $this->logger->warning('The open pull requests of the tasks of project {project} could not be read, so nothing is picked or shown: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
-
-            return null;
-        }
-    }
-
     // Nothing rather than an order from part of the pull requests, because a task whose pull request was left out would be taken for a new one and a wait on it would rank no task.
     /**
      * @return array{reworks: array<int, BranchPullRequest>, all: array{of: array<int, list<int>>, closedBy: array<int, list<int>>}}|null
@@ -258,6 +241,23 @@ final readonly class GitHubWorkSource implements WorkSource
         }
 
         return $this->pickUnlessFailed($project, $this->taskOf($issue, $now), $plan);
+    }
+
+    // Nothing rather than reworks left out, because a task taken for a fresh build may have a pull request open.
+    /**
+     * @param list<QueuedIssue> $tasks
+     *
+     * @return array<int, BranchPullRequest>|null
+     */
+    private function reworksOrNone(string $project, IntakePlan $plan, array $tasks): ?array
+    {
+        try {
+            return $this->pullRequests->reworksOf($project, $plan, $tasks);
+        } catch (ForgeReadFailed|ForgeRateLimited|TrustNotChecked $failure) {
+            $this->logger->warning('The open pull requests of the tasks of project {project} could not be read, so nothing is picked or shown: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return null;
+        }
     }
 
     // Asked again before each pick, because access may have been withdrawn since the item was vouched. The history must still be of the planned item, because an edit in the second of the listing keeps the update time and may add a wait or change a label the plan does not hold. Its labels are vouched again too, because a label removed and applied again in that second by an account without write access leaves the label set as planned.
