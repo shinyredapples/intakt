@@ -123,7 +123,7 @@ final readonly class DocsGate implements Gate
             return [$base.' on the target branch: '.(isset($baseFiles[$base]) ? 'malformed' : 'missing').', so the change cannot be compared with it; fix the list on the target branch first'];
         }
 
-        return null === $base ? [] : new DocsListGrowth()->between($base->withRenamedPages($renamed), $list);
+        return $base instanceof DocsRatchetList ? new DocsListGrowth()->between($base->withRenamedPages($renamed), $list) : [];
     }
 
     /**
@@ -136,7 +136,7 @@ final readonly class DocsGate implements Gate
     private function renamedPages(Workspace $workspace, string $mergeBase, DocsRatchetList $base, DocsRatchetList $list, array $pages): array
     {
         $gone = array_values(array_diff($base->listedPages(), $list->listedPages(), array_keys($pages)));
-        $added = $gone === [] ? [] : array_values(array_diff($list->listedPages(), $base->listedPages()));
+        $added = [] === $gone ? [] : array_values(array_diff($list->listedPages(), $base->listedPages()));
         $added = array_values(array_diff($added, $this->files->presentOnBranch($workspace, $mergeBase, $added)));
 
         return new DocsRenamedPages()->between($base, $list, $gone, $added);
