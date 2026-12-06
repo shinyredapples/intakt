@@ -149,7 +149,11 @@ Anything else (the slot holds another task, the task is not `building`, the park
 
 GitHub's work source reads it from the branch listing checked against the tick's complete listing, so a listing that came back short, a failed read or a pull request the pages skipped answers null.
 
-**The hold.** `UseCase\FillBuildSlot\HeadsInFlightCheck` holds fresh builds only (`Task::$reworkOf` null): a rework or a merge of main replaces a head already counted, so it starts at the limit. `FillBuildSlotHandler` asks it once per configured project in each walk of a free slot, after every contender's first pick and whatever the project offers (`Walk::holdsNewTasksOf()`), so a pull request opened while a later contender was asked still counts, and a project with no task ready or a weekly share of 0 still records its count; the answer is applied only to a new task. With the limit off it still counts and records, so the project page has a current total, but it never holds, also when the count is null.
+**The hold.** `UseCase\FillBuildSlot\HeadsInFlightCheck` holds fresh builds only (`Task::$reworkOf` null): a rework or a merge of main replaces a head already counted, so it starts at the limit.
+
+`FillBuildSlotHandler` asks it once per configured project in each walk of a free slot, after every contender's first pick and whatever the project offers (`Walk::holdsNewTasksOf()`), so a pull request opened while a later contender was asked still counts, and a project with no task ready or a weekly share of 0 still records its count; the answer is applied only to a new task.
+
+With the limit off it still counts and records, so the project page has a current total, but it never holds, also when the count is null.
 
 At the limit, or with a count of null, the project offers nothing and the next project is tried. The work source orders work on open pull requests before new tasks, so behind a held new task only new tasks wait.
 
