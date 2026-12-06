@@ -24,16 +24,6 @@ final class AsyncConsumerMemoryLimitTest extends TestCase
 
     private string $database;
 
-    protected function setUp(): void
-    {
-        $this->database = (string) tempnam(sys_get_temp_dir(), 'consume-memory-');
-    }
-
-    protected function tearDown(): void
-    {
-        new Filesystem()->remove($this->database);
-    }
-
     public function testAConsumerEndedByItsMemoryLimitLeavesNoMessageItNeverStartedHidden(): void
     {
         $root = dirname(__DIR__, 4);
@@ -44,7 +34,8 @@ final class AsyncConsumerMemoryLimitTest extends TestCase
             $transport->send(new Envelope(new PlayDemoRun('')));
         }
 
-        self::assertSame(1, preg_match('/^async\(\) \{\n.*?^\}/ms', (string) file_get_contents($root.'/docker/entrypoint.sh'), $async));
+        preg_match('/^async\(\) \{\n.*?^\}/ms', (string) file_get_contents($root.'/docker/entrypoint.sh'), $async);
+        self::assertArrayHasKey(0, $async);
 
         new Process(['bash', '-c', $async[0]."\nasync"], $root, [
             'MESSENGER_CONSUMERS' => '3',
@@ -56,6 +47,16 @@ final class AsyncConsumerMemoryLimitTest extends TestCase
         ], null, 30)->mustRun();
 
         self::assertSame([], $this->hiddenMessages($dbal));
+    }
+
+    protected function setUp(): void
+    {
+        $this->database = (string) tempnam(sys_get_temp_dir(), 'consume-memory-');
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->database);
     }
 
     /**
