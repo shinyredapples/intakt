@@ -767,7 +767,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $this->runs = [$this->ciRunOf(self::PULL, CiRunState::Succeeded)];
         $this->rework();
 
-        self::assertStringStartsWith("rework refused (run_limit_reached)", $refusedAgain);
+        self::assertStringStartsWith('rework refused (run_limit_reached)', $refusedAgain);
         self::assertStringEndsWith("handed over: issue 42 is labelled intakt:needs-you and waits for you\n", $refusedAgain);
         self::assertCount(2, $this->labels->added);
         self::assertCount(2, $this->comments->posted);
