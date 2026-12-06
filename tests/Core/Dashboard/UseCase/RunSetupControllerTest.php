@@ -521,7 +521,7 @@ final class RunSetupControllerTest extends WebTestCase
 
         self::assertSame('done', $page->filter('#step-project')->attr('data-state'));
         self::assertSame('2 projects are configured.', $page->filter('#step-project .checked-count')->text());
-        self::assertSame(['sample: review panel', 'beta: review panel'], $page->filter('#step-project li[data-panel] strong')->each(static fn (Crawler $title): string => $title->text()));
+        self::assertSame(['sample: Code reviewers', 'beta: Code reviewers'], $page->filter('#step-project li[data-panel] strong')->each(static fn (Crawler $title): string => $title->text()));
         self::assertSame('ok', $page->filter('#step-project li[data-panel]')->first()->attr('data-panel'));
         self::assertSame(
             'Reviewers: correctness (strong tier on anthropic), security (standard tier on anthropic).',
@@ -995,7 +995,7 @@ final class RunSetupControllerTest extends WebTestCase
             YAML, ['ANTHROPIC_API_KEY']);
 
         self::assertCount(0, $page->filter('main b'));
-        self::assertSame('<b>bold</b>: review panel', $page->filter('#step-project li[data-panel] strong')->text());
+        self::assertSame('<b>bold</b>: Code reviewers', $page->filter('#step-project li[data-panel] strong')->text());
     }
 
     protected function setUp(): void

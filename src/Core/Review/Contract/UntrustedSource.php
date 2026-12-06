@@ -20,4 +20,6 @@ enum UntrustedSource: string
     case EscalatedFinding = 'escalated finding';
     case EscalationVerdicts = 'escalation verdicts';
     case CheckResult = 'check result';
+    case OtherReviews = 'other reviews';
+    case CheckNames = 'check names';
 }

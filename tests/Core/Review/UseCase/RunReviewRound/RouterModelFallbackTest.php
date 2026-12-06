@@ -170,6 +170,56 @@ final class RouterModelFallbackTest extends KernelTestCase
         self::assertSame([self::OTHER_MODEL], $this->catchUpModels());
     }
 
+    // Issue #3125: the pinned fallback owes no catch-up row, so the verdict row alone names the router provider that answered.
+    public function testARoundAnsweredByThePinnedFallbackNamesTheAnsweringRouterModelInItsVerdictRow(): void
+    {
+        $this->fixture->start(1);
+        $message = $this->fixture->bus->messages[0];
+        $vendor = $this->vendor();
+
+        try {
+            $this->fixture->deliver($message, $vendor);
+        } catch (ReviewerMovesToAnotherAccount) {
+        }
+
+        $this->fixture->deliver($message, $vendor);
+
+        self::assertSame([[self::FALLBACK, self::PINNED]], array_map(static fn (array $row): array => [$row['fallback_model'] ?? null, $row['fallback_for'] ?? null], $this->verdictRows()));
+    }
+
+    public function testARoundAnsweredByAnUnpinnedAliasOfTheModelNamesNoFallbackInItsVerdictRow(): void
+    {
+        $this->fixture->start(1);
+        $message = $this->fixture->bus->messages[0];
+        $vendor = $this->vendor([explode(':', self::PINNED, 2)[0]]);
+
+        try {
+            $this->fixture->deliver($message, $vendor);
+        } catch (ReviewerMovesToAnotherAccount) {
+        }
+
+        $this->fixture->deliver($message, $vendor);
+
+        self::assertSame([['approve', false, false]], array_map(static fn (array $row): array => [$row['decision'] ?? null, array_key_exists('fallback_model', $row), array_key_exists('fallback_for', $row)], $this->verdictRows()));
+    }
+
+    public function testARoundAnsweredByAnotherModelOnTheOwnProviderNamesNoFallbackInItsVerdictRow(): void
+    {
+        $this->fixture->start(1);
+        $message = $this->fixture->bus->messages[0];
+        $this->pins->coolDown(new PinnedProvider(new Account(Provider::OpenAiCompatible, Account::DEFAULT), 'together'), 600);
+        $vendor = $this->vendor([self::FALLBACK, self::OTHER_MODEL]);
+
+        try {
+            $this->fixture->deliver($message, $vendor);
+        } catch (ReviewerMovesToAnotherAccount) {
+        }
+
+        $this->fixture->deliver($message, $vendor);
+
+        self::assertSame([[false, false]], array_map(static fn (array $row): array => [array_key_exists('fallback_model', $row), array_key_exists('fallback_for', $row)], $this->verdictRows()));
+    }
+
     // Forced order: no store saves a window, so the selection would send to the pin again at once; the reviewer waits what the limit named.
     public function testAPinned429NoStoreHoldsIsWaitedForInsteadOfSentAgainAtOnce(): void
     {
@@ -219,6 +269,21 @@ final class RouterModelFallbackTest extends KernelTestCase
         }
 
         return $models;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function verdictRows(): array
+    {
+        $rows = [];
+        foreach ($this->fixture->ledger()->readOfKind(LedgerEventKind::VerdictReceived) as $recorded) {
+            /** @var array<string, mixed> $payload */
+            $payload = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
+            $rows[] = $payload;
+        }
+
+        return $rows;
     }
 
     /**

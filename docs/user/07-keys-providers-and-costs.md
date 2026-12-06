@@ -64,7 +64,7 @@ To see what Intakt reads from a finished build, run `intakt:build:run` with `-v`
 
 ## What a build spent
 
-A build finished, and you want to know how many tokens it used. A Claude subscription does not tell Intakt, but the build hands back a small usage file, `usage.log`: the token counts of each of its messages and nothing else of the session. The file is written while the build runs, so a build that is stopped still hands back what it spent until then.
+A Claude subscription does not tell Intakt, but the build hands back a small usage file, `usage.log`: the token counts of each of its messages and nothing else of the session. The file is written while the build runs, so a build that is stopped still hands back what it spent until then.
 
 1. After each build, Intakt reads that file in a separate, locked-down process and writes the token counts into the build's ledger line.
 2. The file is the build's to write, so a file that is too big, or holds no counts or broken ones, gets a reason instead of a number, never a zero.
@@ -76,7 +76,9 @@ When a provider limits a call, the account that made it cools down until the res
 
 Before the answer's first chunk, the call moves at once to the next ranked account of the same provider, never to another provider's; `intakt:team` shows that hand-off. A streamed answer cut off later is not continued.
 
-With no free account, a fallback of the same model at another router provider answers first, then the first free substitute in the order listed. With all substitutes out, the review ends blocked; with none named, the reviewer waits out the reset. When no pause can be saved, it waits even with substitutes.
+With no free account, a fallback of the same model at another router provider answers first, then the first free substitute listed. With all substitutes out, the review ends blocked; with none named, the reviewer waits out the reset. When no pause can be saved, it waits even with substitutes.
+
+The ledger names a fallback's model and the one it stood in for ([details](../reference/user-manual.md#more-than-one-account-of-a-provider)).
 
 ## Reading the cost
 

@@ -22,5 +22,5 @@
 <turbo-stream action="replace" target="round-{{ round }}-review-cost"><template>{{ part.review_cost(round, review.cost) }}</template></turbo-stream>
 {% else %}
 {# Without the judged round, because the ledger could not be read when it was published, so the call and the findings come with the next load. #}
-<turbo-stream action="replace" target="round-{{ round }}-now-judge"><template><p class="muted" id="round-{{ round }}-now-judge">The judge has judged this round. Reload the page to see its call and the findings to fix.</p></template></turbo-stream>
+<turbo-stream action="replace" target="round-{{ round }}-now-judge"><template><p class="muted" id="round-{{ round }}-now-judge">The Code reviewers' verdict step has finished this round. Reload the page to see its call and the findings to fix.</p></template></turbo-stream>
 {% endif %}
