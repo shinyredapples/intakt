@@ -15,7 +15,7 @@ final readonly class RoutesUseTheirAttributes
      * @param array<int|string, string> $classOfService
      * @param array<mixed>              $attributeRoutes
      * @param list<string>              $functions
-     * @param list<string>              $replacing       names of routes that replace a route an attribute import loaded
+     * @param list<string>              $replacing
      */
     public function __construct(private array $classOfService, private array $attributeRoutes, private array $functions, private array $replacing = [])
     {
