@@ -33,9 +33,10 @@ final class ReviewPageLayoutTest extends DashboardPageTestCase
 
         $page = $this->browser->request('GET', '/reviews/round-1');
 
-        self::assertNamesNoRemovedTeamName((string) $page->filter('#round-round-1-now-judge')->text());
+        self::assertNamesNoRemovedTeamName($page->filter('#round-round-1-now-judge')->text());
         self::assertSame("The Code reviewers' verdict step has not run for this round yet.", $page->filter('#round-round-1-now-judge')->text());
     }
+
     public function testARunningReviewOffersTheTimelineAndLiveLogSwitchWithTheTimelineChosen(): void
     {
         $this->givenARunningRound();
