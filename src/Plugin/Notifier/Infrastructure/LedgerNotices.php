@@ -91,15 +91,7 @@ final readonly class LedgerNotices implements Notices
             return $this->unnumbered($failures) >= $this->unnumbered([...$this->ledger->readOfKindAbout(LedgerEventKind::NoticeSending, $notice->key())]);
         }
 
-        return array_any($failures, fn ($failure) => $this->attemptOf($failure) === $attempt);
-    }
-
-    /**
-     * @param list<RecordedEvent> $rows
-     */
-    private function unnumbered(array $rows): int
-    {
-        return count(array_filter($rows, fn (RecordedEvent $row): bool => null === $this->attemptOf($row)));
+        return array_any($failures, fn (RecordedEvent $failure): bool => $this->attemptOf($failure) === $attempt);
     }
 
     private function attemptOf(RecordedEvent $recorded): ?string
@@ -108,6 +100,14 @@ final readonly class LedgerNotices implements Notices
         $attempt = is_array($payload) ? ($payload['attempt'] ?? null) : null;
 
         return is_string($attempt) ? $attempt : null;
+    }
+
+    /**
+     * @param list<RecordedEvent> $rows
+     */
+    private function unnumbered(array $rows): int
+    {
+        return count(array_filter($rows, fn (RecordedEvent $row): bool => null === $this->attemptOf($row)));
     }
 
     /**

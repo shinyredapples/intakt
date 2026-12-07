@@ -114,6 +114,20 @@ final readonly class HandOverTask
         return $this->ledger->newestOfKindAbout(LedgerEventKind::HandOverCompleted, $task->key()) instanceof RecordedEvent;
     }
 
+    // Read again after the item and before any forge write, because build steps are recorded without this lock: one recorded while the decision read the ledger clears the card, and labelling or commenting on that obsolete hand-over would reach the owner after the new build.
+    /**
+     * @throws TaskNotHandedOver
+     */
+    private function confirmStillCurrent(HandedOverTask $task): void
+    {
+        $newest = null === $task->buildStep ? null : $this->buildSteps->of($task->project, $task->task);
+        $overtaken = null !== $newest && $newest !== $task->buildStep;
+
+        if ($overtaken || $this->current->of($task->project, $task->task)?->key() !== $task->key()) {
+            throw TaskNotHandedOver::superseded($task->project, $task->task);
+        }
+    }
+
     /**
      * @throws TaskNotHandedOver
      */
@@ -137,20 +151,6 @@ final readonly class HandOverTask
         }
 
         $this->appended(LedgerEventKind::TaskHandedOver, $task, ['cause' => $task->cause->value, 'change' => $task->change, 'head' => $task->head, 'build_step' => $task->buildStep]);
-    }
-
-    // Read again after the item and before any forge write, because build steps are recorded without this lock: one recorded while the decision read the ledger clears the card, and labelling or commenting on that obsolete hand-over would reach the owner after the new build.
-    /**
-     * @throws TaskNotHandedOver
-     */
-    private function confirmStillCurrent(HandedOverTask $task): void
-    {
-        $newest = null === $task->buildStep ? null : $this->buildSteps->of($task->project, $task->task);
-        $overtaken = null !== $newest && $newest !== $task->buildStep;
-
-        if ($overtaken || $this->current->of($task->project, $task->task)?->key() !== $task->key()) {
-            throw TaskNotHandedOver::superseded($task->project, $task->task);
-        }
     }
 
     // Before either write, because the forge writes to the repository the project names now, and a project pointed elsewhere since the item would get the old issue number labelled and commented on in an unrelated repository. A project naming no repository is left to the label write, which then has nowhere to go and fails.
