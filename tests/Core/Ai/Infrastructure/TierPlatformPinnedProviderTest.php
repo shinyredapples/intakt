@@ -171,6 +171,35 @@ final class TierPlatformPinnedProviderTest extends TestCase
         self::assertSame([60, false], [$out->secondsUntilAnAccountIsFree, $out->isRateLimited]);
     }
 
+    // Forced order: the outage window of 60 s ends and the pin is cooled again while the limit is asked, so a pin that did not explain the wait first read would claim a limit for the outage's wait.
+    public function testAPinRenewedAfterAnAccountOutageEndsIsNoRateLimitForTheWaitTheOutageCaused(): void
+    {
+        $this->pins->coolDown($this->pin(), 30);
+        $this->accounts->coolDown(new Account(self::ROUTER, Account::DEFAULT), 60);
+        $windows = $this->accounts;
+        $clock = $this->clock;
+        $pins = $this->pins;
+        $pin = $this->pin();
+        $reads = self::createStub(AccountCooldowns::class);
+        $reads->method('freeAt')->willReturnCallback($windows->freeAt(...));
+        $reads->method('isCoolingDown')->willReturnCallback($windows->isCoolingDown(...));
+        $reads->method('isLimited')->willReturnCallback(static function (Account $account) use ($windows, $clock, $pins, $pin): bool {
+            $limited = $windows->isLimited($account);
+            $clock->sleep(60);
+            $pins->coolDown($pin, 90);
+
+            return $limited;
+        });
+        $router = new AccountFailoverPlatform(self::ROUTER, [Account::DEFAULT => MockPlatformFactory::createPlatform('first')], $reads, $this->clock, new NullLogger(), $this->pins, new OwnersOrderRanking(), new PicksInMemory());
+        $platforms = new ServiceLocator([self::ROUTER->value => static fn (): PlatformInterface => $router]);
+        $tiers = new TierPlatform(new ConfiguredTierResolver(['demo' => ['tiers' => ['strong' => ['provider' => self::ROUTER->value, 'model' => self::PINNED]]]], []), $platforms, $reads, new NullLogger());
+
+        $out = $this->failureOf(static fn (): object => $tiers->answering('demo', Tier::Strong));
+
+        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
+        self::assertSame([60, false], [$out->secondsUntilAnAccountIsFree, $out->isRateLimited]);
+    }
+
     public function testAPinnedLimitReadFromAStreamIsReportedAsTheModelsWaitWhileTheAccountReadsFree(): void
     {
         $router = $this->router(MockPlatformFactory::createPlatform(static fn (): StreamResult => new StreamResult((static function (): Generator {

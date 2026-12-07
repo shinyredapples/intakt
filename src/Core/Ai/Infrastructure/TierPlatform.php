@@ -109,7 +109,7 @@ final readonly class TierPlatform implements TierInvoker
 
         $wait = $this->secondsUntilStart($own);
         if (0 < $wait) {
-            throw $this->isEveryAccountLimited($own) ? EveryAccountCoolingDown::rateLimited($own->provider, $wait) : new EveryAccountCoolingDown($own->provider, $wait);
+            throw $this->isRateLimited($own, $wait) ? EveryAccountCoolingDown::rateLimited($own->provider, $wait) : new EveryAccountCoolingDown($own->provider, $wait);
         }
 
         return $own;
@@ -166,7 +166,7 @@ final readonly class TierPlatform implements TierInvoker
             return null;
         }
 
-        return $this->isEveryAccountLimited($model) ? ProviderOutage::rateLimited($provider, $seconds) : ProviderOutage::coolingDown($provider, $seconds);
+        return $this->isRateLimited($model, $seconds) ? ProviderOutage::rateLimited($provider, $seconds) : ProviderOutage::coolingDown($provider, $seconds);
     }
 
     // The provider's own platform reads each account's window together with the model's pinned router provider and ranks the free accounts by measured room (AccountFailoverPlatform) in one read, so a pin that outlasts its account window or a provider whose every account is at its ceiling still keeps the model out, and a window that ends while the platform is built is not kept by an earlier provider-wide read; the account windows alone decide for a platform that cannot tell.
@@ -177,12 +177,13 @@ final readonly class TierPlatform implements TierInvoker
         return $platform instanceof AccountFailoverPlatform ? $platform->secondsUntilStart($model->model) : $this->cooldowns->secondsUntilAnAccountIsFree($model->provider);
     }
 
-    // Asked after the wait read and only through positive limit marks, so a window that ended in between or a cause that was never marked reads as an outage, never as a limit (issue #4437); like the wait, through the provider's own platform when it can tell a model's pin.
-    private function isEveryAccountLimited(ResolvedModel $model): bool
+    // Asked after the wait read and only through positive limit marks, so a cause that was never marked reads as an outage, never as a limit (issue #4437); like the wait, through the provider's own platform when it can tell a model's pin. Confirmed by a second wait read that records nothing, because a window that ended or a pin renewed while the limit was asked leaves a limit that no longer explains the wait first read.
+    private function isRateLimited(ResolvedModel $model, int $wait): bool
     {
         $platform = $this->platforms->has($model->provider->value) ? $this->platforms->get($model->provider->value) : null;
+        $limited = $platform instanceof AccountFailoverPlatform ? $platform->isEveryAccountLimited($model->model) : $this->cooldowns->isEveryAccountLimited($model->provider);
 
-        return $platform instanceof AccountFailoverPlatform ? $platform->isEveryAccountLimited($model->model) : $this->cooldowns->isEveryAccountLimited($model->provider);
+        return $limited && $this->secondsUntilFree($model) === $wait;
     }
 
     private function recordSwitch(ResolvedModel $own, ResolvedModel $answering): void

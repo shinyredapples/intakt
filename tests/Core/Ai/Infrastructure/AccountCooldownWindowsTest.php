@@ -733,8 +733,8 @@ final class AccountCooldownWindowsTest extends TestCase
         self::assertSame([true, false, false], [$cooldowns->isCoolingDown($this->default()), $cooldowns->isRejected($this->default()), $cooldowns->isLimited($this->default())]);
     }
 
-    // Forced order: the cache refuses both ways of ending the mark, which is the one case left, so it is logged as an error.
-    public function testALimitMarkTheCacheRefusesToEndAfterAFailureIsLoggedAsAnError(): void
+    // Forced order: the cache refuses every write of the limit mark, so only the unsure mark under its own key can end it.
+    public function testAFailureWhileALimitRunsWhoseMarkTheCacheRefusesToDeleteOrOverwriteNoLongerReadsAsLimited(): void
     {
         $pool = new PoolRefusingWrites();
         $logger = new BufferingLogger();
@@ -742,6 +742,35 @@ final class AccountCooldownWindowsTest extends TestCase
         $cooldowns->coolDownLimited($this->default(), 300);
         $pool->refuseSavesOf('-limited-');
         $pool->refuseDeletionsOf('-limited-');
+
+        $cooldowns->coolDown($this->default(), null);
+
+        self::assertSame([true, false, []], [$cooldowns->isCoolingDown($this->default()), $cooldowns->isLimited($this->default()), $logger->cleanLogs()]);
+    }
+
+    // Forced order: the cache refuses to delete the limit mark, so the failure leaves an unsure mark that outlives its window; everything else is cleared as if the window had ended, and the next limit's new window must delete the unsure mark again.
+    public function testALimitAfterAnUnsureMarkOutlivedItsWindowReadsAsLimitedAgain(): void
+    {
+        $pool = new PoolRefusingWrites();
+        $cooldowns = $this->cooldownsOn($pool, new NullLogger());
+        $pool->refuseDeletionsOf('-limited-');
+        $cooldowns->coolDown($this->default(), null);
+        $pool->deleteItems(array_values(array_filter(array_keys($pool->getValues()), static fn (string $key): bool => !str_contains($key, '-unsure-'))));
+
+        $cooldowns->coolDownLimited($this->default(), 300);
+
+        self::assertTrue($cooldowns->isLimited($this->default()));
+    }
+
+    // Forced order: the cache refuses both the deletion of the limit mark and the unsure mark, which is the one case left, so it is logged as an error.
+    public function testALimitMarkTheCacheRefusesToEndAfterAFailureIsLoggedAsAnError(): void
+    {
+        $pool = new PoolRefusingWrites();
+        $logger = new BufferingLogger();
+        $cooldowns = $this->cooldownsOn($pool, $logger);
+        $cooldowns->coolDownLimited($this->default(), 300);
+        $pool->refuseDeletionsOf('-limited-');
+        $pool->refuseSavesOf('-unsure-');
 
         $cooldowns->coolDown($this->default(), null);
 

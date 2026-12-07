@@ -113,10 +113,13 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         return [] !== $names && array_all($names, fn (string $name): bool => $this->isRejected(new Account($provider, $name)));
     }
 
-    // Read under the lock the writers take, so a window saved for a limit is never read before its mark.
+    // Read under the lock the writers take, so a window saved for a limit is never read before its mark; an unsure mark beside it vetoes it.
     public function isLimited(Account $account): bool
     {
-        return $this->underCauseLock($account, fn (): bool => $this->isCoolingDown($account) && !$this->isRejected($account) && true === $this->pool->getItem($this->limitedKey($account))->get());
+        return $this->underCauseLock($account, fn (): bool => $this->isCoolingDown($account)
+            && !$this->isRejected($account)
+            && true === $this->pool->getItem($this->limitedKey($account))->get()
+            && !$this->pool->hasItem($this->unsureKey($account)));
     }
 
     public function isEveryAccountLimited(Provider $provider): bool
@@ -207,11 +210,16 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         return self::LIMITER.'-limited-'.$account->key();
     }
 
-    // Overwritten when the cache refuses the deletion, because an earlier limit's mark would otherwise stay in effect after a failure that is no limit; only a cache refusing both leaves it, and that is logged as an error. The overwrite outlives any window without reading one, because it never reads as a limit and the next limit replaces it.
+    // Under a key of its own, so a cache that refuses every write of the limit mark still records that the window no longer holds only a limit.
+    private function unsureKey(Account $account): string
+    {
+        return self::LIMITER.'-unsure-'.$account->key();
+    }
+
+    // Vetoed by an unsure mark under its own key when the cache refuses the deletion, because an earlier limit's mark would otherwise stay in effect after a failure that is no limit; only a cache refusing both leaves it, which is logged as an error. The unsure mark outlives any window without reading one, because it never reads as a limit and the next limit's window deletes it.
     private function dropLimitMark(Account $account): void
     {
-        $key = $this->limitedKey($account);
-        if (!$this->pool->deleteItem($key) && !$this->pool->save($this->pool->getItem($key)->set(false)->expiresAfter(self::LONGEST_SECONDS))) {
+        if (!$this->pool->deleteItem($this->limitedKey($account)) && !$this->pool->save($this->pool->getItem($this->unsureKey($account))->set(true)->expiresAfter(self::LONGEST_SECONDS))) {
             $this->logger->error('The limit mark of account {account} could not be dropped.', ['account' => $account->key()]);
         }
     }
@@ -246,9 +254,10 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         });
     }
 
-    // Logged, not thrown, like a refused cooldown, because the provider's 429 must still reach the caller; the window stays and reads as an outage.
+    // Logged, not thrown, like a refused cooldown, because the provider's 429 must still reach the caller; the window stays and reads as an outage. The unsure mark of an earlier window is deleted without a check, because one the cache keeps only makes the limit read as an outage.
     private function markLimited(Account $account): void
     {
+        $this->pool->deleteItem($this->unsureKey($account));
         $marker = $this->pool->getItem($this->limitedKey($account))->set(true)->expiresAt($this->window($account)->getRetryAfter());
         if (!$this->pool->save($marker)) {
             $this->logger->warning('The limit mark of account {account} could not be saved.', ['account' => $account->key()]);
