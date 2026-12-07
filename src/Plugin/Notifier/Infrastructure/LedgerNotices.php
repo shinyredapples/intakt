@@ -91,13 +91,7 @@ final readonly class LedgerNotices implements Notices
             return $this->unnumbered($failures) >= $this->unnumbered([...$this->ledger->readOfKindAbout(LedgerEventKind::NoticeSending, $notice->key())]);
         }
 
-        foreach ($failures as $failure) {
-            if ($this->attemptOf($failure) === $attempt) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any($failures, fn ($failure) => $this->attemptOf($failure) === $attempt);
     }
 
     /**
