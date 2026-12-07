@@ -364,7 +364,7 @@ final class ProbeRunTest extends TestCase
     {
         $git = $this->repository->path.'/.git';
 
-        return $this->repository->log('--all', '--format=%H %D').(string) file_get_contents($git.'/config').implode(',', (array) scandir($git.'/hooks')).implode(',', (array) scandir($git.'/refs/heads'));
+        return $this->repository->log('--all', '--format=%H %D').file_get_contents($git.'/config').implode(',', (array) scandir($git.'/hooks')).implode(',', (array) scandir($git.'/refs/heads'));
     }
 
     private function at(string $commit): BootAt
