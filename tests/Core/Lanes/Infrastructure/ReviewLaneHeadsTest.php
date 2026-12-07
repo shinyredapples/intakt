@@ -39,6 +39,17 @@ final class ReviewLaneHeadsTest extends KernelTestCase
         self::assertSame([self::FIRST, '10:00', null], [$queued->head, $queued->lookAgainAt->format('H:i'), $queued->pendingSince]);
     }
 
+    public function testDueGivesOnlyTheHeadsWhoseLookAgainTimeHasComeEarliestFirst(): void
+    {
+        $this->heads()->queue(new PushedHead('late', new ChangeId('7'), new CommitId(self::FIRST)), $this->at('10:05'));
+        $this->heads()->queue(new PushedHead('early', new ChangeId('7'), new CommitId(self::FIRST)), $this->at('10:00'));
+        $this->heads()->queue(new PushedHead('later', new ChangeId('7'), new CommitId(self::FIRST)), $this->at('10:06'));
+
+        $due = $this->heads()->due($this->at('10:05'));
+
+        self::assertSame(['early', 'late'], array_map(static fn (ReviewLaneHead $head): string => $head->project, $due));
+    }
+
     public function testQueuingASecondHeadForAQueuedChangeKeepsOnlyTheSecondWithItsTimesReset(): void
     {
         $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));

@@ -1,0 +1,245 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Lanes\UseCase\AdmitToReviewLane;
+
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Lanes\Domain\HeadLook;
+use Intakt\Core\Lanes\Domain\LookedHead;
+use Intakt\Core\Lanes\Domain\PushedHead;
+use Intakt\Core\Lanes\Domain\ReviewAdmission;
+use Intakt\Core\Lanes\Domain\ReviewLaneHead;
+use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\AdmitToReviewLane;
+use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CiState;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\HeadChecks;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
+use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
+use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Support\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\NullLogger;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Lock\LockFactory;
+
+#[Group('persistence')]
+#[CoversClass(AdmitToReviewLane::class)]
+#[UsesClass(LookAtQueuedHead::class)]
+#[UsesClass(ReviewAdmission::class)]
+#[UsesClass(ReviewLaneHeads::class)]
+#[UsesClass(ReviewLaneHead::class)]
+#[UsesClass(LookedHead::class)]
+#[UsesClass(HeadLook::class)]
+#[UsesClass(PushedHead::class)]
+#[UsesClass(CiState::class)]
+#[UsesClass(GitHubCiRuns::class)]
+#[UsesClass(GitHubMoments::class)]
+#[UsesClass(RepositoryAddress::class)]
+final class AdmitToReviewLaneTest extends KernelTestCase
+{
+    // The recorded GitHub answers' head, because the mapping keeps only the runs of the head it was asked about; the projects tell the heads apart.
+    private const string HEAD = '1111111111111111111111111111111111111111';
+    private const string PENDING = 'runs_in_progress.json';
+    private const string GREEN = 'runs_green.json';
+
+    private MockClock $clock;
+
+    public function testAHeadWhoseCiFinishedIsTakenBeforeAnOlderHeadWhoseCiIsPending(): void
+    {
+        $this->queue('pending');
+        $this->clock->sleep(60);
+        $this->queue('finished');
+
+        $taken = $this->admit(['pending' => self::PENDING, 'finished' => self::GREEN], 1);
+
+        self::assertSame([['finished'], ['pending']], [$this->projectsOf($taken), $this->stillQueued()]);
+    }
+
+    public function testAHeadPendingForThirtyMinutesIsAdmittedAndLeavesTheQueue(): void
+    {
+        $this->queue('slow');
+        $this->admitNothing(['slow' => self::PENDING]);
+        $this->clock->sleep(30 * 60);
+
+        $taken = $this->admit(['slow' => self::PENDING], 1);
+
+        self::assertSame([['slow'], []], [$this->projectsOf($taken), $this->stillQueued()]);
+    }
+
+    public function testAHeadPendingForTwentyNineMinutesStaysQueuedAndIsLookedAtAgainAMinuteLater(): void
+    {
+        $this->queue('slow');
+        $this->admitNothing(['slow' => self::PENDING]);
+        $this->clock->sleep(29 * 60);
+
+        $taken = $this->admit(['slow' => self::PENDING], 1);
+
+        self::assertSame([[], '10:30:00'], [$taken, $this->queued('slow')->lookAgainAt->format('H:i:s')]);
+    }
+
+    public function testAFinishedHeadTakenFirstLeavesNoSecondFreeSlotIdle(): void
+    {
+        $this->queue('slow');
+        $this->admitNothing(['slow' => self::PENDING]);
+        $this->clock->sleep(30 * 60);
+        $this->queue('finished');
+
+        $taken = $this->admit(['slow' => self::PENDING, 'finished' => self::GREEN], 2);
+
+        self::assertSame([['finished', 'slow'], []], [$this->projectsOf($taken), $this->stillQueued()]);
+    }
+
+    public function testAPendingHeadThatIsTakenGetsNoLookAgainTimeWhileOneLeftOverDoes(): void
+    {
+        $this->queue('slow');
+        $this->queue('other');
+        $this->admitNothing(['slow' => self::PENDING, 'other' => self::PENDING]);
+        $this->clock->sleep(30 * 60);
+
+        $taken = $this->admit(['slow' => self::PENDING, 'other' => self::PENDING], 1);
+
+        self::assertSame([['slow'], ['other'], '10:31:00'], [$this->projectsOf($taken), $this->stillQueued(), $this->queued('other')->lookAgainAt->format('H:i:s')]);
+    }
+
+    public function testAHeadThatIsNotDueYetIsNotLookedAt(): void
+    {
+        $this->queue('finished');
+        $this->heads()->lookAgainAt($this->queued('finished'), $this->clock->now()->modify('+1 minute'));
+
+        $taken = $this->admit(['finished' => self::GREEN], 1);
+
+        self::assertSame([[], 0], [$taken, $this->queued('finished')->looks]);
+    }
+
+    public function testAChosenHeadStaysQueuedAndDueWhileTheLaneLockIsBusy(): void
+    {
+        $this->queue('finished');
+        $held = self::getContainer()->get(LockFactory::class)->createLock(AdmitToReviewLane::LANE_LOCK);
+        self::assertTrue($held->acquire(false));
+
+        try {
+            $taken = $this->admit(['finished' => self::GREEN], 1);
+        } finally {
+            $held->release();
+        }
+
+        self::assertSame([[], '10:00:00'], [$taken, $this->queued('finished')->lookAgainAt->format('H:i:s')]);
+        self::assertSame(['finished'], $this->projectsOf($this->admit(['finished' => self::GREEN], 1)), 'The next turn takes the head once the lock is free.');
+    }
+
+    public function testNoFreeSlotTakesNothingAndLeavesAFinishedHeadDue(): void
+    {
+        $this->queue('finished');
+
+        $taken = $this->admit(['finished' => self::GREEN], 0);
+
+        self::assertSame([[], ['finished'], '10:00:00'], [$taken, $this->stillQueued(), $this->queued('finished')->lookAgainAt->format('H:i:s')]);
+    }
+
+    protected function setUp(): void
+    {
+        EmptyDatabase::in(self::getContainer());
+        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+        $this->clock = new MockClock('2026-12-06 10:00:00 UTC');
+    }
+
+    private function queue(string $project): void
+    {
+        $this->heads()->queue(new PushedHead($project, new ChangeId('7'), new CommitId(self::HEAD)), $this->clock->now());
+    }
+
+    /**
+     * @param array<string, string> $answers the recorded runs of each project's head
+     *
+     * @return list<ReviewLaneHead>
+     */
+    private function admit(array $answers, int $freeSlots): array
+    {
+        $look = new LookAtQueuedHead($this->recorded($answers), $this->heads(), $this->clock, new NullLogger());
+
+        return new AdmitToReviewLane($look, $this->heads(), new ReviewAdmission(), self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
+    }
+
+    /**
+     * @param array<string, string> $answers
+     */
+    private function admitNothing(array $answers): void
+    {
+        self::assertSame([], $this->admit($answers, 1));
+    }
+
+    // Replays what GitHub answered through the real mapping, so the fold sees the runs a live read would give.
+    /**
+     * @param array<string, string> $answers
+     */
+    private function recorded(array $answers): HeadChecks
+    {
+        $head = new CommitId(self::HEAD);
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willReturnCallback(fn (string $project): CiState => new CiState(
+            $head,
+            new GitHubCiRuns(new GitHubMoments(), new MockClock('2026-11-25 10:00:00 UTC'))->ofHead(new RepositoryAddress('acme', 'widgets'), $head, ['workflow_runs' => $this->fixture($answers[$project]), 'check_suites' => $this->fixture('suites_none.json')]),
+        ));
+
+        return $forge;
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function fixture(string $name): array
+    {
+        $content = file_get_contents(dirname(__DIR__, 4).'/Plugin/GitHubForge/Fixtures/'.$name);
+        self::assertIsString($content);
+        $answer = json_decode($content, true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($answer);
+
+        return $answer;
+    }
+
+    /**
+     * @param list<ReviewLaneHead> $heads
+     *
+     * @return list<string>
+     */
+    private function projectsOf(array $heads): array
+    {
+        return array_map(static fn (ReviewLaneHead $head): string => $head->project, $heads);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function stillQueued(): array
+    {
+        $projects = array_map(strval(...), $this->manager()->getConnection()->fetchFirstColumn('SELECT project FROM review_lane_head ORDER BY project'));
+
+        return array_values($projects);
+    }
+
+    private function queued(string $project): ReviewLaneHead
+    {
+        $queued = $this->heads()->queued($project, new ChangeId('7'));
+        self::assertInstanceOf(ReviewLaneHead::class, $queued);
+
+        return $queued;
+    }
+
+    private function heads(): ReviewLaneHeads
+    {
+        return new ReviewLaneHeads($this->manager());
+    }
+
+    private function manager(): EntityManagerInterface
+    {
+        return self::getContainer()->get(EntityManagerInterface::class);
+    }
+}

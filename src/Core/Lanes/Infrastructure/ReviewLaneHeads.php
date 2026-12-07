@@ -47,6 +47,21 @@ final readonly class ReviewLaneHeads
         return false === $row ? null : $this->headOf($row);
     }
 
+    // Earliest first, so a head that has waited longest for its look is looked at first.
+    /**
+     * @return list<ReviewLaneHead>
+     */
+    public function due(DateTimeImmutable $now): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            'SELECT id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look FROM review_lane_head WHERE look_again_at <= ? ORDER BY look_again_at, id',
+            [$now],
+            [self::UTC_INSTANT],
+        );
+
+        return array_map($this->headOf(...), $rows);
+    }
+
     // Written only while empty, so a later turn, whatever its read found, never moves the first pending read.
     public function recordPending(ReviewLaneHead $queued, DateTimeImmutable $at): void
     {
