@@ -10,7 +10,10 @@ use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Lanes\Contract\HeadWait;
+use Intakt\Core\Lanes\Domain\HeadLook;
+use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\PushedHead;
+use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Symfony\Bridge\Doctrine\Types\UuidType;
@@ -45,6 +48,21 @@ final readonly class ReviewLaneHeads
         );
 
         return false === $row ? null : $this->headOf($row);
+    }
+
+    // Earliest first, so a head that has waited longest for its look is looked at first.
+    /**
+     * @return list<ReviewLaneHead>
+     */
+    public function due(DateTimeImmutable $now): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            'SELECT id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look FROM review_lane_head WHERE look_again_at <= ? ORDER BY look_again_at, id',
+            [$now],
+            [self::UTC_INSTANT],
+        );
+
+        return array_map($this->headOf(...), $rows);
     }
 
     // Written only while empty, so a later turn, whatever its read found, never moves the first pending read.
@@ -121,6 +139,85 @@ final readonly class ReviewLaneHeads
             [$queued->id],
             [UuidType::NAME],
         );
+    }
+
+    // Postpones only while no look has marked the entry's CI since it was read, so an older pending look never hides a head a newer look found finished or red.
+    public function lookAgainAtWhileUnmarked(ReviewLaneHead $read, DateTimeImmutable $at): void
+    {
+        $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET look_again_at = ? WHERE id = ? AND '.$this->markUnchanged($read),
+            [$at, $read->id, ...$this->markParameters($read)],
+            [self::UTC_INSTANT, UuidType::NAME, ...$this->markTypes($read)],
+        );
+    }
+
+    /**
+     * @param list<ReviewLaneHead> $read
+     */
+    public function lookAgainAtAllWhileUnmarked(array $read, DateTimeImmutable $at): void
+    {
+        foreach ($read as $head) {
+            $this->lookAgainAtWhileUnmarked($head, $at);
+        }
+    }
+
+    // All or none: one removal or postponement failing puts back the heads removed before it. A head whose CI a newer look changed since it was looked at stays queued and is left out: a finished head must still be finished, a pending one must still be unmarked. Each such head leaves a slot that the next candidates fill, in order, in the same transaction; only the pending heads still queued after that are postponed, so a candidate that fills a slot is never written to first.
+    /**
+     * @return list<ReviewLaneHead>
+     */
+    public function takeAllForReview(ReviewLaneChoice $choice, DateTimeImmutable $lookAgainAt): array
+    {
+        return $this->connection()->transactional(function () use ($choice, $lookAgainAt): array {
+            $taken = [];
+            foreach ([...$choice->chosen, ...$choice->backups] as $looked) {
+                if (count($taken) === count($choice->chosen)) {
+                    break;
+                }
+
+                if ($this->takeWhileCiHolds($looked)) {
+                    $taken[] = $looked->head;
+                }
+            }
+
+            $this->lookAgainAtAllWhileUnmarked(array_values(array_filter($choice->pending, static fn (ReviewLaneHead $head): bool => !in_array($head, $taken, true))), $lookAgainAt);
+
+            return $taken;
+        });
+    }
+
+    private function takeWhileCiHolds(LookedHead $looked): bool
+    {
+        $head = $looked->head;
+        $holds = HeadLook::Finished === $looked->look ? 'ci_finished_at IS NOT NULL' : $this->markUnchanged($head);
+        $parameters = HeadLook::Finished === $looked->look ? [] : $this->markParameters($head);
+        $types = HeadLook::Finished === $looked->look ? [] : $this->markTypes($head);
+
+        return 1 === $this->connection()->executeStatement(
+            'DELETE FROM review_lane_head WHERE id = ? AND '.$holds,
+            [$head->id, ...$parameters],
+            [UuidType::NAME, ...$types],
+        );
+    }
+
+    private function markUnchanged(ReviewLaneHead $read): string
+    {
+        return null === $read->ciMarkLook ? 'ci_mark_look IS NULL' : 'ci_mark_look = ?';
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function markParameters(ReviewLaneHead $read): array
+    {
+        return null === $read->ciMarkLook ? [] : [$read->ciMarkLook];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function markTypes(ReviewLaneHead $read): array
+    {
+        return null === $read->ciMarkLook ? [] : [Types::INTEGER];
     }
 
     private function tryToQueue(PushedHead $pushed, DateTimeImmutable $at, int $attempt): bool
