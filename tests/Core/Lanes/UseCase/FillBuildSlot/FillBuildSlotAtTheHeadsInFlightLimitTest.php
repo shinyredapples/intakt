@@ -791,7 +791,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
      */
     private function counts(array $limits, int $slots): LedgerOpenPullRequestCounts
     {
-        return new LedgerOpenPullRequestCounts($this->ledger, $this->logger, $limits, $slots);
+        return new LedgerOpenPullRequestCounts($this->ledger, new BuildSlots($this->connection()), $this->logger, $limits, $slots);
     }
 
     /**
