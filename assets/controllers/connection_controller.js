@@ -219,9 +219,17 @@ export default class extends Controller {
     retryDropped() {
         this.countdown = RETRY_EVERY_S;
         this.dropped.forEach((source) => {
-            if (this.isWorthReplacing(source)) {
-                this.reconnect(source);
+            if (!this.isWorthReplacing(source)) {
+                return;
             }
+            // A try that never answers fails as surely as one that errors, so the one more try on another host ends in the mismatch words either way.
+            if (source.es.readyState !== EventSource.CLOSED && this.failedOnAnotherHost.has(source) && this.isOnAnotherHost(source)) {
+                source.es.close();
+                this.showMismatch(source);
+
+                return;
+            }
+            this.reconnect(source);
         });
     }
 
@@ -245,7 +253,11 @@ export default class extends Controller {
         this.watch(source);
     }
 
+    // The mismatch words replace the reconnecting line for good, so a countdown or Try now that ended in them must not draw it back.
     show() {
+        if (this.mismatched) {
+            return;
+        }
         const unreachable = Date.now() - this.since >= UNREACHABLE_AFTER_MS;
         this.lineTarget.classList.toggle('unreachable', unreachable);
         this.titleTarget.textContent = unreachable ? "Can't reach Intakt." : 'Reconnecting.';

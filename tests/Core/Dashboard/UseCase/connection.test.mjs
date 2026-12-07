@@ -929,3 +929,31 @@ test('a hub on another host already open when the controller starts drops to the
     assert.equal(shell.mismatchTarget.hidden, true);
     assert.equal(shell.lostTarget.hidden, false);
 });
+
+test('a hub on another host whose one more try hangs for three countdowns says in words that the page and the hub disagree', async (t) => {
+    const { shell, source } = await connectedShell(t, [hubOnAnotherHost()], { address: PROXY_PAGE });
+    source.es.emit('error');
+    t.mock.timers.tick(5000);
+    const hung = source.es;
+
+    t.mock.timers.tick(15000);
+
+    assert.equal(shell.mismatchTarget.hidden, false);
+    assert.equal(shell.lostTarget.hidden, true);
+    assert.equal(shell.tryNowTarget.hidden, true);
+    assert.equal(source.es, hung);
+    assert.equal(hung.readyState, FakeEventSource.CLOSED);
+});
+
+test('a hub on another host whose one more try hangs for less than three countdowns is still left to finish', async (t) => {
+    const { shell, source } = await connectedShell(t, [hubOnAnotherHost()], { address: PROXY_PAGE });
+    source.es.emit('error');
+    t.mock.timers.tick(5000);
+    const pending = source.es;
+
+    t.mock.timers.tick(14000);
+
+    assert.equal(shell.mismatchTarget.hidden, true);
+    assert.equal(source.es, pending);
+    assert.notEqual(pending.readyState, FakeEventSource.CLOSED);
+});
