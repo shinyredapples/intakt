@@ -25,7 +25,7 @@ Plan task T40, part 2. `Contract/StartGuard::decide(Account, int $callsRunning):
 
 ### Expiring room
 
-Issue #4461. `Contract/ExpiringRoom::inTypicalBuilds(): ?float` answers the pool's expiring room counted in typical builds, or null when it is unknown; the build lane asks it at a project's in-flight limit ([The build lane](lanes.md#in-flight-limit)). Its only implementation, `Infrastructure/UnmeasuredExpiringRoom`, answers null: no build's share of an account's week is recorded, and `DoctrineMeasuredUse` keeps only the latest reading of a window, so no rate of use is measured. Test: `tests/Core/Budget/Infrastructure/UnmeasuredExpiringRoomTest.php`.
+Issue #4461. `Contract/ExpiringRoom::inTypicalBuilds(): ?float` answers the pool's expiring room counted in typical builds, or null when it is unknown; the build lane asks it at a project's in-flight limit ([The build lane](lanes.md#in-flight-limit)). Its only implementation, `Infrastructure/UnmeasuredExpiringRoom`, answers null: no build's share of an account's week is recorded, and `DoctrineMeasuredUse` keeps only the latest reading of a window, so no rate of use is measured; measuring it is issue #4539. Test: `tests/Core/Budget/Infrastructure/UnmeasuredExpiringRoomTest.php`.
 
 ### Cooldowns, shared holds and outage notices
 
