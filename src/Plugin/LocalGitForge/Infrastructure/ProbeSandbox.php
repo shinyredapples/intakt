@@ -17,10 +17,10 @@ final readonly class ProbeSandbox
 
     private const string WITHOUT_NETWORK = '--net';
 
-    // The snapshot, the scratch home and the package cache are opened before anything is hidden and bound back from those descriptors, because they may lie inside a hidden folder; --no-canonicalize, because mount would otherwise resolve the descriptor to the path the hiding just covered. setpriv drops every capability before the step, because the namespace's root could otherwise unmount the covers and reach the hidden folders again. COMPOSER_ALLOW_SUPERUSER, because Composer turns plugins off for root, and root here is only the namespace's, mapped to the install's own user.
+    // The snapshot, the scratch home and the package cache are opened before anything is hidden and bound back from those descriptors, because they may lie inside a hidden folder; --no-canonicalize, because mount would otherwise resolve the descriptor to the path the hiding just covered. setpriv drops every capability before the step, because the namespace's root could otherwise unmount the covers and reach the hidden folders again. COMPOSER_ALLOW_SUPERUSER, because Composer turns plugins off for root, and root here is only the namespace's, mapped to the install's own user. LIBMOUNT_FORCE_MOUNT2, because mount otherwise uses the descriptor-based mount calls (fsopen, open_tree, move_mount), which a seccomp filter like Docker's refuses without CAP_SYS_ADMIN outside the namespace while it allows mount(2); it is unset again so the step does not inherit it.
     private const string SETUP = <<<'SH'
         set -e
-        export COMPOSER_ALLOW_SUPERUSER=1
+        export COMPOSER_ALLOW_SUPERUSER=1 LIBMOUNT_FORCE_MOUNT2=always
         snapshot=$1 home=$2 cache=$3
         shift 3
         exec 3<"$snapshot" 4<"$home"
@@ -36,6 +36,7 @@ final readonly class ProbeSandbox
         if [ -n "$cache" ]; then mkdir -p "$cache"; mount --no-canonicalize --bind /proc/self/fd/5 "$cache"; fi
         exec 3<&- 4<&- 5<&-
         cd "$snapshot"
+        unset LIBMOUNT_FORCE_MOUNT2
         echo 'intakt probe sandbox ready' >&2
         exec setpriv --bounding-set=-all --inh-caps=-all --no-new-privs -- "$@"
         SH;

@@ -40,7 +40,7 @@ How `bin/probe` works:
    The outcome is `ran` with the exit code, the last 8,192 bytes of the output (behind `...` when cut) and the run's seconds, measured with `hrtime()`.
 6. The export and its home are removed afterwards, so nothing the probe writes reaches the branch or the repository.
 
-**The sandbox.** `Infrastructure/ProbeSandbox` runs the install and the probe under `unshare --map-root-user --mount --pid --fork --kill-child --mount-proc` (the probe with `--net` too). Before the step starts, it covers each of these folders with an empty `tmpfs`: the live repository, its Git folder (`git rev-parse --git-common-dir`), `HOME` and `COMPOSER_HOME` of the booting install, and the install's own folder. It then binds the export, its scratch home and `COMPOSER_CACHE_DIR` back.
+**The sandbox.** `Infrastructure/ProbeSandbox` runs the install and the probe under `unshare --map-root-user --mount --pid --fork --kill-child --mount-proc` (the probe with `--net` too). Before the step starts, it covers each of these folders with an empty `tmpfs`: the live repository, its Git folder (`git rev-parse --git-common-dir`), `HOME` and `COMPOSER_HOME` of the booting install, and the install's own folder. It then binds the export, its scratch home and `COMPOSER_CACHE_DIR` back. Its `mount` calls run with `LIBMOUNT_FORCE_MOUNT2=always`, so they use `mount(2)`: CI's seccomp profile allows that call but refuses the descriptor-based ones (`fsopen`, `open_tree`, `move_mount`) without `CAP_SYS_ADMIN`, and `mount` from util-linux 2.39 on prefers those.
 
 Last, `setpriv --bounding-set=-all --inh-caps=-all --no-new-privs` drops every capability before the step starts, so the namespace's root cannot unmount a cover and reach a hidden folder again.
 
