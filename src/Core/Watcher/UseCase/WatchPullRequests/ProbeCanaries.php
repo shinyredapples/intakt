@@ -38,11 +38,7 @@ final readonly class ProbeCanaries
     public function afterMainBoot(BootKey $key, ChangeSource $source): void
     {
         $this->guarded(function () use ($key, $source): void {
-            $failure = $this->failureOf($this->canaryAt(new BootAt($source, $key->main), $key->main, ProbeBudget::forOneReview()));
-
-            if (null !== $failure) {
-                $this->ledger->probePathBrokenAtMain($key, $failure);
-            }
+            $this->mainCanaryFails($key, $source);
         });
     }
 
@@ -59,10 +55,26 @@ final readonly class ProbeCanaries
 
             $this->ledger->probesUnavailable($project->name, $green, $failure);
 
-            if ($this->pathBroken($main, $head)) {
+            if ($this->pathBroken($project->source, $main, $head)) {
                 $this->ledger->probePathBrokenAtHead($project->name, $green, $failure);
             }
         });
+    }
+
+    // Recorded either way, so a head compares with the stored result instead of running main's canary again.
+    private function mainCanaryFails(BootKey $key, ChangeSource $source): bool
+    {
+        $failure = $this->failureOf($this->canaryAt(new BootAt($source, $key->main), $key->main, ProbeBudget::forOneReview()));
+
+        if (null === $failure) {
+            $this->ledger->mainCanaryPassed($key);
+
+            return false;
+        }
+
+        $this->ledger->probePathBrokenAtMain($key, $failure);
+
+        return true;
     }
 
     private function canaryAt(BootAt $at, CommitId $harness, ProbeBudget $budget): ProbeOutcome
@@ -98,13 +110,13 @@ final readonly class ProbeCanaries
         }
     }
 
-    // Compared with the canary main ran after its stored boot pass, because a head can break its own probe path (its test bootstrap, its own lock file), which marks its probes unavailable but is no fault of the tools; main's canary is not run again, because its pass may come from the store.
-    private function pathBroken(BootKey $main, ProbeOutcome $head): bool
+    // Compared with the canary main ran after its stored boot pass, because a head can break its own probe path (its test bootstrap, its own lock file), which marks its probes unavailable but is no fault of the tools; main's canary runs again only when none is stored for that main and tool fingerprint, as for a pass stored by a worker that stopped before its canary.
+    private function pathBroken(ChangeSource $source, BootKey $main, ProbeOutcome $head): bool
     {
         return match ($head->state) {
             ProbeState::MainLockFailed => true,
             ProbeState::HeadLockFailed => false,
-            default => $this->ledger->mainCanaryFailed($main),
+            default => $this->ledger->mainCanaryFailed($main) ?? $this->mainCanaryFails($main, $source),
         };
     }
 }

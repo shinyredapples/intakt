@@ -287,6 +287,27 @@ final class BootGateTest extends KernelTestCase
         self::assertSame([], $this->linesOf(LedgerEventKind::ProbePathBroken));
     }
 
+    public function testAFailedHeadCanaryRunsMainsCanaryOnceWhenNoneIsStoredForMainsCachedPass(): void
+    {
+        $this->gate()->admit($this->project(), $this->green());
+        $this->ledger = new DashboardLedger();
+        $this->asked = [];
+        $this->headCanary = ProbeOutcome::ran(1, "the instance did not answer\nexit code: 1\n");
+        $this->mainCanary = $this->headCanary;
+
+        $this->gate()->admit($this->project(), $this->green());
+
+        self::assertCount(1, $this->canariesAt(str_repeat('f', 40)));
+        self::assertCount(2, $this->linesOf(LedgerEventKind::ProbePathBroken));
+    }
+
+    public function testMainsCanaryThatPassedIsStoredWithItsBootKey(): void
+    {
+        $this->gate()->admit($this->project(), $this->green());
+
+        self::assertSame([['project' => 'alpha', 'main' => str_repeat('f', 40), 'tool_fingerprint' => BootGate::TOOL_FINGERPRINT]], $this->linesOf(LedgerEventKind::MainCanaryPassed));
+    }
+
     public function testMainsFailedCanaryOfAnotherToolFingerprintRaisesNoAlertForAHead(): void
     {
         new WatcherLedger($this->ledger)->probePathBrokenAtMain(new BootKey('alpha', new CommitId(str_repeat('f', 40)), 'boot-tools-0'), 'an older tool failed');
@@ -381,7 +402,8 @@ final class BootGateTest extends KernelTestCase
         $this->ledger = $refusing;
 
         self::assertTrue($this->gate()->admit($this->project(), $this->green())->startsRound());
-        self::assertLoggedError('error', 'The probe canary could not be recorded, so the review goes on without it.');
+        // Twice: main's canary that passed and the head's that failed, each refused.
+        self::assertLoggedErrors(2, 'The probe canary could not be recorded, so the review goes on without it.');
     }
 
     public function testTheWatchersGateInTheContainerIsTheBootGate(): void

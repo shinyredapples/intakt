@@ -136,20 +136,27 @@ final readonly class WatcherLedger
         $this->append(LedgerEventKind::ProbePathBroken, ['project' => $key->project, 'main' => $key->main->hash, 'tool_fingerprint' => $key->toolFingerprint, 'reason' => $reason]);
     }
 
-    // Read from main's own alert, because main's canary runs once after the boot pass that is stored, and a head that reads the stored pass must compare with that canary's result.
-    public function mainCanaryFailed(BootKey $key): bool
+    // Keyed like main's boot result and its alert, so a head tells a canary of main that passed from one that never ran.
+    public function mainCanaryPassed(BootKey $key): void
     {
-        $lines = $this->ledger->readOfKindsMentioning(new Mentions('"main":'.json_encode($key->main->hash, JSON_THROW_ON_ERROR)), LedgerEventKind::ProbePathBroken);
+        $this->append(LedgerEventKind::MainCanaryPassed, ['project' => $key->project, 'main' => $key->main->hash, 'tool_fingerprint' => $key->toolFingerprint]);
+    }
+
+    // Read from main's own lines (its alert or its pass), because main's canary runs once after the boot pass that is stored, and a head that reads the stored pass must compare with that canary's result; null when no canary of that main and tool fingerprint is stored, as for a pass stored before the canary ran.
+    public function mainCanaryFailed(BootKey $key): ?bool
+    {
+        $lines = $this->ledger->readOfKindsMentioning(new Mentions('"main":'.json_encode($key->main->hash, JSON_THROW_ON_ERROR)), LedgerEventKind::ProbePathBroken, LedgerEventKind::MainCanaryPassed);
+        $failed = null;
 
         foreach ($lines as $line) {
             $fields = PayloadFields::of($line);
 
             if ($fields->lacks('change') && $key->project === $fields->text('project') && $key->main->hash === $fields->text('main') && $key->toolFingerprint === $fields->text('tool_fingerprint')) {
-                return true;
+                $failed = true === $failed || LedgerEventKind::ProbePathBroken === $line->event->kind;
             }
         }
 
-        return false;
+        return $failed;
     }
 
     // Raised from a head's canary only when main's canary failed too or the install failed on main's lock file, because otherwise the head may have broken its own path.
