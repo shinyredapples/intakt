@@ -11,7 +11,7 @@ use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 
-// Answers every canary with its known line, for the tests whose subject is the boot gate's other steps.
+// Every canary passes, so the tests whose subject is another step of the boot gate record no probe line.
 final class PassingCanaryBus implements MessageBusInterface
 {
     #[Override]

@@ -6,11 +6,11 @@ namespace Intakt\Plugin\LocalGitForge\UseCase\RunProbe;
 
 use Intakt\Core\Review\Contract\ProbeFile;
 use Intakt\Core\Review\Contract\ProbeOutcome;
+use Intakt\Core\Review\Contract\ProbeState;
 use Intakt\Core\Review\Contract\RunProbe;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\FileNotFoundAtHead;
 use Intakt\Plugin\LocalGitForge\Infrastructure\CommitSnapshots;
-use Intakt\Plugin\LocalGitForge\Infrastructure\ComposerInstall;
 use Intakt\Plugin\LocalGitForge\Infrastructure\InstallEnd;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Symfony\Component\Process\Process;
@@ -49,17 +49,22 @@ final readonly class ProbeRun
                 return ProbeOutcome::pathBroken($harness);
             }
 
-            $mainsLock = $this->lockAt($forge, $run->at->commit) === $this->lockAt($forge, $run->harness);
+            $lockFailure = $this->lockAt($forge, $run->at->commit) === $this->lockAt($forge, $run->harness) ? ProbeState::MainLockFailed : ProbeState::HeadLockFailed;
 
-            return $this->snapshots->withSnapshotOf($forge, $run->at->commit, fn (string $snapshot): ProbeOutcome => $this->probeIn($snapshot, $harness, $run->probe, $mainsLock));
+            return $this->snapshots->withSnapshotOf(
+                $forge,
+                $run->at->commit,
+                fn (string $snapshot): ProbeOutcome => $this->installFailureIn($snapshot, $lockFailure) ?? $this->placedAndRunIn($snapshot, $harness, $run->probe),
+            );
             // Boundary: turns any failure of the probe step into a broken path, so the caller records it instead of failing with it.
         } catch (Throwable $crash) {
             return ProbeOutcome::pathBroken($crash->getMessage());
         }
     }
 
+    // The content of each harness file, or the reason it cannot be placed.
     /**
-     * @return array<string, string>|string the content of each harness file, or why it cannot be placed
+     * @return array<string, string>|string
      */
     private function harnessAt(LocalGitForge $forge, CommitId $harness): array|string
     {
@@ -89,17 +94,29 @@ final readonly class ProbeRun
         }
     }
 
-    /**
-     * @param array<string, string> $harness
-     */
-    private function probeIn(string $snapshot, array $harness, ProbeFile $probe, bool $mainsLock): ProbeOutcome
+    // A composer that cannot run is the step's fault whatever the lock; a failed install is told apart by whose lock it used.
+    private function installFailureIn(string $snapshot, ProbeState $lockFailure): ?ProbeOutcome
     {
         $install = $this->snapshots->install($snapshot, $this->installSeconds);
 
-        if (InstallEnd::Installed !== $install->end) {
-            return $this->installFailed($install, $mainsLock);
-        }
+        return match ($install->end) {
+            InstallEnd::Installed => null,
+            InstallEnd::CouldNotRun => ProbeOutcome::pathBroken('composer could not run: '.$install->errorOutput),
+            InstallEnd::TimedOut => $this->lockFailed($lockFailure, sprintf('composer install passed its time limit of %d seconds.', $this->installSeconds)),
+            InstallEnd::Failed => $this->lockFailed($lockFailure, 'composer install failed: '.$install->errorOutput),
+        };
+    }
 
+    private function lockFailed(ProbeState $lockFailure, string $reason): ProbeOutcome
+    {
+        return ProbeState::MainLockFailed === $lockFailure ? ProbeOutcome::mainLockFailed($reason) : ProbeOutcome::headLockFailed($reason);
+    }
+
+    /**
+     * @param array<string, string> $harness
+     */
+    private function placedAndRunIn(string $snapshot, array $harness, ProbeFile $probe): ProbeOutcome
+    {
         foreach ([dirname(self::HARNESS[0]), ProbeFile::FOLDER] as $folder) {
             if (!$this->snapshots->hasPlainFolder($snapshot, $folder)) {
                 return ProbeOutcome::pathBroken(sprintf('The commit has a %s that is not a plain folder, so the probe cannot be placed in it.', $folder));
@@ -113,22 +130,6 @@ final readonly class ProbeRun
         $this->snapshots->place($snapshot, $probe->path(), $probe->content);
 
         return $this->ranIn($snapshot, $probe);
-    }
-
-    // A composer that cannot run is the step's fault whatever the lock; a failed install is told apart by whose lock it used.
-    private function installFailed(ComposerInstall $install, bool $mainsLock): ProbeOutcome
-    {
-        $reason = match ($install->end) {
-            InstallEnd::TimedOut => sprintf('composer install passed its time limit of %d seconds.', $this->installSeconds),
-            InstallEnd::CouldNotRun => 'composer could not run: '.$install->errorOutput,
-            default => 'composer install failed: '.$install->errorOutput,
-        };
-
-        return match (true) {
-            InstallEnd::CouldNotRun === $install->end => ProbeOutcome::pathBroken($reason),
-            $mainsLock => ProbeOutcome::mainLockFailed($reason),
-            default => ProbeOutcome::headLockFailed($reason),
-        };
     }
 
     private function ranIn(string $snapshot, ProbeFile $probe): ProbeOutcome

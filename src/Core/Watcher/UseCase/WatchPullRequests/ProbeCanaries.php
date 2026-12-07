@@ -81,19 +81,6 @@ final readonly class ProbeCanaries
         });
     }
 
-    /**
-     * @param Closure(): void $work
-     */
-    private function guarded(Closure $work): void
-    {
-        try {
-            $work();
-            // Boundary: logs a canary that could not be recorded and lets the review go on, because the canary only serves the review and must never stop it.
-        } catch (Throwable $failure) {
-            $this->logger->error('The probe canary could not be recorded, so the review goes on without it.', ['exception' => $failure]);
-        }
-    }
-
     private function canaryAt(BootAt $at, CommitId $harness): ProbeOutcome
     {
         try {
@@ -116,6 +103,19 @@ final readonly class ProbeCanaries
         };
 
         return null === $failure ? null : $this->redactor->redact(mb_scrub($failure, 'UTF-8'));
+    }
+
+    /**
+     * @param Closure(): void $work
+     */
+    private function guarded(Closure $work): void
+    {
+        try {
+            $work();
+            // Boundary: logs a canary that could not be recorded and lets the review go on, because the canary only serves the review and must never stop it.
+        } catch (Throwable $failure) {
+            $this->logger->error('The probe canary could not be recorded, so the review goes on without it.', ['exception' => $failure]);
+        }
     }
 
     // Compared with main's canary, because a head can break its own probe path (its test bootstrap, its own lock file), which marks its probes unavailable but is no fault of the tools.

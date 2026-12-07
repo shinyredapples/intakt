@@ -431,7 +431,7 @@ final class BootGateTest extends KernelTestCase
     }
 
     /**
-     * @return list<array<string, mixed>>
+     * @return list<array<mixed>>
      */
     private function linesOf(LedgerEventKind $kind): array
     {

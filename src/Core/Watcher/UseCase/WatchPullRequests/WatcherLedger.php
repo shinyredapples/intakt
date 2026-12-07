@@ -129,13 +129,13 @@ final readonly class WatcherLedger
         $this->append(LedgerEventKind::ProbesUnavailable, $this->headOf($project, $green) + ['reason' => $reason]);
     }
 
-    // The infrastructure alert of a probe path that does not run main's own canary.
+    // An infrastructure alert when main's own canary fails, because then the probe path is broken for every head of the project.
     public function probePathBrokenAtMain(BootKey $key, string $reason): void
     {
         $this->append(LedgerEventKind::ProbePathBroken, ['project' => $key->project, 'main' => $key->main->hash, 'reason' => $reason]);
     }
 
-    // The infrastructure alert raised from a head's canary: main's canary does not pass either, or the install failed on a lock file the head shares with main.
+    // Raised from a head's canary only when main's canary fails too or the install failed on main's lock file, because otherwise the head may have broken its own path.
     public function probePathBrokenAtHead(string $project, HeadDecision $green, string $reason): void
     {
         $this->append(LedgerEventKind::ProbePathBroken, $this->headOf($project, $green) + ['reason' => $reason]);

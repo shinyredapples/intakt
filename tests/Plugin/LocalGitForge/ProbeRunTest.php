@@ -49,7 +49,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(RunProbe::class)]
 final class ProbeRunTest extends TestCase
 {
-    // Stands in for bin/probe as its contract reads: runs the probe file, prints its output, ends with the exit code line and exits with the probe's status.
+    // A stand-in that keeps the contract of bin/probe (output, then the exit code line), so a test needs no namespaces and can tell main's bin/probe from the head's.
     private const string PROBE_HARNESS = <<<'PHP_WRAP'
     <?php
     passthru(escapeshellarg(PHP_BINARY).' '.escapeshellarg($argv[1]), $code);
