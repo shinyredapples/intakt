@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\LocalGitForge\UseCase\BootHead;
 
+use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Job\Contract\EgressHosts;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobCommand;
@@ -17,6 +18,7 @@ use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Review\Contract\BootAt;
 use Intakt\Core\Review\Contract\BootOutcome;
 use Intakt\Core\Review\Contract\ChangeSource;
+use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
@@ -43,16 +45,21 @@ final readonly class InstanceBoot
     // Exact lines, as bin/probe accepts them, because a ready line with any other key or mode is outside the contract of bin/instance.
     private const array READY_LINES = ['{"status":"ready"}', '{"status":"ready","mode":"worker"}'];
 
+    /**
+     * @param array<string, string> $images
+     */
     public function __construct(
         private JobRunner $jobs,
+        private ContainerEngine $engine,
         private Filesystem $filesystem,
-        #[Autowire('%env(INTAKT_BOOT_JOB_IMAGE)%')]
-        private string $image,
+        // The project's review job image, built by intakt:job:build-image from the project's own sources with its PHP, so the commit boots at the project's version without an image of its own.
+        #[Autowire(param: ReviewServices::JOB_IMAGES)]
+        private array $images,
         #[Autowire('%kernel.project_dir%/docker/job/boot.sh')]
         private string $script,
-        // Under the project folder like the jobs' output directories, because the engine mounts host paths.
-        #[Autowire('%kernel.project_dir%/var/prompts')]
-        private string $harnessFolder,
+        // Under the project folder like the jobs' output directories and review clones, because the engine resolves a mount's source on its own host, where the install's temporary directory may not exist.
+        #[Autowire('%kernel.project_dir%/var/boot-inputs')]
+        private string $inputs,
         private int $installSeconds = 600,
         private int $bootSeconds = 180,
     ) {
@@ -61,11 +68,18 @@ final readonly class InstanceBoot
     // Every failure of the step itself is a crash outcome, because a boot step that throws would stop the review it only gates.
     public function of(BootAt $target, CommitId $harness): BootOutcome
     {
-        if ('' === $this->image) {
-            return BootOutcome::crashed('No boot job image is set (INTAKT_BOOT_JOB_IMAGE), so the head cannot boot in a job container.');
-        }
-
         try {
+            $image = $this->imageFor($target->project);
+
+            if (null === $image) {
+                return BootOutcome::crashed(sprintf('The project "%s" has no review job image (review_job.image), so its commits cannot boot in a job container.', $target->project));
+            }
+
+            // Checked inside the boundary, because an engine variable with an unknown value throws.
+            if (!$this->engine->isConfigured()) {
+                return BootOutcome::crashed(sprintf('%s is empty, so no commit can boot in a job container.', ContainerEngine::VARIABLE));
+            }
+
             $forge = $this->forgeFor($target->source);
             $instance = $forge->fileAt($harness, self::HARNESS);
 
@@ -76,7 +90,7 @@ final readonly class InstanceBoot
 
             return $forge->withSnapshotOf(
                 $target->commit,
-                fn (string $snapshot): BootOutcome => $this->bootIn($snapshot, $instance->content, $target->commit),
+                fn (string $snapshot): BootOutcome => $this->bootIn($image, $snapshot, $instance->content, $target->commit),
             );
             // Boundary: turns any crash of the boot into a crashed outcome, so the caller records it instead of failing with it.
         } catch (Throwable $crash) {
@@ -84,35 +98,45 @@ final readonly class InstanceBoot
         }
     }
 
+    private function imageFor(string $project): ?string
+    {
+        $image = $this->images[$project] ?? '';
+
+        return '' === $image ? null : $image;
+    }
+
     private function forgeFor(ChangeSource $source): LocalGitForge
     {
         return new LocalGitForge(LocalRepository::existingAt($source->repository, $source->base), new NameStatusParser());
     }
 
-    private function bootIn(string $snapshot, string $harness, CommitId $commit): BootOutcome
+    // The forge's snapshot lives in the temporary directory, so it is copied with the harness into a folder of its own under the project folder, removed after the job whatever its outcome.
+    private function bootIn(string $image, string $snapshot, string $harness, CommitId $commit): BootOutcome
     {
         $id = new JobId(sprintf('boot-%s-%s', substr($commit->hash, 0, 12), bin2hex(random_bytes(4))));
-        $file = $this->harnessFolder.'/'.$id->value.'-instance';
-        $this->filesystem->dumpFile($file, $harness);
+        $folder = $this->inputs.'/'.$id->value;
 
         try {
-            $result = $this->jobs->run($this->specOf($id, $snapshot, $file));
+            $this->filesystem->mkdir($folder, 0o700);
+            $this->filesystem->mirror($snapshot, $folder.'/snapshot');
+            $this->filesystem->dumpFile($folder.'/instance', $harness);
+            $result = $this->jobs->run($this->specOf($id, $image, $folder));
         } finally {
-            $this->filesystem->remove($file);
+            $this->filesystem->remove($folder);
         }
 
         return $this->outcomeOf($result);
     }
 
-    private function specOf(JobId $id, string $snapshot, string $harnessFile): JobSpec
+    private function specOf(JobId $id, string $image, string $folder): JobSpec
     {
         $command = new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->script), 'intakt-boot', self::SNAPSHOT, self::HARNESS_INPUT, (string) $this->installSeconds, (string) $this->bootSeconds);
 
         return new JobSpec(
             $id,
-            $this->image,
+            $image,
             $command,
-            [new JobInput((string) realpath($snapshot), self::SNAPSHOT), new JobInput((string) realpath($harnessFile), self::HARNESS_INPUT)],
+            [new JobInput((string) realpath($folder.'/snapshot'), self::SNAPSHOT), new JobInput((string) realpath($folder.'/instance'), self::HARNESS_INPUT)],
             new JobLimits(self::MEMORY_BYTES, self::CPUS, $this->installSeconds + $this->bootSeconds + self::GRACE_SECONDS),
             JobEgress::to(new EgressHosts(...self::REGISTRY_HOSTS)),
         );

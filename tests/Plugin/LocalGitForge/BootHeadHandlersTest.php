@@ -6,6 +6,7 @@ namespace Intakt\Tests\Plugin\LocalGitForge;
 
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Review\Contract\BootAt;
 use Intakt\Core\Review\Contract\BootHarness;
 use Intakt\Core\Review\Contract\BootHarnessAtMain;
@@ -33,6 +34,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(MainCommitHandler::class)]
 #[UsesClass(MainCommit::class)]
 #[UsesClass(BootAt::class)]
+#[UsesClass(ContainerEngine::class)]
 #[UsesClass(BootHarness::class)]
 #[UsesClass(BootHarnessAtMain::class)]
 #[UsesClass(BootOutcome::class)]
@@ -82,7 +84,7 @@ final class BootHeadHandlersTest extends TestCase
         $this->repository->commitFile('composer.json', '{"name": "intakt-test/boot"}');
         $this->main = new CommitId($this->repository->commitFile('bin/instance', self::FAILING));
         $this->repository->checkoutNewBranch('feature');
-        $this->head = new BootAt(new ChangeSource($this->repository->path, 'main'), new CommitId($this->repository->commitFile('bin/instance', self::READY)));
+        $this->head = new BootAt('alpha', new ChangeSource($this->repository->path, 'main'), new CommitId($this->repository->commitFile('bin/instance', self::READY)));
     }
 
     protected function tearDown(): void
@@ -93,6 +95,6 @@ final class BootHeadHandlersTest extends TestCase
 
     private function boot(RecordingBootJobs $jobs): InstanceBoot
     {
-        return new InstanceBoot($jobs, new Filesystem(), 'registry.example/boot:1', dirname(__DIR__, 3).'/docker/job/boot.sh', $this->repository->path.'-inputs');
+        return new InstanceBoot($jobs, new ContainerEngine('docker'), new Filesystem(), ['alpha' => 'intakt-job/alpha:review'], dirname(__DIR__, 3).'/docker/job/boot.sh', $this->repository->path.'-inputs');
     }
 }

@@ -69,7 +69,7 @@ final readonly class BootResults
             return $outcome;
         }
 
-        $outcome = $this->safe($this->boot(new BootHarness(new BootAt($source, $key->main))));
+        $outcome = $this->safe($this->boot(new BootHarness(new BootAt($key->project, $source, $key->main))));
         $kept = $this->remember($key, $outcome, $stored);
         $this->record($key, $outcome);
 

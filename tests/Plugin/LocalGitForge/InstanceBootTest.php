@@ -6,6 +6,7 @@ namespace Intakt\Tests\Plugin\LocalGitForge;
 
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Job\Contract\EgressHosts;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobCommand;
@@ -41,6 +42,7 @@ use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(InstanceBoot::class)]
 #[UsesClass(BootAt::class)]
+#[UsesClass(ContainerEngine::class)]
 #[UsesClass(EgressHosts::class)]
 #[UsesClass(JobCommand::class)]
 #[UsesClass(JobEgress::class)]
@@ -114,7 +116,7 @@ final class InstanceBootTest extends TestCase
         $this->bootWith($jobs, $head);
 
         $spec = $jobs->specs[0];
-        self::assertSame('registry.example/boot:1', $spec->image);
+        self::assertSame('intakt-job/alpha:review', $spec->image);
         self::assertSame(['/input/snapshot', '/input/instance'], array_map(static fn (JobInput $input): string => $input->containerPath, $spec->inputs));
         self::assertSame(['repo.packagist.org', 'packagist.org', 'api.github.com', 'codeload.github.com', 'github.com'], [...$spec->egress->hosts]);
         self::assertSame(600 + 180 + 60, $spec->limits->seconds);
@@ -272,15 +274,61 @@ final class InstanceBootTest extends TestCase
         self::assertSame(BootState::Crashed, $outcome->state);
     }
 
-    public function testAnImageThatIsNotSetIsACrashWithoutStartingAJob(): void
+    public function testAProjectWithAReviewJobImageBootsInItWithoutABootSettingOfItsOwn(): void
     {
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
         $jobs = RecordingBootJobs::booted('{"status":"ready"}');
 
-        $outcome = $this->bootWith($jobs, $head, '');
+        $outcome = $this->boot($jobs, ['alpha' => 'intakt-job/alpha:review'])->of($this->at($head), $this->main);
+
+        self::assertSame(BootState::Booted, $outcome->state, $outcome->reason);
+        self::assertSame(['intakt-job/alpha:review'], array_map(static fn (JobSpec $spec): string => $spec->image, $jobs->specs));
+    }
+
+    public function testAProjectWithoutAReviewJobImageIsACrashWithoutStartingAJob(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $jobs = RecordingBootJobs::booted('{"status":"ready"}');
+
+        $outcome = $this->boot($jobs, ['beta' => 'intakt-job/beta:review'])->of($this->at($head), $this->main);
+
+        self::assertSame([BootState::Crashed, 'The project "alpha" has no review job image (review_job.image), so its commits cannot boot in a job container.'], [$outcome->state, $outcome->reason]);
+        self::assertSame([], $jobs->specs);
+    }
+
+    public function testAnInstallWithoutAContainerEngineIsACrashWithoutStartingAJob(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $jobs = RecordingBootJobs::booted('{"status":"ready"}');
+
+        $outcome = $this->boot($jobs, engine: '')->of($this->at($head), $this->main);
+
+        self::assertSame([BootState::Crashed, 'INTAKT_CONTAINER_ENGINE is empty, so no commit can boot in a job container.'], [$outcome->state, $outcome->reason]);
+        self::assertSame([], $jobs->specs);
+    }
+
+    public function testAnEngineSettingItDoesNotKnowIsACrashRatherThanAnException(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $jobs = RecordingBootJobs::booted('{"status":"ready"}');
+
+        $outcome = $this->boot($jobs, engine: 'podman')->of($this->at($head), $this->main);
 
         self::assertSame(BootState::Crashed, $outcome->state);
+        self::assertStringContainsString('INTAKT_CONTAINER_ENGINE is "podman"', $outcome->reason);
         self::assertSame([], $jobs->specs);
+    }
+
+    public function testTheJobsInputsAreStagedUnderTheInputsFolderNotInTheTemporaryDirectory(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $jobs = RecordingBootJobs::booted('{"status":"ready"}');
+
+        $this->bootWith($jobs, $head);
+
+        foreach ($jobs->specs[0]->inputs as $input) {
+            self::assertStringStartsWith((string) realpath($this->inputs).'/boot-', $input->hostPath);
+        }
     }
 
     public function testTheHarnessFileOfTheJobIsRemovedAfterTheBootWhateverItsOutcome(): void
@@ -329,7 +377,7 @@ final class InstanceBootTest extends TestCase
 
     public function testAMissingRepositoryIsACrashRatherThanAnException(): void
     {
-        $target = new BootAt(new ChangeSource($this->repository->path.'-missing', 'main'), $this->main);
+        $target = new BootAt('alpha', new ChangeSource($this->repository->path.'-missing', 'main'), $this->main);
 
         $outcome = $this->boot(RecordingBootJobs::booted('{"status":"ready"}'))->of($target, $this->main);
 
@@ -362,18 +410,21 @@ final class InstanceBootTest extends TestCase
         $this->repository->remove();
     }
 
-    private function bootWith(RecordingBootJobs $jobs, string $head, string $image = 'registry.example/boot:1'): BootOutcome
+    private function bootWith(RecordingBootJobs $jobs, string $head): BootOutcome
     {
-        return $this->boot($jobs, $image)->of($this->at($head), $this->main);
+        return $this->boot($jobs)->of($this->at($head), $this->main);
     }
 
-    private function boot(RecordingBootJobs $jobs, string $image = 'registry.example/boot:1'): InstanceBoot
+    /**
+     * @param array<string, string> $images
+     */
+    private function boot(RecordingBootJobs $jobs, array $images = ['alpha' => 'intakt-job/alpha:review'], string $engine = 'docker'): InstanceBoot
     {
-        return new InstanceBoot($jobs, new Filesystem(), $image, dirname(__DIR__, 3).'/docker/job/boot.sh', $this->inputs);
+        return new InstanceBoot($jobs, new ContainerEngine($engine), new Filesystem(), $images, dirname(__DIR__, 3).'/docker/job/boot.sh', $this->inputs);
     }
 
     private function at(string $head): BootAt
     {
-        return new BootAt(new ChangeSource($this->repository->path, 'main'), new CommitId($head));
+        return new BootAt('alpha', new ChangeSource($this->repository->path, 'main'), new CommitId($head));
     }
 }

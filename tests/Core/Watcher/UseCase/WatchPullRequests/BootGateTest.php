@@ -78,6 +78,8 @@ final class BootGateTest extends KernelTestCase
     private BootOutcome $head;
     private CommitId|string $mainCommit;
     private bool $busDown = false;
+    /** @var array<string, string> */
+    private array $images = ['alpha' => 'intakt-job/alpha:review'];
     private bool $authorTrusted = true;
     private bool $trustCheckDown = false;
     private Ledger $ledger;
@@ -209,6 +211,25 @@ final class BootGateTest extends KernelTestCase
         self::assertLoggedError('error', 'The boot gate failed, so the review starts without it.');
     }
 
+    public function testMainsResultKeptForAnotherJobImageIsNotReusedSoMainBootsAgainInTheNewImage(): void
+    {
+        $this->gate()->admit($this->project(), $this->green());
+        $this->images = ['alpha' => 'intakt-job/alpha:review-2'];
+
+        $this->gate()->admit($this->project(), $this->green());
+
+        self::assertCount(2, array_filter($this->asked, static fn (object $query): bool => $query instanceof BootHarness));
+    }
+
+    public function testMainsResultKeptForTheSameJobImageIsReusedWithoutBootingMainAgain(): void
+    {
+        $this->gate()->admit($this->project(), $this->green());
+
+        $this->gate()->admit($this->project(), $this->green());
+
+        self::assertCount(1, array_filter($this->asked, static fn (object $query): bool => $query instanceof BootHarness));
+    }
+
     public function testTheWatchersGateInTheContainerIsTheBootGate(): void
     {
         self::assertInstanceOf(BootGate::class, self::getContainer()->get(HeadGate::class));
@@ -253,7 +274,7 @@ final class BootGateTest extends KernelTestCase
         $logger = new RecordingLogger(LogRecords::ofThisRun() ?? self::fail('No log records.'));
         $results = new BootResults($bus, $this->entities, new MockClock('2026-11-13T10:00:00+00:00'), new WatcherLedger(new DashboardLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore()));
 
-        return new BootGate($bus, $this->authors(), $results, new WatcherLedger($this->ledger), $logger);
+        return new BootGate($bus, $this->authors(), $results, new WatcherLedger($this->ledger), $logger, $this->images);
     }
 
     private function answer(object $query): CommitId|BootOutcome|string

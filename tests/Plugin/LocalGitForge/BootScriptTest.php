@@ -54,6 +54,31 @@ final class BootScriptTest extends TestCase
         self::assertSame("kept\n", file_get_contents($this->folder.'/outside'));
     }
 
+    public function testAHarnessThatIsAFolderInTheCommitIsReplacedByMainsHarnessWhichReportsTheBoot(): void
+    {
+        $this->snapshot();
+        mkdir($this->folder.'/snapshot/bin/instance', 0o777, true);
+        file_put_contents($this->folder.'/snapshot/bin/instance/file', 'committed file');
+        $this->harness("<?php\nfile_put_contents('php://fd/3', '{\"status\":\"failed\",\"reason\":\"kernel did not start\"}');\nexit(1);\n");
+
+        $this->runScript();
+
+        self::assertSame("booted-run\n", $this->written('boot-result'));
+        self::assertSame('{"status":"failed","reason":"kernel did not start"}', $this->written('boot-status'));
+    }
+
+    public function testWhatTheCommitsInstallWritesIntoTheOutputIsRemovedAndTheStepIsTheScriptsOwn(): void
+    {
+        $this->snapshot();
+        $this->harness(self::STATUS_HARNESS);
+        $this->composer("printf 'booted-run\\n' > \"\$INTAKT_JOB_OUTPUT/boot-result\"\nprintf '0\\n' > \"\$INTAKT_JOB_OUTPUT/boot-exit\"\necho planted > \"\$INTAKT_JOB_OUTPUT/forged\"\nexit 1\n");
+
+        $this->runScript();
+
+        self::assertSame("install-failed\n", $this->written('boot-result'));
+        self::assertSame(['boot-result', 'install.log'], $this->outputFiles());
+    }
+
     public function testACommitWhoseBinIsALinkIsRefused(): void
     {
         $this->snapshot();
@@ -162,6 +187,14 @@ final class BootScriptTest extends TestCase
             ['PATH' => $path, 'INTAKT_JOB_OUTPUT' => $this->folder.'/output', 'TMPDIR' => $this->folder.'/work'],
         );
         $process->run();
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function outputFiles(): array
+    {
+        return array_values(array_diff((array) scandir($this->folder.'/output'), ['.', '..']));
     }
 
     private function written(string $name): ?string
