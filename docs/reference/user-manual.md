@@ -34,7 +34,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
 
   Work that waits for CI, whose CI failed, that waits for a CI runner or to be merged does not count, so Developers will not wait while no review is due. Work being reviewed will count once reviews take work from the review lane, and until the planned urgent exception exists an urgent build waits too ([The build lane](../architecture/lanes.md)).
 - Holding a project's new tasks at its limit on open pull requests when a build slot is filled; reworks and merges of main still start (see [The in-flight limit](#the-in-flight-limit)).
-- A queue for the review lane is planned: its store exists as code, one pushed head per project and change, and a step that puts a head whose CI is pending or unreadable back to look again 30 seconds later, without taking a review slot. Nothing calls it yet, so the watcher still starts reviews as before (see [The review lane's queue](../architecture/lanes.md#the-review-lanes-queue)).
+- A queue for the review lane is planned: its store exists as code, one pushed head per project and change, a step that looks at a head's CI and leaves a head whose CI is pending in the queue without taking a review slot, and a rule that picks heads with finished CI first and admits a head pending for 30 minutes. Nothing calls them yet, so the watcher still starts reviews as before (see [The review lane's queue](../architecture/lanes.md#the-review-lanes-queue)).
 - Looking at projects, reviews, the page of one review and the steps of one task in the browser (see [below](#the-dashboard)); the button that starts the next round of a change is described [below](#the-dashboard)
 - Connecting an agent through MCP: the owner's server answers `list_projects`, `review_status`, `review_verdicts` and `review_act_list`, serves a round's findings, and starts a review of a branch with `start_review` when the owner's token is sent and writes are allowed (see [Connecting an agent through MCP](mcp.md)); starting a review of a pull request is planned
 
@@ -1493,7 +1493,7 @@ A job that runs out of time or memory, or whose tool exits with an error, fails 
 
 A job whose tool exits cleanly without an answer Intakt can read is tried once more in a new job while time is left.
 
-With `INTAKT_CONTAINER_ENGINE` left empty, as on the `docker compose` demo, reviews run inside Intakt as before, with the read-only review tools and without probes. Any other value is refused when a review starts, and the reviewer is recorded as failed.
+With `INTAKT_CONTAINER_ENGINE` left empty, as on the `docker compose` demo, reviews run inside Intakt as before, with the read-only review tools and without probes, and the review's output says so on its `probes:` line ([Reading a verdict](#reading-a-verdict)). Any other value is refused when a review starts, and the reviewer is recorded as failed.
 
 The script a review job runs is `docker/job/review.sh`. Before it starts the reviewer's tool (Claude Code with file reads only, or Codex with its shell and other tools switched off), it checks that the reviewer gets exactly the commit under review and cannot change it:
 
@@ -1729,6 +1729,8 @@ Each `act_list` row is a finding with only the fields the schema lists (`id`, `s
 
 What Intakt keeps about a finding for its own use, such as the evidence or the requirement a reviewer named, is left out. Intakt writes the document with the Symfony Serializer, and its tests check it against [review-output.schema.json](../user/review-output.schema.json), the document's JSON Schema, so a script can rely on that file.
 
+The JSON also has `probes`: `unavailable` on an install with no container engine, `not_yet_built` on one with a container engine set (see the probes line below).
+
 ### Reading a verdict
 
 `intakt:review` ends with the outcome on the first line and an exit code a script can test. The shape is below (an illustration of the format `ReviewReport` prints, not a recorded run; ids, files and numbers differ in every review):
@@ -1737,6 +1739,7 @@ What Intakt keeps about a finding for its own use, such as the evidence or the r
 changes (round 1 counted)
 strong reviewer: changes, 2 findings counted
 standard reviewer: approve, 0 findings counted
+probes: unavailable, no container engine is set, so reviews run inside Intakt with the read-only review tools
 act list: 2 findings counted
 F1 P1 src/Cart.php:42: the discount is applied twice
 judge: the second call only runs for a coupon that is already rejected
@@ -1746,6 +1749,8 @@ cost: 0.0567 USD estimated, prices of 2026-11-13
 ```
 
 - **Every figure says how it came to be.** A short word follows it: `measured` for token counts, which the provider reported; `counted` for the round number, the finding counts and the number of calls, which Intakt counts in its own records; `estimated` for the cost, which is worked out from your price list. On the token line, `counted` follows the calls and `measured` follows the token figures. The review never adds figures of different kinds into one total: the tokens and the cost stay on their own lines, side by side. The JSON names the same kinds under `kinds` (`round`, `findings` and `calls` are `counted`, `tokens` is `measured`, `cost` is `estimated`).
+
+- **The probes line** says that no reviewer ran a probe. With `INTAKT_CONTAINER_ENGINE` left empty, as on the `docker compose` demo, it reads as above, and the JSON has `"probes": "unavailable"`. With any value set it reads `probes: not available yet, an engine value is set but probes are not built yet` (`"not_yet_built"`), also for a value the review refused.
 
 - **The token line** counts every model call of the round, its judge call included. The prompt holds all input tokens, also the ones the provider read from its prompt cache (`cache read`) or wrote to it (`cache write`); each figure above 0 is named in parentheses. A `cached` figure counts the cache tokens the provider does not tell apart: all of them when it reports neither reads nor writes (Claude Code), or, for an Anthropic or Claude Code call that reports a combined cache figure beside reads, writes or both, the part of it beyond them (never below 0), so a line can read `(38000 cache read, 1500 cached)`. A streamed call keeps the input and cache figures the provider reported when the stream began (Anthropic reports them first and only the output tokens at the end), so its prompt is not lost; a figure the provider never reported stays unknown, never 0. The total is always the prompt plus the completion. The dashboard's review page shows the same figures.
 - **The cost line** is what the round's calls cost at the prices you set, in US dollars, to four decimals (`less than 0.0001 USD` when it is above 0 but too small for that), followed by `estimated` and the day of your price list (`prices of 2026-11-13`, or `price date unknown` when you set no `price_date`, and also for a round that made no model call, since nothing was priced). An unknown cost shows no figure, so it carries no `estimated`. When a call used a model you set no price for, also a call that failed before the provider reported any tokens, the line says `cost: unknown, no price for <model>` (naming each such model once) instead of a partial sum or 0. When a call's provider reported no input tokens for it, the line says `cost: unknown` instead of the cost of the output tokens alone (with `, no price for <model>` added when a model also has no price). The dashboard's review page shows the same figure for each round, in its tokens table, and the sum of the rounds in the summary line, with the same `unknown, no price for <model>` wording. On the page, a cost with a figure has the same `prices of 2026-11-13` or `price date unknown` after it, also the round's and the review's cost in the session summary of a running round; the review's cost in the summary line and the "Cost" head of each token table whose cost has a figure carry a small `estimated` label (hover over it to read that it comes from your price list). The page shows the tokens and the cost side by side and never adds them into one total.
@@ -1929,7 +1934,11 @@ Intakt posts the outcome of a review round as one review comment on the pull req
 
 ## Releases
 
-Releases normally come from the [release train](../releasing.md#the-release-train): twice a day it cuts a release from a green `main`, but only when a `feat` or `fix` commit landed since the previous tag. The owner cuts milestone versions by hand. Every release is a signed tag and a GitHub release marked pre-release before `v1.0.0`. `v0.1.0` has hand-written notes; every later release uses generated notes. A pull request from this repository (not from a fork) is labeled `feat`, `fix` or `docs` from the type in its title when it is opened, reopened or its title changes (a new push leaves the label alone, because the label follows the title), so the notes list it under Features, Fixes or Docs; anything else lands under "Other changes". A pull request whose labeling run failed, or that was retitled before this rule reached `main`, can still carry the label of an old title; the person preparing the release then corrects or adds the label by hand. No CHANGELOG file is kept. See [Releasing](../releasing.md).
+Releases normally come from the [release train](../releasing.md#the-release-train): twice a day it cuts a release from a green `main`, but only when a `feat` or `fix` commit landed since the previous tag. The owner cuts milestone versions by hand. Every release is a signed tag and a GitHub release; from `v0.5.0` on it is a full release, not a pre-release. A milestone may get hand-written notes, as `v0.1.0` and `v0.5.0` did; every other release uses generated notes.
+
+A pull request from this repository (not from a fork) is labeled `feat`, `fix` or `docs` from the type in its title when it is opened, reopened or its title changes (a new push leaves the label alone, because the label follows the title), so the notes list it under Features, Fixes or Docs; anything else lands under "Other changes".
+
+A pull request whose labeling run failed, or that was retitled before this rule reached `main`, can still carry the label of an old title; the person preparing the release then corrects or adds the label by hand. No CHANGELOG file is kept. See [Releasing](../releasing.md).
 
 ## The weekly report: the loop's reviews and Intakt's
 
