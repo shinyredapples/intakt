@@ -299,7 +299,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $stop = new Error('interrupted at the hand-off');
         $queue = self::createStub(ReviewLaneQueue::class);
         $queue->method('queue')->willThrowException($stop);
-        $this->handler = $this->handler(reviewLane: $queue);
+        $this->reviewLane = $queue;
+        $this->handler = $this->handler();
         $this->listing->opens('alpha', RecordedForge::change('1', self::RED, '2026-11-02T10:00:30Z'));
 
         try {
@@ -309,6 +310,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
             self::assertSame($stop, $failure);
         }
 
+        $this->reviewLane = null;
         $this->handler = $this->handler();
         $this->tick();
 
@@ -1893,6 +1895,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertTrue(array_any($this->logger->logged, static fn (array $line): bool => 'The boot gate failed, so the review starts without it.' === $line[0]));
     }
 
+    private ?ReviewLaneQueue $reviewLane = null;
+
     protected function setUp(): void
     {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
@@ -2091,7 +2095,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     }
 
     // The waits may go to their own pending heads, so a test can break the wait for a forge pause and nothing else.
-    private function handler(?InstallWideFailures $installWide = null, ?PendingHeads $waits = null, ?PendingHeads $backOffs = null, ?ReviewLaneQueue $reviewLane = null): WatchPullRequestsHandler
+    private function handler(?InstallWideFailures $installWide = null, ?PendingHeads $waits = null, ?PendingHeads $backOffs = null): WatchPullRequestsHandler
     {
         $locks = new LockFactory($this->locks);
         $ledger = new WatcherLedger($this->ledger);
@@ -2120,7 +2124,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses, $this->connectivity);
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses, $this->connectivity);
     }
 
     // Each lookup goes to the stored rounds except one of a change the test made unreadable, because the decisions need one pull request's lookup to fail alone.
