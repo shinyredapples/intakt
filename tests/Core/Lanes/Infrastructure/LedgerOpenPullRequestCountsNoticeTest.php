@@ -57,12 +57,35 @@ final class LedgerOpenPullRequestCountsNoticeTest extends TestCase
         self::assertFalse($this->counts($ledger)->of('alpha')->expiringRoomLiftedTheLimit());
     }
 
+    public function testNoNoticeShowsWhenTheBuildEndsBeforeACountAtTheLimitTakesEffect(): void
+    {
+        $slots = $this->markedSlots();
+        $reads = 0;
+        $ledger = self::createStub(Ledger::class);
+        $ledger->method('newestOfKindAbout')->willReturnCallback(function () use (&$reads, $slots): RecordedEvent {
+            ++$reads;
+            if (1 === $reads) {
+                return $this->recorded('{"open":0}');
+            }
+            self::assertTrue($slots->release(1, 'alpha', 7));
+
+            return $this->recorded('{"open":1}');
+        });
+
+        self::assertFalse(new LedgerOpenPullRequestCounts($ledger, $slots, new NullLogger(), ['alpha' => 1], 1)->of('alpha')->expiringRoomLiftedTheLimit());
+    }
+
     private function recorded(string $payload): RecordedEvent
     {
         return new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, $payload, 'alpha'), new MockClock('2026-12-07 10:00:00 UTC')->now());
     }
 
     private function counts(Ledger $ledger): LedgerOpenPullRequestCounts
+    {
+        return new LedgerOpenPullRequestCounts($ledger, $this->markedSlots(), new NullLogger(), ['alpha' => 1], 1);
+    }
+
+    private function markedSlots(): BuildSlots
     {
         $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
         $connection->executeStatement('CREATE TABLE build_slot (number INTEGER PRIMARY KEY, task INTEGER, project TEXT, branch TEXT, on_expiring_room BOOLEAN NOT NULL DEFAULT 0)');
@@ -73,6 +96,6 @@ final class LedgerOpenPullRequestCountsNoticeTest extends TestCase
         $connection->executeStatement("UPDATE build_slot SET task = 10, project = 'alpha', branch = 'b7' WHERE number = 1");
         $slots->markStartedOnExpiringRoom(1);
 
-        return new LedgerOpenPullRequestCounts($ledger, $slots, new NullLogger(), ['alpha' => 1], 1);
+        return $slots;
     }
 }

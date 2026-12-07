@@ -38,20 +38,18 @@ final readonly class LedgerOpenPullRequestCounts implements OpenPullRequestCount
     public function of(string $project): OpenPullRequests
     {
         $limit = $this->limitOf($project)->heads;
-        $first = $this->openOf($project);
-        if (null === $first) {
+        if (null === $this->openOf($project)) {
             return new OpenPullRequests($limit);
         }
 
-        // The marks are read between two counts and the newer one is shown, so a recount at the limit keeps the notice and no mark is paired with a count older than itself.
-        $builds = $this->slots->startedOnExpiringRoomFor($project);
+        // The newest count is read again and the marks only after it, so a build released before that count took effect never lifts it.
         $newest = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadsInFlightCounted, $project);
         $open = $newest instanceof RecordedEvent ? PayloadFields::of($newest)->number('open') : null;
         if (!$newest instanceof RecordedEvent || null === $open) {
             return new OpenPullRequests($limit);
         }
 
-        return new OpenPullRequests($limit, $open, $newest->recordedAt, $builds);
+        return new OpenPullRequests($limit, $open, $newest->recordedAt, $this->slots->startedOnExpiringRoomFor($project));
     }
 
     // The build slots where the project sets no limit, because every slot may build for one project and a limit below them would leave builders idle.
