@@ -35,10 +35,7 @@ final readonly class CurrentHandOver
         $newestStep = null;
 
         foreach ($this->ledger->readOfKindsMentioning(new Mentions(sprintf('"task":"%d"', $task)), LedgerEventKind::TaskHandedOver, LedgerEventKind::BuildStepEnded) as $recorded) {
-            $payload = PayloadFields::of($recorded);
-
-            // Checked again on the decoded row, because the text match also finds another project's task of the same number.
-            if ($project !== $payload->text('project') || (string) $task !== $payload->text('task')) {
+            if (!$this->isOfTask(PayloadFields::of($recorded), $project, $task)) {
                 continue;
             }
 
@@ -49,15 +46,26 @@ final readonly class CurrentHandOver
                 continue;
             }
 
-            $handOver = HandedOverTask::recordedIn($recorded);
+            $handOver = $this->unlessOvertaken(HandedOverTask::recordedIn($recorded), $newestStep);
 
-            // Skipped when keyed on an older build step than the one before it, because a build recorded without the hand-over lock can land between the step's read and the row's append, and that row belongs to a build already overtaken.
-            if ($handOver instanceof HandedOverTask && (null === $handOver->buildStep || null === $newestStep || $newestStep === $handOver->buildStep)) {
+            if ($handOver instanceof HandedOverTask) {
                 $since[$handOver->key()] = $handOver;
             }
         }
 
         return array_values($since);
+    }
+
+    // Checked again on the decoded row, because the text match also finds another project's task of the same number.
+    private function isOfTask(PayloadFields $payload, string $project, int $task): bool
+    {
+        return $project === $payload->text('project') && (string) $task === $payload->text('task');
+    }
+
+    // Null when keyed on an older build step than the newest one before its row, because a build recorded without the hand-over lock can land between the step's read and the row's append, and that row belongs to a build already overtaken.
+    private function unlessOvertaken(?HandedOverTask $handOver, ?string $newestStep): ?HandedOverTask
+    {
+        return null === $handOver?->buildStep || null === $newestStep || $newestStep === $handOver->buildStep ? $handOver : null;
     }
 
     private function isCompleted(HandedOverTask $handOver): bool

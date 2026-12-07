@@ -48,13 +48,12 @@ final readonly class LedgerHandedOverTasks
     {
         $items = [];
         $keys = [];
-        $steps = [];
 
-        foreach ($events as $recorded) {
+        foreach ($this->withoutOvertaken($events) as $recorded) {
             match ($recorded->event->kind) {
-                LedgerEventKind::TaskHandedOver => $this->withHandOver($items, $keys, $steps, $recorded),
+                LedgerEventKind::TaskHandedOver => $this->withHandOver($items, $keys, $recorded),
                 LedgerEventKind::HandOverCompleted => $this->completed($items, $keys, $recorded),
-                LedgerEventKind::BuildStepEnded => $this->builtAgain($items, $keys, $steps, $recorded),
+                LedgerEventKind::BuildStepEnded => $this->builtAgain($items, $keys, PayloadFields::of($recorded)),
                 default => null,
             };
         }
@@ -62,13 +61,39 @@ final readonly class LedgerHandedOverTasks
         return array_values($items);
     }
 
-    // One item per task until its next build step, because rows written before hand-overs were keyed on the build step can name one build under two keys (#4504, D2). A key seen once stays taken, also after its item left, so a second row of one hand-over never brings it back. A row keyed on an older build step than the task's newest one before it is no item, because that build was overtaken between the step's read and the row's append.
+    // Without a hand-over row keyed on an older build step than the task's newest one before it, because a build recorded without the hand-over lock can land between the step's read and the row's append, and that row belongs to a build already overtaken.
+    /**
+     * @param iterable<RecordedEvent> $events
+     *
+     * @return list<RecordedEvent>
+     */
+    private function withoutOvertaken(iterable $events): array
+    {
+        $kept = [];
+        $steps = [];
+
+        foreach ($events as $recorded) {
+            $fields = PayloadFields::of($recorded);
+            $of = $this->taskOf((string) $fields->text('project'), (string) $fields->text('task'));
+
+            if (LedgerEventKind::BuildStepEnded === $recorded->event->kind) {
+                $steps[$of] = $recorded->id->toRfc4122();
+            } elseif ($this->isOvertaken($recorded, $fields->text('build_step'), $steps[$of] ?? null)) {
+                continue;
+            }
+
+            $kept[] = $recorded;
+        }
+
+        return $kept;
+    }
+
+    // One item per task until its next build step, because rows written before hand-overs were keyed on the build step can name one build under two keys (#4504, D2). A key seen once stays taken, also after its item left, so a second row of one hand-over never brings it back.
     /**
      * @param array<string, HandOverItem> $items
      * @param array<string, ?string>      $keys
-     * @param array<string, string>       $steps
      */
-    private function withHandOver(array &$items, array &$keys, array $steps, RecordedEvent $recorded): void
+    private function withHandOver(array &$items, array &$keys, RecordedEvent $recorded): void
     {
         $key = $recorded->event->subject;
         $fields = PayloadFields::of($recorded);
@@ -81,12 +106,6 @@ final readonly class LedgerHandedOverTasks
         }
 
         $of = $this->taskOf($project, $task);
-        $step = $fields->text('build_step');
-
-        if (null !== $step && isset($steps[$of]) && $steps[$of] !== $step) {
-            return;
-        }
-
         $keys[$key] = $of;
         $items[$of] ??= new HandOverItem($project, (int) $task, $cause, $recorded->recordedAt);
     }
@@ -108,11 +127,9 @@ final readonly class LedgerHandedOverTasks
     /**
      * @param array<string, HandOverItem> $items
      * @param array<string, ?string>      $keys
-     * @param array<string, string>       $steps
      */
-    private function builtAgain(array &$items, array &$keys, array &$steps, RecordedEvent $recorded): void
+    private function builtAgain(array &$items, array &$keys, PayloadFields $step): void
     {
-        $step = PayloadFields::of($recorded);
         $project = $step->text('project');
         $task = $step->text('task');
 
@@ -121,7 +138,6 @@ final readonly class LedgerHandedOverTasks
         }
 
         $of = $this->taskOf($project, $task);
-        $steps[$of] = $recorded->id->toRfc4122();
         unset($items[$of]);
         $keys = array_map(static fn (?string $taskOf): ?string => $of === $taskOf ? null : $taskOf, $keys);
     }
@@ -130,5 +146,10 @@ final readonly class LedgerHandedOverTasks
     private function taskOf(string $project, string $task): string
     {
         return strlen($project).':'.$project.strlen($task).':'.$task;
+    }
+
+    private function isOvertaken(RecordedEvent $recorded, ?string $step, ?string $newest): bool
+    {
+        return LedgerEventKind::TaskHandedOver === $recorded->event->kind && null !== $step && null !== $newest && $newest !== $step;
     }
 }

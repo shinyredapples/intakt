@@ -476,7 +476,7 @@ final class HandOverTaskTest extends TestCase
         return new HandOverTask($ledger, $this->labels, $this->comments, $this->locks, $this->repositories(), new CurrentHandOver($ledger), new NewestBuildStep($ledger));
     }
 
-    // A build step appended right after the given read of the ledger's rows returns its snapshot, as a build recorded without the hand-over lock can be.
+    // Appended after the snapshot of the given read, because build steps are recorded without the hand-over lock and can land while a decision reads the ledger.
     private function ledgerBuildingDuringRead(int $read): Ledger
     {
         $reads = 0;
