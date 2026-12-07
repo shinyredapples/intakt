@@ -9,7 +9,7 @@ use Intakt\Core\Ai\Contract\EveryProviderOut;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ProviderOutage;
 use Intakt\Core\Review\Domain\ReviewerState;
-use Intakt\Core\Review\UseCase\RunReviewRound\DemoProviderBusy;
+use Intakt\Core\Review\Contract\DemoProviderBusy;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerEnd;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLimits;
