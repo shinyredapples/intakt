@@ -46,28 +46,28 @@ final readonly class LivePageRendering
     }
 
     /**
-     * @return array{}|array{hub_mismatch: array{page: string, hub: string, setting: string}}
-     */
-    // The Mercure bundle refuses the subscriber cookie for a hub on another host name than the page (#4489), so no stream source exists for the browser to find the mismatch, and the server says it instead.
-    private function hubMismatchOn(Request $request): array
-    {
-        $hub = Url::parse($this->hub->getPublicUrl());
-        if (null === $hub || strtolower($request->getHost()) === $hub->getAsciiHost()) {
-            return [];
-        }
-
-        $hubHost = $hub->getAsciiHost().(null === $hub->getPort() ? '' : ':'.$hub->getPort());
-
-        return ['hub_mismatch' => ['page' => $request->getHttpHost(), 'hub' => $hubHost, 'setting' => $request->getSchemeAndHttpHost().$hub->getPath()]];
-    }
-
-    /**
      * @return array{exact: list<string>, urlpattern: list<string>}
      */
     // The same grants on every page, because the subscriber cookie is shared by every tab: a list page that granted less would cut off a review tab that reconnects with it.
     public static function listenerGrants(): array
     {
         return ['exact' => [DashboardTopics::SHELL, DashboardTopics::WAITING, DashboardTopics::HISTORY], 'urlpattern' => [MercureRoundUpdates::topicOf(':round'), DashboardTopics::PROJECT_PATTERN]];
+    }
+
+    /**
+     * @return array{}|array{hub_mismatch: array{page: string, hub: string, setting: string}}
+     */
+    // The Mercure bundle refuses the subscriber cookie for a hub on another host name than the page (#4489), so no stream source exists for the browser to find the mismatch, and the server says it instead.
+    private function hubMismatchOn(Request $request): array
+    {
+        $hub = Url::parse($this->hub->getPublicUrl());
+        if (!$hub instanceof Url || strtolower($request->getHost()) === $hub->getAsciiHost()) {
+            return [];
+        }
+
+        $hubHost = $hub->getAsciiHost().(null === $hub->getPort() ? '' : ':'.$hub->getPort());
+
+        return ['hub_mismatch' => ['page' => $request->getHttpHost(), 'hub' => $hubHost, 'setting' => $request->getSchemeAndHttpHost().$hub->getPath()]];
     }
 
     private function flashBagOf(Request $request): FlashBagInterface

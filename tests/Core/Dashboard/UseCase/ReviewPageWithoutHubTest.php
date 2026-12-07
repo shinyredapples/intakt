@@ -251,6 +251,6 @@ final class ReviewPageWithoutHubTest extends DashboardPageTestCase
         self::assertInstanceOf(LedgerReviewPages::class, $reviews);
         self::assertInstanceOf(Environment::class, $twig);
 
-        return new ShowReviewController($reviews, new LivePageRendering($twig, $log, self::createStub(HubInterface::class)),self::createStub(SessionSummaries::class));
+        return new ShowReviewController($reviews, new LivePageRendering($twig, $log, self::createStub(HubInterface::class)), self::createStub(SessionSummaries::class));
     }
 }
