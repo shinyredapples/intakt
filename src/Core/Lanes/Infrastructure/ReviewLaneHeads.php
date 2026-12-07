@@ -153,7 +153,7 @@ final readonly class ReviewLaneHeads
         );
     }
 
-    // Like claimNudge(), for a pull request the read found merged or closed or could not read for good.
+    // Guarded like claimNudge(), because a look that found a run decides about a merged, closed or unread pull request too.
     public function handOverAfterRead(ReviewLaneHead $read, DateTimeImmutable $claimedAt, DateTimeImmutable $at): bool
     {
         return 1 === $this->connection()->executeStatement(

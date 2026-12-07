@@ -363,9 +363,13 @@ The step first records `no_runs_since` (`recordNoRuns()`, only while empty). The
 
 A failed read (`ForgeReadFailed`, `ForgeRateLimited`, `ChangeNotFound`) is logged as a warning and `releaseRead()` empties the claim again, only while it is this turn's, so it neither nudges nor hands over and the next look reads again.
 
-Failed reads are bounded by `MissedCiStart::READS_GIVE_UP_AFTER_SECONDS` (1800, 30 minutes since `no_runs_since`): a failed read from then on hands the head over with cause `unread`. A merged or closed pull request is handed over at once, without a nudge, by `handOverAfterRead(entry, claimedAt, at)`. A hand-over after a read that does not happen (refused by the ledger, cut off by an exception, or a run seen meanwhile) also gives the claim back, so the next look reads again and hands over with the cause it reads. The claim is given back in a `finally`, so an exception never leaves it set.
+Failed reads are bounded by `MissedCiStart::READS_GIVE_UP_AFTER_SECONDS` (1800, 30 minutes since `no_runs_since`): a failed read from then on hands the head over with cause `unread`. A merged or closed pull request is handed over at once, without a nudge, by `handOverAfterRead(entry, claimedAt, at)`.
 
-**Nudge once.** After reading an open pull request, `claimNudge(entry, claimedAt, at)` sets `ci_nudged_at`, only while it is empty, `ci_read_at` still holds this turn's claim and no look found a run since the entry was read: `ci_mark_look` unchanged and, for an entry read without `pending_since`, `pending_since` still empty. A newer look that also found no runs does not stop it. If a look found a run, the claim is given back and nothing is nudged, because that look decides. A turn that dies while reading never sets `ci_nudged_at`, so the hand-over never counts a nudge that did not come; only a turn that dies between `claimNudge()` and the forge call does. A look that starts during the nudge call itself is not seen.
+A hand-over after a read that does not happen (refused by the ledger, cut off by an exception, or a run seen meanwhile) also gives the claim back, so the next look reads again and hands over with the cause it reads. The claim is given back in a `finally`, so an exception never leaves it set.
+
+**Nudge once.** After reading an open pull request, `claimNudge(entry, claimedAt, at)` sets `ci_nudged_at`, only while it is empty, `ci_read_at` still holds this turn's claim and no look found a run since the entry was read: `ci_mark_look` unchanged and, for an entry read without `pending_since`, `pending_since` still empty. A newer look that also found no runs does not stop it. If a look found a run, the claim is given back and nothing is nudged, because that look decides.
+
+A turn that dies while reading never sets `ci_nudged_at`, so the hand-over never counts a nudge that did not come; only a turn that dies between `claimNudge()` and the forge call does. A look that starts during the nudge call itself is not seen.
 
 The open pull request then gets `CiStartNudges::nudge()` (on GitHub a close and a reopen). A failed nudge is logged and still counts as the one nudge. It is no CI retry: no run failed. A look that later finds a run is `Pending` or `Finished` and never reaches this step.
 
@@ -377,7 +381,9 @@ Nothing calls the step outside its tests yet, as for the admission step (#4475).
 
 **Picking up a handed-over head.** `intakt:lanes:handed-over` (`UseCase\ReturnHandedOverHead\HandedOverHeadsCommand`) lists the rows `handedOver()` gives: every head with `handed_over_at` set, oldest hand-over first, with project, change, head and hand-over time.
 
-With `<project> <change>` it calls `returnHandedOver(project, change, now)`, which empties `handed_over_at`, `no_runs_since`, `ci_read_at` and `ci_nudged_at`, sets `look_again_at` to now and gives the row a new id, only while the head is handed over. The head is then due at once and gets a fresh ten minutes, one read and one nudge; a turn that read the entry before the hand-over gets no look number at the new id, so it never hands the head over again. A head not handed over, or a project without a change, fails with an error and changes nothing.
+With `<project> <change>` it calls `returnHandedOver(project, change, now)`, which empties `handed_over_at`, `no_runs_since`, `ci_read_at` and `ci_nudged_at`, sets `look_again_at` to now and gives the row a new id, only while the head is handed over. The head is then due at once and gets a fresh ten minutes, one read and one nudge.
+
+A turn that read the entry before the hand-over gets no look number at the new id, so it never hands the head over again. A head not handed over, or a project without a change, fails with an error and changes nothing.
 
 Nothing notifies the Maintainer: the notice and Needs-you item come with the other hand-overs (T67).
 
