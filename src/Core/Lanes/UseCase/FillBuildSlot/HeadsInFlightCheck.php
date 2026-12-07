@@ -96,13 +96,17 @@ final readonly class HeadsInFlightCheck
         return self::startsANewTask($task) && HeadsInFlightHold::AtTheLimit === $walk->holdOf($project);
     }
 
-    // Appended in the claim's transaction, after every check that can roll it back, so only a refused commit can undo it and a commit never lands without it; a refused append holds the task, because a build past the limit must have its lift on record.
-    public function recordsTheLift(FillBuildSlot $fill, int $task): bool
+    // Appended in the claim's transaction, after every check that can roll it back, so only a refused commit can undo it and a commit never lands without it; a refused append holds the task, because a build past the limit must have its lift on record. A task that starts below the limit, or a rework, has no lift to record.
+    public function recordsAnyLift(FillBuildSlot $fill, Task $task, Walk $walk): bool
     {
-        $payload = json_encode(['project' => $fill->project, 'task' => $task, 'slot' => $fill->slot], JSON_THROW_ON_ERROR);
+        if (!$this->startsPastTheLimit($fill->project, $task, $walk)) {
+            return true;
+        }
+
+        $payload = json_encode(['project' => $fill->project, 'task' => $task->number, 'slot' => $fill->slot], JSON_THROW_ON_ERROR);
         $appended = $this->ledger->append(new LedgerEvent(LedgerEventKind::StartedOnExpiringRoom, $payload, $fill->project));
         if (!$appended->succeeded()) {
-            $this->logger->warning('Task {task} of project {project} does not start past its limit: its lift by expiring room was not recorded: {reason}', ['project' => $fill->project, 'task' => $task, 'reason' => $appended->failure]);
+            $this->logger->warning('Task {task} of project {project} does not start past its limit: its lift by expiring room was not recorded: {reason}', ['project' => $fill->project, 'task' => $task->number, 'reason' => $appended->failure]);
         }
 
         return $appended->succeeded();

@@ -256,7 +256,7 @@ final readonly class FillBuildSlotHandler
             return Claim::Outranked;
         }
 
-        if ($this->headsInFlight->startsPastTheLimit($fill->project, $task, $walk) && !$this->headsInFlight->recordsTheLift($fill, $task->number)) {
+        if (!$this->headsInFlight->recordsAnyLift($fill, $task, $walk)) {
             return Claim::Held;
         }
 
