@@ -259,7 +259,7 @@ The wired `Infrastructure\UnmeasuredExpiringRoom` always answers null, because t
 
 **The notice.** The project page says in the same line when expiring room let a new task start past the limit. It shows while the newest count holds new tasks and a slot of the project still holds a marked task (`BuildSlots::startedOnExpiringRoomFor()` lists them as slot and task, carried as `OpenPullRequests::$buildsOnExpiringRoom`, read by `expiringRoomLiftedTheLimit()`).
 
-`LedgerOpenPullRequestCounts::of()` reads the marks before and after its one read of the newest count and counts only a build marked in both reads, so a build marked after that read, or ended before it, never lifts it. When one marked build ends and another starts between the two mark reads, that render misses the notice and the next one shows it, which is the intended trade against a false notice.
+`LedgerOpenPullRequestCounts::of()` reads the marks before and after its one read of the newest count and counts only a build marked in both, so a build marked after that read, or ended before it, never lifts it. A render where marked builds only hand over between the two reads misses the notice; the next shows it while the count still holds new tasks and a marked build still runs. That is the intended trade against a false notice.
 
 The notice reads the marks, not the latest walk, so a walk that starts nothing past the limit leaves it; it goes when that build ends or a newer count is below the limit. Today the room is unmeasured, so no build is marked and the notice never shows.
 
