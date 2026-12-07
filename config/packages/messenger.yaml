@@ -52,5 +52,7 @@ framework:
             Intakt\Core\Dashboard\UseCase\PublishWaitingPage\PublishWaitingPage: async
             # One message per slot, so the slots fill in parallel workers and two consumers share no state beyond the slot and task rows, whose unique indexes decide a race.
             Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot: async
+            # A build runs for minutes to hours, so a queue worker runs it, never the fill that claimed its slot.
+            Intakt\Core\Build\Contract\BuildClaimedTask: async
             # Queued on the same transport as its fill because the release and its fill commit together, so a killed consumer leaves both or neither, and a release handed out again after its commit leaves the slot alone.
             Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlot: async

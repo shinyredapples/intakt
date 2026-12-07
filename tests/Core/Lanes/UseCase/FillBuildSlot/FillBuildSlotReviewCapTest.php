@@ -413,6 +413,7 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
             new MockClock(self::WEDNESDAY),
             new ReviewCapAdmission($this->heads(), $cap, $this->log),
             HeadsInFlightChecks::off($source, $this->shares),
+            new QueuedBuilds($this->connection()),
             new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
         )(new FillBuildSlot('alpha', $slot));
     }

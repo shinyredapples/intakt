@@ -1,0 +1,435 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
+
+use ArrayObject;
+use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Contract\ResolvedModel;
+use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Ai\Contract\TierResolver;
+use Intakt\Core\Build\Contract\BuildBrief;
+use Intakt\Core\Build\Contract\BuildClaimedTask;
+use Intakt\Core\Build\Contract\BuildFacts;
+use Intakt\Core\Build\Contract\BuildRouting;
+use Intakt\Core\Build\Contract\SplitUmbrellas;
+use Intakt\Core\Build\Contract\TierChoice;
+use Intakt\Core\Build\Contract\TierReason;
+use Intakt\Core\Build\Contract\UmbrellaTasks;
+use Intakt\Core\Build\Domain\BuilderPrompt;
+use Intakt\Core\Build\Domain\BuildLimits;
+use Intakt\Core\Build\Domain\BuildStopRule;
+use Intakt\Core\Build\Domain\BuildUsage;
+use Intakt\Core\Build\Domain\GatesAtOnce;
+use Intakt\Core\Build\Domain\GatesByDefault;
+use Intakt\Core\Build\Domain\SessionLog;
+use Intakt\Core\Build\Domain\SessionUsage;
+use Intakt\Core\Build\Domain\UsageReading;
+use Intakt\Core\Build\UseCase\BuildTask\AcceptedChange;
+use Intakt\Core\Build\UseCase\BuildTask\BuildClaimedTaskHandler;
+use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
+use Intakt\Core\Build\UseCase\BuildTask\BuildStepNotRecorded;
+use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
+use Intakt\Core\Build\UseCase\BuildTask\BuildTaskOutcome;
+use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
+use Intakt\Core\Build\UseCase\BuildTask\ClaimedTaskNotBuilt;
+use Intakt\Core\Build\UseCase\BuildTask\EarlierBuildJobs;
+use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
+use Intakt\Core\Build\UseCase\BuildTask\HandBackCheck;
+use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
+use Intakt\Core\Build\UseCase\BuildTask\OpenPullRequestOfTask;
+use Intakt\Core\Build\UseCase\BuildTask\ParkedTasks;
+use Intakt\Core\Build\UseCase\BuildTask\PrePushCheck;
+use Intakt\Core\Build\UseCase\BuildTask\PullRequestStep;
+use Intakt\Core\Build\UseCase\BuildTask\PullRequestTextCheck;
+use Intakt\Core\Build\UseCase\BuildTask\PushRemoteCheck;
+use Intakt\Core\Build\UseCase\BuildTask\PushStep;
+use Intakt\Core\Build\UseCase\BuildTask\TaskAdmission;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
+use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
+use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
+use Intakt\Core\Build\UseCase\RunBuildJob\GitStream;
+use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
+use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
+use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
+use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
+use Intakt\Core\Git\Contract\BranchHead;
+use Intakt\Core\Git\Contract\BranchPush;
+use Intakt\Core\Git\Contract\BranchPushRequest;
+use Intakt\Core\Git\Contract\BuildCheckout;
+use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\Git\Contract\PushedBranch;
+use Intakt\Core\HandBack\Contract\AcceptedHandBack;
+use Intakt\Core\HandBack\Contract\CheckJob;
+use Intakt\Core\HandBack\Contract\CheckJobOutcome;
+use Intakt\Core\HandBack\Contract\CheckJobs;
+use Intakt\Core\HandBack\Contract\CheckVerdict;
+use Intakt\Core\HandBack\Contract\HandBack;
+use Intakt\Core\HandBack\Contract\HandBackChecks;
+use Intakt\Core\HandBack\Contract\MissingEvidenceItems;
+use Intakt\Core\HandBack\Contract\PullRequestTextOutcome;
+use Intakt\Core\HandBack\Contract\PullRequestTextRound;
+use Intakt\Core\HandBack\Contract\PullRequestTextTask;
+use Intakt\Core\HandBack\Contract\PullRequestTextVerdict;
+use Intakt\Core\Job\Contract\JobEgress;
+use Intakt\Core\Job\Contract\JobEnd;
+use Intakt\Core\Job\Contract\JobId;
+use Intakt\Core\Job\Contract\JobInput;
+use Intakt\Core\Job\Contract\JobLimits;
+use Intakt\Core\Job\Contract\JobOutput;
+use Intakt\Core\Job\Contract\JobResult;
+use Intakt\Core\Job\Contract\JobRunner;
+use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Job\Contract\JobWatcher;
+use Intakt\Core\Review\Contract\Fence;
+use Intakt\Core\Review\Contract\PromptCut;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeText;
+use Intakt\Plugin\Forge\Contract\JobCredentials;
+use Intakt\Plugin\Forge\Contract\OpenChangeListing;
+use Intakt\Plugin\Forge\Contract\OpenChanges;
+use Intakt\Plugin\Forge\Contract\OpenedChange;
+use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
+use Intakt\Plugin\GitHubForge\Contract\IssueReads;
+use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
+use Intakt\Tests\Core\Build\ParkedTaskTable;
+use Intakt\Tests\Core\Build\ReadBackLedger;
+use Intakt\Tests\Core\Build\ScriptedJobRunner;
+use Intakt\Tests\Plugin\GitHubWorkSource\Issues;
+use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
+use Override;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\ErrorHandler\BufferingLogger;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Messenger\Exception\UnrecoverableExceptionInterface;
+
+#[CoversClass(BuildClaimedTaskHandler::class)]
+#[CoversClass(ClaimedTaskNotBuilt::class)]
+#[UsesClass(BuildClaimedTask::class)]
+#[UsesClass(BuildTask::class)]
+#[UsesClass(TaskAdmission::class)]
+#[UsesClass(OpenPullRequestOfTask::class)]
+#[UsesClass(ReadBackLedger::class)]
+#[UsesClass(OpenChangeListing::class)]
+#[UsesClass(BuildTaskOutcome::class)]
+#[UsesClass(BuildTaskRequest::class)]
+#[UsesClass(BuildRun::class)]
+#[UsesClass(EndedStep::class)]
+#[UsesClass(EarlierBuildJobs::class)]
+#[UsesClass(BuildStepNotRecorded::class)]
+#[UsesClass(HandBackCheck::class)]
+#[UsesClass(HandBackFile::class)]
+#[UsesClass(PrePushCheck::class)]
+#[UsesClass(PullRequestTextCheck::class)]
+#[UsesClass(PullRequestTextTask::class)]
+#[UsesClass(PullRequestTextOutcome::class)]
+#[UsesClass(MissingEvidenceItems::class)]
+#[UsesClass(PullRequestTextVerdict::class)]
+#[UsesClass(PushStep::class)]
+#[UsesClass(PullRequestStep::class)]
+#[UsesClass(AcceptedChange::class)]
+#[UsesClass(ParkedTasks::class)]
+#[UsesClass(PushRemoteCheck::class)]
+#[UsesClass(BranchHead::class)]
+#[UsesClass(BranchPushRequest::class)]
+#[UsesClass(PushedBranch::class)]
+#[UsesClass(ChangeText::class)]
+#[UsesClass(ChangeId::class)]
+#[UsesClass(OpenedChange::class)]
+#[UsesClass(CheckJob::class)]
+#[UsesClass(CheckJobOutcome::class)]
+#[UsesClass(CheckVerdict::class)]
+#[UsesClass(HandBack::class)]
+#[UsesClass(AcceptedHandBack::class)]
+#[UsesClass(JobCredentials::class)]
+#[UsesClass(Issues::class)]
+#[UsesClass(ScriptedJobRunner::class)]
+#[UsesClass(RunBuildJob::class)]
+#[UsesClass(RecordedBuildStops::class)]
+#[UsesClass(BuildLimits::class)]
+#[UsesClass(BuildJobObserver::class)]
+#[UsesClass(BundleTrees::class)]
+#[UsesClass(GitStream::class)]
+#[UsesClass(ChangedFiles::class)]
+#[UsesClass(StrippedBlobs::class)]
+#[UsesClass(BuildJob::class)]
+#[UsesClass(BuildJobOutcome::class)]
+#[UsesClass(BuildVerdict::class)]
+#[UsesClass(BuildBrief::class)]
+#[UsesClass(BuilderPrompt::class)]
+#[UsesClass(GatesAtOnce::class)]
+#[UsesClass(GatesByDefault::class)]
+#[UsesClass(Fence::class)]
+#[UsesClass(PromptCut::class)]
+#[UsesClass(ResolvedModel::class)]
+#[UsesClass(PhpGate::class)]
+#[UsesClass(BuildFacts::class)]
+#[UsesClass(TierChoice::class)]
+#[UsesClass(JobSpec::class)]
+#[UsesClass(JobId::class)]
+#[UsesClass(JobInput::class)]
+#[UsesClass(JobLimits::class)]
+#[UsesClass(JobEgress::class)]
+#[UsesClass(JobResult::class)]
+#[UsesClass(JobEnd::class)]
+#[UsesClass(JobOutput::class)]
+#[UsesClass(IsolatedSessionLog::class)]
+#[UsesClass(SessionLog::class)]
+#[UsesClass(SessionUsage::class)]
+#[UsesClass(BuildUsage::class)]
+#[UsesClass(UsageReading::class)]
+final class BuildClaimedTaskHandlerTest extends TestCase
+{
+    private const string SCRIPT = __DIR__.'/../../../../../docker/job/build.sh';
+    private const string PRECHECK = __DIR__.'/../../../../../docker/job/precheck.sh';
+
+    private string $folder = '';
+
+    private ?string $configuredRepository = 'acme/alpha';
+
+    /** @var array<string, string> */
+    private array $images = ['alpha' => 'intakt-job/alpha:review'];
+
+    private LockFactory $locks;
+
+    private BufferingLogger $log;
+
+    /** @var list<string> */
+    private array $mirroredFrom = [];
+
+    /** @var list<array{string, string}> */
+    private array $clonedInto = [];
+
+    /** @var ArrayObject<int, string> */
+    private ArrayObject $jobImages;
+
+    public function testAClaimedTaskRecordsTheSameStepsInTheLedgerAsABuildStartedByHand(): void
+    {
+        $ledger = new InMemoryLedger();
+
+        $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 2, null));
+
+        self::assertSame(['task', 'mirror', 'clone', 'build_job', 'hand_back_check', 'pre_push_check', 'push', 'pull_request'], array_column($ledger->payloads(), 'step'));
+        self::assertSame(array_fill(0, 8, 'passed'), array_column($ledger->payloads(), 'outcome'));
+    }
+
+    public function testAClaimedTaskIsBuiltFromTheProjectsGitHubRepositoryInItsJobImageOnTheIssuesBranch(): void
+    {
+        $this->handler(new InMemoryLedger())(new BuildClaimedTask('alpha', 7, 2, null));
+
+        self::assertSame(['https://github.com/acme/alpha'], $this->mirroredFrom);
+        [$branch, $folder] = $this->clonedInto[0] ?? ['', ''];
+        self::assertSame('intakt/issue-7', $branch);
+        self::assertMatchesRegularExpression('#^'.preg_quote($this->folder, '#').'/builds/slot-2-issue-7-[0-9a-f]{12}$#', $folder);
+        self::assertSame(['intakt-job/alpha:review'], $this->jobImages->getArrayCopy());
+    }
+
+    public function testAClaimedReworkIsBuiltOnItsPullRequestsBranch(): void
+    {
+        $this->handler(new InMemoryLedger())(new BuildClaimedTask('alpha', 7, 1, 'feat/7-first-issue'));
+
+        self::assertSame('feat/7-first-issue', $this->clonedInto[0][0] ?? null);
+    }
+
+    public function testTwoBuildsOfOneTaskInOneSlotCloneIntoTwoNewFolders(): void
+    {
+        $handler = $this->handler(new InMemoryLedger());
+
+        $handler(new BuildClaimedTask('alpha', 7, 1, null));
+        $handler(new BuildClaimedTask('alpha', 7, 1, null));
+
+        self::assertCount(2, array_unique(array_column($this->clonedInto, 1)));
+    }
+
+    public function testTheCloneFolderIsRemovedOnceTheRunEnds(): void
+    {
+        $this->handler(new InMemoryLedger())(new BuildClaimedTask('alpha', 7, 1, null));
+
+        self::assertCount(1, $this->clonedInto);
+        self::assertDirectoryDoesNotExist($this->clonedInto[0][1]);
+    }
+
+    public function testTheCloneFolderIsRemovedWhenAStepStopsTheRun(): void
+    {
+        // Three steps recorded (task, mirror, clone), so the clone exists when the fourth is refused.
+        $this->failureOf($this->handler(new InMemoryLedger(3)), new BuildClaimedTask('alpha', 7, 1, null));
+
+        self::assertCount(1, $this->clonedInto);
+        self::assertDirectoryDoesNotExist($this->clonedInto[0][1]);
+    }
+
+    public function testACopyHandedOutAgainWhileTheBuildStillRunsEndsWithoutAStep(): void
+    {
+        $claimed = new BuildClaimedTask('alpha', 7, 1, null);
+        $running = $this->locks->createLock(BuildClaimedTaskHandler::runLockKeyOf($claimed), ttl: null);
+        self::assertTrue($running->acquire());
+        $ledger = new InMemoryLedger();
+
+        $this->handler($ledger)($claimed);
+
+        self::assertSame([], $ledger->payloads());
+        self::assertSame([], $this->clonedInto);
+        self::assertSame(['info'], array_column($this->log->cleanLogs(), 0));
+    }
+
+    public function testTheLockOfOneTaskLeavesAnotherProjectsTaskOfTheSameNumberFree(): void
+    {
+        $running = $this->locks->createLock(BuildClaimedTaskHandler::runLockKeyOf(new BuildClaimedTask('beta', 7, 1, null)), ttl: null);
+        self::assertTrue($running->acquire());
+
+        $this->handler(new InMemoryLedger())(new BuildClaimedTask('alpha', 7, 2, null));
+
+        self::assertCount(1, $this->clonedInto);
+    }
+
+    public function testAProjectWithoutAGitHubRepositoryFailsForGoodBeforeAnyStep(): void
+    {
+        $this->configuredRepository = null;
+        $ledger = new InMemoryLedger();
+
+        $thrown = $this->failureOf($this->handler($ledger), new BuildClaimedTask('alpha', 7, 1, null));
+
+        self::assertInstanceOf(UnrecoverableExceptionInterface::class, $thrown);
+        self::assertSame('The build of issue 7 of project "alpha" in slot 1 did not start: the project has no github entry in its watch section, so the build has no remote.', $thrown->getMessage());
+        self::assertSame([], $ledger->payloads());
+    }
+
+    public function testAProjectWithoutAJobImageFailsForGoodBeforeAnyStep(): void
+    {
+        $this->images = ['beta' => 'intakt-job/beta:review'];
+        $ledger = new InMemoryLedger();
+
+        $thrown = $this->failureOf($this->handler($ledger), new BuildClaimedTask('alpha', 7, 1, null));
+
+        self::assertInstanceOf(UnrecoverableExceptionInterface::class, $thrown);
+        self::assertStringContainsString('did not start: the project has no job image; give it a review_job section with an image.', $thrown->getMessage());
+        self::assertSame([], $ledger->payloads());
+    }
+
+    public function testAStepTheLedgerDidNotRecordFailsForGoodAndFreesTheTasksLock(): void
+    {
+        $claimed = new BuildClaimedTask('alpha', 7, 1, null);
+
+        $thrown = $this->failureOf($this->handler(new InMemoryLedger(0)), $claimed);
+
+        self::assertInstanceOf(UnrecoverableExceptionInterface::class, $thrown);
+        self::assertStringStartsWith('The build of issue 7 of project "alpha" in slot 1 stopped: The ledger did not record the task step', $thrown->getMessage());
+        self::assertTrue($this->locks->createLock(BuildClaimedTaskHandler::runLockKeyOf($claimed))->acquire());
+    }
+
+    protected function setUp(): void
+    {
+        $this->folder = sys_get_temp_dir().'/intakt-build-claimed-task-'.bin2hex(random_bytes(6));
+        new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::BUNDLE, 'BUNDLE');
+        new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::PULL_REQUEST_TEXT, "feat: task 7\n");
+        $this->locks = new LockFactory(new InMemoryStore());
+        $this->log = new BufferingLogger();
+        $this->jobImages = new ArrayObject();
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->folder);
+    }
+
+    private function failureOf(BuildClaimedTaskHandler $handler, BuildClaimedTask $claimed): ClaimedTaskNotBuilt
+    {
+        try {
+            $handler($claimed);
+        } catch (ClaimedTaskNotBuilt $failure) {
+            return $failure;
+        }
+
+        self::fail('The handler did not fail.');
+    }
+
+    private function handler(InMemoryLedger $ledger): BuildClaimedTaskHandler
+    {
+        $repositories = self::createStub(ConfiguredRepositories::class);
+        $repositories->method('nameOf')->willReturn($this->configuredRepository);
+
+        return new BuildClaimedTaskHandler($this->buildTask($ledger, $repositories), $repositories, $this->images, $this->folder.'/builds', $this->locks, $this->log);
+    }
+
+    // The same parts as BuildTaskCommandTest's, with a checkout and a job runner that keep what they were given.
+    private function buildTask(InMemoryLedger $ledger, ConfiguredRepositories $repositories): BuildTask
+    {
+        $checkout = $this->recordingCheckout();
+        $routing = self::createStub(BuildRouting::class);
+        $routing->method('tierFor')->willReturn(new TierChoice(Tier::Standard, TierReason::Default));
+        $tiers = self::createStub(TierResolver::class);
+        $tiers->method('resolve')->willReturn(new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
+        $builds = new RunBuildJob($tiers, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $this->imageRecordingRunner(), new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->folder.'/prompts', new RecordedBuildStops(), new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()));
+        $checks = self::createStub(HandBackChecks::class);
+        $checks->method('check')->willReturn(new AcceptedHandBack(null, str_repeat('a', 40), 0));
+        $checkJobs = self::createStub(CheckJobs::class);
+        $checkJobs->method('run')->willReturn(new CheckJobOutcome(CheckVerdict::Passed, log: "ok\n"));
+        $files = new HandBackFile($checkout, new Filesystem(), $this->folder.'/hand-backs');
+        $branches = self::createStub(BranchPush::class);
+        $branches->method('push')->willReturn(new PushedBranch(str_repeat('b', 40), 'refs/heads/main', changeRecords: 0));
+        $branches->method('openChange')->willReturn(new ChangeId('https://github.com/acme/alpha/pull/1'));
+        $parked = new ParkedTasks(ParkedTaskTable::inMemory(), $ledger, self::createStub(ManagerRegistry::class), new MockClock());
+        $texts = self::createStub(PullRequestTextRound::class);
+        $texts->method('route')->willReturn(new PullRequestTextOutcome(PullRequestTextVerdict::Passed, 0, new MissingEvidenceItems(), 0));
+        $mirror = self::createStub(BuildCheckout::class);
+        $mirror->method('mirrorOf')->willReturn($this->folder);
+        $umbrellas = self::createStub(SplitUmbrellas::class);
+        $umbrellas->method('of')->willReturn(new UmbrellaTasks());
+        $steps = new ReadBackLedger($ledger);
+        $forge = self::createStub(OpenChanges::class);
+        $forge->method('listOpen')->willReturn(OpenChangeListing::listed([], null));
+        $issues = self::createStub(IssueReads::class);
+        $issues->method('readOpen')->willReturn(Issues::task(7));
+        $admission = new TaskAdmission($issues, $umbrellas, new OpenPullRequestOfTask($steps, $forge));
+
+        return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($mirror, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($repositories), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($steps));
+    }
+
+    // Makes the clone's folder, because the build job runs in it and a stubbed checkout writes nothing.
+    private function recordingCheckout(): BuildCheckout
+    {
+        $checkout = self::createStub(BuildCheckout::class);
+        $checkout->method('updateMirror')->willReturnCallback(function (string $project, string $remote): void {
+            $this->mirroredFrom[] = $remote;
+        });
+        $checkout->method('makeClone')->willReturnCallback(function (string $project, string|BranchHead $branch, string $directory): void {
+            $this->clonedInto[] = [$branch instanceof BranchHead ? $branch->branch : $branch, $directory];
+            new Filesystem()->mkdir($directory);
+        });
+
+        return $checkout;
+    }
+
+    private function imageRecordingRunner(): JobRunner
+    {
+        return new readonly class(new ScriptedJobRunner($this->folder.'/output'), $this->jobImages) implements JobRunner {
+            /**
+             * @param ArrayObject<int, string> $images
+             */
+            public function __construct(
+                private ScriptedJobRunner $scripted,
+                private ArrayObject $images,
+            ) {
+            }
+
+            #[Override]
+            public function run(JobSpec $spec, ?JobWatcher $watcher = null): JobResult
+            {
+                $this->images[] = $spec->image;
+
+                return $this->scripted->run($spec, $watcher);
+            }
+        };
+    }
+}

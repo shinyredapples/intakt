@@ -4,7 +4,9 @@
 
 Each task in the build lane is a `lane_task` row moved by the Workflow state machine `lane_task`. `intakt:lanes:fill` queues one `FillBuildSlot` message per build slot for each project with a weekly share above 0.
 
-A queue worker asks those projects for their next task and gives a free slot to an urgent task first, otherwise to the project furthest behind its share in builds started this week, never two slots on one branch. A slot is given out only when a project has eligible work and, for a new task, room under its in-flight limit. `intakt:lanes:release` parks a task that cannot start and lets its slot take the next task.
+A queue worker asks those projects for their next task and gives a free slot to an urgent task first, otherwise to the project furthest behind its share in builds started this week, never two slots on one branch. A slot is given out only when a project has eligible work and, for a new task, room under its in-flight limit.
+
+Once a claim commits, the worker queues one build of that task ([The build of a taken claim](#the-build-of-a-taken-claim)). `intakt:lanes:release` parks a task that cannot start and lets its slot take the next task.
 
 Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. A fill leaves its slot free while the heads with finished, green CI in the review lane fill the review cap (`intakt.lanes.review_cap`, 2 by default).
 
@@ -162,6 +164,16 @@ With a work source whose `queue()` is incomplete, the same file covers an urgent
 With a complete `queue()`, an urgent task behind two normal tasks starts after two picks in all.
 
 `UrgentWorkTest` covers a walk within the cap or with an urgent pick that reads nothing more, a complete listing passing over every normal task with one more pick, and the incomplete-listing search stopping at an urgent pick, a task offered again and no task.
+
+## The build of a taken claim
+
+Issue #4501 (part 1 of #4491). When `FillBuildSlotHandler::claimed()` gets `Claim::Taken` back from `BuildSlots::inOneTransaction()`, so after the claim committed, it dispatches one `Build\Contract\BuildClaimedTask` (the project, the issue number, the slot and the task's `reworkBranch` as `pullRequestBranch`) on the command bus. The message is routed to the `async` transport, so a queue worker runs the build and the fill ends at once.
+
+A lost claim (the task or its branch already held, the task not `waiting`), an outranked claim, a claim rolled back on a unique index and a fill that finds its slot taken by another worker queue no build. A worker that stops between the commit and the send leaves the slot held without a build; nothing recovers that yet.
+
+`Build\UseCase\BuildTask\BuildClaimedTaskHandler` runs it through `BuildTask::run()`, the use case of `intakt:build:task`, so its steps reach the ledger the same way ([Build task](build-task.md#started-by-the-build-lane)). Releasing the slot when the build ends is not built yet.
+
+Tests: `FillBuildSlotHandlerTest` covers a taken claim queuing exactly one build of that task in that slot with no transaction open, a rework queued with its pull request's branch, a lost claim, a claim lost on a held branch, an outranked claim, a fill outranked in every walk and a slot another worker took, which queue no build (on SQLite).
 
 ## Weekly shares and the build-start ledger
 

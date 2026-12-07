@@ -11,6 +11,7 @@ use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Lanes\Contract\ExpiringRoom;
 use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Contract\OpenPullRequests;
@@ -110,6 +111,8 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
     private Ledger $ledger;
     private BufferingLogger $logger;
     private ?float $room = null;
+
+    private ?QueuedBuilds $builds = null;
     private ?Closure $whenTheRoomIsRead = null;
     /** @var list<string> */
     private array $counted = [];
@@ -331,6 +334,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         self::assertEquals([7], $this->heldBySlots());
         self::assertSame(['{"project":"demo","task":7,"slot":1}'], $this->startsOnExpiringRoom());
         self::assertSame(1, new BuildSlots($this->connection())->startedOnExpiringRoom());
+        self::assertEquals([new BuildClaimedTask('demo', 7, 1, null)], $this->builds?->messages);
         self::assertSame([
             ['info', 'Task {task} of project {project} starts in build slot {slot} on expiring room, past its limit on heads in flight.', ['project' => 'demo', 'task' => 7, 'slot' => 1]],
         ], $this->logger->cleanLogs());
@@ -745,6 +749,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
             new MockClock(self::WEDNESDAY.' UTC'),
             new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger()),
             new HeadsInFlightCheck($source, $this->counts($limits, $this->slots), $this->logger, $this->expiringRoom(), $this->ledger, new BuildSlots($this->connection())),
+            $this->builds ??= new QueuedBuilds($this->connection()),
             new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
         )(new FillBuildSlot('demo', $slot));
     }

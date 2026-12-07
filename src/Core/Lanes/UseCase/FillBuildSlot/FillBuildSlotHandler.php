@@ -7,6 +7,7 @@ namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Lanes\Domain\Branch;
@@ -24,6 +25,7 @@ use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Workflow\WorkflowInterface;
 use Throwable;
@@ -53,6 +55,7 @@ final readonly class FillBuildSlotHandler
         private ClockInterface $clock,
         private ReviewCapAdmission $reviewCap,
         private HeadsInFlightCheck $headsInFlight,
+        private MessageBusInterface $bus,
         private RolledBackClaim $rolledBack,
     ) {
         $this->urgentWork = new UrgentWork($workSource);
@@ -230,7 +233,7 @@ final readonly class FillBuildSlotHandler
             $this->slots->inOneTransaction(function () use ($fill, $task, $walk, &$claim): bool {
                 $claim = $this->startHoldingTheSlot($fill, $task, $walk);
 
-                return Claim::Taken === $claim || Claim::TakenOnExpiringRoom === $claim;
+                return $claim->isTaken();
             });
         } catch (UniqueConstraintViolationException) {
             $this->rolledBack->forgetWhatItFlushed();
@@ -244,9 +247,12 @@ final readonly class FillBuildSlotHandler
             throw $failure;
         }
 
-        if (Claim::TakenOnExpiringRoom === $claim) {
-            $this->headsInFlight->logStartOnExpiringRoom($fill, $task->number);
+        if (!$claim->isTaken()) {
+            return $claim;
         }
+
+        $this->headsInFlight->logStartOnExpiringRoom($claim, $fill, $task->number);
+        $this->startTheBuild($fill, $task);
 
         return $claim;
     }
@@ -255,7 +261,7 @@ final readonly class FillBuildSlotHandler
     private function startHoldingTheSlot(FillBuildSlot $fill, Task $task, Walk $walk): Claim
     {
         $this->slots->lockAdmission();
-        if (!$this->slots->claim($fill->slot, Branch::of($fill->project, $task->number, $task->reworkBranch), $task->number)) {
+        if (!$this->slots->claim($fill->slot, Branch::of($fill->project, $task->number, $task->reworkBranch ?? BuildClaimedTask::freshBranchOf($task->number)), $task->number)) {
             return Claim::Lost;
         }
 
@@ -316,5 +322,11 @@ final readonly class FillBuildSlotHandler
         }
 
         return $this->starts->record($fill->project, $at, $fill->slot);
+    }
+
+    // Only once the claim committed, so a claim rolled back or lost never leaves a build behind. A worker that stops between the commit and this send leaves the slot held without a build.
+    private function startTheBuild(FillBuildSlot $fill, Task $task): void
+    {
+        $this->bus->dispatch(new BuildClaimedTask($fill->project, $task->number, $fill->slot, $task->reworkBranch));
     }
 }
