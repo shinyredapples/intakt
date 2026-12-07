@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\Infrastructure;
 
-use DateTimeImmutable;
 use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\LedgerOpenPullRequestCounts;
@@ -16,6 +15,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Uid\Uuid;
 
 #[Group('persistence')]
@@ -25,7 +25,7 @@ final class LedgerOpenPullRequestCountsNoticeTest extends TestCase
     public function testTheNoticeShowsWhenTheNewestCountStaysTheSameAcrossTheSlotRead(): void
     {
         $held = $this->recorded('{"open":1}');
-        $ledger = $this->createStub(Ledger::class);
+        $ledger = self::createStub(Ledger::class);
         $ledger->method('newestOfKindAbout')->willReturn($held);
 
         self::assertTrue($this->counts($ledger)->of('alpha')->expiringRoomLiftedTheLimit());
@@ -33,10 +33,15 @@ final class LedgerOpenPullRequestCountsNoticeTest extends TestCase
 
     public function testNoNoticeShowsWhenACountIsRecordedBetweenTheCountReadAndTheSlotRead(): void
     {
-        $ledger = $this->createStub(Ledger::class);
+        $ledger = self::createStub(Ledger::class);
         $ledger->method('newestOfKindAbout')->willReturnOnConsecutiveCalls($this->recorded('{"open":1}'), $this->recorded('{"open":0}'));
 
         self::assertFalse($this->counts($ledger)->of('alpha')->expiringRoomLiftedTheLimit());
+    }
+
+    private function recorded(string $payload): RecordedEvent
+    {
+        return new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, $payload, 'alpha'), new MockClock('2026-12-07 10:00:00 UTC')->now());
     }
 
     private function counts(Ledger $ledger): LedgerOpenPullRequestCounts
@@ -51,10 +56,5 @@ final class LedgerOpenPullRequestCountsNoticeTest extends TestCase
         $slots->markStartedOnExpiringRoom(1);
 
         return new LedgerOpenPullRequestCounts($ledger, $slots, new NullLogger(), ['alpha' => 1], 1);
-    }
-
-    private function recorded(string $payload): RecordedEvent
-    {
-        return new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, $payload, 'alpha'), new DateTimeImmutable());
     }
 }
