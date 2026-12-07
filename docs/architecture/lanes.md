@@ -191,7 +191,7 @@ At the limit (unless lifted), or with a count of null, a project whose limit is 
 
 The count is read before the admission lock, not under it: a start does not open a pull request, so no claim changes the count, and a forge read would hold every other slot's admission.
 
-**The reason.** Each count read is appended to the ledger as `heads_in_flight_counted` (project, open, limit, `held`), and a hold is logged at `info` ("No new task of project {project} starts: ..."); a count of null is not recorded. GitHub's work source logs a failed forge read as a warning at any limit, 0 included; the hold on a null count is logged as a warning only when the limit is above 0. A refused append is only logged.
+**The reason.** Each count read is appended to the ledger as `heads_in_flight_counted` (project, open, limit, `held`), and a hold is logged at `info` ("No new task of project {project} starts: ..."); a count of null is not recorded. GitHub's work source logs a failed forge read as a warning at any limit, 0 included; the hold on a null count is logged as a warning only when the limit is above 0. A refused append is logged, and at the limit it keeps the lift off (below).
 
 **The lift.** At the limit a fresh build may still start on the pool's expiring room (issue #4544, decision 3 of the [budget design](../design/05-architecture/06-budget-and-model-planner.md)). `Contract\ExpiringRoom::typicalBuilds()` answers the room in typical builds, or null when unknown.
 
