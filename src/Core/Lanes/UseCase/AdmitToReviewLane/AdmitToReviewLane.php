@@ -42,23 +42,9 @@ final readonly class AdmitToReviewLane
         $chosen = $this->lookOf($this->admission->take($looked, $now, $freeSlots), $looked);
         $backups = $this->lookOf($this->admission->take($this->without($looked, $chosen), $now, count($chosen)), $looked);
         // Before the take commits, so a failing write cannot leave heads removed and unreported; chosen heads and their backups keep their time.
-        $this->lookAgainLaterAtPending($looked, [...$chosen, ...$backups]);
+        $this->lookAgainLaterAtPending($looked, array_map(static fn (LookedHead $kept): ReviewLaneHead => $kept->head, [...$chosen, ...$backups]));
 
         return $this->takeUnderTheLaneLock($chosen, $backups);
-    }
-
-    /**
-     * @param list<LookedHead> $looked
-     * @param list<LookedHead> $excluded
-     *
-     * @return list<LookedHead>
-     */
-    private function without(array $looked, array $excluded): array
-    {
-        return array_values(array_filter(
-            $looked,
-            static fn (LookedHead $candidate): bool => !array_find($excluded, static fn (LookedHead $other): bool => $other->head === $candidate->head) instanceof LookedHead,
-        ));
     }
 
     /**
@@ -84,6 +70,35 @@ final readonly class AdmitToReviewLane
             static fn (ReviewLaneHead $head): LookedHead => array_find($looked, static fn (LookedHead $candidate): bool => $candidate->head === $head) ?? throw new LogicException('A chosen head was not looked at.'),
             $chosen,
         );
+    }
+
+    /**
+     * @param list<LookedHead> $looked
+     * @param list<LookedHead> $excluded
+     *
+     * @return list<LookedHead>
+     */
+    private function without(array $looked, array $excluded): array
+    {
+        return array_values(array_filter(
+            $looked,
+            static fn (LookedHead $candidate): bool => !array_find($excluded, static fn (LookedHead $other): bool => $other->head === $candidate->head) instanceof LookedHead,
+        ));
+    }
+
+    /**
+     * @param list<LookedHead>     $looked
+     * @param list<ReviewLaneHead> $chosen
+     */
+    private function lookAgainLaterAtPending(array $looked, array $chosen): void
+    {
+        $later = $this->clock->now()->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SECONDS));
+
+        foreach ($looked as $head) {
+            if (HeadLook::Pending === $head->look && !in_array($head->head, $chosen, true)) {
+                $this->heads->lookAgainAtWhileUnmarked($head->head, $later);
+            }
+        }
     }
 
     /**
@@ -116,21 +131,6 @@ final readonly class AdmitToReviewLane
                 : [...$taken, ...$this->heads->takeAllForReview($this->lookOf($this->admission->take($backups, $this->clock->now(), $missing), $backups))];
         } finally {
             $lock->release();
-        }
-    }
-
-    /**
-     * @param list<LookedHead>     $looked
-     * @param list<ReviewLaneHead> $chosen
-     */
-    private function lookAgainLaterAtPending(array $looked, array $chosen): void
-    {
-        $later = $this->clock->now()->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SECONDS));
-
-        foreach ($looked as $head) {
-            if (HeadLook::Pending === $head->look && !in_array($head->head, $chosen, true)) {
-                $this->heads->lookAgainAtWhileUnmarked($head->head, $later);
-            }
         }
     }
 }
