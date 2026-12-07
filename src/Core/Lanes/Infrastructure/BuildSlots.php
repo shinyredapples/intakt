@@ -7,6 +7,9 @@ namespace Intakt\Core\Lanes\Infrastructure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\Exception\NotSupported;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Types\Types;
 use Intakt\Core\Lanes\Domain\Branch;
@@ -89,7 +92,7 @@ final readonly class BuildSlots
     public function holdABuildPastTheReviewCap(int $number, Uuid $start): void
     {
         $this->connection->executeStatement(
-            'UPDATE build_slot SET past_review_cap_start = ?, past_review_cap_older_starts = (SELECT COUNT(*) FROM build_start s WHERE s.slot IS NULL AND s.project = build_slot.project) WHERE number = ? AND task IS NOT NULL',
+            'UPDATE build_slot SET past_review_cap_start = ?, past_review_cap_older_starts = (SELECT COUNT(*) FROM build_start s WHERE s.slot IS NULL AND '.$this->sameProject('s.project', 'build_slot.project').') WHERE number = ? AND task IS NOT NULL',
             [$start, $number],
             [UuidType::NAME, Types::BIGINT],
         );
@@ -99,8 +102,21 @@ final readonly class BuildSlots
     public function holdsABuildPastTheReviewCap(): bool
     {
         return false !== $this->connection->fetchOne(
-            'SELECT 1 FROM build_slot b JOIN build_start m ON m.id = b.past_review_cap_start AND m.project = b.project WHERE b.task IS NOT NULL AND b.past_review_cap_older_starts = (SELECT COUNT(*) FROM build_start s WHERE s.slot IS NULL AND s.project = b.project)',
+            'SELECT 1 FROM build_slot b JOIN build_start m ON m.id = b.past_review_cap_start AND '.$this->sameProject('m.project', 'b.project').' WHERE b.task IS NOT NULL AND b.past_review_cap_older_starts = (SELECT COUNT(*) FROM build_start s WHERE s.slot IS NULL AND '.$this->sameProject('s.project', 'b.project').')',
         );
+    }
+
+    // Byte for byte, because a collation that ignores case (MySQL's default does) would count a claim for a project that differs only in case as one for the marked project and end its mark. Chosen by platform, because the supported engines have no common spelling of a byte comparison; MySQL converts both sides to utf8mb4 first, because a column may store another character set.
+    private function sameProject(string $column, string $other): string
+    {
+        $platform = $this->connection->getDatabasePlatform();
+
+        return match (true) {
+            $platform instanceof SQLitePlatform => $column.' COLLATE BINARY = '.$other,
+            $platform instanceof PostgreSQLPlatform => $column.' COLLATE "C" = '.$other,
+            $platform instanceof AbstractMySQLPlatform => 'CAST(CONVERT('.$column.' USING utf8mb4) AS BINARY) = CAST(CONVERT('.$other.' USING utf8mb4) AS BINARY)',
+            default => throw NotSupported::new('holdsABuildPastTheReviewCap'),
+        };
     }
 
     // Slot 1's row is the admission lock, because every claim of any slot must wait for the claim before it to commit its start before it reads the standing. PostgreSQL, MySQL and MariaDB lock the row until the transaction ends. SQLite has no FOR UPDATE (DBAL refuses it, and the ORM's row lock writes none there either) and needs none, because the claim that follows takes the database's write lock as the transaction's first statement.
