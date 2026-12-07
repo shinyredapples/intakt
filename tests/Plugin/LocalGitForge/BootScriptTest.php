@@ -194,7 +194,10 @@ final class BootScriptTest extends TestCase
      */
     private function outputFiles(): array
     {
-        return array_values(array_diff((array) scandir($this->folder.'/output'), ['.', '..']));
+        $names = scandir($this->folder.'/output');
+        self::assertIsArray($names);
+
+        return array_values(array_diff($names, ['.', '..']));
     }
 
     private function written(string $name): ?string

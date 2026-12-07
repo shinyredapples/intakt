@@ -90,7 +90,7 @@ final readonly class InstanceBoot
 
             return $forge->withSnapshotOf(
                 $target->commit,
-                fn (string $snapshot): BootOutcome => $this->bootIn($image, $snapshot, $instance->content, $target->commit),
+                fn (string $snapshot): BootOutcome => $this->bootIn($image, $snapshot, $instance->content),
             );
             // Boundary: turns any crash of the boot into a crashed outcome, so the caller records it instead of failing with it.
         } catch (Throwable $crash) {
@@ -111,9 +111,9 @@ final readonly class InstanceBoot
     }
 
     // The forge's snapshot lives in the temporary directory, so it is copied with the harness into a folder of its own under the project folder, removed after the job whatever its outcome.
-    private function bootIn(string $image, string $snapshot, string $harness, CommitId $commit): BootOutcome
+    private function bootIn(string $image, string $snapshot, string $harness): BootOutcome
     {
-        $id = new JobId(sprintf('boot-%s-%s', substr($commit->hash, 0, 12), bin2hex(random_bytes(4))));
+        $id = new JobId('boot-'.bin2hex(random_bytes(8)));
         $folder = $this->inputs.'/'.$id->value;
 
         try {
