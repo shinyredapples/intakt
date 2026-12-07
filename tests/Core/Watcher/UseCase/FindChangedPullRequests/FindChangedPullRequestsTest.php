@@ -251,7 +251,7 @@ final class FindChangedPullRequestsTest extends KernelTestCase
         // The older worker flushes for unrelated work, outside the listing's lock.
         $this->entities->flush();
 
-        self::assertSame(['7'], $this->ids($newer->unqueued('alpha')));
+        self::assertSame(['7'], $this->ids($newer->whileListing('alpha', static fn (): array => $newer->unqueued('alpha'))));
         self::assertNull($this->entities->getConnection()->fetchOne("SELECT queued_head FROM watcher_seen_change WHERE project = 'alpha' AND change_ref = '7'"));
     }
 
