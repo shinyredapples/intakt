@@ -92,7 +92,7 @@ final class ConcurrentConsumerJourneyOverlapOrderTest extends TestCase
         return $app;
     }
 
-    // Both workers started by the round's opening, as the consumer's two workers take the round's two reviewer messages.
+    // Started by the round's opening, because the consumer's two workers can take the round's two reviewer messages only once it is open.
     private function roundOpenedForTwoWorkers(object $message): Envelope
     {
         foreach (['first', 'late'] as $role) {

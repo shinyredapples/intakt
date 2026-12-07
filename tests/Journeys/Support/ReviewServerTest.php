@@ -43,13 +43,8 @@ final class ReviewServerTest extends TestCase
         try {
             $variables = ['DATABASE_URL' => 'sqlite:///'.$own];
             new Process([PHP_BINARY, __DIR__.'/../../../bin/console', 'doctrine:migrations:migrate', '--no-interaction'], null, $variables)->mustRun();
-            $server = ReviewServer::start($variables);
 
-            try {
-                self::assertStringContainsString('<title>Board - Intakt</title>', (string) file_get_contents($server->address().'/'));
-            } finally {
-                $server->stop();
-            }
+            self::assertStringContainsString('<title>Board - Intakt</title>', $this->boardOf(ReviewServer::start($variables)));
         } finally {
             new Filesystem()->remove($own);
         }
@@ -222,6 +217,15 @@ final class ReviewServerTest extends TestCase
 
         if ($migrated) {
             new Process([PHP_BINARY, __DIR__.'/../../../bin/console', 'doctrine:migrations:migrate', '--no-interaction'])->mustRun();
+        }
+    }
+
+    private function boardOf(ReviewServer $server): string
+    {
+        try {
+            return (string) file_get_contents($server->address().'/');
+        } finally {
+            $server->stop();
         }
     }
 

@@ -91,10 +91,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         $scripts = $this->step('arm the scripted vendor', $this->armTheScriptedVendor(...));
         $dashboard = $this->step('boot a kernel on the instance', $this->bootAKernelOnTheInstance(...));
         $app = $this->containerOf($dashboard);
-        // On the run's own database, because its tools read the round under review from there.
-        $this->step('start the review server', function (): void {
-            $this->server = ReviewServer::start($this->environment());
-        });
+        $this->step('start the review server', $this->startTheReviewServer(...));
         $consumer = $this->step('start one concurrent consumer as the entrypoint does', fn (): ConsumerProcess => $this->startedConsumer(ConsumerProcess::command(self::CONCURRENCY)));
         $this->step('let the consumer learn that a reviewer message does not batch', function () use ($app, $scripts): void {
             $this->runTheFirstRound($app, $scripts);
@@ -224,6 +221,12 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         $container = $dashboard->getContainer();
 
         return $container instanceof TestContainer ? $container : self::fail('the kernel of the journey has no test container');
+    }
+
+    // On the run's own database, because its tools read the round under review from there.
+    private function startTheReviewServer(): void
+    {
+        $this->server = ReviewServer::start($this->environment());
     }
 
     // On the instance's queue, with the review server's address, because each reviewer lists its tools there before its model call.

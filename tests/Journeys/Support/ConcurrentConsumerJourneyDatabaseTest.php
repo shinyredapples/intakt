@@ -11,13 +11,13 @@ use Intakt\Tests\Journeys\ConcurrentConsumerJourneyTest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
-use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection as QueueConnection;
+use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 use Symfony\Component\Process\Process;
 
-// The journey's own database step, run after an earlier run left a message on the database the test process names, as a SIGTERM or a message limit leaves one in var/ for the next single-file run. A journey that creates no database of its own starts on that queue and fails the next quiet-queue wait.
+// The journey's own database step after an earlier run left a message on the database the test process names, because a SIGTERM or a message limit leaves one in var/ for the next single-file run, and a journey without a database of its own then fails its next quiet-queue wait.
 #[CoversClass(ConcurrentConsumerJourneyTest::class)]
 final class ConcurrentConsumerJourneyDatabaseTest extends TestCase
 {
@@ -59,7 +59,7 @@ final class ConcurrentConsumerJourneyDatabaseTest extends TestCase
     {
         $this->set(self::VARIABLE, $this->before);
         $this->set(self::LOADED, $this->loadedBefore);
-        new Filesystem()->remove(array_filter([$this->earlier, $this->journeyDirectory]));
+        new Filesystem()->remove(array_filter([$this->earlier, $this->journeyDirectory], static fn (string $folder): bool => '' !== $folder));
     }
 
     // Migrated and given a queued message, then named in the test process's own environment, which every process the journey starts inherits unless the journey names a database itself.
@@ -68,7 +68,7 @@ final class ConcurrentConsumerJourneyDatabaseTest extends TestCase
         $url = 'sqlite:///'.$this->earlier.'/data.db';
         new Process([PHP_BINARY, self::ROOT.'/bin/console', '--no-interaction', 'doctrine:migrations:migrate'], self::ROOT, [self::VARIABLE => $url])->mustRun();
         $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $this->earlier.'/data.db']);
-        new DoctrineTransport(new QueueConnection(['auto_setup' => false], $connection), new PhpSerializer())->send(new Envelope(new ReviewWithReviewer('earlier-reviewer')));
+        new DoctrineTransport(new Connection(['auto_setup' => false], $connection), new PhpSerializer())->send(new Envelope(new ReviewWithReviewer('earlier-reviewer')));
         $connection->close();
         $this->named($url);
     }
