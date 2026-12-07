@@ -780,6 +780,22 @@ final class GitHubWorkSourceTest extends KernelTestCase
         self::assertSame(NothingPicked::ListingIncomplete, $source->nextWork('alpha', WorkerState::Free)->nothing);
     }
 
+    // In forced order, because only a history that fails after the read for every open task saw the edit shows that a failed retry does not forget it.
+    public function testAPullRequestSeenClosingAnUrgentTaskLetsNoUrgentTaskBePickedWhenItsHistoryCannotBeReadAgain(): void
+    {
+        $source = $this->sourceWithAnUnreadablePullRequestOn('feat/10-held', ['intakt', 'priority:urgent']);
+        $this->historyFailure = null;
+        $this->editedBodies[12] = 'Closes #8';
+        $thirdRead = $this->branches->reads + 3;
+        $this->branches->during = function () use ($thirdRead): void {
+            if ($thirdRead === $this->branches->reads) {
+                $this->historyFailure = new ForgeReadFailed('GitHub answered 502 to a read of the history.');
+            }
+        };
+
+        self::assertSame(NothingPicked::ListingIncomplete, $source->nextWork('alpha', WorkerState::Free)->nothing);
+    }
+
     // In forced order, because only an edit between the urgent tasks' read and the next branch listing shows that the check compares with what the read found, not with the listed body.
     public function testAPullRequestEditedToCloseAnUrgentTaskAfterItsReadLetsNoUrgentTaskBePicked(): void
     {
