@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
 use Closure;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\EntityRepository;
@@ -284,7 +285,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $connection = $this->entities->getConnection();
         $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
         $this->tick();
-        $connection->executeStatement("CREATE TRIGGER reject_queue BEFORE UPDATE ON review_lane_head BEGIN SELECT RAISE(ABORT, 'queue unavailable'); END");
+        $this->rejectReviewLaneWrites();
         $this->listing->opens('alpha', RecordedForge::change('1', self::RED, '2026-11-02T10:00:30Z'));
         $this->tick();
         $connection->executeStatement('DROP TRIGGER reject_queue');
@@ -353,7 +354,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $this->startRoundOnGreenHead();
         $this->roundStatus = ReviewStatus::WaitingOnYou;
-        $this->entities->getConnection()->executeStatement("CREATE TRIGGER reject_queue BEFORE UPDATE ON review_lane_head BEGIN SELECT RAISE(ABORT, 'queue unavailable'); END");
+        $this->rejectReviewLaneWrites();
         $this->listing->opens('alpha', RecordedForge::change('7', self::PENDING, '2026-11-02T10:00:30Z'));
 
         $this->tick();
@@ -2048,6 +2049,17 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertInstanceOf(ReviewLaneHead::class, $queued);
 
         return $queued;
+    }
+
+    private function rejectReviewLaneWrites(): void
+    {
+        $connection = $this->entities->getConnection();
+
+        if (!$connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('The trigger that rejects the review lane write is written in SQLite.');
+        }
+
+        $connection->executeStatement("CREATE TRIGGER reject_queue BEFORE UPDATE ON review_lane_head BEGIN SELECT RAISE(ABORT, 'queue unavailable'); END");
     }
 
     private function reviewLaneHeads(): ReviewLaneHeads
