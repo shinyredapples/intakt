@@ -317,7 +317,7 @@ final class PinnedProviderCooldownWindowsTest extends TestCase
     // Regression: the first save already holds the pin, so a stamping save that throws must not report the window as not saved and cool the whole account.
     public function testAPinWhoseSaveInstantTheCacheFailsToSaveHoldsTheProviderButNeverCoolsDownSinceARead(): void
     {
-        $pins = new PinnedProviderCooldownWindows($this->failingOnTheSecondSave(), $this->clock, $this->locks, new BufferingLogger());
+        $pins = new PinnedProviderCooldownWindows($this->failingOnTheSecondSave(), $this->clock, $this->locks, new NullLogger());
 
         $pins->coolDown($this->deepinfra(), 60);
         $this->clock->sleep(1);

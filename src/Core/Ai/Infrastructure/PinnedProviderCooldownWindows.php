@@ -41,10 +41,11 @@ final readonly class PinnedProviderCooldownWindows implements PinnedProviderCool
             return;
         }
 
+        $key = $this->keyOf($provider);
         $until = $this->clock->now()->modify(sprintf('+%d seconds', min(AccountCooldowns::LONGEST_SECONDS, $seconds)));
 
         try {
-            $saved = $this->extend($provider, $until);
+            $saved = $this->extend($provider, $key, $until);
             // Boundary: a lock or cache that fails is a window not saved, so the caller handles one exception and still cools the account and passes on the provider's 429.
         } catch (Throwable $failure) {
             throw new PinnedProviderCooldownNotSaved($provider, $failure);
@@ -116,10 +117,8 @@ final readonly class PinnedProviderCooldownWindows implements PinnedProviderCool
     }
 
     // True when a running window already ends as late, because answers in flight arrive in any order and the later end must stay; a kept window keeps its save instant, because its end is the one every read since then has seen.
-    private function extend(PinnedProvider $provider, DateTimeImmutable $until): bool
+    private function extend(PinnedProvider $provider, string $key, DateTimeImmutable $until): bool
     {
-        $key = $this->keyOf($provider);
-
         // Under the lock every worker takes, because two answers in flight could otherwise replace a later end with an earlier one.
         $lock = $this->locks->createLock($key);
         $lock->acquire(true);
@@ -135,7 +134,7 @@ final readonly class PinnedProviderCooldownWindows implements PinnedProviderCool
                 return false;
             }
 
-            $this->stamp($provider, $until);
+            $this->stamp($provider, $key, $until);
 
             return true;
         } finally {
@@ -144,10 +143,8 @@ final readonly class PinnedProviderCooldownWindows implements PinnedProviderCool
     }
 
     // The first save already holds the pin, so a stamping save the cache refuses or fails leaves an end that holds the provider but never reads as a limit, and the window still counts as saved.
-    private function stamp(PinnedProvider $provider, DateTimeImmutable $until): void
+    private function stamp(PinnedProvider $provider, string $key, DateTimeImmutable $until): void
     {
-        $key = $this->keyOf($provider);
-
         try {
             $stamped = $this->pool->save($this->pool->getItem($key)->set(new PinnedWindow($until, $this->clock->now())));
             // Boundary: logs the failed stamp and keeps the saved pin, because reporting it as not saved would cool and mark the whole account for one pinned provider's 429.
