@@ -126,14 +126,16 @@ final readonly class ReviewerInJob implements JobReviewer
             return $answer;
         }
 
+        $plain = $answer instanceof CitingVerdict ? $answer->withoutCitations() : $answer;
+
         try {
-            return $this->checked($request, $answer->toVerdict());
+            return $this->checked($request, $plain->toVerdict());
         } catch (VerdictUnreadable $unreadable) {
             return $unreadable;
         }
     }
 
-    // Against the diff the job's prompt carried, never one the model echoes, and only from the answer's typed places, never from its prose.
+    // Checked against the diff the job's prompt carried, because the model could echo another, and only from the answer's typed places, because its prose decides nothing.
     private function citesTheChange(ReviewRequest $request, ReviewerAnswer|CitingVerdict|VerdictUnreadable $answer): bool
     {
         return $answer instanceof CitingVerdict && $answer->citesALineOf($this->added->in($request->brief->change->diff));

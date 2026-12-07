@@ -9,26 +9,24 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingKind;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Severity;
-use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Infrastructure\DiffAddedLines;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\CitedLine;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\CitingVerdict;
-use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
+use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(CitingVerdict::class)]
 #[CoversClass(CitedLine::class)]
-#[UsesClass(ReviewerAnswer::class)]
 #[UsesClass(Verdict::class)]
 #[UsesClass(Finding::class)]
 #[UsesClass(DiffAddedLines::class)]
 #[UsesClass(DiffPaths::class)]
 final class CitingVerdictTest extends TestCase
 {
-    // Line 2 of src/Cart.php is added; line 1 is context and line 3 of src/Other.php is added.
+    // With a context line (src/Cart.php line 1) beside the added ones (src/Cart.php line 2, src/Other.php line 3), because a line the diff only shows must not count.
     private const string DIFF = "diff --git a/src/Cart.php b/src/Cart.php\n--- a/src/Cart.php\n+++ b/src/Cart.php\n@@ -1 +1,2 @@\n <?php\n+// changed\ndiff --git a/src/Other.php b/src/Other.php\n--- a/src/Other.php\n+++ b/src/Other.php\n@@ -1,2 +1,3 @@\n <?php\n \n+return 1;\n";
 
     public function testALineTheDiffAddsInTheCitedFileCountsAsCitingTheChange(): void
@@ -63,9 +61,9 @@ final class CitingVerdictTest extends TestCase
         self::assertFalse($this->citing()->citesALineOf($this->added()));
     }
 
-    public function testItIsReadAsTheVerdictWithoutItsCitations(): void
+    public function testWithoutItsCitationsItIsThePlainAnswer(): void
     {
-        self::assertEquals(new Verdict(Decision::Approve, [], [], []), $this->citing(new CitedLine('src/Cart.php', 2))->toVerdict());
+        self::assertEquals(new Verdict(Decision::Approve, [], [], []), $this->citing(new CitedLine('src/Cart.php', 2))->withoutCitations());
     }
 
     private function citing(CitedLine ...$cited): CitingVerdict

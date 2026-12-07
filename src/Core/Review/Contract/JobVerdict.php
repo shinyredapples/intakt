@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Contract;
 
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\Provider;
 use RuntimeException;
 use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
@@ -35,5 +36,19 @@ final readonly class JobVerdict
     public function verdict(): Verdict
     {
         return $this->answer instanceof Verdict ? $this->answer : throw $this->answer;
+    }
+
+    // By the provider that answered, because each kind of job shows another proof that it read the change: a Claude Code job's CLI reads files and its events show it, a Codex job has no file tool and gets the diff in its prompt, so only its citation of a line that diff adds shows it.
+    public function counted(Verdict $verdict, Provider $provider): Verdict
+    {
+        if (!$verdict->mayCountAsApproval()) {
+            return $verdict;
+        }
+
+        if (Provider::Codex === $provider) {
+            return $this->citedAChangedLine ? $verdict : Verdict::uncitedApproval();
+        }
+
+        return $this->readTheCheckout ? $verdict : Verdict::unreadApproval();
     }
 }

@@ -127,7 +127,7 @@ final class ReviewerInJobTest extends TestCase
 
     private const string CODEX_APPROVE = '{"verdict":"approve","findings":[],"resolved":[],"follow_ups":[],"cited":[]}';
 
-    // Adds line 2 of src/Cart.php; line 1 is context.
+    // With a context line (line 1) beside the added one (line 2), because only an added line counts as a citation.
     private const string DIFF = "diff --git a/src/Cart.php b/src/Cart.php\n--- a/src/Cart.php\n+++ b/src/Cart.php\n@@ -1 +1,2 @@\n <?php\n+// changed\n";
 
     private const string PROPOSAL_ONLY = VerdictInTextTest::PROPOSAL_ONLY;
@@ -678,6 +678,8 @@ final class ReviewerInJobTest extends TestCase
 
     /**
      * @param class-string $answer
+     *
+     * @return non-empty-string
      */
     private function schemaOf(string $answer): string
     {

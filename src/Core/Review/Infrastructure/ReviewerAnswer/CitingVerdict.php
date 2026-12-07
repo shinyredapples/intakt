@@ -6,7 +6,6 @@ namespace Intakt\Core\Review\Infrastructure\ReviewerAnswer;
 
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
-use Intakt\Core\Review\Contract\Verdict as ContractVerdict;
 use Symfony\AI\Platform\Contract\JsonSchema\Attribute\Schema;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use Symfony\Component\Validator\Constraints\Valid;
@@ -33,9 +32,9 @@ final readonly class CitingVerdict
     ) {
     }
 
-    public function toVerdict(): ContractVerdict
+    public function withoutCitations(): Verdict
     {
-        return new Verdict($this->verdict, $this->findings, $this->resolved, $this->follow_ups)->toVerdict();
+        return new Verdict($this->verdict, $this->findings, $this->resolved, $this->follow_ups);
     }
 
     // A finding's place counts too, because it is the same typed file and line; a line only near the change does not, because the diff shows the reviewer its context lines without them being part of the change.

@@ -70,7 +70,7 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(TokenUsageRow::class)]
 #[UsesClass(VendorAccountLimit::class)]
 #[UsesClass(JobReview::class)]
-#[UsesClass(JobVerdict::class)]
+#[CoversClass(JobVerdict::class)]
 #[UsesClass(Verdict::class)]
 #[UsesClass(CommitId::class)]
 #[UsesClass(Account::class)]
@@ -102,7 +102,7 @@ final class JobReviewVendorTest extends TestCase
         self::assertSame(Decision::Approve, $verdict->verdict);
     }
 
-    // A Claude Code job keeps its own proof (#3401 D3): a citation is no read.
+    // Refused, because a Claude Code job keeps its own proof and a citation is no read (#3401 D3).
     public function testAClaudeCodeJobsCitationAloneDoesNotCountItsApproval(): void
     {
         $verdict = $this->reviewed(new JobVerdict($this->approve(), false, [$this->spent()], null, citedAChangedLine: true));
@@ -153,7 +153,7 @@ final class JobReviewVendorTest extends TestCase
         self::assertSame(Decision::Approve, $this->reviewedOn(Provider::Codex, $jobs, $reviewer)->verdict);
     }
 
-    // Kept as it was for an install without a container engine: the review server's read rule decides its approval.
+    // Unread, because without a container engine the review server's read rule still decides its approval and this call read nothing through it.
     public function testWithoutAContainerEngineACodexReviewerRunsInTheAppsOwnProcess(): void
     {
         $reviewer = $this->createMock(Reviewer::class);
@@ -404,7 +404,7 @@ final class JobReviewVendorTest extends TestCase
         return $this->vendorFor($provider, $reviewer)->review('alpha', Tier::Strong, $this->request(new JobReview(new CommitId(str_repeat('a', 40)), 'correctness', $jobs)))->verdict;
     }
 
-    // A request without a job, as an install without a container engine makes it.
+    // Without a job, because an install without a container engine sends its requests so.
     private function reviewedWithoutAnEngine(Provider $provider, Reviewer $reviewer): Verdict
     {
         return $this->vendorFor($provider, $reviewer)->review('alpha', Tier::Strong, $this->request(null))->verdict;

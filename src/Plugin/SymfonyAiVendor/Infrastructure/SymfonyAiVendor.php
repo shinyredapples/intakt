@@ -384,18 +384,10 @@ final readonly class SymfonyAiVendor implements Vendor
         return $verdict->withholdsApprovalWithoutFinding() ? throw ChangesWithoutFindings::fromTheReviewer() : $verdict;
     }
 
-    // Decided here in plain code like readOrRefused(), because a mounted checkout is no read, and per reviewer kind, because each job shows another proof: a Claude Code job's approve counts only when its CLI's own events show a file of the checkout read; a Codex job has no tool that reads a file and gets the diff in its prompt, so its approve counts only when its typed citations name a line that diff adds.
+    // Decided in plain code like readOrRefused(), because a mounted checkout is no read: a Claude Code job's approve counts only when its CLI's own events show a file of the checkout read, a Codex job's only when its typed citations name a line the diff in its prompt adds (JobVerdict::counted()).
     private function jobReadOrRefused(ResolvedModel $answering, JobVerdict $answer, Verdict $verdict): Verdict
     {
-        if (!$verdict->mayCountAsApproval()) {
-            return $verdict;
-        }
-
-        if (Provider::Codex === $answering->provider) {
-            return $answer->citedAChangedLine ? $verdict : Verdict::uncitedApproval();
-        }
-
-        return $answer->readTheCheckout ? $verdict : Verdict::unreadApproval();
+        return $answer->counted($verdict, $answering->provider);
     }
 
     private function judgementOn(ResolvedModel $answering, UsageReservation $reservation, JudgeRequest $request): Judgement

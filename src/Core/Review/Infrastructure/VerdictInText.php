@@ -148,6 +148,7 @@ final readonly class VerdictInText
             throw new UnexpectedValueException($error->getMessage(), $error->getCode(), $error);
         }
 
-        return $answer;
+        // Checked, because the serializer types its result only for a class it is given as a literal.
+        return $answer instanceof $form ? $answer : throw new UnexpectedValueException(sprintf('The content was not deserialized into the "%s" class.', $form));
     }
 }
