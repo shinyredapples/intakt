@@ -50,12 +50,12 @@ use Symfony\Component\Filesystem\Filesystem;
 final class ProbeRunTest extends TestCase
 {
     // Stands in for bin/probe as its contract reads: runs the probe file, prints its output, ends with the exit code line and exits with the probe's status.
-    private const string PROBE_HARNESS = <<<'PHP'
-        <?php
-        passthru(escapeshellarg(PHP_BINARY).' '.escapeshellarg($argv[1]), $code);
-        echo "exit code: {$code}\n";
-        exit($code);
-        PHP;
+    private const string PROBE_HARNESS = <<<'PHP_WRAP'
+    <?php
+    passthru(escapeshellarg(PHP_BINARY).' '.escapeshellarg($argv[1]), $code);
+    echo "exit code: {$code}\n";
+    exit($code);
+    PHP_WRAP;
 
     private TemporaryRepository $repository;
     private CommitId $main;

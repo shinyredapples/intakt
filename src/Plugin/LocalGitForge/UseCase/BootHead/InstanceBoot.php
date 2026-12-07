@@ -62,7 +62,7 @@ final readonly class InstanceBoot
             InstallEnd::Installed => null,
         };
 
-        if (null !== $failed) {
+        if ($failed instanceof BootOutcome) {
             return $failed;
         }
 
