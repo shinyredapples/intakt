@@ -98,13 +98,11 @@ final readonly class ProbeRun
         return $files;
     }
 
-    // Main's install only when the commit carries main's lock file and manifest unchanged, because a head that edits its manifest, or a pair without a lock file that Composer resolves anew, can fail an install that main's own would pass.
+    // Main's install only when the commit carries main's manifest and lock file byte for byte, because a head that edits either can fail an install that main's own would pass; a lock file missing at both counts as the same only beside the same manifest, which both files are compared for.
     private function installsAsMain(LocalGitForge $forge, RunProbe $run): bool
     {
         foreach (self::INSTALL_FILES as $path) {
-            $atCommit = $this->fileAt($forge, $run->at->commit, $path);
-
-            if (null === $atCommit || $atCommit !== $this->fileAt($forge, $run->harness, $path)) {
+            if ($this->fileAt($forge, $run->at->commit, $path) !== $this->fileAt($forge, $run->harness, $path)) {
                 return false;
             }
         }

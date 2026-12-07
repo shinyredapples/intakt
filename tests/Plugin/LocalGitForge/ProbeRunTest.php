@@ -229,6 +229,18 @@ final class ProbeRunTest extends TestCase
         self::assertSame(ProbeState::HeadLockFailed, $outcome->state);
     }
 
+    public function testAFailedInstallOfMainsOwnManifestWithoutALockFileIsTheInstallsFault(): void
+    {
+        $this->repository->checkout('main');
+        $this->main = new CommitId($this->repository->commitFile('composer.json', '{"name": '));
+        $this->repository->checkoutNewBranch('on-mains-manifest');
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->probeAt($head, "<?php\n");
+
+        self::assertSame(ProbeState::MainLockFailed, $outcome->state);
+    }
+
     public function testAFailedInstallWithTheHeadsOwnLockFileIsToldApart(): void
     {
         $this->repository->commitFile('composer.lock', '{"packages": []}');
