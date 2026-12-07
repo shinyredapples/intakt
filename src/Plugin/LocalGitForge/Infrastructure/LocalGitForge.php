@@ -120,7 +120,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
      *
      * @return T
      */
-    // The commit's tree written out with no .git, unlike a worktree, whose .git file leads back to the repository's refs, hooks and config, so what runs in the export has no way into them.
+    // The commit's tree written out with no .git, unlike a worktree, whose .git file leads back to the repository's refs, hooks and config, so what runs in the export has no way into them. --worktree-attributes, because git archive otherwise reads export-ignore and export-subst from the commit's own .gitattributes, so a commit could leave out or rewrite files; the hardened call's attribute source is the empty tree, so no attributes apply and every committed file keeps its committed bytes.
     #[NoDiscard]
     public function withExportOf(CommitId $commit, Closure $work): mixed
     {
@@ -129,7 +129,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         $filesystem->mkdir($directory, 0o700);
 
         try {
-            $this->extract($this->read([...self::SNAPSHOT_AS_COMMITTED, 'archive', '--format=tar', $commit->hash]), $directory);
+            $this->extract($this->read([...self::SNAPSHOT_AS_COMMITTED, 'archive', '--worktree-attributes', '--format=tar', $commit->hash]), $directory);
 
             return $work((string) realpath($directory));
         } finally {
