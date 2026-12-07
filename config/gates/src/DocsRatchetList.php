@@ -14,9 +14,9 @@ final readonly class DocsRatchetList
     public const string DIRECTORY = 'ratchet/docs/';
     public const string CLEANUP_PATH = 'ratchet/docs/cleanup.json';
     public const string SHAPE = 'ratchet/docs/cleanup.json {"cleanup": "#<issue>"} and one ratchet/docs/<page>.md.json per listed page {"paragraphs": {"<16 hex key>": <words>}, "pages": <words>} (until the list is split, ratchet/docs.json {"cleanup": "#<issue>", "paragraphs": {"<page>.md": {"<16 hex key>": <words>}}, "pages": {"<page>.md": <words>}})';
+    public const string CLEANUP_ISSUE = '/\A#[1-9][0-9]*\z/';
 
     private const string KEY = '/\A[0-9a-f]{16}\z/';
-    public const string CLEANUP_ISSUE = '/\A#[1-9][0-9]*\z/';
     private const array SECTIONS = ['cleanup', 'pages', 'paragraphs'];
     private const int DEPTH = 4;
 
@@ -123,6 +123,43 @@ final readonly class DocsRatchetList
     }
 
     /**
+     * @phpstan-assert-if-true string $page
+     */
+    public static function isMarkdownPath(int|string $page): bool
+    {
+        // Checked before the name becomes a key of this list, since a numeric name such as "1" arrives as an integer.
+        return is_string($page) && str_ends_with($page, '.md');
+    }
+
+    /**
+     * @param array<mixed> $keys
+     *
+     * @return ?array<int|string, int>
+     */
+    public static function keyCountsOf(array $keys): ?array
+    {
+        $counts = [];
+
+        foreach ($keys as $key => $words) {
+            if (1 !== preg_match(self::KEY, (string) $key) || !self::isCount($words)) {
+                return null;
+            }
+
+            $counts[$key] = $words;
+        }
+
+        return $counts;
+    }
+
+    /**
+     * @phpstan-assert-if-true int $words
+     */
+    public static function isCount(mixed $words): bool
+    {
+        return is_int($words) && $words > 0;
+    }
+
+    /**
      * @param array<mixed> $decoded
      *
      * @return list<int|string>
@@ -184,42 +221,5 @@ final readonly class DocsRatchetList
         }
 
         return $counts;
-    }
-
-    /**
-     * @phpstan-assert-if-true string $page
-     */
-    public static function isMarkdownPath(int|string $page): bool
-    {
-        // Checked before the name becomes a key of this list, since a numeric name such as "1" arrives as an integer.
-        return is_string($page) && str_ends_with($page, '.md');
-    }
-
-    /**
-     * @param array<mixed> $keys
-     *
-     * @return ?array<int|string, int>
-     */
-    public static function keyCountsOf(array $keys): ?array
-    {
-        $counts = [];
-
-        foreach ($keys as $key => $words) {
-            if (1 !== preg_match(self::KEY, (string) $key) || !self::isCount($words)) {
-                return null;
-            }
-
-            $counts[$key] = $words;
-        }
-
-        return $counts;
-    }
-
-    /**
-     * @phpstan-assert-if-true int $words
-     */
-    public static function isCount(mixed $words): bool
-    {
-        return is_int($words) && $words > 0;
     }
 }
