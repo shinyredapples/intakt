@@ -20,7 +20,6 @@ use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\DoctrineInstallWideFailures;
 use Intakt\Core\Git\Contract\Paths;
-use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -167,7 +166,6 @@ use Symfony\Component\Messenger\Exception\HandlerFailedException;
 #[UsesClass(HeadDecision::class)]
 #[UsesClass(BootGate::class)]
 #[UsesClass(BootResults::class)]
-#[UsesClass(ContainerEngine::class)]
 #[UsesClass(BootKey::class)]
 #[UsesClass(BootRecord::class)]
 #[UsesClass(FailedBoot::class)]
@@ -1967,7 +1965,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         // Main's boot lines go to a ledger of their own, because each test reads only the lines of the heads it settles.
         $authors = self::createStub(AuthorTrust::class);
         $authors->method('isAuthorTrusted')->willReturnCallback(fn (): bool => $this->trustCheckDown ? throw new RuntimeException('The permission API is down.') : $this->authorTrusted);
-        $gate = new BootGate($this->queries, $authors, new BootResults($this->queries, $this->entities, $this->clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, new ContainerEngine(''), self::createStub(JobImages::class));
+        $gate = new BootGate($this->queries, $authors, new BootResults($this->queries, $this->entities, $this->clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class));
         $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($this->queries, $this->commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending), $starts), $starts, $backOff);
         $projects = new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']]);
         // Without opening records the recognition writes to a ledger of its own, because those tests read only the lines of the heads.

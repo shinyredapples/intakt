@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
-use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Review\Contract\BootAt;
 use Intakt\Core\Review\Contract\BootState;
@@ -42,7 +41,6 @@ final readonly class BootGate implements HeadGate
         private BootResults $results,
         private WatcherLedger $ledger,
         private LoggerInterface $logger,
-        private ContainerEngine $engine,
         private JobImages $jobImages,
         // The image is part of the boot tools, so main's result from another image (or from before the boot ran in a job) never judges a head.
         #[Autowire(param: ReviewServices::JOB_IMAGES)]
@@ -107,7 +105,7 @@ final readonly class BootGate implements HeadGate
     {
         $image = $this->images[$project->name] ?? '';
 
-        return '' === $image || !$this->engine->isConfigured() ? null : $this->jobImages->idOf($image);
+        return '' === $image ? null : $this->jobImages->idOf($image);
     }
 
     private function mainBoots(WatchedProject $project, CommitId $main, ?string $image): bool

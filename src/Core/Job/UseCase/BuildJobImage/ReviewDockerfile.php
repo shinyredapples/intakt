@@ -28,18 +28,6 @@ final readonly class ReviewDockerfile
         return implode("\n", [rtrim($dockerfile), '', '# Added by Intakt for a review job.', 'USER root', ...self::composerSteps(), ...JobTools::steps(), '']);
     }
 
-    /**
-     * @return list<string>
-     */
-    // A head boots in this image and runs composer install, but a project's last stage may lack Composer (Intakt's own copies it only into a build stage); last on PATH, so a Composer of the project's own still wins.
-    private static function composerSteps(): array
-    {
-        return [
-            sprintf('COPY --from=%s /usr/bin/composer %s/composer', GeneratedDockerfile::COMPOSER, self::COMPOSER_FOLDER),
-            sprintf('ENV PATH="$PATH:%s"', self::COMPOSER_FOLDER),
-        ];
-    }
-
     // The added steps continue their lines with a backslash, which another escape character would turn into part of the command.
     private static function refuseAnotherEscape(string $dockerfile): void
     {
@@ -65,5 +53,17 @@ final readonly class ReviewDockerfile
         if (1 === preg_match(self::CONTINUATION, rtrim((string) array_last($instructions)))) {
             throw JobImageNotBuilt::notExtendable('its last line continues on a next line');
         }
+    }
+
+    /**
+     * @return list<string>
+     */
+    // A head boots in this image and runs composer install, but a project's last stage may lack Composer (Intakt's own copies it only into a build stage); last on PATH, so a Composer of the project's own still wins.
+    private static function composerSteps(): array
+    {
+        return [
+            sprintf('COPY --from=%s /usr/bin/composer %s/composer', GeneratedDockerfile::COMPOSER, self::COMPOSER_FOLDER),
+            sprintf('ENV PATH="$PATH:%s"', self::COMPOSER_FOLDER),
+        ];
     }
 }

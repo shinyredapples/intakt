@@ -6,7 +6,6 @@ namespace Intakt\Tests\Plugin\LocalGitForge;
 
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
-use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Job\Contract\EgressHosts;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobCommand;
@@ -44,7 +43,6 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(InstanceBoot::class)]
 #[CoversClass(BootStep::class)]
 #[UsesClass(BootAt::class)]
-#[UsesClass(ContainerEngine::class)]
 #[UsesClass(EgressHosts::class)]
 #[UsesClass(JobCommand::class)]
 #[UsesClass(JobEgress::class)]
@@ -327,29 +325,6 @@ final class InstanceBootTest extends TestCase
         self::assertSame([], $jobs->specs);
     }
 
-    public function testAnInstallWithoutAContainerEngineIsACrashWithoutStartingAJob(): void
-    {
-        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
-        $jobs = RecordingBootJobs::booted('{"status":"ready"}');
-
-        $outcome = $this->boot($jobs, engine: '')->of($this->at($head), $this->main);
-
-        self::assertSame([BootState::Crashed, 'INTAKT_CONTAINER_ENGINE is empty, so no commit can boot in a job container.'], [$outcome->state, $outcome->reason]);
-        self::assertSame([], $jobs->specs);
-    }
-
-    public function testAnEngineSettingItDoesNotKnowIsACrashRatherThanAnException(): void
-    {
-        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
-        $jobs = RecordingBootJobs::booted('{"status":"ready"}');
-
-        $outcome = $this->boot($jobs, engine: 'podman')->of($this->at($head), $this->main);
-
-        self::assertSame(BootState::Crashed, $outcome->state);
-        self::assertStringContainsString('INTAKT_CONTAINER_ENGINE is "podman"', $outcome->reason);
-        self::assertSame([], $jobs->specs);
-    }
-
     public function testTheJobsInputsAreStagedUnderTheInputsFolderNotInTheTemporaryDirectory(): void
     {
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
@@ -446,9 +421,9 @@ final class InstanceBootTest extends TestCase
         return $this->boot($jobs)->of($this->at($head), $this->main);
     }
 
-    private function boot(RecordingBootJobs $jobs, string $engine = 'docker'): InstanceBoot
+    private function boot(RecordingBootJobs $jobs): InstanceBoot
     {
-        return new InstanceBoot($jobs, new ContainerEngine($engine), new Filesystem(), dirname(__DIR__, 3).'/docker/job/boot.sh', $this->inputs);
+        return new InstanceBoot($jobs, new Filesystem(), dirname(__DIR__, 3).'/docker/job/boot.sh', $this->inputs);
     }
 
     private function at(string $head, ?string $image = self::IMAGE): BootAt

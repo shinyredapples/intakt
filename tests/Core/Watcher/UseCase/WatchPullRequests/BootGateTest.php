@@ -6,7 +6,6 @@ namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
-use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Ledger\Contract\AppendResult;
@@ -59,7 +58,6 @@ use Symfony\Component\Messenger\Stamp\HandledStamp;
 #[UsesClass(BootRecord::class)]
 #[UsesClass(BootKey::class)]
 #[UsesClass(BootAt::class)]
-#[UsesClass(ContainerEngine::class)]
 #[UsesClass(DockerEngineFailed::class)]
 #[UsesClass(BootHarness::class)]
 #[UsesClass(BootHarnessAtMain::class)]
@@ -88,7 +86,6 @@ final class BootGateTest extends KernelTestCase
     private bool $busDown = false;
     /** @var array<string, string> */
     private array $images = ['alpha' => 'intakt-job/alpha:review'];
-    private string $engine = 'docker';
     /** @var array<string, string> */
     private array $imageIds = ['intakt-job/alpha:review' => self::IMAGE_ID, 'intakt-job/alpha:review-2' => self::REBUILT_IMAGE_ID];
     private bool $authorTrusted = true;
@@ -250,9 +247,10 @@ final class BootGateTest extends KernelTestCase
         self::assertSame([self::IMAGE_ID], $this->bootedImages(BootHarnessAtMain::class));
     }
 
-    public function testWithoutAContainerEngineNoImageIsLookedUpAndTheCommitsBootWithoutOne(): void
+    public function testAProjectWithoutAReviewJobImageLooksNoImageUpAndItsCommitsBootWithoutOne(): void
     {
-        $this->engine = '';
+        $this->images = [];
+        $this->imageIds = [];
 
         $this->gate()->admit($this->project(), $this->green());
 
@@ -320,10 +318,10 @@ final class BootGateTest extends KernelTestCase
         $logger = new RecordingLogger(LogRecords::ofThisRun() ?? self::fail('No log records.'));
         $results = new BootResults($bus, $this->entities, new MockClock('2026-11-13T10:00:00+00:00'), new WatcherLedger(new DashboardLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore()));
 
-        return new BootGate($bus, $this->authors(), $results, new WatcherLedger($this->ledger), $logger, new ContainerEngine($this->engine), $this->jobImages(), $this->images);
+        return new BootGate($bus, $this->authors(), $results, new WatcherLedger($this->ledger), $logger, $this->jobImages(), $this->images);
     }
 
-    // Each tag names the id it names at the moment, as after a rebuild; a tag without one is an image the engine does not know.
+    // Read at each call, because a test rebuilds a tag between two admissions; a tag missing from the map stands for an image the engine does not know.
     private function jobImages(): JobImages
     {
         $images = self::createStub(JobImages::class);

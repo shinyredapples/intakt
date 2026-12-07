@@ -6,7 +6,6 @@ namespace Intakt\Tests\Plugin\LocalGitForge;
 
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
-use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Review\Contract\BootAt;
 use Intakt\Core\Review\Contract\BootHarness;
 use Intakt\Core\Review\Contract\BootHarnessAtMain;
@@ -34,7 +33,6 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(MainCommitHandler::class)]
 #[UsesClass(MainCommit::class)]
 #[UsesClass(BootAt::class)]
-#[UsesClass(ContainerEngine::class)]
 #[UsesClass(BootHarness::class)]
 #[UsesClass(BootHarnessAtMain::class)]
 #[UsesClass(BootOutcome::class)]
@@ -95,6 +93,6 @@ final class BootHeadHandlersTest extends TestCase
 
     private function boot(RecordingBootJobs $jobs): InstanceBoot
     {
-        return new InstanceBoot($jobs, new ContainerEngine('docker'), new Filesystem(), dirname(__DIR__, 3).'/docker/job/boot.sh', $this->repository->path.'-inputs');
+        return new InstanceBoot($jobs, new Filesystem(), dirname(__DIR__, 3).'/docker/job/boot.sh', $this->repository->path.'-inputs');
     }
 }

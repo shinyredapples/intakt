@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\LocalGitForge\UseCase\BootHead;
 
-// The exit codes of docker/job/boot.sh, the container's first process, whose exit code no process of the commit can set, unlike the output directory it can write.
+// Exit codes of docker/job/boot.sh, because no process of the commit can set the exit code of the container's first process, while it can write the output directory.
 enum BootStep: int
 {
     case NotPrepared = 80;
