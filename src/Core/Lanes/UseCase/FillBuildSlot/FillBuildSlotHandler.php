@@ -231,7 +231,7 @@ final readonly class FillBuildSlotHandler
             $this->slots->inOneTransaction(function () use ($fill, $task, $walk, &$claim): bool {
                 $claim = $this->startHoldingTheSlot($fill, $task, $walk);
 
-                return Claim::Taken === $claim || Claim::TakenOnExpiringRoom === $claim;
+                return $claim->isTaken();
             });
         } catch (UniqueConstraintViolationException) {
             $this->rolledBack->forgetWhatItFlushed();
@@ -245,13 +245,12 @@ final readonly class FillBuildSlotHandler
             throw $failure;
         }
 
-        if (Claim::TakenOnExpiringRoom === $claim) {
-            $this->headsInFlight->logStartOnExpiringRoom($fill, $task->number);
+        if (!$claim->isTaken()) {
+            return $claim;
         }
 
-        if (Claim::Taken === $claim || Claim::TakenOnExpiringRoom === $claim) {
-            $this->startTheBuild($fill, $task);
-        }
+        $this->headsInFlight->logStartOnExpiringRoom($claim, $fill, $task->number);
+        $this->startTheBuild($fill, $task);
 
         return $claim;
     }
