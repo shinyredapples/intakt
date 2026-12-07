@@ -104,7 +104,7 @@ final readonly class LoginPick
      */
     private function rejected(): array
     {
-        return array_keys(array_filter($this->accounts, fn (Account $account): bool => $this->cooldowns->isRejected($account)));
+        return array_keys(array_filter($this->accounts, $this->cooldowns->isRejected(...)));
     }
 
     /**

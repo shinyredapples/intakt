@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Infrastructure;
 
 use DateTimeInterface;
+use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\Provider;
@@ -303,7 +304,7 @@ final readonly class ReviewJob
     private function coolDownAfterAnAccountError(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): void
     {
         $account = $request->login?->account;
-        if (Provider::Codex !== $request->model->provider || null === $account) {
+        if (Provider::Codex !== $request->model->provider || !$account instanceof Account) {
             return;
         }
 
