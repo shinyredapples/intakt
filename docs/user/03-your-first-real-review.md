@@ -37,7 +37,7 @@ The page never shows the key again, only its provider and at most its last four 
 2. Under **First review**, press **Start the first review**.
 3. The live review page opens.
 
-Prefer the terminal? `docker compose exec intakt php bin/console intakt:demo` runs the same review and prints the outcome, the list of things to fix and the address of the review in the dashboard. Its `probes: unavailable` line is expected: the demo has no container engine, so reviewers read the change and run nothing.
+Prefer the terminal? `docker compose exec intakt php bin/console intakt:demo` runs the same review and prints the outcome, the list of things to fix and the address of the review in the dashboard. Its `probes: unavailable` line is expected: the demo has no container engine, so reviewers read the change and run nothing. If the provider rate-limits the review, it stops within seconds with "The AI provider is busy" and exit code 1: try again in a few minutes, or add a key for another provider.
 
 ## What you see while it runs
 
