@@ -41,10 +41,8 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 ## A reviewer reads Blocked
 
 - **What you see:** **Blocked** beside a reviewer, with a reason such as "Every provider of the tier is out: anthropic for 300 s."
-- **Why:** every account of that provider is cooling down after a rate limit, and the tier has no substitute.
-- **What to do:** wait for the time it names, or add a second account or a substitute ([chapter 7](07-keys-providers-and-costs.md)).
-
-In the demo, a reviewer whose providers all rate-limit it fails at once with a note to try again in a few minutes, instead of waiting.
+- **Why:** every account of that provider is cooling down after a rate limit or after failed calls, and the tier has no substitute.
+- **What to do:** wait for the time it names, or add a second account or a substitute ([chapter 7](07-keys-providers-and-costs.md)). In the demo, a reviewer whose providers all rate-limit it does not wait or read Blocked: it reads **Failed** at once with "The provider limited the demo reviewer's calls. Try the demo again in a few minutes.", so try the demo again later. A demo reviewer whose provider failed for another reason (for example a server error) still reads Blocked.
 
 ## A reviewer reads Failed
 
