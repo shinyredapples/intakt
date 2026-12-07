@@ -9,6 +9,7 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Dashboard\UseCase\ShowReview\ShowReviewController;
+use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\ChangeReviewRequest;
 use Intakt\Core\Review\Contract\FailureInWords;
@@ -137,7 +138,7 @@ final class BlockedWithFindingsPageTest extends WebTestCase
         $panels = self::createStub(Panels::class);
         $panels->method('panelForChange')->willReturn($this->panel());
         $application = new Application();
-        $application->addCommand(new ReviewChangeCommand(new LocalChangeReview($panels, $this->reviewChange()), new ReviewReport(StoredSerializerFactory::create())));
+        $application->addCommand(new ReviewChangeCommand(new LocalChangeReview($panels, $this->reviewChange()), new ReviewReport(StoredSerializerFactory::create(), new ContainerEngine(null))));
         $tester = new CommandTester($application->find('intakt:review'));
 
         try {

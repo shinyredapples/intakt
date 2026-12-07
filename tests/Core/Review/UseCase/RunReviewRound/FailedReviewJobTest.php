@@ -22,6 +22,7 @@ use Intakt\Core\Review\Contract\Judge;
 use Intakt\Core\Review\Contract\Reviewer;
 use Intakt\Core\Review\Contract\ReviewServerAccesses;
 use Intakt\Core\Review\Contract\VerdictParser;
+use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\HeadClones;
@@ -30,12 +31,14 @@ use Intakt\Core\Review\Infrastructure\ReviewerInJob;
 use Intakt\Core\Review\Infrastructure\ReviewJob;
 use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Core\Review\Infrastructure\ReviewJobImages;
+use Intakt\Core\Review\Infrastructure\UnreadableJobAnswer;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\SymfonyAiVendor;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\UsageLedger;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\VendorAccountLimit;
 use Intakt\Tests\Core\Job\OutputFiles;
 use Intakt\Tests\Core\Review\Infrastructure\RemembersNothing;
+use Intakt\Tests\Core\Review\Infrastructure\ScriptedReviewRun;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\StoredSerializerFactory;
@@ -60,6 +63,7 @@ use Symfony\Component\Validator\Validation;
 #[UsesClass(ReviewerInJob::class)]
 #[UsesClass(HeadClones::class)]
 #[UsesClass(ReviewJob::class)]
+#[UsesClass(UnreadableJobAnswer::class)]
 #[UsesClass(SymfonyAiVendor::class)]
 final class FailedReviewJobTest extends KernelTestCase
 {
@@ -115,11 +119,46 @@ final class FailedReviewJobTest extends KernelTestCase
         self::assertSame('the review job refused to run the reviewer', $reviewer->failure());
     }
 
-    public function testACliThatExitedCleanlyWithAnEmptyAnswerWhileOfflineStaysInterrupted(): void
+    public function testACliThatExitedCleanlyWithAnEmptyAnswerIsTriedAgainInANewJob(): void
+    {
+        $runner = $this->createMock(JobRunner::class);
+        $runner->expects(self::exactly(2))->method('run')->willReturnCallback($this->recorded(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::LOG => "claude_code started\nclaude_code exited with 0\n"]))));
+
+        $reviewer = $this->reviewedIn($runner);
+
+        self::assertSame(ReviewerState::Failed, $reviewer->state());
+        self::assertSame(VerdictUnreadable::IN_WORDS.': the CLI claude_code in the review job exited without an answer it could read.', $reviewer->failure());
+    }
+
+    // Not asked of the network, because the CLI ended on its own and Intakt read what it left, so an empty answer is no outage.
+    public function testACliThatExitedCleanlyWithAnEmptyAnswerWhileOfflineFailsAsUnreadable(): void
     {
         $reviewer = $this->reviewedIn($this->endingWith(JobCause::Exited, "claude_code started\nclaude_code exited with 0\n"), Reachability::Offline);
 
-        self::assertSame(ReviewerState::Interrupted, $reviewer->state());
+        self::assertSame(ReviewerState::Failed, $reviewer->state());
+    }
+
+    public function testASecondJobThatAnswersAfterAnEmptyFirstAnswerGivesTheVerdict(): void
+    {
+        // Shaped as Claude Code's stream-json events, because the approval counts only when the CLI's own events show a read of the checkout.
+        $events = [
+            ['type' => 'assistant', 'message' => ['content' => [['type' => 'tool_use', 'id' => 'toolu_1', 'name' => 'Read', 'input' => ['file_path' => ReviewJob::CHECKOUT.'/src/Thing.php']]]]],
+            ['type' => 'user', 'message' => ['content' => [['type' => 'tool_result', 'tool_use_id' => 'toolu_1', 'content' => "1\t<?php\n"]]]],
+            ['type' => 'result', 'is_error' => false, 'result' => "```json\n".ScriptedReviewRun::APPROVE."\n```", 'usage' => ['input_tokens' => 10, 'output_tokens' => 2]],
+        ];
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnOnConsecutiveCalls(
+            new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::LOG => "claude_code started\nclaude_code exited with 0\n"])),
+            new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([
+                ReviewJob::ANSWER => implode("\n", array_map(static fn (array $event): string => json_encode($event, JSON_THROW_ON_ERROR), $events))."\n",
+                ReviewJob::LOG => "claude_code started\nclaude_code exited with 0\n",
+            ])),
+        );
+
+        $reviewer = $this->reviewedIn($runner);
+
+        self::assertSame(ReviewerState::Verdict, $reviewer->state());
+        self::assertStringContainsString('"verdict":"approve"', (string) $reviewer->verdictJson());
     }
 
     public function testAFailingReviewJobIsGivenACheckoutOfTheExactHeadAndEgressToItsVendorOnly(): void

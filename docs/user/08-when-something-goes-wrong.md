@@ -18,7 +18,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 - **What you see:** a task has no pull request, or its pull request is not merged.
 - **Why:** each such outcome records a cause: `no_progress` or `ceiling` (over its allowance), `failed_checks` (a refused bundle, a failed check, or a bug fix without a working regression test), `conflict` (with main), `question`, `review_cycles` (all rework runs used) or `protected_paths` (waits for the owner). A failed clone, a mirror failure or a refused push records none.
-- **What to do:** a task out of rework runs gets the label `intakt:needs-you`, one comment and a **You** item with its cause. Else run `php bin/console intakt:ledger:events` and read `cause` in the failed step's `build_step_ended` row, the `asked` build step before `task_parked`, `task_needs_person` or `owner_asked`.
+- **What to do:** a task out of rework runs gets a **You** item with its cause, noting the label `intakt:needs-you` and comment once written. Else run `php bin/console intakt:ledger:events` and read `cause` in the failed `build_step_ended` row, the `asked` step before `task_parked`, `task_needs_person` or `owner_asked`.
 
 ## Intakt stops at start with "not a log level"
 
@@ -47,7 +47,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 ## A reviewer reads Failed
 
 - **What you see:** **Failed** with a plain reason, such as "stopped at its output limit" or "the model endpoint could not be reached".
-- **Why:** no usable verdict came, even after one more try (a failed or timed-out review job gets none). A failed reviewer never counts as an approval.
+- **Why:** no usable verdict came, even after one more try (an unreadable answer, say); a timed-out review job fails at once, even offline. It never approves.
 - **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
 
 ## The network is down

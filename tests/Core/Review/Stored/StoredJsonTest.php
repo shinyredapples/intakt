@@ -309,14 +309,42 @@ final class StoredJsonTest extends KernelTestCase
     {
         $json = $this->serializer()->serialize($this->finding()->withJudgeNote('Deferred.'), JsonEncoder::FORMAT);
 
-        self::assertStringEndsWith(',"merged":[],"judge_note":"Deferred."}', $json);
+        self::assertStringEndsWith(',"merged":[],"verdict_note":"Deferred."}', $json);
     }
 
     public function testAFindingWithoutAJudgeNoteIsWrittenWithoutTheKey(): void
     {
         $json = $this->serializer()->serialize($this->finding(), JsonEncoder::FORMAT);
 
+        self::assertStringNotContainsString('verdict_note', $json);
+    }
+
+    public function testAFindingRowStoredWithTheOldJudgeNoteKeyStillReadsWithItsNote(): void
+    {
+        $row = '['.substr(self::TODAYS_FINDING, 0, -1).',"judge_note":"Rejected: covered by F2."}]';
+
+        $read = $this->serializer()->deserialize($row, Finding::class.'[]', JsonEncoder::FORMAT);
+
+        self::assertEquals([$this->finding()->withJudgeNote('Rejected: covered by F2.')], $read);
+    }
+
+    public function testAFindingRowStoredWithTheOldJudgeNoteKeyIsWrittenAgainWithTheNewKeyOnly(): void
+    {
+        $row = '['.substr(self::TODAYS_FINDING, 0, -1).',"judge_note":"Deferred."}]';
+
+        $json = $this->serializer()->serialize($this->serializer()->deserialize($row, Finding::class.'[]', JsonEncoder::FORMAT), JsonEncoder::FORMAT);
+
+        self::assertStringEndsWith(',"verdict_note":"Deferred."}]', $json);
         self::assertStringNotContainsString('judge_note', $json);
+    }
+
+    public function testAFindingRowWithANonStringOldJudgeNoteFailsToRead(): void
+    {
+        $row = '['.substr(self::TODAYS_FINDING, 0, -1).',"judge_note":3}]';
+
+        $this->expectException(UnexpectedValueException::class);
+
+        $this->serializer()->deserialize($row, Finding::class.'[]', JsonEncoder::FORMAT);
     }
 
     public function testAFindingRowWithoutAJudgeNoteReadsWithNone(): void
@@ -329,7 +357,7 @@ final class StoredJsonTest extends KernelTestCase
 
     public function testAFindingRowWithANullJudgeNoteReadsWithNone(): void
     {
-        $row = '['.substr(self::TODAYS_FINDING, 0, -1).',"judge_note":null}]';
+        $row = '['.substr(self::TODAYS_FINDING, 0, -1).',"verdict_note":null}]';
 
         $read = $this->serializer()->deserialize($row, Finding::class.'[]', JsonEncoder::FORMAT);
 
@@ -350,7 +378,7 @@ final class StoredJsonTest extends KernelTestCase
     #[DataProvider('brokenJudgeNotes')]
     public function testAFindingRowWhoseJudgeNoteIsNotAStringFailsToRead(string $note): void
     {
-        $row = '['.substr(self::TODAYS_FINDING, 0, -1).',"judge_note":'.$note.'}]';
+        $row = '['.substr(self::TODAYS_FINDING, 0, -1).',"verdict_note":'.$note.'}]';
 
         $this->expectException(UnexpectedValueException::class);
 

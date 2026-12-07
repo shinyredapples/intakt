@@ -6,11 +6,11 @@ How Intakt is released. The release notes are the changelog: no CHANGELOG file i
 
 Releases follow a train. Twice a day, at 13:00 and 21:00 Europe/Berlin, a timer on the owner's host takes the newest `main` commit whose `ci.yml` run for the push succeeded. It cuts a release from that commit only when at least one `feat` or `fix` commit landed since the previous tag; otherwise that train is skipped and no release is made.
 
-The timer is the owner's tooling and lives outside this repository. A train cuts the release the way a release by hand is cut (see [Cutting a release by hand](#cutting-a-release-by-hand)): a signed tag and a pre-release with generated notes. It also refreshes the [Next draft](#the-next-draft), which the hand-cut steps do not.
+The timer is the owner's tooling and lives outside this repository. A train cuts the release the way a release by hand is cut (see [Cutting a release by hand](#cutting-a-release-by-hand)): a signed tag and a full release with generated notes, so GitHub's "Latest" release follows the trains. It also refreshes the [Next draft](#the-next-draft), which the hand-cut steps do not.
 
 ## How versions are chosen
 
-Intakt uses semantic versions. Until the public API settles the major version stays `0`. `v1.0.0` comes when the public API settles; every release before it is marked pre-release on GitHub.
+Intakt uses semantic versions. Until the public API settles the major version stays `0`. `v1.0.0` comes when the public API settles. From `v0.5.0` on, every release is a full GitHub release, not a pre-release: the `0` major already says Intakt is early.
 
 Before `v1.0.0` the two lower numbers mean:
 
@@ -23,7 +23,9 @@ Planned versions:
 | --- | --- |
 | `v0.1.0` | cut on 2026-11-11: the review loop. M3 and M4 were done; M2's provider-limit tasks #19, #415 and #416 were still open |
 | `v0.1.1`, `v0.1.2` and so on | the trains after `v0.1.0` |
-| `v0.2.0` | the hackathon submission (M5) |
+| `v0.2.0` | the planned milestone for the hackathon submission (M5), later replaced by `v0.4.1` |
+| `v0.4.1` | the tested hackathon submission, 2026-11-22 |
+| `v0.5.0` | cut on 2026-12-06: the first release after the hackathon and the first full release |
 
 ## What goes into a release
 
@@ -40,7 +42,7 @@ The owner cuts a release by hand for a milestone version, or when the timer is o
 1. Check that `main` is green: the latest `main` run of the checks is successful, and `bin/check` passes on a fresh checkout of `main`.
 2. Tag the commit with an annotated, signed tag: `git tag -s v0.2.0 -m "v0.2.0"`.
 3. Push the tag: `git push origin v0.2.0`.
-4. On the [releases page](https://github.com/shinyredapples/intakt/releases) create a release from that tag, choose "Generate release notes", tick "Set as a pre-release" (for every version before `v1.0.0`), and publish.
+4. On the [releases page](https://github.com/shinyredapples/intakt/releases) create a release from that tag, choose "Generate release notes" (or write notes for a milestone), leave "Set as a pre-release" unticked, and publish.
 
 Release tags are protected by the repository ruleset "Release tags: owner only" (set by the owner on 2026-11-11). Only the owner, as the repository and organization admin, can create, move or delete a `v*` tag. So no other account, the build loop's app included, can start the release workflow with its `packages: write` token by pushing a tag.
 
@@ -54,7 +56,7 @@ A new package on the registry is private, whatever the repository's visibility. 
 
 ## Release notes
 
-`v0.1.0` has hand-written notes. Every later release uses GitHub's generated notes since the previous tag.
+A milestone may get hand-written notes, as `v0.1.0` and `v0.5.0` did. Every other release uses GitHub's generated notes since the previous tag.
 
 GitHub generates the notes from the merged pull requests since the previous tag, and groups them only by pull-request label. So `.github/workflows/release-labels.yml` labels every pull request with the Conventional Commit type of its title (the part before the optional scope, `!` and colon) when it is opened, reopened or its title changes (an edit that leaves the title alone and a new push change nothing, because the label follows the title): `feat`, `fix` or `docs`, and it removes a label of the three that no longer matches. It creates a missing label first. It never checks out the pull request, and it skips a pull request from a fork, whose token cannot write labels.
 
