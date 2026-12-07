@@ -96,7 +96,7 @@ final class PinnedProviderCooldownWindowsTest extends TestCase
         self::assertFalse($cooldowns->isCoolingDownSince($this->deepinfra(), $readAt));
     }
 
-    // An end saved as a bare instant before windows carried their save instant still holds the provider, but never explains a wait.
+    // Stored as a bare instant, because a cache an older release wrote still holds such ends after an upgrade.
     public function testAPinSavedWithoutItsSaveInstantHoldsTheProviderButNeverCoolsDownSinceARead(): void
     {
         $key = 'pinned-provider-cooldown-'.hash('xxh128', $this->deepinfra()->key());
