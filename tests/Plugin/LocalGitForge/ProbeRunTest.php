@@ -111,6 +111,18 @@ final class ProbeRunTest extends TestCase
         self::assertFileDoesNotExist($this->repository->path.'/.git/hooks/post-checkout');
     }
 
+    // The namespace's root may unmount what the sandbox mounted itself unless its capabilities are gone, and then the cover over the repository is lifted.
+    public function testAProbeCannotUnmountTheCoverOverTheLiveRepository(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $repository = var_export($this->repository->path, true);
+
+        $outcome = $this->probeAt($head, "<?php\nexec('umount '.escapeshellarg({$repository}).' 2>/dev/null', \$out, \$code);\necho 0 === \$code ? 'unmounted' : 'still covered', \"\\n\";\n@file_put_contents({$repository}.'/written-after-umount', 'x');\n");
+
+        self::assertSame("still covered\nexit code: 0\n", $outcome->output);
+        self::assertFileDoesNotExist($this->repository->path.'/written-after-umount');
+    }
+
     public function testAProbeRunsInACopyWithoutGitAndItsGitCommandsLeaveTheRepositoryUnchanged(): void
     {
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
