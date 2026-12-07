@@ -65,7 +65,7 @@ final readonly class DocsListFiles
         $files = [];
 
         foreach ($modes as $path => $mode) {
-            // Like in the working tree, a link (or any entry that is no regular file) is never followed and reads as an empty file.
+            // Because the working tree never follows a link either, an entry that is no regular file reads as empty and so as malformed.
             if (!in_array($mode, self::REGULAR_FILE_MODES, true)) {
                 $files[$path] = '';
 
