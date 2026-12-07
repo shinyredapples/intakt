@@ -127,15 +127,9 @@ With another published port, say 8080, use it in all three places: `http://local
 
 ## A button says "Connecting to live updates…"
 
-- **What you see:** a button stays disabled with that line below it, and after a few seconds "No live connection, so this waits."
-- **Why:** the page has no live connection to Intakt, and actions wait for it.
-- **What to do:** open the dashboard on `http://localhost:7781` (or your published port) as above, then reload the page.
-
-## The page says "Live updates can't connect."
-
-- **What you see:** a red line at the top of the page names the address the page is open at and the address of the live updates, and it does not count down.
-- **Why:** `MERCURE_PUBLIC_URL` points the page at another address than its own, and the browser could not reach it.
-- **What to do:** set `MERCURE_PUBLIC_URL` to the address the line names, restart Intakt and reload the page.
+- **What you see:** a disabled button with that line below it, then "No live connection, so this waits."
+- **Why:** the page has no live connection, so actions wait.
+- **What to do:** follow the line, then reload the page: open `http://localhost:7781` as above, or set `MERCURE_PUBLIC_URL` as it says and restart Intakt.
 
 ## The demo run did not play
 
