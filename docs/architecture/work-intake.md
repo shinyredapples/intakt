@@ -90,7 +90,9 @@ Tests: `tests/Plugin/GitHubWorkSource/Infrastructure/CompleteListingTest.php` (g
 
 Issue #3308, part 1 of #2667. The container calls `queue` from `intakt:queue:show` (below) and `closeFinishedUmbrellas` from `intakt:umbrellas:close` ([Closing an umbrella](#closing-an-umbrella)), and the build lane's `FillBuildSlotHandler` calls `nextWork` for each build slot it fills ([The build lane](lanes.md#build-slots)) and `openPullRequestCount` before it claims a new task ([In-flight limit](lanes.md#in-flight-limit)), and `intakt:maintainer:flow-report` calls `openWork`; nothing calls `failedForGood` yet.
 
-For one free slot, `FillBuildSlotHandler` calls `nextWork` once for each project with a weekly share in a walk, because only the pick's `Task::$priority` tells whether the project offers urgent work, which goes first. It asks again only for a project whose pick another slot took meanwhile, and asks no project once the slot is taken. The review cap is checked before the walk starts, so while it is full the fill asks the work source for urgent work only, and no call at all while a build past the cap holds a slot ([Lanes](lanes.md#the-review-cap-in-the-fill)).
+For one free slot, `FillBuildSlotHandler` calls `nextWork` once for each project with a weekly share in a walk, because only the pick's `Task::$priority` tells whether the project offers urgent work, which goes first. It asks again only for a project whose pick another slot took meanwhile, and asks no project once the slot is taken.
+
+The review cap is checked before the walk starts, so while it is full the fill asks the work source for urgent work only, and no call at all while a build past the cap holds a slot ([Lanes](lanes.md#the-review-cap-in-the-fill)).
 
 A claim outranked by another slot's start begins a new walk, which can ask every remaining project again.
 
