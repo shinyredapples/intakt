@@ -10,6 +10,7 @@ use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\Persistence\ManagerRegistry;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
@@ -321,7 +322,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         });
         $interleaved->method('apply')->willReturnCallback($workflow->apply(...));
 
-        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $interleaved, 2, ['demo' => 100], new MockClock(), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, new NullLogger()), HeadsInFlightChecks::off($source, ['demo' => 100]));
+        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $interleaved, 2, ['demo' => 100], new MockClock(), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, new NullLogger()), HeadsInFlightChecks::off($source, ['demo' => 100]), self::getContainer()->get(ManagerRegistry::class));
     }
 
     /**
@@ -414,7 +415,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $workflow = self::getContainer()->get('state_machine.lane_task');
         self::assertInstanceOf(WorkflowInterface::class, $workflow);
 
-        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $workflow, 2, ['alpha' => 50, 'beta' => 50], new MockClock(self::WEDNESDAY), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, new NullLogger()), HeadsInFlightChecks::off($source, ['alpha' => 50, 'beta' => 50]));
+        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $workflow, 2, ['alpha' => 50, 'beta' => 50], new MockClock(self::WEDNESDAY), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, new NullLogger()), HeadsInFlightChecks::off($source, ['alpha' => 50, 'beta' => 50]), self::getContainer()->get(ManagerRegistry::class));
     }
 
     /**

@@ -7,6 +7,7 @@ namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Lanes\Domain\Branch;
@@ -50,6 +51,7 @@ final readonly class FillBuildSlotHandler
         private ClockInterface $clock,
         private ReviewCapAdmission $reviewCap,
         private HeadsInFlightCheck $headsInFlight,
+        private ManagerRegistry $doctrine,
     ) {
     }
 
@@ -208,7 +210,7 @@ final readonly class FillBuildSlotHandler
         return $this->claimed(new FillBuildSlot($project, $walk->slot), $task, $walk);
     }
 
-    // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal. A claim that fails after its flush (a refused slot mark or commit) is rolled back in the database only, so the entity manager is cleared of what it flushed: the lift's ledger record would otherwise stay in the identity map and collide with the next record, which SQLite gives the same position. A start on expiring room is logged only after the commit, so a claim rolled back or refused at the commit leaves no line saying it started.
+    // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal. Any write that fails after the lift was appended (a refused slot mark, a duplicate key, a refused task transition or commit) rolls the claim back in the database only, so either catch forgets what the entity manager flushed: the lift's ledger record would otherwise stay in the identity map and collide with the next record, which SQLite gives the same position. A start on expiring room is logged only after the commit, so a claim rolled back or refused at the commit leaves no line saying it started.
     private function claimed(FillBuildSlot $fill, Task $task, Walk $walk): Claim
     {
         $this->tasks->record($fill->project, $task->number);
@@ -221,10 +223,13 @@ final readonly class FillBuildSlotHandler
                 return Claim::Taken === $claim || Claim::TakenOnExpiringRoom === $claim;
             });
         } catch (UniqueConstraintViolationException) {
+            $this->forgetTheRolledBackClaim();
+
             return Claim::Lost;
-            // Boundary: the claim's transaction, because whatever failed in it, the database rolled back what the entity manager still holds as flushed.
-        } catch (Throwable $failure) {
-            $this->manager->clear();
+        }
+        // Boundary: the claim's transaction, because whatever failed in it, the database rolled back what the entity manager still holds as flushed.
+        catch (Throwable $failure) {
+            $this->forgetTheRolledBackClaim();
 
             throw $failure;
         }
@@ -234,6 +239,18 @@ final readonly class FillBuildSlotHandler
         }
 
         return $claim;
+    }
+
+    // A failed flush closes the entity manager for every holder, and a cleared closed manager stays closed, so it is reset through the registry, as the ledger does after its own failed flush; an open one is only cleared.
+    private function forgetTheRolledBackClaim(): void
+    {
+        if ($this->manager->isOpen()) {
+            $this->manager->clear();
+
+            return;
+        }
+
+        $this->doctrine->resetManager();
     }
 
     // The admission lock comes first, so a claim never holds a branch's unique index entry while it waits for the admission row: otherwise slot 1, whose own row is the admission row, could wait on that entry while its holder waits on slot 1, a deadlock. On SQLite the lock writes nothing, so the claim is still the first statement and takes the write lock that keeps another slot's commit from landing between the read of the task and the claim. Both come before any plain read, so the standing is read after the claim before it committed, and so is the review lane, whose head may have finished its CI since the walk. The lift by expiring room is recorded after the last check that can roll the claim back, so the ledger and the slot commit it together or not at all. Anything but a take rolls the slot's claim back.

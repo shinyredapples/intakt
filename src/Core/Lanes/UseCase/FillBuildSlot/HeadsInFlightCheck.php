@@ -90,7 +90,7 @@ final readonly class HeadsInFlightCheck
         return $this->startsPastTheLimit($project, $task, $walk) && $this->heldUnlessLifted($project, $walk);
     }
 
-    // Appended in the claim's transaction, after every check that can roll it back, so only a refused commit can undo it and a commit never lands without it; a refused append holds the task, because a build past the limit must have its lift on record. A task that starts below the limit, or a rework, has no lift to record.
+    // Appended in the claim's transaction, after every check that can roll it back, so only a write that fails after it (the task transition, the slot mark or the commit) can undo it, the claim then forgetting it in the entity manager, and a commit never lands without it; a refused append holds the task, because a build past the limit must have its lift on record. A task that starts below the limit, or a rework, has no lift to record.
     public function recordsAnyLift(FillBuildSlot $fill, Task $task, Walk $walk): bool
     {
         if (!$this->startsPastTheLimit($fill->project, $task, $walk)) {

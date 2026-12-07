@@ -185,7 +185,7 @@ A project counted before another in the walk is counted again (`HeadsInFlightChe
 
 A recount that reaches the limit (unless expiring room lifts it, below), or cannot be read, holds the task and no claim is tried, so a pull request opened while a later project was counted still holds it. The last project counted (`Walk::countedLast()`), a project its first count already held and a project with the limit off are not counted twice.
 
-The forge count cannot be locked, so a pull request opened during a walk can let one fresh build start past the limit, and the next fill holds the project.
+The forge count cannot be locked, so a pull request opened during a walk can let one fresh build start past the limit, and the next fill holds the project unless expiring room lifts the limit for its fresh build (**The lift**, below).
 
 With the limit off it still counts and records, so the project page has a current total, but it never holds, also when the count is null.
 
@@ -217,7 +217,7 @@ After the standing is confirmed, the last check that can roll the claim back, th
 
 A refused append holds the task (`Claim::Held`, logged as a warning), and a later fill starts it once the ledger takes the record. After the commit the fill logs at `info` "Task {task} of project {project} starts in build slot {slot} on expiring room, ..."; a claim rolled back logs nothing.
 
-A claim that fails after the append (a refused slot mark or commit) is rolled back and the fill clears the entity manager before it passes the failure on, so the lift's record does not stay in Doctrine's identity map, where it would collide with the next ledger record, to which SQLite gives the same position.
+A claim whose write fails after the append (the task transition's flush, the slot mark, a duplicate key or the commit) is rolled back, and the fill forgets the lift's record before it passes the failure on or, for a duplicate key, loses the claim: it clears an open entity manager and resets a closed one through the manager registry, as `DoctrineLedger` does. Otherwise the record would stay in Doctrine's identity map and collide with the next ledger record, to which SQLite gives the same position.
 
 `LedgerOpenPullRequestCounts::of()` (behind `Contract\OpenPullRequestCounts`) returns `Contract\OpenPullRequests`: the limit configured now with the newest recorded count, so the project page shows "N of M open pull requests" (": new tasks wait" when held) without a forge read, "not counted yet" before a fill counted, and "no limit" at 0.
 

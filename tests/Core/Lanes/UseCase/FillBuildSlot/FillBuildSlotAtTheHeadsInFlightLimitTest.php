@@ -9,6 +9,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\Persistence\ManagerRegistry;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Contract\ExpiringRoom;
 use Intakt\Core\Lanes\Contract\HeadWait;
@@ -556,6 +557,63 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         self::assertSame(1, $this->logsOfAStartOnExpiringRoom());
     }
 
+    // The trigger turns the mark into a second row with the slot's number, so the claim fails on a duplicate key after its lift was appended, the way a unique refusal after the append would.
+    public function testAClaimWhoseSlotMarkIsRefusedAsADuplicateKeyAfterItsLiftLeavesTheLedgerUsableAndTheNextFillStartsTheTask(): void
+    {
+        if (!$this->connection()->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('Only SQLite gives a rolled-back ledger position to the next record, and the trigger that duplicates the slot is written for it.');
+        }
+
+        $this->ledger = self::getContainer()->get(Ledger::class);
+        $this->room = 1.5;
+        $source = $this->source(['demo' => [$this->fresh(7)]], ['demo' => 2]);
+        $this->connection()->executeStatement('CREATE TRIGGER duplicate_the_slot BEFORE UPDATE OF on_expiring_room ON build_slot WHEN NEW.on_expiring_room = 1 BEGIN INSERT INTO build_slot (number, on_expiring_room) VALUES (NEW.number, 0); END');
+
+        $this->fill(1, $source, ['demo' => 2]);
+
+        $heldWhileRefused = $this->heldBySlots();
+        $liftsWhileRefused = $this->startsOnExpiringRoom();
+        $this->connection()->executeStatement('DROP TRIGGER duplicate_the_slot');
+        $appended = $this->ledger->append(new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, '{}', 'other'))->succeeded();
+        $this->fill(1, $source, ['demo' => 2]);
+
+        self::assertSame([[], [], true], [$heldWhileRefused, $liftsWhileRefused, $appended]);
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame(['{"project":"demo","task":7,"slot":1}'], $this->startsOnExpiringRoom());
+        self::assertSame(1, $this->logsOfAStartOnExpiringRoom());
+    }
+
+    // The trigger refuses the task's move to building, so the flush of the transition fails after the lift was appended and Doctrine closes the entity manager.
+    public function testAClaimWhoseTaskTransitionIsRefusedAfterItsLiftReopensTheEntityManagerAndTheNextFillStartsTheTask(): void
+    {
+        if (!$this->connection()->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('Only SQLite gives a rolled-back ledger position to the next record, and the trigger that refuses the transition is written for it.');
+        }
+
+        $this->ledger = self::getContainer()->get(Ledger::class);
+        $this->room = 1.5;
+        $source = $this->source(['demo' => [$this->fresh(7)]], ['demo' => 2]);
+        $this->connection()->executeStatement('CREATE TRIGGER refuse_the_start BEFORE UPDATE OF state ON lane_task BEGIN SELECT RAISE(ABORT, \'start refused\'); END');
+
+        try {
+            $this->fill(1, $source, ['demo' => 2]);
+            self::fail('The refused transition did not fail the fill.');
+        } catch (DriverException $refused) {
+            self::assertStringContainsString('start refused', $refused->getMessage());
+        }
+
+        $heldWhileRefused = $this->heldBySlots();
+        $liftsWhileRefused = $this->startsOnExpiringRoom();
+        $this->connection()->executeStatement('DROP TRIGGER refuse_the_start');
+        $appended = $this->ledger->append(new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, '{}', 'other'))->succeeded();
+        $this->fill(1, $source, ['demo' => 2]);
+
+        self::assertSame([[], [], true], [$heldWhileRefused, $liftsWhileRefused, $appended]);
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame(['{"project":"demo","task":7,"slot":1}'], $this->startsOnExpiringRoom());
+        self::assertSame(1, $this->logsOfAStartOnExpiringRoom());
+    }
+
     public function testACountWhoseRecordIsRefusedWithNoOlderCountHoldsTheNewTaskWhateverTheRoom(): void
     {
         $ledger = new KindRefusingLedger(new InMemoryLedger());
@@ -683,6 +741,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
             new MockClock(self::WEDNESDAY.' UTC'),
             new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger()),
             new HeadsInFlightCheck($source, $this->counts($limits, $this->slots), $this->logger, $this->expiringRoom(), $this->ledger, new BuildSlots($this->connection())),
+            self::getContainer()->get(ManagerRegistry::class),
         )(new FillBuildSlot('demo', $slot));
     }
 

@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot;
 use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\Persistence\ManagerRegistry;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Domain\Branch;
@@ -167,6 +168,7 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
             new MockClock(self::WEDNESDAY),
             new ReviewCapAdmission($this->heads(), $cap, $this->log),
             HeadsInFlightChecks::off($source, ['alpha' => 100]),
+            self::getContainer()->get(ManagerRegistry::class),
         )(new FillBuildSlot('alpha', $slot));
     }
 
