@@ -291,7 +291,7 @@ Built in issue #4478 (part 1 of #4454). The watcher does not queue heads yet and
 
 - `queue(PushedHead, at)` (`Domain\PushedHead`: the project, the change and the head's commit) inserts the head, due at `at` and not pending. A different head for a queued change replaces the queued one under a new id and resets `look_again_at` to `at`, `looks` to 0 and `pending_since`, `ci_finished_at`, `ci_mark_look` and the three missed-start times to empty; the same head queued again keeps its id and times. It runs outside a caller's transaction.
 - When a concurrent insert wins (a unique violation), `queue()` starts over: it replaces that head, or inserts again when a review took it meanwhile. After three lost attempts it rethrows the violation and the push may be left unqueued: the exception reaches the caller (#4475), which has to queue the head again.
-- `takeForReview(entry)` removes the row only while it still has that entry's id. A head pushed for a change in review finds no row and is queued as the change's next turn, not dropped (unless `queue()` rethrows, as above). `queue()` does not remember heads already taken, so the same head queued again after its review is a new turn: the caller (#4475) queues each push once.
+- `takeForReview(entry)` removes the row only while it still has that entry's id and is not handed over. A head pushed for a change in review finds no row and is queued as the change's next turn, not dropped (unless `queue()` rethrows, as above). `queue()` does not remember heads already taken, so the same head queued again after its review is a new turn: the caller (#4475) queues each push once.
 - `recordPending(entry, at)` sets `pending_since` only while it is empty, and `lookAgainAt(entry, at)` sets `look_again_at`; both match the entry's id, which every replacement renews, so a turn that read a replaced entry leaves the newer one alone, also after pushes A, B, A.
 - `startLook(entry)` gives a look its number before the forge read: in one transaction it adds 1 to `looks` of the row with the entry's id and reads the sum back, so the row lock the increment takes keeps two looks from getting the same number. A replaced or taken entry matches no row and gives null.
 - `recordFinished(entry, at, look)` sets `ci_finished_at` (only while empty) and `recordFailed(entry, look)` empties it. Both match the entry's id too, so a look at a replaced head leaves the newer head's mark alone.
@@ -325,7 +325,7 @@ Free slots left over go to `Pending` heads whose `pending_since` is at least 30 
 
 Only when heads were chosen does it ask for the lane lock (Symfony Lock, `AdmitToReviewLane::LANE_LOCK`) without waiting. Held, it calls `takeAllForReview()` with the turn's `Domain\ReviewLaneChoice`: the chosen heads, in order every other eligible head as a backup, and every pending head that was not chosen. It runs in one transaction, so a failing removal or postponement puts back the heads removed before it.
 
-A head is removed only while it still holds the CI it was chosen on: a finished head must still have `ci_finished_at` (a newer red look empties it), a pending one must have the `ci_mark_look` it was read with. A head another turn took, a push replaced or a newer look changed is left out of the result, and the next backups that still hold fill the slots it leaves.
+A head is removed only while it is not handed over and still holds the CI it was chosen on: a finished head must still have `ci_finished_at` (a newer red look empties it), a pending one must have the `ci_mark_look` it was read with. A head another turn took, a push replaced or a newer look changed is left out of the result, and the next backups that still hold fill the slots it leaves.
 
 After the removals, in the same transaction, the pending heads that were not taken are postponed, so a pending backup that fills a slot is never written to first; then it releases the lock. Busy, it takes nothing and writes nothing for the chosen heads, so they stay due for the next turn.
 
@@ -343,21 +343,25 @@ The step first records `no_runs_since` (`recordNoRuns()`, only while empty). The
 - `ReadOnce` once 10 minutes passed with no `ci_nudged_at`.
 - `HandOver` once 10 minutes passed since `ci_nudged_at`.
 
-**Read once.** `claimNudge()` sets `ci_nudged_at` only while empty, before the read, so of two turns only one reads and nudges, also after a crash. The pull request is read through the Forge contract `CiStartNudges::stateOf()` ([Nudging a missed CI start](forge-contract.md#nudging-a-missed-ci-start)).
+**Read once.** `claimNudge(entry, look, at)` sets `ci_nudged_at` before the read, only while it is empty and `looks` still equals the look's number. So of two turns only one reads and nudges, also after a crash, and an older look never closes a pull request whose run a newer look saw. The pull request is read through the Forge contract `CiStartNudges::stateOf()` ([Nudging a missed CI start](forge-contract.md#nudging-a-missed-ci-start)).
 
-A failed read (`ForgeReadFailed`, `ForgeRateLimited`, `ChangeNotFound`) is logged as a warning and `releaseNudge()` empties the claim again, only while it is this turn's, so it neither nudges nor hands over and the next look reads again. A merged or closed pull request is handed over at once, without a nudge.
+A failed read (`ForgeReadFailed`, `ForgeRateLimited`, `ChangeNotFound`) is logged as a warning and `releaseNudge()` empties the claim again, only while it is this turn's, so it neither nudges nor hands over and the next look reads again.
+
+Failed reads are bounded by `MissedCiStart::READS_GIVE_UP_AFTER_SECONDS` (1800, 30 minutes since `no_runs_since`): a failed read from then on hands the head over with cause `unread`. A merged or closed pull request is handed over at once, without a nudge. A hand-over after a read that does not happen (refused by the ledger, or a later look started) also gives the claim back, so the next look reads again and hands over with the cause it reads.
 
 **Nudge once.** An open pull request gets `CiStartNudges::nudge()` (on GitHub a close and a reopen). A failed nudge is logged and still counts as the one nudge. It is no CI retry: no run failed. A look that later finds a run is `Pending` or `Finished` and never reaches this step.
 
-**Hand over once.** `handOver(entry, look, at)` sets `handed_over_at` only while it is empty and `looks` still equals the look's number, so a later look that may have seen the run start decides instead. It then appends `ci_start_handed_over` (project, change, head, `cause`: `nothing_started`, `merged` or `closed-unmerged`; [Ledger](ledger.md)).
+**Hand over once.** `handOver(entry, look, at)` sets `handed_over_at` only while it is empty and `looks` still equals the look's number, so a later look that may have seen the run start decides instead. In the same transaction it appends `ci_start_handed_over` (project, change, head, `cause`: `nothing_started`, `merged`, `closed-unmerged` or `unread`; [Ledger](ledger.md)).
 
-A record the ledger refuses is logged and `releaseHandOver()` empties `handed_over_at` again, so the next look hands it over. A handed-over head leaves `due()` and `waits()`; a new head for the change replaces it with empty times. Nothing calls the step outside its tests yet, as for the admission step (#4475).
+A record the ledger refuses is logged and rolls the write back, and so does an exception, so the head is never out of the queue without its record and the next look hands it over. A handed-over head leaves `due()` and `waits()`, and `takeForReview()` and `takeAllForReview()` no longer remove it, also for a turn that read it before. A new head for the change replaces it with empty times.
+
+Nothing calls the step outside its tests yet, as for the admission step (#4475). Nothing tells the Maintainer either: the ledger row is the only trace, and the hand-over's notice and Needs-you item come with the other hand-overs (T67).
 
 Tests, on SQLite, with recorded GitHub CI answers, a recording `CiStartNudges` double and a controlled clock: `tests/Core/Lanes/UseCase/HandleMissedCiStart/HandleMissedCiStartTest.php`. No run for 599 seconds reads nothing; at 600 seconds the pull request is read once and nudged once; a later look does not nudge again.
 
-Also there: still no run 10 minutes after the nudge hands over once (also for a second look that read the head before); a run after the nudge is neither handed over nor nudged; a merged or closed pull request is handed over without a nudge; a failed read is read again next look; a failed nudge still counts; a refused record is handed over next look.
+Also there: still no run 10 minutes after the nudge hands over once (also for a second look that read the head before); a run after the nudge is neither handed over nor nudged; a merged or closed pull request is handed over without a nudge, and as merged on the next look when the ledger refused its record; a failed read is read again next look, at 29:59 too, and handed over as `unread` at 30 minutes; a failed nudge still counts; a refused record is handed over next look; an exception before the record leaves the head due; the install's Doctrine ledger commits with the hand-over; a handed-over head is not taken for review from an earlier read.
 
-Also there, by forced order: two turns that read the head before either wrote read and nudge once; an older look whose read a newer `Pending` look overtook does not hand over; a new head after a hand-over is queued with empty times.
+Also there, by forced order: two turns that read the head before either wrote read and nudge once; an older look whose read a newer `Pending` look overtook neither hands over nor reads and nudges; a new head after a hand-over is queued with empty times.
 
 Tests, on SQLite:
 
