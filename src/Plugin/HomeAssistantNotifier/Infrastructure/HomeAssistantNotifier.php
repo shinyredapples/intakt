@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\HomeAssistantNotifier\Infrastructure;
 
+use Intakt\Plugin\HomeAssistantNotifier\Contract\HomeAssistantSettings;
 use Intakt\Plugin\Notifier\Contract\Delivery;
 use Intakt\Plugin\Notifier\Contract\Notice;
 use Intakt\Plugin\Notifier\Contract\Notifier;
@@ -19,18 +20,20 @@ use Uri\Rfc3986\Uri;
 final readonly class HomeAssistantNotifier implements Notifier
 {
     public const string NAME = 'home_assistant';
+    // A fixed reason, because the client's own message can quote the address with its user information or the token, and the reason is recorded in the ledger and printed.
+    public const string NOT_REACHED = 'Home Assistant was not reached (connection refused, timeout, TLS failure or an address the client refused).';
     private const float TIMEOUT_SECONDS = 10.0;
     // A whole-request deadline next to the idle timeout, because a trickling answer resets the idle timeout and would hold the caller's lock for as long as it trickles.
     private const float DEADLINE_SECONDS = 20.0;
 
     public function __construct(
         private HttpClientInterface $client,
-        #[Autowire(env: 'default::HOME_ASSISTANT_URL')]
+        #[Autowire(env: 'default::'.HomeAssistantSettings::URL)]
         private ?string $url,
-        #[Autowire(env: 'default::HOME_ASSISTANT_TOKEN')]
+        #[Autowire(env: 'default::'.HomeAssistantSettings::TOKEN)]
         #[SensitiveParameter]
         private ?string $token,
-        #[Autowire(env: 'default::HOME_ASSISTANT_NOTIFY_SERVICE')]
+        #[Autowire(env: 'default::'.HomeAssistantSettings::NOTIFY_SERVICE)]
         private ?string $service,
     ) {
     }
@@ -52,8 +55,8 @@ final readonly class HomeAssistantNotifier implements Notifier
                 'max_duration' => self::DEADLINE_SECONDS,
                 'max_redirects' => 0,
             ])->getStatusCode();
-        } catch (TransportExceptionInterface $failure) {
-            return Delivery::failed(self::NAME, 'Home Assistant was not reached: '.$this->withoutToken($failure->getMessage()));
+        } catch (TransportExceptionInterface) {
+            return Delivery::failed(self::NAME, self::NOT_REACHED);
         }
 
         return $status >= 200 && $status < 300 ? Delivery::delivered(self::NAME) : Delivery::failed(self::NAME, sprintf('Home Assistant answered HTTP %d.', $status));
@@ -61,7 +64,7 @@ final readonly class HomeAssistantNotifier implements Notifier
 
     private function missingSetting(): ?string
     {
-        $settings = ['HOME_ASSISTANT_URL' => $this->url, 'HOME_ASSISTANT_TOKEN' => $this->token, 'HOME_ASSISTANT_NOTIFY_SERVICE' => $this->service];
+        $settings = [HomeAssistantSettings::URL => $this->url, HomeAssistantSettings::TOKEN => $this->token, HomeAssistantSettings::NOTIFY_SERVICE => $this->service];
         $missing = array_key_first(array_filter($settings, static fn (?string $value): bool => null === $value || '' === $value));
 
         return null === $missing ? null : sprintf('Home Assistant is not configured: %s is empty.', $missing);
@@ -73,24 +76,23 @@ final readonly class HomeAssistantNotifier implements Notifier
         $base = Uri::parse((string) $this->url);
 
         if (!$base instanceof Uri || !in_array($base->getScheme(), ['http', 'https'], true) || null === $base->getHost() || null !== $base->getQuery() || null !== $base->getFragment()) {
-            return 'HOME_ASSISTANT_URL is not an http or https address.';
+            return HomeAssistantSettings::URL.' is not an http or https address.';
+        }
+
+        // Refused and named without its value, because a password in the address would otherwise reach the ledger through a reason.
+        if (null !== $base->getRawUserInfo()) {
+            return HomeAssistantSettings::URL.' has a user name or password in it; give the token in '.HomeAssistantSettings::TOKEN.' instead.';
         }
 
         if (1 !== preg_match('/^[a-z0-9_]+$/D', (string) $this->service)) {
-            return 'HOME_ASSISTANT_NOTIFY_SERVICE is not a service name (lowercase letters, digits and underscores).';
+            return HomeAssistantSettings::NOTIFY_SERVICE.' is not a service name (lowercase letters, digits and underscores).';
         }
 
         // Checked here and named without its value, because the HTTP client's own refusal quotes the token, and the reason is recorded in the ledger and printed.
         if (1 === preg_match('/[^\x21-\x7E]/', (string) $this->token)) {
-            return 'HOME_ASSISTANT_TOKEN is not a bearer token (it has spaces or characters outside printable ASCII).';
+            return HomeAssistantSettings::TOKEN.' is not a bearer token (it has spaces or characters outside printable ASCII).';
         }
 
         return $base->withPath(rtrim($base->getPath(), '/').'/api/services/notify/'.$this->service);
-    }
-
-    // Any other client message that quotes the token loses it too, because the reason leaves this class.
-    private function withoutToken(string $message): string
-    {
-        return str_replace((string) $this->token, '<token>', $message);
     }
 }

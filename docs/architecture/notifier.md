@@ -45,9 +45,10 @@ A failed delivery, never an exception, comes from:
 
 - an empty setting: `Home Assistant is not configured: <variable> is empty.`;
 - an address that is not `http` or `https` with a host, or has a query or fragment;
+- an address with a user name or password: `HOME_ASSISTANT_URL has a user name or password in it ...`, named without its value;
 - a service name that is not lowercase letters, digits and underscores (it becomes a path segment);
 - a token with a space or a character outside printable ASCII: `HOME_ASSISTANT_TOKEN is not a bearer token ...`, checked before the request, because HttpClient's own refusal quotes the token;
-- a transport error: `Home Assistant was not reached: ...`, with the token replaced by `<token>` should the message quote it;
+- a transport error, or an address the client refuses (a port out of range): the fixed `Home Assistant was not reached (...)`, because the client's message can quote the address or the token, and the reason is recorded and printed;
 - a status outside 2xx, a redirect included: `Home Assistant answered HTTP <status>.` (the body is not read).
 
 ## Callers

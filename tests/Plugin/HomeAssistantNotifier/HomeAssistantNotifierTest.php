@@ -67,7 +67,7 @@ final class HomeAssistantNotifierTest extends TestCase
         $delivery = new HomeAssistantNotifier($client, self::URL, self::TOKEN, self::SERVICE)->deliver($this->notice());
 
         self::assertFalse($delivery->confirmed());
-        self::assertStringStartsWith('Home Assistant was not reached: Connection refused', (string) $delivery->failure);
+        self::assertSame(HomeAssistantNotifier::NOT_REACHED, $delivery->failure);
     }
 
     public function testATokenTheHttpClientWouldQuoteGivesAFailedDeliveryThatDoesNotNameIt(): void
@@ -79,14 +79,34 @@ final class HomeAssistantNotifierTest extends TestCase
         self::assertSame('HOME_ASSISTANT_TOKEN is not a bearer token (it has spaces or characters outside printable ASCII).', $delivery->failure);
     }
 
-    public function testATransportMessageThatQuotesTheTokenLosesIt(): void
+    public function testATransportMessageThatQuotesTheAddressOrTheTokenIsNotPassedOn(): void
     {
-        $client = new MockHttpClient(new MockResponse('', ['error' => 'Refused for '.self::TOKEN]));
+        $client = new MockHttpClient(new MockResponse('', ['error' => 'Refused for '.self::URL.' with '.self::TOKEN]));
 
         $delivery = new HomeAssistantNotifier($client, self::URL, self::TOKEN, self::SERVICE)->deliver($this->notice());
 
+        self::assertSame(HomeAssistantNotifier::NOT_REACHED, $delivery->failure);
         self::assertStringNotContainsString(self::TOKEN, (string) $delivery->failure);
-        self::assertStringStartsWith('Home Assistant was not reached: Refused for <token>', (string) $delivery->failure);
+        self::assertStringNotContainsString(self::URL, (string) $delivery->failure);
+    }
+
+    public function testAnAddressWithAPasswordAndAPortOutOfRangeGivesAFailedDeliveryThatDoesNotNameIt(): void
+    {
+        $client = new MockHttpClient(static fn (): never => self::fail('No request was expected.'));
+
+        $delivery = new HomeAssistantNotifier($client, 'http://user:dummy-password@localhost:65536', self::TOKEN, self::SERVICE)->deliver($this->notice());
+
+        self::assertFalse($delivery->confirmed());
+        self::assertStringNotContainsString('dummy-password', (string) $delivery->failure);
+        self::assertStringNotContainsString('localhost', (string) $delivery->failure);
+    }
+
+    public function testAPortOutOfRangeTheClientRefusesGivesAFailedDeliveryThatDoesNotQuoteTheAddress(): void
+    {
+        $delivery = new HomeAssistantNotifier(new MockHttpClient(), 'http://localhost:65536', self::TOKEN, self::SERVICE)->deliver($this->notice());
+
+        self::assertFalse($delivery->confirmed());
+        self::assertStringNotContainsString('65536', (string) $delivery->failure);
     }
 
     public function testARedirectIsNotFollowedAndGivesAFailedDelivery(): void
@@ -132,6 +152,8 @@ final class HomeAssistantNotifierTest extends TestCase
         yield 'not a url' => [['localhost:8123', self::TOKEN, self::SERVICE], 'HOME_ASSISTANT_URL is not an http or https address.'];
         yield 'another scheme' => [['ftp://localhost', self::TOKEN, self::SERVICE], 'HOME_ASSISTANT_URL is not an http or https address.'];
         yield 'a query' => [['http://localhost:8123/?a=b', self::TOKEN, self::SERVICE], 'HOME_ASSISTANT_URL is not an http or https address.'];
+        yield 'a user name' => [['http://user@localhost:8123', self::TOKEN, self::SERVICE], 'HOME_ASSISTANT_URL has a user name or password in it; give the token in HOME_ASSISTANT_TOKEN instead.'];
+        yield 'a password' => [['http://user:dummy-password@localhost:8123', self::TOKEN, self::SERVICE], 'HOME_ASSISTANT_URL has a user name or password in it; give the token in HOME_ASSISTANT_TOKEN instead.'];
         yield 'no token' => [[self::URL, '', self::SERVICE], 'Home Assistant is not configured: HOME_ASSISTANT_TOKEN is empty.'];
         yield 'no service' => [[self::URL, self::TOKEN, null], 'Home Assistant is not configured: HOME_ASSISTANT_NOTIFY_SERVICE is empty.'];
         yield 'a service with a path' => [[self::URL, self::TOKEN, '../config'], 'HOME_ASSISTANT_NOTIFY_SERVICE is not a service name (lowercase letters, digits and underscores).'];
