@@ -9,17 +9,16 @@ use DateTimeImmutable;
 // What a look that found no CI run does next, from the head's stored times alone: see docs/design/05-architecture/08-merge.md, "A missed CI start is detected".
 enum MissedCiStart: string
 {
-    // Ten minutes, the design's set time, because a forge starts a run within seconds of a push and a slow runner queue still shows a queued run.
-    public const int AFTER_SECONDS = 600;
-
     case Wait = 'wait';
     case ReadOnce = 'read_once';
     case HandOver = 'hand_over';
+    // Ten minutes, the design's set time, because a forge starts a run within seconds of a push and a slow runner queue still shows a queued run.
+    public const int AFTER_SECONDS = 600;
 
     // A look that found no run for the first time counts from now, because its time is not stored before the look.
     public static function of(ReviewLaneHead $head, DateTimeImmutable $now): self
     {
-        if (null === $head->ciNudgedAt) {
+        if (!$head->ciNudgedAt instanceof DateTimeImmutable) {
             return self::hasPassed($head->noRunsSince ?? $now, $now) ? self::ReadOnce : self::Wait;
         }
 
