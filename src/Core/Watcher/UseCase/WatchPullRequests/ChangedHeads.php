@@ -73,7 +73,7 @@ final readonly class ChangedHeads
                 continue;
             }
 
-            // Never throws, because a refused acknowledgement must not stop the heads after this one; a later tick queues that head again.
+            // Never throws, because a refused acknowledgement must not stop the heads after this one; a later tick queues that head again and logs again while refusals last, on purpose: each retry can fail on its own, and each line is one failed try.
             $this->find->markQueued($project, $open);
         }
     }

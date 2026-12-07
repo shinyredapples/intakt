@@ -63,6 +63,7 @@ final class SeenChange
         return $this->head === $this->queuedHead;
     }
 
+    // Never called by the watcher, whose only acknowledgement is SeenListings' guarded statement; kept because without a string write static analysis narrows the mapped column to null.
     public function markQueued(string $head): void
     {
         $this->queuedHead = $head;
