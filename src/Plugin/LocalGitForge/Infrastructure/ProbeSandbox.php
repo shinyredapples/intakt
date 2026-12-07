@@ -17,9 +17,10 @@ final readonly class ProbeSandbox
 
     private const string WITHOUT_NETWORK = '--net';
 
-    // The snapshot, the scratch home and the package cache are opened before anything is hidden and bound back from those descriptors, because they may lie inside a hidden folder; --no-canonicalize, because mount would otherwise resolve the descriptor to the path the hiding just covered.
+    // The snapshot, the scratch home and the package cache are opened before anything is hidden and bound back from those descriptors, because they may lie inside a hidden folder; --no-canonicalize, because mount would otherwise resolve the descriptor to the path the hiding just covered. COMPOSER_ALLOW_SUPERUSER, because Composer turns plugins off for root, and root here is only the namespace's, mapped to the install's own user.
     private const string SETUP = <<<'SH'
         set -e
+        export COMPOSER_ALLOW_SUPERUSER=1
         snapshot=$1 home=$2 cache=$3
         shift 3
         exec 3<"$snapshot" 4<"$home"
