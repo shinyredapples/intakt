@@ -34,6 +34,27 @@ final class ReviewServerTest extends TestCase
         }
     }
 
+    // The process's database has no tables, so only the migrated one the caller names can serve the board.
+    public function testAStartedDashboardRunsOnTheDatabaseItsCallerNames(): void
+    {
+        $this->useDatabase(migrated: false);
+        $own = new Filesystem()->tempnam(sys_get_temp_dir(), 'review-server-own-db-');
+
+        try {
+            $variables = ['DATABASE_URL' => 'sqlite:///'.$own];
+            new Process([PHP_BINARY, __DIR__.'/../../../bin/console', 'doctrine:migrations:migrate', '--no-interaction'], null, $variables)->mustRun();
+            $server = ReviewServer::start($variables);
+
+            try {
+                self::assertStringContainsString('<title>Board - Intakt</title>', (string) file_get_contents($server->address().'/'));
+            } finally {
+                $server->stop();
+            }
+        } finally {
+            new Filesystem()->remove($own);
+        }
+    }
+
     public function testADashboardThatBoundItsPortButAnswersWithoutTheBoardIsNotStarted(): void
     {
         // Without tables, so the dashboard's own process holds the port and answers, but with its error page; its failed pages log errors this test expects, so they do not go to the test run's records (false drops the variable from a child's environment).
