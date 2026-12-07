@@ -102,7 +102,7 @@ final class ReviewReportTest extends TestCase
     {
         $review = $this->reviewOf($this->noted('Deferred: belongs to the retry task.'));
 
-        self::assertSame('Deferred: belongs to the retry task.', $this->rowsOf($review)['act_list'][0]['judge_note'] ?? null);
+        self::assertSame('Deferred: belongs to the retry task.', $this->rowsOf($review)['act_list'][0]['verdict_note'] ?? null);
         self::assertSame([], $this->schemaErrors($this->report()->asJson($review)));
     }
 
@@ -110,13 +110,13 @@ final class ReviewReportTest extends TestCase
     {
         $document = $this->rowsOf($this->review(Decision::Changes));
 
-        self::assertArrayNotHasKey('judge_note', $document['act_list'][0]);
+        self::assertArrayNotHasKey('verdict_note', $document['act_list'][0]);
     }
 
     public function testTheSchemaRefusesAnEmptyJudgesNote(): void
     {
         $document = $this->rowsOf($this->review(Decision::Changes));
-        $document['act_list'][0]['judge_note'] = '';
+        $document['act_list'][0]['verdict_note'] = '';
 
         self::assertNotSame([], $this->schemaErrors(json_encode($document, JSON_THROW_ON_ERROR)));
     }

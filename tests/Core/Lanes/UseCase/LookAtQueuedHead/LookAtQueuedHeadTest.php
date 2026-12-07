@@ -181,7 +181,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
 
         $this->lookWith($this->answering(CiRunState::Failed))($this->queued());
 
-        self::assertTrue(new ReviewCapAdmission($this->heads(), 1, new NullLogger())->admitsABuildInto(1));
+        self::assertTrue(new ReviewCapAdmission($this->heads(), 1, new NullLogger())->isWithinTheCap());
     }
 
     public function testALookThatFindsCiFailedRecordsNoFinishedCiAndNoLookAgainTime(): void
@@ -202,12 +202,12 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         $look = $this->lookWith($this->answeringInTurn([$green], [$green, $red]));
         $admission = new ReviewCapAdmission($this->heads(), 1, new NullLogger());
         $first = $look($this->queued());
-        $refused = !$admission->admitsABuildInto(1);
+        $refused = !$admission->isWithinTheCap();
 
         $second = $look($this->queued());
 
         self::assertSame([HeadLook::Finished, true, HeadLook::Failed, null, [HeadWait::ForCi]], [$first, $refused, $second, $this->queued()->ciFinishedAt, $this->heads()->waits()]);
-        self::assertTrue($admission->admitsABuildInto(1));
+        self::assertTrue($admission->isWithinTheCap());
     }
 
     public function testAGreenHeadWhoseLaterLookFindsARunningRerunKeepsHoldingTheReviewCap(): void
@@ -267,7 +267,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         $look = $older($this->queued());
 
         self::assertSame([HeadLook::Failed, '10:00:01', [HeadWait::ForReviewer]], [$look, $this->queued()->ciFinishedAt?->format('H:i:s'), $this->heads()->waits()]);
-        self::assertFalse(new ReviewCapAdmission($this->heads(), 1, new NullLogger())->admitsABuildInto(1));
+        self::assertFalse(new ReviewCapAdmission($this->heads(), 1, new NullLogger())->isWithinTheCap());
     }
 
     // Another check's unchanged run is in both reads, because a newest-run order key would let it hide which read is newer.

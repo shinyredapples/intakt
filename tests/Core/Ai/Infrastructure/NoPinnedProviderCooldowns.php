@@ -24,6 +24,12 @@ final readonly class NoPinnedProviderCooldowns implements PinnedProviderCooldown
     }
 
     #[Override]
+    public function isCoolingDownSince(PinnedProvider $provider, DateTimeImmutable $readAt): bool
+    {
+        return false;
+    }
+
+    #[Override]
     public function secondsUntilFree(PinnedProvider $provider): int
     {
         return 0;

@@ -75,12 +75,12 @@ final class ReviewMarkOrderTest extends KernelTestCase
         $refusedBetween = null;
         $older = $this->lookWith($this->answeringAfter(static function () use ($newer, $read, $admission, &$refusedBetween): void {
             $newer($read);
-            $refusedBetween = !$admission->admitsABuildInto(1);
+            $refusedBetween = !$admission->isWithinTheCap();
         }, [$red, ...$extra]));
 
         $older($read);
 
-        self::assertSame([true, false], [$refusedBetween, $admission->admitsABuildInto(1)]);
+        self::assertSame([true, false], [$refusedBetween, $admission->isWithinTheCap()]);
     }
 
     protected function setUp(): void

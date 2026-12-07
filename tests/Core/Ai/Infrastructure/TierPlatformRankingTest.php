@@ -129,7 +129,7 @@ final class TierPlatformRankingTest extends TestCase
             Provider::Codex->value => fn (): AccountFailoverPlatform => $this->accounts(Provider::Codex),
         ]);
 
-        return new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger());
+        return new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger(), $this->clock);
     }
 
     private function accounts(Provider $provider): AccountFailoverPlatform

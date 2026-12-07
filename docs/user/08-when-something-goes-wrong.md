@@ -117,7 +117,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 ## The dashboard says "Open the dashboard on localhost"
 
-On another device, the server's address shows a page telling you to open the dashboard on localhost. Nothing is broken: the dashboard has no login, so it answers only `http://localhost:7781` (or your `DASHBOARD_PORT`) on its own machine, because any other address could let a web page you visit act for you.
+On another device, the server's address shows a page asking you to open the dashboard on localhost. The dashboard has no login, so by default it answers only `http://localhost:7781` (or your `DASHBOARD_PORT`) on its machine: another address could let a page you visit act for you ([adding a name](../reference/user-manual.md#behind-a-reverse-proxy)).
 
 1. On the machine that runs Intakt, open `http://localhost:7781`.
 2. From another device, open a tunnel first: `ssh -L 7781:localhost:7781 you@your-server`.

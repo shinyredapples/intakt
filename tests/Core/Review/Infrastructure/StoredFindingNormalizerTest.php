@@ -55,12 +55,12 @@ final class StoredFindingNormalizerTest extends TestCase
     {
         $normalized = $this->normalized([], $this->finding()->withJudgeNote('Rejected: covered by F2.'));
 
-        self::assertSame('Rejected: covered by F2.', $normalized['judge_note']);
+        self::assertSame('Rejected: covered by F2.', $normalized['verdict_note']);
     }
 
     public function testAFindingWithoutAJudgeNoteIsWrittenWithoutTheKey(): void
     {
-        self::assertArrayNotHasKey('judge_note', $this->normalized([]));
+        self::assertArrayNotHasKey('verdict_note', $this->normalized([]));
     }
 
     public function testACallerThatNamesItsFieldsWithoutJudgeNoteGetsNoJudgeNote(): void
@@ -72,10 +72,35 @@ final class StoredFindingNormalizerTest extends TestCase
 
     public function testACallerThatLeavesJudgeNoteOutGetsNoJudgeNote(): void
     {
-        $normalized = $this->normalized([AbstractNormalizer::IGNORED_ATTRIBUTES => ['judge_note']], $this->finding()->withJudgeNote('Deferred.'));
+        $normalized = $this->normalized([AbstractNormalizer::IGNORED_ATTRIBUTES => ['verdict_note']], $this->finding()->withJudgeNote('Deferred.'));
 
-        self::assertArrayNotHasKey('judge_note', $normalized);
+        self::assertArrayNotHasKey('verdict_note', $normalized);
         self::assertSame(['F2'], $normalized['merged']);
+    }
+
+    public function testAStoredFindingWithTheOldJudgeNoteKeyLoadsWithItsNote(): void
+    {
+        self::assertSame('Deferred.', $this->readNotes(',"judge_note":"Deferred."')->judgeNote());
+    }
+
+    public function testAStoredFindingWithTheNewVerdictNoteKeyLoadsWithItsNote(): void
+    {
+        self::assertSame('Rejected.', $this->readNotes(',"verdict_note":"Rejected."')->judgeNote());
+    }
+
+    public function testAStoredFindingHoldingBothNoteKeysLoadsWithTheNewOne(): void
+    {
+        self::assertSame('Rejected.', $this->readNotes(',"judge_note":"Deferred.","verdict_note":"Rejected."')->judgeNote());
+    }
+
+    public function testAStoredFindingWhoseNewNoteIsNullIgnoresAnOldNote(): void
+    {
+        self::assertNull($this->readNotes(',"judge_note":"Deferred.","verdict_note":null')->judgeNote());
+    }
+
+    public function testANewFindingWithANoteIsStoredWithoutTheOldKey(): void
+    {
+        self::assertArrayNotHasKey('judge_note', $this->normalized([], $this->finding()->withJudgeNote('Deferred.')));
     }
 
     public function testAStoredFindingFixableByBuilderLoadsAsFixableByTheDeveloper(): void
@@ -126,6 +151,13 @@ final class StoredFindingNormalizerTest extends TestCase
     private function read(string $fixableBy): Finding
     {
         $row = '{"id":"a","severity":"P2","file":"src/A.php","line":7,"symbol":null,"text":"Broken.","fixable_by":"'.$fixableBy.'","repeat":false,"requirement":null,"evidence":null,"regression":false}';
+
+        return StoredSerializerFactory::create()->deserialize($row, Finding::class, JsonEncoder::FORMAT);
+    }
+
+    private function readNotes(string $notes): Finding
+    {
+        $row = '{"id":"a","severity":"P2","file":"src/A.php","line":7,"symbol":null,"text":"Broken.","fixable_by":"developer","repeat":false,"requirement":null,"evidence":null,"regression":false'.$notes.'}';
 
         return StoredSerializerFactory::create()->deserialize($row, Finding::class, JsonEncoder::FORMAT);
     }
