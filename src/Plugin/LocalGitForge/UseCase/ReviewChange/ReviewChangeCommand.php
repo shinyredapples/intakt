@@ -6,6 +6,7 @@ namespace Intakt\Plugin\LocalGitForge\UseCase\ReviewChange;
 
 use Intakt\Core\Platform\Contract\ReportableFailure;
 use Intakt\Core\Review\Contract\ChangeReview;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\MapInput;
 use Symfony\Component\Console\Command\Command;
@@ -39,14 +40,15 @@ final readonly class ReviewChangeCommand implements SignalableCommandInterface
         }
 
         try {
-            $review = $this->review->of($input);
+            $head = $this->review->headOf($input);
+            $review = $this->review->ofAt($input, $head);
         } catch (ReportableFailure $failure) {
             $io->error($failure->getMessage());
 
             return Command::FAILURE;
         }
 
-        $this->print($io, $input, $review);
+        $this->print($io, $input, $review, $head);
 
         return ReviewExit::of($review->decision)->value;
     }
@@ -72,9 +74,9 @@ final readonly class ReviewChangeCommand implements SignalableCommandInterface
         return '' === $input->project || '' === $input->task || (null !== $input->round && $input->round < 1);
     }
 
-    private function print(SymfonyStyle $io, ReviewChangeInput $input, ChangeReview $review): void
+    private function print(SymfonyStyle $io, ReviewChangeInput $input, ChangeReview $review, CommitId $head): void
     {
-        $probes = $this->probes->at($input);
+        $probes = $this->probes->at($input, $head);
 
         if (OutputFormat::Json === $input->format) {
             $io->writeln($this->report->asJson($review, $probes), SymfonyStyle::OUTPUT_RAW);

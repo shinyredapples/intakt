@@ -11,7 +11,7 @@ use Intakt\Core\Review\Contract\ProbeBudget;
 use Intakt\Core\Review\Contract\ProbeCanary;
 use Intakt\Core\Review\Contract\ProbeOutcome;
 use Intakt\Core\Review\Contract\RunProbe;
-use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\LocalGitForge\Infrastructure\CommitSnapshots;
 use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\ProbeRun;
 use Psr\Log\LoggerInterface;
@@ -29,14 +29,15 @@ final readonly class HeadProbes
     }
 
     // Read from whether the variable is left empty, not from isConfigured(), so a refused value still prints the review it failed instead of ending the command.
-    public function at(ReviewChangeInput $input): ProbeAvailability
+    // At the head the review read, not the branch's head now, because a push during the review must not make the line describe another commit than the verdict.
+    public function at(ReviewChangeInput $input, CommitId $head): ProbeAvailability
     {
         if ($this->engine->isLeftEmpty()) {
             return ProbeAvailability::Unavailable;
         }
 
         try {
-            $canary = $this->canaryAt($input);
+            $canary = $this->canaryAt($input, $head);
             // Boundary: records a head or base the canary could not read as a failed canary, because the probes line must not end the command that prints the review.
         } catch (Throwable $failure) {
             $this->logger->warning('The canary probe could not run at the head, so probes are reported unavailable.', ['exception' => $failure]);
@@ -47,11 +48,10 @@ final readonly class HeadProbes
         return null === ProbeCanary::failureOf($canary) ? ProbeAvailability::Available : ProbeAvailability::CanaryFailed;
     }
 
-    private function canaryAt(ReviewChangeInput $input): ProbeOutcome
+    private function canaryAt(ReviewChangeInput $input, CommitId $head): ProbeOutcome
     {
         $source = new ChangeSource($input->repository, $input->base);
         $forge = $this->snapshots->forgeFor($source);
-        $head = $forge->change(new ChangeId($input->change))->commits->head;
 
         return $this->probes->of(new RunProbe(new BootAt($source, $head), $forge->baseCommit(), ProbeCanary::file(), ProbeBudget::forOneReview()));
     }
