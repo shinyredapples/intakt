@@ -96,7 +96,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 
 - [Build task](build-task.md): `intakt:build:task`, every step from the task to the pushed branch.
 - [Hand-overs](hand-overs.md): how a handed-over task gets its label, one comment, a Needs-you item and an owner notice, and how a stopped hand-over finishes.
-- [Notifier](notifier.md): the `Plugin/Notifier` contract, owner notices sent once per item and state with their delivery recorded, Home Assistant push and `intakt:notifier:test`.
+- [Notifier](notifier.md): the `Plugin/Notifier` contract, owner notices sent at most once per item and state with their delivery recorded, Home Assistant push and `intakt:notifier:test`.
 - [Outcome causes](outcome-causes.md): the cause a build outcome that is not a merge records in its `build_step_ended` row, and who writes it.
 - [Rework](build-rework.md): `intakt:build:rework`, whether a sent-back pull request of this install may be reworked, the three counted runs per pull request, the builder input assembled for an accepted one and the rework run that pushes the new head to the same pull request.
 - [Task sizing](task-sizing.md): `intakt:build:size`, the readiness check and size estimate of one new task, and the split of an oversize task into its parts, once.
