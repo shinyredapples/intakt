@@ -71,21 +71,14 @@ final class BuildSlotsCaseInsensitiveMarkTest extends KernelTestCase
         }
     }
 
-    private function markAnUrgentBuild(string $project, int $task): void
+    private function manager(): EntityManagerInterface
     {
-        new LaneTasks($this->manager())->record($project, $task);
-        $this->slots()->open(1);
-        self::assertTrue($this->slots()->claim(1, Branch::of($project, $task, null), $task));
-        $this->slots()->holdABuildPastTheReviewCap(1, new BuildStarts($this->manager())->record($project, new MockClock(self::NOW)->now(), 1));
+        return self::getContainer()->get(EntityManagerInterface::class);
     }
 
-    // The release before this change writes no slot on its start row.
-    private function claimAsTheOlderRelease(int $slot, string $project, int $task): void
+    private function connection(): Connection
     {
-        new LaneTasks($this->manager())->record($project, $task);
-        $this->slots()->open($slot);
-        self::assertTrue($this->slots()->claim($slot, Branch::of($project, $task, null), $task));
-        new BuildStarts($this->manager())->record($project, new MockClock(self::NOW)->now());
+        return $this->manager()->getConnection();
     }
 
     private function comparingProjectsWithoutCase(): void
@@ -100,18 +93,25 @@ final class BuildSlotsCaseInsensitiveMarkTest extends KernelTestCase
         }
     }
 
+    private function markAnUrgentBuild(string $project, int $task): void
+    {
+        new LaneTasks($this->manager())->record($project, $task);
+        $this->slots()->open(1);
+        self::assertTrue($this->slots()->claim(1, Branch::of($project, $task, null), $task));
+        $this->slots()->holdABuildPastTheReviewCap(1, new BuildStarts($this->manager())->record($project, new MockClock(self::NOW)->now(), 1));
+    }
+
+    // Records no slot on the start row, because the release before this change writes none, and such a row is what ends a mark.
+    private function claimAsTheOlderRelease(int $slot, string $project, int $task): void
+    {
+        new LaneTasks($this->manager())->record($project, $task);
+        $this->slots()->open($slot);
+        self::assertTrue($this->slots()->claim($slot, Branch::of($project, $task, null), $task));
+        new BuildStarts($this->manager())->record($project, new MockClock(self::NOW)->now());
+    }
+
     private function slots(): BuildSlots
     {
         return new BuildSlots($this->connection());
-    }
-
-    private function connection(): Connection
-    {
-        return $this->manager()->getConnection();
-    }
-
-    private function manager(): EntityManagerInterface
-    {
-        return self::getContainer()->get(EntityManagerInterface::class);
     }
 }

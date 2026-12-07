@@ -106,19 +106,6 @@ final readonly class BuildSlots
         );
     }
 
-    // Byte for byte, because a collation that ignores case (MySQL's default does) would count a claim for a project that differs only in case as one for the marked project and end its mark. Chosen by platform, because the supported engines have no common spelling of a byte comparison; MySQL converts both sides to utf8mb4 first, because a column may store another character set.
-    private function sameProject(string $column, string $other): string
-    {
-        $platform = $this->connection->getDatabasePlatform();
-
-        return match (true) {
-            $platform instanceof SQLitePlatform => $column.' COLLATE BINARY = '.$other,
-            $platform instanceof PostgreSQLPlatform => $column.' COLLATE "C" = '.$other,
-            $platform instanceof AbstractMySQLPlatform => 'CAST(CONVERT('.$column.' USING utf8mb4) AS BINARY) = CAST(CONVERT('.$other.' USING utf8mb4) AS BINARY)',
-            default => throw NotSupported::new('holdsABuildPastTheReviewCap'),
-        };
-    }
-
     // Slot 1's row is the admission lock, because every claim of any slot must wait for the claim before it to commit its start before it reads the standing. PostgreSQL, MySQL and MariaDB lock the row until the transaction ends. SQLite has no FOR UPDATE (DBAL refuses it, and the ORM's row lock writes none there either) and needs none, because the claim that follows takes the database's write lock as the transaction's first statement.
     public function lockAdmission(): void
     {
@@ -177,6 +164,19 @@ final readonly class BuildSlots
         }
 
         return true;
+    }
+
+    // Byte for byte, because a collation that ignores case (MySQL's default does) would count a claim for a project that differs only in case as one for the marked project and end its mark. Chosen by platform, because the supported engines have no common spelling of a byte comparison; MySQL converts both sides to utf8mb4 first, because a column may store another character set.
+    private function sameProject(string $column, string $other): string
+    {
+        $platform = $this->connection->getDatabasePlatform();
+
+        return match (true) {
+            $platform instanceof SQLitePlatform => $column.' COLLATE BINARY = '.$other,
+            $platform instanceof PostgreSQLPlatform => $column.' COLLATE "C" = '.$other,
+            $platform instanceof AbstractMySQLPlatform => 'CAST(CONVERT('.$column.' USING utf8mb4) AS BINARY) = CAST(CONVERT('.$other.' USING utf8mb4) AS BINARY)',
+            default => throw NotSupported::new('holdsABuildPastTheReviewCap'),
+        };
     }
 
     private function rollBackKeepingTheFailure(): void
