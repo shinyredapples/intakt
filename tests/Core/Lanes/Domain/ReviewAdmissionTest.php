@@ -95,6 +95,14 @@ final class ReviewAdmissionTest extends TestCase
         self::assertSame(['marked', 'unmarked'], $this->admitted([$unmarked, $marked], 2));
     }
 
+    public function testAMarkedHeadFinishedAtTheInstantOfTheLookBeatsAnUnmarkedOneListedFirst(): void
+    {
+        $unmarked = $this->finished('unmarked', null);
+        $marked = $this->finished('marked', '10:00');
+
+        self::assertSame(['marked'], $this->admitted([$unmarked, $marked], 1));
+    }
+
     public function testAgedPendingHeadsAreTakenOldestFirst(): void
     {
         $younger = $this->pending('younger', '09:20');

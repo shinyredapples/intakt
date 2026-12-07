@@ -40,7 +40,11 @@ final readonly class ReviewAdmission
         $finished = array_values(array_filter($heads, static fn (LookedHead $looked): bool => HeadLook::Finished === $looked->look));
 
         // A look that found CI finished but got no number wrote no mark, so its head finished now, after every marked one.
-        return $this->oldestFirst($finished, static fn (LookedHead $looked): DateTimeImmutable => $looked->head->ciFinishedAt ?? $now);
+        $marked = static fn (LookedHead $looked): int => $looked->head->ciFinishedAt instanceof DateTimeImmutable ? 0 : 1;
+        // At the same instant the marked head still goes first, because its mark is the recorded fact.
+        usort($finished, static fn (LookedHead $one, LookedHead $other): int => [$one->head->ciFinishedAt ?? $now, $marked($one)] <=> [$other->head->ciFinishedAt ?? $now, $marked($other)]);
+
+        return array_map(static fn (LookedHead $looked): ReviewLaneHead => $looked->head, $finished);
     }
 
     /**
