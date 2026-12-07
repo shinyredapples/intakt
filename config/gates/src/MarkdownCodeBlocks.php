@@ -40,7 +40,7 @@ final readonly class MarkdownCodeBlocks
     {
         $inComment = $before->inComment ? $this->insideComment($line, $before) : null;
 
-        if (null !== $inComment) {
+        if ($inComment instanceof MarkdownFencePosition) {
             return $inComment;
         }
 
