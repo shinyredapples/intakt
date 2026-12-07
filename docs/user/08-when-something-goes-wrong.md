@@ -42,7 +42,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 - **What you see:** **Blocked** beside a reviewer, with a reason such as "Every provider of the tier is out: anthropic for 300 s."
 - **Why:** every account of that provider cools down after a rate limit or failed calls, and the tier has no substitute.
-- **What to do:** wait for the time it names, or add a second account or a substitute ([chapter 7](07-keys-providers-and-costs.md)). A rate-limited demo reviewer fails at once instead.
+- **What to do:** wait, or add a second account or a substitute ([chapter 7](07-keys-providers-and-costs.md)). The demo instead fails at once: "The AI provider is busy", exit 1.
 
 ## A reviewer reads Failed
 
@@ -125,11 +125,11 @@ On another device, the server's address shows a page asking you to open the dash
 
 With another published port, say 8080, use it in all three places: `http://localhost:8080` and `ssh -L 8080:localhost:8080 you@your-server`.
 
-## A button says "Connecting to live updates…"
+## The page waits for live updates
 
-- **What you see:** a button stays disabled with that line below it, and after a few seconds "No live connection, so this waits."
-- **Why:** the page has no live connection to Intakt, and actions wait for it.
-- **What to do:** open the dashboard on `http://localhost:7781` (or your published port) as above, then reload the page.
+- **What you see:** a held button notes "Connecting to live updates…", then "No live connection, so this waits."; or a red line "Live updates can't connect."
+- **Why:** the page has no live connection.
+- **What to do:** follow it, then reload: open `http://localhost:7781`, or set `MERCURE_PUBLIC_URL` as it says and restart Intakt.
 
 ## The demo run did not play
 

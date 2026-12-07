@@ -71,6 +71,8 @@
 {# A page whose content runs side by side, as the board's columns do, takes the full width with ` wide`. #}
 <main class="content{% block content_width %}{% endblock %}">
 {{ include('dashboard/components/connection.html.twig', {live: true}, with_context = false) }}
+{# Rendered by the server when the hub's host name keeps the page from subscribing at all, so no controller is there to say it. #}
+{% if hub_mismatch is defined %}{{ include('dashboard/components/connection.html.twig', hub_mismatch|merge({mismatch: true}), with_context = false) }}{% endif %}
 {% for line in app.flashes('success') %}
 <p class="flash flash-success">{{ line }}</p>
 {% endfor %}

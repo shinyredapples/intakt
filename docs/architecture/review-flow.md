@@ -375,10 +375,16 @@ A round records when the forge took its verdict (issue #3899, part 1 of #3879). 
 
 `ReviewWithReviewerHandler` ends a reviewer of the demo project (`SampleChange::PROJECT`) at once instead of throwing `ReviewerRateLimited`, whose retry waits more than five minutes. `ReviewerLimits` asks whether every provider is limited, reading only `EveryAccountCoolingDown::$isRateLimited` and `ProviderOutage::$isRateLimited`. If so, the reviewer is recorded failed with `DemoProviderBusy::REASON`.
 
+`DemoProviderBusy` lives in `Review/Contract/`, so `intakt:demo` (`DemoReviewCommand`) can read it: when any `ReviewerOutcome::$failure` of the review equals the reason, the command prints only its fixed `PROVIDER_BUSY` error and exits 1, before the report.
+
+`ReviewChange` reads the reason on every poll and stops waiting at the first reviewer that failed with it, without waiting for the queued judging. It ends the review `blocked` through `ChangeReview::blockedFor()` with `RoundEnds::NoOutcomeInTime` and the reason `RoundEndReasons::providerBusy()` ("no outcome in time: the provider limited a demo reviewer's calls, so the judging was not waited for").
+
+Tests: `tests/Plugin/LocalGitForge/DemoRateLimitedReviewTest.php` (a scripted 429 through the vendor stack and `ReviewChange` ends the command with exit 1 in under 10 seconds of the mock clock with one provider call, also while the judging stays queued).
+
 Otherwise it is blocked with the outage, in the words of the first `EveryAccountCoolingDown`, `EveryProviderOut` or `ProviderFailedTransiently` of the cause chain, or `ReviewerLimits::UNMARKED_OUTAGE` when it holds none, never with `ProviderRateLimited`'s own sentence, which names a limit the cause did not show.
 
 A 429 met during the call reaches the handler marked: when the call leaves `AccountFailoverPlatform` with no account left (`outOfAccounts()`, from `invoke()`, `typed()` and `rejectedWhenRead()`), it asks every account's limit mark as `TierPlatform` does, at the instant before its wait read, and `LimitedStarts::coolingDown()` throws `EveryAccountCoolingDown::rateLimited()` when all carry it. A limit no store saved (`inNoStore()`) is never marked.
 
 Two 429s fail as busy, and so does a single provider's 429 (as sent or when the answer is read) and a limited primary whose substitute is disabled or has a rejected key. Two 503s, a single provider's 503, or a 429 and a 503, block.
 
-A full local account semaphore (`VendorAccountBusy`) and every real project keep the queued retry. A cause without a limit mark errs toward the outage, a known limit: for example a raw `RateLimitExceededException` that `AccountFailoverPlatform` hands on when an account is still startable. Tests: `DemoRateLimitTest`, `DemoScriptedProviderTest` (scripted 429s and 503s through `TierPlatform`, `AccountFailoverPlatform` and the vendor).
+A full local account semaphore (`VendorAccountBusy`) and every real project keep the queued retry. A cause without a limit mark errs toward the outage, a known limit: for example a raw `RateLimitExceededException` that `AccountFailoverPlatform` hands on when an account is still startable. Tests: `DemoRateLimitTest`, `DemoScriptedProviderTest` (scripted 429s and 503s through `TierPlatform`, `AccountFailoverPlatform` and the vendor, which `tests/Core/Review/UseCase/RunReviewRound/ScriptedDemoVendor` builds for it and for `DemoRateLimitedReviewTest`).
