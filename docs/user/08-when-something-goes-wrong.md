@@ -125,17 +125,11 @@ On another device, the server's address shows a page asking you to open the dash
 
 With another published port, say 8080, use it in all three places: `http://localhost:8080` and `ssh -L 8080:localhost:8080 you@your-server`.
 
-## A button says "Connecting to live updates…"
+## The page waits for live updates
 
-- **What you see:** a disabled button with that line below it, then "No live connection, so this waits."
-- **Why:** the page has no live connection, so actions wait.
-- **What to do:** follow the line, then reload the page: open `http://localhost:7781` as above, or set `MERCURE_PUBLIC_URL` as it says and restart Intakt.
-
-## The page says "Live updates can't connect."
-
-- **What you see:** a red line at the top of the page with the page's address and the hub's address.
-- **Why:** `MERCURE_PUBLIC_URL` names another host than your address bar, so the page gets no live updates.
-- **What to do:** set `MERCURE_PUBLIC_URL` to the address the line names, restart Intakt and reload the page ([behind a reverse proxy](../reference/user-manual.md#behind-a-reverse-proxy)).
+- **What you see:** a held button notes "Connecting to live updates…", then "No live connection, so this waits."; or a red line "Live updates can't connect."
+- **Why:** the page has no live connection.
+- **What to do:** follow it, then reload: open `http://localhost:7781`, or set `MERCURE_PUBLIC_URL` as it says and restart Intakt.
 
 ## The demo run did not play
 

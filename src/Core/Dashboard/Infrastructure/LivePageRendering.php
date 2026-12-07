@@ -54,6 +54,13 @@ final readonly class LivePageRendering
         return ['exact' => [DashboardTopics::SHELL, DashboardTopics::WAITING, DashboardTopics::HISTORY], 'urlpattern' => [MercureRoundUpdates::topicOf(':round'), DashboardTopics::PROJECT_PATTERN]];
     }
 
+    private function flashBagOf(Request $request): FlashBagInterface
+    {
+        $session = $request->hasSession() ? $request->getSession() : null;
+
+        return $session instanceof FlashBagAwareSessionInterface ? $session->getFlashBag() : new FlashBag();
+    }
+
     /**
      * @return array{}|array{hub_mismatch: array{page: string, hub: string, setting: string}}
      */
@@ -68,12 +75,5 @@ final readonly class LivePageRendering
         $hubHost = $hub->getAsciiHost().(null === $hub->getPort() ? '' : ':'.$hub->getPort());
 
         return ['hub_mismatch' => ['page' => $request->getHttpHost(), 'hub' => $hubHost, 'setting' => $request->getSchemeAndHttpHost().$hub->getPath()]];
-    }
-
-    private function flashBagOf(Request $request): FlashBagInterface
-    {
-        $session = $request->hasSession() ? $request->getSession() : null;
-
-        return $session instanceof FlashBagAwareSessionInterface ? $session->getFlashBag() : new FlashBag();
     }
 }

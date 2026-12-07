@@ -430,7 +430,9 @@ The page needs a browser with JavaScript for this; without it, or when the hub i
 
 When the page loses its connection to the hub, a line at the top of the page says "Reconnecting." with the time it was lost, and counts down to the next try, every 5 seconds (Try now tries at once; a try still waiting for the hub's answer is left to finish for about 15 seconds, then replaced by a fresh one); the top bar shows "Offline" (not on a phone).
 
-When the hub address in `MERCURE_PUBLIC_URL` names another host or port than the page's address and the page never reached it, the line counts down once as above; when the one more try fails too, it turns red and says "Live updates can't connect." with both addresses, and what to set `MERCURE_PUBLIC_URL` to. It then no longer counts down or tries again, and Try now is gone: fix the setting, restart Intakt and reload the page. When the hub's host name is on another domain than the page's (such as `localhost` and `intakt.lan`), the page cannot subscribe there at all: it shows these words from the start, with no countdown, its buttons keep working, and it does not update by itself.
+When the hub address in `MERCURE_PUBLIC_URL` names another host or port than the page's address and the page never reached it, the line counts down once as above; when the one more try fails too, it turns red and says "Live updates can't connect." with both addresses, and what to set `MERCURE_PUBLIC_URL` to. It then no longer counts down or tries again, and Try now is gone: fix the setting, restart Intakt and reload the page.
+
+When the hub's host name is on another domain than the page's (such as `localhost` and `intakt.lan`), the page cannot subscribe there at all: it shows these words from the start, with no countdown, its buttons keep working, and it does not update by itself.
 
 After two minutes the line turns red and says "Can't reach Intakt." Both go away once the connection is back, and if the page had received an update before the drop, the updates sent in the meantime follow.
 
