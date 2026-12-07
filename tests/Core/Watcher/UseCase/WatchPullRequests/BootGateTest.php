@@ -402,7 +402,6 @@ final class BootGateTest extends KernelTestCase
         $this->ledger = $refusing;
 
         self::assertTrue($this->gate()->admit($this->project(), $this->green())->startsRound());
-        // Twice: main's canary that passed and the head's that failed, each refused.
         self::assertLoggedErrors(2, 'The probe canary could not be recorded, so the review goes on without it.');
     }
 

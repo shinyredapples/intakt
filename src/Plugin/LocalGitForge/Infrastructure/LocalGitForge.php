@@ -209,18 +209,6 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return false === $snapshot ? throw new ForgeReadFailed('git worktree add left no directory at '.$directory.'.') : $snapshot;
     }
 
-    // Without the archive's owners, because they name the committer's machine rather than the install's user.
-    private function extract(string $archive, string $directory): void
-    {
-        $tar = new Process(['tar', '--extract', '--no-same-owner', '--file=-', '--directory='.$directory], timeout: self::TIMEOUT_SECONDS);
-        $tar->setInput($archive);
-        $tar->run();
-
-        if (!$tar->isSuccessful()) {
-            throw new ForgeReadFailed('tar could not extract the commit\'s archive: '.trim($tar->getErrorOutput()));
-        }
-    }
-
     private function headOf(ChangeId $id): CommitId
     {
         // An exact ref only, so tags and revision expressions such as "feature~1" are not branches.
@@ -391,5 +379,17 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         }
 
         return $arguments[$position] ?? '';
+    }
+
+    // Without the archive's owners, because they name the committer's machine rather than the install's user.
+    private function extract(string $archive, string $directory): void
+    {
+        $tar = new Process(['tar', '--extract', '--no-same-owner', '--file=-', '--directory='.$directory], timeout: self::TIMEOUT_SECONDS);
+        $tar->setInput($archive);
+        $tar->run();
+
+        if (!$tar->isSuccessful()) {
+            throw new ForgeReadFailed('tar could not extract the commit\'s archive: '.trim($tar->getErrorOutput()));
+        }
     }
 }

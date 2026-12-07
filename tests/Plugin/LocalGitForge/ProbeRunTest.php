@@ -359,7 +359,6 @@ final class ProbeRunTest extends TestCase
         return new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Probe.php', $probe), ProbeBudget::forOneReview()));
     }
 
-    // The refs, the hooks and the config, which a probe with a way back into the repository could change.
     private function gitMetadata(): string
     {
         $git = $this->repository->path.'/.git';
