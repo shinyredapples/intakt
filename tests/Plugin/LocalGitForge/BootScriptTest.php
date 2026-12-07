@@ -13,7 +13,6 @@ use Symfony\Component\Process\Process;
 #[CoversNothing]
 final class BootScriptTest extends TestCase
 {
-    private const string HARNESS = "<?php\nfile_put_contents('php://fd/3', json_encode(['status' => 'ready', 'saw' => 1])); // main's\n";
     private const string STATUS_HARNESS = "<?php\necho \"log line\\n\";\nfile_put_contents('php://fd/3', '{\"status\":\"ready\"}'.\"\\n\");\n";
 
     private string $folder;
