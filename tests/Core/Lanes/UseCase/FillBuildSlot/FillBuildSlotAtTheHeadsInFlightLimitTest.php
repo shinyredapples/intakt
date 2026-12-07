@@ -366,6 +366,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
             new MockClock(self::WEDNESDAY.' UTC'),
             new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger()),
             new HeadsInFlightCheck($source, $this->counts($limits, $this->slots), $this->logger),
+            new QueuedBuilds($this->connection()),
         )(new FillBuildSlot('demo', $slot));
     }
 
