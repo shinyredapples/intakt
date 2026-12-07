@@ -16,7 +16,11 @@ Part 2 of #349. A hand-over tells the owner that a task needs a person. It label
 
 Both rows carry `HandedOverTask::key()` as their subject: a hash of the length-prefixed project, number and build step id. The head and the pull request are left out (#4504, D2): a head a person pushes at the run limit, or a second pull request of the issue, is no new hand-over, so it gives no second comment and no second item.
 
-Under the lock, `CurrentHandOver::of()` reads the task's `task_handed_over` and `build_step_ended` rows in append order and returns the task's current hand-over: of the hand-overs since the newest build step, whatever their keys, the first one with a `hand_over_completed` row, else the first one. If there is one, the run finishes it. Otherwise, when a `task_handed_over` row of the given key exists (a build step overtook it after recovery chose it), the run throws `TaskNotHandedOver::superseded()` and writes nothing, so it never keys that hand-over on the newer step before the new build's outcome is decided. Otherwise it keys the new one on `NewestBuildStep::of()` read under the lock, so a request that read an older step adds no second item. A task is handed over again only after Intakt recorded a new build step for it.
+Under the lock, `CurrentHandOver::of()` reads the task's `task_handed_over` and `build_step_ended` rows in append order and returns the task's current hand-over: of the hand-overs since the newest build step, whatever their keys, the first one with a `hand_over_completed` row, else the first one. If there is one, the run finishes it.
+
+Otherwise, when a `task_handed_over` row of the given key exists (a build step overtook it after recovery chose it), the run throws `TaskNotHandedOver::superseded()` and writes nothing, so it never keys that hand-over on the newer step before the new build's outcome is decided.
+
+Otherwise it keys the new one on `NewestBuildStep::of()` read under the lock, so a request that read an older step adds no second item. A task is handed over again only after Intakt recorded a new build step for it.
 
 A row written before #4504 has no `build_step`; `HandedOverTask` then keeps the key it was written with (project, number, pull request and head), so its completion row and its comment are found again and it counts as the current hand-over too. Such rows can name one build under two keys (heads `a1` and `b2`); when one of them completed, it is the current hand-over, so the other is not finished with a second comment.
 
@@ -28,7 +32,9 @@ A run first looks for `hand_over_completed` and stops if it finds one. Otherwise
 
 `intakt:build:rework` hands the task over on every refusal with `run_limit_reached` (cause `review_cycles`), not only the first: a stop between the limit's `task_needs_person` row and the hand-over leaves it to the next request, which only completes it.
 
-A hand-over that stopped after its item is finished by the next request whatever that request would decide (#4503). Before it checks its options or decides anything, the command asks `UnfinishedHandOvers::ofPullRequest()` for every `task_handed_over` row of the project and pull request number without a `hand_over_completed` row of the same key that is still its task's current hand-over (no build step of the task recorded since, and no other hand-over of the same build completed). If a build step overtakes it after this read, `handOver()` refuses it as superseded.
+A hand-over that stopped after its item is finished by the next request whatever that request would decide (#4503). Before it checks its options or decides anything, the command asks `UnfinishedHandOvers::ofPullRequest()` for every `task_handed_over` row of the project and pull request number without a `hand_over_completed` row of the same key that is still its task's current hand-over (no build step of the task recorded since, and no other hand-over of the same build completed).
+
+If a build step overtakes it after this read, `handOver()` refuses it as superseded.
 
 It rebuilds each `HandedOverTask` from the row's fields (`HandedOverTask::recordedIn()`, a row without `build_step` under its old key), skipping a row whose fields lack one or do not make its subject, and runs `handOver()` on it. So CI that turned green, a review that no longer asks for changes or a closed pull request cannot leave a hand-over half-done.
 
