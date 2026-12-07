@@ -17,7 +17,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
-// The demo as a visitor runs it: its own console process on SQLite, a consumer that reviews, and every model call answered with a 429 that asks for five minutes.
+// Run as its own console process beside a real consumer, because only then does the exit code and the wall time a visitor sees get measured.
 #[CoversNothing]
 #[Group('journeys')]
 final class DemoRateLimitedJourneyTest extends JourneyTestCase
@@ -27,7 +27,7 @@ final class DemoRateLimitedJourneyTest extends JourneyTestCase
     private const string PLACEHOLDER_KEY = 'journey-placeholder';
     private const int CONCURRENCY = 2;
     private const string RETRY_AFTER_SECONDS = '300';
-    // Well under the provider's five minutes, and still room for a cold container of the console and the consumer.
+    // A fifth of the provider's five minutes, because a cold container of the console and the consumer needs room on a busy machine.
     private const float DEMO_SECONDS = 60.0;
     private const float STOP_SECONDS = 30.0;
 
