@@ -273,13 +273,36 @@ final class ReviewVerdictCardTest extends DashboardPageTestCase
         self::assertSame(['1 of 2 says changes needed', '– Failed'], [$crawler->filter('.verdict-reviewers .agreement')->text(), $crawler->filter('.reviewer-faces .face-mark')->last()->text()]);
     }
 
-    public function testAReviewerWhoseModelWasNotRecordedIsShownWithoutALab(): void
+    public function testAReviewerWhoseModelWasNotRecordedIsShownWithItsTierOnTheFace(): void
     {
         $this->givenAnApprovedRound();
 
         $crawler = $this->browser->request('GET', '/reviews/round-1');
 
-        self::assertSame(['Model not recorded', 'Model not recorded'], $crawler->filter('.reviewer-faces .face-lab')->each(static fn (Crawler $lab): string => $lab->text()));
+        self::assertSame(['Standard tier', 'Standard tier'], $crawler->filter('.reviewer-faces .face-lab')->each(static fn (Crawler $lab): string => $lab->text()));
+    }
+
+    public function testAFaceWhoseModelWasNotRecordedSaysSoInItsTitle(): void
+    {
+        $this->givenAnApprovedRound();
+
+        $crawler = $this->browser->request('GET', '/reviews/round-1');
+
+        self::assertSame('standard tier, model not recorded', $crawler->filter('.reviewer-faces .face-lab')->attr('title'));
+    }
+
+    public function testAFaceOnARecordedModelCarriesTheModelIdAsItsTitle(): void
+    {
+        $this->ledger->startRoundOfQuorum('feat/thing', 'round-1', 'all');
+        $this->ledger->startReviewerOn('round-1', 'correctness', 'moonshotai/Kimi-K3.1:deepinfra');
+        $this->ledger->startReviewerOn('round-1', 'security', 'acme/robot-7');
+        $this->ledger->answer('round-1', 'correctness', 0);
+        $this->ledger->answer('round-1', 'security', 0);
+        $this->ledger->judgeRound('round-1');
+
+        $crawler = $this->browser->request('GET', '/reviews/round-1');
+
+        self::assertSame(['moonshotai/Kimi-K3.1:deepinfra', 'acme/robot-7'], $crawler->filter('.reviewer-faces .face-lab')->each(static fn (Crawler $lab): ?string => $lab->attr('title')));
     }
 
     public function testAJudgedPassIsNamedCheckedAboveTheVerdict(): void

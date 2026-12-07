@@ -65,11 +65,11 @@ final readonly class ReviewerOutcome
         return $lab instanceof AiLab && '' !== $name ? $name.' ('.$lab->value.')' : $this->model;
     }
 
-    // The lab alone, because a face has room for one short word; a model of no known lab keeps its id, so a recorded model never reads as missing.
+    // The lab alone, because a face has room for one short word; a model of no known lab keeps its id, and a start written before the model was recorded shows its tier, so a face names what is known and leaves "model not recorded" to modelInWords() (#4490).
     public function faceLabel(): string
     {
         if (null === $this->model || '' === $this->model) {
-            return 'Model not recorded';
+            return ucfirst($this->tier).' tier';
         }
 
         return AiLab::of($this->model)->value ?? $this->model;

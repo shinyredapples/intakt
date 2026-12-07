@@ -95,16 +95,21 @@ final class ReviewerOutcomeTest extends TestCase
         self::assertSame('acme/robot-7', $reviewer->faceLabel());
     }
 
-    public function testAFaceWhoseModelWasNotRecordedSaysSo(): void
+    public function testAFaceWhoseModelWasNotRecordedNamesTheReviewersTier(): void
     {
-        self::assertSame('Model not recorded', $this->reviewer()->faceLabel());
+        self::assertSame('Standard tier', $this->reviewer()->faceLabel());
     }
 
-    public function testAFaceWithAnEmptyModelSaysItWasNotRecorded(): void
+    public function testAFaceWithAnEmptyModelNamesTheReviewersTier(): void
     {
-        $reviewer = new ReviewerOutcome('r1', 'correctness', 'standard', new DateTimeImmutable('2026-11-13 10:00:00'), '');
+        $reviewer = new ReviewerOutcome('r1', 'correctness', 'strong', new DateTimeImmutable('2026-11-13 10:00:00'), '');
 
-        self::assertSame('Model not recorded', $reviewer->faceLabel());
+        self::assertSame('Strong tier', $reviewer->faceLabel());
+    }
+
+    public function testTheFullRecordStillSaysModelNotRecordedWhenTheFaceShowsTheTier(): void
+    {
+        self::assertSame('standard tier, model not recorded', $this->reviewer()->modelInWords());
     }
 
     public function testARunningReviewerHasNoVerdictYetInWords(): void
