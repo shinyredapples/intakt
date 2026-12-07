@@ -25,6 +25,20 @@ final class ContainerEngineTest extends TestCase
         self::assertTrue(new ContainerEngine('docker')->isConfigured());
     }
 
+    #[TestWith([null])]
+    #[TestWith([''])]
+    public function testAnInstallThatSetsNoEngineLeavesItEmpty(?string $configured): void
+    {
+        self::assertTrue(new ContainerEngine($configured)->isLeftEmpty());
+    }
+
+    #[TestWith(['docker'])]
+    #[TestWith(['podman'])]
+    public function testAnySetValueIsNotLeftEmptyAndReadingItNeverThrows(string $configured): void
+    {
+        self::assertFalse(new ContainerEngine($configured)->isLeftEmpty());
+    }
+
     #[TestWith(['podman'])]
     #[TestWith(['Docker'])]
     #[TestWith([' docker'])]

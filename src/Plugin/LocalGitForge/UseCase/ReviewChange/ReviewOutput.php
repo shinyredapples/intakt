@@ -26,6 +26,7 @@ final readonly class ReviewOutput
         'cost',
         'reasons',
         'kinds',
+        'probes',
     ];
 
     // The text and the JSON read the kind of a figure from here, so the two never disagree: the call and finding counts come from the ledger, the tokens from the provider's answer, the cost from a price list.
@@ -54,10 +55,11 @@ final readonly class ReviewOutput
         public Cost $cost,
         public array $reasons,
         public array $kinds,
+        public ProbeAvailability $probes,
     ) {
     }
 
-    public static function of(ChangeReview $review): self
+    public static function of(ChangeReview $review, ProbeAvailability $probes): self
     {
         return new self(
             $review->roundId,
@@ -70,6 +72,7 @@ final readonly class ReviewOutput
             $review->cost,
             [...$review->reasons],
             array_map(static fn (FigureKind $kind): string => $kind->value, self::KINDS),
+            $probes,
         );
     }
 }
