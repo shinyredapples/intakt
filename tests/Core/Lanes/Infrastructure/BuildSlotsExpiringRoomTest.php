@@ -29,7 +29,7 @@ final class BuildSlotsExpiringRoomTest extends TestCase
         $this->occupy(3, 'beta', 9);
         $this->slots->markStartedOnExpiringRoom(3);
 
-        self::assertSame([['1:'.bin2hex('10')], ['3:'.bin2hex('30')], 2],[$this->slots->startedOnExpiringRoomFor('alpha'), $this->slots->startedOnExpiringRoomFor('beta'), $this->slots->startedOnExpiringRoom()]);
+        self::assertSame([['1:'.bin2hex('10')], ['3:'.bin2hex('30')], 2], [$this->slots->startedOnExpiringRoomFor('alpha'), $this->slots->startedOnExpiringRoomFor('beta'), $this->slots->startedOnExpiringRoom()]);
     }
 
     public function testTheSlotsNextBuildIsToldFromTheMarkedOne(): void
