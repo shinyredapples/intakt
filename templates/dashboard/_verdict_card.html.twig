@@ -56,7 +56,8 @@
             {%- set given = reviewer.outcome -%}
             <li class="face {{ given is same as(outcomes.Approved) ? 'ok' : (given is same as(outcomes.ChangesRequested) ? 'no' : 'none') }}">
                 {{ include('dashboard/components/character.html.twig', {character: constant('Intakt\\Core\\Dashboard\\Domain\\Character::CodeReviewer'), size: 48}, with_context = false) }}
-                <span class="face-lab" title="{{ reviewer.modelInWords }}">{{ reviewer.faceLabel }}</span>
+                {%- set detail = reviewer.faceDetail %}
+                <span class="face-lab"{% if detail is not null %} title="{{ detail }}"{% endif %}>{{ reviewer.faceLabel }}</span>
                 <span class="face-mark"><span class="glyph" aria-hidden="true">{{ given is same as(outcomes.Approved) ? '✓' : (given is same as(outcomes.ChangesRequested) ? '✗' : '–') }}</span> {{ reviewer.verdictInWords }}</span>
             </li>
             {%- endfor -%}

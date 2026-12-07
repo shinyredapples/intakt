@@ -65,7 +65,7 @@ final readonly class ReviewerOutcome
         return $lab instanceof AiLab && '' !== $name ? $name.' ('.$lab->value.')' : $this->model;
     }
 
-    // The lab alone, because a face has room for one short word; a model of no known lab keeps its id, and a start written before the model was recorded shows its tier, so a face names what is known and leaves "model not recorded" to modelInWords() (#4490).
+    // A face names what is known, so an older start shows its tier and modelInWords() keeps "model not recorded" (#4490).
     public function faceLabel(): string
     {
         if (null === $this->model || '' === $this->model) {
@@ -73,6 +73,12 @@ final readonly class ReviewerOutcome
         }
 
         return AiLab::of($this->model)->value ?? $this->model;
+    }
+
+    // Only a face showing its tier needs a detail, so a face on a recorded model stays as it was (#4490).
+    public function faceDetail(): ?string
+    {
+        return null === $this->model || '' === $this->model ? $this->modelInWords() : null;
     }
 
     // A reviewer without an outcome is still at work or was stopped, so its face says which in words rather than the ledger's state.

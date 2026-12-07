@@ -291,7 +291,7 @@ final class ReviewVerdictCardTest extends DashboardPageTestCase
         self::assertSame('standard tier, model not recorded', $crawler->filter('.reviewer-faces .face-lab')->attr('title'));
     }
 
-    public function testAFaceOnARecordedModelCarriesTheModelIdAsItsTitle(): void
+    public function testAFaceOnARecordedModelCarriesNoTitle(): void
     {
         $this->ledger->startRoundOfQuorum('feat/thing', 'round-1', 'all');
         $this->ledger->startReviewerOn('round-1', 'correctness', 'moonshotai/Kimi-K3.1:deepinfra');
@@ -302,7 +302,24 @@ final class ReviewVerdictCardTest extends DashboardPageTestCase
 
         $crawler = $this->browser->request('GET', '/reviews/round-1');
 
-        self::assertSame(['moonshotai/Kimi-K3.1:deepinfra', 'acme/robot-7'], $crawler->filter('.reviewer-faces .face-lab')->each(static fn (Crawler $lab): ?string => $lab->attr('title')));
+        self::assertSame([null, null], $crawler->filter('.reviewer-faces .face-lab')->each(static fn (Crawler $lab): ?string => $lab->attr('title')));
+    }
+
+    public function testAMixedPairTitlesOnlyTheFaceWhoseModelWasNotRecorded(): void
+    {
+        $this->ledger->startRoundOfQuorum('feat/thing', 'round-1', 'all');
+        $this->ledger->startReviewer('round-1', 'correctness');
+        $this->ledger->startReviewerOn('round-1', 'security', 'acme/robot-7');
+        $this->ledger->answer('round-1', 'correctness', 1);
+        $this->ledger->answer('round-1', 'security', 0);
+        $this->ledger->judgeRound('round-1');
+
+        $labels = $this->browser->request('GET', '/reviews/round-1')->filter('.reviewer-faces .face-lab');
+
+        self::assertSame(
+            [['Standard tier', 'standard tier, model not recorded'], ['acme/robot-7', null]],
+            $labels->each(static fn (Crawler $lab): array => [$lab->text(), $lab->attr('title')]),
+        );
     }
 
     public function testAJudgedPassIsNamedCheckedAboveTheVerdict(): void
