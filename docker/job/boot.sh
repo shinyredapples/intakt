@@ -1,7 +1,8 @@
 #!/bin/sh
 # The boot job's command: one boot of a commit's snapshot, with the harness of main placed after the install.
 # Usage: boot.sh <snapshot> <harness> <install seconds> <boot seconds>
-# The step reached, the end of the install's error text, the harness's status line and its exit code go to files in INTAKT_JOB_OUTPUT, the job's only way to hand its result back.
+# The step reached is the script's exit code (the cases of InstanceBoot's BootStep), because the commit's code runs as the same user and can write the output directory, but cannot set the exit code of the container's first process.
+# The end of the install's error text and the harness's status line go to files in INTAKT_JOB_OUTPUT; they only explain the step.
 set -u
 
 snapshot="$1"
@@ -11,7 +12,6 @@ boot_seconds="$4"
 
 output="${INTAKT_JOB_OUTPUT:-/output}"
 work="${TMPDIR:-/work}/boot"
-exit_code=''
 
 # The job runner starts this script as the container's first process, which no process of the commit can kill, and kill -1 skips; outside a container (a test) nothing is killed, because -1 would reach every process of the user.
 stop_the_commits_processes() {
@@ -20,27 +20,29 @@ stop_the_commits_processes() {
     fi
 }
 
-# The commit's code runs as the same user and can write the output directory, so its processes are stopped first and everything it put there is removed: the step and the exit code come from this script alone.
+# The commit could leave a folder it made unwritable, or entries the runner refuses to read, so its rights are given back before everything is removed, and an output that stays is a step of its own.
+clear_the_output() {
+    chmod -R u+rwx "$output" 2> /dev/null
+    rm -rf "$output"/* "$output"/.[!.]* "$output"/..?* 2> /dev/null
+    [ -z "$(ls -A "$output" 2> /dev/null)" ] || exit 88
+}
+
 finish() {
     stop_the_commits_processes
-    rm -rf "$output"/* "$output"/.[!.]* "$output"/..?* 2> /dev/null
+    clear_the_output
     # Only a regular file, read to a bounded length, because the commit could leave a link to a device in its place.
     if [ -f "$work.log" ]; then
         # The end of the log only, because the runner refuses an output file past its size limit and composer's last lines name the failure.
-        tail -c 4000 "$work.log" > "$output/install.log"
+        tail -c 4000 "$work.log" > "$output/install.log" 2> /dev/null
     fi
-    if [ -n "$exit_code" ]; then
-        if [ -f "$work.status" ]; then
-            head -c 4000 "$work.status" > "$output/boot-status"
-        fi
-        printf '%s\n' "$exit_code" > "$output/boot-exit"
+    if [ -f "$work.status" ]; then
+        head -c 4000 "$work.status" > "$output/boot-status" 2> /dev/null
     fi
-    printf '%s\n' "$1" > "$output/boot-result"
-    exit 0
+    exit "$1"
 }
 
 if ! mkdir -p "$work" || ! cp -R "$snapshot/." "$work/" || ! cd "$work"; then
-    finish 'not-prepared'
+    finish 80
 fi
 
 # Plugins stay on, because symfony/runtime writes vendor/autoload_runtime.php as one; the container is what keeps the commit's code away from the install.
@@ -48,10 +50,10 @@ timeout "$install_seconds" composer install --no-interaction --no-progress --no-
 status=$?
 case "$status" in
     0) ;;
-    124) finish 'install-timed-out' ;;
+    124) finish 81 ;;
     # The shell's codes for a command it cannot execute or cannot find: a missing composer is the image's fault, never the commit's.
-    126|127) finish 'install-could-not-run' ;;
-    *) finish 'install-failed' ;;
+    126|127) finish 82 ;;
+    *) finish 83 ;;
 esac
 
 # Before the harness is placed, because a process a Composer plugin left running could replace it afterwards.
@@ -59,18 +61,20 @@ stop_the_commits_processes
 
 # A link is refused, because writing the harness through it would change a file outside the work area.
 if [ -L bin ] || { [ -e bin ] && [ ! -d bin ]; }; then
-    finish 'bin-not-plain'
+    finish 84
 fi
 
 # Removed before it is written, also as a folder, because the commit's own bin/instance may be a link, which writing would follow.
-mkdir -p bin && rm -rf bin/instance && cp "$harness" bin/instance || finish 'not-prepared'
+mkdir -p bin && rm -rf bin/instance && cp "$harness" bin/instance || finish 80
+
+# Removed, so a status file the install left in the work area cannot stand in for the harness's.
+rm -f "$work.status"
 
 # bin/instance writes its status on descriptor 3 only; moved to stdout and its log to stderr, so no log line can pass for the status.
 timeout "$boot_seconds" sh -c 'exec "$@" 3>&1 1>&2' sh php bin/instance > "$work.status" 2> /dev/null < /dev/null
 status=$?
-if [ "$status" -eq 124 ]; then
-    finish 'boot-timed-out'
-fi
-
-exit_code="$status"
-finish 'booted-run'
+case "$status" in
+    0) finish 86 ;;
+    124) finish 85 ;;
+    *) finish 87 ;;
+esac

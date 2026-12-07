@@ -18,7 +18,6 @@ use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Review\Contract\BootAt;
 use Intakt\Core\Review\Contract\BootOutcome;
 use Intakt\Core\Review\Contract\ChangeSource;
-use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
@@ -45,16 +44,10 @@ final readonly class InstanceBoot
     // Exact lines, as bin/probe accepts them, because a ready line with any other key or mode is outside the contract of bin/instance.
     private const array READY_LINES = ['{"status":"ready"}', '{"status":"ready","mode":"worker"}'];
 
-    /**
-     * @param array<string, string> $images
-     */
     public function __construct(
         private JobRunner $jobs,
         private ContainerEngine $engine,
         private Filesystem $filesystem,
-        // The project's review job image, built by intakt:job:build-image from the project's own sources with its PHP, so the commit boots at the project's version without an image of its own.
-        #[Autowire(param: ReviewServices::JOB_IMAGES)]
-        private array $images,
         #[Autowire('%kernel.project_dir%/docker/job/boot.sh')]
         private string $script,
         // Under the project folder like the jobs' output directories and review clones, because the engine resolves a mount's source on its own host, where the install's temporary directory may not exist.
@@ -69,15 +62,15 @@ final readonly class InstanceBoot
     public function of(BootAt $target, CommitId $harness): BootOutcome
     {
         try {
-            $image = $this->imageFor($target->project);
-
-            if (null === $image) {
-                return BootOutcome::crashed(sprintf('The project "%s" has no review job image (review_job.image), so its commits cannot boot in a job container.', $target->project));
-            }
-
             // Checked inside the boundary, because an engine variable with an unknown value throws.
             if (!$this->engine->isConfigured()) {
                 return BootOutcome::crashed(sprintf('%s is empty, so no commit can boot in a job container.', ContainerEngine::VARIABLE));
+            }
+
+            $image = $target->image;
+
+            if (null === $image) {
+                return BootOutcome::crashed(sprintf('The project "%s" has no review job image (review_job.image), so its commits cannot boot in a job container.', $target->project));
             }
 
             $forge = $this->forgeFor($target->source);
@@ -96,13 +89,6 @@ final readonly class InstanceBoot
         } catch (Throwable $crash) {
             return BootOutcome::crashed($crash->getMessage());
         }
-    }
-
-    private function imageFor(string $project): ?string
-    {
-        $image = $this->images[$project] ?? '';
-
-        return '' === $image ? null : $image;
     }
 
     private function forgeFor(ChangeSource $source): LocalGitForge
@@ -151,22 +137,24 @@ final readonly class InstanceBoot
 
         $log = trim($result->output->contents('install.log') ?? '');
 
-        return match ($result->output->contents('boot-result')) {
-            "install-timed-out\n" => BootOutcome::failed(sprintf('composer install passed its time limit of %d seconds.', $this->installSeconds)),
-            "install-could-not-run\n" => BootOutcome::crashed('composer could not run: '.$log),
-            "install-failed\n" => BootOutcome::failed('composer install failed: '.$log),
-            "bin-not-plain\n" => BootOutcome::failed('The commit has a bin that is not a plain folder, so the harness cannot be placed in it.'),
-            "boot-timed-out\n" => BootOutcome::failed(sprintf('%s passed its time limit of %d seconds.', self::HARNESS, $this->bootSeconds)),
-            "booted-run\n" => $this->statusOf($result),
-            default => BootOutcome::crashed('The boot job reported no result.'),
+        return match (BootStep::tryFrom($result->end->exitCode)) {
+            BootStep::InstallTimedOut => BootOutcome::failed(sprintf('composer install passed its time limit of %d seconds.', $this->installSeconds)),
+            BootStep::InstallCouldNotRun => BootOutcome::crashed('composer could not run: '.$log),
+            BootStep::InstallFailed => BootOutcome::failed('composer install failed: '.$log),
+            BootStep::BinNotPlain => BootOutcome::failed('The commit has a bin that is not a plain folder, so the harness cannot be placed in it.'),
+            BootStep::BootTimedOut => BootOutcome::failed(sprintf('%s passed its time limit of %d seconds.', self::HARNESS, $this->bootSeconds)),
+            BootStep::HarnessExitedZero => $this->statusOf($result, true),
+            BootStep::HarnessExitedNonZero => $this->statusOf($result, false),
+            BootStep::NotPrepared => BootOutcome::crashed('The boot job could not place the snapshot or the harness in its work area.'),
+            BootStep::OutputNotCleared => BootOutcome::crashed('The boot job could not clear its output directory of what the commit wrote there.'),
+            null => BootOutcome::crashed(sprintf('The boot job exited with %d, which is no step of its script.', $result->end->exitCode)),
         };
     }
 
-    private function statusOf(JobResult $result): BootOutcome
+    private function statusOf(JobResult $result, bool $exited): BootOutcome
     {
         $line = trim($result->output->contents('boot-status') ?? '');
         $status = json_decode($line, true);
-        $exited = "0\n" === $result->output->contents('boot-exit');
 
         return match (true) {
             !is_array($status) => BootOutcome::crashed('bin/instance reported no status line.'),

@@ -6,6 +6,9 @@ namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Job\Contract\ContainerEngine;
+use Intakt\Core\Job\Contract\DockerEngineFailed;
+use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -56,6 +59,8 @@ use Symfony\Component\Messenger\Stamp\HandledStamp;
 #[UsesClass(BootRecord::class)]
 #[UsesClass(BootKey::class)]
 #[UsesClass(BootAt::class)]
+#[UsesClass(ContainerEngine::class)]
+#[UsesClass(DockerEngineFailed::class)]
 #[UsesClass(BootHarness::class)]
 #[UsesClass(BootHarnessAtMain::class)]
 #[UsesClass(BootOutcome::class)]
@@ -71,6 +76,9 @@ final class BootGateTest extends KernelTestCase
 {
     use AssertsLoggedErrors;
 
+    private const string IMAGE_ID = 'sha256:1111111111111111111111111111111111111111111111111111111111111111';
+    private const string REBUILT_IMAGE_ID = 'sha256:2222222222222222222222222222222222222222222222222222222222222222';
+
     private EntityManagerInterface $entities;
     /** @var list<object> */
     private array $asked = [];
@@ -80,6 +88,9 @@ final class BootGateTest extends KernelTestCase
     private bool $busDown = false;
     /** @var array<string, string> */
     private array $images = ['alpha' => 'intakt-job/alpha:review'];
+    private string $engine = 'docker';
+    /** @var array<string, string> */
+    private array $imageIds = ['intakt-job/alpha:review' => self::IMAGE_ID, 'intakt-job/alpha:review-2' => self::REBUILT_IMAGE_ID];
     private bool $authorTrusted = true;
     private bool $trustCheckDown = false;
     private Ledger $ledger;
@@ -221,6 +232,41 @@ final class BootGateTest extends KernelTestCase
         self::assertCount(2, array_filter($this->asked, static fn (object $query): bool => $query instanceof BootHarness));
     }
 
+    public function testMainsResultKeptForAnImageRebuiltUnderTheSameTagIsNotReusedSoMainBootsAgain(): void
+    {
+        $this->gate()->admit($this->project(), $this->green());
+        $this->imageIds['intakt-job/alpha:review'] = self::REBUILT_IMAGE_ID;
+
+        $this->gate()->admit($this->project(), $this->green());
+
+        self::assertSame([self::IMAGE_ID, self::REBUILT_IMAGE_ID], $this->bootedImages(BootHarness::class));
+    }
+
+    public function testTheHeadBootsInTheImageIdMainsResultIsKeptFor(): void
+    {
+        $this->gate()->admit($this->project(), $this->green());
+
+        self::assertSame([self::IMAGE_ID], $this->bootedImages(BootHarness::class));
+        self::assertSame([self::IMAGE_ID], $this->bootedImages(BootHarnessAtMain::class));
+    }
+
+    public function testWithoutAContainerEngineNoImageIsLookedUpAndTheCommitsBootWithoutOne(): void
+    {
+        $this->engine = '';
+
+        $this->gate()->admit($this->project(), $this->green());
+
+        self::assertSame([null], $this->bootedImages(BootHarness::class));
+    }
+
+    public function testAnImageTheEngineDoesNotKnowLogsAnErrorAndTheReviewStillStarts(): void
+    {
+        $this->imageIds = [];
+
+        self::assertTrue($this->gate()->admit($this->project(), $this->green())->startsRound());
+        self::assertLoggedError('error', 'The boot gate failed, so the review starts without it.');
+    }
+
     public function testMainsResultKeptForTheSameJobImageIsReusedWithoutBootingMainAgain(): void
     {
         $this->gate()->admit($this->project(), $this->green());
@@ -274,7 +320,32 @@ final class BootGateTest extends KernelTestCase
         $logger = new RecordingLogger(LogRecords::ofThisRun() ?? self::fail('No log records.'));
         $results = new BootResults($bus, $this->entities, new MockClock('2026-11-13T10:00:00+00:00'), new WatcherLedger(new DashboardLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore()));
 
-        return new BootGate($bus, $this->authors(), $results, new WatcherLedger($this->ledger), $logger, $this->images);
+        return new BootGate($bus, $this->authors(), $results, new WatcherLedger($this->ledger), $logger, new ContainerEngine($this->engine), $this->jobImages(), $this->images);
+    }
+
+    // Each tag names the id it names at the moment, as after a rebuild; a tag without one is an image the engine does not know.
+    private function jobImages(): JobImages
+    {
+        $images = self::createStub(JobImages::class);
+        $images->method('idOf')->willReturnCallback(fn (string $image): string => $this->imageIds[$image] ?? throw DockerEngineFailed::refused('images/json', 404, 'No such image: '.$image));
+
+        return $images;
+    }
+
+    /**
+     * @param class-string<BootHarness|BootHarnessAtMain> $kind
+     *
+     * @return list<?string>
+     */
+    private function bootedImages(string $kind): array
+    {
+        $boots = array_values(array_filter($this->asked, static fn (object $query): bool => $query instanceof $kind));
+
+        return array_map(static fn (object $boot): ?string => match (true) {
+            $boot instanceof BootHarness => $boot->at->image,
+            $boot instanceof BootHarnessAtMain => $boot->head->image,
+            default => self::fail('Not a boot.'),
+        }, $boots);
     }
 
     private function answer(object $query): CommitId|BootOutcome|string

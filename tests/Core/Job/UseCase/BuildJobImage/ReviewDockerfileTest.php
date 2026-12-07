@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Job\UseCase\BuildJobImage;
 
 use Intakt\Core\Job\UseCase\BuildJobImage\CliManifest;
+use Intakt\Core\Job\UseCase\BuildJobImage\GeneratedDockerfile;
 use Intakt\Core\Job\UseCase\BuildJobImage\JobImageNotBuilt;
 use Intakt\Core\Job\UseCase\BuildJobImage\JobTools;
 use Intakt\Core\Job\UseCase\BuildJobImage\ReviewDockerfile;
@@ -23,8 +24,20 @@ final class ReviewDockerfileTest extends TestCase
     {
         $dockerfile = ReviewDockerfile::after("FROM php:8.5-cli AS base\nFROM base\nUSER app\n");
 
-        self::assertStringStartsWith("FROM php:8.5-cli AS base\nFROM base\nUSER app\n\n# Added by Intakt for a review job.\nUSER root\nRUN apt-get update \\\n", $dockerfile);
+        self::assertStringStartsWith("FROM php:8.5-cli AS base\nFROM base\nUSER app\n\n# Added by Intakt for a review job.\nUSER root\n", $dockerfile);
         self::assertStringEndsWith(implode("\n", JobTools::steps())."\n", $dockerfile);
+    }
+
+    public function testComposerIsCopiedIntoTheLastStageEvenWhenTheProjectCopiesItOnlyIntoABuildStage(): void
+    {
+        $dockerfile = ReviewDockerfile::after("FROM composer:2 AS composer\nFROM php:8.5-cli AS vendor\nCOPY --from=composer /usr/bin/composer /usr/bin/composer\nFROM php:8.5-cli\n");
+
+        self::assertStringContainsString(sprintf("USER root\nCOPY --from=%s /usr/bin/composer /usr/local/lib/intakt/bin/composer\n", GeneratedDockerfile::COMPOSER), $dockerfile);
+    }
+
+    public function testIntaktsComposerComesLastOnThePathSoTheProjectsOwnComposerWins(): void
+    {
+        self::assertStringContainsString("\nENV PATH=\"\$PATH:/usr/local/lib/intakt/bin\"\n", ReviewDockerfile::after("FROM php:8.5-cli\n"));
     }
 
     public function testTheCliToolsAreInstalledAtTheVersionsOfTheCliManifest(): void

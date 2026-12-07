@@ -32,6 +32,7 @@ use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use Intakt\Plugin\LocalGitForge\Contract\RepositoryNotFound;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
+use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootStep;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\InstanceBoot;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -41,6 +42,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(InstanceBoot::class)]
+#[CoversClass(BootStep::class)]
 #[UsesClass(BootAt::class)]
 #[UsesClass(ContainerEngine::class)]
 #[UsesClass(EgressHosts::class)]
@@ -71,6 +73,7 @@ use Symfony\Component\Filesystem\Filesystem;
 final class InstanceBootTest extends TestCase
 {
     private const string HARNESS = "<?php\n// main's harness\n";
+    private const string IMAGE = 'sha256:1111111111111111111111111111111111111111111111111111111111111111';
 
     private TemporaryRepository $repository;
     private CommitId $main;
@@ -116,7 +119,7 @@ final class InstanceBootTest extends TestCase
         $this->bootWith($jobs, $head);
 
         $spec = $jobs->specs[0];
-        self::assertSame('intakt-job/alpha:review', $spec->image);
+        self::assertSame(self::IMAGE, $spec->image);
         self::assertSame(['/input/snapshot', '/input/instance'], array_map(static fn (JobInput $input): string => $input->containerPath, $spec->inputs));
         self::assertSame(['repo.packagist.org', 'packagist.org', 'api.github.com', 'codeload.github.com', 'github.com'], [...$spec->egress->hosts]);
         self::assertSame(600 + 180 + 60, $spec->limits->seconds);
@@ -145,7 +148,7 @@ final class InstanceBootTest extends TestCase
     {
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
 
-        $outcome = $this->bootWith(RecordingBootJobs::answering(['boot-result' => "install-timed-out\n"]), $head);
+        $outcome = $this->bootWith(RecordingBootJobs::reaching(BootStep::InstallTimedOut), $head);
 
         self::assertSame([BootState::Failed, 'composer install passed its time limit of 600 seconds.'], [$outcome->state, $outcome->reason]);
     }
@@ -154,7 +157,7 @@ final class InstanceBootTest extends TestCase
     {
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
 
-        $outcome = $this->bootWith(RecordingBootJobs::answering(['boot-result' => "boot-timed-out\n"]), $head);
+        $outcome = $this->bootWith(RecordingBootJobs::reaching(BootStep::BootTimedOut), $head);
 
         self::assertSame([BootState::Failed, 'bin/instance passed its time limit of 180 seconds.'], [$outcome->state, $outcome->reason]);
     }
@@ -163,7 +166,7 @@ final class InstanceBootTest extends TestCase
     {
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
 
-        $outcome = $this->bootWith(RecordingBootJobs::answering(['boot-result' => "install-failed\n", 'install.log' => "the lock file does not match\n"]), $head);
+        $outcome = $this->bootWith(RecordingBootJobs::reaching(BootStep::InstallFailed, ['install.log' => "the lock file does not match\n"]), $head);
 
         self::assertSame([BootState::Failed, 'composer install failed: the lock file does not match'], [$outcome->state, $outcome->reason]);
     }
@@ -172,7 +175,7 @@ final class InstanceBootTest extends TestCase
     {
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
 
-        $outcome = $this->bootWith(RecordingBootJobs::answering(['boot-result' => "install-could-not-run\n", 'install.log' => 'composer: not found']), $head);
+        $outcome = $this->bootWith(RecordingBootJobs::reaching(BootStep::InstallCouldNotRun, ['install.log' => 'composer: not found']), $head);
 
         self::assertSame([BootState::Crashed, 'composer could not run: composer: not found'], [$outcome->state, $outcome->reason]);
     }
@@ -181,19 +184,47 @@ final class InstanceBootTest extends TestCase
     {
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
 
-        $outcome = $this->bootWith(RecordingBootJobs::answering(['boot-result' => "bin-not-plain\n"]), $head);
+        $outcome = $this->bootWith(RecordingBootJobs::reaching(BootStep::BinNotPlain), $head);
 
         self::assertSame(BootState::Failed, $outcome->state);
         self::assertStringContainsString('bin that is not a plain folder', $outcome->reason);
     }
 
-    public function testAJobThatReportsNoResultIsACrash(): void
+    public function testAJobThatExitsWithACodeThatIsNoStepIsACrash(): void
     {
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
 
-        $outcome = $this->bootWith(RecordingBootJobs::answering([]), $head);
+        $outcome = $this->bootWith(RecordingBootJobs::answering([], JobCause::Exited, 0), $head);
 
-        self::assertSame([BootState::Crashed, 'The boot job reported no result.'], [$outcome->state, $outcome->reason]);
+        self::assertSame([BootState::Crashed, 'The boot job exited with 0, which is no step of its script.'], [$outcome->state, $outcome->reason]);
+    }
+
+    public function testVerdictFilesTheCommitPlantedInTheOutputDoNotOverruleTheStepOfTheExitCode(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $planted = ['boot-result' => "booted-run\n", 'boot-exit' => "0\n", 'boot-status' => "{\"status\":\"ready\"}\n", 'install.log' => "broken\n"];
+
+        $outcome = $this->bootWith(RecordingBootJobs::reaching(BootStep::InstallFailed, $planted), $head);
+
+        self::assertSame([BootState::Failed, 'composer install failed: broken'], [$outcome->state, $outcome->reason]);
+    }
+
+    public function testAJobThatCouldNotPlaceItsInputsIsACrash(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->bootWith(RecordingBootJobs::reaching(BootStep::NotPrepared), $head);
+
+        self::assertSame([BootState::Crashed, 'The boot job could not place the snapshot or the harness in its work area.'], [$outcome->state, $outcome->reason]);
+    }
+
+    public function testAJobThatCouldNotClearItsOutputIsACrash(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->bootWith(RecordingBootJobs::reaching(BootStep::OutputNotCleared, ['boot-status' => "{\"status\":\"ready\"}\n"]), $head);
+
+        self::assertSame(BootState::Crashed, $outcome->state);
     }
 
     public function testAHarnessThatReportsNoStatusLineIsACrash(): void
@@ -274,15 +305,15 @@ final class InstanceBootTest extends TestCase
         self::assertSame(BootState::Crashed, $outcome->state);
     }
 
-    public function testAProjectWithAReviewJobImageBootsInItWithoutABootSettingOfItsOwn(): void
+    public function testTheCommitBootsInTheImageIdItsTargetNames(): void
     {
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
         $jobs = RecordingBootJobs::booted('{"status":"ready"}');
 
-        $outcome = $this->boot($jobs, ['alpha' => 'intakt-job/alpha:review'])->of($this->at($head), $this->main);
+        $outcome = $this->bootWith($jobs, $head);
 
         self::assertSame(BootState::Booted, $outcome->state, $outcome->reason);
-        self::assertSame(['intakt-job/alpha:review'], array_map(static fn (JobSpec $spec): string => $spec->image, $jobs->specs));
+        self::assertSame([self::IMAGE], array_map(static fn (JobSpec $spec): string => $spec->image, $jobs->specs));
     }
 
     public function testAProjectWithoutAReviewJobImageIsACrashWithoutStartingAJob(): void
@@ -290,7 +321,7 @@ final class InstanceBootTest extends TestCase
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
         $jobs = RecordingBootJobs::booted('{"status":"ready"}');
 
-        $outcome = $this->boot($jobs, ['beta' => 'intakt-job/beta:review'])->of($this->at($head), $this->main);
+        $outcome = $this->boot($jobs)->of($this->at($head, null), $this->main);
 
         self::assertSame([BootState::Crashed, 'The project "alpha" has no review job image (review_job.image), so its commits cannot boot in a job container.'], [$outcome->state, $outcome->reason]);
         self::assertSame([], $jobs->specs);
@@ -377,7 +408,7 @@ final class InstanceBootTest extends TestCase
 
     public function testAMissingRepositoryIsACrashRatherThanAnException(): void
     {
-        $target = new BootAt('alpha', new ChangeSource($this->repository->path.'-missing', 'main'), $this->main);
+        $target = new BootAt('alpha', new ChangeSource($this->repository->path.'-missing', 'main'), $this->main, self::IMAGE);
 
         $outcome = $this->boot(RecordingBootJobs::booted('{"status":"ready"}'))->of($target, $this->main);
 
@@ -415,16 +446,13 @@ final class InstanceBootTest extends TestCase
         return $this->boot($jobs)->of($this->at($head), $this->main);
     }
 
-    /**
-     * @param array<string, string> $images
-     */
-    private function boot(RecordingBootJobs $jobs, array $images = ['alpha' => 'intakt-job/alpha:review'], string $engine = 'docker'): InstanceBoot
+    private function boot(RecordingBootJobs $jobs, string $engine = 'docker'): InstanceBoot
     {
-        return new InstanceBoot($jobs, new ContainerEngine($engine), new Filesystem(), $images, dirname(__DIR__, 3).'/docker/job/boot.sh', $this->inputs);
+        return new InstanceBoot($jobs, new ContainerEngine($engine), new Filesystem(), dirname(__DIR__, 3).'/docker/job/boot.sh', $this->inputs);
     }
 
-    private function at(string $head): BootAt
+    private function at(string $head, ?string $image = self::IMAGE): BootAt
     {
-        return new BootAt('alpha', new ChangeSource($this->repository->path, 'main'), new CommitId($head));
+        return new BootAt('alpha', new ChangeSource($this->repository->path, 'main'), new CommitId($head), $image);
     }
 }

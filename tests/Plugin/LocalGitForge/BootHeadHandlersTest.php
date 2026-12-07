@@ -84,7 +84,7 @@ final class BootHeadHandlersTest extends TestCase
         $this->repository->commitFile('composer.json', '{"name": "intakt-test/boot"}');
         $this->main = new CommitId($this->repository->commitFile('bin/instance', self::FAILING));
         $this->repository->checkoutNewBranch('feature');
-        $this->head = new BootAt('alpha', new ChangeSource($this->repository->path, 'main'), new CommitId($this->repository->commitFile('bin/instance', self::READY)));
+        $this->head = new BootAt('alpha', new ChangeSource($this->repository->path, 'main'), new CommitId($this->repository->commitFile('bin/instance', self::READY)), 'sha256:'.str_repeat('1', 64));
     }
 
     protected function tearDown(): void
@@ -95,6 +95,6 @@ final class BootHeadHandlersTest extends TestCase
 
     private function boot(RecordingBootJobs $jobs): InstanceBoot
     {
-        return new InstanceBoot($jobs, new ContainerEngine('docker'), new Filesystem(), ['alpha' => 'intakt-job/alpha:review'], dirname(__DIR__, 3).'/docker/job/boot.sh', $this->repository->path.'-inputs');
+        return new InstanceBoot($jobs, new ContainerEngine('docker'), new Filesystem(), dirname(__DIR__, 3).'/docker/job/boot.sh', $this->repository->path.'-inputs');
     }
 }

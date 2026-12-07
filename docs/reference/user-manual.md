@@ -678,7 +678,7 @@ Descriptor 3 can be a pipe, a file or a memfd (an anonymous in-memory file, as a
 
 Intakt can boot a commit of a project's local repository the same way: in a job container with a scratch copy of the commit it runs `composer install` (without the commit's Composer scripts) and then `bin/instance`, taken from main for a pull request's head, so a head that changes `bin/instance` cannot pass its own check. The job gets none of the install's environment, home, keys or database, and reaches only the package registries.
 
-It runs in the project's review job image (the `review_job` image below, which `intakt:job:build-image --kind=review` builds with the project's PHP). A project without one, or an install with `INTAKT_CONTAINER_ENGINE` empty, boots nothing: every boot is a crash and the review goes ahead without the boot check ([Boot step](../architecture/boot-step.md)). After you change a project's image, main is booted again in the new one.
+It runs in the project's review job image (the `review_job` image below, which `intakt:job:build-image --kind=review` builds with the project's PHP). A project without one, or an install with `INTAKT_CONTAINER_ENGINE` empty, boots nothing: every boot is a crash and the review goes ahead without the boot check ([Boot step](../architecture/boot-step.md)). After you change a project's image, or build it again under the same name, main is booted again in the new one.
 
 The result is booted, failed or crashed. Failed carries the reason `bin/instance` or Composer gave, or Intakt's own reason naming the step and the limit when `composer install` passes its limit of 600 seconds or `bin/instance` its limit of 180 seconds, or the job itself runs past its limit or out of memory, because a head that hangs counts as a head that does not boot.
 
@@ -1552,7 +1552,7 @@ projects:
         review_job: { image: intakt-job/alpha:review }
 ```
 
-A `review_job` section without an `image` stops Intakt from starting. The same image is the one a pull request head of the project boots in (see [Checking that an install boots](#checking-that-an-install-boots)); built from your own Dockerfile, it needs Composer for that. A review job runs one reviewer on Claude Code (it may reach `api.anthropic.com` only) or Codex (`chatgpt.com` only), with 4 GiB of memory, 2 CPUs and at most 30 minutes.
+A `review_job` section without an `image` stops Intakt from starting. The same image is the one a pull request head of the project boots in (see [Checking that an install boots](#checking-that-an-install-boots)); Intakt adds Composer to it when your own Dockerfile has none. A review job runs one reviewer on Claude Code (it may reach `api.anthropic.com` only) or Codex (`chatgpt.com` only), with 4 GiB of memory, 2 CPUs and at most 30 minutes.
 
 A job gets less when the reviewer's hour has less left, minus 5 minutes to set the job up, and no second job starts once only those 5 minutes are left. Intakt starts review jobs only for Claude Code reviewers so far; a reviewer on another provider, Codex included, reviews inside Intakt.
 

@@ -14,6 +14,7 @@ final readonly class ReviewDockerfile
     // Docker's parser continues a line on a backslash that stands alone or follows another character than a backslash, so an escaped backslash ends the line.
     private const string CONTINUATION = '/(?:^|[^\\\\])\\\\$/';
     private const string BYTE_ORDER_MARK = "\u{FEFF}";
+    private const string COMPOSER_FOLDER = '/usr/local/lib/intakt/bin';
 
     /**
      * @throws JobImageNotBuilt
@@ -24,7 +25,19 @@ final readonly class ReviewDockerfile
         self::refuseAnOpenContinuation($dockerfile);
 
         // As root, because the project's Dockerfile may end as another user, who could not install packages.
-        return implode("\n", [rtrim($dockerfile), '', '# Added by Intakt for a review job.', 'USER root', ...JobTools::steps(), '']);
+        return implode("\n", [rtrim($dockerfile), '', '# Added by Intakt for a review job.', 'USER root', ...self::composerSteps(), ...JobTools::steps(), '']);
+    }
+
+    /**
+     * @return list<string>
+     */
+    // A head boots in this image and runs composer install, but a project's last stage may lack Composer (Intakt's own copies it only into a build stage); last on PATH, so a Composer of the project's own still wins.
+    private static function composerSteps(): array
+    {
+        return [
+            sprintf('COPY --from=%s /usr/bin/composer %s/composer', GeneratedDockerfile::COMPOSER, self::COMPOSER_FOLDER),
+            sprintf('ENV PATH="$PATH:%s"', self::COMPOSER_FOLDER),
+        ];
     }
 
     // The added steps continue their lines with a backslash, which another escape character would turn into part of the command.

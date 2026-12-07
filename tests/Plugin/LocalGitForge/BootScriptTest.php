@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\LocalGitForge;
 
+use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootStep;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
-// Runs docker/job/boot.sh as the job container would, with folders in place of the mounts and a stub composer, so the script's files are what InstanceBoot reads.
+// Runs docker/job/boot.sh as the job container would, with folders in place of the mounts and a stub composer, so its exit code is the step InstanceBoot reads and its files are what InstanceBoot quotes.
 #[CoversNothing]
 final class BootScriptTest extends TestCase
 {
@@ -22,11 +23,8 @@ final class BootScriptTest extends TestCase
         $this->snapshot();
         $this->harness(self::STATUS_HARNESS);
 
-        $this->runScript();
-
-        self::assertSame("booted-run\n", $this->written('boot-result'));
+        self::assertSame(BootStep::HarnessExitedZero->value, $this->runScript());
         self::assertSame("{\"status\":\"ready\"}\n", $this->written('boot-status'));
-        self::assertSame("0\n", $this->written('boot-exit'));
     }
 
     public function testAHarnessTheInstallWroteIntoBinIsReplacedByMainsHarness(): void
@@ -48,9 +46,7 @@ final class BootScriptTest extends TestCase
         symlink($this->folder.'/outside', $this->folder.'/snapshot/bin/instance');
         $this->harness(self::STATUS_HARNESS);
 
-        $this->runScript();
-
-        self::assertSame("booted-run\n", $this->written('boot-result'));
+        self::assertSame(BootStep::HarnessExitedZero->value, $this->runScript());
         self::assertSame("kept\n", file_get_contents($this->folder.'/outside'));
     }
 
@@ -61,9 +57,7 @@ final class BootScriptTest extends TestCase
         file_put_contents($this->folder.'/snapshot/bin/instance/file', 'committed file');
         $this->harness("<?php\nfile_put_contents('php://fd/3', '{\"status\":\"failed\",\"reason\":\"kernel did not start\"}');\nexit(1);\n");
 
-        $this->runScript();
-
-        self::assertSame("booted-run\n", $this->written('boot-result'));
+        self::assertSame(BootStep::HarnessExitedNonZero->value, $this->runScript());
         self::assertSame('{"status":"failed","reason":"kernel did not start"}', $this->written('boot-status'));
     }
 
@@ -71,12 +65,20 @@ final class BootScriptTest extends TestCase
     {
         $this->snapshot();
         $this->harness(self::STATUS_HARNESS);
-        $this->composer("printf 'booted-run\\n' > \"\$INTAKT_JOB_OUTPUT/boot-result\"\nprintf '0\\n' > \"\$INTAKT_JOB_OUTPUT/boot-exit\"\necho planted > \"\$INTAKT_JOB_OUTPUT/forged\"\nexit 1\n");
+        $this->composer("echo planted > \"\$INTAKT_JOB_OUTPUT/boot-status\"\necho planted > \"\$INTAKT_JOB_OUTPUT/forged\"\nexit 1\n");
 
-        $this->runScript();
+        self::assertSame(BootStep::InstallFailed->value, $this->runScript());
+        self::assertSame(['install.log'], $this->outputFiles());
+    }
 
-        self::assertSame("install-failed\n", $this->written('boot-result'));
-        self::assertSame(['boot-result', 'install.log'], $this->outputFiles());
+    public function testAnOutputTheCommitMadeUnwritableIsStillClearedBeforeTheStepIsReported(): void
+    {
+        $this->snapshot();
+        $this->harness(self::STATUS_HARNESS);
+        $this->composer("mkdir \"\$INTAKT_JOB_OUTPUT/locked\"\necho planted > \"\$INTAKT_JOB_OUTPUT/locked/boot-status\"\nchmod 500 \"\$INTAKT_JOB_OUTPUT/locked\"\necho planted > \"\$INTAKT_JOB_OUTPUT/forged\"\nchmod 500 \"\$INTAKT_JOB_OUTPUT\"\nexit 1\n");
+
+        self::assertSame(BootStep::InstallFailed->value, $this->runScript());
+        self::assertSame(['install.log'], $this->outputFiles());
     }
 
     public function testACommitWhoseBinIsALinkIsRefused(): void
@@ -86,9 +88,7 @@ final class BootScriptTest extends TestCase
         symlink($this->folder.'/elsewhere', $this->folder.'/snapshot/bin');
         $this->harness(self::STATUS_HARNESS);
 
-        $this->runScript();
-
-        self::assertSame("bin-not-plain\n", $this->written('boot-result'));
+        self::assertSame(BootStep::BinNotPlain->value, $this->runScript());
         self::assertSame([], array_values(array_diff((array) scandir($this->folder.'/elsewhere'), ['.', '..'])));
     }
 
@@ -98,9 +98,7 @@ final class BootScriptTest extends TestCase
         $this->harness(self::STATUS_HARNESS);
         $this->composer("echo 'the lock file does not match' >&2\nexit 1\n");
 
-        $this->runScript();
-
-        self::assertSame("install-failed\n", $this->written('boot-result'));
+        self::assertSame(BootStep::InstallFailed->value, $this->runScript());
         self::assertSame("the lock file does not match\n", $this->written('install.log'));
     }
 
@@ -110,9 +108,7 @@ final class BootScriptTest extends TestCase
         $this->harness(self::STATUS_HARNESS);
         $this->composer("exec sleep 30\n");
 
-        $this->runScript(installSeconds: 1);
-
-        self::assertSame("install-timed-out\n", $this->written('boot-result'));
+        self::assertSame(BootStep::InstallTimedOut->value, $this->runScript(installSeconds: 1));
     }
 
     public function testAComposerThatIsNotThereIsReportedAsCouldNotRun(): void
@@ -121,9 +117,7 @@ final class BootScriptTest extends TestCase
         $this->harness(self::STATUS_HARNESS);
         unlink($this->folder.'/tools/composer');
 
-        $this->runScript();
-
-        self::assertSame("install-could-not-run\n", $this->written('boot-result'));
+        self::assertSame(BootStep::InstallCouldNotRun->value, $this->runScript());
     }
 
     public function testAHarnessPastItsTimeLimitIsReportedAsTimedOut(): void
@@ -131,19 +125,14 @@ final class BootScriptTest extends TestCase
         $this->snapshot();
         $this->harness("<?php\nsleep(30);\n");
 
-        $this->runScript(bootSeconds: 1);
-
-        self::assertSame("boot-timed-out\n", $this->written('boot-result'));
+        self::assertSame(BootStep::BootTimedOut->value, $this->runScript(bootSeconds: 1));
     }
 
-    public function testAHarnessThatExitsWithAnErrorKeepsItsExitCode(): void
+    public function testAMissingSnapshotIsReportedAsNotPrepared(): void
     {
-        $this->snapshot();
-        $this->harness("<?php\nfile_put_contents('php://fd/3', '{\"status\":\"failed\",\"reason\":\"x\"}');\nexit(3);\n");
+        $this->harness(self::STATUS_HARNESS);
 
-        $this->runScript();
-
-        self::assertSame("3\n", $this->written('boot-exit'));
+        self::assertSame(BootStep::NotPrepared->value, $this->runScript());
     }
 
     protected function setUp(): void
@@ -158,7 +147,9 @@ final class BootScriptTest extends TestCase
 
     protected function tearDown(): void
     {
-        new Filesystem()->remove($this->folder);
+        $filesystem = new Filesystem();
+        $filesystem->chmod($this->folder, 0o700, 0o000, true);
+        $filesystem->remove($this->folder);
     }
 
     private function snapshot(): void
@@ -178,7 +169,7 @@ final class BootScriptTest extends TestCase
         chmod($this->folder.'/tools/composer', 0o755);
     }
 
-    private function runScript(int $installSeconds = 30, int $bootSeconds = 30): void
+    private function runScript(int $installSeconds = 30, int $bootSeconds = 30): int
     {
         $path = dirname(PHP_BINARY).':'.$this->folder.'/tools:/usr/bin:/bin';
         $process = new Process(
@@ -186,7 +177,8 @@ final class BootScriptTest extends TestCase
             null,
             ['PATH' => $path, 'INTAKT_JOB_OUTPUT' => $this->folder.'/output', 'TMPDIR' => $this->folder.'/work'],
         );
-        $process->run();
+
+        return $process->run();
     }
 
     /**

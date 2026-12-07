@@ -18,7 +18,8 @@ final readonly class DockerEngine
     // Pinned, so a newer engine still answers in the shape read here (1.44 is Docker Engine 25).
     private const string API = 'http://docker/v1.44/';
     private const string CONTAINER_ID = '/^[A-Za-z0-9]{1,128}$/D';
-    private const string NETWORK_NAME = '/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/D';
+    private const string IMAGE_ID = '/^sha256:[0-9a-f]{64}$/D';
+    private const string NETWORK_NAME ='/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/D';
     // Generous, because a step such as compiling an extension may print nothing for minutes; a whole build gets an hour before it counts as stuck.
     private const float BUILD_IDLE_SECONDS = 600.0;
     private const float BUILD_SECONDS = 3600.0;
@@ -80,6 +81,14 @@ final readonly class DockerEngine
         }
 
         return $this->holdsAnExitCode($body);
+    }
+
+    // Checked against the engine's id format, because the id is used as an image reference and as a cache key.
+    public function imageId(string $image): string
+    {
+        $id = $this->send('GET', sprintf('images/%s/json', rawurlencode($image)))->accepting(200)['Id'] ?? null;
+
+        return is_string($id) && 1 === preg_match(self::IMAGE_ID, $id) ? $id : throw DockerEngineFailed::unexpected('images/json');
     }
 
     /**
