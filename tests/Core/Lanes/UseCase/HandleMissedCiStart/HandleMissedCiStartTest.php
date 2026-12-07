@@ -245,6 +245,19 @@ final class HandleMissedCiStartTest extends KernelTestCase
         return $queued;
     }
 
+    private function nudgedTenMinutesIn(): void
+    {
+        $this->queue();
+        $this->lookAt('runs_none.json');
+        $this->clock->sleep(600);
+        $this->lookAt('runs_none.json');
+    }
+
+    private function lookAtThe(ReviewLaneHead $read, string $runs): HeadLook
+    {
+        return $this->looking($this->recorded($runs))($read);
+    }
+
     private function heads(): ReviewLaneHeads
     {
         return new ReviewLaneHeads($this->manager());
@@ -253,16 +266,6 @@ final class HandleMissedCiStartTest extends KernelTestCase
     private function manager(): EntityManagerInterface
     {
         return self::getContainer()->get(EntityManagerInterface::class);
-    }
-
-    private function lookAtThe(ReviewLaneHead $read, string $runs): HeadLook
-    {
-        return $this->looking($this->recorded($runs))($read);
-    }
-
-    private function looking(HeadChecks $forge): LookAtQueuedHead
-    {
-        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart($this->pull, $this->heads(), $this->ledger, new NullLogger()));
     }
 
     // Replays what GitHub answered through the real mapping, so the fold sees the runs a live read would give.
@@ -289,11 +292,8 @@ final class HandleMissedCiStartTest extends KernelTestCase
         return $answer;
     }
 
-    private function nudgedTenMinutesIn(): void
+    private function looking(HeadChecks $forge): LookAtQueuedHead
     {
-        $this->queue();
-        $this->lookAt('runs_none.json');
-        $this->clock->sleep(600);
-        $this->lookAt('runs_none.json');
+        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart($this->pull, $this->heads(), $this->ledger, new NullLogger()));
     }
 }

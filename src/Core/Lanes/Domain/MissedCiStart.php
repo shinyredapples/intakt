@@ -6,7 +6,7 @@ namespace Intakt\Core\Lanes\Domain;
 
 use DateTimeImmutable;
 
-// What a look that found no CI run does next, from the head's stored times alone: see docs/design/05-architecture/08-merge.md, "A missed CI start is detected".
+// Decided from the head's stored times alone, so two turns that read the same row decide alike: see docs/design/05-architecture/08-merge.md, "A missed CI start is detected".
 enum MissedCiStart: string
 {
     case Wait = 'wait';
