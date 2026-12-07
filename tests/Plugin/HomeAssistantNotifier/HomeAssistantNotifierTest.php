@@ -71,7 +71,7 @@ final class HomeAssistantNotifierTest extends TestCase
     }
 
     /**
-     * @param array{?string, ?string, ?string} $settings the address, the token and the notify service
+     * @param array{?string, ?string, ?string} $settings
      */
     #[DataProvider('incompleteSettings')]
     public function testIncompleteSettingsGiveAFailedDeliveryWithoutARequest(array $settings, string $reason): void
