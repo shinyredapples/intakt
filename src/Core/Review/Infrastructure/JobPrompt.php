@@ -20,7 +20,9 @@ final readonly class JobPrompt
 
     private const string ANSWER_FORM = 'Answer with one fenced block that opens with a line ```json and closes with a line ```, holding the verdict as one JSON object that matches this JSON schema; prose before it is allowed, and no other block may be marked json. The schema: %s';
 
-    private const string DIFF_ONLY = 'You have no tool that reads a file: judge the change by the diff and the other texts given to you. Put the lines of the diff you judged in "cited", each as the path the diff names and its line number: in the changed file for a line the diff adds, in the old file for a line it removes. You change no file.';
+    private const string DIFF_ONLY = 'You have no tool that reads a file: judge the change by the diff and the other texts given to you. Put the lines of the diff you judged in "cited", each with the path the diff names, its line number and its side: "added" with the number in the changed file for a line the diff adds, "removed" with the old path and the number in the old file for a line it removes. A finding\'s file and line name a place in the changed file. You change no file.';
+
+    private const string CUT_AS_GIVEN = 'you cannot read the part left out, so report your findings from the text you were given';
 
     public function __construct(
         private ResponseFormatFactoryInterface $formats,
@@ -42,7 +44,7 @@ final readonly class JobPrompt
         return implode(self::SEPARATOR, [...array_filter($texts, static fn (string $text): bool => '' !== $text), self::UNTRUSTED_CHECKOUT, $this->answerForm($form)]);
     }
 
-    // The citing form is the answer of a job whose CLI has no tool that reads a file, so its instructions must not promise one: it is told to judge and cite the diff it was given.
+    // The citing form is the answer of a job whose CLI has no tool that reads a file, so its instructions must not promise one, also not for a text that was cut: it is told to judge and cite the diff it was given.
     /**
      * @param class-string<Verdict|CitingVerdict> $form
      */
@@ -52,7 +54,9 @@ final readonly class JobPrompt
             return $instructions;
         }
 
-        return (string) preg_replace('~'.preg_quote(ReviewerPrompt::READ_TOOLS, '~').'[^\n]*~', self::DIFF_ONLY, $instructions);
+        $withoutReadTools = (string) preg_replace('~'.preg_quote(ReviewerPrompt::READ_TOOLS, '~').'[^\n]*~', self::DIFF_ONLY, $instructions);
+
+        return str_replace(ReviewerPrompt::READ_WHAT_WAS_CUT, self::CUT_AS_GIVEN, $withoutReadTools);
     }
 
     /**

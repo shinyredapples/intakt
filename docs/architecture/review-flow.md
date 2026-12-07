@@ -108,7 +108,7 @@ The output limit above and its retry at twice the limit are only for providers t
 
 An `approve` from a `claude_code` reviewer in a review job counts only when the job CLI's own events show a successful `Read` of a regular file of the head (`SymfonyAiVendor::jobReadOrRefused()`, see [Review job](review-job.md)); otherwise it is `Verdict::unreadApproval()`.
 
-One from a `codex` reviewer in a review job, which has no file tool, counts only when its answer's typed `cited` places or findings name a line the diff in its prompt adds or removes (a removed line at its place in the old file); otherwise it is `Verdict::uncitedApproval()`, an unread approval with that reason (#3401, `tests/Plugin/SymfonyAiVendor/JobReviewVendorTest.php`). The rule below is for a reviewer in the app's own process.
+One from a `codex` reviewer in a review job, which has no file tool, counts only when a typed `cited` place of its answer names, with its side, a line the diff in its prompt adds or removes (a removed line at its place in the old file), or a finding names a line that diff adds; otherwise it is `Verdict::uncitedApproval()`, an unread approval with that reason (#3401, `tests/Plugin/SymfonyAiVendor/JobReviewVendorTest.php`). The rule below is for a reviewer in the app's own process.
 
 An `approve` from a reviewer in Intakt's own process that does not read the checkout (`claude_code`, `codex`) counts only when its own call shows a read through the round's review server (for a call a limit moved to another account of the provider, only the read of the account that answered counts, `Ai\Infrastructure\AnsweringRawResult`); otherwise `SymfonyAiVendor::readOrRefused()` turns it into `Verdict::unreadApproval()`, a `blocked` verdict.
 
@@ -130,7 +130,7 @@ A reviewer answers in one of two places. The detail of the job path is in [Revie
 
 **A read is confirmed from the head, not from the text.** `HeadClones::holdsARegularFileOf()` checks that the CLI's own `readFiles` name a regular file of the head. `SymfonyAiVendor::jobReadOrRefused()` turns a verdict that `Verdict::mayCountAsApproval()` accepts (an approve, or `changes` with only P3 findings) from a `claude_code` job into `Verdict::unreadApproval()` when that read is missing.
 
-It decides through `JobVerdict::counted()`, by the answering provider: for a `codex` job it checks `JobVerdict::$citedAChangedLine` instead, which `ReviewerInJob` sets from the answer's typed places and the diff of the prompt (`DiffAddedLines`), and gives `Verdict::uncitedApproval()` without it.
+It decides through `JobVerdict::counted()`, by the answering provider: for a `codex` job it checks `JobVerdict::$citedAChangedLine` instead, which `ReviewerInJob` sets from the answer's typed places, each matched on its own side of the prompt's diff (`DiffAddedLines`), and gives `Verdict::uncitedApproval()` without it.
 
 **Failures are settled.** A `ReviewJobFailure` with the stage `ReviewJobStage::BeforeTheCli` is rethrown typed, and the vendor calls `UsageLedger::leaveUnsettled()` with that failure, so the call stays unsettled and names it. A later failure, and an answer that cannot be read, is kept in a `JobVerdict` with the usage the CLI reported and the login's account. The vendor settles the call with that usage (`UsageLedger::settleReported()`) before the failure reaches `ReviewWithReviewerHandler`; a call with no reported usage stays unsettled (`JobReportedNoUsage`).
 

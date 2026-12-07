@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
-// Gives each line a diff adds as its file and its number in the changed file, because a dropped quote's nearest lines are shown at their place and their text is read from the checked-out file; and each line it removes at its place in the old file, because a change that only deletes has no other line to cite. A line starting with "diff --git " or "@@" is always a header, since every hunk line starts with a space, "+", "-" or "\".
+// Gives each line a diff adds as its file and its number in the changed file, because a dropped quote's nearest lines are shown at their place and their text is read from the checked-out file; and each line it removes at its place in the old file, because a change that only deletes has no other line to cite. The two lists are never merged, because each side numbers its own file. A line starting with "diff --git " or "@@" is always a header, since every hunk line starts with a space, "+", "-" or "\".
 final readonly class DiffAddedLines
 {
     private const string HUNK = '~^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@~';

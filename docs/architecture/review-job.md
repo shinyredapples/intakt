@@ -20,11 +20,17 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 
 The request (`Core/Review/Contract/ReviewJobRequest`) holds the project, the checkout's path, the head, the reviewer's role name, the resolved model (`ResolvedModel`: provider and model), the job's time limit (`ReviewJobRequest::$seconds`, step 5) and the prompt text, which is passed as it is, so its untrusted parts are fenced by whoever writes it.
 
-`ReviewerInJob` runs a `codex` reviewer (#4488), and `SymfonyAiVendor::ROUTED_TO_JOBS` routes one to it (#3401). The job's Codex has its shell off, so it reads no file; it gets the diff of the change, fenced, in its prompt (`ReviewerPrompt::messagesFor()`). Its events show no read, so its prompt ends with the schema of `ReviewerAnswer\CitingVerdict` instead of the plain verdict's: the same fields plus `cited`, a list of `{file, line}` places of the change it read.
+`ReviewerInJob` runs a `codex` reviewer (#4488), and `SymfonyAiVendor::ROUTED_TO_JOBS` routes one to it (#3401). The job's Codex has its shell off, so it reads no file; it gets the diff of the change, fenced, in its prompt (`ReviewerPrompt::messagesFor()`). Its events show no read, so its prompt ends with the schema of `ReviewerAnswer\CitingVerdict` instead of the plain verdict's: the same fields plus `cited`, a list of `{file, line, side}` places of the change it read. The side is `added` or `removed` (`ReviewerAnswer\DiffSide`).
 
-For that form `JobPrompt::textOf()` also replaces the instructions' sentence on read-only repository tools (`ReviewerPrompt::READ_TOOLS`) with one that says it has no tool that reads a file, judges the diff it was given and cites the diff's lines; a `claude_code` job's prompt keeps that sentence.
+For that form `JobPrompt::textOf()` also replaces the instructions' sentence on read-only repository tools (`ReviewerPrompt::READ_TOOLS`) with one that says it has no tool that reads a file, judges the diff it was given and cites the diff's lines with their side. It replaces the advice to read a cut text with tools (`ReviewerPrompt::READ_WHAT_WAS_CUT`) with one to report findings from the text given. A `claude_code` job's prompt keeps both.
 
-`ReviewerInJob` reads a `codex` answer in that form only (an answer without `cited`, or with a line below 1, is unreadable) and sets `JobVerdict::$citedAChangedLine` when a cited place or a finding's `file` and `line` is a line the diff in the prompt adds, at its number in the changed file (`DiffAddedLines::in()`), or removes, at its number and path in the old file (`DiffAddedLines::removedIn()`), so a change that only deletes can be approved too; a context line does not count.
+`ReviewerInJob` reads a `codex` answer in that form only: an answer without `cited`, with a line below 1, or with a citation whose `side` is missing or unknown, is unreadable. It sets `JobVerdict::$citedAChangedLine` through `CitingVerdict::citesALineOf()`, which keeps the two sides of the diff apart, because each side numbers its own file:
+
+- a citation with side `added` counts when it is a line the diff in the prompt adds, at its number in the changed file (`DiffAddedLines::in()`);
+- a citation with side `removed` counts when it is a line the diff removes, at its number and path in the old file (`DiffAddedLines::removedIn()`), so a change that only deletes can be approved too;
+- a finding's `file` and `line` count only when they are a line the diff adds, because a finding's place is in the changed file.
+
+A context line does not count, also when its number in the changed file is the number a removed line had in the old file.
 
 `SymfonyAiVendor::jobReadOrRefused()`, through `JobVerdict::counted()`, counts a `codex` job's approval only then, and otherwise turns it into `Verdict::uncitedApproval()`: an unread approval with the reason that it cited no added or removed line. A `claude_code` job keeps the plain form and its proof, the confirmed read.
 
@@ -150,7 +156,7 @@ These are decided by the runner's issue (part 2 of #1650), not here: whether `--
 
 `tests/Core/Review/Infrastructure/ReviewerInJobTest.php` also runs a scripted `codex` through the real script for a `codex` reviewer: its command, the account's login in its `CODEX_HOME` and not in its arguments, the account and usage handed on, an `approve` with no read, and the fenced diff and the citing schema in its prompt.
 
-For the citation it covers a cited added line and the removed line of a deletion-only diff (counted), a cited context line or none (not counted), the three proofs as the vendor counts them from a scripted answer (a Codex approval citing a changed line, one citing nothing, a Claude Code approval with and without a confirmed read), and an answer without `cited` or with line 0 (unreadable).
+For the citation it covers a cited added line and the removed line of a deletion-only diff (counted), a cited context line or none (not counted), an unchanged line cited or named by a finding under the number of a removed line (not counted), the three proofs as the vendor counts them from a scripted answer (a Codex approval citing a changed line, one citing nothing, a Claude Code approval with and without a confirmed read), and an answer without `cited`, with line 0 or with a citation without a known `side` (unreadable). It also covers the prompt's advice for a cut text.
 
 A `claude_code` job's prompt keeps the plain schema, and its answer with `cited` is unreadable. `CitingVerdictTest` covers the citation check itself.
 

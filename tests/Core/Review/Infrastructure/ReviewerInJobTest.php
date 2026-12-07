@@ -277,12 +277,42 @@ final class ReviewerInJobTest extends TestCase
     // A change that only deletes has no added line, so the removed line it cites counts at its place in the old file.
     public function testACodexJobThatCitesTheLineADeletionOnlyDiffRemovesReportsTheCitation(): void
     {
-        $diff = "diff --git a/src/Cart.php b/src/Cart.php\n--- a/src/Cart.php\n+++ b/src/Cart.php\n@@ -1,3 +1,2 @@\n <?php\n-echo 'obsolete';\n return 1;\n";
-        $request = $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', 'Drop the echo.', $diff), [], 1));
-
-        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexApproveCiting('src/Cart.php', 2)."\n```"), $request);
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexApproveCiting('src/Cart.php', 2, 'removed')."\n```"), $this->requestOfADeletionBeforeAContextLine());
 
         self::assertSame(Decision::Approve, $answer->counted($answer->verdict(), Provider::Codex)->verdict);
+    }
+
+    public function testACodexJobThatCitesAnUnchangedLineWithTheNumberOfARemovedLineStaysAnUncitedApproval(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexApproveCiting('src/Cart.php', 2, 'added')."\n```"), $this->requestOfADeletionBeforeAContextLine());
+
+        self::assertEquals(Verdict::uncitedApproval(), $answer->counted($answer->verdict(), Provider::Codex));
+    }
+
+    // A finding's place is in the changed file, so it never counts through the number a removed line had in the old file.
+    public function testACodexJobsFindingAtAnUnchangedLineWithTheNumberOfARemovedLineStaysAnUncitedApproval(): void
+    {
+        $finding = ['severity' => 'P3', 'line' => 2, 'symbol' => null] + json_decode(ReviewerPrompt::EXAMPLE_FINDING, true, flags: JSON_THROW_ON_ERROR);
+
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexAnswerOf('changes', [$finding], [])."\n```"), $this->requestOfADeletionBeforeAContextLine());
+
+        self::assertEquals(Verdict::uncitedApproval(), $answer->counted($answer->verdict(), Provider::Codex));
+    }
+
+    public function testACodexCitationWithoutItsSideIsUnreadable(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexAnswerOf('approve', [], [['file' => 'src/Cart.php', 'line' => 2]])."\n```"));
+
+        $this->expectException(VerdictUnreadable::class);
+        $answer->verdict();
+    }
+
+    public function testACodexCitationWithASideTheDiffDoesNotHaveIsUnreadable(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexApproveCiting('src/Cart.php', 2, 'context')."\n```"));
+
+        $this->expectException(VerdictUnreadable::class);
+        $answer->verdict();
     }
 
     public function testACodexJobsPromptPromisesNoToolThatReadsAFileAndAsksForTheDiffsLines(): void
@@ -293,11 +323,36 @@ final class ReviewerInJobTest extends TestCase
         self::assertStringContainsString('You have no tool that reads a file: judge the change by the diff', $this->seen['prompt']);
     }
 
+    public function testACodexJobsPromptAsksForTheSideOfEachCitedLine(): void
+    {
+        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"));
+
+        self::assertStringContainsString('its side: "added" with the number in the changed file', $this->seen['prompt']);
+        self::assertStringContainsString('"side":{"type":"string","enum":["added","removed"]', $this->seen['prompt']);
+    }
+
+    public function testACodexJobsPromptTellsItToReportFromTheTextItWasGivenWhenATextIsCut(): void
+    {
+        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"));
+
+        self::assertStringNotContainsString(ReviewerPrompt::READ_WHAT_WAS_CUT, $this->seen['prompt']);
+        self::assertStringContainsString('how many bytes were left out; you cannot read the part left out, so report your findings from the text you were given. Intakt refuses an approval', $this->seen['prompt']);
+    }
+
+    public function testACodexTechnicalWritersPromptPointsToNoToolForATextThatWasCut(): void
+    {
+        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"), $this->requestIn(ReviewLane::Docs));
+
+        self::assertStringNotContainsString(ReviewerPrompt::READ_WHAT_WAS_CUT, $this->seen['prompt']);
+        self::assertStringNotContainsString(ReviewerPrompt::READ_TOOLS, $this->seen['prompt']);
+    }
+
     public function testAClaudeCodeJobsPromptKeepsItsReadTools(): void
     {
         $this->jobVerdictOf($this->approving());
 
         self::assertStringContainsString(ReviewerPrompt::READ_TOOLS.'. Paths are relative to the repository root', $this->seen['prompt']);
+        self::assertStringContainsString('how many bytes were left out; '.ReviewerPrompt::READ_WHAT_WAS_CUT.'. Intakt refuses an approval', $this->seen['prompt']);
         self::assertStringNotContainsString('You have no tool that reads a file', $this->seen['prompt']);
     }
 
@@ -727,9 +782,26 @@ final class ReviewerInJobTest extends TestCase
         return $runner;
     }
 
-    private function codexApproveCiting(string $file, int $line): string
+    private function codexApproveCiting(string $file, int $line, string $side = 'added'): string
     {
-        return json_encode(['verdict' => 'approve', 'findings' => [], 'resolved' => [], 'follow_ups' => [], 'cited' => [['file' => $file, 'line' => $line]]], JSON_THROW_ON_ERROR);
+        return $this->codexAnswerOf('approve', [], [['file' => $file, 'line' => $line, 'side' => $side]]);
+    }
+
+    /**
+     * @param list<array<string, mixed>> $findings
+     * @param list<array<string, mixed>> $cited
+     */
+    private function codexAnswerOf(string $verdict, array $findings, array $cited): string
+    {
+        return json_encode(['verdict' => $verdict, 'findings' => $findings, 'resolved' => [], 'follow_ups' => [], 'cited' => $cited], JSON_THROW_ON_ERROR);
+    }
+
+    // Old line 2 is removed, so the unchanged "return 1;" is line 3 of the old file and line 2 of the changed one: the number of the removed line names a context line on the other side.
+    private function requestOfADeletionBeforeAContextLine(): ReviewRequest
+    {
+        $diff = "diff --git a/src/Cart.php b/src/Cart.php\n--- a/src/Cart.php\n+++ b/src/Cart.php\n@@ -1,3 +1,2 @@\n <?php\n-echo 'obsolete';\n return 1;\n";
+
+        return $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', 'Drop the echo.', $diff), [], 1));
     }
 
     /**

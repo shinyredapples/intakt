@@ -18,6 +18,8 @@ final readonly class CitedLine
         // Not Positive, for the reason Finding's line gives: upstream/ai-platform-positive-boolean-exclusive-minimum
         #[GreaterThanOrEqual(1)]
         public int $line,
+        // Required, because a number without its side would be matched against both files' numbering.
+        public DiffSide $side,
     ) {
     }
 }

@@ -1520,9 +1520,9 @@ A `review_job` section without an `image` stops Intakt from starting. A review j
 
 A job gets less when the reviewer's hour has less left, minus 5 minutes to set the job up, and no second job starts once only those 5 minutes are left. Intakt starts review jobs for Claude Code and Codex reviewers; a reviewer on an API key reviews inside Intakt.
 
-A Codex reviewer in a review job reads no files: it is given the diff of the change in its prompt and answers with a `cited` list of the lines it read, each as a file and a line number.
+A Codex reviewer in a review job reads no files: it is given the diff of the change in its prompt and answers with a `cited` list of the lines it read, each as a file, a line number and a side: `added` (the number in the changed file) or `removed` (the number in the old file).
 
-Its `approve` (or `changes` with only P3 findings) counts only when one cited line, or the file and line of one of its findings, is a line the diff adds or removes (a removed line by its number in the old file). Otherwise its verdict becomes `blocked` with the reason that it cited no line the change adds or removes.
+Its `approve` (or `changes` with only P3 findings) counts only when one cited line is a line the diff adds or removes on the side it names, or the file and line of one of its findings is a line the diff adds. An unchanged line never counts. Otherwise its verdict becomes `blocked` with the reason that it cited no line the change adds or removes.
 
 The job gets a read-only copy of the login of the account it runs on, and of no other account: for Claude Code its token (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable), for Codex its login file. Intakt removes that login from what the job hands back.
 

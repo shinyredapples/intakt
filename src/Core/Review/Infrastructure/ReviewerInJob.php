@@ -135,12 +135,12 @@ final readonly class ReviewerInJob implements JobReviewer
         }
     }
 
-    // Checked against the diff the job's prompt carried, because the model could echo another, and only from the answer's typed places, because its prose decides nothing; a removed line counts at its old place, because a change that only deletes has no added line to cite.
+    // Checked against the diff the job's prompt carried, because the model could echo another, and only from the answer's typed places, because its prose decides nothing; a removed line counts at its old place, because a change that only deletes has no added line to cite. The two sides stay apart, because one number names different lines in the old and the changed file.
     private function citesTheChange(ReviewRequest $request, ReviewerAnswer|CitingVerdict|VerdictUnreadable $answer): bool
     {
         $diff = $request->brief->change->diff;
 
-        return $answer instanceof CitingVerdict && $answer->citesALineOf([...$this->changed->in($diff), ...$this->changed->removedIn($diff)]);
+        return $answer instanceof CitingVerdict && $answer->citesALineOf($this->changed->in($diff), $this->changed->removedIn($diff));
     }
 
     private function answerIn(ReviewJobRequest $run, ReviewJobAnswer $answer): ReviewerAnswer|CitingVerdict
