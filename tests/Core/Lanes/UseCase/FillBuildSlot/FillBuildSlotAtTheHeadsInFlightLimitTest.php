@@ -478,14 +478,6 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         )(new FillBuildSlot('demo', $slot));
     }
 
-    private function expiringRoom(): ExpiringRoom
-    {
-        $room = self::createStub(ExpiringRoom::class);
-        $room->method('inTypicalBuilds')->willReturn($this->room);
-
-        return $room;
-    }
-
     /**
      * @param array<int|string, ?int> $limits
      */
@@ -536,5 +528,13 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
     private function manager(): EntityManagerInterface
     {
         return self::getContainer()->get(EntityManagerInterface::class);
+    }
+
+    private function expiringRoom(): ExpiringRoom
+    {
+        $room = self::createStub(ExpiringRoom::class);
+        $room->method('inTypicalBuilds')->willReturn($this->room);
+
+        return $room;
     }
 }
