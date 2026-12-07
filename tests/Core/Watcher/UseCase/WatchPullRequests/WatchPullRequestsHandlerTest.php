@@ -239,6 +239,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     /** @var list<string> */
     private array $unreadableRounds = [];
 
+    private ?ReviewLaneQueue $reviewLane = null;
+
     public function testANewHeadWithPendingCiStartsNoRound(): void
     {
         $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
@@ -1894,8 +1896,6 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame([LedgerEventKind::RoundQueued], $this->ledger->kinds());
         self::assertTrue(array_any($this->logger->logged, static fn (array $line): bool => 'The boot gate failed, so the review starts without it.' === $line[0]));
     }
-
-    private ?ReviewLaneQueue $reviewLane = null;
 
     protected function setUp(): void
     {
