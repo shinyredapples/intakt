@@ -51,21 +51,35 @@ final readonly class BuildSlots
     public function claim(int $number, Branch $branch, int $task): bool
     {
         $changed = $this->connection->executeStatement(
-            'UPDATE build_slot SET task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?), project = ?, branch = ?, past_review_cap_start = NULL, past_review_cap_older_starts = NULL WHERE number = ? AND task IS NULL',
-            [$branch->project, $task, $branch->project, $branch->name, $number],
-            [Types::STRING, Types::INTEGER, Types::STRING, Types::STRING, Types::BIGINT],
+            'UPDATE build_slot SET task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?), project = ?, branch = ?, on_expiring_room = ?, past_review_cap_start = NULL, past_review_cap_older_starts = NULL WHERE number = ? AND task IS NULL',
+            [$branch->project, $task, $branch->project, $branch->name, false, $number],
+            [Types::STRING, Types::INTEGER, Types::STRING, Types::STRING, Types::BOOLEAN, Types::BIGINT],
         );
 
         return 1 === $changed;
+    }
+
+    // Written in the claim's transaction, so a claim rolled back leaves no mark, and the mark goes with the task when the slot is released.
+    public function markStartedOnExpiringRoom(int $number): void
+    {
+        $this->connection->executeStatement('UPDATE build_slot SET on_expiring_room = ? WHERE number = ?', [true, $number], [Types::BOOLEAN, Types::BIGINT]);
+    }
+
+    // Counted over every slot, whatever project it builds for, because the expiring room is the pool's.
+    public function startedOnExpiringRoom(): int
+    {
+        $started = $this->connection->fetchOne('SELECT COUNT(*) FROM build_slot WHERE on_expiring_room = ? AND task IS NOT NULL', [true], [Types::BOOLEAN]);
+
+        return is_numeric($started) ? (int) $started : 0;
     }
 
     // Frees the slot only while it holds this task, so a release delivered again after the slot took its next task leaves that task in place. The task's id is read by the statement itself, so this write can be the first statement of its transaction, as the claim is.
     public function release(int $number, string $project, int $task): bool
     {
         $changed = $this->connection->executeStatement(
-            'UPDATE build_slot SET task = NULL, project = NULL, branch = NULL, past_review_cap_start = NULL, past_review_cap_older_starts = NULL WHERE number = ? AND task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?)',
-            [$number, $project, $task],
-            [Types::BIGINT, Types::STRING, Types::INTEGER],
+            'UPDATE build_slot SET task = NULL, project = NULL, branch = NULL, on_expiring_room = ?, past_review_cap_start = NULL, past_review_cap_older_starts = NULL WHERE number = ? AND task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?)',
+            [false, $number, $project, $task],
+            [Types::BOOLEAN, Types::BIGINT, Types::STRING, Types::INTEGER],
         );
 
         return 1 === $changed;

@@ -34,6 +34,12 @@ final readonly class ClockMovingAfterARead implements PinnedProviderCooldowns
     }
 
     #[Override]
+    public function isCoolingDownSince(PinnedProvider $provider, DateTimeImmutable $readAt): bool
+    {
+        return $this->store->isCoolingDownSince($provider, $readAt);
+    }
+
+    #[Override]
     public function secondsUntilFree(PinnedProvider $provider): int
     {
         $seconds = $this->store->secondsUntilFree($provider);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 
+use Intakt\Core\Lanes\Contract\OpenPullRequests;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
 
@@ -14,7 +15,7 @@ final readonly class Walk
      * @param list<string>                       $contenders
      * @param array<int|string, ?Task>           $firstPicks
      * @param array<int|string, PassedOverTasks> $passedOver
-     * @param array<int|string, bool>            $heldAtTheLimit
+     * @param array<int|string, CountedHold>     $heldAtTheLimit
      */
     public function __construct(
         public int $slot,
@@ -26,9 +27,24 @@ final readonly class Walk
     ) {
     }
 
-    public function holdsNewTasksOf(string $project): bool
+    public function holdOf(string $project): HeadsInFlightHold
     {
-        return $this->heldAtTheLimit[$project] ?? false;
+        return $this->heldAtTheLimit[$project]->hold ?? HeadsInFlightHold::Admits;
+    }
+
+    // The count this walk read and decided on, a recount included, so a hold reports it also when another fill has recorded a newer one since.
+    public function countOf(string $project): ?OpenPullRequests
+    {
+        return $this->heldAtTheLimit[$project]->counted ?? null;
+    }
+
+    // Assigned by key, so the order of the counts, which countedLast() reads, stays as the walk counted them.
+    public function recounted(string $project, CountedHold $hold): self
+    {
+        $held = $this->heldAtTheLimit;
+        $held[$project] = $hold;
+
+        return new self($this->slot, $this->contenders, $this->firstPicks, $this->passedOver, $held);
     }
 
     public function countedLast(string $project): bool

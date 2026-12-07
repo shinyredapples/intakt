@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Ai\Infrastructure;
 
+use Closure;
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
@@ -55,23 +56,35 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
     ) {
     }
 
+    // The limit mark of a running window is dropped too, because the window now also holds this failure, and an unsure cause must read as an outage.
     public function coolDown(Account $account, ?int $resetInSeconds): void
     {
-        $this->coolDownFor($account, $resetInSeconds ?? self::SECONDS_WITHOUT_RESET);
+        $this->underCauseLock($account, function () use ($account, $resetInSeconds): void {
+            $this->coolDownFor($account, $resetInSeconds ?? self::SECONDS_WITHOUT_RESET);
+            $this->dropLimitMark($account);
+        });
+    }
+
+    public function coolDownLimited(Account $account, ?int $resetInSeconds): void
+    {
+        $this->coolDownLimitedFor($account, $resetInSeconds ?? self::SECONDS_WITHOUT_RESET);
     }
 
     public function coolDownUntilPlanResets(Account $account): void
     {
-        $this->coolDownFor($account, $this->secondsUntilSpentWindowResets($account) ?? self::SECONDS_WITHOUT_RESET);
+        $this->coolDownLimitedFor($account, $this->secondsUntilSpentWindowResets($account) ?? self::SECONDS_WITHOUT_RESET);
     }
 
-    // The marker ends with the window that runs, the rejection's minute or a limit set before it, so the account is retried when its cooldown ends like any other.
+    // The marker ends with the window that runs, the rejection's minute or a limit set before it, so the account is retried when its cooldown ends like any other; a limit's mark is dropped apart from it, so a rejection marker the cache refuses still leaves no limit behind.
     public function coolDownRejected(Account $account): void
     {
-        $this->coolDownFor($account, self::SECONDS_WITHOUT_RESET);
+        $this->underCauseLock($account, function () use ($account): void {
+            $this->coolDownFor($account, self::SECONDS_WITHOUT_RESET);
+            $this->dropLimitMark($account);
 
-        $marker = $this->pool->getItem($this->rejectionKey($account))->set(true)->expiresAt($this->window($account)->getRetryAfter());
-        $this->pool->save($marker);
+            $marker = $this->pool->getItem($this->rejectionKey($account))->set(true)->expiresAt($this->window($account)->getRetryAfter());
+            $this->pool->save($marker);
+        });
         $this->reportOnce($account);
     }
 
@@ -98,6 +111,26 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         $names = $this->accounts[$provider->value] ?? [];
 
         return [] !== $names && array_all($names, fn (string $name): bool => $this->isRejected(new Account($provider, $name)));
+    }
+
+    // Read under the lock the writers take, so a window saved for a limit is never read before its mark; an unsure mark beside it vetoes it. The mark holds the instant its window was saved, so a window that ended after the wait read and was replaced by a limit of the same length is told apart by when it was saved, not by its wait.
+    public function isLimited(Account $account, DateTimeImmutable $readAt): bool
+    {
+        return $this->underCauseLock($account, function () use ($account, $readAt): bool {
+            $savedAt = $this->pool->getItem($this->limitedKey($account))->get();
+
+            return $this->isCoolingDown($account)
+                && !$this->isRejected($account)
+                && $savedAt instanceof DateTimeImmutable && $savedAt <= $readAt
+                && !$this->pool->hasItem($this->unsureKey($account));
+        });
+    }
+
+    public function isEveryAccountLimited(Provider $provider, DateTimeImmutable $readAt): bool
+    {
+        $names = $this->accounts[$provider->value] ?? [];
+
+        return [] !== $names && array_all($names, fn (string $name): bool => $this->isLimited(new Account($provider, $name), $readAt));
     }
 
     public function secondsUntilAnAccountIsFree(Provider $provider): int
@@ -143,11 +176,12 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         return 0 < $longest ? $longest : null;
     }
 
-    private function coolDownFor(Account $account, int $resetInSeconds): void
+    // An instant read once the save returned, only when this call saved a new window, because only such a window may carry a limit mark, and the mark tells by it whether a wait read saw the window.
+    private function coolDownFor(Account $account, int $resetInSeconds): ?DateTimeImmutable
     {
         $seconds = min(self::LONGEST_SECONDS, $resetInSeconds);
         if ($seconds <= 0) {
-            return;
+            return null;
         }
 
         // Up to the next whole second, because the limiter closes its window at a whole one, which must not end before the limit it was saved for (issue #2861); capped after the rounding.
@@ -159,17 +193,82 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
 
         // Refused while a cooldown already runs, which is kept as it is, because only a call already in flight can still be limited then.
         if (!$consumed->isAccepted()) {
-            return;
+            return null;
         }
 
         // A cache that refuses the save still accepts the token, so the account would read free while its event said it cooled: the cache's own result decides, under the limiter's lock, so another worker's window is never taken for this one.
         if (!$pool->isSaved()) {
             $this->logger->warning('The cooldown of account {account} could not be saved.', ['account' => $account->key()]);
 
-            return;
+            return null;
         }
 
+        // Read again only now, because the clock read before the save could predate a wait read that the stalled save then missed.
+        $savedAt = $this->clock->now();
         $this->record($account, $until);
+
+        return $savedAt;
+    }
+
+    // Beside the window in the same pool, like the rejection, so every worker sees that the account cools down for a provider's limit.
+    private function limitedKey(Account $account): string
+    {
+        return self::LIMITER.'-limited-'.$account->key();
+    }
+
+    // Under a key of its own, so a cache that refuses every write of the limit mark still records that the window no longer holds only a limit.
+    private function unsureKey(Account $account): string
+    {
+        return self::LIMITER.'-unsure-'.$account->key();
+    }
+
+    // Vetoed by an unsure mark under its own key when the cache refuses the deletion, because an earlier limit's mark would otherwise stay in effect after a failure that is no limit; only a cache refusing both leaves it, which is logged as an error. The unsure mark outlives any window without reading one, because it never reads as a limit and the next limit's window deletes it.
+    private function dropLimitMark(Account $account): void
+    {
+        if (!$this->pool->deleteItem($this->limitedKey($account)) && !$this->pool->save($this->pool->getItem($this->unsureKey($account))->set(true)->expiresAfter(self::LONGEST_SECONDS))) {
+            $this->logger->error('The limit mark of account {account} could not be dropped.', ['account' => $account->key()]);
+        }
+    }
+
+    // One lock per account around every write of a window's cause and every read of it, so a reader never sees a limit's window without its mark; named apart from the limiter's own lock, which is taken inside it, always in this order, so the two never wait on each other.
+    /**
+     * @template T
+     *
+     * @param Closure(): T $step
+     *
+     * @return T
+     */
+    private function underCauseLock(Account $account, Closure $step): mixed
+    {
+        $lock = $this->locks->createLock(self::LIMITER.'-cause-'.$account->key());
+        $lock->acquire(true);
+
+        try {
+            return $step();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    // Marked only once this window was saved: a limit refused beside a running window keeps that window's cause, so a limit beside an outage never reads as a limit.
+    private function coolDownLimitedFor(Account $account, int $resetInSeconds): void
+    {
+        $this->underCauseLock($account, function () use ($account, $resetInSeconds): void {
+            $savedAt = $this->coolDownFor($account, $resetInSeconds);
+            if ($savedAt instanceof DateTimeImmutable) {
+                $this->markLimited($account, $savedAt);
+            }
+        });
+    }
+
+    // Logged, not thrown, like a refused cooldown, because the provider's 429 must still reach the caller; the window stays and reads as an outage. The unsure mark of an earlier window is deleted without a check, because one the cache keeps only makes the limit read as an outage.
+    private function markLimited(Account $account, DateTimeImmutable $savedAt): void
+    {
+        $this->pool->deleteItem($this->unsureKey($account));
+        $marker = $this->pool->getItem($this->limitedKey($account))->set($savedAt)->expiresAt($this->window($account)->getRetryAfter());
+        if (!$this->pool->save($marker)) {
+            $this->logger->warning('The limit mark of account {account} could not be saved.', ['account' => $account->key()]);
+        }
     }
 
     // Anchored at the end so the fixed window closes at the vendor's reset; one month because it is the shortest interval the RateLimiter anchors.

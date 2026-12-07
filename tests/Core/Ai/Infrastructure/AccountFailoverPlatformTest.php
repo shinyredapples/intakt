@@ -641,7 +641,7 @@ final class AccountFailoverPlatformTest extends TestCase
     public function testALimitThatArrivesBeforeTheFirstDeltaOfAStreamCoolsTheAccountDownOnce(): void
     {
         $cooldowns = $this->createMock(AccountCooldowns::class);
-        $cooldowns->expects(self::once())->method('coolDown')->with($this->account(Account::DEFAULT), 300);
+        $cooldowns->expects(self::once())->method('coolDownLimited')->with($this->account(Account::DEFAULT), 300);
         $failures = new SendFailures();
 
         $this->readStream($this->streamed(static function (): Generator {
@@ -656,7 +656,7 @@ final class AccountFailoverPlatformTest extends TestCase
     public function testALimitThatArrivesAfterTheFirstDeltaOfAStreamCoolsTheAccountDownOnceWithTheProvidersRetryAfter(): void
     {
         $cooldowns = $this->createMock(AccountCooldowns::class);
-        $cooldowns->expects(self::once())->method('coolDown')->with($this->account(Account::DEFAULT), 300);
+        $cooldowns->expects(self::once())->method('coolDownLimited')->with($this->account(Account::DEFAULT), 300);
 
         $this->readStream($this->streamed(static function (): Generator {
             yield new TextDelta('Looks');
