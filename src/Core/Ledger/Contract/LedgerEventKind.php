@@ -82,4 +82,5 @@ enum LedgerEventKind: string
     case HandOverCompleted = 'hand_over_completed';
     case HeadsInFlightCounted = 'heads_in_flight_counted';
     case MainCanaryPassed = 'main_canary_passed';
+    case StartedOnExpiringRoom = 'started_on_expiring_room';
 }

@@ -122,9 +122,9 @@ For any set value `HeadProbes` runs Intakt's canary (`ProbeCanary`) at the head 
 
 A head or base it cannot read is `canary_failed` with a logged warning; `isLeftEmpty()` never throws, so a refused value still prints the review. Tests: `ProbesInReviewOutputTest`, `HeadProbesTest`, `ContainerEngineTest`.
 
-**The provider decides next.** `SymfonyAiVendor::runsInAJob()` is true only for a `JobReview` request answered by `Provider::ClaudeCode`. A Codex reviewer never runs in a job, because the job's Codex has no tool that reads a file. An API-key provider never runs in a job, because the review image holds no CLI for it.
+**The provider decides next.** `SymfonyAiVendor::runsInAJob()` is true only for a `JobReview` request answered by a provider in `SymfonyAiVendor::ROUTED_TO_JOBS`, the one switch, which holds `Provider::ClaudeCode` alone. `ReviewerInJob` can run a Codex reviewer, but none is routed to it until #3401, because the job's Codex reads no file, so its every approval would stay unread. An API-key provider never runs in a job, because the review image holds no CLI for it.
 
-**The job path** is `SymfonyAiVendor::jobVerdictOn()`, which calls `JobReview::answerTo()` and so `ReviewerInJob::review()`. That class gets the ranked account's login from `AccountLogins::claudeCode()` and takes a clone of the head from `HeadClones::cloneAt()`. It then runs `ReviewJob::run()` on the clone and removes the clone in a `finally`. A removal that fails keeps the result.
+**The job path** is `SymfonyAiVendor::jobVerdictOn()`, which calls `JobReview::answerTo()` and so `ReviewerInJob::review()`. That class gets the ranked account's login from `AccountLogins::claudeCode()` (or `codex()` for a Codex reviewer) and takes a clone of the head from `HeadClones::cloneAt()`. It then runs `ReviewJob::run()` on the clone and removes the clone in a `finally`. A removal that fails keeps the result.
 
 **Reading the answer.** `ReviewerInJob` reads the job's text through `VerdictInText` in the form `AnswerForm::ProseAroundBlock`, because the job's CLI cannot hold its answer to a schema. It then validates the answer with `ValidatorInterface` in code, as no platform's validator sees it. After that it applies the same rules as `ReviewerAgent`: `OwnerProposals` on the docs lane, the cut-approval refusal through `Verdict::cutApproval()`, and `OpenFindingIds`.
 

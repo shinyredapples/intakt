@@ -490,7 +490,6 @@
       "2cc585c5086de1d9": 229,
       "32bc1148b2bf74b8": 81,
       "61c8d30a3246b523": 421,
-      "76054240e2f97580": 81,
       "cb972aaec1562a8e": 113
     },
     "docs/architecture/ledger.md": {
@@ -723,7 +722,6 @@
     },
     "docs/architecture/sample-repository.md": {
       "047bd68cc32678a9": 113,
-      "2830cbc97f7f6e12": 321,
       "2feba564a2fac98d": 91,
       "3dd537c5ed8d0e2b": 135,
       "4e637f757055a7d7": 88,
@@ -2039,7 +2037,7 @@
     "docs/guide/how-intakt-works.md": 4438,
     "docs/guide/steering-intakt.md": 2380,
     "docs/guide/symfony-in-intakt.md": 2648,
-    "docs/guide/the-engine-room.md": 6147,
+    "docs/guide/the-engine-room.md": 6140,
     "docs/guide/the-journey-of-a-task.md": 5353,
     "docs/guide/why-isnt-anything-happening.md": 2943,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4955,
