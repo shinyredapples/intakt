@@ -54,7 +54,7 @@ Each vendor tells Intakt which models it has, what they cost and what they are g
 | **Email** | notices, as a fallback or for a quieter setup |
 | **Webhook** | anything else: chat tools, your own scripts |
 
-You choose which kind of notice goes where: approvals and urgent problems to your phone, the rest by email if you like, quiet hours at night, and a fallback if the first one fails. Each notice is sent **once** per item and change, with a link to it on the dashboard. Notices never carry secrets and never approve anything: approving is always a click or a comment by you, on the forge.
+Today Home Assistant is the one notifier built: a task handed over to you is pushed to your phone through the Home Assistant app. The others are planned, and so is choosing which kind of notice goes where: approvals and urgent problems to your phone, the rest by email if you like, quiet hours at night, and a fallback if the first one fails. Each notice is sent **once** per item and change (a link to it on the dashboard is planned). Notices never carry secrets and never approve anything: approving is always a click or a comment by you, on the forge.
 
 ## The project's checks (gates)
 

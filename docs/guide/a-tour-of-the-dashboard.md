@@ -57,7 +57,7 @@ With the live connection down, a list still shows everything written down. A run
 
   Each row shows its value and where it comes from: "Default", "Project file" or "Config"; a project with its own value is named under the row. Nothing changes from the page yet: this first version only shows the values. So each row says how to change it today: a key in the project file (then `php bin/console cache:clear`), a variable, or that it is not built yet.
 
-  Notifications states the fixed rule: Intakt notifies you only about what waits on you, and nothing is sent until the first notifier exists. On a wide screen an index of the groups stays beside the page; on a phone, Settings is under **More**. Saving from the page and live updates are planned.
+  Notifications states the fixed rule: Intakt notifies you only about what waits on you. Where notices go shows Home Assistant, the one notifier so far, which pushes to your phone once its three settings are set. On a wide screen an index of the groups stays beside the page; on a phone, Settings is under **More**. Saving from the page and live updates are planned.
 - **One task** (`/tasks/`, the project's name, `/` and the issue number, for example `/tasks/alpha/42`): where a task you built with `intakt:build:task` is, or where it stopped.
 
   A line under the title says: "Stopped at mirror:" and why ("Stopped at push:" when the push failed, "Stopped at pull_request:" when GitHub refused it, "Stopped at task:" when its pull request was open), "Every step passed." once the pull request opened (older runs: once the branch was pushed), "Parked at build_job:" when the builder stopped to ask you something, or the last step that passed.
@@ -276,7 +276,7 @@ The review page keeps to one message. Its main view shows the task, the owl's ca
 
 ## Alerts and notifications
 
-Every event that might need attention is sorted by one question: who can act on it. The diagram, the delivery record and the fallback notifier below are planned; today alerts stay on the dashboard (Waiting on you, Needs you, You).
+Every event that might need attention is sorted by one question: who can act on it. Most of the diagram below and the fallback notifier are planned. Today a task handed over to you also sends one notification to your phone through Home Assistant, if you set it up; every other alert stays on the dashboard (Waiting on you, Needs you, You).
 
 ```mermaid
 flowchart TD
@@ -291,9 +291,9 @@ flowchart TD
 
 - **Nobody needs to act:** progress, recoveries ("the reviewer works again"), counts and the list of what Intakt approved by itself. These are on the board and in the status, and never notify. A short GitHub outage is one of these too (planned): that project waits a few minutes and goes on by itself, the other projects keep going, and it does not need you; only GitHub staying unreachable for about half an hour halts that project and notifies you, with the last error.
 - **The Maintainer can act:** a stuck task, a broken check, a label in the wrong place, a conflict with main. It gets the item first; you hear about it only if it can't settle it, as a decision with its options and recommendation.
-- **Only you can act:** an approval, a question only you can answer, an expired login, a halt only you may clear. You get one notification and a card, at the same moment (planned).
+- **Only you can act:** an approval, a question only you can answer, an expired login, a halt only you may clear. You get one notification and a card, at the same moment: built for a task handed over to you, planned for the rest.
 - **Once each:** a notification is sent once per item and change, not again every few minutes. The card stays until the reason is gone, then clears without you dismissing it.
-- **Nothing is lost (planned):** every notice is recorded with whether it was delivered. If your phone can't be reached, the card says so and the fallback notifier is tried.
+- **Nothing is lost:** every notice is recorded with whether it was delivered, and one that failed is tried again the next time Intakt sends it. (Planned:) if your phone can't be reached, the card says so and the fallback notifier is tried.
 - **Not yet yours:** a change still in review or being fixed doesn't ask you anything. You are asked once it has passed review and CI. (Planned:) The exception is a decision only you can make, such as a new package from an outside company: it is asked as soon as it shows up.
 
 ## Around the board

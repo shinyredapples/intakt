@@ -1,6 +1,6 @@
 # Hand-overs
 
-Part 2 of #349. A hand-over tells the owner that a task needs a person. It labels the issue, comments once and adds a Needs-you item, and it is safe to run again after any stop. Notices through `Plugin/Notifier` are a later part.
+Part 2 of #349. A hand-over tells the owner that a task needs a person. It labels the issue, comments once, adds a Needs-you item and sends the owner a notice through `Plugin/Notifier` ([Notifier](notifier.md), part 3), and it is safe to run again after any stop.
 
 ## Steps
 
@@ -11,7 +11,8 @@ Part 2 of #349. A hand-over tells the owner that a task needs a person. It label
 3. A repository check: when `ConfiguredRepositories::nameOf()` names the project's repository and the pull request's `ChangeAddress::repository()` is another one (case aside), it throws `TaskNotHandedOver::otherRepository()` and writes nothing to the forge, so a project pointed at another repository since the item never gets the old issue number labelled there. A project naming no repository is left to the label write, which fails.
 4. The label `intakt:needs-you` (`HandOverTask::LABEL`), through the GitHub contract `TaskLabels::add()`, which reuses `GitHubLabelWrites`.
 5. One comment through `TaskComments::postOnce()`, keyed by the hand-over, so a second post is a no-op.
-6. A `hand_over_completed` row.
+6. One `owner` notice through `Notices::send()`, with the hand-over's key as its state, so a run again after a confirmed push sends none. A failed push is recorded as `notice_delivery_failed` and does not stop the hand-over.
+7. A `hand_over_completed` row.
 
 ## Keys
 
@@ -53,6 +54,6 @@ The board's Needs you card and the You badge (`WaitingCount`) count these items 
 
 The item shows from the first row, so the owner sees it when the forge writes fail (#4504, D3). Only with `completedAt` does its text say Intakt labelled the issue and commented once. Until then it says the hand-over is not finished: Intakt has not confirmed the label and the comment, which may be missing (also when both were written and only the completion row failed).
 
-Tests: `HandOverTaskTest` (label, one comment, one item, repeat, heads `a1` and `b2` or two pull requests with no build step between them, a new build step, an older request after a newer build and hand-over, one a build step overtook, also during the decision, rows from before #4504 (also two of one build, the later completed), failed label or completion row and the card, stopped after the item, refused record, issue 0 and 1, busy, another repository).
+Tests: `HandOverTaskTest` (label, one comment, one item, one notice and none on a repeat or after a confirmed push, a failed push that still completes, repeat, heads `a1` and `b2` or two pull requests with no build step between them, a new build step, an older request after a newer build and hand-over, one a build step overtook, also during the decision, rows from before #4504 (also two of one build, the later completed), failed label or completion row and the card, stopped after the item, refused record, issue 0 and 1, busy, another repository).
 
 More tests: `GitHubTaskLabelsTest`, `ReworkPullRequestCommandTest` (the hand-over at the limit, an unfinished one completed before `nothing_to_rework` and `not_open`, one that stops again ending the request, one report per hand-over, and a head a person pushed at the limit), `ReworkOnTheContainerTest`, `ChangeAddressTest`, `NewestBuildStepTest`, `UnfinishedHandOversTest` (also a row without `build_step`, and a row a build step or an earlier hand-over supersedes), `LedgerHandedOverTasksTest`, `WaitingItemTest`, `WaitingCountTest`, `ShowBoardControllerTest`, `ListWaitingControllerTest` and `StatusReadModelTest`.

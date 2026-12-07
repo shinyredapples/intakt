@@ -20,6 +20,15 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 - **Why:** each such outcome records a cause: `no_progress` or `ceiling` (over its allowance), `failed_checks` (a refused bundle, a failed check, or a bug fix without a working regression test), `conflict` (with main), `question`, `review_cycles` (all rework runs used) or `protected_paths` (waits for the owner). A failed clone, a mirror failure or a refused push records none.
 - **What to do:** a task out of rework runs gets a **You** item with its cause, noting the label `intakt:needs-you` and comment once written. Else run `php bin/console intakt:ledger:events` and read `cause` in the failed `build_step_ended` row, the `asked` step before `task_parked`, `task_needs_person` or `owner_asked`.
 
+## A hand-over did not reach your phone
+
+- **What you see:** a task waits for you under **You**, but your phone showed nothing.
+- **Why:** the push goes through Home Assistant. When its settings are empty, or Home Assistant could not be reached or refused, the notice is recorded as not delivered and the hand-over goes on.
+- **What to do:**
+  1. Set `HOME_ASSISTANT_URL`, `HOME_ASSISTANT_TOKEN` and `HOME_ASSISTANT_NOTIFY_SERVICE` (see [Notices on your phone](../reference/user-manual.md#notices-on-your-phone)).
+  2. Run `php bin/console intakt:notifier:test`. It prints `delivered through home_assistant`, or the reason it was not delivered.
+  3. Look for `notice_delivery_failed` in `php bin/console intakt:ledger:events` to see why an earlier notice failed.
+
 ## Intakt stops at start with "not a log level"
 
 - **What you see:** Intakt does not start; the output says "INTAKT_LOG_LEVEL is set to a value that is not a log level: use one of emergency, alert, critical, error, warning, notice, info, debug."

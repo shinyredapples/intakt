@@ -146,7 +146,7 @@ A hand-over item is a card with the Developer (a beaver, with its name "Develope
 - What happens meanwhile. Once the hand-over is done: Intakt stopped working on the task, labelled the issue and commented once why; a person decides what happens next. Before that: the hand-over is not finished, Intakt has not confirmed the label and the comment, so they may be missing, and Intakt tries again on the next rework request of its pull request.
 - One button, "See the task on the board", which opens the general board at `/?board=1`, where the task's cards are if it still has any.
 
-A hand-over item shows as soon as Intakt records the hand-over, also when writing the label or comment fails. It leaves the page when the task is built again. A task gets one item per hand-over: a commit a person pushes at the run limit, or a second pull request of the same issue, adds no second item, and only a new build of the task can lead to a new one.
+With Home Assistant set up, a hand-over also pushes one notice to your phone, "Task #7 of alpha needs you: review_cycles." (see [Notices on your phone](#notices-on-your-phone)). A hand-over item shows as soon as Intakt records the hand-over, also when writing the label or comment fails. It leaves the page when the task is built again. A task gets one item per hand-over: a commit a person pushes at the run limit, or a second pull request of the same issue, adds no second item, and only a new build of the task can lead to a new one.
 
 The octopus waits once at the top, beside how many things need you; a card has an amber edge. From 1100 pixels wide the button sits on the right of the words; on a narrower window everything is one column with the button last. When nothing waits, the page says **Nothing needs you**. Answering an item on the page itself comes later.
 
@@ -519,6 +519,18 @@ NODE_PATH="$(npm root --global)" bin/journey-check http://localhost:7781
 ```
 
 `CHROME_PATH` names a Chrome or Chromium to use in place of Playwright's own browser.
+
+## Notices on your phone
+
+Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you. Set three variables (in `.env.local` for the container):
+
+- `HOME_ASSISTANT_URL`: the address of Home Assistant, `http` or `https`, for example `http://localhost:8123`.
+- `HOME_ASSISTANT_TOKEN`: a long-lived access token from your Home Assistant profile.
+- `HOME_ASSISTANT_NOTIFY_SERVICE`: the notify service of your phone's companion app, for example `mobile_app_my_phone` (lowercase letters, digits and underscores).
+
+Run `php bin/console intakt:notifier:test` to send a test notice. It prints `delivered through home_assistant`, or `not delivered through home_assistant:` and the reason (a missing setting, Home Assistant not reached, or the HTTP status it answered) and fails.
+
+Each notice is sent once per item and state: a hand-over run again sends none once one was delivered. Every attempt is a `notice_delivered` or `notice_delivery_failed` event (`php bin/console intakt:ledger:events`). A failed push never stops the hand-over; it is tried again only when the hand-over runs again. With the variables empty, nothing is sent and each notice is recorded as not delivered.
 
 ## Running the container image
 
@@ -1624,7 +1636,7 @@ Besides the ceilings, Intakt can hold work back in these ways (the tables are cr
 
 When several are in effect, the strictest wins: a watchdog halt, then drain, then failure back-off, then pause, then budget back-off, then an account's cooldown, then the ceilings. Each one except the watchdog halt ends by itself at the time it was given.
 
-When no usage reading of an account has arrived for 3 hours, Intakt writes one warning to its log, for example `No usage of account claude_code.main has been read since 2026-11-02T08:00:00+00:00, so only one call at a time runs on it.` It writes it once for that outage, also with several workers; if writing the warning fails, Intakt tries again at the next decision; after a new reading, a later outage gets its own warning. Intakt also records the outage as a notice, and the dashboard's Waiting on you page lists it until a newer reading of the account arrives (see [The dashboard](#the-dashboard)). Intakt keeps the time of that reading as the end of the outage, so the outage stays off the page even if the reading is removed later. The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. Sending these notices to your phone comes with the notifier.
+When no usage reading of an account has arrived for 3 hours, Intakt writes one warning to its log, for example `No usage of account claude_code.main has been read since 2026-11-02T08:00:00+00:00, so only one call at a time runs on it.` It writes it once for that outage, also with several workers; if writing the warning fails, Intakt tries again at the next decision; after a new reading, a later outage gets its own warning. Intakt also records the outage as a notice, and the dashboard's Waiting on you page lists it until a newer reading of the account arrives (see [The dashboard](#the-dashboard)). Intakt keeps the time of that reading as the end of the outage, so the outage stays off the page even if the reading is removed later. The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs are ([Notices on your phone](#notices-on-your-phone)).
 
 Nothing places a cooldown, a budget back-off, a pause or a drain yet: the AI company answers and the admin controls that place them come in later changes. Nothing checks a hold before a call or a merge yet either, the failure back-off and a watchdog halt included: only `intakt:budget:replay` (below) reads them. The replay reads the cards that stand on your install now, not the ones the scripted day had, so while a card stands every start and merge of the replay answers `halted`.
 
