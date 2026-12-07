@@ -38,16 +38,10 @@ final readonly class MarkdownCodeBlocks
 
     private function after(string $line, MarkdownFencePosition $before): MarkdownFencePosition
     {
-        // A comment reopened after "-->" starts no HTML block in CommonMark, so it holds only up to the next blank line, where Markdown is read again.
-        if ($before->inComment && $before->reopened && '' === trim($line)) {
-            return new MarkdownFencePosition($before->lists, null, MarkdownLineKind::Blank);
-        }
+        $inComment = $before->inComment ? $this->insideComment($line, $before) : null;
 
-        // An HTML comment block holds no Markdown up to its "-->", so a fence inside it opens no code block.
-        if ($before->inComment && !$this->leavesItsItem($line, $before->lists)) {
-            $position = $this->inComment($before->lists, MarkdownLineKind::Blank, $line);
-
-            return $before->reopened && $position->inComment ? new MarkdownFencePosition($before->lists, null, MarkdownLineKind::Blank, true, reopened: true) : $position;
+        if (null !== $inComment) {
+            return $inComment;
         }
 
         $open = '' === trim($line) ? $before->lists : $this->indents->within($before->lists, $this->indents->indent($line));
@@ -58,6 +52,23 @@ final readonly class MarkdownCodeBlocks
         }
 
         return $this->startsAListItem($line, $before) ? $this->item($line, $open) : $this->opening($line, $before, $open);
+    }
+
+    private function insideComment(string $line, MarkdownFencePosition $before): ?MarkdownFencePosition
+    {
+        // A comment reopened after "-->" starts no HTML block in CommonMark, so it holds only up to the next blank line, where Markdown is read again.
+        if ($before->reopened && '' === trim($line)) {
+            return new MarkdownFencePosition($before->lists, null, MarkdownLineKind::Blank);
+        }
+
+        // An HTML comment block holds no Markdown up to its "-->", so a fence inside it opens no code block.
+        if ($this->leavesItsItem($line, $before->lists)) {
+            return null;
+        }
+
+        $position = $this->inComment($before->lists, MarkdownLineKind::Blank, $line);
+
+        return $before->reopened && $position->inComment ? new MarkdownFencePosition($before->lists, null, MarkdownLineKind::Blank, true, reopened: true) : $position;
     }
 
     /**
