@@ -162,6 +162,48 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame(['first', 'second'], $this->stillQueued());
     }
 
+    public function testAFailedDeferralKeepsTheChosenHeadQueued(): void
+    {
+        $this->queue('finished');
+        $this->clock->sleep(1);
+        $this->queue('pending');
+        $this->manager()->getConnection()->executeStatement("CREATE TEMP TRIGGER fail_deferral BEFORE UPDATE OF look_again_at ON review_lane_head WHEN OLD.project = 'pending' BEGIN SELECT RAISE(ABORT, 'forced deferral failure'); END");
+
+        try {
+            $this->admit(['finished' => self::GREEN, 'pending' => self::PENDING], 1);
+            self::fail('Expected the deferral to fail.');
+        } catch (DriverException $failure) {
+            self::assertStringContainsString('forced deferral failure', $failure->getMessage());
+        }
+
+        self::assertSame(['finished', 'pending'], $this->stillQueued());
+    }
+
+    public function testAStaleChoiceDoesNotIdleAFreeSlot(): void
+    {
+        $this->queue('stale');
+        $this->clock->sleep(1);
+        $this->queue('finished');
+        $this->clock->sleep(1);
+        $this->queue('aged');
+        $aged = $this->queued('aged');
+        $this->heads()->recordPending($aged, $this->clock->now());
+        $this->clock->sleep(1800);
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willReturnCallback(function (string $project): CiState {
+            if ('aged' === $project) {
+                $stale = $this->queued('stale');
+                $this->heads()->recordFailed($stale, (int) $this->heads()->startLook($stale));
+
+                return $this->ciOf(self::PENDING);
+            }
+
+            return $this->ciOf(self::GREEN);
+        });
+
+        self::assertSame(['finished', 'aged'], $this->projectsOf($this->admitWith($forge, 2)));
+    }
+
     public function testAHeadWhoseCiAnotherLookFoundRedMeanwhileIsNotTaken(): void
     {
         $this->queue('first');

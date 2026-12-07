@@ -39,11 +39,26 @@ final readonly class AdmitToReviewLane
     {
         $looked = $this->lookAtDueHeads();
         $now = $this->clock->now();
-        $chosen = $this->admission->take($looked, $now, $freeSlots);
-        $taken = $this->takeUnderTheLaneLock($this->lookOf($chosen, $looked));
-        $this->lookAgainLaterAtPending($looked, $chosen);
+        $chosen = $this->lookOf($this->admission->take($looked, $now, $freeSlots), $looked);
+        $backups = $this->lookOf($this->admission->take($this->without($looked, $chosen), $now, count($chosen)), $looked);
+        // Before the take commits, so a failing write cannot leave heads removed and unreported; chosen heads and their backups keep their time.
+        $this->lookAgainLaterAtPending($looked, [...$chosen, ...$backups]);
 
-        return $taken;
+        return $this->takeUnderTheLaneLock($chosen, $backups);
+    }
+
+    /**
+     * @param list<LookedHead> $looked
+     * @param list<LookedHead> $excluded
+     *
+     * @return list<LookedHead>
+     */
+    private function without(array $looked, array $excluded): array
+    {
+        return array_values(array_filter(
+            $looked,
+            static fn (LookedHead $candidate): bool => null === array_find($excluded, static fn (LookedHead $other): bool => $other->head === $candidate->head),
+        ));
     }
 
     /**
@@ -73,10 +88,11 @@ final readonly class AdmitToReviewLane
 
     /**
      * @param list<LookedHead> $chosen
+     * @param list<LookedHead> $backups
      *
      * @return list<ReviewLaneHead>
      */
-    private function takeUnderTheLaneLock(array $chosen): array
+    private function takeUnderTheLaneLock(array $chosen, array $backups): array
     {
         if ([] === $chosen) {
             return [];
@@ -91,14 +107,19 @@ final readonly class AdmitToReviewLane
 
         try {
             // Taken by id and by the CI each was chosen on, because a turn that chose the same head, a push that replaced it, or a newer look may have come first.
-            return $this->heads->takeAllForReview($chosen);
+            $taken = $this->heads->takeAllForReview($chosen);
+            $missing = count($chosen) - count($taken);
+
+            // A chosen head a newer look invalidated must not idle its slot: the next eligible heads fill it.
+            return 0 === $missing || [] === $backups
+                ? $taken
+                : [...$taken, ...$this->heads->takeAllForReview($this->lookOf($this->admission->take($backups, $this->clock->now(), $missing), $backups))];
         } finally {
             $lock->release();
         }
     }
 
-    // Chosen heads keep their time even when the lock was busy, so they stay due for the next turn.
-    /**
+        /**
      * @param list<LookedHead>     $looked
      * @param list<ReviewLaneHead> $chosen
      */
