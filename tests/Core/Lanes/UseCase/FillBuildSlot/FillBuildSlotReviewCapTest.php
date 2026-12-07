@@ -285,6 +285,21 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
         self::assertFalse($this->marked());
     }
 
+    // The maintainer scoped the rollback exception to the marked project, so a claim the older release makes for another project leaves the mark in place.
+    public function testAClaimByTheOlderReleaseInAnotherProjectLeavesTheLiveMarkInPlace(): void
+    {
+        $this->queueFinished('gamma', '1');
+        $this->fill(1, $this->sourceOf(['alpha' => [7, TaskPriority::Urgent]]), 1);
+
+        $this->connection()->insert(
+            'build_start',
+            ['id' => Uuid::fromString('01900000-0000-7000-8000-000000000000'), 'project' => 'beta', 'started_at' => '2026-12-02 09:59:59'],
+            ['id' => UuidType::NAME],
+        );
+
+        self::assertTrue($this->marked());
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
