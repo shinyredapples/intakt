@@ -8,6 +8,7 @@ use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootStep;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 
 // Runs docker/job/boot.sh as the job container would, with folders in place of the mounts and a stub composer, so its exit code is the step InstanceBoot reads and its files are what InstanceBoot quotes.
@@ -15,6 +16,8 @@ use Symfony\Component\Process\Process;
 final class BootScriptTest extends TestCase
 {
     private const string STATUS_HARNESS = "<?php\necho \"log line\\n\";\nfile_put_contents('php://fd/3', '{\"status\":\"ready\"}'.\"\\n\");\n";
+
+    private const array SYSTEM_COMMANDS = ['chmod', 'cp', 'head', 'ls', 'mkdir', 'rm', 'sh', 'sleep', 'tail', 'timeout'];
 
     private string $folder;
 
@@ -158,6 +161,8 @@ final class BootScriptTest extends TestCase
     protected function tearDown(): void
     {
         $filesystem = new Filesystem();
+        // First, because chmod follows a link, which would reach the system's own commands.
+        $filesystem->remove($this->folder.'/system');
         $filesystem->chmod($this->folder, 0o700, 0o000, true);
         $filesystem->remove($this->folder);
     }
@@ -179,9 +184,18 @@ final class BootScriptTest extends TestCase
         chmod($this->folder.'/tools/composer', 0o755);
     }
 
+    // Only links to the commands the script and the stubs run, because a folder of the system's (the PHP binary's own in the CI image) may hold a real composer, which would run in place of the stub.
     private function runScript(int $installSeconds = 30, int $bootSeconds = 30): int
     {
-        $path = dirname(PHP_BINARY).':'.$this->folder.'/tools:/usr/bin:/bin';
+        $finder = new ExecutableFinder();
+        mkdir($this->folder.'/system');
+        symlink(PHP_BINARY, $this->folder.'/system/php');
+
+        foreach (self::SYSTEM_COMMANDS as $command) {
+            symlink((string) $finder->find($command), $this->folder.'/system/'.$command);
+        }
+
+        $path = $this->folder.'/tools:'.$this->folder.'/system';
         $process = new Process(
             ['/bin/sh', '-c', (string) file_get_contents(dirname(__DIR__, 3).'/docker/job/boot.sh'), 'intakt-boot', $this->folder.'/snapshot', $this->folder.'/instance', (string) $installSeconds, (string) $bootSeconds],
             null,
