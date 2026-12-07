@@ -61,6 +61,34 @@ final class LiveUpdatesOnASiblingHubHostTest extends DashboardPageTestCase
         self::assertCount(0, $page->filter('main.content > .conn:not([hidden])'));
     }
 
+    // The bundle compares the hub's name as written, not its ASCII form, so a page on the punycode sibling of a hub with non-ASCII letters gets no cookie.
+    public function testAPageOnThePunycodeSiblingOfAHubWithNonAsciiLettersSaysInWordsThatTheHostsDiffer(): void
+    {
+        $this->given('DASHBOARD_HOSTS', 'board.xn--bcher-kva.test');
+        $this->given('MERCURE_PUBLIC_URL', 'http://hub.bücher.test:7781/.well-known/mercure');
+        $this->given('MERCURE_JWT_SECRET', bin2hex(random_bytes(16)));
+        $this->bootTheDashboard();
+
+        $page = $this->browser->request('GET', '/projects', server: ['HTTP_HOST' => 'board.xn--bcher-kva.test']);
+
+        self::assertResponseIsSuccessful();
+        self::assertCount(0, $page->filter('turbo-mercure-stream-source'));
+        self::assertStringContainsString('sends it to a hub at hub.bücher.test:7781, on another host name', $page->filter('main.content > .conn:not([hidden])')->text());
+    }
+
+    public function testAPageWithAHubWrittenInCapitalsOnItsSiblingNameSubscribesThere(): void
+    {
+        $this->given('MERCURE_PUBLIC_URL', 'http://HUB.EXAMPLE.TEST/.well-known/mercure');
+        $this->given('MERCURE_JWT_SECRET', bin2hex(random_bytes(16)));
+        $this->bootTheDashboard();
+
+        $page = $this->browser->request('GET', '/projects', server: ['HTTP_HOST' => 'board.example.test']);
+
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, $page->filter('turbo-mercure-stream-source'));
+        self::assertCount(0, $page->filter('main.content > .conn:not([hidden])'));
+    }
+
     #[Override]
     protected function setUp(): void
     {

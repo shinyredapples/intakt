@@ -69,8 +69,14 @@ final readonly class LivePageRendering
     private function hubMismatchOn(Request $request, Throwable $failure): array
     {
         $hub = Url::parse($this->hub->getPublicUrl());
-        $hubName = $hub?->getAsciiHost();
-        if (!$hub instanceof Url || null === $hubName || !$this->refusedTheCookie($failure) || $this->sharesACookieDomain(strtolower($request->getHost()), $hubName)) {
+        // The name as written and only lowercased, never its ASCII form, because the bundle decides on that: a hub with non-ASCII letters shares no domain with its punycode sibling there.
+        $written = parse_url($this->hub->getPublicUrl(), PHP_URL_HOST);
+        if (!$hub instanceof Url || !is_string($written) || !$this->refusedTheCookie($failure)) {
+            return [];
+        }
+
+        $hubName = strtolower($written);
+        if ($this->sharesACookieDomain(strtolower($request->getHost()), $hubName)) {
             return [];
         }
 
