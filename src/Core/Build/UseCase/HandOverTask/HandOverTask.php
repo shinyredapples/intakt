@@ -102,7 +102,8 @@ final readonly class HandOverTask
             $this->recordedAndWritten($task);
         }
 
-        // Also on a completed hand-over, because Notices pushes nothing once a push is confirmed, and a push that failed for a moment must get its retry when the hand-over runs again.
+        // Also on a completed hand-over, because Notices pushes nothing once a push is confirmed, and a push that failed for a moment must get its retry when the hand-over runs again. Checked again right before, because a build step recorded since the last check clears the item the push would announce.
+        $this->confirmStillCurrent($task);
         $this->ownerNotified($task);
 
         if (!$completed) {

@@ -122,6 +122,23 @@ final class HandOverTaskTest extends TestCase
         self::assertSame([LedgerEventKind::TaskHandedOver, LedgerEventKind::HandOverCompleted], $this->kinds());
     }
 
+    // Forced from inside the decision's read, because build steps are recorded without the hand-over lock and clear the waiting item the retried push would announce.
+    public function testACompletedHandOverOvertakenByABuildStepDuringItsRetryIsRefusedWithoutAPush(): void
+    {
+        $this->notifier = new ScriptedNotifier(Delivery::failed('scripted', 'the phone is off'), Delivery::delivered('scripted'));
+        $task = $this->task()->keyedOn($this->buildStepRecorded());
+        $this->handOverOn($this->ledger)->handOver($task);
+
+        try {
+            $this->handOverOn($this->ledgerBuildingDuringRead(1))->handOver($task);
+            self::fail('A build step was recorded during the retry, so the hand-over must stop.');
+        } catch (TaskNotHandedOver $refusal) {
+            self::assertStringContainsString('superseded', $refusal->getMessage());
+        }
+
+        self::assertCount(1, $this->notifier->pushed);
+    }
+
     public function testAHandOverRetriedAfterAConfirmedPushDoesNotPushAgain(): void
     {
         $this->ledger->refused = LedgerEventKind::HandOverCompleted;

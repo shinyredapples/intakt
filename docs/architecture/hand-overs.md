@@ -11,7 +11,7 @@ Part 2 of #349. A hand-over tells the owner that a task needs a person. It label
 3. A repository check: when `ConfiguredRepositories::nameOf()` names the project's repository and the pull request's `ChangeAddress::repository()` is another one (case aside), it throws `TaskNotHandedOver::otherRepository()` and writes nothing to the forge, so a project pointed at another repository since the item never gets the old issue number labelled there. A project naming no repository is left to the label write, which fails.
 4. The label `intakt:needs-you` (`HandOverTask::LABEL`), through the GitHub contract `TaskLabels::add()`, which reuses `GitHubLabelWrites`.
 5. One comment through `TaskComments::postOnce()`, keyed by the hand-over, so a second post is a no-op.
-6. One `owner` notice through `Notices::send()`, with the hand-over's key as its state, so a run again after a confirmed push sends none. A failed push is recorded as `notice_delivery_failed` and does not stop the hand-over; a later run of the completed hand-over tries it again (see Running it again).
+6. The check of step 2 again, because a build step can land during the forge writes, then one `owner` notice through `Notices::send()`, with the hand-over's key as its state, so a run again after a confirmed push sends none. A failed push is recorded as `notice_delivery_failed` and does not stop the hand-over; a later run of the completed hand-over tries it again (see Running it again).
 7. A `hand_over_completed` row.
 
 ## Keys
@@ -28,7 +28,7 @@ A row written before #4504 has no `build_step`; `HandedOverTask` then keeps the 
 
 ## Running it again
 
-A run first looks for `hand_over_completed`. If it finds one, it only sends the owner notice again and stops: `Notices::send()` pushes nothing once a push of that hand-over was confirmed (or may have been), so only a recorded failed push is tried again. Otherwise it skips step 1 when the item exists and repeats the rest, which are idempotent. So a stop after the item, or a failed label or comment, only completes the hand-over on the next run: no second item, no second comment, no new build. A failed forge write or ledger append throws `TaskNotHandedOver`.
+A run first looks for `hand_over_completed`. If it finds one, it only checks that the hand-over is still current (a build step recorded since throws `TaskNotHandedOver` as superseded, without a push), sends the owner notice again and stops: `Notices::send()` pushes nothing once a push of that hand-over was confirmed (or may have been), so only a recorded failed push is tried again. Otherwise it skips step 1 when the item exists and repeats the rest, which are idempotent. So a stop after the item, or a failed label or comment, only completes the hand-over on the next run: no second item, no second comment, no new build. A failed forge write or ledger append throws `TaskNotHandedOver`.
 
 ## The caller
 
