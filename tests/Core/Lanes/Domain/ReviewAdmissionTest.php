@@ -127,6 +127,13 @@ final class ReviewAdmissionTest extends TestCase
         self::assertSame([], $this->admitted([$withoutRuns], 1));
     }
 
+    public function testAHeadWithoutRunsIsNotAdmittedByAPendingSinceThirtyMinutesBack(): void
+    {
+        $withoutRuns = $this->looked('runs_none.json', $this->head('without runs', '09:30', null));
+
+        self::assertSame([], $this->admitted([$withoutRuns], 1));
+    }
+
     public function testAnUnreadHeadIsNotTaken(): void
     {
         $unread = new LookedHead($this->head('unread', '09:00', null), HeadLook::Unread);
