@@ -203,7 +203,7 @@ final class TierPlatformRateLimitTest extends TestCase
      */
     private function router(array $platforms): AccountFailoverPlatform
     {
-        $pins = new PinnedProviderCooldownWindows(new ArrayAdapter(), $this->clock, new LockFactory(new InMemoryStore()));
+        $pins = new PinnedProviderCooldownWindows(new ArrayAdapter(), $this->clock, new LockFactory(new InMemoryStore()), new NullLogger());
 
         return new AccountFailoverPlatform(self::OWN, $platforms, $this->accounts, $this->clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
     }

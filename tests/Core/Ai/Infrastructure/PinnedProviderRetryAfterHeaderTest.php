@@ -138,7 +138,7 @@ final class PinnedProviderRetryAfterHeaderTest extends TestCase
     protected function setUp(): void
     {
         $this->clock = new MockClock('2026-11-19T12:00:00.400000+00:00');
-        $this->pins = new PinnedProviderCooldownWindows(new ArrayAdapter(), $this->clock, new LockFactory(new InMemoryStore()));
+        $this->pins = new PinnedProviderCooldownWindows(new ArrayAdapter(), $this->clock, new LockFactory(new InMemoryStore()), new NullLogger());
         $this->accounts = new AccountWindowsOnAClock($this->clock, [self::ROUTER->value => [Account::DEFAULT]]);
     }
 

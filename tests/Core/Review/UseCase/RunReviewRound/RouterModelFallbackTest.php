@@ -252,7 +252,7 @@ final class RouterModelFallbackTest extends KernelTestCase
     private function useStores(ArrayAdapter $pool): void
     {
         $this->cooldowns = new AccountCooldownWindows(new ReadingsInMemory($this->fixture->clock), $pool, new LockFactory(new InMemoryStore()), $this->fixture->clock, $this->fixture->ledger(), new NullLogger(), StoredSerializerFactory::create(), [Provider::OpenAiCompatible->value => [Account::DEFAULT]]);
-        $this->pins = new PinnedProviderCooldownWindows($pool, $this->fixture->clock, new LockFactory(new InMemoryStore()));
+        $this->pins = new PinnedProviderCooldownWindows($pool, $this->fixture->clock, new LockFactory(new InMemoryStore()), new NullLogger());
     }
 
     /**

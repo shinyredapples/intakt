@@ -432,7 +432,7 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
     {
         $this->clock = new MockClock($start);
         $this->pool = new RefusingPool();
-        $this->pins = new PinnedProviderCooldownWindows($this->pool, $this->clock, new LockFactory(new InMemoryStore()));
+        $this->pins = new PinnedProviderCooldownWindows($this->pool, $this->clock, new LockFactory(new InMemoryStore()), new NullLogger());
 
         return $this->clock;
     }

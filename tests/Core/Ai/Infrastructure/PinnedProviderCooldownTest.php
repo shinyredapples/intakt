@@ -290,7 +290,7 @@ final class PinnedProviderCooldownTest extends TestCase
         $locks = new LockFactory(new InMemoryStore());
         $provider = Provider::OpenAiCompatible;
         $accounts = new AccountCooldownWindows(new ReadingsInMemory($clock), $pool, $locks, $clock, new InMemoryLedger(), new NullLogger(), StoredSerializerFactory::create(), [$provider->value => [Account::DEFAULT]]);
-        $pins = new PinnedProviderCooldownWindows($pool, $clock, $locks);
+        $pins = new PinnedProviderCooldownWindows($pool, $clock, $locks, new NullLogger());
         $platform = new AccountFailoverPlatform($provider, [Account::DEFAULT => $this->answering(static fn (): never => throw new RateLimitExceededException(120))], $accounts, $clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
 
         $out = $this->failureOf(static fn (): object => $platform->invoke(self::PINNED, 'Review.'));
@@ -342,7 +342,7 @@ final class PinnedProviderCooldownTest extends TestCase
             }
         };
         $accounts = new AccountWindowsOnAClock($this->clock, [Provider::OpenAiCompatible->value => [Account::DEFAULT]]);
-        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()));
+        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()), new NullLogger());
         $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => $this->answering(static fn (): never => throw new RateLimitExceededException(120))], $accounts, $this->clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
 
         $out = $this->failureOf(static fn (): object => $platform->invoke(self::PINNED, 'Review.'));
@@ -363,7 +363,7 @@ final class PinnedProviderCooldownTest extends TestCase
         };
         $requests = 0;
         $accounts = new AccountWindowsOnAClock($this->clock, [Provider::OpenAiCompatible->value => [Account::DEFAULT]]);
-        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()));
+        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()), new NullLogger());
         $limited = $this->answering(static function () use (&$requests): never {
             ++$requests;
 
@@ -400,7 +400,7 @@ final class PinnedProviderCooldownTest extends TestCase
             }
         };
         $requests = 0;
-        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()));
+        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()), new NullLogger());
         $limited = $this->answering(static function () use (&$requests): never {
             ++$requests;
 
@@ -424,7 +424,7 @@ final class PinnedProviderCooldownTest extends TestCase
                 return false;
             }
         };
-        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()));
+        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()), new NullLogger());
         $first = $this->answering(static fn (): never => throw new RateLimitExceededException(300));
         $second = $this->answering(static fn (): never => throw new RateLimitExceededException(45));
         $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => $first, 'team' => $second], new NoCooldowns(), $this->clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
@@ -447,7 +447,7 @@ final class PinnedProviderCooldownTest extends TestCase
                 return !$this->refuses && parent::save($item);
             }
         };
-        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()));
+        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()), new NullLogger());
         $first = $this->answering(static fn (): never => throw new RateLimitExceededException(1));
         $second = $this->answering(function () use ($pins, $pool): never {
             $pins->coolDown($this->deepinfra(Account::DEFAULT), 300);
@@ -475,7 +475,7 @@ final class PinnedProviderCooldownTest extends TestCase
                 return !$this->refuses && parent::save($item);
             }
         };
-        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()));
+        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()), new NullLogger());
         $pins->coolDown($this->deepinfra(Account::DEFAULT), 5);
         $pool->refuses = true;
         $requests = 0;
@@ -512,7 +512,7 @@ final class PinnedProviderCooldownTest extends TestCase
                 return $saved;
             }
         };
-        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()));
+        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()), new NullLogger());
         $limited = $this->answering(static fn (): never => throw new RateLimitExceededException(120));
         $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => $limited], new NoCooldowns(), $this->clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
 
@@ -532,7 +532,7 @@ final class PinnedProviderCooldownTest extends TestCase
                 return false;
             }
         };
-        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()));
+        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()), new NullLogger());
         $limited = $this->answering(static fn (): never => throw new RateLimitExceededException());
         $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => $limited], new NoCooldowns(), $this->clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
 
@@ -569,7 +569,7 @@ final class PinnedProviderCooldownTest extends TestCase
             }
         };
         $requests = 0;
-        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()));
+        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()), new NullLogger());
         $limited = $this->answering(static function () use (&$requests): never {
             ++$requests;
 
@@ -617,7 +617,7 @@ final class PinnedProviderCooldownTest extends TestCase
         $names = isset($window[2]) ? [Account::DEFAULT, 'team'] : [Account::DEFAULT];
         $locks = new LockFactory(new InMemoryStore());
         $accounts = new AccountCooldownWindows(new ReadingsInMemory($this->clock), new ArrayAdapter(), $locks, $this->clock, new InMemoryLedger(), new NullLogger(), StoredSerializerFactory::create(), [Provider::OpenAiCompatible->value => $names]);
-        $pins = new ClockMovingAfterARead(new PinnedProviderCooldownWindows(new RefusingPool(), $this->clock, $locks), $this->clock, $this->deepinfra(Account::DEFAULT), $window[1]);
+        $pins = new ClockMovingAfterARead(new PinnedProviderCooldownWindows(new RefusingPool(), $this->clock, $locks, new NullLogger()), $this->clock, $this->deepinfra(Account::DEFAULT), $window[1]);
         $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, array_fill_keys($names, new FailingWhenRead(new RateLimitExceededException(120))), $accounts, $this->clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
         $answer = $platform->invoke($model, 'Review.');
         $accounts->coolDown(new Account(Provider::OpenAiCompatible, Account::DEFAULT), $window[0]);
@@ -648,7 +648,7 @@ final class PinnedProviderCooldownTest extends TestCase
                 return $saved;
             }
         };
-        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()));
+        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()), new NullLogger());
         $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => new FailingWhenRead(new RateLimitExceededException(1))], new NoCooldowns(), $this->clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
         $answer = $platform->invoke(self::PINNED, 'Review.');
 
@@ -698,7 +698,7 @@ final class PinnedProviderCooldownTest extends TestCase
     {
         $pool = new RefusingPool();
         $pool->refuses = false;
-        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()));
+        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()), new NullLogger());
         $pins->coolDown($this->deepinfra('team'), 1);
         $pool->refuses = true;
         $requests = 0;
@@ -738,6 +738,36 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertNotContains('The cooldown of account {account} could not be saved.', array_column($logger->cleanLogs(), 1));
     }
 
+    // Forced order: the pin's stamping save throws after its first save held the pin, so the account store, which throws on any write, must stay untouched.
+    public function testAPinned429WhosePinSaveInstantFailsLeavesTheAccountStoreAlone(): void
+    {
+        $pool = new class extends ArrayAdapter {
+            private int $saves = 0;
+
+            #[Override]
+            public function save(CacheItemInterface $item): bool
+            {
+                if (2 === ++$this->saves) {
+                    throw new RuntimeException('Cache stamping failed.');
+                }
+
+                return parent::save($item);
+            }
+        };
+        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()), new NullLogger());
+        $accounts = self::createStub(AccountCooldowns::class);
+        $accounts->method('coolDownLimited')->willThrowException(new RuntimeException('The disk is full.'));
+        $logger = new BufferingLogger();
+        $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => new FailingWhenRead(new RateLimitExceededException(120))], $accounts, $this->clock, $logger, $pins, new OwnersOrderRanking(), new PicksInMemory());
+        $answer = $platform->invoke(self::PINNED, 'Review.');
+
+        $out = $this->failureOf(static fn (): string => $answer->asText());
+
+        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
+        self::assertSame([120, true], [$out->secondsUntilAnAccountIsFree, $pins->isCoolingDown($this->deepinfra(Account::DEFAULT))]);
+        self::assertNotContains('The cooldown of account {account} could not be saved.', array_column($logger->cleanLogs(), 1));
+    }
+
     // Forced order: the account cache refuses the save without throwing; an unpinned model, because a pinned 429 never writes that window.
     public function testAnAccountWindowTheCacheRefusesIsLoggedAndRecordsNoCooldown(): void
     {
@@ -769,7 +799,7 @@ final class PinnedProviderCooldownTest extends TestCase
     protected function setUp(): void
     {
         $this->clock = new MockClock('2026-11-19T12:00:00.400000+00:00');
-        $this->pins = new PinnedProviderCooldownWindows(new ArrayAdapter(), $this->clock, new LockFactory(new InMemoryStore()));
+        $this->pins = new PinnedProviderCooldownWindows(new ArrayAdapter(), $this->clock, new LockFactory(new InMemoryStore()), new NullLogger());
     }
 
     private function answering(string|Closure $answer): PlatformInterface
@@ -787,7 +817,7 @@ final class PinnedProviderCooldownTest extends TestCase
      */
     private function whoseSavesAreRefused(array $platforms): AccountFailoverPlatform
     {
-        $pins = new PinnedProviderCooldownWindows(new RefusingPool(), $this->clock, new LockFactory(new InMemoryStore()));
+        $pins = new PinnedProviderCooldownWindows(new RefusingPool(), $this->clock, new LockFactory(new InMemoryStore()), new NullLogger());
 
         return new AccountFailoverPlatform(Provider::OpenAiCompatible, $platforms, new NoCooldowns(), $this->clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
     }
