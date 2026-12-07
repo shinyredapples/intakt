@@ -155,7 +155,9 @@ The cookie name stays prefix-less (`cookie_name` in the `Caddyfile` and `config/
 
 `Dashboard\Infrastructure\RefuseForeignOrigin` is a `kernel.request` listener (`#[AsEventListener]`, after routing) on every dashboard route (`DashboardRoutes::PREFIX`) with a method that is not safe (`Request::isMethodSafe()`): when `isOriginOf()` says no, it answers `403` in plain text, `This change was sent from another address than the dashboard, so it was refused.`, before the controller runs. An opaque `Origin: null` is refused too.
 
-Not built here: the page's own message when the address and `MERCURE_PUBLIC_URL` disagree (part 2 of #4489), and the user guide chapter and an end-to-end test behind a second web server (part 3). No `TRUSTED_PROXIES` or `X-Forwarded-*` header is read, so a proxy that ends https in front of the plain http container is not covered: the request reaches the dashboard as http, and `isOriginOf()` refuses the `https` `Origin` of its writes.
+When the page subscribes at a hub on another host and port than its own and that hub never opens, the reconnecting line says so in words once, naming `MERCURE_PUBLIC_URL`, and stops retrying (#4532, part 2 of #4489; see the Dashboard page's connection state). The browser decides this, from the page's address and the stream's, because a proxy may rewrite what the server sees.
+
+Not built here: the user guide chapter and an end-to-end test behind a second web server (part 3). No `TRUSTED_PROXIES` or `X-Forwarded-*` header is read, so a proxy that ends https in front of the plain http container is not covered: the request reaches the dashboard as http, and `isOriginOf()` refuses the `https` `Origin` of its writes.
 
 Tests:
 

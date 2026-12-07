@@ -430,6 +430,8 @@ The page needs a browser with JavaScript for this; without it, or when the hub i
 
 When the page loses its connection to the hub, a line at the top of the page says "Reconnecting." with the time it was lost, and counts down to the next try, every 5 seconds (Try now tries at once; a try still waiting for the hub's answer is left to finish for about 15 seconds, then replaced by a fresh one); the top bar shows "Offline" (not on a phone).
 
+When the hub address in `MERCURE_PUBLIC_URL` names another host or port than the page's address and the page never reached it, the line is red at once and says "Live updates can't connect." with both addresses, and what to set `MERCURE_PUBLIC_URL` to. It does not count down or try again: fix the setting, restart Intakt and reload the page.
+
 After two minutes the line turns red and says "Can't reach Intakt." Both go away once the connection is back, and if the page had received an update before the drop, the updates sent in the meantime follow.
 
 While the line shows, it adds that actions wait until the connection is back: the buttons that change something (Start round N, Stop, Stop this reviewer) are disabled, and enabled again once the connection is back; a button that was already disabled stays so. An elapsed time, such as "42 min", shows the time of the drop beside it ("42 min at 11:12") until then; no page but the components page shows one yet.
@@ -580,7 +582,7 @@ The proxy must forward every path to the container's port with the `Host` header
 
 Anyone who reaches that name can act, because the dashboard has no login, so keep it on a network you trust. A change sent from a page whose address is not the dashboard's (its `Origin`, scheme and port included) is refused with `403 Forbidden`. So a proxy that serves `https://` in front of the container's plain http is not supported yet: the dashboard sees http, and the buttons of a page opened over https are refused.
 
-The dashboard still answers `http://localhost:7781` on the machine itself, but with `MERCURE_PUBLIC_URL` on the proxy's name, pages opened there get no live updates.
+The dashboard still answers `http://localhost:7781` on the machine itself, but with `MERCURE_PUBLIC_URL` on the proxy's name, pages opened there get no live updates. A hub address on the page's name with another port (`intakt.lan:7781` for a page on `intakt.lan`) makes the page say "Live updates can't connect." instead, with the address to set.
 
 ## Checking the server
 
