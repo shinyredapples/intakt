@@ -48,4 +48,5 @@ final readonly class BuildSlot
     public function branch(): ?string
     {
         return $this->branch;
-    }}
+    }
+}

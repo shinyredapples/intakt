@@ -11,9 +11,9 @@ use Intakt\Plugin\WorkSource\Contract\Task;
 final readonly class Walk
 {
     /**
-     * @param list<string>                       $contenders
-     * @param array<int|string, ?Task>           $firstPicks
-     * @param array<int|string, PassedOverTasks> $passedOver
+     * @param list<string>                         $contenders
+     * @param array<int|string, ?Task>             $firstPicks
+     * @param array<int|string, PassedOverTasks>   $passedOver
      * @param array<int|string, HeadsInFlightHold> $heldAtTheLimit
      */
     public function __construct(
