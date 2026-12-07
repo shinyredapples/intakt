@@ -320,7 +320,17 @@ final readonly class ReviewJob
             }
             // Boundary: the job's failure, with its usage and stage, which the caller must get whatever the cooldown store does.
         } catch (Throwable $unwritten) {
+            $this->warnOfAnUnwrittenCooldown($account, $unwritten);
+        }
+    }
+
+    private function warnOfAnUnwrittenCooldown(Account $account, Throwable $unwritten): void
+    {
+        try {
             $this->logger->warning('The cooldown of account {account} after a review job failed was not written.', ['account' => $account->key(), 'exception' => $unwritten]);
+            // Boundary: the job's failure, which a logger that cannot write must not replace, because the caller settles the call with its usage and stage.
+        } catch (Throwable) {
+            // Ignored, because the warning is the last thing left to report the unwritten cooldown with.
         }
     }
 

@@ -153,6 +153,22 @@ final class ReviewJobTest extends TestCase
         (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => "{\"type\":\"error\",\"message\":\"You've hit your usage limit.\"}\n", ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
     }
 
+    public function testACodexJobsFailureKeepsItsUsageAndStageWhenTheCooldownAndItsWarningBothFail(): void
+    {
+        $this->accountErrors = self::createStub(CodexAccountErrors::class);
+        $this->accountErrors->method('coolDownAfter')->willThrowException(new RuntimeException('The cooldown store is unavailable.'));
+        $this->logger = $this->createMock(LoggerInterface::class);
+        $this->logger->expects(self::once())->method('warning')->willThrowException(new RuntimeException('The log storage is full.'));
+        $events = "{\"type\":\"error\",\"message\":\"You've hit your usage limit.\"}\n";
+
+        try {
+            (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $events, ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
+            self::fail('A failed codex job was taken as an answer.');
+        } catch (ReviewJobFailure $failure) {
+            self::assertSame([[], ReviewJobStage::AfterTheCli], [$failure->usage, $failure->stage]);
+        }
+    }
+
     // The app's own process skips a line that is no event, so a diagnostic among the events hides no account error.
     public function testACodexJobsAccountErrorCoolsTheAccountDownThoughALineIsNoEvent(): void
     {
