@@ -7,6 +7,9 @@ namespace Intakt\Core\Lanes\Infrastructure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\Exception\NotSupported;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Types\Types;
 use Intakt\Core\Lanes\Domain\Branch;
@@ -14,6 +17,8 @@ use PDO;
 use PDOException;
 use SQLite3;
 use SQLite3Exception;
+use Symfony\Bridge\Doctrine\Types\UuidType;
+use Symfony\Component\Uid\Uuid;
 use Throwable;
 
 // Plain statements only, because MySQL and MariaDB refuse an upsert written as ON CONFLICT and an UPDATE that reads its own table in a subquery.
@@ -49,7 +54,7 @@ final readonly class BuildSlots
     public function claim(int $number, Branch $branch, int $task): bool
     {
         $changed = $this->connection->executeStatement(
-            'UPDATE build_slot SET task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?), project = ?, branch = ?, on_expiring_room = ? WHERE number = ? AND task IS NULL',
+            'UPDATE build_slot SET task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?), project = ?, branch = ?, on_expiring_room = ?, past_review_cap_start = NULL, past_review_cap_older_starts = NULL WHERE number = ? AND task IS NULL',
             [$branch->project, $task, $branch->project, $branch->name, false, $number],
             [Types::STRING, Types::INTEGER, Types::STRING, Types::STRING, Types::BOOLEAN, Types::BIGINT],
         );
@@ -86,12 +91,30 @@ final readonly class BuildSlots
     public function release(int $number, string $project, int $task): bool
     {
         $changed = $this->connection->executeStatement(
-            'UPDATE build_slot SET task = NULL, project = NULL, branch = NULL, on_expiring_room = ? WHERE number = ? AND task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?)',
+            'UPDATE build_slot SET task = NULL, project = NULL, branch = NULL, on_expiring_room = ?, past_review_cap_start = NULL, past_review_cap_older_starts = NULL WHERE number = ? AND task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?)',
             [false, $number, $project, $task],
             [Types::BOOLEAN, Types::BIGINT, Types::STRING, Types::INTEGER],
         );
 
         return 1 === $changed;
+    }
+
+    // Names the build_start row of the claim that started the build, so the mark belongs to one claim and not to the task: the release before this one writes no mark and no slot on its start rows, and claiming the same task again on the slot cannot reproduce it. The start rows of the slot's project without a slot are counted beside the mark, because their number only grows (no start row is ever deleted) while their ids follow a clock that may be set back. The caller holds the claim's transaction and the admission lock that every claim of either release takes.
+    public function holdABuildPastTheReviewCap(int $number, Uuid $start): void
+    {
+        $this->connection->executeStatement(
+            'UPDATE build_slot SET past_review_cap_start = ?, past_review_cap_older_starts = (SELECT COUNT(*) FROM build_start s WHERE s.slot IS NULL AND '.$this->sameProject('s.project', 'build_slot.project').') WHERE number = ? AND task IS NOT NULL',
+            [$start, $number],
+            [UuidType::NAME, Types::BIGINT],
+        );
+    }
+
+    // A mark is live while its slot holds a task of the marked start's project and no start row of that project without a slot was written since: only the release before this one writes such a row (any claim of its own, in any slot), so its claim for the marked project ends the mark instead of letting it reproduce one, while its claims for other projects leave the mark in place. The project is compared because that release does not clear the mark when it gives the slot to another project, whose count could match the one counted for the marked project.
+    public function holdsABuildPastTheReviewCap(): bool
+    {
+        return false !== $this->connection->fetchOne(
+            'SELECT 1 FROM build_slot b JOIN build_start m ON m.id = b.past_review_cap_start AND '.$this->sameProject('m.project', 'b.project').' WHERE b.task IS NOT NULL AND b.past_review_cap_older_starts = (SELECT COUNT(*) FROM build_start s WHERE s.slot IS NULL AND '.$this->sameProject('s.project', 'b.project').')',
+        );
     }
 
     // Slot 1's row is the admission lock, because every claim of any slot must wait for the claim before it to commit its start before it reads the standing. PostgreSQL, MySQL and MariaDB lock the row until the transaction ends. SQLite has no FOR UPDATE (DBAL refuses it, and the ORM's row lock writes none there either) and needs none, because the claim that follows takes the database's write lock as the transaction's first statement.
@@ -152,6 +175,19 @@ final readonly class BuildSlots
         }
 
         return true;
+    }
+
+    // Byte for byte, because a collation that ignores case (MySQL's default does) would count a claim for a project that differs only in case as one for the marked project and end its mark. Chosen by platform, because the supported engines have no common spelling of a byte comparison; MySQL converts both sides to utf8mb4 first, because a column may store another character set.
+    private function sameProject(string $column, string $other): string
+    {
+        $platform = $this->connection->getDatabasePlatform();
+
+        return match (true) {
+            $platform instanceof SQLitePlatform => $column.' COLLATE BINARY = '.$other,
+            $platform instanceof PostgreSQLPlatform => $column.' COLLATE "C" = '.$other,
+            $platform instanceof AbstractMySQLPlatform => 'CAST(CONVERT('.$column.' USING utf8mb4) AS BINARY) = CAST(CONVERT('.$other.' USING utf8mb4) AS BINARY)',
+            default => throw NotSupported::new('holdsABuildPastTheReviewCap'),
+        };
     }
 
     private function rollBackKeepingTheFailure(): void

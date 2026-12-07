@@ -659,6 +659,50 @@ final class DashboardComponentsTest extends KernelTestCase
         self::assertSame('connection#tryNow', $line->filter('button')->attr('data-action'));
     }
 
+    public function testTheShellsReconnectingLineCarriesTheMismatchWordsHiddenUntilTheConnectionControllerShowsThem(): void
+    {
+        $line = $this->render('connection', ['live' => true])->filter('.conn');
+
+        $mismatch = $line->filter('p[data-connection-target="mismatch"]');
+        self::assertSame('', $mismatch->attr('hidden'));
+        self::assertCount(1, $mismatch->filter('[data-connection-target="page"]'));
+        self::assertCount(1, $mismatch->filter('[data-connection-target="hub"]'));
+        self::assertCount(1, $mismatch->filter('[data-connection-target="setting"]'));
+        self::assertCount(1, $line->filter('p[data-connection-target="lost"]'));
+        self::assertSame('tryNow', $line->filter('button')->attr('data-connection-target'));
+    }
+
+    // Every page carries the shell's copy, so a code element in it would count as a command on pages that offer none.
+    public function testTheShellsReconnectingLineHoldsNoCodeElement(): void
+    {
+        self::assertCount(0, $this->render('connection', ['live' => true])->filter('code'));
+    }
+
+    public function testAMismatchLineSaysThePageAndTheHubAreOnDifferentHostsAndNamesTheSettingToChange(): void
+    {
+        $line = $this->render('connection', ['mismatch' => true, 'page' => 'intakt.lan', 'hub' => 'localhost:7781', 'setting' => 'http://intakt.lan/.well-known/mercure'])->filter('.conn');
+
+        self::assertSame('conn unreachable', $line->attr('class'));
+        self::assertSame("Live updates can't connect.", $line->filter('strong')->text());
+        self::assertSame("Live updates can't connect. This page is open at intakt.lan, but MERCURE_PUBLIC_URL sends it to a hub at localhost:7781, on another host name, so it cannot subscribe there. Set MERCURE_PUBLIC_URL to http://intakt.lan/.well-known/mercure, restart Intakt and reload this page. Until then, this page does not update by itself.", $line->filter('p')->text());
+    }
+
+    public function testAMismatchLineHasNoCountdownAndNoTryNow(): void
+    {
+        $line = $this->render('connection', ['mismatch' => true, 'page' => 'intakt.lan', 'hub' => 'localhost:7781', 'setting' => 'http://intakt.lan/.well-known/mercure'])->filter('.conn');
+
+        self::assertCount(0, $line->filter('button'));
+        self::assertCount(0, $line->filter('[aria-live="off"]'));
+    }
+
+    public function testAShownReconnectingLineHasNoMismatchWords(): void
+    {
+        $line = $this->render('connection', ['since' => '11:12:04'])->filter('.conn');
+
+        self::assertCount(1, $line->filter('p'));
+        self::assertStringNotContainsString('MERCURE_PUBLIC_URL', $line->text());
+    }
+
     public function testAShownReconnectingLineIsLeftAloneByTheConnectionController(): void
     {
         $line = $this->render('connection', ['since' => '11:12:04']);

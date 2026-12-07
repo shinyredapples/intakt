@@ -55,6 +55,7 @@ use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
+use Intakt\Plugin\WorkSource\Contract\WorkQueue;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Build\UseCase\SizeTask\KindRefusingLedger;
@@ -712,6 +713,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
     private function source(array $byProject, array $open): WorkSource
     {
         $source = self::createStub(WorkSource::class);
+        $source->method('queue')->willReturnCallback(static fn (string $project): WorkQueue => WorkQueue::listed($byProject[$project] ?? [], []));
         $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, PassedOverTasks $passedOver) use ($byProject): WorkPick {
             $next = array_find($byProject[$project] ?? [], static fn (Task $task): bool => !$passedOver->contains($task->number));
 

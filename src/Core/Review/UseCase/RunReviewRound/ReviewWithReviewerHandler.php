@@ -56,6 +56,7 @@ final readonly class ReviewWithReviewerHandler
         private OwnerProposals $proposals = new OwnerProposals(),
         private DocsPages $pages = new DocsPages(),
         private OpenFindingIds $ids = new OpenFindingIds(),
+        private ReviewerLimits $limits = new ReviewerLimits(),
     ) {
     }
 
@@ -105,15 +106,15 @@ final readonly class ReviewWithReviewerHandler
             $review = $this->vendor->review($round->project(), $reviewer->tier(), $request);
             $this->refuseWhatTheWriterMayNotSay($lane, $brief, $review->verdict);
         } catch (ProviderRateLimited $limited) {
-            $this->leases->handBack($reviewer);
+            $this->limits->end($this->leases, $reviewer, $limited);
 
-            throw ReviewerRateLimited::after($limited->retryAfterSeconds);
+            return;
         } catch (VendorAccountBusy) {
             $this->leases->handBack($reviewer);
 
             throw ReviewerRateLimited::after(null);
         } catch (NoProviderLeft $outage) {
-            $this->leases->recordOutage($reviewer, $outage->getMessage());
+            $this->limits->end($this->leases, $reviewer, $outage);
 
             return;
         } catch (VendorAccountOut) {

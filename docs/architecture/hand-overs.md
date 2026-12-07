@@ -1,6 +1,6 @@
 # Hand-overs
 
-Part 2 of #349. A hand-over tells the owner that a task needs a person. It labels the issue, comments once and adds a Needs-you item, and it is safe to run again after any stop. Notices through `Plugin/Notifier` are a later part.
+Part 2 of #349. A hand-over tells the owner that a task needs a person. It labels the issue, comments once, adds a Needs-you item and sends the owner a notice through `Plugin/Notifier` ([Notifier](notifier.md), part 3), and it is safe to run again after any stop.
 
 ## Steps
 
@@ -11,7 +11,8 @@ Part 2 of #349. A hand-over tells the owner that a task needs a person. It label
 3. A repository check: when `ConfiguredRepositories::nameOf()` names the project's repository and the pull request's `ChangeAddress::repository()` is another one (case aside), it throws `TaskNotHandedOver::otherRepository()` and writes nothing to the forge, so a project pointed at another repository since the item never gets the old issue number labelled there. A project naming no repository is left to the label write, which fails.
 4. The label `intakt:needs-you` (`HandOverTask::LABEL`), through the GitHub contract `TaskLabels::add()`, which reuses `GitHubLabelWrites`.
 5. One comment through `TaskComments::postOnce()`, keyed by the hand-over, so a second post is a no-op.
-6. A `hand_over_completed` row.
+6. The check of step 2 again, because a build step can land during the forge writes, then one `owner` notice through `Notices::send()`, with the hand-over's key as its state, so a run again after any attempt, confirmed or failed, sends none. A failed push is recorded as `notice_delivery_failed` and does not stop the hand-over; no later run tries it again, completed or not (see Running it again).
+7. A `hand_over_completed` row.
 
 ## Keys
 
@@ -27,7 +28,9 @@ A row written before #4504 has no `build_step`; `HandedOverTask` then keeps the 
 
 ## Running it again
 
-A run first looks for `hand_over_completed` and stops if it finds one. Otherwise it skips step 1 when the item exists and repeats the rest, which are idempotent. So a stop after the item, or a failed label or comment, only completes the hand-over on the next run: no second item, no second comment, no new build. A failed forge write or ledger append throws `TaskNotHandedOver`.
+A run first looks for `hand_over_completed`. If it finds one, it only checks that the hand-over is still current (a build step recorded since throws `TaskNotHandedOver` as superseded, without a push) and stops, sending no notice even after a failed push: build steps are recorded without the hand-over lock, so one can land after that last check, and a push then would announce an item that is gone.
+
+Otherwise it skips step 1 when the item exists and repeats the rest, which are idempotent. So a stop after the item, or a failed label or comment, only completes the hand-over on the next run: no second item, no second comment, no new build. A failed forge write or ledger append throws `TaskNotHandedOver`.
 
 ## The caller
 
@@ -52,6 +55,8 @@ When one stops again (also at the repository check), the command prints `not han
 The board's Needs you card and the You badge (`WaitingCount`) count these items with the owner notices; the Waiting on you page lists each as `WaitingItem::ofHandOver()` ("Issue 7 of alpha was handed over to you (review_cycles)"), with its project. `ProjectStatuses` reports the same items in `needs_you` (`task`, `cause`), next to the handed-over heads.
 
 The item shows from the first row, so the owner sees it when the forge writes fail (#4504, D3). Only with `completedAt` does its text say Intakt labelled the issue and commented once. Until then it says the hand-over is not finished: Intakt has not confirmed the label and the comment, which may be missing (also when both were written and only the completion row failed).
+
+Notice tests in `HandOverTaskTest`: one notice and none on a repeat or after a confirmed push, a failed push that still completes and is not pushed again by the next run, also when a build step lands after that run's last read and when the completion row was refused.
 
 Tests: `HandOverTaskTest` (label, one comment, one item, repeat, heads `a1` and `b2` or two pull requests with no build step between them, a new build step, an older request after a newer build and hand-over, one a build step overtook, also during the decision, rows from before #4504 (also two of one build, the later completed), failed label or completion row and the card, stopped after the item, refused record, issue 0 and 1, busy, another repository).
 

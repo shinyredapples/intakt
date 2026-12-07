@@ -68,6 +68,28 @@ final class ScriptedHttpClientTest extends TestCase
         self::assertEquals([new ScriptedCall(1, (int) getmypid(), (int) new ProcParents()->startOf((int) getmypid()), 1000.0, 1002.0)], new ScriptDirectory($this->path, $clock)->calls());
     }
 
+    public function testAScriptedRateLimitAnswersWithItsStatusAndRetryAfter(): void
+    {
+        $clock = new MockClock('@1000');
+        new ScriptDirectory($this->path, $clock)->arm(0.0, [['content_type' => 'application/json', 'body' => '{}', 'status' => 429, 'retry_after' => '300']]);
+        $client = new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path);
+
+        $response = $client->request('POST', 'https://localhost/v1/messages');
+
+        self::assertSame([429, ['300']], [$response->getStatusCode(), $response->getHeaders(false)['retry-after']]);
+    }
+
+    public function testAnAnswerWithoutAStatusAnswers200WithoutRetryAfter(): void
+    {
+        $clock = new MockClock('@1000');
+        new ScriptDirectory($this->path, $clock)->arm(0.0, [['content_type' => 'application/json', 'body' => '{}']]);
+        $client = new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path);
+
+        $response = $client->request('POST', 'https://localhost/v1/messages');
+
+        self::assertSame([200, false], [$response->getStatusCode(), isset($response->getHeaders()['retry-after'])]);
+    }
+
     public function testAHeldCallStaysOpenUntilTheScriptDirectoryReleasesIt(): void
     {
         $scripts = new ScriptDirectory($this->path, new MockClock('@1000'));

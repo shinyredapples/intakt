@@ -27,6 +27,10 @@ final readonly class BuildSlot
         private ?string $branch = null,
         #[ORM\Column(name: 'on_expiring_room', options: ['default' => false])]
         private bool $onExpiringRoom = false,
+        #[ORM\Column(name: 'past_review_cap_start', type: 'uuid', nullable: true)]
+        public ?Uuid $pastReviewCapStart = null,
+        #[ORM\Column(name: 'past_review_cap_older_starts', type: Types::BIGINT, nullable: true)]
+        public ?int $pastReviewCapOlderStarts = null,
     ) {
     }
 

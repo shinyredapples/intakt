@@ -18,13 +18,18 @@ final readonly class VerdictParser
 {
     private const string PROPERTY_PATH = '/^[a-z_]\w*(\[\d+\])*(\.[a-z_]\w*(\[\d+\])*)*$/i';
 
+    // Any answer form a verdict is read from, because a review job's citing form carries more than the verdict and fails in the same ways.
     /**
-     * @param Closure(): Verdict $read
+     * @template T of object
+     *
+     * @param Closure(): T $read
+     *
+     * @return T
      *
      * @throws VerdictUnreadable
      */
     #[NoDiscard('a verdict that is not read approves nothing')]
-    public function parseWith(Closure $read): Verdict
+    public function parseWith(Closure $read): object
     {
         try {
             return $read();
