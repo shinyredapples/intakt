@@ -12,7 +12,6 @@ use Intakt\Core\Bench\Contract\RepeatedChange;
 use Intakt\Core\Bench\Domain\FailureCause;
 use Intakt\Core\Bench\UseCase\ReviewBenchChange\ReadBenchProvenance;
 use Intakt\Core\Review\Contract\Finding;
-use InvalidArgumentException;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Filesystem;
@@ -45,14 +44,6 @@ final readonly class BenchResultFile
         $this->filesystem->dumpFile($path, json_encode($this->documentOf($project, $ranAt, $changes), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n");
 
         return $path;
-    }
-
-    /**
-     * @param array{reviewer: string, verdict?: string, judge?: string} $prompts
-     */
-    public static function verdictPromptHashOf(array $prompts): string
-    {
-        return $prompts['verdict'] ?? $prompts['judge'] ?? throw new InvalidArgumentException('A bench result names no verdict prompt hash.');
     }
 
     // A random part beside the moment, because two runs in the same second must not overwrite each other.

@@ -23,7 +23,6 @@ use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Infrastructure\HashedReviewPrompts;
 use Intakt\Core\Review\Infrastructure\JudgePrompt;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
-use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -70,29 +69,6 @@ final class BenchResultFileTest extends TestCase
 
         self::assertArrayHasKey('verdict', $prompts);
         self::assertArrayNotHasKey('judge', $prompts);
-    }
-
-    public function testABenchResultSavedWithTheOldJudgeKeyStillYieldsItsVerdictPromptHash(): void
-    {
-        $path = $this->directory.'/legacy.json';
-        new Filesystem()->dumpFile($path, '{"intakt_version":"1","ran_at":"2026-11-01T00:00:00+00:00","project":"alpha","prompts":{"reviewer":"r1","judge":"j1"},"bench_repository":"b","changes":[]}');
-
-        /** @var array{prompts: array{reviewer: string, judge: string}} $legacy */
-        $legacy = json_decode(new Filesystem()->readFile($path), true, flags: JSON_THROW_ON_ERROR);
-
-        self::assertSame('j1', BenchResultFile::verdictPromptHashOf($legacy['prompts']));
-    }
-
-    public function testANewResultFileYieldsItsVerdictPromptHashFromTheNewKey(): void
-    {
-        self::assertSame(hash('sha256', JudgePrompt::INSTRUCTIONS), BenchResultFile::verdictPromptHashOf($this->written([])['prompts']));
-    }
-
-    public function testAPromptsBlockWithNeitherKeyIsRejected(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-
-        BenchResultFile::verdictPromptHashOf(['reviewer' => 'r1']);
     }
 
     public function testTheResultFileIsNamedAfterTheMomentOfTheRunInUtc(): void
