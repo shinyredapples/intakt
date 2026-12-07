@@ -138,6 +138,7 @@ A refused slot is filled again only by a later `intakt:lanes:fill` (or a release
 Tests, on SQLite: `tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotReviewCapTest.php` covers a normal pick refused while two finished heads of other projects fill the cap, heads waiting for CI that do not hold it, an urgent task starting past a full cap with its slot marked, a second urgent task waiting, urgent work starting in place of a normal task, and the next urgent task starting once the marked slot is released.
 
 Also there: the same task claimed again by the older release, a claim of the older release in another slot ending the mark, also with a lower start id than the mark's, one for another project leaving it unless it takes the marked slot, a start of this release in another slot leaving it, and a refused slot filled once a head leaves.
+
 `tests/Core/Lanes/Infrastructure/BuildSlotsCaseInsensitiveMarkTest.php` rebuilds the project columns with `NOCASE` on SQLite and covers an older claim for a project that differs only in case, before and after the mark, and one for the marked project itself.
 
 The same file forces the orders where a head's CI finishes inside the pick (the claim rolls back with no start, or, with urgent work offered next, the same fill starts it past the cap).
