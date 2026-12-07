@@ -64,7 +64,11 @@ final readonly class ProbeRun
             return $this->snapshots->withSnapshotOf(
                 $forge,
                 $run->at->commit,
-                fn (string $snapshot): ProbeOutcome => $this->installFailureIn($snapshot, $lockFailure, $this->hiddenFor($repository, $snapshot)) ?? $this->placedAndRunIn($snapshot, $harness, $run, $this->hiddenFor($repository, $snapshot)),
+                function (string $snapshot) use ($repository, $harness, $run, $lockFailure): ProbeOutcome {
+                    $sandbox = $this->snapshots->sandboxOf($snapshot, $this->hiddenFor($repository, $snapshot));
+
+                    return $this->installFailureIn($sandbox, $lockFailure) ?? $this->placedAndRunIn($sandbox, $harness, $run);
+                },
             );
             // Boundary: turns any failure of the probe step into a broken path, so the caller records it instead of failing with it.
         } catch (Throwable $crash) {
@@ -129,18 +133,18 @@ final readonly class ProbeRun
             throw new ProbeSandboxRefused(sprintf('The snapshot at %s names no Git folder.', $snapshot));
         }
 
-        $folders = [$repository, dirname($match[1], 2), getenv('HOME'), getenv('COMPOSER_HOME'), self::INSTALL_FOLDER];
+        $folders = array_filter(
+            [$repository, dirname($match[1], 2), (string) getenv('HOME'), (string) getenv('COMPOSER_HOME'), self::INSTALL_FOLDER],
+            static fn (string $folder): bool => '' !== $folder && is_dir($folder),
+        );
 
-        return array_values(array_unique(array_filter(array_map(static fn (string|false $folder): string|false => is_string($folder) && '' !== $folder ? realpath($folder) : false, $folders), is_string(...))));
+        return array_values(array_unique(array_map(static fn (string $folder): string => (string) realpath($folder), $folders)));
     }
 
     // A composer that cannot run is the step's fault whatever the lock; a failed install is told apart by whose lock it used.
-    /**
-     * @param list<string> $hidden
-     */
-    private function installFailureIn(string $snapshot, ProbeState $lockFailure, array $hidden): ?ProbeOutcome
+    private function installFailureIn(ProbeSandbox $sandbox, ProbeState $lockFailure): ?ProbeOutcome
     {
-        $install = $this->snapshots->install($snapshot, $this->installSeconds, new ProbeSandbox($hidden, offline: false));
+        $install = $this->snapshots->installIn($sandbox, $this->installSeconds);
 
         return match ($install->end) {
             InstallEnd::Installed => null,
@@ -157,36 +161,32 @@ final readonly class ProbeRun
 
     /**
      * @param array<string, string> $harness
-     * @param list<string>          $hidden
      */
-    private function placedAndRunIn(string $snapshot, array $harness, RunProbe $run, array $hidden): ProbeOutcome
+    private function placedAndRunIn(ProbeSandbox $sandbox, array $harness, RunProbe $run): ProbeOutcome
     {
         $probe = $run->probe;
 
         foreach ([dirname(self::HARNESS[0]), ProbeFile::FOLDER] as $folder) {
-            if (!$this->snapshots->hasPlainFolder($snapshot, $folder)) {
+            if (!$this->snapshots->hasPlainFolder($sandbox->snapshot, $folder)) {
                 return ProbeOutcome::pathBroken(sprintf('The commit has a %s that is not a plain folder, so the probe cannot be placed in it.', $folder));
             }
         }
 
         foreach ($harness as $path => $content) {
-            $this->snapshots->place($snapshot, $path, $content);
+            $this->snapshots->place($sandbox->snapshot, $path, $content);
         }
 
-        $this->snapshots->place($snapshot, $probe->path(), $probe->content);
+        $this->snapshots->place($sandbox->snapshot, $probe->path(), $probe->content);
 
-        return $this->ranIn($snapshot, $run, $hidden);
+        return $this->ranIn($sandbox, $run);
     }
 
     // A probe stopped at its limit is the probe's outcome, not a crash, so its review learns it ran out of time and is charged the time it took.
-    /**
-     * @param list<string> $hidden
-     */
-    private function ranIn(string $snapshot, RunProbe $run, array $hidden): ProbeOutcome
+    private function ranIn(ProbeSandbox $sandbox, RunProbe $run): ProbeOutcome
     {
         $limit = $run->budget->limitFor($this->probeSeconds);
         $started = hrtime(true);
-        $process = $this->snapshots->run([...self::OUTPUT_AND_ERRORS, PHP_BINARY, self::HARNESS[1], $run->probe->path()], $snapshot, $limit, new ProbeSandbox($hidden, offline: true));
+        $process = $this->snapshots->runOfflineIn($sandbox, [...self::OUTPUT_AND_ERRORS, PHP_BINARY, self::HARNESS[1], $run->probe->path()], $limit);
         $seconds = (hrtime(true) - $started) / 1e9;
 
         if (!$process instanceof Process) {

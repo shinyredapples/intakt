@@ -55,28 +55,46 @@ final readonly class CommitSnapshots
         });
     }
 
-    // A sandbox that could not start is a composer that could not run, because that is the step's fault and never the commit's.
-    public function install(string $snapshot, int $seconds, ?ProbeSandbox $sandbox = null): ComposerInstall
+    public function install(string $snapshot, int $seconds): ComposerInstall
     {
-        $install = $this->run(self::INSTALL, $snapshot, $seconds, $sandbox);
-
-        return match (true) {
-            !$install instanceof Process => new ComposerInstall(InstallEnd::TimedOut, ''),
-            $sandbox instanceof ProbeSandbox && !ProbeSandbox::started($install) => new ComposerInstall(InstallEnd::CouldNotRun, 'the probe sandbox could not start: '.ProbeSandbox::errorOutputOf($install)),
-            in_array($install->getExitCode(), self::COULD_NOT_RUN, true) => new ComposerInstall(InstallEnd::CouldNotRun, ProbeSandbox::errorOutputOf($install)),
-            !$install->isSuccessful() => new ComposerInstall(InstallEnd::Failed, ProbeSandbox::errorOutputOf($install)),
-            default => new ComposerInstall(InstallEnd::Installed, ''),
-        };
+        return $this->installEnd($this->run(self::INSTALL, $snapshot, $seconds));
     }
 
-    // On a limit the process is killed at once, and in a sandbox that ends every process it started, because the sandbox's first process takes its namespace down with it.
+    /**
+     * @param list<string> $hidden
+     */
+    public function sandboxOf(string $snapshot, array $hidden): ProbeSandbox
+    {
+        return new ProbeSandbox($snapshot, $this->homeOf($snapshot), $hidden);
+    }
+
+    // A sandbox that could not start is a composer that could not run, because that is the step's fault and never the commit's.
+    public function installIn(ProbeSandbox $sandbox, int $seconds): ComposerInstall
+    {
+        $install = $this->run($sandbox->around(self::INSTALL), $sandbox->snapshot, $seconds);
+
+        if ($install instanceof Process && !ProbeSandbox::started($install)) {
+            return new ComposerInstall(InstallEnd::CouldNotRun, 'the probe sandbox could not start: '.ProbeSandbox::errorOutputOf($install));
+        }
+
+        return $this->installEnd($install);
+    }
+
+    // On a limit the sandbox's first process is killed at once, which takes its PID namespace and so every process the step started down with it.
     /**
      * @param list<string> $command
      */
-    public function run(array $command, string $snapshot, int $seconds, ?ProbeSandbox $sandbox = null): ?Process
+    public function runOfflineIn(ProbeSandbox $sandbox, array $command, int $seconds): ?Process
     {
-        $home = $this->homeOf($snapshot);
-        $process = new Process($sandbox?->around($command, $snapshot, $home) ?? $command, $snapshot, $this->environment($home), timeout: $seconds);
+        return $this->run($sandbox->offlineAround($command), $sandbox->snapshot, $seconds);
+    }
+
+    /**
+     * @param list<string> $command
+     */
+    public function run(array $command, string $snapshot, int $seconds): ?Process
+    {
+        $process = new Process($command, $snapshot, $this->environment($this->homeOf($snapshot)), timeout: $seconds);
 
         // A commit's own process that passes its limit is the commit's failure (null), so a commit that hangs cannot switch a check off with a crash.
         try {
@@ -110,6 +128,16 @@ final readonly class CommitSnapshots
         $filesystem = new Filesystem();
         $filesystem->remove($snapshot.'/'.$path);
         $filesystem->dumpFile($snapshot.'/'.$path, $content);
+    }
+
+    private function installEnd(?Process $install): ComposerInstall
+    {
+        return match (true) {
+            !$install instanceof Process => new ComposerInstall(InstallEnd::TimedOut, ''),
+            in_array($install->getExitCode(), self::COULD_NOT_RUN, true) => new ComposerInstall(InstallEnd::CouldNotRun, ProbeSandbox::errorOutputOf($install)),
+            !$install->isSuccessful() => new ComposerInstall(InstallEnd::Failed, ProbeSandbox::errorOutputOf($install)),
+            default => new ComposerInstall(InstallEnd::Installed, ''),
+        };
     }
 
     private function homeOf(string $snapshot): string

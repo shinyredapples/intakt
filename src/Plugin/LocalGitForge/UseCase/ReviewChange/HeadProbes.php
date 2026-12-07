@@ -28,8 +28,7 @@ final readonly class HeadProbes
     ) {
     }
 
-    // Read from whether the variable is left empty, not from isConfigured(), so a refused value still prints the review it failed instead of ending the command.
-    // At the head the review read, not the branch's head now, because a push during the review must not make the line describe another commit than the verdict.
+    // At the head the review read, so a push during the review cannot make the line describe another commit; read from isLeftEmpty(), not isConfigured(), so a refused value still prints the review.
     public function at(ReviewChangeInput $input, CommitId $head): ProbeAvailability
     {
         if ($this->engine->isLeftEmpty()) {

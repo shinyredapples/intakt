@@ -15,6 +15,8 @@ final readonly class ProbeSandbox
     // --mount-proc, because the host's /proc would hand over the folders of every process of the same user through their cwd and root links.
     private const array NAMESPACES = ['unshare', '--map-root-user', '--mount', '--pid', '--fork', '--kill-child', '--mount-proc'];
 
+    private const string WITHOUT_NETWORK = '--net';
+
     // The snapshot, the scratch home and the package cache are opened before anything is hidden and bound back from those descriptors, because they may lie inside a hidden folder; --no-canonicalize, because mount would otherwise resolve the descriptor to the path the hiding just covered.
     private const string SETUP = <<<'SH'
         set -e
@@ -41,10 +43,21 @@ final readonly class ProbeSandbox
      * @param list<string> $hidden
      */
     public function __construct(
+        public string $snapshot,
+        public string $home,
         private array $hidden,
-        // Only the probe's own run is offline, because the install fetches the commit's packages.
-        private bool $offline,
     ) {
+    }
+
+    // With the network, because the install fetches the commit's packages.
+    /**
+     * @param list<string> $command
+     *
+     * @return list<string>
+     */
+    public function around(array $command): array
+    {
+        return [...self::NAMESPACES, ...$this->setUpThen($command)];
     }
 
     /**
@@ -52,19 +65,9 @@ final readonly class ProbeSandbox
      *
      * @return list<string>
      */
-    public function around(array $command, string $snapshot, string $home): array
+    public function offlineAround(array $command): array
     {
-        $cache = getenv('COMPOSER_CACHE_DIR');
-
-        return [
-            ...self::NAMESPACES,
-            ...($this->offline ? ['--net'] : []),
-            'sh', '-c', self::SETUP, 'sh',
-            $snapshot, $home, false === $cache ? '' : $cache,
-            ...$this->hidden,
-            '--',
-            ...$command,
-        ];
+        return [...self::NAMESPACES, self::WITHOUT_NETWORK, ...$this->setUpThen($command)];
     }
 
     public static function started(Process $process): bool
@@ -78,5 +81,17 @@ final readonly class ProbeSandbox
         $errors = $process->getErrorOutput();
 
         return trim(self::started($process) ? substr($errors, strlen(self::READY) + 1) : $errors);
+    }
+
+    /**
+     * @param list<string> $command
+     *
+     * @return list<string>
+     */
+    private function setUpThen(array $command): array
+    {
+        $cache = getenv('COMPOSER_CACHE_DIR');
+
+        return ['sh', '-c', self::SETUP, 'sh', $this->snapshot, $this->home, false === $cache ? '' : $cache, ...$this->hidden, '--', ...$command];
     }
 }
