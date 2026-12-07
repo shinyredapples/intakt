@@ -89,7 +89,7 @@
 
 <section class="sgroup" id="notifications" aria-labelledby="g-notifications" tabindex="-1">
     <h2 id="g-notifications">Notifications</h2>
-    <p class="rule-note">{{ include('dashboard/components/icon.html.twig', {name: 'info', small: true}, with_context = false) }}<span>Intakt only notifies you about things that wait on you: an item waits on you if and only if only you can act on it, and every such item is notified. Everything else stays on the dashboard. This is not a setting.</span></p>
+    <p class="rule-note">{{ include('dashboard/components/icon.html.twig', {name: 'info', small: true}, with_context = false) }}<span>Intakt only notifies you about things that wait on you: an item waits on you if and only if only you can act on it. Today only a task handed over to you is pushed; other items that wait on you, such as outages, are listed under You. Everything else stays on the dashboard. This is not a setting.</span></p>
     <div class="srow" id="s-channels">
         <div class="txt"><span class="l">Where notices go</span><p class="d">A task handed over to you is pushed to your phone through Home Assistant when <code>HOME_ASSISTANT_URL</code>, <code>HOME_ASSISTANT_TOKEN</code> and <code>HOME_ASSISTANT_NOTIFY_SERVICE</code> are set; left empty, nothing is sent and the notice is recorded as not delivered. Every item that waits on you is listed under You. Other channels, quiet hours and the daily summary are not built yet.</p></div>
         {{ _self.value('Home Assistant', 'Set by variables') }}

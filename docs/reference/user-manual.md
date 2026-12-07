@@ -528,9 +528,9 @@ Intakt pushes a notice to your phone through Home Assistant when only you can ac
 - `HOME_ASSISTANT_TOKEN`: a long-lived access token from your Home Assistant profile.
 - `HOME_ASSISTANT_NOTIFY_SERVICE`: the notify service of your phone's companion app, for example `mobile_app_my_phone` (lowercase letters, digits and underscores).
 
-Run `php bin/console intakt:notifier:test` to send a test notice. It prints `delivered through home_assistant`, or `not delivered through home_assistant:` and the reason (a missing setting, Home Assistant not reached, or the HTTP status it answered) and fails.
+Run `php bin/console intakt:notifier:test` to send a test notice. It prints `delivered through home_assistant`, or `not delivered through home_assistant:` and the reason (a missing or malformed setting, Home Assistant not reached, or the HTTP status it answered, a redirect included) and fails. The reason never shows the token.
 
-Each notice is sent once per item and state: a hand-over run again sends none once one was delivered. Every attempt is a `notice_delivered` or `notice_delivery_failed` event (`php bin/console intakt:ledger:events`). A failed push never stops the hand-over; it is tried again only when the hand-over runs again. With the variables empty, nothing is sent and each notice is recorded as not delivered.
+Each notice is sent at most once per item and state: a hand-over run again sends none once one was delivered. Every attempt is a `notice_sending` event, followed by `notice_delivered` or `notice_delivery_failed` (`php bin/console intakt:ledger:events`). When the ledger cannot record the attempt, nothing is sent. A failed push never stops the hand-over; it is tried again only when the hand-over runs again. With the variables empty, nothing is sent and each notice is recorded as not delivered.
 
 ## Running the container image
 

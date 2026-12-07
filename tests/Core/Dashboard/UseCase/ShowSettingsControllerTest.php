@@ -118,7 +118,7 @@ final class ShowSettingsControllerTest extends DashboardPageTestCase
     {
         $group = $this->settings()->filter('#notifications');
 
-        self::assertSame('Intakt only notifies you about things that wait on you: an item waits on you if and only if only you can act on it, and every such item is notified. Everything else stays on the dashboard. This is not a setting.', $group->filter('.rule-note')->text());
+        self::assertSame('Intakt only notifies you about things that wait on you: an item waits on you if and only if only you can act on it. Today only a task handed over to you is pushed; other items that wait on you, such as outages, are listed under You. Everything else stays on the dashboard. This is not a setting.', $group->filter('.rule-note')->text());
         self::assertSame(['Home Assistant', 'Set by variables'], $this->shown($group, 'channels'));
     }
 
