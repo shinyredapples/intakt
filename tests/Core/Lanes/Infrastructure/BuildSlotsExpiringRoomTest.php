@@ -8,8 +8,10 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
+#[Group('persistence')]
 #[CoversClass(BuildSlots::class)]
 final class BuildSlotsExpiringRoomTest extends TestCase
 {

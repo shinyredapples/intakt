@@ -223,7 +223,7 @@ A claim whose write fails after the append (the task transition's flush, the slo
 
 `RolledBackClaim` clears an open entity manager and resets a closed one through the manager registry, as `DoctrineLedger` does. Otherwise the lift's record would stay in Doctrine's identity map and collide with the next ledger record, to which SQLite gives the same position.
 
-`LedgerOpenPullRequestCounts::of()` (behind `Contract\OpenPullRequestCounts`) returns `Contract\OpenPullRequests`: the limit configured now with the newest recorded count, so the project page shows "N of M open pull requests" (": new tasks wait" when held, then ", expiring room let a new task start past the limit" while the notice below holds) without a forge read, "not counted yet" before a fill counted, and "no limit" at 0.
+`LedgerOpenPullRequestCounts::of()` (behind `Contract\OpenPullRequestCounts`) returns `Contract\OpenPullRequests`: the limit configured now with the newest recorded count, so the project page shows "N of M open pull requests" (": new tasks wait" when held, then ", expiring room let a new task start past the limit" while the notice above holds) without a forge read, "not counted yet" before a fill counted, and "no limit" at 0.
 
 ## Tests
 

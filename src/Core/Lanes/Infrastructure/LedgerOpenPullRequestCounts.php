@@ -44,8 +44,20 @@ final readonly class LedgerOpenPullRequestCounts implements OpenPullRequestCount
         }
 
         $open = PayloadFields::of($newest)->number('open');
+        if (null === $open) {
+            return new OpenPullRequests($limit);
+        }
 
-        return null === $open ? new OpenPullRequests($limit) : new OpenPullRequests($limit, $open, $newest->recordedAt, $this->slots->startedOnExpiringRoomFor($project));
+        return new OpenPullRequests($limit, $open, $newest->recordedAt, $this->buildsOnExpiringRoomUnder($project, $newest));
+    }
+
+    // The slot marks and the count are two reads: a count recorded between them would pair a stale held count with a newer mark, so the notice needs the newest count to be the same before and after the slot read, and no notice is better than a wrong one.
+    private function buildsOnExpiringRoomUnder(string $project, RecordedEvent $counted): int
+    {
+        $builds = $this->slots->startedOnExpiringRoomFor($project);
+        $again = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadsInFlightCounted, $project);
+
+        return $again instanceof RecordedEvent && $again->id->equals($counted->id) ? $builds : 0;
     }
 
     // The build slots where the project sets no limit, because every slot may build for one project and a limit below them would leave builders idle.
