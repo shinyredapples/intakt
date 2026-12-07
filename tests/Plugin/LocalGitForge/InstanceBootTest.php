@@ -327,7 +327,7 @@ final class InstanceBootTest extends TestCase
         $this->bootWith($jobs, $head);
 
         foreach ($jobs->specs[0]->inputs as $input) {
-            self::assertStringStartsWith((string) realpath($this->inputs).'/boot-', $input->hostPath);
+            self::assertStringStartsWith(realpath($this->inputs).'/boot-', $input->hostPath);
         }
     }
 
