@@ -81,11 +81,11 @@ final readonly class BuildSlots
         );
     }
 
-    // A mark is live while its slot holds a task and no start row of the slot's project without a slot was written since: only the release before this one writes such a row (any claim of its own, in any slot), so its claim for the marked project ends the mark instead of letting it reproduce one, while its claims for other projects leave the mark in place.
+    // A mark is live while its slot holds a task of the marked start's project and no start row of that project without a slot was written since: only the release before this one writes such a row (any claim of its own, in any slot), so its claim for the marked project ends the mark instead of letting it reproduce one, while its claims for other projects leave the mark in place. The project is compared because that release does not clear the mark when it gives the slot to another project, whose count could match the one counted for the marked project.
     public function holdsABuildPastTheReviewCap(): bool
     {
         return false !== $this->connection->fetchOne(
-            'SELECT 1 FROM build_slot b WHERE b.task IS NOT NULL AND b.past_review_cap_start IS NOT NULL AND b.past_review_cap_older_starts = (SELECT COUNT(*) FROM build_start s WHERE s.slot IS NULL AND s.project = b.project)',
+            'SELECT 1 FROM build_slot b JOIN build_start m ON m.id = b.past_review_cap_start AND m.project = b.project WHERE b.task IS NOT NULL AND b.past_review_cap_older_starts = (SELECT COUNT(*) FROM build_start s WHERE s.slot IS NULL AND s.project = b.project)',
         );
     }
 

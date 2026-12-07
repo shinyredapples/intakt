@@ -300,6 +300,19 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
         self::assertTrue($this->marked());
     }
 
+    // The older release frees the marked slot and gives it to beta, whose count of start rows without a slot equals the one counted for alpha, so only the marked start's project tells the mark is stale.
+    public function testTheOlderReleaseGivingTheMarkedSlotToAnotherProjectEndsTheMarkAlsoWhenTheCountsMatch(): void
+    {
+        $this->queueFinished('gamma', '1');
+        $this->fill(1, $this->sourceOf(['alpha' => [7, TaskPriority::Urgent]]), 1);
+        new LaneTasks($this->manager())->record('beta', 8);
+
+        $this->connection()->executeStatement('UPDATE build_slot SET task = NULL, project = NULL, branch = NULL WHERE number = 1');
+        $this->connection()->executeStatement("UPDATE build_slot SET task = (SELECT id FROM lane_task WHERE project = 'beta'), project = 'beta', branch = 'beta-8' WHERE number = 1");
+
+        self::assertFalse($this->marked());
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
