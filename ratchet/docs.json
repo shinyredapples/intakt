@@ -84,7 +84,6 @@
       "a26e8d34f060b4c4": 195,
       "a8119f49eb8f4098": 537,
       "e4e4aee543ce04b4": 437,
-      "e69d841600f1e266": 386,
       "f03494e2f5a4467c": 92,
       "fe38cabcf23186b0": 878
     },
@@ -455,7 +454,6 @@
       "aa79ba12de3beab7": 103,
       "b3594cd8f5dd11ef": 81,
       "b6b329ef004e5492": 271,
-      "ddfc00ebb26b8d21": 133,
       "e508b9f4849efb16": 189
     },
     "docs/architecture/journey-check.md": {
@@ -2067,7 +2065,7 @@
     "docs/guide/how-intakt-works.md": 4438,
     "docs/guide/steering-intakt.md": 2380,
     "docs/guide/symfony-in-intakt.md": 2648,
-    "docs/guide/the-engine-room.md": 6147,
+    "docs/guide/the-engine-room.md": 6142,
     "docs/guide/the-journey-of-a-task.md": 5353,
     "docs/guide/why-isnt-anything-happening.md": 2943,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4955,
@@ -2075,7 +2073,6 @@
     "docs/guide/your-data.md": 1516,
     "docs/user/06-trends-and-status.md": 1664,
     "docs/user/08-when-something-goes-wrong.md": 2674,
-    "docs/user/09-running-it-for-a-team.md": 1503,
     "docs/user/README.md": 2462
   }
 }
