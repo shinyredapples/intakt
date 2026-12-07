@@ -780,13 +780,29 @@ final class GitHubWorkSourceTest extends KernelTestCase
         self::assertSame(NothingPicked::ListingIncomplete, $source->nextWork('alpha', WorkerState::Free)->nothing);
     }
 
+    // The edit lands after the urgent tasks' read and before the check's branch listing, which already shows the new body.
+    public function testAPullRequestEditedToCloseAnUrgentTaskAfterItsReadLetsNoUrgentTaskBePicked(): void
+    {
+        $this->branches->branchOf = [13 => 'feat/10-held'];
+        $this->reads->lists([Issues::task(7), Issues::task(8, ['intakt', 'priority:urgent']), Issues::task(10, ['intakt'], ['body' => 'Waits for #7']), Issues::pullRequest(12, ''), Issues::pullRequest(13, '')]);
+        $this->historyFailure = new ForgeReadFailed('GitHub answered 502 to a read of the history.');
+        $this->historyFailureOf = 13;
+        $this->branches->during = function (): void {
+            if (3 === $this->branches->reads) {
+                $this->editedBodies[12] = $this->branches->bodyOf[12] = 'Closes #8';
+            }
+        };
+
+        self::assertSame(NothingPicked::ListingIncomplete, $this->source()->nextWork('alpha', WorkerState::Free)->nothing);
+        self::assertContains('GitHub holds pull request #12 closing urgent task #8, which the read of the urgent tasks did not find, so that task is not known until the next listing.', array_map(static fn (array $record): mixed => $record[2]['reason'] ?? null, $this->logger->cleanLogs()));
+    }
+
     public function testAnotherPullRequestWithItsListedBodyStillLetsAnUrgentTaskBePickedPastAnUnreadableOne(): void
     {
         $this->branches->branchOf = [12 => 'feat/10-held'];
         $this->reads->lists([Issues::task(7), Issues::task(8, ['intakt', 'priority:urgent']), Issues::task(10, ['intakt'], ['body' => 'Waits for #7']), Issues::pullRequest(12, ''), Issues::pullRequest(14, 'Closes #7')]);
         $this->historyFailure = new ForgeReadFailed('GitHub answered 502 to a read of the history.');
         $this->historyFailureOf = 12;
-        $this->historiesRead = [];
 
         $pick = $this->source()->nextWork('alpha', WorkerState::Free);
 
