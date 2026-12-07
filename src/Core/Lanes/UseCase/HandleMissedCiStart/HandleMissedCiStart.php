@@ -70,6 +70,17 @@ final readonly class HandleMissedCiStart
         }
     }
 
+    private function stateOf(ReviewLaneHead $queued): ?BranchChangeState
+    {
+        try {
+            return $this->forge->stateOf($queued->project, new ChangeId($queued->change));
+        } catch (ChangeNotFound|ForgeReadFailed|ForgeRateLimited $failure) {
+            $this->logger->warning('Could not read the pull request of a head whose CI never started.', ['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head, 'reason' => $failure->getMessage()]);
+
+            return null;
+        }
+    }
+
     private function handedOverAfterRead(NoRunsLook $look, ?BranchChangeState $state): bool
     {
         $cause = $state->value ?? (MissedCiStart::givesUpReading($look->head, $look->at) ? self::UNREAD : null);
@@ -91,17 +102,6 @@ final readonly class HandleMissedCiStart
         }
 
         return $recorded->succeeded();
-    }
-
-    private function stateOf(ReviewLaneHead $queued): ?BranchChangeState
-    {
-        try {
-            return $this->forge->stateOf($queued->project, new ChangeId($queued->change));
-        } catch (ChangeNotFound|ForgeReadFailed|ForgeRateLimited $failure) {
-            $this->logger->warning('Could not read the pull request of a head whose CI never started.', ['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head, 'reason' => $failure->getMessage()]);
-
-            return null;
-        }
     }
 
     // A failed nudge still counts as the one nudge, because GitHub may have closed the pull request before the reopen failed, and a second close would not help; the hand-over follows on its time.

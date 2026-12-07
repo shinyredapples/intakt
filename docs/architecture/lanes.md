@@ -359,7 +359,9 @@ A record the ledger refuses is logged and rolls the write back, and so does an e
 
 Nothing calls the step outside its tests yet, as for the admission step (#4475).
 
-**Picking up a handed-over head.** `intakt:lanes:handed-over` (`UseCase\ReturnHandedOverHead\HandedOverHeadsCommand`) lists the rows `handedOver()` gives: every head with `handed_over_at` set, oldest hand-over first, with project, change, head and hand-over time. With `<project> <change>` it calls `returnHandedOver(project, change, now)`, which empties `handed_over_at`, `no_runs_since` and `ci_nudged_at` and sets `look_again_at` to now, only while the head is handed over. The head is then due at once and gets a fresh ten minutes, one read and one nudge. A head not handed over, or a project without a change, fails with an error and changes nothing.
+**Picking up a handed-over head.** `intakt:lanes:handed-over` (`UseCase\ReturnHandedOverHead\HandedOverHeadsCommand`) lists the rows `handedOver()` gives: every head with `handed_over_at` set, oldest hand-over first, with project, change, head and hand-over time.
+
+With `<project> <change>` it calls `returnHandedOver(project, change, now)`, which empties `handed_over_at`, `no_runs_since` and `ci_nudged_at` and sets `look_again_at` to now, only while the head is handed over. The head is then due at once and gets a fresh ten minutes, one read and one nudge. A head not handed over, or a project without a change, fails with an error and changes nothing.
 
 Nothing notifies the Maintainer: the notice and Needs-you item come with the other hand-overs (T67).
 
@@ -371,7 +373,9 @@ A failed read is read again next look, at 29:59 too, and handed over as `unread`
 
 Also there: a refused record is handed over next look; an exception before the record leaves the head due; the install's Doctrine ledger commits with the hand-over; a handed-over head is not taken for review from an earlier read.
 
-Also there, by forced order: two turns that read the head before either wrote read and nudge once; an older look whose read a newer `Pending` look overtook neither hands over nor reads and nudges; a newer `Pending` look during the pull request's read stops the older look's nudge; a merged hand-over cut off by an exception is handed over as merged next look; a new head after a hand-over is queued with empty times.
+Also there, by forced order: two turns that read the head before either wrote read and nudge once; an older look whose read a newer `Pending` look overtook neither hands over nor reads and nudges.
+
+Also by forced order: a newer `Pending` look during the pull request's read stops the older look's nudge; a merged hand-over cut off by an exception is handed over as merged next look; a new head after a hand-over is queued with empty times.
 
 The command's tests, on SQLite: `tests/Core/Lanes/UseCase/ReturnHandedOverHead/HandedOverHeadsCommandTest.php`. Only handed-over heads are listed, an empty list says so, a head put back is due at once with empty missed-start times, and a queued head, another project's change, an unknown change or a missing change is refused.
 
