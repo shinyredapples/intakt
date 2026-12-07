@@ -387,6 +387,11 @@ final class DashboardLedger implements Ledger
         $this->recordHandOver(['project' => 'alpha', 'task' => (string) $task, 'cause' => $cause], 'task-hand-over-2', new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
     }
 
+    public function completeHandOver(string $key): void
+    {
+        $this->recorded[] = new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::HandOverCompleted, json_encode(['project' => 'alpha', 'task' => '7'], JSON_THROW_ON_ERROR), $key), new DateTimeImmutable('2026-10-28T12:05:00+00:00'));
+    }
+
     public function handOverTaskAt(string $project, int $task, DateTimeImmutable $at): void
     {
         $this->recordHandOver(['project' => $project, 'task' => (string) $task, 'cause' => 'review_cycles'], 'task-hand-over-1', $at);
