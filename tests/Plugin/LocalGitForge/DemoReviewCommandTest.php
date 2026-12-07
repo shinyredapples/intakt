@@ -15,8 +15,10 @@ use Intakt\Core\Review\Contract\ChangeReview;
 use Intakt\Core\Review\Contract\ChangeReviewRequest;
 use Intakt\Core\Review\Contract\ChangeReviews;
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\DemoProviderBusy;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\ModelNames;
 use Intakt\Core\Review\Contract\Panel;
 use Intakt\Core\Review\Contract\PanelNotConfigured;
 use Intakt\Core\Review\Contract\PanelReviewer;
@@ -24,6 +26,7 @@ use Intakt\Core\Review\Contract\Panels;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReviewerModel;
+use Intakt\Core\Review\Contract\ReviewerOutcome;
 use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Review\Contract\RoundTokens;
 use Intakt\Core\Review\Contract\SampleChange;
@@ -71,6 +74,8 @@ use Symfony\Component\Routing\RouteCollection;
 #[UsesClass(RoundTokens::class)]
 #[UsesClass(Cost::class)]
 #[UsesClass(TokenFigures::class)]
+#[UsesClass(ReviewerOutcome::class)]
+#[UsesClass(ModelNames::class)]
 final class DemoReviewCommandTest extends TestCase
 {
     private const string ROUND = '0192a000-0000-7000-8000-000000000000';
@@ -176,6 +181,31 @@ final class DemoReviewCommandTest extends TestCase
         self::assertStringNotContainsString('Open the review', $tester->getDisplay());
     }
 
+    public function testADemoReviewWhoseReviewerWasRateLimitedFailsWithTheProviderBusyMessage(): void
+    {
+        $tester = $this->whenTheDemoRuns($this->reviewing(Decision::Blocked, DemoProviderBusy::REASON));
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString(DemoReviewCommand::PROVIDER_BUSY, implode(' ', array_map(trim(...), $this->lines($tester))));
+    }
+
+    public function testADemoReviewWhoseReviewerWasRateLimitedPrintsNoVerdictAddressOrMcpLine(): void
+    {
+        $display = $this->whenTheDemoRuns($this->reviewing(Decision::Blocked, DemoProviderBusy::REASON))->getDisplay();
+
+        self::assertStringNotContainsString('blocked (', $display);
+        self::assertStringNotContainsString('Open the review', $display);
+        self::assertStringNotContainsString('claude mcp add', $display);
+    }
+
+    public function testADemoReviewerThatFailedForAnotherReasonKeepsTheReviewExitCode(): void
+    {
+        $tester = $this->whenTheDemoRuns($this->reviewing(Decision::Blocked, 'the provider rejected the key'));
+
+        self::assertSame(ReviewExit::Blocked->value, $tester->getStatusCode());
+        self::assertStringNotContainsString('provider is busy', $tester->getDisplay());
+    }
+
     protected function setUp(): void
     {
         $this->sample = new TemporaryRepository();
@@ -190,20 +220,22 @@ final class DemoReviewCommandTest extends TestCase
         $this->sample->remove();
     }
 
-    private function reviewing(Decision $decision): ChangeReviews
+    private function reviewing(Decision $decision, ?string $failure = null): ChangeReviews
     {
         $reviews = self::createStub(ChangeReviews::class);
-        $reviews->method('review')->willReturn($this->outcome($decision));
+        $reviews->method('review')->willReturn($this->outcome($decision, $failure));
 
         return $reviews;
     }
 
-    private function outcome(Decision $decision): ChangeReview
+    private function outcome(Decision $decision, ?string $failure = null): ChangeReview
     {
         $finding = new Finding('F1', Severity::P1, 'src/Shipping.php', 1, null, 'Missing check.', FixableBy::Builder, false, null, null);
         $verdicts = [new PanelVerdict(Tier::Strong, new Verdict($decision, [$finding], [], []))];
+        $tokens = RoundTokens::of(1, new TokenFigures(100, 0, 0, 0, 20));
+        $reviewers = null === $failure ? [] : [new ReviewerOutcome('correctness', Tier::Strong, null, $failure, $tokens, null, new ModelNames())];
 
-        return new ChangeReview(self::ROUND, 1, $decision, $verdicts, [$finding], RoundTokens::of(1, new TokenFigures(100, 0, 0, 0, 20)), Cost::inUsd(0.00014));
+        return new ChangeReview(self::ROUND, 1, $decision, $verdicts, [$finding], $tokens, Cost::inUsd(0.00014), reviewers: $reviewers);
     }
 
     private function whenTheDemoRuns(ChangeReviews $reviews, string $ownerToken = 'demo-token', ?Panels $panels = null): CommandTester
