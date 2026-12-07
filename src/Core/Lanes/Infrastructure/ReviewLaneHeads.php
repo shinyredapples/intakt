@@ -132,6 +132,16 @@ final readonly class ReviewLaneHeads
         );
     }
 
+    // Asked again after the pull request was read, because a later look may have found the run start while the forge answered, and that look decides; a look starting during the nudge itself is not seen.
+    public function isLatestLook(ReviewLaneHead $queued, int $look): bool
+    {
+        return false !== $this->connection()->fetchOne(
+            'SELECT 1 FROM review_lane_head WHERE id = ? AND looks = ?',
+            [$queued->id, $look],
+            [UuidType::NAME, Types::INTEGER],
+        );
+    }
+
     // Given back only while it is still this turn's claim, because a read that failed is no read, and the next turn reads again.
     public function releaseNudge(ReviewLaneHead $queued, DateTimeImmutable $claimedAt): void
     {

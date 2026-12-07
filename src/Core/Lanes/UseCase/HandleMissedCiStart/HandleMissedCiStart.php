@@ -46,24 +46,35 @@ final readonly class HandleMissedCiStart
         };
     }
 
-    // The read is claimed before it is made, so a crash after the nudge never lets a later turn nudge again. A read that failed, or a hand-over that did not happen, gives the claim back, so the next look reads again and hands over with the cause it reads, not as nothing_started after a nudge that never came.
+    // The read is claimed before it is made, so a crash after the nudge never lets a later turn nudge again. A read that failed, a look overtaken during the read, or a hand-over that did not happen or threw gives the claim back (in finally), so the next look reads again and hands over with the cause it reads, not as nothing_started after a nudge that never came.
     private function readOnce(NoRunsLook $look): void
     {
         if (!$this->heads->claimNudge($look->head, $look->number, $look->at)) {
             return;
         }
 
-        $state = $this->stateOf($look->head);
-        if (BranchChangeState::Open === $state) {
+        $state = null;
+        $kept = false;
+
+        try {
+            $state = $this->stateOf($look->head);
+            $kept = BranchChangeState::Open === $state ? $this->heads->isLatestLook($look->head, $look->number) : $this->handedOverAfterRead($look, $state);
+        } finally {
+            if (!$kept) {
+                $this->heads->releaseNudge($look->head, $look->at);
+            }
+        }
+
+        if ($kept && BranchChangeState::Open === $state) {
             $this->nudge($look->head);
-
-            return;
         }
+    }
 
+    private function handedOverAfterRead(NoRunsLook $look, ?BranchChangeState $state): bool
+    {
         $cause = $state->value ?? (MissedCiStart::givesUpReading($look->head, $look->at) ? self::UNREAD : null);
-        if (null === $cause || !$this->handOver($look, $cause)) {
-            $this->heads->releaseNudge($look->head, $look->at);
-        }
+
+        return null !== $cause && $this->handOver($look, $cause);
     }
 
     private function handOver(NoRunsLook $look, string $cause): bool

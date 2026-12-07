@@ -215,6 +215,47 @@ final class HandleMissedCiStartTest extends KernelTestCase
         self::assertSame([null, 1], [$this->queued()->handedOverAt, count($this->heads()->due($this->clock->now()))]);
     }
 
+    public function testAMergedHandOverCutOffBeforeItsRecordIsHandedOverAsMergedOnTheNextLook(): void
+    {
+        $this->pull->state = BranchChangeState::Merged;
+        $this->queue();
+        $this->lookAt('runs_none.json');
+        $this->clock->sleep(600);
+        $head = $this->queued();
+        $number = $this->heads()->startLook($head);
+        self::assertIsInt($number);
+        $ledger = self::createStub(Ledger::class);
+        $ledger->method('append')->willThrowException(new RuntimeException('Interrupted before the ledger insert.'));
+
+        try {
+            new HandleMissedCiStart($this->pull, $this->heads(), $ledger, new NullLogger())(new NoRunsLook($head, $number, $this->clock->now()));
+            self::fail('The interruption was swallowed.');
+        } catch (RuntimeException) {
+            $cutOff = $this->queued()->ciNudgedAt;
+        }
+
+        $this->clock->sleep(60);
+        $this->lookAt('runs_none.json');
+
+        self::assertSame([null, ['merged'], '10:11:00'], [$cutOff, array_column($this->ledger->payloads(), 'cause'), $this->queued()->handedOverAt?->format('H:i:s')]);
+    }
+
+    // The newer look runs whole inside the older look's read of the pull request, after the older look claimed the read, because that is the order in which the older look could close and reopen a pull request whose run the newer look saw.
+    public function testAnOlderLookDoesNotNudgeWhenALaterLookFoundPendingWhileItReadThePullRequest(): void
+    {
+        $this->queue();
+        $this->lookAt('runs_none.json');
+        $this->clock->sleep(600);
+        $read = $this->queued();
+        $this->pull->duringRead = function () use ($read): void {
+            $this->lookAtThe($read, 'runs_in_progress.json');
+        };
+
+        $look = $this->lookAtThe($read, 'runs_none.json');
+
+        self::assertSame([HeadLook::NoRuns, ['read alpha '.self::CHANGE], null, 0], [$look, $this->pull->calls, $this->queued()->ciNudgedAt, $this->ledger->count()]);
+    }
+
     public function testAPullRequestUnreadForThirtyMinutesWithoutRunsIsHandedOverAsUnread(): void
     {
         $this->queue();
