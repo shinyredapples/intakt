@@ -79,7 +79,7 @@ final readonly class BuildSlots
     {
         $marked = $this->connection->fetchAllAssociative('SELECT number, task FROM build_slot WHERE on_expiring_room = ? AND task IS NOT NULL AND project = ? ORDER BY number', [true, $project], [Types::BOOLEAN, Types::STRING]);
 
-        return array_map(static fn (array $row): string => sprintf('%d:%d', is_numeric($row['number']) ? (int) $row['number'] : 0, is_numeric($row['task']) ? (int) $row['task'] : 0), $marked);
+        return array_map(static fn (array $row): string => sprintf('%d:%s', is_numeric($row['number']) ? (int) $row['number'] : 0, is_scalar($row['task']) ? bin2hex((string) $row['task']) : ''), $marked);
     }
 
     // Frees the slot only while it holds this task, so a release delivered again after the slot took its next task leaves that task in place. The task's id is read by the statement itself, so this write can be the first statement of its transaction, as the claim is.
