@@ -26,6 +26,7 @@ use Intakt\Tests\Core\Git\TemporaryRepository;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(BootHarnessHandler::class)]
 #[CoversClass(BootHarnessAtMainHandler::class)]
@@ -55,17 +56,17 @@ final class BootHeadHandlersTest extends TestCase
 
     public function testBootingTheHarnessBootsACommitWithTheHarnessItCarries(): void
     {
-        $outcome = new BootHarnessHandler(new InstanceBoot())(new BootHarness($this->head));
+        $outcome = new BootHarnessHandler($this->boot(RecordingBootJobs::booted('{"status":"ready"}')))(new BootHarness($this->head));
 
         self::assertSame(BootState::Booted, $outcome->state);
     }
 
     public function testBootingAtMainBootsTheHeadWithMainsHarness(): void
     {
-        $outcome = new BootHarnessAtMainHandler(new InstanceBoot())(new BootHarnessAtMain($this->head, $this->main));
+        $outcome = new BootHarnessAtMainHandler($this->boot($jobs = RecordingBootJobs::booted('{"status":"ready"}')))(new BootHarnessAtMain($this->head, $this->main));
 
-        self::assertSame(BootState::Failed, $outcome->state);
-        self::assertSame('main harness', $outcome->reason);
+        self::assertSame(BootState::Booted, $outcome->state);
+        self::assertSame([self::FAILING], $jobs->harnesses);
     }
 
     public function testTheMainCommitIsTheCommitTheBaseBranchPointsAt(): void
@@ -86,6 +87,12 @@ final class BootHeadHandlersTest extends TestCase
 
     protected function tearDown(): void
     {
+        new Filesystem()->remove($this->repository->path.'-inputs');
         $this->repository->remove();
+    }
+
+    private function boot(RecordingBootJobs $jobs): InstanceBoot
+    {
+        return new InstanceBoot($jobs, new Filesystem(), 'registry.example/boot:1', dirname(__DIR__, 3).'/docker/job/boot.sh', $this->repository->path.'-inputs');
     }
 }
