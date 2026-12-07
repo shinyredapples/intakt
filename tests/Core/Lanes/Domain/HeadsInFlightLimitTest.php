@@ -87,4 +87,47 @@ final class HeadsInFlightLimitTest extends TestCase
 
         new HeadsInFlightLimit(2)->admitsABuildBeside(-1);
     }
+
+    public function testExpiringRoomAboveOneTypicalBuildLiftsTheLimitWithNoBuildPastIt(): void
+    {
+        self::assertTrue(new HeadsInFlightLimit(2)->isLiftedBy(1.01, 2, 0));
+    }
+
+    public function testExpiringRoomOfExactlyOneTypicalBuildLeavesTheLimitInPlace(): void
+    {
+        self::assertFalse(new HeadsInFlightLimit(2)->isLiftedBy(1.0, 2, 0));
+    }
+
+    public function testAnUnknownExpiringRoomLeavesTheLimitInPlace(): void
+    {
+        self::assertFalse(new HeadsInFlightLimit(2)->isLiftedBy(null, 2, 0));
+    }
+
+    public function testEachPullRequestOpenPastTheLimitAsksOneMoreTypicalBuildOfRoom(): void
+    {
+        $limit = new HeadsInFlightLimit(2);
+
+        self::assertSame([false, true], [$limit->isLiftedBy(2.0, 3, 0), $limit->isLiftedBy(2.01, 3, 0)]);
+    }
+
+    public function testEachRunningFreshBuildAtTheLimitAsksOneMoreTypicalBuildOfRoom(): void
+    {
+        $limit = new HeadsInFlightLimit(2);
+
+        self::assertSame([false, true], [$limit->isLiftedBy(3.0, 2, 2), $limit->isLiftedBy(3.01, 2, 2)]);
+    }
+
+    public function testANegativeCountOfRunningFreshBuildsIsRefused(): void
+    {
+        $this->expectException(HeadsInFlightCountMustNotBeNegative::class);
+
+        new HeadsInFlightLimit(2)->isLiftedBy(5.0, 2, -1);
+    }
+
+    public function testANegativeCountOfOpenPullRequestsIsRefusedWhenAskingForTheLift(): void
+    {
+        $this->expectException(HeadsInFlightCountMustNotBeNegative::class);
+
+        new HeadsInFlightLimit(2)->isLiftedBy(5.0, -1, 0);
+    }
 }

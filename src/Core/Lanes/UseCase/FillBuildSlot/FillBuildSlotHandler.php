@@ -134,18 +134,18 @@ final readonly class FillBuildSlotHandler
             $firstPicks[$project] = $this->workSource->nextWork($project, WorkerState::Free, $passedOver[$project])->task;
         }
 
-        return new Walk($slot, $order, $firstPicks, $passedOver, $this->openPullRequestsCounted());
+        return new Walk($slot, $order, $firstPicks, $passedOver, $this->openPullRequestsCounted($slot));
     }
 
     // Counted after every pick, so a pull request opened while a later contender was asked still holds the new task it brings to the limit. Every configured project is counted, a weekly share of 0 or a limit of 0 too, whatever it offers, because the project page shows the newest count and would otherwise keep showing none or an old total.
     /**
      * @return array<int|string, bool>
      */
-    private function openPullRequestsCounted(): array
+    private function openPullRequestsCounted(int $slot): array
     {
         $heldAtTheLimit = [];
         foreach (array_map(strval(...), array_keys($this->shares)) as $project) {
-            $heldAtTheLimit[$project] = $this->headsInFlight->holdsNewTasksOf($project);
+            $heldAtTheLimit[$project] = $this->headsInFlight->holdsNewTasksOf($project, $this->slots->freshBuildsBeside($project, $slot));
         }
 
         return $heldAtTheLimit;
@@ -165,6 +165,7 @@ final readonly class FillBuildSlotHandler
             Claim::Taken === $claim => [],
             Claim::Outranked === $claim => $walk->contenders,
             Claim::CapFull === $claim => [],
+            Claim::AtTheLimit === $claim => $walk->without($project),
         };
     }
 
@@ -203,7 +204,7 @@ final readonly class FillBuildSlotHandler
             return false;
         }
 
-        return $walk->holdsNewTasksOf($project) || (!$walk->countedLast($project) && $this->headsInFlight->stillHoldsNewTasksOf($project));
+        return $walk->holdsNewTasksOf($project) || (!$walk->countedLast($project) && $this->headsInFlight->stillHoldsNewTasksOf($project, $this->slots->freshBuildsBeside($project, $walk->slot)));
     }
 
     // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal.
@@ -241,6 +242,10 @@ final readonly class FillBuildSlotHandler
 
         if (!$laneTask instanceof LaneTask || !$this->laneTask->can($laneTask, LaneTaskTransition::Start->value)) {
             return Claim::Lost;
+        }
+
+        if (HeadsInFlightCheck::startsANewTask($task) && !$this->headsInFlight->admitsUnderTheLock($fill->project, $this->slots->freshBuildsBeside($fill->project, $fill->slot))) {
+            return Claim::AtTheLimit;
         }
 
         if (!$this->confirmStillFurthestBehind($fill->project, $walk->admitting($task))) {

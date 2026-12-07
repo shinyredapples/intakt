@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Budget\Contract\ExpiringRoom;
 use Intakt\Core\Lanes\Contract\OpenPullRequests;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
@@ -85,6 +86,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
     private int $slots = 2;
     /** @var array<int|string, int> */
     private array $shares = ['demo' => 100];
+    private ?float $room = null;
 
     public function testAtTheLimitAFreeSlotWithOnlyNewTasksReadyStartsNothingAndRecordsTheLimitAsTheReason(): void
     {
@@ -291,6 +293,113 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         self::assertSame(['alpha', 'beta', 'alpha'], $this->counted);
     }
 
+    public function testAtTheLimitWithExpiringRoomAboveOneTypicalBuildANewTaskStarts(): void
+    {
+        $this->room = 1.5;
+
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 2]), ['demo' => 2]);
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame(['{"project":"demo","open":2,"limit":2,"held":true}', '{"project":"demo","open":2,"limit":2,"held":true,"started_on_expiring_room":true}'], $this->recordedCounts());
+        self::assertSame([['info', 'Expiring room lets a new task of project {project} start: {open} open pull requests reach its limit of {limit}.', ['project' => 'demo', 'open' => 2, 'limit' => 2]]], $this->logger->cleanLogs());
+    }
+
+    public function testAtTheLimitWithExpiringRoomOfOneTypicalBuildNoNewTaskStarts(): void
+    {
+        $this->room = 1.0;
+
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 2]), ['demo' => 2]);
+
+        self::assertSame([[], ['unseen']], [$this->heldBySlots(), $this->placesOf(7)]);
+        self::assertSame([['info', 'No new task of project {project} starts: {open} open pull requests reach its limit of {limit}.', ['project' => 'demo', 'open' => 2, 'limit' => 2]]], $this->logger->cleanLogs());
+    }
+
+    public function testAtTheLimitWithExpiringRoomUnknownNoNewTaskStarts(): void
+    {
+        $this->room = null;
+
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 2]), ['demo' => 2]);
+
+        self::assertSame([[], ['unseen']], [$this->heldBySlots(), $this->placesOf(7)]);
+        self::assertCount(1, $this->logger->cleanLogs());
+    }
+
+    public function testExpiringRoomNeverStartsANewTaskWhoseOpenPullRequestsCouldNotBeCounted(): void
+    {
+        $this->room = 9.0;
+
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => null]), ['demo' => 2]);
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertCount(1, $this->logger->cleanLogs());
+    }
+
+    public function testAFreshBuildStartedPastTheLimitHoldsTheNextUntilTheRoomCoversTwoTypicalBuilds(): void
+    {
+        $this->room = 2.0;
+        $source = $this->source(['demo' => [$this->fresh(7), $this->fresh(8)]], ['demo' => 2]);
+
+        $this->fill(1, $source, ['demo' => 2]);
+        $this->fill(2, $source, ['demo' => 2]);
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame(['building', 'unseen'], $this->placesOf(7, 8));
+    }
+
+    public function testTwoFreshBuildsStartPastTheLimitWhenTheRoomIsAboveTwoTypicalBuilds(): void
+    {
+        $this->room = 2.5;
+        $source = $this->source(['demo' => [$this->fresh(7), $this->fresh(8)]], ['demo' => 2]);
+
+        $this->fill(1, $source, ['demo' => 2]);
+        $this->fill(2, $source, ['demo' => 2]);
+
+        self::assertEquals([7, 8], $this->heldBySlots());
+    }
+
+    // Slot 1 starts its build past the limit while slot 2 counts the open pull requests, after slot 2 read the running builds, because that is the gap two walks that both saw room for one build land in.
+    public function testABuildStartedPastTheLimitDuringAnotherSlotsWalkHoldsThatSlotsNewTaskAtItsClaim(): void
+    {
+        $this->room = 1.5;
+        $plain = $this->source(['demo' => [$this->fresh(7), $this->fresh(8)]], ['demo' => 2]);
+        $startTheOtherSlot = true;
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static fn (string $project, WorkerState $worker, PassedOverTasks $passedOver): WorkPick => $plain->nextWork($project, $worker, $passedOver));
+        $source->method('openPullRequestCount')->willReturnCallback(function () use ($plain, &$startTheOtherSlot): int {
+            if ($startTheOtherSlot) {
+                $startTheOtherSlot = false;
+                $this->fill(1, $plain, ['demo' => 2]);
+            }
+
+            return 2;
+        });
+
+        $this->fill(2, $source, ['demo' => 2]);
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame(['building', 'waiting'], $this->placesOf(7, 8));
+    }
+
+    public function testAReworkStartedAtTheLimitDoesNotSpendTheExpiringRoom(): void
+    {
+        $this->room = 1.5;
+        $source = $this->source(['demo' => [$this->onPullRequest(7, 12), $this->fresh(8)]], ['demo' => 2]);
+
+        $this->fill(1, $source, ['demo' => 2]);
+        $this->fill(2, $source, ['demo' => 2]);
+
+        self::assertEquals([7, 8], $this->heldBySlots());
+    }
+
+    public function testTheNewestCountSaysWhenExpiringRoomStartedANewTask(): void
+    {
+        $this->room = 1.5;
+
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 2]), ['demo' => 2]);
+
+        self::assertTrue($this->counts(['demo' => 2], 2)->of('demo')->startedOnExpiringRoom);
+    }
+
     public function testTheProjectPageReadsTheNewestCountAgainstTheLimitConfiguredNow(): void
     {
         $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 1]), ['demo' => 2]);
@@ -365,8 +474,16 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
             $this->shares,
             new MockClock(self::WEDNESDAY.' UTC'),
             new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger()),
-            new HeadsInFlightCheck($source, $this->counts($limits, $this->slots), $this->logger),
+            new HeadsInFlightCheck($source, $this->counts($limits, $this->slots), $this->expiringRoom(), $this->logger),
         )(new FillBuildSlot('demo', $slot));
+    }
+
+    private function expiringRoom(): ExpiringRoom
+    {
+        $room = self::createStub(ExpiringRoom::class);
+        $room->method('inTypicalBuilds')->willReturn($this->room);
+
+        return $room;
     }
 
     /**

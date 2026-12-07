@@ -8,6 +8,7 @@ use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Budget\Contract\ExpiringRoom;
 use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
@@ -26,10 +27,12 @@ use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
+use Intakt\Core\Lanes\Infrastructure\LedgerOpenPullRequestCounts;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\HeadsInFlightCheck;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Walk;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -42,6 +45,7 @@ use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -58,6 +62,8 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[UsesClass(HeadWait::class)]
 #[UsesClass(ReviewLaneHead::class)]
 #[UsesClass(PushedHead::class)]
+#[UsesClass(HeadsInFlightCheck::class)]
+#[UsesClass(LedgerOpenPullRequestCounts::class)]
 #[UsesClass(Walk::class)]
 #[UsesClass(ProjectsWithAShare::class)]
 #[UsesClass(Task::class)]
@@ -93,6 +99,21 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
 
         self::assertSame([[], 0], [$this->heldBySlots(), $this->buildStarts()]);
         self::assertSame([['info', 'A build slot stays free while the review cap is full.', ['slot' => 1, 'review_cap' => 2, 'heads_in_flight' => 2]]], $this->log->cleanLogs());
+    }
+
+    public function testExpiringRoomNeverLiftsAFullReviewCapOfAProjectAtItsInFlightLimit(): void
+    {
+        $this->queueFinished('alpha', '1');
+        $source = $this->createMock(WorkSource::class);
+        $source->expects(self::never())->method('nextWork');
+        $room = $this->createMock(ExpiringRoom::class);
+        $room->expects(self::never())->method('inTypicalBuilds');
+        $atTheLimit = new HeadsInFlightCheck($source, new LedgerOpenPullRequestCounts(new InMemoryLedger(), $this->log, ['alpha' => 1], 2), $room, $this->log);
+
+        $this->handler($source, 1, $atTheLimit)(new FillBuildSlot('alpha', 1));
+
+        self::assertSame([[], 0], [$this->heldBySlots(), $this->buildStarts()]);
+        self::assertCount(1, $this->log->cleanLogs());
     }
 
     public function testHeadsWaitingForCiDoNotHoldAFillAtTheReviewCap(): void
@@ -155,7 +176,12 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
 
     private function fill(int $slot, WorkSource $source, int $cap): void
     {
-        new FillBuildSlotHandler(
+        $this->handler($source, $cap, HeadsInFlightChecks::off($source, ['alpha' => 100]))(new FillBuildSlot('alpha', $slot));
+    }
+
+    private function handler(WorkSource $source, int $cap, HeadsInFlightCheck $headsInFlight): FillBuildSlotHandler
+    {
+        return new FillBuildSlotHandler(
             $source,
             new BuildSlots($this->connection()),
             new LaneTasks($this->manager()),
@@ -166,8 +192,8 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
             ['alpha' => 100],
             new MockClock(self::WEDNESDAY),
             new ReviewCapAdmission($this->heads(), $cap, $this->log),
-            HeadsInFlightChecks::off($source, ['alpha' => 100]),
-        )(new FillBuildSlot('alpha', $slot));
+            $headsInFlight,
+        );
     }
 
     /**

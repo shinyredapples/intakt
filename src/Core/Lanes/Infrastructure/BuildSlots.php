@@ -95,6 +95,18 @@ final readonly class BuildSlots
         return is_numeric($number) ? (int) $number : null;
     }
 
+    // The other slots only, so a claim this slot already wrote in its transaction is not counted as a build beside itself.
+    public function freshBuildsBeside(string $project, int $slot): int
+    {
+        $running = $this->connection->fetchOne(
+            'SELECT COUNT(*) FROM build_slot WHERE project = ? AND branch LIKE ? AND number <> ?',
+            [$project, Branch::OF_A_FRESH_BUILD.'%', $slot],
+            [Types::STRING, Types::STRING, Types::BIGINT],
+        );
+
+        return is_numeric($running) ? (int) $running : 0;
+    }
+
     // Committed only when the change answers true, so a slot written before its task was read is given back when the task cannot move. The change's own failure is what the caller gets, also when the engine already ended the transaction (InnoDB rolls back a deadlock victim) and refuses the rollback, because the caller retries only on that failure.
     /**
      * @param callable(): bool $change

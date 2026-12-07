@@ -16,7 +16,13 @@ final readonly class OpenPullRequests
         public int $limit,
         public ?int $open = null,
         public ?DateTimeImmutable $countedAt = null,
+        public bool $startedOnExpiringRoom = false,
     ) {
+    }
+
+    public function withANewTaskStartedOnExpiringRoom(): self
+    {
+        return clone($this, ['startedOnExpiringRoom' => true]);
     }
 
     public function isLimitOff(): bool

@@ -128,6 +128,16 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
         self::assertSame('1 of 1 open pull requests: new tasks wait', $page->filter('.psum p.open-pulls')->text());
     }
 
+    public function testTheProjectPageSaysInTheSameLineWhenExpiringRoomStartedANewTaskPastTheLimit(): void
+    {
+        $this->ledger->startRound('round-1', 'alpha');
+        $this->ledger->append(new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, '{"project":"alpha","open":1,"limit":1,"held":true,"started_on_expiring_room":true}', 'alpha'));
+
+        $page = $this->browser->request('GET', '/projects/alpha');
+
+        self::assertSame('1 of 1 open pull requests: expiring room started a new task past the limit', $page->filter('.psum p.open-pulls')->text());
+    }
+
     public function testTheProjectPageSaysTheOpenPullRequestsAreNotCountedBeforeAFillCountedThem(): void
     {
         $this->ledger->startRound('round-1', 'alpha');
