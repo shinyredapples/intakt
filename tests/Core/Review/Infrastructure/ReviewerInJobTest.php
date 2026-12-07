@@ -43,10 +43,14 @@ use Intakt\Core\Review\Contract\VerdictParser;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Domain\OwnerProposals;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
+use Intakt\Core\Review\Infrastructure\DiffAddedLines;
+use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\Infrastructure\HeadClones;
 use Intakt\Core\Review\Infrastructure\JobPrompt;
 use Intakt\Core\Review\Infrastructure\OpenFindingIds;
 use Intakt\Core\Review\Infrastructure\ReportedUsage;
+use Intakt\Core\Review\Infrastructure\ReviewerAnswer\CitedLine;
+use Intakt\Core\Review\Infrastructure\ReviewerAnswer\CitingVerdict;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
 use Intakt\Core\Review\Infrastructure\ReviewerInJob;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
@@ -103,6 +107,11 @@ use Throwable;
 #[UsesClass(OwnerProposals::class)]
 #[UsesClass(Finding::class)]
 #[UsesClass(EscalationVerdict::class)]
+#[UsesClass(CitingVerdict::class)]
+#[UsesClass(CitedLine::class)]
+#[UsesClass(ReviewerAnswer::class)]
+#[UsesClass(DiffAddedLines::class)]
+#[UsesClass(DiffPaths::class)]
 final class ReviewerInJobTest extends TestCase
 {
     private const string SCRIPT = __DIR__.'/../../../../docker/job/review.sh';
@@ -115,6 +124,11 @@ final class ReviewerInJobTest extends TestCase
     private const string ESCAPED_TOKEN = VerdictInTextTest::ESCAPED_TOKEN;
 
     private const string APPROVE = '{"verdict":"approve","findings":[],"resolved":[],"follow_ups":[]}';
+
+    private const string CODEX_APPROVE = '{"verdict":"approve","findings":[],"resolved":[],"follow_ups":[],"cited":[]}';
+
+    // With a context line (line 1) beside the added one (line 2), because only an added line counts as a citation.
+    private const string DIFF = "diff --git a/src/Cart.php b/src/Cart.php\n--- a/src/Cart.php\n+++ b/src/Cart.php\n@@ -1 +1,2 @@\n <?php\n+// changed\n";
 
     private const string PROPOSAL_ONLY = VerdictInTextTest::PROPOSAL_ONLY;
 
@@ -203,9 +217,9 @@ final class ReviewerInJobTest extends TestCase
         self::assertSame("intakt-review\n".ReviewJob::CHECKOUT."\n".$this->head."\n".ReviewJob::PROMPT."\nclaude_code\nclaude-sonnet-5-5\n".ReviewJob::LOGIN, $this->seen['command']);
     }
 
-    public function testACodexReviewerCalledDirectlyRunsCodexInTheJobWithTheLoginOfItsAccount(): void
+    public function testACodexReviewerRunsCodexInTheJobWithTheLoginOfItsAccount(): void
     {
-        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("Looks right.\n\n```json\n".self::APPROVE."\n```", ['input_tokens' => 300, 'cached_input_tokens' => 100, 'output_tokens' => 40]));
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("Looks right.\n\n```json\n".self::CODEX_APPROVE."\n```", ['input_tokens' => 300, 'cached_input_tokens' => 100, 'output_tokens' => 40]));
 
         self::assertSame('0', $this->seen['exit'], $this->seen['log']);
         self::assertSame("intakt-review\n".ReviewJob::CHECKOUT."\n".$this->head."\n".ReviewJob::PROMPT."\ncodex\ngpt-5.5\n".ReviewJob::LOGIN, $this->seen['command']);
@@ -215,10 +229,10 @@ final class ReviewerInJobTest extends TestCase
         self::assertSame([300, 40], [$answer->usage[0]->getPromptTokens(), $answer->usage[0]->getCompletionTokens()]);
     }
 
-    // The job's Codex has no tool that reads a file, so its approval shows no read and the vendor keeps it as an unread approval (#2017).
+    // The job's Codex has no tool that reads a file, so its events show no read and only a cited changed line can count its approval (#3401).
     public function testACodexJobsApprovalIsReadButShowsNoReadOfTheCheckout(): void
     {
-        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::APPROVE."\n```"));
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"));
 
         self::assertSame(Decision::Approve, $answer->verdict()->verdict);
         self::assertFalse($answer->readTheCheckout);
@@ -226,9 +240,182 @@ final class ReviewerInJobTest extends TestCase
 
     public function testACodexJobsPromptCarriesTheDiffOfTheChangeFenced(): void
     {
-        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::APPROVE."\n```"));
+        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"));
 
-        self::assertMatchesRegularExpression('/The diff of the change:\s+<<<UNTRUSTED '.UntrustedSource::Diff->value.' (fence-[0-9a-f]{16})>>>\ndiff --git a\/src\/Cart\.php b\/src\/Cart\.php\n<<<END \1>>>/', $this->seen['prompt']);
+        self::assertMatchesRegularExpression('/The diff of the change:\s+<<<UNTRUSTED '.UntrustedSource::Diff->value.' (fence-[0-9a-f]{16})>>>\n'.preg_quote(self::DIFF, '/').'\n<<<END \1>>>/', $this->seen['prompt']);
+    }
+
+    public function testACodexJobsPromptEndsWithTheAnswerFormThatAsksForCitedLines(): void
+    {
+        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"));
+
+        self::assertStringEndsWith($this->schemaOf(CitingVerdict::class), $this->seen['prompt']);
+    }
+
+    public function testACodexJobThatCitesALineTheDiffAddsReportsTheCitation(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexApproveCiting('src/Cart.php', 2)."\n```"));
+
+        self::assertTrue($answer->citedAChangedLine);
+        self::assertSame(Decision::Approve, $answer->verdict()->verdict);
+    }
+
+    public function testACodexJobThatCitesAContextLineOfTheDiffReportsNoCitation(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexApproveCiting('src/Cart.php', 1)."\n```"));
+
+        self::assertFalse($answer->citedAChangedLine);
+    }
+
+    public function testACodexJobThatCitesNothingReportsNoCitation(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"));
+
+        self::assertFalse($answer->citedAChangedLine);
+    }
+
+    // A change that only deletes has no added line, so the removed line it cites counts at its place in the old file.
+    public function testACodexJobThatCitesTheLineADeletionOnlyDiffRemovesReportsTheCitation(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexApproveCiting('src/Cart.php', 2, 'removed')."\n```"), $this->requestOfADeletionBeforeAContextLine());
+
+        self::assertSame(Decision::Approve, $answer->counted($answer->verdict(), Provider::Codex)->verdict);
+    }
+
+    public function testACodexJobThatCitesAnUnchangedLineWithTheNumberOfARemovedLineStaysAnUncitedApproval(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexApproveCiting('src/Cart.php', 2, 'added')."\n```"), $this->requestOfADeletionBeforeAContextLine());
+
+        self::assertEquals(Verdict::uncitedApproval(), $answer->counted($answer->verdict(), Provider::Codex));
+    }
+
+    // A finding's place is in the changed file, so it never counts through the number a removed line had in the old file.
+    public function testACodexJobsFindingAtAnUnchangedLineWithTheNumberOfARemovedLineStaysAnUncitedApproval(): void
+    {
+        $finding = ['severity' => 'P3', 'line' => 2, 'symbol' => null] + json_decode(ReviewerPrompt::EXAMPLE_FINDING, true, flags: JSON_THROW_ON_ERROR);
+
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexAnswerOf('changes', [$finding], [])."\n```"), $this->requestOfADeletionBeforeAContextLine());
+
+        self::assertEquals(Verdict::uncitedApproval(), $answer->counted($answer->verdict(), Provider::Codex));
+    }
+
+    public function testACodexCitationWithoutItsSideIsUnreadable(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexAnswerOf('approve', [], [['file' => 'src/Cart.php', 'line' => 2]])."\n```"));
+
+        $this->expectException(VerdictUnreadable::class);
+        $answer->verdict();
+    }
+
+    public function testACodexCitationWithASideTheDiffDoesNotHaveIsUnreadable(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexApproveCiting('src/Cart.php', 2, 'context')."\n```"));
+
+        $this->expectException(VerdictUnreadable::class);
+        $answer->verdict();
+    }
+
+    public function testACodexJobsPromptPromisesNoToolThatReadsAFileAndAsksForTheDiffsLines(): void
+    {
+        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"));
+
+        self::assertStringNotContainsString(ReviewerPrompt::READ_TOOLS, $this->seen['prompt']);
+        self::assertStringContainsString('You have no tool that reads a file: judge the change by the diff', $this->seen['prompt']);
+    }
+
+    public function testACodexJobsPromptAsksForTheSideOfEachCitedLine(): void
+    {
+        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"));
+
+        self::assertStringContainsString('its side: "added" with the number in the changed file', $this->seen['prompt']);
+        self::assertStringContainsString('"side":{"type":"string","enum":["added","removed"]', $this->seen['prompt']);
+    }
+
+    public function testACodexJobsPromptTellsItToReportFromTheTextItWasGivenWhenATextIsCut(): void
+    {
+        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"));
+
+        self::assertStringNotContainsString(ReviewerPrompt::READ_WHAT_WAS_CUT, $this->seen['prompt']);
+        self::assertStringContainsString('how many bytes were left out; you cannot read the part left out, so report your findings from the text you were given. Intakt refuses an approval', $this->seen['prompt']);
+    }
+
+    public function testACodexTechnicalWritersPromptPointsToNoToolForATextThatWasCut(): void
+    {
+        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"), $this->requestIn(ReviewLane::Docs));
+
+        self::assertStringNotContainsString(ReviewerPrompt::READ_WHAT_WAS_CUT, $this->seen['prompt']);
+        self::assertStringNotContainsString(ReviewerPrompt::READ_TOOLS, $this->seen['prompt']);
+    }
+
+    public function testAClaudeCodeJobsPromptKeepsItsReadTools(): void
+    {
+        $this->jobVerdictOf($this->approving());
+
+        self::assertStringContainsString(ReviewerPrompt::READ_TOOLS.'. Paths are relative to the repository root', $this->seen['prompt']);
+        self::assertStringContainsString('how many bytes were left out; '.ReviewerPrompt::READ_WHAT_WAS_CUT.'. Intakt refuses an approval', $this->seen['prompt']);
+        self::assertStringNotContainsString('You have no tool that reads a file', $this->seen['prompt']);
+    }
+
+    // From the CLI's own answer, because a stubbed job verdict cannot show that the job's parsing and diff check reach the count the vendor makes (#3401).
+    public function testACodexJobsAnsweredApprovalThatCitesAnAddedLineCountsAsApproval(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexApproveCiting('src/Cart.php', 2)."\n```"));
+
+        self::assertSame(Decision::Approve, $answer->counted($answer->verdict(), Provider::Codex)->verdict);
+    }
+
+    public function testACodexJobsAnsweredApprovalWithoutACitationStaysAnUncitedApproval(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"));
+
+        self::assertEquals(Verdict::uncitedApproval(), $answer->counted($answer->verdict(), Provider::Codex));
+    }
+
+    public function testAClaudeCodeJobsAnsweredApprovalAfterAConfirmedReadCountsAsApproval(): void
+    {
+        $answer = $this->jobVerdictOf($this->approving($this->readOf(ReviewJob::CHECKOUT.'/src/Cart.php')));
+
+        self::assertSame(Decision::Approve, $answer->counted($answer->verdict(), Provider::ClaudeCode)->verdict);
+    }
+
+    public function testAClaudeCodeJobsAnsweredApprovalWithoutAReadIsStillAnUnreadApproval(): void
+    {
+        $answer = $this->jobVerdictOf($this->approving());
+
+        self::assertEquals(Verdict::unreadApproval(), $answer->counted($answer->verdict(), Provider::ClaudeCode));
+    }
+
+    public function testACodexAnswerWithoutItsCitedListIsUnreadable(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::APPROVE."\n```"));
+
+        $this->expectException(VerdictUnreadable::class);
+        $answer->verdict();
+    }
+
+    public function testACodexCitationWithALineBelowOneIsUnreadable(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexApproveCiting('src/Cart.php', 0)."\n```"));
+
+        $this->expectException(VerdictUnreadable::class);
+        $answer->verdict();
+    }
+
+    // Unchanged by the citation rule (#3401): its prompt asks for no citation, and a cited list would be a field its form refuses.
+    public function testAClaudeCodeJobsPromptEndsWithTheAnswerFormWithoutCitations(): void
+    {
+        $answer = $this->jobVerdictOf($this->approving());
+
+        self::assertStringEndsWith($this->schemaOf(ReviewerAnswer::class), $this->seen['prompt']);
+        self::assertFalse($answer->citedAChangedLine);
+    }
+
+    public function testAClaudeCodeAnswerThatCitesLinesIsUnreadable(): void
+    {
+        $answer = $this->jobVerdictOf($this->answering("```json\n".$this->codexApproveCiting('src/Cart.php', 2)."\n```"));
+
+        $this->expectException(VerdictUnreadable::class);
+        $answer->verdict();
     }
 
     public function testTwoRolesOnOneHeadGetJobsOfTheirOwn(): void
@@ -296,10 +483,9 @@ final class ReviewerInJobTest extends TestCase
 
     public function testThePromptEndsWithTheSchemaItsAnswerIsReadBy(): void
     {
-        $formats = new ResponseFormatFactory();
-        $prompt = new JobPrompt($formats)->textOf(new MessageBag());
+        $prompt = new JobPrompt(new ResponseFormatFactory())->textOf(new MessageBag(), ReviewerAnswer::class);
 
-        self::assertStringEndsWith(json_encode($formats->create(ReviewerAnswer::class)['json_schema']['schema'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), $prompt);
+        self::assertStringEndsWith($this->schemaOf(ReviewerAnswer::class), $prompt);
     }
 
     public function testAnEmptyAnswerFromACliThatExitedCleanlyIsAKeySafeUnreadableVerdict(): void
@@ -596,9 +782,41 @@ final class ReviewerInJobTest extends TestCase
         return $runner;
     }
 
-    private function codexJobVerdictOf(JobRunner $runner): JobVerdict
+    private function codexApproveCiting(string $file, int $line, string $side = 'added'): string
     {
-        return $this->reviewer($runner)->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::Codex, 'gpt-5.5'));
+        return $this->codexAnswerOf('approve', [], [['file' => $file, 'line' => $line, 'side' => $side]]);
+    }
+
+    /**
+     * @param list<array<string, mixed>> $findings
+     * @param list<array<string, mixed>> $cited
+     */
+    private function codexAnswerOf(string $verdict, array $findings, array $cited): string
+    {
+        return json_encode(['verdict' => $verdict, 'findings' => $findings, 'resolved' => [], 'follow_ups' => [], 'cited' => $cited], JSON_THROW_ON_ERROR);
+    }
+
+    // Old line 2 is removed, so the unchanged "return 1;" is line 3 of the old file and line 2 of the changed one: the number of the removed line names a context line on the other side.
+    private function requestOfADeletionBeforeAContextLine(): ReviewRequest
+    {
+        $diff = "diff --git a/src/Cart.php b/src/Cart.php\n--- a/src/Cart.php\n+++ b/src/Cart.php\n@@ -1,3 +1,2 @@\n <?php\n-echo 'obsolete';\n return 1;\n";
+
+        return $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', 'Drop the echo.', $diff), [], 1));
+    }
+
+    /**
+     * @param class-string $answer
+     *
+     * @return non-empty-string
+     */
+    private function schemaOf(string $answer): string
+    {
+        return json_encode(new ResponseFormatFactory()->create($answer)['json_schema']['schema'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+    }
+
+    private function codexJobVerdictOf(JobRunner $runner, ?ReviewRequest $request = null): JobVerdict
+    {
+        return $this->reviewer($runner)->review($request ?? $this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::Codex, 'gpt-5.5'));
     }
 
     private function reviewInJob(JobRunner $runner): Verdict
@@ -648,7 +866,7 @@ final class ReviewerInJobTest extends TestCase
 
     private function requestIn(ReviewLane $lane, string $task = 'Add a cart.', ?ReviewBrief $brief = null): ReviewRequest
     {
-        $brief ??= new ReviewBrief(new ChangeUnderReview('alpha', $task, 'diff --git a/src/Cart.php b/src/Cart.php'), [], 1);
+        $brief ??= new ReviewBrief(new ChangeUnderReview('alpha', $task, self::DIFF), [], 1);
 
         return new ReviewRequest(new Checkout($this->worktree), $brief, new ReviewerConversation('You review for correctness.', new UuidV7(), lane: $lane));
     }
