@@ -22,6 +22,7 @@ use Intakt\Plugin\LocalGitForge\Infrastructure\CommitSnapshots;
 use Intakt\Plugin\LocalGitForge\Infrastructure\ComposerInstall;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
+use Intakt\Plugin\LocalGitForge\Infrastructure\ProbeSandbox;
 use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\ProbeRun;
 use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\RunProbeHandler;
 use Intakt\Tests\Core\Git\TemporaryRepository;
@@ -50,8 +51,11 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(ProbeFile::class)]
 #[UsesClass(ProbeOutcome::class)]
 #[UsesClass(RunProbe::class)]
+#[UsesClass(ProbeSandbox::class)]
 final class ProbeRunTest extends TestCase
 {
+    use SkipsWithoutProbeSandbox;
+
     // A stand-in that keeps the contract of bin/probe (output, then the exit code line), so a test needs no namespaces and can tell main's bin/probe from the head's.
     private const string PROBE_HARNESS = <<<'PHP_WRAP'
     <?php
@@ -95,14 +99,123 @@ final class ProbeRunTest extends TestCase
         self::assertCount(1, $this->repository->worktrees());
     }
 
-    public function testAFailedInstallWithMainsLockFileIsTheInstallsFault(): void
+    public function testAProbeCannotWriteIntoTheLiveRepositoryOrItsGitMetadata(): void
     {
-        $head = $this->repository->commitFile('composer.json', '{"name": ');
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $repository = var_export($this->repository->path, true);
+
+        $outcome = $this->probeAt($head, "<?php\n@file_put_contents({$repository}.'/written-by-probe', 'x');\n@file_put_contents({$repository}.'/.git/hooks/post-checkout', 'x');\necho is_dir({$repository}.'/.git') ? 'repository visible' : 'repository hidden', \"\\n\";\n");
+
+        self::assertSame("repository hidden\nexit code: 0\n", $outcome->output);
+        self::assertFileDoesNotExist($this->repository->path.'/written-by-probe');
+        self::assertFileDoesNotExist($this->repository->path.'/.git/hooks/post-checkout');
+    }
+
+    public function testAProbeCannotReadTheHomeOfTheBootingInstall(): void
+    {
+        $home = $this->repository->path.'-install-home';
+        new Filesystem()->dumpFile($home.'/.config/token', 'synthetic-install-token');
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $previous = getenv('HOME');
+        putenv('HOME='.$home);
+
+        try {
+            $outcome = $this->probeAt($head, "<?php\necho @file_get_contents(".var_export($home.'/.config/token', true).") ?: 'no token', \"\\n\";\n");
+        } finally {
+            putenv(false === $previous ? 'HOME' : 'HOME='.$previous);
+            new Filesystem()->remove($home);
+        }
+
+        self::assertSame("no token\nexit code: 0\n", $outcome->output);
+    }
+
+    public function testAProbeThatPassesItsLimitLeavesNoProcessOfItsRunBehind(): void
+    {
+        $marker = $this->repository->path.'-marker';
+        $this->repository->checkout('main');
+        $this->main = new CommitId($this->repository->commitFile('bin/probe', "<?php\n\$child = proc_open([PHP_BINARY, \$argv[1]], [], \$pipes);\nexit(proc_close(\$child));\n"));
+        $this->repository->checkoutNewBranch('deadline');
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Deadline.php', '<?php usleep(3000000); file_put_contents('.var_export($marker, true).', "finished");'), new ProbeBudget(1, 1)));
+        sleep(4);
+
+        self::assertSame(ProbeState::TimedOut, $outcome->state);
+        self::assertFileDoesNotExist($marker);
+    }
+
+    public function testAHeadWhoseTestsFolderIsALinkCannotMakeTheProbeWriteOutsideItsSnapshot(): void
+    {
+        $outside = $this->repository->path.'-outside';
+        new Filesystem()->mkdir($outside.'/Probe');
+        symlink($outside, $this->repository->path.'/tests');
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->probeAt($head, "<?php\necho 'ran';\n");
+        new Filesystem()->remove($outside);
+
+        self::assertSame(ProbeState::PathBroken, $outcome->state);
+        self::assertSame('The commit has a tests/Probe that is not a plain folder, so the probe cannot be placed in it.', $outcome->output);
+    }
+
+    public function testAHeadWhoseBinFolderIsALinkCannotMakeTheHarnessWriteOutsideItsSnapshot(): void
+    {
+        $outside = $this->repository->path.'-outside';
+        new Filesystem()->mkdir($outside);
+        $this->repository->removeFile('bin/probe');
+        $this->repository->removeFile('bin/instance');
+        rmdir($this->repository->path.'/bin');
+        symlink($outside, $this->repository->path.'/bin');
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->probeAt($head, "<?php\necho 'ran';\n");
+        $written = file_exists($outside.'/probe');
+        new Filesystem()->remove($outside);
+
+        self::assertSame(ProbeState::PathBroken, $outcome->state);
+        self::assertFalse($written);
+    }
+
+    public function testASandboxThatCannotStartIsABrokenProbePathAndRunsNothing(): void
+    {
+        $tools = $this->repository->path.'-tools';
+        new Filesystem()->dumpFile($tools.'/unshare', "#!/bin/sh\necho 'unshare: write failed /proc/self/uid_map: Operation not permitted' >&2\nexit 1\n");
+        new Filesystem()->chmod($tools.'/unshare', 0o755);
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $previous = (string) getenv('PATH');
+        putenv('PATH='.$tools.':'.$previous);
+
+        try {
+            $outcome = $this->probeAt($head, "<?php\necho 'ran';\n");
+        } finally {
+            putenv('PATH='.$previous);
+            new Filesystem()->remove($tools);
+        }
+
+        self::assertSame(ProbeState::PathBroken, $outcome->state);
+        self::assertSame('composer could not run: the probe sandbox could not start: unshare: write failed /proc/self/uid_map: Operation not permitted', $outcome->output);
+    }
+
+    public function testAFailedInstallWithMainsLockFileAndManifestIsTheInstallsFault(): void
+    {
+        $this->repository->checkout('main');
+        $this->main = new CommitId($this->repository->commitFile('composer.lock', 'not a lock file'));
+        $this->repository->checkoutNewBranch('on-mains-lock');
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
 
         $outcome = $this->probeAt($head, "<?php\n");
 
         self::assertSame(ProbeState::MainLockFailed, $outcome->state);
         self::assertStringStartsWith('composer install failed: ', $outcome->output);
+    }
+
+    public function testAHeadThatBreaksItsManifestWithoutALockFileIsNotMainsInstallFailing(): void
+    {
+        $head = $this->repository->commitFile('composer.json', '{"name": ');
+
+        $outcome = $this->probeAt($head, "<?php\n");
+
+        self::assertSame(ProbeState::HeadLockFailed, $outcome->state);
     }
 
     public function testAFailedInstallWithTheHeadsOwnLockFileIsToldApart(): void
@@ -204,6 +317,7 @@ final class ProbeRunTest extends TestCase
 
     protected function setUp(): void
     {
+        self::skipWithoutProbeSandbox();
         $this->repository = new TemporaryRepository();
         $this->repository->commitFile('composer.json', '{"name": "intakt-test/probe"}');
         $this->repository->commitFile('bin/instance', "<?php\n");

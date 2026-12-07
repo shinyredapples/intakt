@@ -13,16 +13,20 @@ use Intakt\Plugin\Forge\Contract\FileNotFoundAtHead;
 use Intakt\Plugin\LocalGitForge\Infrastructure\CommitSnapshots;
 use Intakt\Plugin\LocalGitForge\Infrastructure\InstallEnd;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
+use Intakt\Plugin\LocalGitForge\Infrastructure\ProbeSandbox;
 use Symfony\Component\Process\Process;
 use Throwable;
 
-// Runs one probe through the project's bin/probe in a throwaway snapshot of the commit, which bin/probe cuts off the network itself; the snapshot is removed after the run, so nothing the probe writes reaches the branch.
+// Runs one probe through the project's bin/probe in a throwaway snapshot of the commit, with its install and its run in a sandbox that hides the live repository and the booting install's credentials, and the run cut off the network; the snapshot is removed after the run, so nothing the probe writes reaches the branch.
 final readonly class ProbeRun
 {
     // Both from the harness commit, because bin/probe boots the instance through bin/instance, and a head must not change the path that judges it.
     private const array HARNESS = ['bin/instance', 'bin/probe'];
 
-    private const string LOCK = 'composer.lock';
+    private const array INSTALL_FILES = ['composer.json', 'composer.lock'];
+
+    // Hidden like the booting install's home, because its folder holds its own credentials (its environment files) and its database.
+    private const string INSTALL_FOLDER = __DIR__.'/../../../../..';
 
     // One stream in the order the probe wrote it, because a probe's output reads as one log.
     private const array OUTPUT_AND_ERRORS = ['sh', '-c', 'exec "$@" 2>&1', 'sh'];
@@ -54,12 +58,13 @@ final readonly class ProbeRun
                 return ProbeOutcome::pathBroken($harness);
             }
 
-            $lockFailure = $this->lockAt($forge, $run->at->commit) === $this->lockAt($forge, $run->harness) ? ProbeState::MainLockFailed : ProbeState::HeadLockFailed;
+            $lockFailure = $this->installsAsMain($forge, $run) ? ProbeState::MainLockFailed : ProbeState::HeadLockFailed;
+            $repository = $run->at->source->repository;
 
             return $this->snapshots->withSnapshotOf(
                 $forge,
                 $run->at->commit,
-                fn (string $snapshot): ProbeOutcome => $this->installFailureIn($snapshot, $lockFailure) ?? $this->placedAndRunIn($snapshot, $harness, $run),
+                fn (string $snapshot): ProbeOutcome => $this->installFailureIn($snapshot, $lockFailure, $this->hiddenFor($repository, $snapshot)) ?? $this->placedAndRunIn($snapshot, $harness, $run, $this->hiddenFor($repository, $snapshot)),
             );
             // Boundary: turns any failure of the probe step into a broken path, so the caller records it instead of failing with it.
         } catch (Throwable $crash) {
@@ -89,20 +94,53 @@ final readonly class ProbeRun
         return $files;
     }
 
-    // Null for a commit without a lock file, so two commits without one count as the same lock.
-    private function lockAt(LocalGitForge $forge, CommitId $commit): ?string
+    // Main's install only when the commit carries main's lock file and manifest unchanged, because a head that edits its manifest, or a pair without a lock file that Composer resolves anew, can fail an install that main's own would pass.
+    private function installsAsMain(LocalGitForge $forge, RunProbe $run): bool
+    {
+        foreach (self::INSTALL_FILES as $path) {
+            $atCommit = $this->fileAt($forge, $run->at->commit, $path);
+
+            if (null === $atCommit || $atCommit !== $this->fileAt($forge, $run->harness, $path)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function fileAt(LocalGitForge $forge, CommitId $commit, string $path): ?string
     {
         try {
-            return $forge->fileAt($commit, self::LOCK)->content;
+            return $forge->fileAt($commit, $path)->content;
         } catch (FileNotFoundAtHead) {
             return null;
         }
     }
 
-    // A composer that cannot run is the step's fault whatever the lock; a failed install is told apart by whose lock it used.
-    private function installFailureIn(string $snapshot, ProbeState $lockFailure): ?ProbeOutcome
+    // Read from the snapshot's .git file before the commit's code runs, because a repository that is itself a worktree keeps its Git metadata outside its folder.
+    /**
+     * @return list<string>
+     */
+    private function hiddenFor(string $repository, string $snapshot): array
     {
-        $install = $this->snapshots->install($snapshot, $this->installSeconds);
+        $link = (string) file_get_contents($snapshot.'/.git');
+
+        if (1 !== preg_match('#^gitdir: (.+)$#m', $link, $match)) {
+            throw new ProbeSandboxRefused(sprintf('The snapshot at %s names no Git folder.', $snapshot));
+        }
+
+        $folders = [$repository, dirname($match[1], 2), getenv('HOME'), getenv('COMPOSER_HOME'), self::INSTALL_FOLDER];
+
+        return array_values(array_unique(array_filter(array_map(static fn (string|false $folder): string|false => is_string($folder) && '' !== $folder ? realpath($folder) : false, $folders), is_string(...))));
+    }
+
+    // A composer that cannot run is the step's fault whatever the lock; a failed install is told apart by whose lock it used.
+    /**
+     * @param list<string> $hidden
+     */
+    private function installFailureIn(string $snapshot, ProbeState $lockFailure, array $hidden): ?ProbeOutcome
+    {
+        $install = $this->snapshots->install($snapshot, $this->installSeconds, new ProbeSandbox($hidden, offline: false));
 
         return match ($install->end) {
             InstallEnd::Installed => null,
@@ -119,8 +157,9 @@ final readonly class ProbeRun
 
     /**
      * @param array<string, string> $harness
+     * @param list<string>          $hidden
      */
-    private function placedAndRunIn(string $snapshot, array $harness, RunProbe $run): ProbeOutcome
+    private function placedAndRunIn(string $snapshot, array $harness, RunProbe $run, array $hidden): ProbeOutcome
     {
         $probe = $run->probe;
 
@@ -136,19 +175,26 @@ final readonly class ProbeRun
 
         $this->snapshots->place($snapshot, $probe->path(), $probe->content);
 
-        return $this->ranIn($snapshot, $run);
+        return $this->ranIn($snapshot, $run, $hidden);
     }
 
     // A probe stopped at its limit is the probe's outcome, not a crash, so its review learns it ran out of time and is charged the time it took.
-    private function ranIn(string $snapshot, RunProbe $run): ProbeOutcome
+    /**
+     * @param list<string> $hidden
+     */
+    private function ranIn(string $snapshot, RunProbe $run, array $hidden): ProbeOutcome
     {
         $limit = $run->budget->limitFor($this->probeSeconds);
         $started = hrtime(true);
-        $process = $this->snapshots->run([...self::OUTPUT_AND_ERRORS, PHP_BINARY, self::HARNESS[1], $run->probe->path()], $snapshot, $limit);
+        $process = $this->snapshots->run([...self::OUTPUT_AND_ERRORS, PHP_BINARY, self::HARNESS[1], $run->probe->path()], $snapshot, $limit, new ProbeSandbox($hidden, offline: true));
         $seconds = (hrtime(true) - $started) / 1e9;
 
         if (!$process instanceof Process) {
             return ProbeOutcome::timedOut(sprintf('%s passed its time limit of %d seconds.', self::HARNESS[1], $limit), $seconds);
+        }
+
+        if (!ProbeSandbox::started($process)) {
+            return ProbeOutcome::pathBroken('The probe sandbox could not start: '.ProbeSandbox::errorOutputOf($process));
         }
 
         return ProbeOutcome::ran((int) $process->getExitCode(), $this->tailOf($process->getOutput()), $seconds);

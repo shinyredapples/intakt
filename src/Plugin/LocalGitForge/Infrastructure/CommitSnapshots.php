@@ -55,24 +55,28 @@ final readonly class CommitSnapshots
         });
     }
 
-    public function install(string $snapshot, int $seconds): ComposerInstall
+    // A sandbox that could not start is a composer that could not run, because that is the step's fault and never the commit's.
+    public function install(string $snapshot, int $seconds, ?ProbeSandbox $sandbox = null): ComposerInstall
     {
-        $install = $this->run(self::INSTALL, $snapshot, $seconds);
+        $install = $this->run(self::INSTALL, $snapshot, $seconds, $sandbox);
 
         return match (true) {
             !$install instanceof Process => new ComposerInstall(InstallEnd::TimedOut, ''),
-            in_array($install->getExitCode(), self::COULD_NOT_RUN, true) => new ComposerInstall(InstallEnd::CouldNotRun, trim($install->getErrorOutput())),
-            !$install->isSuccessful() => new ComposerInstall(InstallEnd::Failed, trim($install->getErrorOutput())),
+            $sandbox instanceof ProbeSandbox && !ProbeSandbox::started($install) => new ComposerInstall(InstallEnd::CouldNotRun, 'the probe sandbox could not start: '.ProbeSandbox::errorOutputOf($install)),
+            in_array($install->getExitCode(), self::COULD_NOT_RUN, true) => new ComposerInstall(InstallEnd::CouldNotRun, ProbeSandbox::errorOutputOf($install)),
+            !$install->isSuccessful() => new ComposerInstall(InstallEnd::Failed, ProbeSandbox::errorOutputOf($install)),
             default => new ComposerInstall(InstallEnd::Installed, ''),
         };
     }
 
+    // On a limit the process is killed at once, and in a sandbox that ends every process it started, because the sandbox's first process takes its namespace down with it.
     /**
      * @param list<string> $command
      */
-    public function run(array $command, string $snapshot, int $seconds): ?Process
+    public function run(array $command, string $snapshot, int $seconds, ?ProbeSandbox $sandbox = null): ?Process
     {
-        $process = new Process($command, $snapshot, $this->environment($this->homeOf($snapshot)), timeout: $seconds);
+        $home = $this->homeOf($snapshot);
+        $process = new Process($sandbox?->around($command, $snapshot, $home) ?? $command, $snapshot, $this->environment($home), timeout: $seconds);
 
         // A commit's own process that passes its limit is the commit's failure (null), so a commit that hangs cannot switch a check off with a crash.
         try {
@@ -84,12 +88,20 @@ final readonly class CommitSnapshots
         return $process;
     }
 
-    // A link is refused, because writing a file through it would change a file outside the snapshot.
+    // Every part of the folder's path is checked, because a link at any of them (a tests that is a link, not only a tests/Probe) would make writing a file there change a file outside the snapshot.
     public function hasPlainFolder(string $snapshot, string $folder): bool
     {
-        $path = $snapshot.'/'.$folder;
+        $path = $snapshot;
 
-        return !is_link($path) && (is_dir($path) || !file_exists($path));
+        foreach (explode('/', $folder) as $part) {
+            $path .= '/'.$part;
+
+            if (is_link($path) || (file_exists($path) && !is_dir($path))) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // Removed before it is written, because the commit's own file of that name may be a link, which writing would follow.
