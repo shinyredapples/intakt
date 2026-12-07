@@ -245,10 +245,8 @@ final class FindChangedPullRequestsTest extends KernelTestCase
         self::assertSame([], $older->unqueued('alpha'), 'The worker that acknowledged the head sees it as queued in the same tick.');
         $this->recordWith($newer, $b);
         $newer->markQueued('alpha', $b);
-        // A push back to the first head, listed by the newer worker, which stops before queueing it.
         $this->recordWith($newer, $a);
 
-        // The older worker flushes for unrelated work, outside the listing's lock.
         $this->entities->flush();
 
         self::assertSame(['7'], $this->ids($newer->whileListing('alpha', static fn (): array => $newer->unqueued('alpha'))));

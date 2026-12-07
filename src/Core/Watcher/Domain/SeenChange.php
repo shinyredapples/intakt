@@ -63,6 +63,11 @@ final class SeenChange
         return $this->head === $this->queuedHead;
     }
 
+    public function markQueued(string $head): void
+    {
+        $this->queuedHead = $head;
+    }
+
     public function asOpenChange(): OpenChange
     {
         $moment = DateTimeImmutable::createFromFormat(self::MOMENT, $this->updatedAt, new DateTimeZone('UTC'));
