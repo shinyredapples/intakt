@@ -156,7 +156,9 @@ These are decided by the runner's issue (part 2 of #1650), not here: whether `--
 
 `tests/Core/Review/Infrastructure/ReviewerInJobTest.php` also runs a scripted `codex` through the real script for a `codex` reviewer: its command, the account's login in its `CODEX_HOME` and not in its arguments, the account and usage handed on, an `approve` with no read, and the fenced diff and the citing schema in its prompt.
 
-For the citation it covers a cited added line and the removed line of a deletion-only diff (counted), a cited context line or none (not counted), an unchanged line cited or named by a finding under the number of a removed line (not counted), the three proofs as the vendor counts them from a scripted answer (a Codex approval citing a changed line, one citing nothing, a Claude Code approval with and without a confirmed read), and an answer without `cited`, with line 0 or with a citation without a known `side` (unreadable). It also covers the prompt's advice for a cut text.
+For the citation it covers a cited added line and the removed line of a deletion-only diff (counted), a cited context line or none (not counted), and an unchanged line cited or named by a finding under the number of a removed line (not counted).
+
+It also covers the three proofs as the vendor counts them from a scripted answer (a Codex approval citing a changed line, one citing nothing, a Claude Code approval with and without a confirmed read), and an answer without `cited`, with line 0 or with a citation without a known `side` (unreadable), and the prompt's advice for a cut text.
 
 A `claude_code` job's prompt keeps the plain schema, and its answer with `cited` is unreadable. `CitingVerdictTest` covers the citation check itself.
 

@@ -67,7 +67,7 @@ final class CitingVerdictTest extends TestCase
         self::assertTrue($this->citing(new CitedLine('src/Cart.php', 2, DiffSide::Removed))->citesALineOf([], $this->removedBeforeAContextLine()));
     }
 
-    // The collision of the two numberings: the unchanged line after the deletion is line 2 of the changed file, the number the removed line had in the old one.
+    // Cited at line 2, because the unchanged line after the deletion has, in the changed file, the number the removed line had in the old one.
     public function testAnUnchangedLineWithTheNumberOfARemovedLineDoesNotCount(): void
     {
         self::assertFalse($this->citing(new CitedLine('src/Cart.php', 2, DiffSide::Added))->citesALineOf([], $this->removedBeforeAContextLine()));
