@@ -162,6 +162,27 @@ final readonly class ReviewLaneHeads
         );
     }
 
+    // Oldest hand-over first, so the head that has waited longest for the Maintainer is listed first.
+    /**
+     * @return list<ReviewLaneHead>
+     */
+    public function handedOver(): array
+    {
+        $rows = $this->connection()->fetchAllAssociative('SELECT '.self::COLUMNS.' FROM review_lane_head WHERE handed_over_at IS NOT NULL ORDER BY handed_over_at, id');
+
+        return array_map($this->headOf(...), $rows);
+    }
+
+    // Empties the missed-start times with the hand-over, so the returned head gets a fresh ten minutes, one read and one nudge, and is due at once.
+    public function returnHandedOver(string $project, ChangeId $change, DateTimeImmutable $at): bool
+    {
+        return 1 === $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET handed_over_at = NULL, no_runs_since = NULL, ci_nudged_at = NULL, look_again_at = ? WHERE project = ? AND change_id = ? AND handed_over_at IS NOT NULL',
+            [$at, $project, $change->value],
+            [self::UTC_INSTANT, Types::STRING, Types::STRING],
+        );
+    }
+
     // Commits only when the work says it is done, so a hand-over whose record the ledger refused, or that an exception cut off, never leaves the head out of the queue without its record.
     /**
      * @param Closure(): bool $work
