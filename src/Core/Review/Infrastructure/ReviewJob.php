@@ -300,7 +300,7 @@ final readonly class ReviewJob
         return $lines[1];
     }
 
-    // Only once the job gave no answer, as CompletedCodexTurn asks only of a turn that never completed, and only for the account whose login the job had.
+    // Only once the job gave no answer, because CompletedCodexTurn asks only of a turn that never completed in the app's own process, and only for the account whose login the job had, so no other account is touched.
     private function coolDownAfterAnAccountError(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): void
     {
         $account = $request->login?->account;

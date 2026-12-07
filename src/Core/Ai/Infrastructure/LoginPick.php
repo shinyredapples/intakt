@@ -22,7 +22,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 final readonly class LoginPick
 {
     /**
-     * @param array<string, Account> $accounts by name
+     * @param array<string, Account> $accounts
      */
     public function __construct(
         private Provider $provider,

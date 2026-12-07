@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Ai\Contract;
 
-// For a Codex CLI that ran outside the app's own process, whose account error no platform sees.
+// Needed because no platform sees the account error of a Codex CLI that ran outside the app's own process, such as in a review job.
 interface CodexAccountErrors
 {
-    // True when the CLI's error was one of its account's and the account cooled down as in the app's own process; false for any other error, which leaves the account as it is.
+    // A bool, because the caller stops at the first error that cooled the account, so one failure cools it once.
     public function coolDownAfter(Account $account, string $error): bool;
 }

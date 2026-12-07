@@ -108,7 +108,7 @@ final class ReviewJobTest extends TestCase
         $events = ['{"type":"turn.started"}', json_encode(['type' => 'error', 'message' => $limit], JSON_THROW_ON_ERROR), json_encode(['type' => 'turn.failed', 'error' => ['message' => $limit]], JSON_THROW_ON_ERROR)];
 
         $this->expectException(ReviewJobFailure::class);
-        $this->expectExceptionMessage('The reviewer\'s CLI codex exited with 1.');
+        $this->expectExceptionMessageIsOrContains('The reviewer\'s CLI codex exited with 1.');
 
         (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => implode("\n", $events)."\n", ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
     }

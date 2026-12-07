@@ -16,12 +16,12 @@ interface AccountLogins
      */
     public function claudeCode(): AccountLogin;
 
-    // Picked as claudeCode() picks, among the enabled accounts with a kept login; its token is the account's whole auth.json, refreshed and copied as for a call in the app's own process, so a job never refreshes it.
+    // Picked as claudeCode() picks, among the enabled accounts with a kept login; its token is the account's whole auth.json, refreshed and copied as for a call in the app's own process, so a job never refreshes it. A refused refresh is thrown as the AuthenticationException, because the account is out then.
     /**
      * @throws EveryAccountCoolingDown
      * @throws EveryKeyRejected
      * @throws NoAccountEnabled
-     * @throws AuthenticationException when the login's refresh was refused
+     * @throws AuthenticationException
      */
     public function codex(): AccountLogin;
 }

@@ -39,7 +39,7 @@ use Symfony\Component\HttpClient\Response\JsonMockResponse;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
-// A review job's Codex login: the account is picked as for Claude Code, and the login is the kept one, refreshed and copied as for a call in the app's own process.
+// Apart from the Claude Code tests, because a Codex login comes from the kept auth.json files, refreshed and copied as for a call in the app's own process, and not from variables.
 #[CoversClass(EnvironmentAccountLogins::class)]
 #[CoversClass(LoginPick::class)]
 #[CoversClass(CodexLogins::class)]
@@ -124,7 +124,7 @@ final class EnvironmentAccountLoginsOfCodexTest extends TestCase
         self::assertTrue($this->cooldowns->isRejected(new Account(Provider::Codex, 'team')));
     }
 
-    // For the tests of Claude Code's logins, which never reach a Codex login.
+    // Shared with the tests of Claude Code's logins, because they never reach a Codex login and still have to build one.
     public static function withoutCodexLogins(ClockInterface $clock): CodexLogins
     {
         return new CodexLogins(sys_get_temp_dir().'/intakt-no-codex-logins', new CodexTokenRefresh(new MockHttpClient(), $clock), new LockFactory(new InMemoryStore()));

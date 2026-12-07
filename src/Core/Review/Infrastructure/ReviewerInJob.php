@@ -52,7 +52,7 @@ final readonly class ReviewerInJob implements JobReviewer
     #[Override]
     public function review(ReviewRequest $request, JobReview $job, ResolvedModel $model): JobVerdict
     {
-        // The account the call runs on, never another's; none for an API-key provider, whose job the review job refuses for want of a CLI.
+        // The account the call runs on, never another's, because its usage is settled on that account; none for an API-key provider, because the review job refuses it for want of a CLI.
         $login = match ($model->provider) {
             Provider::ClaudeCode => $this->logins->claudeCode(),
             Provider::Codex => $this->logins->codex(),
