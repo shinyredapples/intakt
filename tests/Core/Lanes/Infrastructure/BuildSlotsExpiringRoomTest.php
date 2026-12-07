@@ -17,6 +17,27 @@ final class BuildSlotsExpiringRoomTest extends TestCase
 
     private BuildSlots $slots;
 
+    public function testOnlyTheProjectsOccupiedSlotsOnExpiringRoomAreCountedForIt(): void
+    {
+        $this->occupy(1, 'alpha', 7);
+        $this->slots->markStartedOnExpiringRoom(1);
+        $this->occupy(2, 'alpha', 8);
+        $this->occupy(3, 'beta', 9);
+        $this->slots->markStartedOnExpiringRoom(3);
+
+        self::assertSame([1, 1, 2], [$this->slots->startedOnExpiringRoomFor('alpha'), $this->slots->startedOnExpiringRoomFor('beta'), $this->slots->startedOnExpiringRoom()]);
+    }
+
+    public function testTheCountDropsWhenTheBuildIsReleased(): void
+    {
+        $this->occupy(1, 'alpha', 7);
+        $this->slots->markStartedOnExpiringRoom(1);
+
+        $this->slots->release(1, 'alpha', 7);
+
+        self::assertSame(0, $this->slots->startedOnExpiringRoomFor('alpha'));
+    }
+
     protected function setUp(): void
     {
         $this->connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
@@ -25,31 +46,10 @@ final class BuildSlotsExpiringRoomTest extends TestCase
         $this->slots = new BuildSlots($this->connection);
     }
 
-    public function testOnlyTheProjectsOccupiedSlotsOnExpiringRoomAreCountedForIt(): void
-    {
-        $this->occupy(1, 'alpha', 7, true);
-        $this->occupy(2, 'alpha', 8, false);
-        $this->occupy(3, 'beta', 9, true);
-
-        self::assertSame([1, 1, 2], [$this->slots->startedOnExpiringRoomFor('alpha'), $this->slots->startedOnExpiringRoomFor('beta'), $this->slots->startedOnExpiringRoom()]);
-    }
-
-    public function testTheCountDropsWhenTheBuildIsReleased(): void
-    {
-        $this->occupy(1, 'alpha', 7, true);
-
-        $this->slots->release(1, 'alpha', 7);
-
-        self::assertSame(0, $this->slots->startedOnExpiringRoomFor('alpha'));
-    }
-
-    private function occupy(int $number, string $project, int $task, bool $onExpiringRoom): void
+    private function occupy(int $number, string $project, int $task): void
     {
         $this->slots->open($number);
         $this->connection->insert('lane_task', ['id' => $number * 10, 'project' => $project, 'task' => $task]);
         $this->connection->executeStatement('UPDATE build_slot SET task = ?, project = ?, branch = ? WHERE number = ?', [$number * 10, $project, 'b'.$task, $number]);
-        if ($onExpiringRoom) {
-            $this->slots->markStartedOnExpiringRoom($number);
-        }
     }
 }

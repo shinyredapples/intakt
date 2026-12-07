@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Dashboard\Domain\ProjectCard;
 use Intakt\Core\Dashboard\Infrastructure\LivePageRendering;
 use Intakt\Core\Dashboard\Infrastructure\ProjectCards;
@@ -11,8 +13,6 @@ use Intakt\Core\Dashboard\Infrastructure\ProjectPaths;
 use Intakt\Core\Dashboard\UseCase\ShowProject\ShowProjectController;
 use Intakt\Core\Lanes\Contract\OpenPullRequestCounts;
 use Intakt\Core\Lanes\Contract\OpenPullRequests;
-use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\LedgerOpenPullRequestCounts;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -33,6 +33,8 @@ use Psr\Log\NullLogger;
 #[UsesClass(BuildSlots::class)]
 final class ShowProjectControllerTest extends DashboardPageTestCase
 {
+    private ?Connection $slotsConnection = null;
+
     /**
      * @return iterable<string, array{string, string}>
      */
@@ -235,8 +237,6 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
         self::assertCount(0, $page->filter('turbo-mercure-stream-source'));
         self::assertCount(1, $page->filter('[data-project="alpha"]'));
     }
-
-    private ?Connection $slotsConnection = null;
 
     private function countHeld(int $open): void
     {
