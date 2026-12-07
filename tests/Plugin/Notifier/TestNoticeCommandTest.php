@@ -19,7 +19,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
-use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -37,7 +36,6 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 final class TestNoticeCommandTest extends TestCase
 {
     private ReadBackLedger $ledger;
-    private MockClock $clock;
 
     public function testTheTestCommandPrintsDeliveredForANotifierThatConfirms(): void
     {
@@ -60,27 +58,26 @@ final class TestNoticeCommandTest extends TestCase
         self::assertSame(LedgerEventKind::NoticeDeliveryFailed, [...$this->ledger->readInOrder()][0]->event->kind);
     }
 
-    public function testATestNoticeSentAgainLaterIsPushedAgain(): void
+    public function testATestNoticeSentAgainWithinTheSameSecondIsPushedAgain(): void
     {
         $notifier = new ScriptedNotifier();
         $this->sentWith($notifier);
-        $this->clock->sleep(1);
 
-        $this->sentWith($notifier);
+        $tester = $this->sentWith($notifier);
 
+        self::assertSame("delivered through scripted\n", $tester->getDisplay());
         self::assertCount(2, $notifier->pushed);
     }
 
     protected function setUp(): void
     {
         $this->ledger = new ReadBackLedger(new InMemoryLedger());
-        $this->clock = new MockClock('2026-12-07 10:00:00 UTC');
     }
 
     private function sentWith(ScriptedNotifier $notifier): CommandTester
     {
         $application = new Application();
-        $application->addCommand(new TestNoticeCommand(new LedgerNotices($this->ledger, $notifier, new LockFactory(new InMemoryStore()), new NullLogger()), $this->clock));
+        $application->addCommand(new TestNoticeCommand(new LedgerNotices($this->ledger, $notifier, new LockFactory(new InMemoryStore()), new NullLogger())));
         $tester = new CommandTester($application->find('intakt:notifier:test'));
         $tester->execute([]);
 

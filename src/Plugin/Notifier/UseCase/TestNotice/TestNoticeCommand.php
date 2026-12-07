@@ -8,10 +8,10 @@ use Intakt\Plugin\Notifier\Contract\Delivery;
 use Intakt\Plugin\Notifier\Contract\Notice;
 use Intakt\Plugin\Notifier\Contract\NoticeKind;
 use Intakt\Plugin\Notifier\Contract\Notices;
-use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
+use Symfony\Component\Uid\Uuid;
 
 #[AsCommand(name: 'intakt:notifier:test', description: 'Send one test owner notice through the configured notifier and record its delivery')]
 final readonly class TestNoticeCommand
@@ -21,7 +21,6 @@ final readonly class TestNoticeCommand
 
     public function __construct(
         private Notices $notices,
-        private ClockInterface $clock,
     ) {
     }
 
@@ -46,9 +45,9 @@ final readonly class TestNoticeCommand
         return Command::SUCCESS;
     }
 
-    // Keyed by the moment it is sent, so every run is a new state that pushes once.
+    // A random state, so every run is a new state that pushes once, also two runs within the same second.
     private function testNotice(): Notice
     {
-        return new Notice(NoticeKind::Owner, self::PROJECT, 'test notice', $this->clock->now()->format(DATE_ATOM), 'Intakt test notice: notices reach this device.');
+        return new Notice(NoticeKind::Owner, self::PROJECT, 'test notice', Uuid::v4()->toRfc4122(), 'Intakt test notice: notices reach this device.');
     }
 }

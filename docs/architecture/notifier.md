@@ -50,7 +50,7 @@ A failed delivery, never an exception, comes from:
 ## Callers
 
 - `HandOverTask` sends one `owner` notice after the comment and before `hand_over_completed`, with the hand-over's key as the state, item `#<issue>` and the message `Task #<issue> of <project> needs you: <cause>.` See [Hand-overs](hand-overs.md).
-- `intakt:notifier:test` sends a test `owner` notice (project `intakt`, item `test notice`, the current time as state, so every run is new) and prints `delivered through <notifier>` (exit 0) or `not delivered through <notifier>: <reason>` (exit 1).
+- `intakt:notifier:test` sends a test `owner` notice (project `intakt`, item `test notice`, a random UUID as state, so every run is new, also two runs within the same second) and prints `delivered through <notifier>` (exit 0) or `not delivered through <notifier>: <reason>` (exit 1).
 
 Outage notices (`Core/Budget`) and the watchdog's notices are not sent through it yet.
 
