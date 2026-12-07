@@ -33,6 +33,8 @@ What the guide covers today, feature by feature; the parts marked planned arrive
 - Running builds on their own (the build lane) is planned. Its review cap is in use: a build slot stays free while the finished work with green CI waiting for a reviewer, across all projects, reaches the cap (2 by default, the `intakt.lanes.review_cap` parameter in `config/services.yaml`).
 
   Work that waits for CI, whose CI failed, that waits for a CI runner or to be merged does not count, so Developers will not wait while no review is due. Work being reviewed will count once reviews take work from the review lane, and one urgent build at a time still starts past a full cap ([The build lane](../architecture/lanes.md)).
+
+  An urgent task starts there also when it waits behind a project's normal work, such as a fix to an open pull request, or when a pull request of another of the project's tasks could not be read; the normal work it passes keeps its place.
 - Holding a project's new tasks at its limit on open pull requests when a build slot is filled; reworks and merges of main still start (see [The in-flight limit](#the-in-flight-limit)).
 - A queue for the review lane is planned: its store exists as code, one pushed head per project and change, a step that looks at a head's CI and leaves a head whose CI is pending in the queue without taking a review slot, and a rule that picks heads with finished CI first and admits a head pending for 30 minutes. Nothing calls them yet, so the watcher still starts reviews as before (see [The review lane's queue](../architecture/lanes.md#the-review-lanes-queue)).
 - Looking at projects, reviews, the page of one review and the steps of one task in the browser (see [below](#the-dashboard)); the button that starts the next round of a change is described [below](#the-dashboard)
@@ -432,6 +434,12 @@ The page needs a browser with JavaScript for this; without it, or when the hub i
 
 When the page loses its connection to the hub, a line at the top of the page says "Reconnecting." with the time it was lost, and counts down to the next try, every 5 seconds (Try now tries at once; a try still waiting for the hub's answer is left to finish for about 15 seconds, then replaced by a fresh one); the top bar shows "Offline" (not on a phone).
 
+When the hub address in `MERCURE_PUBLIC_URL` names another host or port than the page's address and the page never reached it, the line counts down once as above; when the one more try fails too, or gets no answer for about 15 seconds, it turns red and says "Live updates can't connect." with both addresses, and what to set `MERCURE_PUBLIC_URL` to.
+
+It then no longer counts down or tries again, and Try now is gone: fix the setting, restart Intakt and reload the page.
+
+When the hub's host name is on another domain than the page's (such as `localhost` and `intakt.lan`), the page cannot subscribe there at all: it shows these words from the start, with no countdown, its buttons keep working, and it does not update by itself.
+
 After two minutes the line turns red and says "Can't reach Intakt." Both go away once the connection is back, and if the page had received an update before the drop, the updates sent in the meantime follow.
 
 While the line shows, it adds that actions wait until the connection is back: the buttons that change something (Start round N, Stop, Stop this reviewer) are disabled, and enabled again once the connection is back; a button that was already disabled stays so. An elapsed time, such as "42 min", shows the time of the drop beside it ("42 min at 11:12") until then; no page but the components page shows one yet.
@@ -598,7 +606,7 @@ The proxy must forward every path to the container's port with the `Host` header
 
 Anyone who reaches that name can act, because the dashboard has no login, so keep it on a network you trust. A change sent from a page whose address is not the dashboard's (its `Origin`, scheme and port included) is refused with `403 Forbidden`. So a proxy that serves `https://` in front of the container's plain http is not supported yet: the dashboard sees http, and the buttons of a page opened over https are refused.
 
-The dashboard still answers `http://localhost:7781` on the machine itself, but with `MERCURE_PUBLIC_URL` on the proxy's name, pages opened there get no live updates.
+The dashboard still answers `http://localhost:7781` on the machine itself, but with `MERCURE_PUBLIC_URL` on the proxy's name, pages opened there get no live updates and say "Live updates can't connect." with both addresses. The same words show on the proxy's name when `MERCURE_PUBLIC_URL` was left on `localhost`, or names the page's host with another port (`intakt.lan:7781` for a page on `intakt.lan`), with the address to set.
 
 ## Checking the server
 
