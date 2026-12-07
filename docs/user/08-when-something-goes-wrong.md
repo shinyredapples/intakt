@@ -131,6 +131,12 @@ With another published port, say 8080, use it in all three places: `http://local
 - **Why:** the page has no live connection, so actions wait.
 - **What to do:** follow the line, then reload the page: open `http://localhost:7781` as above, or set `MERCURE_PUBLIC_URL` as it says and restart Intakt.
 
+## The page says "Live updates can't connect."
+
+- **What you see:** a red line at the top of the page with the page's address and the hub's address.
+- **Why:** `MERCURE_PUBLIC_URL` names another host than your address bar, so the page gets no live updates.
+- **What to do:** set `MERCURE_PUBLIC_URL` to the address the line names, restart Intakt and reload the page ([behind a reverse proxy](../reference/user-manual.md#behind-a-reverse-proxy)).
+
 ## The demo run did not play
 
 `/demo` already says when the run cannot play: in place of **Play the demo run** it shows the reason, such as "No demo recording is installed" or "The demo run is in the ledger", and what to do.
