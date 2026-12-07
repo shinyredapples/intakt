@@ -338,10 +338,11 @@ final class ProbeRunTest extends TestCase
         self::assertSame("okexit code: 0\n", $outcome->output);
     }
 
+    // The repository is made before the skip, because tearDown runs after a skip too and removes it.
     protected function setUp(): void
     {
-        self::skipWithoutProbeSandbox();
         $this->repository = new TemporaryRepository();
+        self::skipWithoutProbeSandbox();
         $this->repository->commitFile('composer.json', '{"name": "intakt-test/probe"}');
         $this->repository->commitFile('bin/instance', "<?php\n");
         $this->main = new CommitId($this->repository->commitFile('bin/probe', self::PROBE_HARNESS));
