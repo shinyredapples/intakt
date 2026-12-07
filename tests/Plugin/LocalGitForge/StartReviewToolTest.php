@@ -81,7 +81,7 @@ final class StartReviewToolTest extends TestCase
         /** @var array{act: list<array<string, mixed>>} $data */
         $data = json_decode(json_encode($answer, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
 
-        $note = $data['act'][0]['judge_note'] ?? null;
+        $note = $data['act'][0]['verdict_note'] ?? null;
         self::assertIsString($note);
         self::assertSame('Rejected: unreachable.', new Fence()->contentOf(UntrustedSource::ActList, $note));
         self::assertSame(['roundId', 'round', 'decision', 'act', 'reasons', 'end'], array_keys($data));

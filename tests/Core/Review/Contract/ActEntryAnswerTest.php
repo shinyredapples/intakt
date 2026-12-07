@@ -30,8 +30,8 @@ final class ActEntryAnswerTest extends TestCase
     {
         $entry = $this->written(new ActEntryAnswer($this->finding()->withJudgeNote('Rejected: unreachable.')));
 
-        self::assertIsString($entry['judge_note']);
-        self::assertSame('Rejected: unreachable.', new Fence()->contentOf(UntrustedSource::ActList, $entry['judge_note']));
+        self::assertIsString($entry['verdict_note']);
+        self::assertSame('Rejected: unreachable.', new Fence()->contentOf(UntrustedSource::ActList, $entry['verdict_note']));
     }
 
     public function testANoteThatWritesItsOwnFenceEndStaysInsideTheFence(): void
@@ -40,8 +40,8 @@ final class ActEntryAnswerTest extends TestCase
 
         $entry = $this->written(new ActEntryAnswer($this->finding()->withJudgeNote($note)));
 
-        self::assertIsString($entry['judge_note']);
-        self::assertSame($note, new Fence()->contentOf(UntrustedSource::ActList, $entry['judge_note']));
+        self::assertIsString($entry['verdict_note']);
+        self::assertSame($note, new Fence()->contentOf(UntrustedSource::ActList, $entry['verdict_note']));
     }
 
     /**

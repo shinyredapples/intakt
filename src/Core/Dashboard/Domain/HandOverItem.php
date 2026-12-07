@@ -16,6 +16,13 @@ final readonly class HandOverItem
         public int $task,
         public OutcomeCause $cause,
         public DateTimeImmutable $since,
+        // Null until the hand-over's completion row is recorded, because only that row confirms the label and the comment (#4504, D3).
+        public ?DateTimeImmutable $completedAt = null,
     ) {
+    }
+
+    public function completed(DateTimeImmutable $at): self
+    {
+        return new self($this->project, $this->task, $this->cause, $this->since, $this->completedAt ?? $at);
     }
 }

@@ -57,7 +57,7 @@ final readonly class Finding
         public FindingIds $merged = new FindingIds(),
         // Ignored, so the schema never asks a reviewer for it, because only the judge's reason for a rejected or deferred P1 or P2 belongs here; private, so the MCP answers that json_encode findings keep their shape; StoredFindingNormalizer keeps it in stored JSON.
         #[Ignore]
-        private ?string $judge_note = null,
+        private ?string $verdict_note = null,
     ) {
     }
 
@@ -81,12 +81,12 @@ final readonly class Finding
 
     public function judgeNote(): ?string
     {
-        return $this->judge_note;
+        return $this->verdict_note;
     }
 
     public function withJudgeNote(string $note): self
     {
-        return clone ($this, ['judge_note' => $note]);
+        return clone ($this, ['verdict_note' => $note]);
     }
 
     public function withSeverity(Severity $severity): self

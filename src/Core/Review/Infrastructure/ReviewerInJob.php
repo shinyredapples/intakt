@@ -47,7 +47,7 @@ final readonly class ReviewerInJob implements JobReviewer
     }
 
     /**
-     * @throws ReviewJobFailure|UnreadableJobAnswer
+     * @throws ReviewJobFailure
      */
     #[Override]
     public function review(ReviewRequest $request, JobReview $job, ResolvedModel $model): JobVerdict
@@ -62,7 +62,10 @@ final readonly class ReviewerInJob implements JobReviewer
             $run = new ReviewJobRequest($request->brief->change->project, $clone, $job->head->hash, $job->reviewer, $model, $prompt, $login, $job->seconds);
             $answer = $this->jobs->run($run);
             $read = $this->confirmedRead($clone, $job, $answer);
-        } catch (ReviewJobFailure|UnreadableJobAnswer $failure) {
+        } catch (UnreadableJobAnswer $unreadable) {
+            // An unreadable verdict, so the vendor settles its usage and tries again in a new job, as for an answer that is no verdict.
+            return new JobVerdict($unreadable->asUnreadableVerdict(), false, $unreadable->usage, $login?->account);
+        } catch (ReviewJobFailure $failure) {
             // Kept instead of thrown once the CLI ran, because what it reported, also when that is nothing, decides how the call is recorded.
             return ReviewJobStage::BeforeTheCli === $failure->stage ? throw $failure : new JobVerdict($failure, false, $failure->usage, $login?->account);
         } finally {

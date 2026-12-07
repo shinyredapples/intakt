@@ -6,6 +6,7 @@ namespace Intakt\Tests\Plugin\LocalGitForge;
 
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Contract\Cost;
+use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Platform\Contract\FigureKind;
 use Intakt\Core\Platform\Contract\Figures;
 use Intakt\Core\Review\Contract\BlockReasons;
@@ -20,6 +21,7 @@ use Intakt\Core\Review\Contract\RoundTokens;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Plugin\LocalGitForge\Infrastructure\VisiblePath;
+use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ProbeAvailability;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewExit;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewOutput;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewOutputVerdict;
@@ -43,6 +45,8 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(FigureKind::class)]
 #[UsesClass(TokenFigures::class)]
 #[UsesClass(FindingIds::class)]
+#[UsesClass(ContainerEngine::class)]
+#[UsesClass(ProbeAvailability::class)]
 final class ReviewReportTest extends TestCase
 {
     private const string SCHEMA = __DIR__.'/../../../docs/user/review-output.schema.json';
@@ -55,6 +59,7 @@ final class ReviewReportTest extends TestCase
             'changes (round 1 counted)',
             'strong reviewer: changes, 1 findings counted',
             'standard reviewer: approve, 0 findings counted',
+            'probes: unavailable, no container engine is set, so reviews run inside Intakt with the read-only review tools',
             'act list: 1 findings counted',
             'F1 P1 src/Feature.php:3: Missing check.',
             'tokens: 2 calls counted, 100 prompt, 20 completion, 120 total measured',
@@ -76,7 +81,7 @@ final class ReviewReportTest extends TestCase
     {
         $lines = $this->report()->asLines($this->reviewOf($this->noted('Rejected: unreachable.')));
 
-        self::assertSame(['F1 P1 src/Feature.php:3: Missing check.', 'judge: Rejected: unreachable.'], array_slice($lines, 4, 2));
+        self::assertSame(['F1 P1 src/Feature.php:3: Missing check.', 'judge: Rejected: unreachable.'], array_slice($lines, 5, 2));
     }
 
     public function testAnActEntryWithoutAJudgesNotePrintsNoJudgeLine(): void
@@ -97,7 +102,7 @@ final class ReviewReportTest extends TestCase
     {
         $review = $this->reviewOf($this->noted('Deferred: belongs to the retry task.'));
 
-        self::assertSame('Deferred: belongs to the retry task.', $this->rowsOf($review)['act_list'][0]['judge_note'] ?? null);
+        self::assertSame('Deferred: belongs to the retry task.', $this->rowsOf($review)['act_list'][0]['verdict_note'] ?? null);
         self::assertSame([], $this->schemaErrors($this->report()->asJson($review)));
     }
 
@@ -105,13 +110,13 @@ final class ReviewReportTest extends TestCase
     {
         $document = $this->rowsOf($this->review(Decision::Changes));
 
-        self::assertArrayNotHasKey('judge_note', $document['act_list'][0]);
+        self::assertArrayNotHasKey('verdict_note', $document['act_list'][0]);
     }
 
     public function testTheSchemaRefusesAnEmptyJudgesNote(): void
     {
         $document = $this->rowsOf($this->review(Decision::Changes));
-        $document['act_list'][0]['judge_note'] = '';
+        $document['act_list'][0]['verdict_note'] = '';
 
         self::assertNotSame([], $this->schemaErrors(json_encode($document, JSON_THROW_ON_ERROR)));
     }
@@ -284,7 +289,7 @@ final class ReviewReportTest extends TestCase
 
     private function report(): ReviewReport
     {
-        return new ReviewReport(StoredSerializerFactory::create());
+        return new ReviewReport(StoredSerializerFactory::create(), new ContainerEngine(null));
     }
 
     private function review(Decision $decision, ?RoundTokens $tokens = null, ?Cost $cost = null): ChangeReview

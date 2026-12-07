@@ -29,9 +29,4 @@ enum HeadLook: string
             default => self::Finished,
         };
     }
-
-    public function looksAgain(): bool
-    {
-        return !in_array($this, [self::Finished, self::Failed], true);
-    }
 }
