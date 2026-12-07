@@ -1,5 +1,3 @@
-> **Judging the Symfony AI & MCP Hackathon?** Use the tested submission, release [v0.4.1](https://github.com/shinyredapples/intakt/releases/tag/v0.4.1): the first install under [Five-minute start](#five-minute-start).
-
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/intakt-lockup-dark.svg">
@@ -21,15 +19,6 @@ AI code review by a panel from different AI labs. A finding whose quoted code is
 </picture>
 
 ## Five-minute start
-
-The hackathon submission, tested on both paths (release v0.4.1):
-
-```
-git clone --branch v0.4.1 https://github.com/shinyredapples/intakt.git && cd intakt
-docker compose up -d --wait
-```
-
-The latest, with everything built after the deadline (main):
 
 <!-- install-check: the daily install check runs the commands of the code block right below this comment -->
 ```
@@ -82,11 +71,10 @@ Building Intakt led to 11 pull requests of its own, fixing 12 bugs, merged upstr
 
 ## Documentation
 
-- [For judges](docs/judges.md): from clone to a played review in a few minutes, and the code behind each promise.
 - [Intakt in plain words](docs/guide/README.md): friendly guides with diagrams, from the big picture to troubleshooting.
 - [User guide](docs/user/README.md): a developer's day with Intakt in nine short chapters; the [complete reference](docs/reference/user-manual.md) for owners and [technical pages](docs/architecture/README.md) for how it works and how it is built; [design](docs/design/README.md): what Intakt does and why.
-- [The hackathon](docs/hackathon.md): the first release, what was planned, achieved and comes next; [video](docs/video.md), [spec](docs/spec.md), [plan](docs/plan.md).
 - [Showcase](docs/showcase/README.md), [journey](docs/journey.md) and [highlights](https://shinyredapples.github.io/intakt/highlights/) (built from [`docs/highlights.d/`](docs/highlights.d/)): this repository built by an AI loop, in figures.
+- Started for the Symfony AI & MCP Hackathon (November 2026): [what was planned, built and comes next](docs/hackathon.md); [video](docs/video.md), [spec](docs/spec.md), [plan](docs/plan.md).
 - [Contributing](CONTRIBUTING.md) (and [how your issue or pull request is handled](CONTRIBUTING.md#how-your-issue-or-pull-request-is-handled)), [AGENTS.md](AGENTS.md), [why the AI can't wreck your project](docs/guide/why-the-ai-cant-wreck-your-project.md) and [releases](https://github.com/shinyredapples/intakt/releases) ([how a release is cut](docs/releasing.md)).
 
 ## License

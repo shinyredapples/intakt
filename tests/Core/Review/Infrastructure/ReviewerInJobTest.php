@@ -81,6 +81,7 @@ use Throwable;
 #[CoversClass(JobPrompt::class)]
 #[CoversClass(VerdictInText::class)]
 #[CoversClass(OpenFindingIds::class)]
+#[CoversClass(UnreadableJobAnswer::class)]
 #[UsesClass(ReviewJob::class)]
 #[UsesClass(ReviewJobAnswer::class)]
 #[UsesClass(ClaudeCodeJobEvents::class)]
@@ -269,21 +270,33 @@ final class ReviewerInJobTest extends TestCase
         self::assertStringEndsWith(json_encode($formats->create(ReviewerAnswer::class)['json_schema']['schema'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), $prompt);
     }
 
-    public function testAFailedCliWithReportedUsageHandsItOnWithItsAccount(): void
+    public function testAnEmptyAnswerFromACliThatExitedCleanlyIsAKeySafeUnreadableVerdict(): void
+    {
+        $answer = $this->jobVerdictOf($this->answering(''));
+
+        try {
+            $answer->verdict();
+            self::fail('An empty answer was taken as a verdict.');
+        } catch (VerdictUnreadable $unreadable) {
+            self::assertSame(VerdictUnreadable::IN_WORDS.': the CLI claude_code in the review job exited without an answer it could read.', $unreadable->keySafeInWords());
+        }
+    }
+
+    public function testAnEmptyAnswerWithReportedUsageHandsItOnWithItsAccount(): void
     {
         $answer = $this->jobVerdictOf($this->answering('', usage: ['input_tokens' => 100, 'output_tokens' => 20]));
 
         self::assertSame([100, 'team'], [$answer->usage[0]->getPromptTokens(), $answer->account?->name]);
-        $this->expectException(UnreadableJobAnswer::class);
+        $this->expectException(VerdictUnreadable::class);
         $answer->verdict();
     }
 
-    public function testAFailedCliWithoutReportedUsageIsHandedOnWithNone(): void
+    public function testAnEmptyAnswerWithoutReportedUsageIsHandedOnWithNone(): void
     {
         $answer = $this->jobVerdictOf($this->answering(''));
 
         self::assertSame([], $answer->usage);
-        $this->expectException(UnreadableJobAnswer::class);
+        $this->expectException(VerdictUnreadable::class);
         $answer->verdict();
     }
 

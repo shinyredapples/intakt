@@ -1,5 +1,7 @@
 # For judges: Intakt in a few minutes
 
+This page is history: it describes the judging of the hackathon submission v0.4.1. The current install is in the [README](../README.md#five-minute-start).
+
 The tested submission is release [v0.4.1](https://github.com/shinyredapples/intakt/releases/tag/v0.4.1), tested on path a (the keyless demo) and path b (a run with a key); step 1 below clones it. Main is welcome too, with what we built after the deadline, but it is not the tested submission.
 
 Your coding agent says it is done. Intakt tells you whether to believe it: a panel of reviewers on models from different AI labs reviews the change, every finding must quote the code it is about, and a judge makes one list to fix.

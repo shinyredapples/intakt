@@ -8,6 +8,7 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Contract\Cost;
 use Intakt\Core\Dashboard\Contract\DashboardRoutes;
+use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Mcp\Contract\OwnerClientLine;
 use Intakt\Core\Mcp\Contract\OwnerToken;
 use Intakt\Core\Review\Contract\ChangeReview;
@@ -217,7 +218,7 @@ final class DemoReviewCommandTest extends TestCase
 
     private function report(): ReviewReport
     {
-        return new ReviewReport(StoredSerializerFactory::create());
+        return new ReviewReport(StoredSerializerFactory::create(), new ContainerEngine(null));
     }
 
     /**

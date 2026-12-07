@@ -37,7 +37,7 @@ The page never shows the key again, only its provider and at most its last four 
 2. Under **First review**, press **Start the first review**.
 3. The live review page opens.
 
-Prefer the terminal? `docker compose exec intakt php bin/console intakt:demo` runs the same review and prints the outcome, the list of things to fix and the address of the review in the dashboard.
+Prefer the terminal? `docker compose exec intakt php bin/console intakt:demo` runs the same review and prints the outcome, the list of things to fix and the address of the review in the dashboard. Its `probes: unavailable` line is expected: the demo has no container engine, so reviewers read the change and run nothing.
 
 ## What you see while it runs
 
