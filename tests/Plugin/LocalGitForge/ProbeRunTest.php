@@ -312,6 +312,18 @@ final class ProbeRunTest extends TestCase
         self::assertSame(ProbeState::HeadLockFailed, $outcome->state);
     }
 
+    // The commit's own .gitattributes must not change the export, because git archive would leave out an export-ignore file (the lock file the install is judged by) and rewrite an export-subst one.
+    public function testTheExportKeepsEveryCommittedFileWithItsCommittedBytesWhateverItsAttributesSay(): void
+    {
+        $this->repository->commitFile('fixture.txt', "fixture\n");
+        $this->repository->commitFile('subst.txt', "\$Format:%H\$\n");
+        $head = $this->repository->commitFile('.gitattributes', "fixture.txt export-ignore\nsubst.txt export-subst\n");
+
+        $outcome = $this->probeAt($head, "<?php\n\$root = dirname(__DIR__, 2);\necho is_file(\$root.'/fixture.txt') ? 'fixture kept' : 'fixture left out', \"\\n\";\necho file_get_contents(\$root.'/subst.txt');\n");
+
+        self::assertSame("fixture kept\n\$Format:%H\$\nexit code: 0\n", $outcome->output);
+    }
+
     public function testASandboxWhoseCapabilityDropFailsHasNotStarted(): void
     {
         $tools = $this->repository->path.'-tools';
