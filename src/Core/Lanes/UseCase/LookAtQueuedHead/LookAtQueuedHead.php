@@ -7,6 +7,8 @@ namespace Intakt\Core\Lanes\UseCase\LookAtQueuedHead;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
+use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\NoRunsLook;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
@@ -21,6 +23,7 @@ final readonly class LookAtQueuedHead
         private ReviewLaneHeads $heads,
         private ClockInterface $clock,
         private LoggerInterface $logger,
+        private HandleMissedCiStart $missedStart,
     ) {
     }
 
@@ -43,6 +46,10 @@ final readonly class LookAtQueuedHead
         // Only red clears the mark, because a failed read or a running rerun is no proof that a head an earlier look found green turned red.
         if (HeadLook::Failed === $look && null !== $number) {
             $this->heads->recordFailed($queued, $number);
+        }
+
+        if (HeadLook::NoRuns === $look && null !== $number) {
+            ($this->missedStart)(new NoRunsLook($queued, $number, $now));
         }
 
         return $look;

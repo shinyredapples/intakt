@@ -13,8 +13,11 @@ use Intakt\Core\Lanes\Domain\ReviewCap;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
+use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CiRunState;
@@ -41,6 +44,7 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(HeadWait::class)]
 #[UsesClass(ReviewCapAdmission::class)]
 #[UsesClass(ReviewCap::class)]
+#[UsesClass(HandleMissedCiStart::class)]
 final class ReviewMarkOrderTest extends KernelTestCase
 {
     private const string HEAD = '1111111111111111111111111111111111111111';
@@ -112,7 +116,7 @@ final class ReviewMarkOrderTest extends KernelTestCase
 
     private function lookWith(HeadChecks $forge): LookAtQueuedHead
     {
-        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger());
+        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), self::createStub(Ledger::class), new NullLogger()));
     }
 
     // Runs the newer look inside the older look's forge read, because that is after the older look took its number and before it writes, the order the mark has to survive.

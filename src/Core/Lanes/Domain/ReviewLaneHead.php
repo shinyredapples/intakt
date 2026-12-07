@@ -39,6 +39,15 @@ final readonly class ReviewLaneHead
         // The number of the look that last set or emptied ciFinishedAt, because two looks can write in the other order than they read, and only the look that started later may decide the mark.
         #[ORM\Column(name: 'ci_mark_look', nullable: true)]
         public ?int $ciMarkLook,
+        // Empty until a look finds no CI run at all, so the missed-start time counts from the first such look.
+        #[ORM\Column(name: 'no_runs_since', type: 'utc_datetime_immutable', nullable: true)]
+        public ?DateTimeImmutable $noRunsSince = null,
+        // Set when a turn takes the one pull request read of a missed CI start, before it reads, so two turns never both read and nudge.
+        #[ORM\Column(name: 'ci_nudged_at', type: 'utc_datetime_immutable', nullable: true)]
+        public ?DateTimeImmutable $ciNudgedAt = null,
+        // Set once the head went to the Maintainer, so no turn looks at it again until a new head replaces it.
+        #[ORM\Column(name: 'handed_over_at', type: 'utc_datetime_immutable', nullable: true)]
+        public ?DateTimeImmutable $handedOverAt = null,
     ) {
     }
 

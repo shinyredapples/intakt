@@ -15,7 +15,11 @@ use Intakt\Core\Lanes\Domain\ReviewCap;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
+use Intakt\Core\Lanes\Domain\MissedCiStart;
+use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
+use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\NoRunsLook;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
@@ -28,6 +32,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Lanes\UseCase\HandleMissedCiStart\RecordedPullRequest;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -48,6 +53,9 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(HeadWait::class)]
 #[UsesClass(ReviewCapAdmission::class)]
 #[UsesClass(ReviewCap::class)]
+#[UsesClass(HandleMissedCiStart::class)]
+#[UsesClass(NoRunsLook::class)]
+#[UsesClass(MissedCiStart::class)]
 final class LookAtQueuedHeadTest extends KernelTestCase
 {
     // The recorded GitHub answers' head, because the mapping keeps only the runs of the head it was asked about.
@@ -350,7 +358,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
 
     private function lookWith(HeadChecks $forge): LookAtQueuedHead
     {
-        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger());
+        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(new RecordedPullRequest(), $this->heads(), self::createStub(Ledger::class), new NullLogger()));
     }
 
     // A second later, so the newer look's finished moment shows which look set the mark; the order itself comes from the looks' numbers.
