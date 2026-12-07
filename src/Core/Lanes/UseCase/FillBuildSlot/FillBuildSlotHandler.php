@@ -110,7 +110,7 @@ final readonly class FillBuildSlotHandler
             return [];
         }
 
-        $admission = $this->admissionNow();
+        $admission = $this->reviewCap->admissionBeside($this->slots);
         if (CapAdmission::Full === $admission) {
             $this->reviewCap->staysFree($slot);
 
@@ -128,16 +128,6 @@ final readonly class FillBuildSlotHandler
         }
 
         return $this->reviewCap->contendersLeftAfter($walk, $contenders);
-    }
-
-    // The mark of an earlier urgent build past the cap holds the next one back, so one urgent build at a time starts past a full cap.
-    private function admissionNow(): CapAdmission
-    {
-        return match (true) {
-            $this->reviewCap->isWithinTheCap() => CapAdmission::WithinTheCap,
-            $this->slots->holdsABuildPastTheReviewCap() => CapAdmission::Full,
-            default => CapAdmission::UrgentOnly,
-        };
     }
 
     // Every contender is asked once before any claim, because only its pick tells whether it offers urgent work.
@@ -267,7 +257,7 @@ final readonly class FillBuildSlotHandler
             return Claim::Lost;
         }
 
-        $admission = $this->admissionNow();
+        $admission = $this->reviewCap->admissionBeside($this->slots);
         $refusal = $admission->refusalOf($task, $walk);
         if ($refusal instanceof Claim) {
             return $refusal;
@@ -292,9 +282,7 @@ final readonly class FillBuildSlotHandler
             return Claim::Held;
         }
 
-        if (CapAdmission::UrgentOnly === $admission) {
-            $this->slots->holdABuildPastTheReviewCap($fill->slot, $start);
-        }
+        $this->reviewCap->markWhenPastTheCap($admission, $this->slots, $fill->slot, $start);
 
         $this->laneTask->apply($laneTask, LaneTaskTransition::Start->value);
         $this->manager->flush();
