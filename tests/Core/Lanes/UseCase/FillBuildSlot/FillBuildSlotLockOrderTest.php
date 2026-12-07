@@ -13,6 +13,7 @@ use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\LaneTask;
@@ -25,8 +26,11 @@ use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
+use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\RolledBackClaim;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
@@ -37,6 +41,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\AbstractLogger;
+use Psr\Log\NullLogger;
 use Stringable;
 use Symfony\Component\Clock\MockClock;
 
@@ -57,6 +62,8 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(LaneTaskTransition::class)]
 #[UsesClass(LaneTaskStateMachine::class)]
 #[UsesClass(LaneTaskMarkingStore::class)]
+#[UsesClass(ReviewCapAdmission::class)]
+#[UsesClass(ReviewLaneHeads::class)]
 final class FillBuildSlotLockOrderTest extends KernelTestCase
 {
     /**
@@ -107,7 +114,7 @@ final class FillBuildSlotLockOrderTest extends KernelTestCase
     {
         $manager = new EntityManager($connection, $this->manager()->getConfiguration());
 
-        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, self::getContainer()->get('state_machine.lane_task'), 2, ['demo' => 100], new MockClock());
+        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, self::getContainer()->get('state_machine.lane_task'), 2, ['demo' => 100], new MockClock(), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, new NullLogger()), HeadsInFlightChecks::off($source, ['demo' => 100]), new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)));
     }
 
     // From the transaction's first statement on, because the deadlock depends on what the transaction holds when it first waits, not on what it does later.

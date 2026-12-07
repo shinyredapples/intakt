@@ -29,13 +29,15 @@
   ```json
   {"verdict": "approve" | "changes" | "blocked",
    "findings": [{"id": "F3", "severity": "P1" | "P2" | "P3", "file": "...", "line": 12, "symbol": "...",
-                 "text": "...", "fixable_by": "builder" | "owner", "repeat": false, "requirement": "...",
+                 "text": "...", "fixable_by": "developer" | "owner", "repeat": false, "requirement": "...",
                  "evidence": {"probe": "...", "output": "..."}, "regression": false,
                  "title": "A large cart loses its discount", "kind": "security" | "logic" | "missing test" | "tidy-up" | "other"}],
    "resolved": ["F1", "F2"],
    "follow_ups": ["..."],
    "protected": "tightens" | "neutral" | "loosens", "protected_reason": "..."}
   ```
+  The schema files list only `developer` and `owner`, and stored rows and the local review output write `developer` (#4473). A row stored with the old `builder` still reads as `developer`; a reviewer's answer naming `builder` is refused.
+
   A reviewer is asked for `approve` or `changes` only: a problem that must stop the change is a P1 finding, not a verdict. A reviewer that still answers `blocked` and names at least one finding is recorded as `changes` with those findings, so every view shows it as a request for changes and the quorum counts it like any `changes` (see the verdict step below). `blocked` is recorded only from Intakt itself: the verdicts it gives when a reviewer could not review or its approval is refused (no tools, stopped, a cut stream, an approval of a change it could not read or was not shown whole). A reviewer's `blocked` without a finding is asked once more and then fails, like `changes` without one. A reviewer's answer of any verdict that gives a finding one of the ids reserved for Intakt's own failed reviews is invalid output: it is asked once more and then fails, also when the diff was cut, so it never counts as a vote whose findings the ledger drops.
   `blocked` means the review could not judge the change (a broken environment, a missing product decision). It does not use up a build cycle: a broken environment goes to the Maintainer (which repairs or re-queues it, and escalates to the owner only what it cannot), a change waiting on something outside it is held and released automatically (see [The Maintainer](09-maintainer-agent.md)), and only a missing product decision the Maintainer cannot make reaches the owner. `fixable_by: owner` findings take the same route.
 - **A failed review is no verdict.** A review that returns no valid verdict (invalid output, a crash, a timeout, a cut stream, a text that trips the secret scan) never approves. It also uses no review cycle and never sends an unchanged head back to the Developer: counted as "changes", failed reviews used up cycles on heads nobody had judged. The same reviewer is asked once more at once; a second failure parks the head for that reviewer as unavailable, with one notice, and a later wake asks it again. It never hands the head to a stand-in or a substitute, because a Developer could provoke the failure (a diff or output that breaks the reviewer) and so pick its reviewer. A failed review next to another reviewer's rejection is only recorded; the rejection goes to the Developer.

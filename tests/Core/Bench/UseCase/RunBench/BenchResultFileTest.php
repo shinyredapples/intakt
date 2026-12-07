@@ -58,9 +58,17 @@ final class BenchResultFileTest extends TestCase
 
         $provenance = new ReadBenchProvenance(new HashedReviewPrompts(), self::FIXTURES)->read();
         self::assertSame($provenance->intaktVersion, $result['intakt_version']);
-        self::assertSame(['reviewer' => new HashedReviewPrompts()->hashes()->reviewer, 'judge' => hash('sha256', VerdictStepPrompt::INSTRUCTIONS)], $result['prompts']);
+        self::assertSame(['reviewer' => new HashedReviewPrompts()->hashes()->reviewer, 'verdict' => hash('sha256', VerdictStepPrompt::INSTRUCTIONS)], $result['prompts']);
         self::assertSame($provenance->benchRepositoryHash, $result['bench_repository']);
         self::assertSame('alpha', $result['project']);
+    }
+
+    public function testANewResultFileNamesTheVerdictPromptHashOnlyUnderItsNewName(): void
+    {
+        $prompts = $this->written([])['prompts'];
+
+        self::assertArrayHasKey('verdict', $prompts);
+        self::assertArrayNotHasKey('judge', $prompts);
     }
 
     public function testTheResultFileIsNamedAfterTheMomentOfTheRunInUtc(): void

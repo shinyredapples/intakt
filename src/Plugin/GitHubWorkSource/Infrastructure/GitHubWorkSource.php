@@ -16,10 +16,12 @@ use Intakt\Plugin\GitHubWorkSource\Domain\HeldIssue;
 use Intakt\Plugin\GitHubWorkSource\Domain\IntakePlan;
 use Intakt\Plugin\GitHubWorkSource\Domain\IssueReferences;
 use Intakt\Plugin\GitHubWorkSource\Domain\ItemNotAsPlanned;
+use Intakt\Plugin\GitHubWorkSource\Domain\OpenPullRequestWork;
 use Intakt\Plugin\GitHubWorkSource\Domain\ProjectHeldByAnotherWriter;
 use Intakt\Plugin\GitHubWorkSource\Domain\QueuedIssue;
 use Intakt\Plugin\GitHubWorkSource\Domain\QueueOrder;
 use Intakt\Plugin\GitHubWorkSource\Domain\Vouching;
+use Intakt\Plugin\GitHubWorkSource\Domain\WaitingTasks;
 use Intakt\Plugin\WorkSource\Contract\HeldTask;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;
@@ -43,6 +45,7 @@ final readonly class GitHubWorkSource implements WorkSource
         private OpenWorkOfPlan $openWork,
         private LoggerInterface $logger,
         private UmbrellaClosing $umbrellas,
+        private KindsOfReworks $kinds,
     ) {
     }
 
@@ -61,22 +64,23 @@ final readonly class GitHubWorkSource implements WorkSource
         // In the pick's tick, so an umbrella closes on its own once its last part is closed; each close is logged, and a refused one is tried on the next tick.
         $this->umbrellas->closeFinished($project, $plan);
 
-        if ([] === $plan->ready) {
+        // Passed over before the kind reads, because a kind read about a task this tick will not pick could only end the tick for nothing; the pull requests of every open task are still read, because a wait through a passed-over or held task ranks the tasks it waits on.
+        $ready = array_values(array_filter($plan->ready, static fn (QueuedIssue $issue): bool => !$passedOver->contains($issue->number())));
+        if ([] === $ready) {
             return WorkPick::nothing(NothingPicked::NoTaskReady);
         }
 
-        $reworks = $this->reworksOrNone($project, $plan, $plan->ready);
-        if (null === $reworks) {
+        $pullRequests = $this->pullRequestsOrNone($project, $plan);
+        if (null === $pullRequests) {
             return WorkPick::nothing(NothingPicked::ListingIncomplete);
         }
 
-        // The order is taken from the reworks read now, because a pull request found only by its branch is not in the plan's order.
-        $candidates = array_values(array_filter(
-            QueueOrder::of($plan->ready, $this->numbersOf($reworks)),
-            static fn (QueuedIssue $issue): bool => !$passedOver->contains($issue->number()),
-        ));
+        $kinds = $this->kindsOrNone($project, $this->ofTasks($pullRequests['reworks'], $ready));
+        if (null === $kinds) {
+            return WorkPick::nothing(NothingPicked::ListingIncomplete);
+        }
 
-        return $this->firstStillPickable($project, $plan, $candidates);
+        return $this->firstStillPickable($project, $plan, QueueOrder::of($ready, $kinds, $this->waitingBehind($plan, $pullRequests['all'])));
     }
 
     public function queue(string $project): WorkQueue
@@ -86,13 +90,20 @@ final readonly class GitHubWorkSource implements WorkSource
             return WorkQueue::incomplete();
         }
 
-        $reworks = $this->reworksOrNone($project, $plan, $plan->openTasks());
-        if (null === $reworks) {
+        $pullRequests = $this->pullRequestsOrNone($project, $plan);
+        if (null === $pullRequests) {
+            return WorkQueue::incomplete();
+        }
+
+        // Only the ready tasks are ranked, because a held task is not ordered.
+        $reworks = $pullRequests['reworks'];
+        $kinds = $this->kindsOrNone($project, $this->ofTasks($reworks, $plan->ready));
+        if (null === $kinds) {
             return WorkQueue::incomplete();
         }
 
         return WorkQueue::listed(
-            array_map(fn (QueuedIssue $issue): Task => $this->taskOf($issue, $reworks), QueueOrder::of($plan->ready, $this->numbersOf($reworks))),
+            array_map(fn (QueuedIssue $issue): Task => $this->taskOf($issue, $reworks), QueueOrder::of($plan->ready, $kinds, $this->waitingBehind($plan, $pullRequests['all']))),
             array_map(fn (HeldIssue $held): HeldTask => new HeldTask($this->taskOf($held->issue, $reworks), $held->reason), $plan->held),
         );
     }
@@ -114,6 +125,26 @@ final readonly class GitHubWorkSource implements WorkSource
         }
     }
 
+    // From the branch listing checked against the tick's complete listing, so a pull request the pages skipped makes the count unknown instead of lower.
+    public function openPullRequestCount(string $project): ?int
+    {
+        $plan = $this->listing->planOf($project);
+        if (!$plan instanceof IntakePlan) {
+            return null;
+        }
+
+        try {
+            $open = $this->pullRequests->openOf($project, $plan);
+        } catch (ForgeReadFailed|ForgeRateLimited $failure) {
+            $this->logger->warning('The open pull requests of project {project} could not be counted: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return null;
+        }
+
+        // Only a draft is left out, because a draft is how the owner parks a pull request; whoever opened one and whatever its branch, it is a head in flight.
+        return count(array_filter($open, static fn (BranchPullRequest $pull): bool => !$pull->draft));
+    }
+
     public function failedForGood(string $project, int $number, string $reason): void
     {
         $this->store->failForGood($project, $number, $reason);
@@ -127,16 +158,14 @@ final readonly class GitHubWorkSource implements WorkSource
         return $plan instanceof IntakePlan ? $this->umbrellas->closeFinished($project, $plan) : null;
     }
 
-    // Nothing rather than reworks left out, because a task taken for a fresh build may have a pull request open, and the order depends on it.
+    // Nothing rather than an order from part of the pull requests, because a task whose pull request was left out would be taken for a new one and a wait on it would rank no task.
     /**
-     * @param list<QueuedIssue> $tasks
-     *
-     * @return array<int, BranchPullRequest>|null
+     * @return array{reworks: array<int, BranchPullRequest>, all: array{of: array<int, list<int>>, closedBy: array<int, list<int>>}}|null
      */
-    private function reworksOrNone(string $project, IntakePlan $plan, array $tasks): ?array
+    private function pullRequestsOrNone(string $project, IntakePlan $plan): ?array
     {
         try {
-            return $this->pullRequests->reworksOf($project, $plan, $tasks);
+            return $this->pullRequests->reworksAndAllOf($project, $plan, $plan->openTasks());
         } catch (ForgeReadFailed|ForgeRateLimited|TrustNotChecked $failure) {
             $this->logger->warning('The open pull requests of the tasks of project {project} could not be read, so nothing is picked or shown: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
@@ -146,12 +175,41 @@ final readonly class GitHubWorkSource implements WorkSource
 
     /**
      * @param array<int, BranchPullRequest> $reworks
+     * @param list<QueuedIssue>             $tasks
+     *
+     * @return array<int, BranchPullRequest>
+     */
+    private function ofTasks(array $reworks, array $tasks): array
+    {
+        return array_intersect_key($reworks, array_flip(array_map(static fn (QueuedIssue $issue): int => $issue->number(), $tasks)));
+    }
+
+    // Nothing rather than a guessed kind, because an open pull request taken for other work would be picked behind a sent back one.
+    /**
+     * @param array<int, BranchPullRequest> $reworks
+     *
+     * @return array<int, OpenPullRequestWork>|null
+     */
+    private function kindsOrNone(string $project, array $reworks): ?array
+    {
+        try {
+            return $this->kinds->of($project, $reworks);
+        } catch (ForgeReadFailed|ForgeRateLimited $failure) {
+            $this->logger->warning('The work on the open pull requests of project {project} could not be ranked, so nothing is picked or shown: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return null;
+        }
+    }
+
+    // From the pull requests read now with their authors' trust and branches, never from the plan's closing links, because those keep the trust of their listing; by the rule the open-work report uses, so a wait the intake ignores ranks no task.
+    /**
+     * @param array{of: array<int, list<int>>, closedBy: array<int, list<int>>} $pullRequests
      *
      * @return array<int, int>
      */
-    private function numbersOf(array $reworks): array
+    private function waitingBehind(IntakePlan $plan, array $pullRequests): array
     {
-        return array_map(static fn (BranchPullRequest $pull): int => $pull->number, $reworks);
+        return WaitingTasks::behind($plan->openTasks(), static fn (QueuedIssue $waiting, int $number): array => $plan->tasksAWaitStandsFor($waiting->number(), $number, $pullRequests));
     }
 
     /**
@@ -203,6 +261,23 @@ final readonly class GitHubWorkSource implements WorkSource
         }
 
         return $this->pickUnlessFailed($project, $this->taskOf($issue, $now), $plan);
+    }
+
+    // Nothing rather than reworks left out, because a task taken for a fresh build may have a pull request open.
+    /**
+     * @param list<QueuedIssue> $tasks
+     *
+     * @return array<int, BranchPullRequest>|null
+     */
+    private function reworksOrNone(string $project, IntakePlan $plan, array $tasks): ?array
+    {
+        try {
+            return $this->pullRequests->reworksOf($project, $plan, $tasks);
+        } catch (ForgeReadFailed|ForgeRateLimited|TrustNotChecked $failure) {
+            $this->logger->warning('The open pull requests of the tasks of project {project} could not be read, so nothing is picked or shown: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return null;
+        }
     }
 
     // Asked again before each pick, because access may have been withdrawn since the item was vouched. The history must still be of the planned item, because an edit in the second of the listing keeps the update time and may add a wait or change a label the plan does not hold. Its labels are vouched again too, because a label removed and applied again in that second by an account without write access leaves the label set as planned.

@@ -179,7 +179,7 @@ final class SameVendorAccountFailoverTest extends KernelTestCase
         $this->fixture->start(1);
         $message = $this->fixture->bus->messages[0];
         $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['standard' => ['provider' => 'anthropic', 'model' => 'big']]]], []);
-        $vendor = new AccountLimitedVendor(new VerdictPerRole(failure: new ProviderFailedTransiently(new ServerException(503))), $resolver, new TierPlatform($resolver, new ServiceLocator([]), $this->cooldowns, new NullLogger()));
+        $vendor = new AccountLimitedVendor(new VerdictPerRole(failure: new ProviderFailedTransiently(new ServerException(503))), $resolver, new TierPlatform($resolver, new ServiceLocator([]), $this->cooldowns, new NullLogger(), new NativeClock()));
 
         try {
             $this->fixture->deliver($message, $vendor);
@@ -228,7 +228,7 @@ final class SameVendorAccountFailoverTest extends KernelTestCase
         }, eventDispatcher: ScriptedReviewer::in(self::getContainer())->dispatcher);
         $platforms = [Account::DEFAULT => new FailingWhenRead(new RateLimitExceededException(300)), 'team' => $limitedTeam ?? $team];
         $accounts = new AccountFailoverPlatform(Provider::Anthropic, $platforms, $this->cooldowns, new NativeClock(), new NullLogger(), new NoPinnedProviderCooldowns(), new OwnersOrderRanking(), $this->picks);
-        $tiers = new TierPlatform($resolver, new ServiceLocator([Provider::Anthropic->value => static fn (): PlatformInterface => $accounts]), $this->cooldowns, new NullLogger());
+        $tiers = new TierPlatform($resolver, new ServiceLocator([Provider::Anthropic->value => static fn (): PlatformInterface => $accounts]), $this->cooldowns, new NullLogger(), new NativeClock());
         $reviewer = new ReviewerAgent(RemembersNothing::prompt(), new ReviewerToolboxFactory()->create(...), new ReviewerRuns(new InMemoryMessageStore(), new StreamingFallbacks(new InMemoryLedger(), new NullLogger()), new LiveProgress(new RecordedRoundUpdates()), new ReviewerStopping(new StopRequests(new InMemoryLedger(), new LedgerPayloads(StoredSerializerFactory::create())))));
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 3);
         $vendor = new SymfonyAiVendor($tiers, $resolver, $reviewer, new VerdictStepAgent(new VerdictStepPrompt(new Fence())), new UsageLedger($this->fixture->ledger(), $this->fixture->clock, new NullLogger(), StoredSerializerFactory::create()), $limit, $this->fixture->clock, self::createStub(ReviewServerAccesses::class));

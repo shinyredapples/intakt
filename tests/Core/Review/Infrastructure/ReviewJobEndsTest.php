@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountLogin;
+use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Job\Contract\JobCause;
@@ -26,6 +27,7 @@ use Intakt\Core\Review\Infrastructure\ReviewJob;
 use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
 use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Core\Review\Infrastructure\ReviewJobImages;
+use Intakt\Core\Review\Infrastructure\UnreadableJobAnswer;
 use Intakt\Tests\Core\Job\OutputFiles;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -284,11 +286,11 @@ final class ReviewJobEndsTest extends TestCase
         $runner = self::createStub(JobRunner::class);
         $written = array_filter($files, is_string(...));
         $runner->method('run')->willReturn(new JobResult($end, OutputFiles::of(array_map(fn (string $content): string => $this->filledIn($content, $request->model->provider, $end->exitCode), $written))));
-        $job = new ReviewJob(new ReviewJobImages(['demo' => 'image']), $runner, new Filesystem(), new MockClock(), self::SCRIPT, $this->folder.'/prompts');
+        $job = new ReviewJob(new ReviewJobImages(['demo' => 'image']), $runner, new Filesystem(), new MockClock(), self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts');
 
         try {
             (void) $job->run($request);
-        } catch (ReviewJobFailure $failure) {
+        } catch (ReviewJobFailure|UnreadableJobAnswer $failure) {
             $tokens = array_map(static fn (TokenUsageInterface $usage): string => ' '.$usage->getPromptTokens(), $failure->usage);
 
             return $failure->stage->value.': '.$failure->getMessage().implode('', $tokens);

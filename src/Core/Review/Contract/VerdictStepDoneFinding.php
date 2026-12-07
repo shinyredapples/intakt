@@ -19,8 +19,8 @@ final readonly class VerdictStepDoneFinding
         // Null by default, because a judge_done row written before the place was recorded holds neither.
         public ?string $file = null,
         public ?int $line = null,
-        // Null by default, because a judge_done row written before the verdict step's note was recorded holds none, and so does every finding the verdict step did not defer or reject as a P1 or P2.
-        public ?string $judgeNote = null,
+        // Null by default, because a judge_done row written before the verdict note was recorded holds none, and so does every finding the verdict step did not defer or reject as a P1 or P2; a row stored as judge_note is read by StoredJudgeDoneFindingNormalizer.
+        public ?string $verdictNote = null,
         // False by default, because a judge_done row written before the gate-gap marker was recorded holds none.
         public bool $gateGap = false,
         // Null by default, because a judge_done row written before titles and kinds were recorded holds neither, and those rows are never back-filled.

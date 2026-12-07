@@ -52,8 +52,12 @@ final readonly class ReviewerInJob implements JobReviewer
     #[Override]
     public function review(ReviewRequest $request, JobReview $job, ResolvedModel $model): JobVerdict
     {
-        // Only for Claude Code, because no other provider's CLI can read files in a job.
-        $login = Provider::ClaudeCode === $model->provider ? $this->logins->claudeCode() : null;
+        // The account the call runs on, never another's, because its usage is settled on that account; none for an API-key provider, because the review job refuses it for want of a CLI.
+        $login = match ($model->provider) {
+            Provider::ClaudeCode => $this->logins->claudeCode(),
+            Provider::Codex => $this->logins->codex(),
+            default => null,
+        };
         $prompt = $this->jobPrompt->textOf($this->prompt->messagesFor($request->conversation, $request->brief, $request->checkout));
         $clone = $this->clones->cloneAt($request->checkout->root(), $job->head);
 
@@ -62,6 +66,9 @@ final readonly class ReviewerInJob implements JobReviewer
             $run = new ReviewJobRequest($request->brief->change->project, $clone, $job->head->hash, $job->reviewer, $model, $prompt, $login, $job->seconds);
             $answer = $this->jobs->run($run);
             $read = $this->confirmedRead($clone, $job, $answer);
+        } catch (UnreadableJobAnswer $unreadable) {
+            // An unreadable verdict, so the vendor settles its usage and tries again in a new job, as for an answer that is no verdict.
+            return new JobVerdict($unreadable->asUnreadableVerdict(), false, $unreadable->usage, $login?->account);
         } catch (ReviewJobFailure $failure) {
             // Kept instead of thrown once the CLI ran, because what it reported, also when that is nothing, decides how the call is recorded.
             return ReviewJobStage::BeforeTheCli === $failure->stage ? throw $failure : new JobVerdict($failure, false, $failure->usage, $login?->account);

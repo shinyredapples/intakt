@@ -21,7 +21,7 @@ use Symfony\Component\Filesystem\Filesystem;
  * @phpstan-type WrittenReviewer array{role: string, tier: string, models: list<string>, caught: list<string>, missed: list<array{id: string, cause: string}>, false_alarms: list<WrittenFinding>, unmatched: list<WrittenFinding>, harness_failure: ?string, tokens: array{calls: int, prompt: int, completion: int, total: int}, milliseconds: ?int}
  * @phpstan-type WrittenRun array{decision: string, reviewers: list<WrittenReviewer>, act_list: list<WrittenFinding>}
  * @phpstan-type WrittenChange array{change: string, agreed: ?bool, runs: list<WrittenRun>}
- * @phpstan-type ResultDocument array{intakt_version: string, ran_at: string, project: string, prompts: array{reviewer: string, judge: string}, bench_repository: string, changes: list<WrittenChange>}
+ * @phpstan-type ResultDocument array{intakt_version: string, ran_at: string, project: string, prompts: array{reviewer: string, verdict: string}, bench_repository: string, changes: list<WrittenChange>}
  */
 final readonly class BenchResultFile
 {
@@ -65,7 +65,7 @@ final readonly class BenchResultFile
             'intakt_version' => $provenance->intaktVersion,
             'ran_at' => $ranAt->format(DATE_ATOM),
             'project' => $project,
-            'prompts' => ['reviewer' => $provenance->prompts->reviewer, 'judge' => $provenance->prompts->judge],
+            'prompts' => ['reviewer' => $provenance->prompts->reviewer, 'verdict' => $provenance->prompts->judge],
             'bench_repository' => $provenance->benchRepositoryHash,
             'changes' => array_map($this->changeOf(...), $changes),
         ];

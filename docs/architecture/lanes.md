@@ -4,15 +4,19 @@
 
 Each task in the build lane is a `lane_task` row moved by the Workflow state machine `lane_task`. `intakt:lanes:fill` queues one `FillBuildSlot` message per build slot for each project with a weekly share above 0.
 
-A queue worker asks those projects for their next task and gives a free slot to an urgent task first, otherwise to the project furthest behind its share in builds started this week, never two slots on one branch. A slot is given out only when a project has eligible work. `intakt:lanes:release` parks a task that cannot start and lets its slot take the next task.
+A queue worker asks those projects for their next task and gives a free slot to an urgent task first, otherwise to the project furthest behind its share in builds started this week, never two slots on one branch. A slot is given out only when a project has eligible work and, for a new task, room under its in-flight limit. `intakt:lanes:release` parks a task that cannot start and lets its slot take the next task.
 
-Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. The review cap and the in-flight limit exist as rules that nothing calls yet.
+Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. A fill leaves its slot free while the heads with finished, green CI in the review lane fill the review cap (`intakt.lanes.review_cap`, 2 by default).
+
+A project's new tasks wait while its open pull requests reach its in-flight limit (`heads_in_flight`, its build slots when unset, 0 for off); reworks and merges of main still start. Expiring room may lift the limit for a fresh build, but the room is not measured yet (#4539), so today the limit always holds.
+
+The review lane keeps pushed heads in a queue, one per change; a head whose CI is pending stays there and holds nothing. An admission step takes heads under one lane lock (finished CI first, a head pending for 30 minutes by age); nothing queues heads or calls the step yet ([The review lane's queue](#the-review-lanes-queue)).
 
 The `Core/Lanes` module holds the state machine of a task in the build lane (plan T56, issue #4166, part 1 of #1568) and the two admission rules of the build lane: the review cap (issue #2573) and the limit on all heads in flight (issue #2574).
 
-The build slots on Messenger are built (plan T56, issue #4167, part 2 of #1568), and so are the release of a slot whose task cannot start and the recovery of a killed consumer (issue #4168, part 3 of #1568), and urgent work first in the fill (issue #4297).
+The build slots on Messenger are built (plan T56, issue #4167, part 2 of #1568), and so are the release of a slot whose task cannot start and the recovery of a killed consumer (issue #4168, part 3 of #1568), urgent work first in the fill (issue #4297), and the fill waiting while the review cap is full (issue #4497, part 1 of #1570).
 
-The `urgent` exception to the review cap, pause and drain are not built yet, so nothing calls either admission rule today, and no configuration key sets the rules. The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
+The fill holds new tasks at the in-flight limit (issue #4460, part 2 of #4417, [In-flight limit](#in-flight-limit)), and lets expiring room lift it (issue #4544, part 3 of #4417). The `urgent` exception to the review cap is built (issue #4547, part 1 of #4498). Pause and drain are not built yet. The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
 
 ## The task's state machine
 
@@ -31,7 +35,9 @@ A new task is `waiting`. A pushed task that is sent back for a rework takes `sen
 
 ## Build slots
 
-The number of slots is the existing parameter `intakt.build.slots` (`BuildServices::SLOTS`, 1 by default). `Domain\BuildSlot` is one row of `build_slot` (migration `Version20261128110000`): the slot's number and, while it holds a task, the id of that `lane_task`, the project and the branch, or none. The rows appear on a slot's first use, so a changed count needs no migration: a slot that is filled with an empty order, an incomplete queue or no task the work source picks still gets its free row.
+The number of slots is the existing parameter `intakt.build.slots` (`BuildServices::SLOTS`, 1 by default). `Domain\BuildSlot` is one row of `build_slot` (migration `Version20261128110000`): the slot's number and, while it holds a task, the id of that `lane_task`, the project and the branch, or none, `on_expiring_room` ([The lift](#in-flight-limit)), and a nullable mark `past_review_cap_start` with its count `past_review_cap_older_starts` (migration `Version20261207110000`, [below](#the-mark-past-the-cap)).
+
+The rows appear on a slot's first use, so a changed count needs no migration: a slot that is filled with an empty order, an incomplete queue or no task the work source picks still gets its free row.
 
 `intakt:lanes:fill <project>` (`UseCase\FillBuildSlot\FillBuildSlotsCommand`) only queues fills: for each configured slot it dispatches one `UseCase\FillBuildSlot\FillBuildSlot` (a project and the slot number) per project with a weekly share above 0 (`Domain\ProjectsWithAShare`).
 
@@ -41,7 +47,7 @@ It refuses a project that is not configured (`intakt.watcher.projects`) without 
 
 A fill that finds its slot taken asks no project, so the extra fills ask nothing once the slot is taken; while the slot stays empty, each of them repeats every project's lookup, up to N squared work-source calls for N projects with a share.
 
-`FillBuildSlotHandler` ignores a slot number below 1 or above the count and opens slot 1's row (the admission lock, below) and the slot's own. Each walk over the projects starts only while the slot is free. It orders the projects with a share above 0 by `ShareStanding` over `BuildStarts::thisWeek()` ([Weekly shares](#weekly-shares-and-the-build-start-ledger)) and asks each once for its first pick, `WorkSource::nextWork(project, free, passedOver)` (`UseCase\FillBuildSlot\Walk`).
+`FillBuildSlotHandler` ignores a slot number below 1 or above the count and opens slot 1's row (the admission lock, below) and the slot's own. Each walk over the projects starts only while the slot is free and the review cap does not refuse every build ([below](#the-review-cap-in-the-fill)). It orders the projects with a share above 0 by `ShareStanding` over `BuildStarts::thisWeek()` ([Weekly shares](#weekly-shares-and-the-build-start-ledger)) and asks each once for its first pick, `WorkSource::nextWork(project, free, passedOver)` (`UseCase\FillBuildSlot\Walk`).
 
 **Urgent work first.** Projects whose current pick is `TaskPriority::Urgent` (the `priority:urgent` label, carried on `Task::$priority`) are tried first, in standing order among themselves, then the others in standing order. The first project with an eligible task takes the slot, and the walk claims its first pick without asking again. A project that steps aside (below) gets a new pick, so its standing follows that pick. A slot is given out only when a project has eligible work.
 
@@ -49,7 +55,13 @@ Each pick goes through T47's order and its checks before a pick (write access, a
 
 A pick of `nothing`, or a source that offers a passed-over task again, means the project offers nothing: it leaves the order, its share goes to the others, and the next project is tried. With no project left, the slot stays free.
 
-For the task picked, the handler records a `waiting` row if the lane lacks one, then in one transaction (`Infrastructure\BuildSlots::inOneTransaction()`) takes the admission lock, claims the slot, reads the task's row again under a row lock and, when it is still `waiting`, runs `confirmStillFurthestBehind()`, applies `start` and commits. Otherwise the transaction, with the claim, is rolled back. A task that is not `waiting`, or that another slot already holds, is added to `passedOver` and the next pick is asked for.
+For the task picked, the handler records a `waiting` row if the lane lacks one, then in one transaction (`Infrastructure\BuildSlots::inOneTransaction()`) takes the admission lock, claims the slot, checks the review cap again, reads the task's row again under a row lock and, when it is still `waiting`, checks the expiring room again for a task past the in-flight limit, runs `confirmStillFurthestBehind()` and records a start on expiring room.
+
+It then marks an urgent build that starts past a full review cap ([below](#the-mark-past-the-cap)), applies `start` and commits.
+
+Otherwise the transaction, with the claim, is rolled back.
+
+A task that is not `waiting`, or that another slot already holds, is added to `passedOver` and the next pick is asked for.
 
 The slot is written before the task is read because SQLite has no row lock: the claim, as the transaction's first statement there, takes SQLite's write lock, so no other slot's commit can land between the read of the task and the claim.
 
@@ -83,6 +95,58 @@ Its week tests are the midnight crossing in `testAStartIsChargedToTheWeekWhoseSt
 
 PostgreSQL waits for the admission lock without limit by default. With a `lock_timeout` set, its timeout (SQLSTATE `55P03`) is no `RetryableException` in DBAL, so the handler's immediate retry does not catch it, and Messenger retries the message.
 
+**Order inside one project.** Within one effective priority the pick takes a rework of a sent-back head (change request or failed check) before a merge of main, and that before other work on an open pull request; all of it goes before a new task. Inside each kind the pull request more open tasks wait on goes first, then the lower number, with no milestone order.
+
+`QueueOrder` holds it, with the kinds from `KindsOfReworks` (a merge of main is a head GitHub answers `"mergeable": false` for, [Work intake](work-intake.md)); `QueueOrderTest` forces each order, and `ShowQueueOnTheContainerTest` shows and picks it on recorded forge answers. Not built yet: effective priority (aging), the class order and the critical path, so within one priority and kind the waiting tasks and the number decide.
+
+## The review cap in the fill
+
+Built in issue #4497 (part 1 of #1570); the urgent exception in issue #4547. `UseCase\FillBuildSlot\ReviewCapAdmission` reads `ReviewLaneHeads::waits()` and asks `Domain\ReviewCap` whether it admits a build. The cap is the container parameter `intakt.lanes.review_cap` (`LanesServices::REVIEW_CAP`, set in `config/services.yaml`); a value below 1 stops the fill with `ReviewCapMustBePositive`.
+
+The count is install-wide, because the reviewers review every project's heads. A queued head whose CI a look found finished and green (`ci_finished_at` set, emptied when a later look finds it red) is `ForReviewer` and holds the cap; any other queued head is `ForCi` and does not.
+
+Heads in review are not counted yet: the lane's admission step (`AdmitToReviewLane`, below) removes the rows of the heads it takes through `takeAllForReview()`, nothing calls that step yet (#4475), and a head it takes no longer counts toward the cap (part 2 of #4454).
+
+The default of 2 is a builder's choice, since the design sets no number: one head in review beside one queued keeps a reviewer busy without letting built work go stale. Today, with heads in review not counted, two queued heads with finished, green CI fill it, while any number of queued heads still waiting for CI do not.
+
+**Three answers.** `ReviewCapAdmission::admissionBeside()` answers `WithinTheCap`, `UrgentOnly` or `Full` (`UseCase\FillBuildSlot\CapAdmission`). With the cap full and no slot holding a live mark ([below](#the-mark-past-the-cap)) the answer is `UrgentOnly`: the walk asks every project for its first pick, keeps only the projects whose pick is urgent (`Walk::under()`, `Walk::isUrgentOnly()`), and a project whose next pick is normal offers nothing (`Walk::refuses()`).
+
+With no urgent pick the cap is read once more: if a head left the review lane during the walk, the same fill starts a normal walk; otherwise the fill ends and logs the refusal below. With a live mark the answer is `Full`: no work source is asked, as before.
+
+**Two checks.** The fill checks the cap before its walk. It checks again inside the claim's transaction, right after the claim, because a head's CI can finish between the walk and the claim. On SQLite the claim has taken the write lock by then, so the read sees every committed look.
+
+In the claim the answer is read again (`CapAdmission::refusalOf()`). `UrgentOnly` admits an urgent task. It refuses a normal task of an urgent-only walk with `Claim::CapFull`, and a normal task of a normal walk (a head's CI finished during the walk) with `Claim::CapClosed`: the claim rolls back and the same fill starts an urgent-only walk, so another project's urgent work still starts.
+
+`Full` refuses any task with `Claim::CapFull`: the transaction rolls back, so the slot stays free, the task stays `waiting` and no start is charged. `WithinTheCap` after an urgent-only walk (a head left the review lane before the same fill read the cap again) is `Claim::CapOpened`: the claim rolls back and the new walk starts normal work, with no mark.
+
+`Claim::CapFull` ends the fill and acknowledges the message; it logs one `info` line, `A build slot stays free while the review cap is full.`, with the slot, the cap and the number of heads in flight. A cap that keeps changing between walks counts against the walks a fill may make, like an outranked claim.
+
+### The mark past the cap
+
+An urgent build started on `UrgentOnly` is marked: its claim records its `build_start` row, whose new nullable `slot` column only this release writes, and `BuildSlots::holdABuildPastTheReviewCap()` writes that row's id into the slot's new nullable `past_review_cap_start` column, in the claim's transaction, with the number of the slot's project's `build_start` rows that have no `slot` in `past_review_cap_older_starts`. The mark names the claim, not the task. `claim()` and `release()` clear both.
+
+`BuildSlots::holdsABuildPastTheReviewCap()` reads a mark as live while its slot holds a task of the project of the marked `build_start` row and the number of that project's `build_start` rows with no `slot` is still the one counted. The count, not the order of the start ids, decides, because no start row is ever deleted while the version 7 ids follow a clock that may be set back.
+
+The release before this change writes no `slot` and no mark. Any claim it makes for the marked project, on the marked slot (even of the same task) or in any other slot, writes such a row and ends the mark, so it cannot reproduce one.
+
+Its claims for other projects leave the mark in place, except one that gives the marked slot to another project: that ends the mark, because the slot's project no longer matches the marked start's, whatever the counts.
+
+Both counts and the match compare project names byte for byte (`COLLATE BINARY` on SQLite, `COLLATE "C"` on PostgreSQL, a binary cast on MySQL and MariaDB), so under a collation that ignores case a claim for `alpha` does not end the mark of `Alpha`.
+
+The price, chosen on purpose, is at most one extra urgent build past the cap during a rollback; failing closed would let a stale mark block urgent work for good. The migration `Version20261207110000` only adds the three nullable columns (add, don't move).
+
+A refused slot is filled again only by a later `intakt:lanes:fill` (or a release's fills) once a head left the review lane; nothing queues a fill when a head leaves. The fill attempts' log lines and the `build_start` rows are the ledger of what was refused and what started.
+
+Tests, on SQLite: `tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotReviewCapTest.php` covers a normal pick refused while two finished heads of other projects fill the cap, heads waiting for CI that do not hold it, an urgent task starting past a full cap with its slot marked, a second urgent task waiting, urgent work starting in place of a normal task, and the next urgent task starting once the marked slot is released.
+
+Also there: the same task claimed again by the older release, a claim of the older release in another slot ending the mark, also with a lower start id than the mark's, one for another project leaving it unless it takes the marked slot, a start of this release in another slot leaving it, and a refused slot filled once a head leaves.
+
+`tests/Core/Lanes/Infrastructure/BuildSlotsCaseInsensitiveMarkTest.php` rebuilds the project columns with `NOCASE` on SQLite and covers an older claim for a project that differs only in case, before and after the mark, and one for the marked project itself.
+
+The same file forces the orders where a head's CI finishes inside the pick (the claim rolls back with no start, or, with urgent work offered next, the same fill starts it past the cap).
+
+It also forces those where a head leaves inside the pick (the claim rolls back and the next walk starts without a mark, or an urgent-only walk that found only normal work starts it), and where another fill commits its mark inside the pick (the second urgent claim is refused).
+
 ## Weekly shares and the build-start ledger
 
 The weekly shares, the ledger of build starts and the share standing are built (issue #4326, part 1 of #4296), and the fill orders projects by them (issue #4327, part 2 of #4296, see [Build slots](#build-slots)). Reviews do not read them yet. A rework of an open pull request is a task the fill picks like any other, so its start counts toward its project's share.
@@ -95,7 +159,7 @@ Every per-project section (and the share) is filed under the key the projects tr
 
 PHP turns keys such as `0` or `7` into integers but keeps names with a leading zero, such as `01`, as strings. A name made of digits stays an integer key there; every reader looks a share up by the name as text. Any other value (below 0, above 100, a fraction, text, a boolean, null) stops the boot. Shares are weights: only their ratio matters, so 60 and 40 split the builds 3 to 2.
 
-**Ledger.** `Domain\BuildStart` is one row of `build_start` (migration `Version20261202100000`): a UUID, the project and `started_at` in UTC, indexed by `started_at`. `Infrastructure\BuildStarts::record(project, at)` inserts a row on the connection, so it joins the caller's transaction.
+**Ledger.** `Domain\BuildStart` is one row of `build_start` (migration `Version20261202100000`): a UUID, the project, `started_at` in UTC (indexed) and a nullable `slot` (migration `Version20261207110000`). `Infrastructure\BuildStarts::record(project, at, slot)` inserts a row on the connection, so it joins the caller's transaction, and returns the row's id; the fill passes the slot, and a row without one is a start of the release before.
 
 `thisWeek(at)` counts the starts from Monday 00:00 UTC of `at`'s week up to the next Monday, per exact project name: the rows are counted in PHP, never with `GROUP BY`, because a case-insensitive collation would count `Alpha` and `alpha` as one. Neither method reads the clock: both take the instant of the claim, so one reading serves a claim and its charge, also when the clock crosses into the next week between two readings.
 
@@ -107,7 +171,7 @@ Tests: `tests/Core/Lanes/Domain/ShareStandingTest.php` (the order, a forced orde
 
 **A task that cannot start never idles its slot** (`docs/design/05-architecture/06-budget-and-model-planner.md`). `intakt:lanes:release <project> <task> <reason>` (`UseCase\ReleaseBuildSlot\ReleaseBuildSlotCommand`) refuses a project that is not configured, a reason that is empty after trimming, and a task no slot holds (`BuildSlots::holding()`), dispatching nothing. Otherwise it dispatches `ReleaseBuildSlot` (project, the slot that holds the task, task, trimmed reason) to the `async` transport. Nothing else calls it yet, because no job starter exists in the lane.
 
-`ReleaseBuildSlotHandler` runs in one `BuildSlots::inOneTransaction()`: first `BuildSlots::release()` empties the slot's task, project and branch, only where the slot still holds that task (its id read by the statement itself, so the write is the transaction's first statement, as the claim is).
+`ReleaseBuildSlotHandler` runs in one `BuildSlots::inOneTransaction()`: first `BuildSlots::release()` empties the slot's task, project, branch and mark past the cap and clears its `on_expiring_room` mark, only where the slot still holds that task (its id read by the statement itself, so the write is the transaction's first statement, as the claim is).
 
 Then the task's row is read again under the row lock, and when `park` is enabled it is applied, the reason recorded and the entity manager flushed. The handler then reads the stored place back (`LaneTasks::storedPlaceOf()`), because a flush that matched no row raises nothing.
 
@@ -119,7 +183,7 @@ Anything else (the slot holds another task, the task is not `building`, the park
 
 **Which heads count.** `Contract\HeadWait` is the closed set of phases a pushed head waits in:
 
-| Case | Value | Counts against the review cap | Counts against the in-flight limit |
+| Case | Value | Counts against the review cap | Counts against the in-flight limit (its pull request open, not a draft) |
 |---|---|---|---|
 | `ForReviewer` | `for_reviewer` | yes: queued for a reviewer | yes |
 | `InReview` | `in_review` | yes: a reviewer is reading it | yes |
@@ -127,16 +191,157 @@ Anything else (the slot holds another task, the task is not `building`, the park
 | `ForRunner` | `for_runner` | no | yes |
 | `ForLanding` | `for_landing` | no | yes |
 
-`HeadWait::holdsTheReviewCap()` is the one home of the review cap's rule. A head waiting for CI, for a CI runner or for the landing step does not count against the cap, because no reviewer can move it and a cap filled with such heads would stop the builders while the review worker has nothing to review. Those heads still count against the in-flight limit, which counts every pushed, unmerged head.
+`HeadWait::holdsTheReviewCap()` is the one home of the review cap's rule. A head waiting for CI, for a CI runner or for the landing step does not count against the cap, because no reviewer can move it and a cap filled with such heads would stop the builders while the review worker has nothing to review.
+
+Those heads still count against the in-flight limit, which counts every open pull request of the project that is not a draft, whatever phase its head waits in. A pushed branch without an open pull request, or with a draft one, does not count.
 
 **Review cap.** `Domain\ReviewCap` takes the cap (the number of heads waiting for a reviewer at which builders stop) and refuses a value below 1 with `ReviewCapMustBePositive`. `admitsABuildBeside(list<HeadWait>)` counts the heads in flight that hold the cap and admits a build while that count is below the cap: with a cap of 2, one head in review beside any number of heads waiting for CI, a runner or landing admits a build; two heads waiting for a reviewer stop it.
 
-**In-flight limit.** `Domain\HeadsInFlightLimit` takes the limit (the number of pushed, unmerged heads at which builders stop) and refuses a value below 1 with `HeadsInFlightLimitMustBePositive`. `HeadsInFlightLimit::twiceThe(ReviewCap)` is the one home of the default, twice the review cap. `admitsABuildBeside(int)` takes the number of pushed, unmerged heads (so heads awaiting owner approval, on hold or queued for rework count too, though they have no `HeadWait` case) and admits a build while that number is below the limit; a negative number is refused with `HeadsInFlightCountMustNotBeNegative`, and a review cap too large to double is refused with `ReviewCapTooLargeToDouble`. For example with a cap of 2 and the default limit of 4, two heads waiting for CI, one waiting for landing and one in review stop a build although the review cap still admits it. Nothing combines the two rules yet; by the design, the build lane will start a fresh build only while both admit it, with two exceptions: one `priority:urgent` build may start past the review cap (the in-flight limit still holds it), and a rework of an open pull request replaces a head already counted, so the in-flight limit does not hold it. The limit is higher than the cap because it bounds a different cost: heads waiting for CI or landing leave the reviewer free, but each needs a CI run and may conflict with the others when they land.
+## In-flight limit
 
-Tests: `tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotHandlerTest.php` (two slots in the given order; forced orders where slot 2 picks, records and claims a task between slot 1's pick and its claim, where slot 2 records the task just before slot 1 inserts it, and where a stale pick meets the unique index; two tasks on one pull request's branch; a task the work source does not pick; every slot busy; a slot beyond the count; on SQLite).
+**The rule.** `Domain\HeadsInFlightLimit` takes the limit (the number of open pull requests at which new tasks wait) and refuses a negative value with `HeadsInFlightLimitMustNotBeNegative`; 0 is `OFF` and admits a build beside any count. `admitsABuildBeside(int)` admits a build while the count is below the limit; a negative count is refused with `HeadsInFlightCountMustNotBeNegative`. It bounds merge conflicts and CI load: heads waiting for CI or landing leave the reviewer free, but each needs a CI run.
+
+**The setting.** A project's `heads_in_flight` (a whole number, 0 or more) is split off in `config/packages/ai.php` and validated per project by `Infrastructure\HeadsInFlightConfiguration::limitsOf()` under a fixed key, as the weekly share is. Any other value stops the boot. The parameter `intakt.lanes.heads_in_flight` (`Contract\LanesServices::HEADS_IN_FLIGHT`) holds null for a project without it.
+
+`Infrastructure\LedgerOpenPullRequestCounts::limitOf()` reads null as the build slots (`intakt.build.slots`), because every slot may build for one project. Setting the limit to twice the review cap restores the default the design had before (issue #4460, decision 5).
+
+**The count.** `WorkSource::openPullRequestCount(project)` counts every open pull request of the project, whoever opened it and whatever its branch is named. Drafts are not counted (`BranchPullRequest::$draft`, GitHub's `draft`, required in the branch listing), because a draft is how the owner parks a pull request. No label of an issue is read for the count.
+
+GitHub's work source reads it from the branch listing checked against the tick's complete listing, so a listing that came back short, a failed read or a pull request the pages skipped answers null.
+
+**The hold.** `UseCase\FillBuildSlot\HeadsInFlightCheck` holds fresh builds only (`Task::$reworkOf` null): a rework or a merge of main replaces a head already counted, so it starts at the limit.
+
+`FillBuildSlotHandler` asks it once per configured project in each walk of a free slot, after every contender's first pick and whatever the project offers (`Walk::holdOf()`), so a pull request opened while a later contender was asked still counts, and a project with no task ready or a weekly share of 0 still records its count; the answer is applied only to a new task.
+
+With every share at 0 there are no contenders, so no walk runs and nothing is counted.
+
+A project counted before another in the walk is counted again (`HeadsInFlightCheck::recountedBefore()`, kept in the walk by `Walk::recounted()`) only when its first count admitted new tasks and its limit is above 0, just before each attempt to claim a new task of it.
+
+A recount that reaches the limit (unless expiring room lifts it, below), or cannot be read, holds the task and no claim is tried, so a pull request opened while a later project was counted still holds it. The last project counted (`Walk::countedLast()`), a project its first count already held and a project with the limit off are not counted twice.
+
+The forge count cannot be locked, so a pull request opened during a walk can let one fresh build start past the limit, and the next fill holds the project unless expiring room lifts the limit for its fresh build (**The lift**, below).
+
+With the limit off it still counts and records, so the project page has a current total, but it never holds, also when the count is null.
+
+At the limit (unless lifted), or with a count of null, a project whose limit is above 0 offers no new task and the next project is tried. The work source orders work on open pull requests before new tasks, so behind a held new task only new tasks wait.
+
+The count is read before the admission lock, not under it: a start does not open a pull request, so no claim changes the count, and a forge read would hold every other slot's admission.
+
+**The reason.** Each count read is appended to the ledger as `heads_in_flight_counted` (project, open, limit, `held`), and a hold at the limit is logged at `info` ("No new task of project {project} starts: ...") once a task is held, not when the count is read, because expiring room may still let it start; a count of null is not recorded.
+
+The hold line names the count and the limit its walk decided on (`Walk::countOf()`), not the ledger's newest count, which another slot's fill may have recorded since.
+
+GitHub's work source logs a failed forge read as a warning at any limit, 0 included; the hold on a null count is logged as a warning only when the limit is above 0.
+
+A refused append is logged. With the limit above 0 it holds new tasks, logged as a warning, when no older count is on record or the count is at the limit, so it keeps the lift off (below); below the limit an older count lets them start.
+
+**The lift.** At the limit a fresh build may still start on the pool's expiring room (issue #4544, decision 3 of the [budget design](../design/05-architecture/06-budget-and-model-planner.md)). `Contract\ExpiringRoom::typicalBuilds()` answers the room in typical builds, or null when unknown.
+
+The wired `Infrastructure\UnmeasuredExpiringRoom` always answers null, because the room is not measured yet (#4539 replaces it), so today the limit always holds.
+
+`Domain\ExpiringRoomLift` admits a fresh build while the room is above one typical build for each fresh build started past the limit and still running, plus one; null never admits. Builds started below the limit, reworks, merges of main and open pull requests above the limit spend no room.
+
+Those builds are counted over every slot, whatever project it builds for, because the room is the pool's: the claim marks its slot (`build_slot.on_expiring_room`, migration `Version20261207100000`) in its transaction, and a release clears the mark.
+
+`HeadsInFlightCheck::holdOf()` answers a `CountedHold`, a `HeadsInFlightHold` with the count that decided it: `AtTheLimit` only for a count read and recorded. An unreadable count, a count at the limit whose record the ledger refused, and a refused one with no older count on record are `Unknown` and are never lifted.
+
+The walk asks the room once for a held fresh task; under the admission lock the claim reads the room and the marks again before it confirms its standing, so a slot that started on the same room meanwhile holds it (`Claim::Held`, the project's turn ends). The lift lifts only this limit: the review cap, and a task the owner holds, still hold.
+
+After the standing is confirmed, the last check that can roll the claim back, the fill appends `started_on_expiring_room` (project, task, slot) in the claim's transaction (`HeadsInFlightCheck::recordsAnyLift()`), so the record and the start commit together or not at all.
+
+A refused append holds the task (`Claim::Held`, logged as a warning), and a later fill starts it once the ledger takes the record. After the commit the fill logs at `info` "Task {task} of project {project} starts in build slot {slot} on expiring room, ..."; a claim rolled back logs nothing.
+
+A claim whose write fails after the append (the task transition's flush, the slot mark, a duplicate key or the commit) is rolled back, and the fill forgets the lift's record before it passes the failure on or, for a duplicate key, loses the claim.
+
+`RolledBackClaim` clears an open entity manager and resets a closed one through the manager registry, as `DoctrineLedger` does. Otherwise the lift's record would stay in Doctrine's identity map and collide with the next ledger record, to which SQLite gives the same position.
+
+`LedgerOpenPullRequestCounts::of()` (behind `Contract\OpenPullRequestCounts`) returns `Contract\OpenPullRequests`: the limit configured now with the newest recorded count, so the project page shows "N of M open pull requests" (": new tasks wait" when held) without a forge read, "not counted yet" before a fill counted, and "no limit" at 0.
+
+## Tests
+
+`tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotHandlerTest.php` (two slots in the given order; forced orders where slot 2 picks, records and claims a task between slot 1's pick and its claim, where slot 2 records the task just before slot 1 inserts it, and where a stale pick meets the unique index; two tasks on one pull request's branch; a task the work source does not pick; every slot busy; a slot beyond the count; on SQLite).
 
 `tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotsCommandTest.php` covers one fill per slot for each project with a share. `tests/Core/Lanes/UseCase/ReleaseBuildSlot/ReleaseBuildSlotHandlerTest.php` covers the park with its reason, the next task taken, one fill per project with a share queued inside the release's transaction, a release handed out again, another slot untouched, a task not building and a park not stored, on SQLite.
 
 `tests/Core/Lanes/UseCase/ReleaseBuildSlot/ReleaseBuildSlotCommandTest.php`, and `tests/Core/Lanes/UseCase/KilledLaneConsumerTest.php` (a forked consumer killed with SIGKILL inside a claim, after a commit, inside a release and while the release queues its fill, also on a Doctrine transport on the consumer's own connection, then the message handled again; on a SQLite file).
 
+The in-flight limit, in forced order on SQLite (`tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotAtTheHeadsInFlightLimitTest.php`): at the limit a free slot with only new tasks starts nothing and records the limit as the reason; a rework and a merge of main still start; 0 starts new tasks at any count, an unreadable one included, and records each count read; unset equals the build slots; an unreadable count holds new tasks; a held project leaves the slot to another.
+
+The expiring room tests are listed under T56 in `docs/plan.md`.
+
+The same file shows that a pull request opened while a later project is counted holds the earlier project's new task.
+
+The lift, in the same file: room 1.5 at the limit starts a new task and records it, room 1.0 or none known does not; with three open pull requests, a limit of 2 and no build past it, 1.5 admits one fresh build and a second needs room above 2; builds below the limit, reworks and released slots spend no room.
+
+Also there: two projects at their limits with room 1.5 start one, the second held under the lock in forced order; a refused count record holds whatever the room; a full review cap holds; and an outranked claim on the container's ledger leaves no lift and the next append succeeds. `tests/Core/Lanes/Domain/ExpiringRoomLiftTest.php` and `tests/Core/Lanes/Infrastructure/UnmeasuredExpiringRoomTest.php` cover the rule and the wiring.
+
+A negative or non-whole limit stops the boot (`tests/Core/Lanes/Infrastructure/HeadsInFlightConfigurationTest.php`, `tests/Application/ProjectTiersTest.php`).
+
+The count on recorded forge answers in `tests/Plugin/GitHubWorkSource/GitHubWorkSourceTest.php` (drafts left out, also on the branch of an unlabelled issue; a person's counted, also on a task-shaped branch of an unlabelled issue; one for an issue labelled `idea` counted; a short or failed read gives null); the project page line, with and without a limit, in `tests/Core/Dashboard/UseCase/ShowProjectControllerTest.php`.
+
 The rules and the machine: `tests/Core/Lanes/Domain/ReviewCapTest.php`, `tests/Core/Lanes/Domain/HeadsInFlightLimitTest.php`, `tests/Core/Lanes/Infrastructure/LaneTaskStateMachineTest.php` (every transition and every refused one), `tests/Core/Lanes/Domain/LaneTaskPersistenceTest.php` (the place survives a reload, on SQLite).
+
+## The review lane's queue
+
+Built in issue #4478 (part 1 of #4454). The watcher does not queue heads yet and nothing calls the admission step yet (both #4475), so nothing in a running install writes to the queue; the fill only reads it for the [review cap](#the-review-cap-in-the-fill).
+
+**The queue.** `Domain\ReviewLaneHead` is one row of `review_lane_head` (migration `Version20261206110000`): a UUID, the project, the change (`change_id`), the head's commit, `look_again_at`, the nullable `pending_since` and `ci_finished_at` (the times in UTC), and the integers `looks` (default 0) and nullable `ci_mark_look` (`ci_finished_at`, `looks` and `ci_mark_look` from migration `Version20261206120000`), with one row per project and change (a unique index). `Infrastructure\ReviewLaneHeads` writes it with plain conditional statements on the connection, so two turns that read the same row never overwrite each other's facts.
+
+- `queue(PushedHead, at)` (`Domain\PushedHead`: the project, the change and the head's commit) inserts the head, due at `at` and not pending. A different head for a queued change replaces the queued one under a new id and resets `look_again_at` to `at`, `looks` to 0 and `pending_since`, `ci_finished_at` and `ci_mark_look` to empty; the same head queued again keeps its id and times. It runs outside a caller's transaction.
+- When a concurrent insert wins (a unique violation), `queue()` starts over: it replaces that head, or inserts again when a review took it meanwhile. After three lost attempts it rethrows the violation and the push may be left unqueued: the exception reaches the caller (#4475), which has to queue the head again.
+- `takeForReview(entry)` removes the row only while it still has that entry's id. A head pushed for a change in review finds no row and is queued as the change's next turn, not dropped (unless `queue()` rethrows, as above). `queue()` does not remember heads already taken, so the same head queued again after its review is a new turn: the caller (#4475) queues each push once.
+- `recordPending(entry, at)` sets `pending_since` only while it is empty, and `lookAgainAt(entry, at)` sets `look_again_at`; both match the entry's id, which every replacement renews, so a turn that read a replaced entry leaves the newer one alone, also after pushes A, B, A.
+- `startLook(entry)` gives a look its number before the forge read: in one transaction it adds 1 to `looks` of the row with the entry's id and reads the sum back, so the row lock the increment takes keeps two looks from getting the same number. A replaced or taken entry matches no row and gives null.
+- `recordFinished(entry, at, look)` sets `ci_finished_at` (only while empty) and `recordFailed(entry, look)` empties it. Both match the entry's id too, so a look at a replaced head leaves the newer head's mark alone.
+- Both also write the look's number to `ci_mark_look`, and only `WHERE id = ? AND (ci_mark_look IS NULL OR ci_mark_look < ?)`. A look that started later saw CI at least as new, so its write wins whichever write lands last, and a write with the mark's own number changes nothing. The order does not depend on what the forge reports: a re-run on GitHub keeps its run's creation time, and an unchanged later check can hide which read is newer.
+- A look whose forge read overlaps a later look can have its newer observation refused: look 1 takes its number, its read stalls, look 2 reads red and writes it, then look 1 sees green and is refused. The head then stays `ForCi`, outside the cap, until the next look takes a higher number and writes the mark.
+- The store accepts that limit: no order kept only inside the store can tell which forge answer is newer, a number taken after the read fails the same way in the mirror case, and the forge's own run times cannot order the reads. The cost is one head too few in the cap until the next look.
+- `due(now)` gives the queued heads of every project whose `look_again_at` is at or before `now`, earliest first.
+- `waits()` gives the `HeadWait` of every queued head, of all projects: `ForReviewer` with `ci_finished_at` set, else `ForCi` ([The review cap in the fill](#the-review-cap-in-the-fill)).
+
+**A look at a queued head.** `UseCase\LookAtQueuedHead\LookAtQueuedHead` reads the head's CI through the Forge contract `HeadChecks::ciStateOf()` and folds it with `Domain\HeadLook::of()`.
+
+The fold first drops a cancelled or queued run that a newer run of the same origin on the same head replaced (`CiState::withoutReplacedRuns()`, the rule the watcher's `AdmissionDecision` uses too). Then no runs is `NoRuns`; a failed run is `Failed`, also while other runs still go; a queued, unfinished or cancelled run is `Pending`; anything else is `Finished`. A `ForgeReadFailed`, or an answer about another head, is `Unread`.
+
+It takes its number with `startLook()` before the read and reads the clock (`ClockInterface`) once after it; a look that got no number writes no mark. `Pending` records `pending_since` (only while empty). No outcome moves `look_again_at`: when to look again is left to the admission step (below), and the backoff of the design's pending-aware re-checks is not built.
+
+So a failed read never clears or overwrites a `pending_since` another turn wrote, and a head with no CI run never gets one (the missed CI start is #4455).
+
+`Finished` records `ci_finished_at` (only while empty) and leaves the times as they are, so the head now holds the review cap. The step takes no review slot and no lane lock: the head stays in its queue.
+
+`Failed` empties `ci_finished_at` and leaves the times as they are: red CI goes back to the builder, not to a reviewer, so the head is `ForCi` and does not hold the cap (sending it back is not built).
+
+That also frees the cap when a head an earlier look found green turns red on the same commit (a rerun, or a workflow that starts late). `Pending`, `NoRuns` and `Unread` keep the mark, because a running rerun or a failed read is no proof of red.
+
+Both outcomes pass the look's number, so a red look that started earlier and writes after a green look that started later leaves the head in the cap, and the other way round.
+
+**Which heads to take.** `Domain\ReviewAdmission::take(heads, now, freeSlots)` gets each queued head with its latest look (`Domain\LookedHead`) and returns at most `freeSlots` heads, writing nothing. It takes the `Finished` heads first, oldest `ci_finished_at` first (one without the mark counts as finished at `now`).
+
+Free slots left over go to `Pending` heads whose `pending_since` is at least 30 minutes before `now`, oldest first, so a slow pipeline is not starved. `Failed`, `NoRuns` and `Unread` heads are never taken, whatever their times: a red head keeps an earlier `pending_since`, and a head with no CI run never ages in (#4455).
+
+**Admitting heads to review.** Built in issue #4523 (part 2 of #4479). `UseCase\AdmitToReviewLane\AdmitToReviewLane` runs one turn of the lane with the caller's number of free review slots and returns the heads it took. It reads the heads whose `look_again_at` has come (`ReviewLaneHeads::due(now)`, earliest first), looks at each with `LookAtQueuedHead`, and asks `ReviewAdmission::take()` which to take. No lock is held up to here.
+
+Only when heads were chosen does it ask for the lane lock (Symfony Lock, `AdmitToReviewLane::LANE_LOCK`) without waiting. Held, it calls `takeAllForReview()` with the turn's `Domain\ReviewLaneChoice`: the chosen heads, in order every other eligible head as a backup, and every pending head that was not chosen. It runs in one transaction, so a failing removal or postponement puts back the heads removed before it.
+
+A head is removed only while it still holds the CI it was chosen on: a finished head must still have `ci_finished_at` (a newer red look empties it), a pending one must have the `ci_mark_look` it was read with. A head another turn took, a push replaced or a newer look changed is left out of the result, and the next backups that still hold fill the slots it leaves.
+
+After the removals, in the same transaction, the pending heads that were not taken are postponed, so a pending backup that fills a slot is never written to first; then it releases the lock. Busy, it takes nothing and writes nothing for the chosen heads, so they stay due for the next turn.
+
+Every head the look found `Pending` that the lane did not choose and did not take gets `look_again_at` set 60 seconds after `now`: under the lock after the take, or without the lock when nothing was chosen or the lock was busy. The write (`lookAgainAtWhileUnmarked()`) applies only while no look has marked the head's CI since it was read, so an older pending look never hides a head a newer look found finished or red.
+
+A chosen head keeps its time whether or not the lock was free, and no other outcome moves the time. The free slots come from the caller (#4475); the step keeps no slot count of its own.
+
+Tests, on SQLite:
+
+- `tests/Core/Lanes/Infrastructure/ReviewLaneHeadsTest.php` (a second head replaces the first and resets its times, the same head keeps them, a head for a change in review is queued next, a replaced head is not taken, `pending_since` written only while empty, a replaced entry's turn leaves the newer one alone, also after pushes A, B, A).
+- Also in `ReviewLaneHeadsTest.php`: two looks on one entry take numbers 1 and 2, a look at a replaced or taken entry takes none.
+- Also there: finished CI written only while empty, cleared by a new head and left alone by a look at the replaced one; finished CI emptied by a failed look, but not by a failed look at a replaced head, one that started earlier or one with the mark's own number, and not set by a green look that started earlier; the waits of a finished and an unfinished head, and none once a review took the head).
+- `tests/Core/Lanes/Infrastructure/ReviewLaneHeadsRaceTest.php` (a competing insert forced between the update and the insert, taken by a review before the retry or left queued, and a queue that loses every attempt).
+- `tests/Core/Lanes/UseCase/LookAtQueuedHead/LookAtQueuedHeadTest.php` (a pending head, replayed from a recorded GitHub answer, stays queued with its look-again time and holds nothing, an unreplaced cancelled run is pending, a queued run a newer green run replaced holds nothing, a head without runs keeps its look-again time and still has no `pending_since` 30 minutes later, the forced order where one turn records pending and the other turn's read then fails, an answer about another head).
+- Also in `LookAtQueuedHeadTest.php`: finished CI, which records `ci_finished_at` so the head waits for a reviewer, while pending CI leaves it waiting for CI, and failed CI, also beside a green or a running run, which leaves the review cap admitting a build.
+- Also there: a green head that a later look finds red leaves the cap, one found pending, without runs or unread keeps holding it, and one found green again holds it again; the forced orders where an older red or green read writes after a newer read of the other color and changes nothing.
+- `tests/Core/Lanes/Domain/ReviewAdmissionTest.php` (looks folded from recorded GitHub answers, a controlled clock, no database): a finished head goes before a pending one, a head pending for 30 minutes is admitted and one pending for 29 minutes or without `pending_since` is not, a finished head taken first leaves no second free slot idle, no more heads than free slots, finished and aged heads oldest first.
+- Also in `ReviewAdmissionTest.php`: a failed head pending long ago, a head without runs 30 minutes later, a head without runs whose `pending_since` lies 30 minutes back and an unread head are not taken.
+- `tests/Core/Lanes/UseCase/LookAtQueuedHead/ReviewMarkOrderTest.php`: with a clock that never moves, an older red read written after the newer green one keeps the head in the cap, for a re-run that keeps its creation time and run number, a later run start, a re-run with the same start, and two reads that both include a later check.
+- `tests/Core/Lanes/UseCase/AdmitToReviewLane/AdmitToReviewLaneTest.php` (recorded GitHub answers, a controlled clock): a finished head is taken before an older pending one, a head pending for 30 minutes is admitted and leaves the queue while one pending for 29 minutes stays with a later look-again time, a finished head taken first leaves no second free slot idle, a taken pending head gets no look-again time, a head not due is not looked at, no free slot takes nothing.
+- Also in `AdmitToReviewLaneTest.php`: with the lane lock held by the test, the chosen head stays queued and due, and the next turn takes it, while a pending head left over gets its look-again time; a pending backup that fills a stale choice's slot is never postponed first. `ReviewLaneHeadsTest.php`: `due()` gives only the heads whose time has come, earliest first.

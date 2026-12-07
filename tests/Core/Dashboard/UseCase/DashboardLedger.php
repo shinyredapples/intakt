@@ -78,6 +78,11 @@ final class DashboardLedger implements Ledger
         return array_last([...$this->readOfKindAbout($kind, $subject)]);
     }
 
+    public function newestOfKind(LedgerEventKind $kind): ?RecordedEvent
+    {
+        return array_last(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => $kind === $recorded->event->kind)));
+    }
+
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         return new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => $kind === $recorded->event->kind && null === $recorded->event->subject)));
@@ -370,6 +375,28 @@ final class DashboardLedger implements Ledger
         $this->add(LedgerEventKind::HeadHandedOver, $this->headFailure($project, $change, $head) + ['failures' => 4]);
     }
 
+    // Under the hand-over's key as its subject, as HandOverTask appends it, because a reader counts one item per key.
+    public function handOverTask(string $project, int $task, string $cause): void
+    {
+        $this->recordHandOver(['project' => $project, 'task' => (string) $task, 'cause' => $cause], 'task-hand-over-1', new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
+    }
+
+    // Under a second key, because a reader takes each key's first row only.
+    public function handOverTaskAgain(int $task, string $cause): void
+    {
+        $this->recordHandOver(['project' => 'alpha', 'task' => (string) $task, 'cause' => $cause], 'task-hand-over-2', new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
+    }
+
+    public function completeHandOver(string $key): void
+    {
+        $this->recorded[] = new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::HandOverCompleted, json_encode(['project' => 'alpha', 'task' => '7'], JSON_THROW_ON_ERROR), $key), new DateTimeImmutable('2026-10-28T12:05:00+00:00'));
+    }
+
+    public function handOverTaskAt(string $project, int $task, DateTimeImmutable $at): void
+    {
+        $this->recordHandOver(['project' => $project, 'task' => (string) $task, 'cause' => 'review_cycles'], 'task-hand-over-1', $at);
+    }
+
     public function keepHeadPending(string $project, string $change, string $head): void
     {
         $this->add(LedgerEventKind::HeadPending, ['project' => $project, 'change' => $change, 'head' => $head, 'read_again_at' => '2026-10-28T12:01:00+00:00']);
@@ -461,6 +488,15 @@ final class DashboardLedger implements Ledger
     public function recordBuildStep(array $payload): void
     {
         $this->add(LedgerEventKind::BuildStepEnded, $payload);
+    }
+
+    /**
+     * @param array<string, string> $fields
+     */
+    private function recordHandOver(array $fields, string $key, DateTimeImmutable $at): void
+    {
+        $payload = [...$fields, 'change' => 'https://github.com/acme/widgets/pull/9', 'head' => 'a1'];
+        $this->recorded[] = new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::TaskHandedOver, json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), $key), $at);
     }
 
     /**

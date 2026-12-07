@@ -37,7 +37,7 @@ final class ActListJudgeNoteContractTest extends KernelTestCase
         $act = $this->actList();
 
         self::assertSame(['F1', 'F2'], array_column($act, 'id'));
-        $note = McpServerClient::at($act, '0', 'judge_note');
+        $note = McpServerClient::at($act, '0', 'verdict_note');
         self::assertIsString($note);
         self::assertSame('The discount is applied in Checkout before the total is read.', new Fence()->contentOf(UntrustedSource::ActList, $note));
     }
@@ -47,7 +47,7 @@ final class ActListJudgeNoteContractTest extends KernelTestCase
         $act = $this->actList();
 
         self::assertIsArray($act[1] ?? null);
-        self::assertArrayNotHasKey('judge_note', $act[1]);
+        self::assertArrayNotHasKey('verdict_note', $act[1]);
     }
 
     protected function setUp(): void

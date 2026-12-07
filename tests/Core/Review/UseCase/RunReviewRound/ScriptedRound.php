@@ -155,7 +155,7 @@ final class ScriptedRound
             Provider::Anthropic->value => fn (): PlatformInterface => $this->accountOf(Provider::Anthropic, $own),
             Provider::OpenAi->value => fn (): PlatformInterface => $this->accountOf(Provider::OpenAi, $substitute),
         ]);
-        $tiers = new TierPlatform($resolver, $platforms, $this->cooldowns, new NullLogger());
+        $tiers = new TierPlatform($resolver, $platforms, $this->cooldowns, new NullLogger(), new NativeClock());
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), self::PARALLEL_CALLS);
         $usage = new UsageLedger($this->fixture->ledger(), $this->fixture->clock, new NullLogger(), StoredSerializerFactory::create());
         $vendor = new SymfonyAiVendor($tiers, $resolver, $this->reviewer(), new VerdictStepAgent(new VerdictStepPrompt(new Fence())), $usage, $limit, $this->fixture->clock, $this->container->get(ReviewServerAccesses::class));

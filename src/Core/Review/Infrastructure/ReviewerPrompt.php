@@ -81,7 +81,7 @@ final readonly class ReviewerPrompt
         TEXT."\n\n".'Every finding names the page and line where you saw the problem and the rule it breaks. Give every finding a "title" of 3 to 6 plain words that names the problem (for example "'.Finding::TITLE_EXAMPLE.'") and a "kind": "security", "logic", "missing test", "tidy-up" or "other". Answer "approve" only when you found nothing in the docs that must change.';
 
     // Every field a finding needs, so a model that left "findings" empty sees the shape it must fill.
-    public const string EXAMPLE_FINDING = '{"id":"F1","severity":"P2","file":"src/Cart.php","line":12,"symbol":"Cart::total","text":"The total adds the discount instead of subtracting it.","fixable_by":"builder","repeat":false,"requirement":"Storytelling","evidence":null,"regression":false,"gate_gap":false,"title":"The discount raises the total","kind":"logic"}';
+    public const string EXAMPLE_FINDING = '{"id":"F1","severity":"P2","file":"src/Cart.php","line":12,"symbol":"Cart::total","text":"The total adds the discount instead of subtracting it.","fixable_by":"developer","repeat":false,"requirement":"Storytelling","evidence":null,"regression":false,"gate_gap":false,"title":"The discount raises the total","kind":"logic"}';
 
     public const string NAME_FINDINGS_OR_APPROVE = 'An earlier answer to this review gave no approval but its "findings" list was empty. A changes verdict must put every problem that must change into "findings", one object per problem with its file, line and rule, for example: '.self::EXAMPLE_FINDING.'. If nothing must change, answer approve.';
 

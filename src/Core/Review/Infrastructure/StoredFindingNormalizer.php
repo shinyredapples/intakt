@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\Infrastructure;
 
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingIds;
+use Intakt\Core\Review\Contract\FixableBy;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 use Symfony\Component\Serializer\Exception\LogicException;
 use Symfony\Component\Serializer\Exception\UnexpectedValueException;
@@ -25,8 +26,13 @@ final class StoredFindingNormalizer implements NormalizerInterface, Denormalizer
     use NormalizerAwareTrait;
 
     private const string MERGED = 'merged';
-    private const string JUDGE_NOTE = 'judge_note';
+    private const string VERDICT_NOTE = 'verdict_note';
+    // The key rows stored before the rename hold, kept so #1728 decision 2 still loads them; never written.
+    private const string OLD_VERDICT_NOTE = 'judge_note';
     private const string INNER = 'intakt_stored_finding_inner';
+    private const string FIXABLE_BY = 'fixable_by';
+    // Not a case of FixableBy, so the reviewer schema built from its cases no longer offers it and only this reader still knows it.
+    private const string OLD_DEVELOPER = 'builder';
 
     /**
      * @param array<string, mixed> $context
@@ -50,8 +56,8 @@ final class StoredFindingNormalizer implements NormalizerInterface, Denormalizer
 
         // Left out when there is none, so a finding without a note is written as before the note existed.
         $note = $data->judgeNote();
-        if (null !== $note && $this->writes(self::JUDGE_NOTE, $context)) {
-            $normalized[self::JUDGE_NOTE] = $note;
+        if (null !== $note && $this->writes(self::VERDICT_NOTE, $context)) {
+            $normalized[self::VERDICT_NOTE] = $note;
         }
 
         return $normalized;
@@ -76,8 +82,9 @@ final class StoredFindingNormalizer implements NormalizerInterface, Denormalizer
 
         // Read as none when the key is missing, because every row stored before merged ids existed lacks it.
         $merged = array_key_exists(self::MERGED, $data) ? $this->idsIn($data[self::MERGED]) : new FindingIds();
-        $note = $this->noteIn($data[self::JUDGE_NOTE] ?? null);
-        unset($data[self::MERGED], $data[self::JUDGE_NOTE]);
+        $note = $this->noteIn($this->storedNoteOf($data));
+        unset($data[self::MERGED], $data[self::VERDICT_NOTE], $data[self::OLD_VERDICT_NOTE]);
+        $data = $this->withCurrentFixableBy($data);
 
         $finding = $this->denormalizer->denormalize($data, Finding::class, $format, [...$context, self::INNER => true])->withMerged($merged);
 
@@ -135,6 +142,15 @@ final class StoredFindingNormalizer implements NormalizerInterface, Denormalizer
         return new UnexpectedValueException('The merged ids of a stored finding must be a list of strings.');
     }
 
+    // The new key wins when a row holds both, so an old value never shadows the one a current writer stored.
+    /**
+     * @param array<array-key, mixed> $data
+     */
+    private function storedNoteOf(array $data): mixed
+    {
+        return array_key_exists(self::VERDICT_NOTE, $data) ? $data[self::VERDICT_NOTE] : $data[self::OLD_VERDICT_NOTE] ?? null;
+    }
+
     // A missing or null note reads as none, because every row stored before the note existed lacks it; any other value fails instead of reading as none.
     private function noteIn(mixed $note): ?string
     {
@@ -142,6 +158,21 @@ final class StoredFindingNormalizer implements NormalizerInterface, Denormalizer
             return $note;
         }
 
-        throw new UnexpectedValueException('The judge note of a stored finding must be a string.');
+        throw new UnexpectedValueException('The verdict note of a stored finding must be a string.');
+    }
+
+    // A row stored before the rename says builder, and #1728 decision 2 keeps it loading as the developer.
+    /**
+     * @param array<array-key, mixed> $data
+     *
+     * @return array<array-key, mixed>
+     */
+    private function withCurrentFixableBy(array $data): array
+    {
+        if (self::OLD_DEVELOPER === ($data[self::FIXABLE_BY] ?? null)) {
+            $data[self::FIXABLE_BY] = FixableBy::Developer->value;
+        }
+
+        return $data;
     }
 }

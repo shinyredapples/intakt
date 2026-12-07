@@ -175,12 +175,18 @@ web() {
 # Plain php, not frankenphp php-cli, until the SIGTERM probe of plan task T28 passes on FrankenPHP 1.13.4.
 # The limits end a consumer on purpose, so what it leaks is dropped; the loop below starts it again.
 # Quiet, because nothing tells when a consumer has printed its start banner, which then followed the dashboard address; Symfony still prints an error at quiet verbosity.
+# Several processes, not one with --concurrency (#2724): the issue's SIGTERM case failed (during a review the concurrent consumer still runs when the stop's grace ends, ConcurrentConsumerJourneyTest), so its rule keeps this form; a plain worker also finishes its running message first, so this is no regression, and --concurrency would add amphp/parallel to the image.
 async() {
     exec php bin/console messenger:consume async --memory-limit="${WORKER_MEMORY_CEILING_MB}M" --time-limit=3600 --quiet
 }
 
 scheduler_watcher() {
     exec php bin/console messenger:consume scheduler_watcher scheduler_retention --memory-limit="${WORKER_MEMORY_CEILING_MB}M" --time-limit=3600 --quiet
+}
+
+# Its own consumer, because a watcher tick can take longer than the resume poll's five seconds and would hold back the resume of steps an outage interrupted.
+scheduler_resume() {
+    exec php bin/console messenger:consume scheduler_resume --memory-limit="${WORKER_MEMORY_CEILING_MB}M" --time-limit=3600 --quiet
 }
 
 declare -A running=()
@@ -271,6 +277,7 @@ for _ in $(seq "$MESSENGER_CONSUMERS"); do
     start async
 done
 start scheduler_watcher
+start scheduler_resume
 
 # A poll instead of wait -n, which blocks on the live children once it has forgotten a dead one; the second is also the pause before an ended consumer starts again, and it runs as a job, so the TERM trap runs at once instead of after it.
 while :; do

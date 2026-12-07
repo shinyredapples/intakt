@@ -20,6 +20,7 @@ use Intakt\Core\Dashboard\Domain\Character;
 use Intakt\Core\Dashboard\Domain\Elapsed;
 use Intakt\Core\Dashboard\Domain\WaitingItem;
 use Intakt\Core\Dashboard\Domain\WaitingPage;
+use Intakt\Core\Dashboard\Infrastructure\LedgerHandedOverTasks;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Dashboard\Infrastructure\LiveWaitingPage;
@@ -424,6 +425,6 @@ final class LiveWaitingPageTest extends KernelTestCase
         });
         $pages = new LedgerReviewPages($clock, new DashboardLedger(), new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
 
-        return new LiveWaitingPage(new WaitingPageReading($notices, $pages, $clock, []), $twig, $live, $this->locks, $clock, $this->log, $this->marks, $commands);
+        return new LiveWaitingPage(new WaitingPageReading($notices, new LedgerHandedOverTasks(new DashboardLedger()), $pages, $clock, []), $twig, $live, $this->locks, $clock, $this->log, $this->marks, $commands);
     }
 }

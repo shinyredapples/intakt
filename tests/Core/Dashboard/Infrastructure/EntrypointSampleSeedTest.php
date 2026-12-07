@@ -997,8 +997,8 @@ final class EntrypointSampleSeedTest extends TestCase
 
     private function waitForTheConsumersToIgnoreTheStop(): void
     {
-        // The async consumer (MESSENGER_CONSUMERS is 1) and the scheduler watcher: a count of the consumers seen so far would pass with only the first one up.
-        $consumers = 2;
+        // The async consumer (MESSENGER_CONSUMERS is 1), the scheduler watcher and the resume worker: a count of the consumers seen so far would pass with only the first one up.
+        $consumers = 3;
         $deadline = hrtime(true) + self::SECONDS_TO_WAIT * 1_000_000_000;
 
         while (hrtime(true) < $deadline && substr_count($this->calls(), 'a consumer ignores the stop') < $consumers) {

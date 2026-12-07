@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Dashboard\Domain;
 
 use Intakt\Core\Budget\Contract\Cost;
+use Intakt\Core\Lanes\Contract\OpenPullRequests;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
@@ -29,6 +30,7 @@ final readonly class ProjectCard
         public array $working,
         public array $recent,
         public array $tiers,
+        public OpenPullRequests $openPullRequests,
     ) {
     }
 

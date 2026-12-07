@@ -20,7 +20,25 @@ final readonly class WaitingItem
         public ?string $link,
         public string $linkOutcome,
         public Character $character,
+        public ?string $project = null,
     ) {
+    }
+
+    // The developer, because the builder's work on the task waits for the owner's decision.
+    public static function ofHandOver(HandOverItem $item): self
+    {
+        return new self(
+            sprintf('Issue %d of %s was handed over to you (%s)', $item->task, $item->project, $item->cause->value),
+            $item->completedAt instanceof DateTimeImmutable
+                ? 'Intakt stopped working on this task, labelled the issue and commented once why. A person decides what happens next.'
+                : 'Intakt stopped working on this task, but the hand-over is not finished: Intakt has not confirmed that it labelled the issue and commented on it, so the label or the comment may be missing. Intakt tries again on the next rework request of its pull request.',
+            $item->since,
+            'See the task on the board',
+            null,
+            'Shows the task\'s cards on the board. This card leaves when the task is built again.',
+            Character::Developer,
+            $item->project,
+        );
     }
 
     public static function ofOutage(OutageNotice $notice, ?string $statusPage): self
