@@ -84,18 +84,28 @@ final readonly class LedgerNotices implements Notices
         }
 
         $attempt = $this->attemptOf($newest);
+        $failures = [...$this->ledger->readOfKindAbout(LedgerEventKind::NoticeDeliveryFailed, $notice->key())];
 
+        // Rows written before attempts were numbered pair up by count, because neither side names the other, and each such push whose failure was recorded may be tried again.
         if (null === $attempt) {
-            return false;
+            return $this->unnumbered($failures) >= $this->unnumbered([...$this->ledger->readOfKindAbout(LedgerEventKind::NoticeSending, $notice->key())]);
         }
 
-        foreach ($this->ledger->readOfKindAbout(LedgerEventKind::NoticeDeliveryFailed, $notice->key()) as $failure) {
+        foreach ($failures as $failure) {
             if ($this->attemptOf($failure) === $attempt) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * @param list<RecordedEvent> $rows
+     */
+    private function unnumbered(array $rows): int
+    {
+        return count(array_filter($rows, fn (RecordedEvent $row): bool => null === $this->attemptOf($row)));
     }
 
     private function attemptOf(RecordedEvent $recorded): ?string

@@ -22,6 +22,7 @@ use Intakt\Tests\Support\Log\RecordingLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
@@ -118,7 +119,24 @@ final class LedgerNoticesTest extends TestCase
         self::assertCount(1, $notifier->pushed);
     }
 
-    public function testAnAttemptRowWithoutAnAttemptNumberCountsAsPushed(): void
+    public function testAnUnnumberedAttemptWhoseUnnumberedFailureWasRecordedIsPushedOnceMore(): void
+    {
+        $ledger = new KindRefusingLedger($this->ledger);
+        $key = $this->notice('state-1')->key();
+        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::NoticeSending, '{"project":"alpha","item":"#7","kind":"owner"}', $key))->succeeded());
+        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::NoticeDeliveryFailed, '{"project":"alpha","item":"#7","kind":"owner","notifier":"scripted","reason":"offline"}', $key))->succeeded());
+        $notifier = new ScriptedNotifier();
+        $notices = new LedgerNotices($ledger, $notifier, $this->locks, new NullLogger());
+        $ledger->refused = LedgerEventKind::NoticeDelivered;
+        $notices->send($this->notice('state-1'));
+        $ledger->refused = null;
+
+        $notices->send($this->notice('state-1'));
+
+        self::assertCount(1, $notifier->pushed);
+    }
+
+    public function testAnAttemptRowWithoutAnAttemptNumberOrAFailureCountsAsPushed(): void
     {
         $notifier = new ScriptedNotifier();
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::NoticeSending, '{"project":"alpha","item":"#7","kind":"owner"}', $this->notice('state-1')->key()))->succeeded());

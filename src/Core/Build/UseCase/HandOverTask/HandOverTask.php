@@ -96,19 +96,17 @@ final readonly class HandOverTask
      */
     private function finished(HandedOverTask $task): void
     {
-        $completed = $this->isCompleted($task);
+        // No push on a completed hand-over, not even after a failed one, because build steps are recorded without this lock: one landing after the last check clears the item, and a retried push would announce it after the new build. The failure stays recorded, and the Needs-you item still shows the owner the task.
+        if ($this->isCompleted($task)) {
+            $this->confirmStillCurrent($task);
 
-        if (!$completed) {
-            $this->recordedAndWritten($task);
+            return;
         }
 
-        // Also on a completed hand-over, because Notices pushes nothing once a push is confirmed, and a push that failed for a moment must get its retry when the hand-over runs again. Checked again right before, because a build step recorded since the last check clears the item the push would announce.
+        $this->recordedAndWritten($task);
         $this->confirmStillCurrent($task);
         $this->ownerNotified($task);
-
-        if (!$completed) {
-            $this->completed($task);
-        }
+        $this->completed($task);
     }
 
     private function isCompleted(HandedOverTask $task): bool

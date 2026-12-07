@@ -31,7 +31,7 @@ flowchart LR
 
 1. A notice that is not `owner` returns null: it is neither pushed nor recorded.
 2. It takes the Symfony Lock `notice-lock-<key>` without waiting; a held lock returns null, so two senders never push one notice twice.
-3. Under the lock, a `notice_delivered` row about the key returns null: an item notifies once per state. So does a newest `notice_sending` row about the key that no `notice_delivery_failed` row names by its `attempt` (or that has no `attempt`): an attempt whose result was not recorded may have been pushed. A failure row without `attempt` answers no attempt, so it never hides a newer one.
+3. Under the lock, a `notice_delivered` row about the key returns null: an item notifies once per state. So does a newest `notice_sending` row about the key that no `notice_delivery_failed` row names by its `attempt`: an attempt whose result was not recorded may have been pushed. A failure row without `attempt` answers no numbered attempt, so it never hides a newer one. When the newest `notice_sending` row has no `attempt` (written before attempts were numbered), the rows without `attempt` pair up by count: the notice may be pushed again only when there are at least as many such failure rows as such attempt rows.
 4. Otherwise it appends `notice_sending` (key as subject, `project`, `item`, `kind`, and `attempt`: the number of earlier `notice_sending` rows about the key plus one). When the ledger refuses it, nothing is pushed: it logs a warning (`Notice <item> of <project> was not pushed, because its attempt was not recorded: ...`) and returns null.
 5. It calls `Notifier::deliver()` and appends `notice_delivered` or `notice_delivery_failed` with the same fields, `notifier` and, for a failure, `reason`.
 
@@ -52,7 +52,7 @@ A failed delivery, never an exception, comes from:
 
 ## Callers
 
-- `HandOverTask` sends one `owner` notice after the comment and before `hand_over_completed`, with the hand-over's key as the state, item `#<issue>` and the message `Task #<issue> of <project> needs you: <cause>.` A run of a completed hand-over sends it again, so a failed push is retried there and a confirmed one is not. Right before the notice, every run checks again that the hand-over is still the current one; a build step recorded since refuses it as superseded, without a push. See [Hand-overs](hand-overs.md).
+- `HandOverTask` sends one `owner` notice after the comment and before `hand_over_completed`, with the hand-over's key as the state, item `#<issue>` and the message `Task #<issue> of <project> needs you: <cause>.` Right before the notice, it checks again that the hand-over is still the current one; a build step recorded since refuses it as superseded, without a push. A run of a completed hand-over sends no notice, not even after a failed push, because a build step can land after its last check and the push would then announce an item that is gone. See [Hand-overs](hand-overs.md).
 - `intakt:notifier:test` sends a test `owner` notice (project `intakt`, item `test notice`, a random UUID as state, so every run is new, also two runs within the same second) and prints `delivered through <notifier>` (exit 0), `not delivered through <notifier>: <reason>` (exit 1), or, when nothing was pushed, `not sent: another test notice is being sent right now, or the ledger did not record the attempt (see the log)` (exit 1).
 
 Outage notices (`Core/Budget`) and the watchdog's notices are not sent through it yet.

@@ -108,7 +108,7 @@ final class HandOverTaskTest extends TestCase
         self::assertSame([LedgerEventKind::NoticeSending, LedgerEventKind::NoticeDeliveryFailed], array_map(static fn (RecordedEvent $recorded): LedgerEventKind => $recorded->event->kind, [...$this->noticeLedger->readInOrder()]));
     }
 
-    public function testACompletedHandOverWhosePushFailedPushesAgainWhenItRunsAgain(): void
+    public function testACompletedHandOverWhosePushFailedDoesNotPushAgainWhenItRunsAgain(): void
     {
         $this->notifier = new ScriptedNotifier(Delivery::failed('scripted', 'the phone is off'), Delivery::delivered('scripted'));
         $this->handOver = $this->handOverOn($this->ledger);
@@ -117,7 +117,7 @@ final class HandOverTaskTest extends TestCase
         $this->handOver->handOver($this->task());
         $this->handOver->handOver($this->task());
 
-        self::assertCount(2, $this->notifier->pushed);
+        self::assertCount(1, $this->notifier->pushed);
         self::assertCount(1, $this->comments->posted);
         self::assertSame([LedgerEventKind::TaskHandedOver, LedgerEventKind::HandOverCompleted], $this->kinds());
     }
@@ -540,6 +540,18 @@ final class HandOverTaskTest extends TestCase
         } catch (TaskNotHandedOver $refusal) {
             self::assertStringContainsString('superseded', $refusal->getMessage());
         }
+
+        self::assertCount(1, $this->notifier->pushed);
+    }
+
+    // Forced after the snapshot of the retry's last read, because no check can see a build step that lands after it, so the retry must not push at all.
+    public function testACompletedHandOverOvertakenAfterItsLastReadDoesNotPushAgain(): void
+    {
+        $this->notifier = new ScriptedNotifier(Delivery::failed('scripted', 'the phone is off'), Delivery::delivered('scripted'));
+        $task = $this->task()->keyedOn($this->buildStepRecorded());
+        $this->handOverOn($this->ledger)->handOver($task);
+
+        $this->handOverOn($this->ledgerBuildingDuringRead(3))->handOver($task);
 
         self::assertCount(1, $this->notifier->pushed);
     }

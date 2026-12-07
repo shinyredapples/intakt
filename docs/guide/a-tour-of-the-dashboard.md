@@ -293,7 +293,7 @@ flowchart TD
 - **The Maintainer can act:** a stuck task, a broken check, a label in the wrong place, a conflict with main. It gets the item first; you hear about it only if it can't settle it, as a decision with its options and recommendation.
 - **Only you can act:** an approval, a question only you can answer, an expired login, a halt only you may clear. You get one notification and a card, at the same moment: built for a task handed over to you, planned for the rest.
 - **Once each:** a notification is sent once per item and change, not again every few minutes. The card stays until the reason is gone, then clears without you dismissing it.
-- **Nothing is lost:** every notice is recorded with whether it was delivered, and one that failed is tried again the next time Intakt sends it. (Planned:) if your phone can't be reached, the card says so and the fallback notifier is tried.
+- **Nothing is lost:** every notice is recorded with whether it was delivered, and one that failed is not sent again for the same hand-over: the Needs-you item still shows the task. (Planned:) if your phone can't be reached, the card says so and the fallback notifier is tried.
 - **Not yet yours:** a change still in review or being fixed doesn't ask you anything. You are asked once it has passed review and CI. (Planned:) The exception is a decision only you can make, such as a new package from an outside company: it is asked as soon as it shows up.
 
 ## Around the board
