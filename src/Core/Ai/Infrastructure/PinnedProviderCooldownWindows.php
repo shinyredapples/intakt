@@ -40,11 +40,10 @@ final readonly class PinnedProviderCooldownWindows implements PinnedProviderCool
         }
 
         $key = $this->keyOf($provider);
-        $now = $this->clock->now();
-        $until = $now->modify(sprintf('+%d seconds', min(AccountCooldowns::LONGEST_SECONDS, $seconds)));
+        $until = $this->clock->now()->modify(sprintf('+%d seconds', min(AccountCooldowns::LONGEST_SECONDS, $seconds)));
 
         try {
-            $saved = $this->extend($key, new PinnedWindow($until, $now));
+            $saved = $this->extend($key, $until);
             // Boundary: a lock or cache that fails is a window not saved, so the caller handles one exception and still cools the account and passes on the provider's 429.
         } catch (Throwable $failure) {
             throw new PinnedProviderCooldownNotSaved($provider, $failure);
@@ -67,7 +66,7 @@ final readonly class PinnedProviderCooldownWindows implements PinnedProviderCool
     {
         $window = $this->windowOf($this->keyOf($provider));
 
-        return $window instanceof PinnedWindow && $window->savedAt <= $readAt && $this->clock->now() < $window->until;
+        return $window instanceof PinnedWindow && $window->savedAt instanceof DateTimeImmutable && $window->savedAt <= $readAt && $this->clock->now() < $window->until;
     }
 
     // Rounded up from the stored end, so 1.2 seconds left is a wait of 2 and a full day read at once is still at most AccountCooldowns::LONGEST_SECONDS.
@@ -97,14 +96,14 @@ final readonly class PinnedProviderCooldownWindows implements PinnedProviderCool
         return $this->windowOf($key)?->until;
     }
 
-    // An end saved before windows carried their save instant reads as saved at its end, so it still holds the provider but never explains a wait read while it runs.
+    // An end saved before windows carried their save instant reads as one without an instant, so it still holds the provider but never explains a wait read.
     private function windowOf(string $key): ?PinnedWindow
     {
         $window = $this->pool->getItem($key)->get();
 
         return match (true) {
             $window instanceof PinnedWindow => $window,
-            $window instanceof DateTimeImmutable => new PinnedWindow($window, $window),
+            $window instanceof DateTimeImmutable => new PinnedWindow($window, null),
             default => null,
         };
     }
@@ -116,7 +115,7 @@ final readonly class PinnedProviderCooldownWindows implements PinnedProviderCool
     }
 
     // True when a running window already ends as late, because answers in flight arrive in any order and the later end must stay; a kept window keeps its save instant, because its end is the one every read since then has seen.
-    private function extend(string $key, PinnedWindow $window): bool
+    private function extend(string $key, DateTimeImmutable $until): bool
     {
         // Under the lock every worker takes, because two answers in flight could otherwise replace a later end with an earlier one.
         $lock = $this->locks->createLock($key);
@@ -124,11 +123,18 @@ final readonly class PinnedProviderCooldownWindows implements PinnedProviderCool
 
         try {
             $running = $this->endOf($key);
-            if ($running instanceof DateTimeImmutable && $running >= $window->until) {
+            if ($running instanceof DateTimeImmutable && $running >= $until) {
                 return true;
             }
 
-            return $this->pool->save($this->pool->getItem($key)->set($window));
+            // Saved first without an instant and then with the clock read once that save returned, because a save that stalls past a wait read must not count as seen by it; a second save the cache refuses leaves an end that holds the provider but never reads as a limit.
+            if (!$this->pool->save($this->pool->getItem($key)->set(new PinnedWindow($until, null)))) {
+                return false;
+            }
+
+            $this->pool->save($this->pool->getItem($key)->set(new PinnedWindow($until, $this->clock->now())));
+
+            return true;
         } finally {
             $lock->release();
         }

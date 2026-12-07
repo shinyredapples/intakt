@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Ai\Infrastructure;
 
 use Closure;
 use DateTimeImmutable;
+use Fiber;
 use Generator;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
@@ -210,6 +211,40 @@ final class TierPlatformPinnedProviderTest extends TestCase
 
         self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
         self::assertSame([60, false], [$out->secondsUntilAnAccountIsFree, $out->isRateLimited]);
+    }
+
+    // Forced order: the pin's save is under way before the wait read and returns only once the outage window of 60 s ended, while the limit is asked, so a pin stamped before its save would claim a limit for the outage's wait.
+    public function testAPinWhoseSaveReturnsAfterTheWaitReadIsNoRateLimitForTheWaitTheOutageCaused(): void
+    {
+        $this->accounts->coolDown(new Account(self::ROUTER, Account::DEFAULT), 60);
+        $pins = new PinnedProviderCooldownWindows(new PoolPausingEachSave(), $this->clock, new LockFactory(new InMemoryStore()));
+        $pin = $this->pin();
+        $writer = new Fiber(static fn () => $pins->coolDown($pin, 120));
+        $writer->start();
+        $this->clock->sleep(1);
+        $windows = $this->accounts;
+        $clock = $this->clock;
+        $reads = self::createStub(AccountCooldowns::class);
+        $reads->method('freeAt')->willReturnCallback($windows->freeAt(...));
+        $reads->method('isCoolingDown')->willReturnCallback($windows->isCoolingDown(...));
+        $reads->method('isLimited')->willReturnCallback(static function (Account $account, DateTimeImmutable $readAt) use ($windows, $clock, $writer): bool {
+            $limited = $windows->isLimited($account, $readAt);
+            $clock->sleep(59);
+            $writer->resume();
+
+            return $limited;
+        });
+        $router = new AccountFailoverPlatform(self::ROUTER, [Account::DEFAULT => MockPlatformFactory::createPlatform('first')], $reads, $this->clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
+        $platforms = new ServiceLocator([self::ROUTER->value => static fn (): PlatformInterface => $router]);
+        $tiers = new TierPlatform(new ConfiguredTierResolver(['demo' => ['tiers' => ['strong' => ['provider' => self::ROUTER->value, 'model' => self::PINNED]]]], []), $platforms, $reads, new NullLogger(), $this->clock);
+
+        $out = $this->failureOf(static fn (): object => $tiers->answering('demo', Tier::Strong));
+        while (!$writer->isTerminated()) {
+            $writer->resume();
+        }
+
+        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
+        self::assertSame([59, false], [$out->secondsUntilAnAccountIsFree, $out->isRateLimited]);
     }
 
     public function testAPinnedLimitReadFromAStreamIsReportedAsTheModelsWaitWhileTheAccountReadsFree(): void

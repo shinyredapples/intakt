@@ -295,6 +295,23 @@ final class PinnedProviderCooldownWindowsTest extends TestCase
         new PinnedProviderCooldownWindows($refusing, $this->clock, $this->locks)->coolDown($this->deepinfra(), 60);
     }
 
+    public function testAPinWhoseSaveInstantTheCacheRefusesHoldsTheProviderButNeverCoolsDownSinceARead(): void
+    {
+        $pool = $this->pool;
+        $saves = 0;
+        $refusingTheSecond = self::createStub(CacheItemPoolInterface::class);
+        $refusingTheSecond->method('getItem')->willReturnCallback($pool->getItem(...));
+        $refusingTheSecond->method('save')->willReturnCallback(static function (CacheItemInterface $item) use ($pool, &$saves): bool {
+            return 2 !== ++$saves && $pool->save($item);
+        });
+        $pins = new PinnedProviderCooldownWindows($refusingTheSecond, $this->clock, $this->locks);
+
+        $pins->coolDown($this->deepinfra(), 60);
+        $this->clock->sleep(1);
+
+        self::assertSame([true, false], [$pins->isCoolingDown($this->deepinfra()), $pins->isCoolingDownSince($this->deepinfra(), $this->clock->now())]);
+    }
+
     public function testAWindowTheCacheRefusesToSaveReleasesTheLock(): void
     {
         $pool = $this->pool;

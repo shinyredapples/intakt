@@ -596,6 +596,25 @@ final class AccountCooldownWindowsTest extends TestCase
         self::assertSame([true, false], [$cooldowns->isCoolingDown($this->default()), $cooldowns->isLimited($this->default(), $readAt)]);
     }
 
+    // Forced order: the writer reads the clock, a wait read then finds the account free, and only then is the window saved; a mark stamped with the writer's first clock read would claim the limit for that read.
+    public function testALimitWhoseSaveReturnsAfterAWaitReadDoesNotReadAsLimitedForThatRead(): void
+    {
+        $clock = new ClockWithAStepAfterARead(new MockClock());
+        $cooldowns = $this->cooldownsAt($clock);
+        $readAt = null;
+        $wait = null;
+        $clock->runAfterTheNextRead(function () use ($clock, $cooldowns, &$readAt, &$wait): void {
+            $readAt = $clock->now();
+            $wait = $cooldowns->secondsUntilFree($this->default());
+            $clock->sleep(1);
+        });
+
+        $cooldowns->coolDownLimited($this->default(), 300);
+
+        self::assertInstanceOf(DateTimeImmutable::class, $readAt);
+        self::assertSame([0, true, false], [$wait, $cooldowns->isCoolingDown($this->default()), $cooldowns->isLimited($this->default(), $readAt)]);
+    }
+
     public function testAnAccountWaitingForItsPlansResetReadsAsLimited(): void
     {
         $cooldowns = $this->cooldowns();

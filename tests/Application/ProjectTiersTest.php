@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Application;
 
+use Closure;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AiServices;
+use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierProviderDisabled;
@@ -329,6 +332,27 @@ final class ProjectTiersTest extends KernelTestCase
         self::assertInstanceOf(TierPlatform::class, self::getContainer()->get(TierPlatform::class));
     }
 
+    // On the booted container's own cache pool, locks and clock, so the flag is shown on the wiring an install runs (issue #4437); the wait is at least the minute, because the window ends at the next whole second.
+    public function testATierWhoseEveryAccountIsCoolingForA429ReadsAsRateLimitedOnTheContainer(): void
+    {
+        $out = $this->tierWaitAfter(static function (AccountCooldowns $cooldowns): void {
+            $cooldowns->coolDownLimited(new Account(Provider::Anthropic, 'team'), 60);
+            $cooldowns->coolDownLimited(new Account(Provider::Anthropic, Account::DEFAULT), 60);
+        });
+
+        self::assertSame([true, true], [60 <= $out->secondsUntilAnAccountIsFree, $out->isRateLimited]);
+    }
+
+    public function testATierWithOneAccountCoolingForA503DoesNotReadAsRateLimitedOnTheContainer(): void
+    {
+        $out = $this->tierWaitAfter(static function (AccountCooldowns $cooldowns): void {
+            $cooldowns->coolDownLimited(new Account(Provider::Anthropic, 'team'), 60);
+            $cooldowns->coolDown(new Account(Provider::Anthropic, Account::DEFAULT), 60);
+        });
+
+        self::assertSame([true, false], [60 <= $out->secondsUntilAnAccountIsFree, $out->isRateLimited]);
+    }
+
     public function testTheAccountsOfAProviderAreTriedInTheListedOrderEachOnItsOwnPlatform(): void
     {
         $this->listAccounts('anthropic: [team, default]');
@@ -511,6 +535,30 @@ final class ProjectTiersTest extends KernelTestCase
         parent::tearDown();
         $this->containers->restoreTheSharedCache();
         new Filesystem()->remove($this->file);
+    }
+
+    /**
+     * @param Closure(AccountCooldowns): void $cool
+     */
+    private function tierWaitAfter(Closure $cool): EveryAccountCoolingDown
+    {
+        $this->listAccounts('anthropic: [team, default]');
+        $_SERVER['ANTHROPIC_API_KEY_TEAM'] = 'test-value';
+        $container = $this->bootedContainer();
+        $this->emptyDatabase();
+        $cooldowns = $container->get(AccountCooldowns::class);
+        $tiers = $container->get(TierPlatform::class);
+        self::assertInstanceOf(AccountCooldowns::class, $cooldowns);
+        self::assertInstanceOf(TierPlatform::class, $tiers);
+        $cool($cooldowns);
+
+        try {
+            $tiers->answering('alpha-one', Tier::Strong);
+        } catch (EveryAccountCoolingDown $out) {
+            return $out;
+        }
+
+        self::fail('The tier was expected to wait for its cooling accounts.');
     }
 
     private function bootedStartGuard(): StartGuard

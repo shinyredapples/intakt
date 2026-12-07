@@ -176,7 +176,7 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         return 0 < $longest ? $longest : null;
     }
 
-    // The instant it was saved only when this call saved a new window, because only such a window may carry a limit mark, and the mark tells by it whether a wait read saw the window.
+    // An instant read once the save returned, only when this call saved a new window, because only such a window may carry a limit mark, and the mark tells by it whether a wait read saw the window.
     private function coolDownFor(Account $account, int $resetInSeconds): ?DateTimeImmutable
     {
         $seconds = min(self::LONGEST_SECONDS, $resetInSeconds);
@@ -203,9 +203,11 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
             return null;
         }
 
+        // Read again only now, because the clock read before the save could predate a wait read that the stalled save then missed.
+        $savedAt = $this->clock->now();
         $this->record($account, $until);
 
-        return $now;
+        return $savedAt;
     }
 
     // Beside the window in the same pool, like the rejection, so every worker sees that the account cools down for a provider's limit.
