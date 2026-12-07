@@ -70,7 +70,7 @@ Only work waiting for a reviewer, or being read by one, counts (work being read 
 
 By default the limit is the number of build slots, and 0 turns it off. The project page shows the open pull requests against it. It keeps the pile of unmerged work small: every piece may clash with the others when merged and needs its checks run.
 
-Model time about to expire unused lifts the limit for a new task while it exceeds one typical build for each new task already started past the limit and still running, plus one. Open pull requests and tasks started below the limit use none of it. Until #4539 measures it, the limit holds.
+Model time expiring unused lifts the limit while above one typical build per new task started past it and still running, plus one. Until #4539 measures it, the limit holds.
 
 ## Ticks, events and deadlines: what makes things move
 
