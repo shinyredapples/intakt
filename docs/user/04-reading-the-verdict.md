@@ -4,7 +4,13 @@
 
 ## The owl has spoken
 
-The review page stops moving. The owl's card reads "Changes needed", with "5 to fix" in large type, an urgency bar and the counts in words under it (for example "2 urgent, 2 should fix, 1 nice to have"), and one meerkat per reviewer, labelled with its model's AI lab (or the model's id when Intakt does not know the lab) and marked with a check (approved) or a cross (changes needed); a reviewer without a verdict shows a dash and its status in words. A review from before Intakt recorded the model labels each meerkat with the reviewer's tier instead, such as "Strong tier"; pointing at the label says "strong tier, model not recorded", and the **Full record** keeps the same words. A line under the faces says whether the reviewers agree; it appears only when at least one reviewer gave a verdict. Below it the findings stand in three groups: Urgent, Should fix and Nice to have. You have a list, and you want to know which item to open first and whether each one is real. This chapter reads the verdict with you, top to bottom.
+The review page stops moving. The owl's card reads "Changes needed", with "5 to fix" in large type, an urgency bar and the counts in words under it (for example "2 urgent, 2 should fix, 1 nice to have").
+
+One meerkat stands for each reviewer, labelled with its model's AI lab (or the model's id when Intakt does not know the lab) and marked with a check (approved) or a cross (changes needed); a reviewer without a verdict shows a dash and its status in words.
+
+A review from before Intakt recorded the model labels each meerkat with the reviewer's tier instead, such as "Strong tier". Pointing at the label says "strong tier, model not recorded", and the **Full record** keeps the same words.
+
+A line under the faces says whether the reviewers agree; it appears only when at least one reviewer gave a verdict. Below it the findings stand in three groups: Urgent, Should fix and Nice to have. You have a list, and you want to know which item to open first and whether each one is real. This chapter reads the verdict with you, top to bottom.
 
 ## The verdict step's call
 
