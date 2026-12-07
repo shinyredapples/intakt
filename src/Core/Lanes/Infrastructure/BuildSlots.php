@@ -51,7 +51,7 @@ final readonly class BuildSlots
     public function claim(int $number, Branch $branch, int $task): bool
     {
         $changed = $this->connection->executeStatement(
-            'UPDATE build_slot SET task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?), project = ?, branch = ?, past_review_cap_start = NULL WHERE number = ? AND task IS NULL',
+            'UPDATE build_slot SET task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?), project = ?, branch = ?, past_review_cap_start = NULL, past_review_cap_slotless_starts = NULL WHERE number = ? AND task IS NULL',
             [$branch->project, $task, $branch->project, $branch->name, $number],
             [Types::STRING, Types::INTEGER, Types::STRING, Types::STRING, Types::BIGINT],
         );
@@ -63,7 +63,7 @@ final readonly class BuildSlots
     public function release(int $number, string $project, int $task): bool
     {
         $changed = $this->connection->executeStatement(
-            'UPDATE build_slot SET task = NULL, project = NULL, branch = NULL, past_review_cap_start = NULL WHERE number = ? AND task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?)',
+            'UPDATE build_slot SET task = NULL, project = NULL, branch = NULL, past_review_cap_start = NULL, past_review_cap_slotless_starts = NULL WHERE number = ? AND task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?)',
             [$number, $project, $task],
             [Types::BIGINT, Types::STRING, Types::INTEGER],
         );
@@ -71,24 +71,23 @@ final readonly class BuildSlots
         return 1 === $changed;
     }
 
-    // Written inside the claim's transaction after its start was recorded, so the mark, the claim and the start commit or roll back together.
-    public function markPastTheReviewCap(int $number, Uuid $start): void
+    // Written inside the claim's transaction after its start was recorded, so the mark, the claim and the start commit or roll back together. The slot-less starts are counted in the same statement, so a start committed before the mark is never taken for one after it.
+    public function markPastTheReviewCap(int $number, Uuid $start, string $project): void
     {
         $this->connection->executeStatement(
-            'UPDATE build_slot SET past_review_cap_start = ? WHERE number = ?',
-            [$start, $number],
-            [UuidType::NAME, Types::BIGINT],
+            'UPDATE build_slot SET past_review_cap_start = ?, past_review_cap_slotless_starts = (SELECT COUNT(*) FROM build_start o WHERE o.slot IS NULL AND o.project = ?) WHERE number = ?',
+            [$start, $project, $number],
+            [UuidType::NAME, Types::STRING, Types::BIGINT],
         );
     }
 
-    // Counted only while no start with an empty slot of the mark's project came after the marked one, because the release before the mark existed frees and claims a slot without touching it, also for the same task again, and charges every start it makes with no slot. A start of that release elsewhere in the project ends the mark too, since one more urgent build past the cap after a rollback is better than none for good. A start is stored to the second, so within one second the ids decide: both releases write version 7 ids, which sort by the millisecond they were made.
+    // Counted only while the mark's project has as many slot-less starts as when the mark was written, because the release before the mark existed frees and claims a slot without touching it, also for the same task again, and charges every start it makes with no slot. A start of that release elsewhere in the project ends the mark too, since one more urgent build past the cap after a rollback is better than none for good. A count, not the order of times or ids, because starts are stored to the second and two processes' version 7 ids of one millisecond sort by their random bits.
     public function holdABuildPastTheReviewCap(): bool
     {
         return false !== $this->connection->fetchOne(
             'SELECT 1 FROM build_slot b JOIN build_start s ON s.id = b.past_review_cap_start'
             .' WHERE b.task IS NOT NULL AND b.project = s.project'
-            .' AND NOT EXISTS (SELECT 1 FROM build_start o WHERE o.slot IS NULL AND o.project = s.project'
-            .' AND (o.started_at > s.started_at OR (o.started_at = s.started_at AND o.id > s.id)))',
+            .' AND b.past_review_cap_slotless_starts = (SELECT COUNT(*) FROM build_start o WHERE o.slot IS NULL AND o.project = s.project)',
         );
     }
 

@@ -28,6 +28,9 @@ final readonly class BuildSlot
         // The build start of the urgent claim admitted past the review cap, not the task, because the release before this column existed frees and claims a slot again without touching it: only the start this release recorded names one build (Infrastructure\BuildSlots::holdABuildPastTheReviewCap()).
         #[ORM\Column(name: 'past_review_cap_start', type: 'uuid', nullable: true)]
         private ?Uuid $pastReviewCapStart = null,
+        // How many slot-less starts the mark's project had when the mark was written, because ids of starts two processes make in one millisecond do not sort in the order they were made, and a count does not depend on either clock.
+        #[ORM\Column(name: 'past_review_cap_slotless_starts', type: Types::BIGINT, nullable: true)]
+        private ?int $pastReviewCapSlotlessStarts = null,
     ) {
     }
 

@@ -244,13 +244,25 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
         self::assertSame([self::STAYS_FREE, self::URGENT_ONLY], array_column($this->log->cleanLogs(), 1));
     }
 
-    // Starts are stored to the second, so the release before this one starting in the same second just before the marked claim must not end the mark.
-    public function testASlotlessStartEarlierInTheSameSecondLeavesTheMarkStanding(): void
+    // The other side of the count: a start committed after the mark ends it even when its id sorts before the marked one, because only the commit order is known.
+    public function testASlotlessStartCommittedAfterTheMarkEndsItWhateverItsId(): void
     {
         $this->queueFinished('alpha', '1');
-        $earlier = Uuid::v7();
         $this->fill(1, $this->offering([$this->urgent(7)]), 1);
-        $this->olderReleaseStarted($earlier);
+        $this->olderReleaseStarted(Uuid::fromString('00000000-0000-7000-8000-000000000000'));
+        $this->log->cleanLogs();
+
+        $this->fill(2, $this->offering([$this->urgent(8)]), 1);
+
+        self::assertSame([[7, 8], 'building', [self::URGENT_ONLY]], [$this->heldBySlots(), $this->placeOf(8), array_column($this->log->cleanLogs(), 1)]);
+    }
+
+    // Forced order: another process made the earlier start's id in the same millisecond with random bits above the marked start's, so the id sorts after it although the start came first.
+    public function testAnEarlierSlotlessStartWhoseIdSortsAfterTheMarkedOneLeavesTheMarkStanding(): void
+    {
+        $this->queueFinished('alpha', '1');
+        $this->olderReleaseStarted(Uuid::fromString('ffffffff-ffff-7fff-bfff-ffffffffffff'));
+        $this->fill(1, $this->offering([$this->urgent(7)]), 1);
         $this->log->cleanLogs();
 
         $this->fill(2, $this->offering([$this->urgent(8)]), 1);

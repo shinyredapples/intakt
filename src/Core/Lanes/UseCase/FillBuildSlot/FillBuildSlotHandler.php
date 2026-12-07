@@ -257,7 +257,7 @@ final readonly class FillBuildSlotHandler
         }
 
         if (CapAdmission::PastTheCap === $admission) {
-            $this->slots->markPastTheReviewCap($fill->slot, $start);
+            $this->slots->markPastTheReviewCap($fill->slot, $start, $fill->project);
         }
 
         $this->laneTask->apply($laneTask, LaneTaskTransition::Start->value);
