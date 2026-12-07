@@ -224,7 +224,7 @@ final readonly class GitHubWorkSource implements WorkSource
         }
     }
 
-    // On a read of their own that also fails on a pull request now closing an urgent task that this read did not find.
+    // On a read of their own, because the read for every open task may have failed on a pull request that now closes an urgent task while the branch listing still shows its old body.
     /**
      * @param list<QueuedIssue> $urgent
      *
@@ -236,17 +236,6 @@ final readonly class GitHubWorkSource implements WorkSource
         $kinds = null === $pullRequests ? null : $this->kindsOrNone($project, $this->ofTasks($pullRequests['reworks'], $urgent));
 
         return null === $pullRequests || null === $kinds ? null : QueueOrder::of($urgent, $kinds, $this->waitingBehind($plan, $pullRequests['all']));
-    }
-
-    // From the pull requests read now with their authors' trust and branches, never from the plan's closing links, because those keep the trust of their listing; by the rule the open-work report uses, so a wait the intake ignores ranks no task.
-    /**
-     * @param array{of: array<int, list<int>>, closedBy: array<int, list<int>>} $pullRequests
-     *
-     * @return array<int, int>
-     */
-    private function waitingBehind(IntakePlan $plan, array $pullRequests): array
-    {
-        return WaitingTasks::behind($plan->openTasks(), static fn (QueuedIssue $waiting, int $number): array => $plan->tasksAWaitStandsFor($waiting->number(), $number, $pullRequests));
     }
 
     /**
@@ -396,5 +385,16 @@ final readonly class GitHubWorkSource implements WorkSource
         $rework = $reworks[$issue->number()] ?? null;
 
         return new Task($issue->number(), $issue->title(), $rework?->number, $rework?->branch, $issue->priority()->asTaskPriority());
+    }
+
+    // From the pull requests read now with their authors' trust and branches, never from the plan's closing links, because those keep the trust of their listing; by the rule the open-work report uses, so a wait the intake ignores ranks no task.
+    /**
+     * @param array{of: array<int, list<int>>, closedBy: array<int, list<int>>} $pullRequests
+     *
+     * @return array<int, int>
+     */
+    private function waitingBehind(IntakePlan $plan, array $pullRequests): array
+    {
+        return WaitingTasks::behind($plan->openTasks(), static fn (QueuedIssue $waiting, int $number): array => $plan->tasksAWaitStandsFor($waiting->number(), $number, $pullRequests));
     }
 }
