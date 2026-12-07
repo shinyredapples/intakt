@@ -28,8 +28,9 @@ final readonly class QueuePushedHead implements ReviewLaneQueue
         try {
             $this->heads->queue(new PushedHead($project, $change, $head), $this->clock->now());
         } catch (Exception $failure) {
-            // Logged, not thrown, because the caller's listing is already recorded as seen, so a throw would lose this push just the same and every push after it in the same listing too.
             $this->logger->error('Could not queue a pushed head in the review lane.', ['project' => $project, 'change' => $change->value, 'head' => $head->hash, 'exception' => $failure]);
+
+            throw $failure;
         }
     }
 }

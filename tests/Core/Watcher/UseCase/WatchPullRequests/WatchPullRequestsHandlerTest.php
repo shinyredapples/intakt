@@ -275,6 +275,21 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame('10:01:00', $this->queuedInTheReviewLane('1')->lookAgainAt->format('H:i:s'));
     }
 
+    public function testTheNextTickQueuesTheLatestHeadAgainAfterTheReviewLaneCouldNotTakeIt(): void
+    {
+        $connection = $this->entities->getConnection();
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $connection->executeStatement("CREATE TRIGGER reject_queue BEFORE UPDATE ON review_lane_head BEGIN SELECT RAISE(ABORT, 'queue unavailable'); END");
+        $this->listing->opens('alpha', RecordedForge::change('1', self::RED, '2026-11-02T10:00:30Z'));
+        $this->tick();
+        $connection->executeStatement('DROP TRIGGER reject_queue');
+
+        $this->tick();
+
+        self::assertSame([str_repeat(self::RED, 40)], $connection->fetchFirstColumn("SELECT head FROM review_lane_head WHERE project = 'alpha' AND change_id = '1'"));
+    }
+
     public function testAPullRequestWhoseListingMovedWithoutANewHeadIsNotQueuedInTheReviewLaneAgain(): void
     {
         $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));

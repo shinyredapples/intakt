@@ -57,6 +57,15 @@ final readonly class FindChangedPullRequests
         return $this->seen->openOf($project);
     }
 
+    // So the next listing names these pull requests as changed again, for a hand-off that failed after the listing was recorded.
+    /**
+     * @param list<OpenChange> $changes
+     */
+    public function forget(string $project, array $changes): void
+    {
+        $this->seen->forget($project, $changes);
+    }
+
     /**
      * @return list<OpenChange>
      *

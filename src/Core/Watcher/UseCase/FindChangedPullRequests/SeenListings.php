@@ -97,6 +97,24 @@ final readonly class SeenListings
         $this->entities->flush();
     }
 
+    // The validator goes too, because an unchanged answer would otherwise hide the forgotten pull requests from the next listing.
+    /**
+     * @param list<OpenChange> $changes
+     */
+    public function forget(string $project, array $changes): void
+    {
+        foreach ($changes as $change) {
+            $seen = $this->entities->find(SeenChange::class, ['project' => $project, 'change' => $change->id->value]);
+
+            if (null !== $seen) {
+                $this->entities->remove($seen);
+            }
+        }
+
+        $this->recordValidator($project, null);
+        $this->entities->flush();
+    }
+
     // Detached one by one, never cleared, because a worker keeps its entity manager between listings and what another listing stored since is the truth, while the caller's own pending work must survive.
     private function forgetRowsOf(string $project): void
     {

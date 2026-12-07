@@ -55,7 +55,7 @@ final class QueuePushedHeadTest extends KernelTestCase
         self::assertSame([self::NEXT, '10:01:30'], [$queued?->head, $queued?->lookAgainAt->format('H:i:s')]);
     }
 
-    public function testAHeadTheQueueCannotWriteIsLoggedAsAnErrorInsteadOfFailingTheCaller(): void
+    public function testAHeadTheQueueCannotWriteIsLoggedAsAnErrorAndFailsTheCallerSoItCanTryAgain(): void
     {
         $unwritable = self::createStub(EntityManagerInterface::class);
         $unwritable->method('getConnection')->willReturn(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]));
@@ -64,6 +64,8 @@ final class QueuePushedHeadTest extends KernelTestCase
             'Could not queue a pushed head in the review lane.',
             self::callback(static fn (array $context): bool => 'alpha' === $context['project'] && '7' === $context['change'] && self::HEAD === $context['head'] && $context['exception'] instanceof TableNotFoundException),
         );
+
+        $this->expectException(TableNotFoundException::class);
 
         new QueuePushedHead(new ReviewLaneHeads($unwritable), $this->clock, $logger)->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
     }

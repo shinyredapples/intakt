@@ -6,6 +6,7 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Closure;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception as DbalException;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
@@ -89,8 +90,19 @@ final readonly class ChangedHeads
      */
     private function queueInTheReviewLane(string $project, array $pushed): void
     {
+        $unqueued = [];
+
         foreach ($pushed as $open) {
-            $this->reviewLane->queue($project, $open->id, $open->head);
+            try {
+                $this->reviewLane->queue($project, $open->id, $open->head);
+            } catch (DbalException) {
+                $unqueued[] = $open;
+            }
+        }
+
+        // Forgotten as seen, so the next tick lists these pull requests as changed again and queues them again; the lane logged the failure.
+        if ([] !== $unqueued) {
+            $this->find->forget($project, $unqueued);
         }
     }
 }
