@@ -2,7 +2,7 @@
 
 ## In short
 
-The boot step boots one commit and answers `booted`, `failed` or `crashed`, never an exception. Main boots with its own `bin/instance`; a pull request head boots with main's `bin/instance`, so a head that changes the harness does not certify itself. `BootResults` caches main's result per project, main commit and tool fingerprint in `watcher_boot_result`, records `boot_result_computed`, raises `main_boot_failed` once per failing pair, and keeps the board's banner in step with main. `BootGate` runs before a green head's round: it boots nothing for an untrusted author (`head_boot_skipped`), and sends a head back like red CI only when main boots and the head fails. A failing or crashing main, a crashed head boot or a gate that throws lets the round start. A refused head is recorded `head_red`.
+The boot step boots one commit and answers `booted`, `failed` or `crashed`, never an exception. A pull request head boots with main's `bin/instance`, so a head that changes the harness does not certify itself. `BootResults` caches main's result per project, main commit and tool fingerprint, records `boot_result_computed` and raises `main_boot_failed` once per failing pair. `BootGate` runs before a green head's round: it boots nothing for an untrusted author (`head_boot_skipped`) and sends a head back like red CI (`head_red`) only when main boots and the head fails; anything else lets the round start. After a fresh pass of main and after a head's pass, Intakt's probe canary runs through `bin/probe`; a failure records `probes_unavailable`, and a broken probe path the alert `probe_path_broken`.
 
 ## Details
 
@@ -33,8 +33,9 @@ Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/BootResultsTest.php` (`pers
 
 1. it asks `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted()` for the head's change (issue #1975, decision 1), because booting runs the head's code on the host ([Threat model](../design/05-architecture/14-threat-model.md)). When the author is not trusted (`NonWriter` or `ForeignBot` in GitHub's classification, or a head in a fork, deleted forks included, or a check that fails or cannot answer, which the contract answers `false`; a check that throws anyway counts as untrusted too and logs the warning `The pull request author counts as untrusted, because the trust check failed.`), it boots nothing, neither main nor the head, appends `head_boot_skipped` (project, change, head and `cause` `boot_skipped_untrusted_author`, `BootGate::UNTRUSTED_AUTHOR`) through `WatcherLedger::headBootSkipped()`, and answers the green decision unchanged, so the round still starts: failing closed means never running the code, not never reviewing. A `head_boot_skipped` line the ledger refuses is a failure of the gate (below), so the head is still not booted. The install's `AuthorTrust` is `GitHubAuthorTrust` (`config/services.yaml`), because the watcher lists pull requests through `GitHubWatchReads`; the test environment binds it to `tests/Core/Watcher/RecordedPullRequests` (below);
 2. it asks the query bus for `MainCommit(ChangeSource)`, the commit the base branch points at, answered by the local git forge's `MainCommitHandler` (`git show-ref` of the base branch in the project's `repository` path);
-3. it asks `BootResults::ofMain` for main's result under the `BootKey` of the project, that commit and the constant `BootGate::TOOL_FINGERPRINT` (nothing computes a fingerprint of the boot tools yet, so one constant stands for them);
-4. only when main is `booted`, it boots the head with `BootResults::ofHead`.
+3. it asks `BootResults::ofMain` for main's result under the `BootKey` of the project, that commit and the constant `BootGate::TOOL_FINGERPRINT` (nothing computes a fingerprint of the boot tools yet, so one constant stands for them), passing the canary at main ([below](#the-probe-canary)), which `ofMain` runs only when main booted now, never for a result read from the store;
+4. only when main is `booted`, it boots the head with `BootResults::ofHead`;
+5. only when the head is `booted`, it runs the canary at the head ([below](#the-probe-canary)); the canary never changes the decision.
 
 | main | head | decision |
 | --- | --- | --- |
@@ -46,6 +47,17 @@ Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/BootResultsTest.php` (`pers
 A project without `bin/instance` has the gate off: main's boot crashes because main has no harness (before any `composer install`), and a crash is stored only for its 5-minute back-off, so main's tree is read for `bin/instance` again once it has passed. Any `Throwable` from the gate (also a `MainCommit` answer that is not a commit) is logged as the error `The boot gate failed, so the review starts without it.` and the green decision is returned, so a crashing gate never stops the review.
 
 Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/BootGateTest.php` (`persistence` group; also an untrusted author's head booted neither with main nor alone, also when it would fail to boot, its `head_boot_skipped` line, a trust check that throws booting nothing, a skipped boot the ledger refuses booting nothing, a trusted author's head booted, and the container's `HeadGate` being `BootGate`), `tests/Core/Watcher/Domain/HeadDecisionTest.php` and the main commit case of `tests/Plugin/LocalGitForge/BootHeadHandlersTest.php`.
+
+## The probe canary
+
+The canary checks the probe path after a boot that passed (plan task T58, part 3; [Reviews](../design/05-architecture/07-reviews.md)). `ProbeCanaries` in `src/Core/Watcher/UseCase/WatchPullRequests/` sends Review's `RunProbe` query with Intakt's own fixed probe, `ProbeCanaries::SCRIPT` as `tests/Probe/IntaktProbeCanary.php`, at the booted commit with main's commit as the harness. The local git forge runs it through `bin/probe` ([Instance and probes](instance-and-probes.md#how-a-probe-runs-at-a-commit)). The probe requests `/` of the instance `bin/probe` booted and prints `intakt probe canary: the instance answered`. It passes only when it ran, exited with 0 and printed that line as a line of its own.
+
+- **After main's fresh pass:** `BootResults::ofMain` runs it when main booted now. A pass read from the store runs no canary. A failure appends the alert `probe_path_broken` (project, `main`, `reason`).
+- **After a head's pass:** a failure appends `probes_unavailable` (project, change, head, `reason`): the head's reviewers run with probes marked unavailable. It appends `probe_path_broken` (project, change, head, `reason`) too when the path is broken: the install failed on a `composer.lock` the head shares with main (`main_lock_failed`), or the head's canary ran or broke and main's canary, asked again, does not pass either. An install that failed on the head's own lock file (`head_lock_failed`), and a canary that fails only at the head, raise no alert, because the head may have broken its own path.
+
+The reason is the probe step's reason, or `the canary probe ended with exit code <n> without its line: <output>`, scrubbed to UTF-8 and redacted as a log line is. A query that throws is a broken path named by the exception's class and message. A ledger line that cannot be written is logged as the error `The probe canary could not be recorded, so the review goes on without it.`; nothing the canary does stops the review or sends a head back. No reviewer has a probe tool yet, so `probes_unavailable` is a record for the owner, not yet a note in a reviewer's prompt.
+
+Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/BootGateTest.php` (the canary at main after a fresh pass, none after a pass read from the store, a passing canary at the head recording nothing, a canary failing at the head and at main with one `probes_unavailable` line and one alert, one failing only at the head with no alert, a Composer failure on main's lock file alerting without asking main again and one on the head's own lock file not alerting, a failing canary at main's fresh pass alerting, no canary after a crashed head boot, a query that throws, a redacted credential, and a ledger that refuses the line).
 
 ## In the watcher
 
@@ -68,7 +80,7 @@ Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/WatchPullRequestsHandlerTes
 
 ## How a commit boots
 
-The handlers `BootHarnessHandler` and `BootHarnessAtMainHandler` (query bus) live in the local git forge, in `src/Plugin/LocalGitForge/UseCase/BootHead/`, and both call `InstanceBoot`:
+The handlers `BootHarnessHandler` and `BootHarnessAtMainHandler` (query bus) live in the local git forge, in `src/Plugin/LocalGitForge/UseCase/BootHead/`, and both call `InstanceBoot`, which takes the snapshot, the scratch home, the install and its processes from `Infrastructure/CommitSnapshots` (shared with the probe step):
 
 1. It reads `bin/instance` at the harness commit (the commit itself for `BootHarness`, main's for `BootHarnessAtMain`). A harness the forge names as binary (a NUL byte anywhere) is `crashed` with `bin/instance is a binary file of <n> bytes, not a harness.`, because the forge hands over its size, not its bytes.
 2. It takes a detached worktree of the commit in the temp directory, as a review snapshot is taken ([Forge contract](forge-contract.md)), and removes it after the boot, whatever the outcome.
