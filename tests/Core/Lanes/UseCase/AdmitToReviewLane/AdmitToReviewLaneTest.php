@@ -157,7 +157,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     }
 
     /**
-     * @param array<string, string> $answers the recorded runs of each project's head
+     * @param array<string, string> $answers
      *
      * @return list<ReviewLaneHead>
      */
@@ -220,9 +220,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
      */
     private function stillQueued(): array
     {
-        $projects = array_map(strval(...), $this->manager()->getConnection()->fetchFirstColumn('SELECT project FROM review_lane_head ORDER BY project'));
-
-        return array_values($projects);
+        return array_map(static fn (mixed $project): string => is_string($project) ? $project : '', $this->manager()->getConnection()->fetchFirstColumn('SELECT project FROM review_lane_head ORDER BY project'));
     }
 
     private function queued(string $project): ReviewLaneHead
