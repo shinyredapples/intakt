@@ -6,6 +6,8 @@ namespace Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot;
 
 use Closure;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\DriverException;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Contract\ExpiringRoom;
@@ -33,6 +35,7 @@ use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\Infrastructure\LedgerOpenPullRequestCounts;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\CountedHold;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\HeadsInFlightCheck;
@@ -69,6 +72,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[CoversClass(OpenPullRequests::class)]
 #[CoversClass(ExpiringRoomLift::class)]
 #[CoversClass(HeadsInFlightHold::class)]
+#[CoversClass(CountedHold::class)]
 #[CoversClass(Claim::class)]
 #[CoversClass(BuildSlots::class)]
 #[UsesClass(HeadsInFlightLimit::class)]
@@ -488,6 +492,67 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         self::assertEquals([7], $this->heldBySlots());
         self::assertSame(['waiting'], $this->placesOf(8));
         self::assertSame(['{"project":"alpha","task":7,"slot":1}'], $this->startsOnExpiringRoom());
+        self::assertSame(1, $this->logsOfAStartOnExpiringRoom());
+    }
+
+    public function testAHoldAtTheLimitLogsTheCountItsWalkReadWhenAnotherFillRecordsANewerOne(): void
+    {
+        $this->ledger = self::getContainer()->get(Ledger::class);
+        // Another fill's count of the same project lands between this walk's count and its hold.
+        $this->whenTheRoomIsRead = function (): void {
+            self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, '{"project":"demo","open":1,"limit":2,"held":false}', 'demo'))->succeeded());
+        };
+
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 2]), ['demo' => 2]);
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame([['info', 'No new task of project {project} starts: {open} open pull requests reach its limit of {limit}.', ['project' => 'demo', 'open' => 2, 'limit' => 2]]], $this->logger->cleanLogs());
+    }
+
+    public function testAHoldUnderTheAdmissionLockLogsTheCountItsWalkReadWhenAnotherFillRecordsANewerOne(): void
+    {
+        $this->shares = ['alpha' => 50, 'beta' => 50];
+        $this->room = 1.5;
+        $open = ['alpha' => 2, 'beta' => 2];
+        $limits = ['alpha' => 2, 'beta' => 3];
+        // Slot 1 takes the room after slot 2's walk let beta's task past the limit, and a newer count of beta lands too, so the hold under slot 2's admission lock has a newer count on the ledger than the one it decided on.
+        $this->whenTheRoomIsRead = function () use ($open): void {
+            $this->fill(1, $this->source(['alpha' => [$this->fresh(7)]], $open), ['alpha' => 2, 'beta' => 2]);
+            self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, '{"project":"beta","open":1,"limit":2,"held":false}', 'beta'))->succeeded());
+        };
+
+        $this->fill(2, $this->source(['beta' => [$this->fresh(8)]], ['alpha' => 2, 'beta' => 3]), $limits);
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertContains(['info', 'No new task of project {project} starts: {open} open pull requests reach its limit of {limit}.', ['project' => 'beta', 'open' => 3, 'limit' => 3]], $this->logger->cleanLogs());
+    }
+
+    public function testAClaimThatFailsAfterItsLiftWasAppendedLeavesNoLiftInTheEntityManagerAndTheNextFillStartsTheTask(): void
+    {
+        if (!$this->connection()->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('Only SQLite gives a rolled-back ledger position to the next record, and the trigger that refuses the mark is written for it.');
+        }
+
+        $this->ledger = self::getContainer()->get(Ledger::class);
+        $this->room = 1.5;
+        $source = $this->source(['demo' => [$this->fresh(7)]], ['demo' => 2]);
+        $this->connection()->executeStatement('CREATE TRIGGER refuse_the_mark BEFORE UPDATE OF on_expiring_room ON build_slot WHEN NEW.on_expiring_room = 1 BEGIN SELECT RAISE(ABORT, \'mark refused\'); END');
+
+        try {
+            $this->fill(1, $source, ['demo' => 2]);
+            self::fail('The refused mark did not fail the fill.');
+        } catch (DriverException $refused) {
+            self::assertStringContainsString('mark refused', $refused->getMessage());
+        }
+
+        $heldWhileRefused = $this->heldBySlots();
+        $liftsWhileRefused = $this->startsOnExpiringRoom();
+        $this->connection()->executeStatement('DROP TRIGGER refuse_the_mark');
+        $this->fill(1, $source, ['demo' => 2]);
+
+        self::assertSame([[], []], [$heldWhileRefused, $liftsWhileRefused]);
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame(['{"project":"demo","task":7,"slot":1}'], $this->startsOnExpiringRoom());
         self::assertSame(1, $this->logsOfAStartOnExpiringRoom());
     }
 

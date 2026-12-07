@@ -25,6 +25,7 @@ use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Workflow\WorkflowInterface;
+use Throwable;
 
 #[AsCommandHandler(handles: FillBuildSlot::class)]
 final readonly class FillBuildSlotHandler
@@ -139,7 +140,7 @@ final readonly class FillBuildSlotHandler
 
     // Counted after every pick, so a pull request opened while a later contender was asked still holds the new task it brings to the limit. Every configured project is counted, a weekly share of 0 or a limit of 0 too, whatever it offers, because the project page shows the newest count and would otherwise keep showing none or an old total.
     /**
-     * @return array<int|string, HeadsInFlightHold>
+     * @return array<int|string, CountedHold>
      */
     private function openPullRequestsCounted(): array
     {
@@ -207,7 +208,7 @@ final readonly class FillBuildSlotHandler
         return $this->claimed(new FillBuildSlot($project, $walk->slot), $task, $walk);
     }
 
-    // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal. A start on expiring room is logged only after the commit, so a claim rolled back or refused at the commit leaves no line saying it started.
+    // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal. A claim that fails after its flush (a refused slot mark or commit) is rolled back in the database only, so the entity manager is cleared of what it flushed: the lift's ledger record would otherwise stay in the identity map and collide with the next record, which SQLite gives the same position. A start on expiring room is logged only after the commit, so a claim rolled back or refused at the commit leaves no line saying it started.
     private function claimed(FillBuildSlot $fill, Task $task, Walk $walk): Claim
     {
         $this->tasks->record($fill->project, $task->number);
@@ -221,6 +222,11 @@ final readonly class FillBuildSlotHandler
             });
         } catch (UniqueConstraintViolationException) {
             return Claim::Lost;
+            // Boundary: the claim's transaction, already rolled back whatever failed in it; the failure goes on to the caller.
+        } catch (Throwable $failure) {
+            $this->manager->clear();
+
+            throw $failure;
         }
 
         if (Claim::TakenOnExpiringRoom === $claim) {

@@ -195,6 +195,8 @@ The count is read before the admission lock, not under it: a start does not open
 
 **The reason.** Each count read is appended to the ledger as `heads_in_flight_counted` (project, open, limit, `held`), and a hold at the limit is logged at `info` ("No new task of project {project} starts: ...") once a task is held, not when the count is read, because expiring room may still let it start; a count of null is not recorded.
 
+The hold line names the count and the limit its walk decided on (`Walk::countOf()`), not the ledger's newest count, which another slot's fill may have recorded since.
+
 GitHub's work source logs a failed forge read as a warning at any limit, 0 included; the hold on a null count is logged as a warning only when the limit is above 0.
 
 A refused append is logged. With the limit above 0 it holds new tasks, logged as a warning, when no older count is on record or the count is at the limit, so it keeps the lift off (below); below the limit an older count lets them start.
@@ -207,13 +209,15 @@ The wired `Infrastructure\UnmeasuredExpiringRoom` always answers null, because t
 
 Those builds are counted over every slot, whatever project it builds for, because the room is the pool's: the claim marks its slot (`build_slot.on_expiring_room`, migration `Version20261207100000`) in its transaction, and a release clears the mark.
 
-`HeadsInFlightCheck::holdOf()` answers `HeadsInFlightHold`: `AtTheLimit` only for a count read and recorded. An unreadable count, a count at the limit whose record the ledger refused, and a refused one with no older count on record are `Unknown` and are never lifted.
+`HeadsInFlightCheck::holdOf()` answers a `CountedHold`, a `HeadsInFlightHold` with the count that decided it: `AtTheLimit` only for a count read and recorded. An unreadable count, a count at the limit whose record the ledger refused, and a refused one with no older count on record are `Unknown` and are never lifted.
 
 The walk asks the room once for a held fresh task; under the admission lock the claim reads the room and the marks again before it confirms its standing, so a slot that started on the same room meanwhile holds it (`Claim::Held`, the project's turn ends). The lift lifts only this limit: the review cap, and a task the owner holds, still hold.
 
 After the standing is confirmed, the last check that can roll the claim back, the fill appends `started_on_expiring_room` (project, task, slot) in the claim's transaction (`HeadsInFlightCheck::recordsAnyLift()`), so the record and the start commit together or not at all.
 
 A refused append holds the task (`Claim::Held`, logged as a warning), and a later fill starts it once the ledger takes the record. After the commit the fill logs at `info` "Task {task} of project {project} starts in build slot {slot} on expiring room, ..."; a claim rolled back logs nothing.
+
+A claim that fails after the append (a refused slot mark or commit) is rolled back and the fill clears the entity manager before it passes the failure on, so the lift's record does not stay in Doctrine's identity map, where it would collide with the next ledger record, to which SQLite gives the same position.
 
 `LedgerOpenPullRequestCounts::of()` (behind `Contract\OpenPullRequestCounts`) returns `Contract\OpenPullRequests`: the limit configured now with the newest recorded count, so the project page shows "N of M open pull requests" (": new tasks wait" when held) without a forge read, "not counted yet" before a fill counted, and "no limit" at 0.
 
