@@ -747,6 +747,29 @@ final class GitHubWorkSourceTest extends KernelTestCase
         self::assertSame('GitHub updated #12 after it was listed.', $this->onlyLog()['context']['reason'] ?? null);
     }
 
+    public function testAnUnreadablePullRequestOfAHeldTaskStillLetsAnUrgentTaskBePicked(): void
+    {
+        $source = $this->sourceWithAnUnreadablePullRequestOn('feat/10-held', ['intakt', 'priority:urgent']);
+
+        $pick = $source->nextWork('alpha', WorkerState::Free);
+
+        self::assertSame([8, false], [$pick->task?->number, $source->queue('alpha')->complete]);
+    }
+
+    public function testAnUnreadablePullRequestOfAHeldTaskOffersNoNormalTask(): void
+    {
+        $source = $this->sourceWithAnUnreadablePullRequestOn('feat/10-held', ['intakt']);
+
+        self::assertSame(NothingPicked::ListingIncomplete, $source->nextWork('alpha', WorkerState::Free)->nothing);
+    }
+
+    public function testAnUnreadablePullRequestOfTheUrgentTaskItselfPicksNothing(): void
+    {
+        $source = $this->sourceWithAnUnreadablePullRequestOn('feat/8-urgent', ['intakt', 'priority:urgent']);
+
+        self::assertSame(NothingPicked::ListingIncomplete, $source->nextWork('alpha', WorkerState::Free)->nothing);
+    }
+
     public function testAnIssueEditedByAnUntrustedAccountIsNotPickedUntilATrustedEditFollows(): void
     {
         $this->editor = 'mallory';
@@ -1242,6 +1265,23 @@ final class GitHubWorkSourceTest extends KernelTestCase
         });
 
         return $this->sourceOver($this->reads, $histories);
+    }
+
+    // Task 10 waits for task 7, so it is held; pull request 12 on the given branch becomes unreadable after the first listing.
+    /**
+     * @param list<string> $labelsOfEight
+     */
+    private function sourceWithAnUnreadablePullRequestOn(string $branch, array $labelsOfEight): GitHubWorkSource
+    {
+        $this->branches->branchOf = [12 => $branch];
+        $this->reads->lists([Issues::task(7), Issues::task(8, $labelsOfEight), Issues::task(10, ['intakt'], ['body' => 'Waits for #7']), Issues::pullRequest(12, '')]);
+        $source = $this->source();
+        self::assertSame([10], array_map(static fn (HeldTask $held): int => $held->task->number, $source->queue('alpha')->held()));
+        $this->reads->listsUnchanged();
+        $this->historyFailure = new ForgeReadFailed('GitHub answered 502 to a read of the history.');
+        $this->historyFailureOf = 12;
+
+        return $source;
     }
 
     private function storeOnAFileThatRefusesBusyReads(string $file): IntakeStore

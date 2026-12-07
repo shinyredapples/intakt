@@ -27,6 +27,7 @@ use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
+use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkQueue;
@@ -70,17 +71,12 @@ final readonly class GitHubWorkSource implements WorkSource
             return WorkPick::nothing(NothingPicked::NoTaskReady);
         }
 
-        $pullRequests = $this->pullRequestsOrNone($project, $plan);
+        $pullRequests = $this->pullRequestsOrNone($project, $plan, $plan->openTasks());
         if (null === $pullRequests) {
-            return WorkPick::nothing(NothingPicked::ListingIncomplete);
+            return $this->urgentPickDespiteAnUnreadPullRequest($project, $plan, $ready);
         }
 
-        $kinds = $this->kindsOrNone($project, $this->ofTasks($pullRequests['reworks'], $ready));
-        if (null === $kinds) {
-            return WorkPick::nothing(NothingPicked::ListingIncomplete);
-        }
-
-        return $this->firstStillPickable($project, $plan, QueueOrder::of($ready, $kinds, $this->waitingBehind($plan, $pullRequests['all'])));
+        return $this->pickRanked($project, $plan, $ready, $pullRequests);
     }
 
     public function queue(string $project): WorkQueue
@@ -90,7 +86,7 @@ final readonly class GitHubWorkSource implements WorkSource
             return WorkQueue::incomplete();
         }
 
-        $pullRequests = $this->pullRequestsOrNone($project, $plan);
+        $pullRequests = $this->pullRequestsOrNone($project, $plan, $plan->openTasks());
         if (null === $pullRequests) {
             return WorkQueue::incomplete();
         }
@@ -158,16 +154,51 @@ final readonly class GitHubWorkSource implements WorkSource
         return $plan instanceof IntakePlan ? $this->umbrellas->closeFinished($project, $plan) : null;
     }
 
+    /**
+     * @param list<QueuedIssue>                                                                                                   $ready
+     * @param array{reworks: array<int, BranchPullRequest>, all: array{of: array<int, list<int>>, closedBy: array<int, list<int>>}} $pullRequests
+     */
+    private function pickRanked(string $project, IntakePlan $plan, array $ready, array $pullRequests): WorkPick
+    {
+        $kinds = $this->kindsOrNone($project, $this->ofTasks($pullRequests['reworks'], $ready));
+        if (null === $kinds) {
+            return WorkPick::nothing(NothingPicked::ListingIncomplete);
+        }
+
+        return $this->firstStillPickable($project, $plan, QueueOrder::of($ready, $kinds, $this->waitingBehind($plan, $pullRequests['all'])));
+    }
+
+    // A pull request that could not be read (a held task's, say) leaves the order of normal work unknown, so no normal task is offered; it must not hide urgent work, which goes before normal work in any order. Only the urgent ready tasks' pull requests are read again, so one that belongs to no urgent task stays out of the read; their order counts only the waits those reads show.
+    /**
+     * @param list<QueuedIssue> $ready
+     */
+    private function urgentPickDespiteAnUnreadPullRequest(string $project, IntakePlan $plan, array $ready): WorkPick
+    {
+        $urgent = array_values(array_filter($ready, static fn (QueuedIssue $issue): bool => TaskPriority::Urgent === $issue->priority()->asTaskPriority()));
+        if ([] === $urgent) {
+            return WorkPick::nothing(NothingPicked::ListingIncomplete);
+        }
+
+        $pullRequests = $this->pullRequestsOrNone($project, $plan, $urgent);
+        if (null === $pullRequests) {
+            return WorkPick::nothing(NothingPicked::ListingIncomplete);
+        }
+
+        return $this->pickRanked($project, $plan, $urgent, $pullRequests);
+    }
+
     // Nothing rather than an order from part of the pull requests, because a task whose pull request was left out would be taken for a new one and a wait on it would rank no task.
     /**
+     * @param list<QueuedIssue> $tasks
+     *
      * @return array{reworks: array<int, BranchPullRequest>, all: array{of: array<int, list<int>>, closedBy: array<int, list<int>>}}|null
      */
-    private function pullRequestsOrNone(string $project, IntakePlan $plan): ?array
+    private function pullRequestsOrNone(string $project, IntakePlan $plan, array $tasks): ?array
     {
         try {
-            return $this->pullRequests->reworksAndAllOf($project, $plan, $plan->openTasks());
+            return $this->pullRequests->reworksAndAllOf($project, $plan, $tasks);
         } catch (ForgeReadFailed|ForgeRateLimited|TrustNotChecked $failure) {
-            $this->logger->warning('The open pull requests of the tasks of project {project} could not be read, so nothing is picked or shown: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+            $this->logger->warning('The open pull requests of the tasks of project {project} could not be read, so nothing is shown and only urgent work may be picked: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
             return null;
         }
