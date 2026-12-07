@@ -70,28 +70,10 @@ final readonly class DocsListFiles
             return [DocsRatchetList::CLEANUP_PATH => ''];
         }
 
-        // A split target branch is read as split only, so its leftover ratchet/docs.json is never fetched and cannot block the comparison.
-        if ([] !== array_filter(array_keys($modes), static fn (string $path): bool => str_starts_with($path, DocsRatchetList::DIRECTORY))) {
-            unset($modes[DocsRatchetList::PATH]);
-        }
-
         $files = [];
 
-        foreach ($modes as $path => $mode) {
-            // Because the working tree never follows a link either, an entry that is no regular file reads as empty and so as malformed.
-            if (!in_array($mode, self::REGULAR_FILE_MODES, true)) {
-                $files[$path] = '';
-
-                continue;
-            }
-
-            $shown = $workspace->git(['show', $mergeBase.':'.$path]);
-
-            if (!$shown->succeeded()) {
-                throw new ScopeFailure($shown->firstErrorLine());
-            }
-
-            $files[$path] = $shown->output;
+        foreach ($this->toRead($modes) as $path => $mode) {
+            $files[$path] = $this->contentsAt($workspace, $mergeBase.':'.$path, $mode);
         }
 
         return $files;
@@ -115,6 +97,37 @@ final readonly class DocsListFiles
             static fn (string $path): bool => in_array($path, [dirname($folder), $folder, DocsRatchetList::PATH], true) || str_starts_with($path, DocsRatchetList::DIRECTORY),
             ARRAY_FILTER_USE_KEY,
         );
+    }
+
+    // A split target branch is read as split only, so its leftover ratchet/docs.json is never fetched and cannot block the comparison.
+    /**
+     * @param array<string, string> $modes
+     *
+     * @return array<string, string>
+     */
+    private function toRead(array $modes): array
+    {
+        if ([] !== array_filter(array_keys($modes), static fn (string $path): bool => str_starts_with($path, DocsRatchetList::DIRECTORY))) {
+            unset($modes[DocsRatchetList::PATH]);
+        }
+
+        return $modes;
+    }
+
+    // Because the working tree never follows a link either, an entry that is no regular file reads as empty and so as malformed.
+    private function contentsAt(Workspace $workspace, string $object, string $mode): string
+    {
+        if (!in_array($mode, self::REGULAR_FILE_MODES, true)) {
+            return '';
+        }
+
+        $shown = $workspace->git(['show', $object]);
+
+        if (!$shown->succeeded()) {
+            throw new ScopeFailure($shown->firstErrorLine());
+        }
+
+        return $shown->output;
     }
 
     /**
