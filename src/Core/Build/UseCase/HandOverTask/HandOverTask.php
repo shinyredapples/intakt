@@ -16,9 +16,12 @@ use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
 use Intakt\Plugin\GitHubForge\Contract\TaskComments;
 use Intakt\Plugin\GitHubForge\Contract\TaskLabels;
+use Intakt\Plugin\Notifier\Contract\Notice;
+use Intakt\Plugin\Notifier\Contract\NoticeKind;
+use Intakt\Plugin\Notifier\Contract\Notices;
 use Symfony\Component\Lock\LockFactory;
 
-// The Needs-you item is the first record and every step after it is found again on a retry, so a hand-over interrupted anywhere ends with one item, one label and one comment, and never builds the task again.
+// The Needs-you item is the first record and every step after it is found again on a retry, so a hand-over interrupted anywhere ends with one item, one label, one comment and at most one confirmed push, and never builds the task again.
 final readonly class HandOverTask
 {
     public const string LABEL = 'intakt:needs-you';
@@ -31,6 +34,7 @@ final readonly class HandOverTask
         private ConfiguredRepositories $repositories,
         private CurrentHandOver $current,
         private NewestBuildStep $buildSteps,
+        private Notices $notices,
     ) {
     }
 
@@ -101,6 +105,7 @@ final readonly class HandOverTask
         $this->confirmRepository($task);
         $this->labelled($task);
         $this->commented($task);
+        $this->ownerNotified($task);
         $this->completed($task);
     }
 
@@ -174,6 +179,13 @@ final readonly class HandOverTask
         } catch (ForgeReadFailed|ForgeWriteFailed|ForgeRateLimited $failure) {
             throw TaskNotHandedOver::notFinished($task->project, $task->task, 'the comment was not posted: '.$failure->getMessage());
         }
+    }
+
+    // Keyed by the hand-over, so a retry sends no second push once one is confirmed; a failed push is recorded by Notices and not raised, because the Needs-you item already shows the owner the task.
+    private function ownerNotified(HandedOverTask $task): void
+    {
+        $message = sprintf('Task #%d of %s needs you: %s.', $task->task, $task->project, $task->cause->value);
+        $this->notices->send(new Notice(NoticeKind::Owner, $task->project, '#'.$task->task, $task->key(), $message));
     }
 
     /**

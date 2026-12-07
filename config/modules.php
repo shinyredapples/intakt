@@ -30,6 +30,7 @@ return [
     'Plugin/Gate',
     'Plugin/GitHubForge',
     'Plugin/GitHubWorkSource',
+    'Plugin/HomeAssistantNotifier',
     'Plugin/Language',
     'Plugin/LocalGitForge',
     'Plugin/Notifier',

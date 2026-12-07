@@ -1,0 +1,101 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Plugin\HomeAssistantNotifier;
+
+use Intakt\Plugin\HomeAssistantNotifier\Infrastructure\HomeAssistantNotifier;
+use Intakt\Plugin\Notifier\Contract\Delivery;
+use Intakt\Plugin\Notifier\Contract\Notice;
+use Intakt\Plugin\Notifier\Contract\NoticeKind;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
+
+#[CoversClass(HomeAssistantNotifier::class)]
+#[UsesClass(Delivery::class)]
+#[UsesClass(Notice::class)]
+final class HomeAssistantNotifierTest extends TestCase
+{
+    private const string URL = 'http://localhost:8123';
+    private const string TOKEN = 'test-token';
+    private const string SERVICE = 'mobile_app_phone';
+
+    public function testHomeAssistantReceivesTheNoticeOnItsNotifyServiceWithTheBearerToken(): void
+    {
+        $response = new MockResponse('[]');
+        $client = new MockHttpClient($response);
+
+        $delivery = new HomeAssistantNotifier($client, self::URL, self::TOKEN, self::SERVICE)->deliver($this->notice());
+
+        self::assertTrue($delivery->confirmed());
+        self::assertSame('home_assistant', $delivery->notifier);
+        self::assertSame('POST', $response->getRequestMethod());
+        self::assertSame('http://localhost:8123/api/services/notify/mobile_app_phone', $response->getRequestUrl());
+        self::assertContains('Authorization: Bearer test-token', $response->getRequestOptions()['headers']);
+        self::assertSame('{"title":"Intakt: alpha","message":"Task #7 of alpha needs you."}', $response->getRequestOptions()['body']);
+    }
+
+    public function testABaseUrlWithAPathKeepsItBeforeTheNotifyService(): void
+    {
+        $response = new MockResponse('[]');
+
+        new HomeAssistantNotifier(new MockHttpClient($response), 'https://localhost/home/', self::TOKEN, self::SERVICE)->deliver($this->notice());
+
+        self::assertSame('https://localhost/home/api/services/notify/mobile_app_phone', $response->getRequestUrl());
+    }
+
+    public function testARefusingHomeAssistantGivesAFailedDelivery(): void
+    {
+        $client = new MockHttpClient(new MockResponse('{"message":"401: Unauthorized"}', ['http_code' => 401]));
+
+        $delivery = new HomeAssistantNotifier($client, self::URL, self::TOKEN, self::SERVICE)->deliver($this->notice());
+
+        self::assertFalse($delivery->confirmed());
+        self::assertSame('Home Assistant answered HTTP 401.', $delivery->failure);
+    }
+
+    public function testAnUnreachableHomeAssistantGivesAFailedDelivery(): void
+    {
+        $client = new MockHttpClient(new MockResponse('', ['error' => 'Connection refused']));
+
+        $delivery = new HomeAssistantNotifier($client, self::URL, self::TOKEN, self::SERVICE)->deliver($this->notice());
+
+        self::assertFalse($delivery->confirmed());
+        self::assertStringStartsWith('Home Assistant was not reached: Connection refused', (string) $delivery->failure);
+    }
+
+    #[DataProvider('incompleteSettings')]
+    public function testIncompleteSettingsGiveAFailedDeliveryWithoutARequest(?string $url, ?string $token, ?string $service, string $reason): void
+    {
+        $client = new MockHttpClient(static fn (): never => self::fail('No request was expected.'));
+
+        $delivery = new HomeAssistantNotifier($client, $url, $token, $service)->deliver($this->notice());
+
+        self::assertSame($reason, $delivery->failure);
+    }
+
+    /**
+     * @return iterable<string, array{?string, ?string, ?string, string}>
+     */
+    public static function incompleteSettings(): iterable
+    {
+        yield 'no url' => [null, self::TOKEN, self::SERVICE, 'Home Assistant is not configured: HOME_ASSISTANT_URL is empty.'];
+        yield 'empty url' => ['', self::TOKEN, self::SERVICE, 'Home Assistant is not configured: HOME_ASSISTANT_URL is empty.'];
+        yield 'not a url' => ['localhost:8123', self::TOKEN, self::SERVICE, 'HOME_ASSISTANT_URL is not an http or https address.'];
+        yield 'another scheme' => ['ftp://localhost', self::TOKEN, self::SERVICE, 'HOME_ASSISTANT_URL is not an http or https address.'];
+        yield 'a query' => ['http://localhost:8123/?a=b', self::TOKEN, self::SERVICE, 'HOME_ASSISTANT_URL is not an http or https address.'];
+        yield 'no token' => [self::URL, '', self::SERVICE, 'Home Assistant is not configured: HOME_ASSISTANT_TOKEN is empty.'];
+        yield 'no service' => [self::URL, self::TOKEN, null, 'Home Assistant is not configured: HOME_ASSISTANT_NOTIFY_SERVICE is empty.'];
+        yield 'a service with a path' => [self::URL, self::TOKEN, '../config', 'HOME_ASSISTANT_NOTIFY_SERVICE is not a service name (lowercase letters, digits and underscores).'];
+        yield 'a service with a domain' => [self::URL, self::TOKEN, 'notify.phone', 'HOME_ASSISTANT_NOTIFY_SERVICE is not a service name (lowercase letters, digits and underscores).'];
+    }
+
+    private function notice(): Notice
+    {
+        return new Notice(NoticeKind::Owner, 'alpha', '#7', 'state-1', 'Task #7 of alpha needs you.');
+    }
+}

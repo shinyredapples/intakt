@@ -140,6 +140,7 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\OutputInterface;
+use Intakt\Plugin\Notifier\Contract\Notices;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
@@ -1210,7 +1211,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $build = $this->buildTask();
         $handOverLedger = $this->handOverLedger ?? $this->ledger;
         $current = new CurrentHandOver($handOverLedger);
-        $handOver = new HandOverTask($handOverLedger, $this->labels, $this->comments, $this->locks, $this->repositories(), $current, new NewestBuildStep($handOverLedger));
+        $handOver = new HandOverTask($handOverLedger, $this->labels, $this->comments, $this->locks, $this->repositories(), $current, new NewestBuildStep($handOverLedger), self::createStub(Notices::class));
         $application->addCommand(new ReworkPullRequestCommand($decide, $input, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $build, new PushRemoteCheck($this->repositories()), $tasks, $handOver, new UnfinishedHandOvers($handOverLedger, $current), new NewestBuildStep($this->ledger)));
         $tester = new CommandTester($application->find('intakt:build:rework'));
         $tester->execute(['project' => $project, 'number' => $number, ...$this->buildOptions], $options);
