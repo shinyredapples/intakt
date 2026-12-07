@@ -10,7 +10,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\Flash\FlashBag;
 use Symfony\Component\HttpFoundation\Session\Flash\FlashBagInterface;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
-use Symfony\Component\Mercure\Exception\RuntimeException as MercureRuntimeException;
+use Symfony\Component\Mercure\Exception\RuntimeException;
 use Symfony\Component\Mercure\HubInterface;
 use Throwable;
 use Twig\Environment;
@@ -62,19 +62,19 @@ final readonly class LivePageRendering
         return $session instanceof FlashBagAwareSessionInterface ? $session->getFlashBag() : new FlashBag();
     }
 
-    // The Mercure bundle refuses the subscriber cookie for a hub on another host name than the page (#4489), so no stream source exists for the browser to find the mismatch, and the server says it instead.
-    // Only that refusal counts: a render that failed for another reason (an empty signing key) must not send the person to change MERCURE_PUBLIC_URL.
+    // The Mercure bundle refuses the subscriber cookie for a hub on another domain than the page (#4489), leaving no stream for the browser to judge, so the server says it; only that refusal counts, so another failure (an empty signing key) never blames MERCURE_PUBLIC_URL.
     /**
      * @return array{}|array{hub_mismatch: array{page: string, hub: string, setting: string}}
      */
     private function hubMismatchOn(Request $request, Throwable $failure): array
     {
         $hub = Url::parse($this->hub->getPublicUrl());
-        if (!$hub instanceof Url || !$this->refusedTheCookie($failure) || $this->sharesACookieDomain(strtolower($request->getHost()), $hub->getAsciiHost())) {
+        $hubName = $hub?->getAsciiHost();
+        if (!$hub instanceof Url || null === $hubName || !$this->refusedTheCookie($failure) || $this->sharesACookieDomain(strtolower($request->getHost()), $hubName)) {
             return [];
         }
 
-        $hubHost = $hub->getAsciiHost().(null === $hub->getPort() ? '' : ':'.$hub->getPort());
+        $hubHost = $hubName.(null === $hub->getPort() ? '' : ':'.$hub->getPort());
 
         return ['hub_mismatch' => ['page' => $request->getHttpHost(), 'hub' => $hubHost, 'setting' => $request->getSchemeAndHttpHost().$hub->getPath()]];
     }
@@ -83,7 +83,7 @@ final readonly class LivePageRendering
     private function refusedTheCookie(Throwable $failure): bool
     {
         for ($cause = $failure; $cause instanceof Throwable; $cause = $cause->getPrevious()) {
-            if ($cause instanceof MercureRuntimeException) {
+            if ($cause instanceof RuntimeException) {
                 return true;
             }
         }
@@ -91,7 +91,7 @@ final readonly class LivePageRendering
         return false;
     }
 
-    // The bundle's own rule for a cookie domain: the hub is the page's host, under it, or under one of its parent domains short of the top-level one.
+    // The bundle's own cookie domain rule, because a hub it can set the cookie for is no reason for a page without live updates.
     private function sharesACookieDomain(string $page, string $hub): bool
     {
         if ($hub === $page || str_ends_with($hub, '.'.$page)) {

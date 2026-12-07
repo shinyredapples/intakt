@@ -85,13 +85,6 @@ final class LiveUpdatesOnASiblingHubHostTest extends DashboardPageTestCase
         parent::tearDown();
     }
 
-    // Booted by each test, because the signing key each one sets is read when the kernel starts.
-    private function bootTheDashboard(): void
-    {
-        parent::setUp();
-        $this->givenTheDownloadedScriptsExist();
-    }
-
     private function given(string $name, string $value): void
     {
         // Only the value from before the test is kept, so a test that changes a setup value still gets the original back.
@@ -99,5 +92,12 @@ final class LiveUpdatesOnASiblingHubHostTest extends DashboardPageTestCase
             $this->before[$name] = $_SERVER[$name] ?? null;
         }
         $_SERVER[$name] = $_ENV[$name] = $value;
+    }
+
+    // Booted by each test, because the signing key each one sets is read when the kernel starts.
+    private function bootTheDashboard(): void
+    {
+        parent::setUp();
+        $this->givenTheDownloadedScriptsExist();
     }
 }
