@@ -35,6 +35,7 @@ use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\HeadsInFlightChecks;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -277,7 +278,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
 
     private function handlerFor(EntityManagerInterface $manager, WorkSource $source, WorkflowInterface $workflow): FillBuildSlotHandler
     {
-        return new FillBuildSlotHandler($source, new BuildSlots($manager->getConnection()), new LaneTasks($manager), new BuildStarts($manager), $manager, $workflow, 2, ['demo' => 100], new MockClock(), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, new NullLogger(), new BuildSlots($manager->getConnection())), new UrgentWork($source));
+        return new FillBuildSlotHandler($source, new BuildSlots($manager->getConnection()), new LaneTasks($manager), new BuildStarts($manager), $manager, $workflow, 2, ['demo' => 100], new MockClock(), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, new NullLogger(), new BuildSlots($manager->getConnection())), new UrgentWork($source), HeadsInFlightChecks::off($source, ['demo' => 100]));
     }
 
     /**

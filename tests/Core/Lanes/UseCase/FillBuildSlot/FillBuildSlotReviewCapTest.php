@@ -294,6 +294,7 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
             new MockClock(self::WEDNESDAY),
             new ReviewCapAdmission($this->heads(), $cap, $this->log, new BuildSlots($this->connection())),
             new UrgentWork($source),
+            HeadsInFlightChecks::off($source, ['alpha' => 100]),
         )(new FillBuildSlot('alpha', $slot));
     }
 

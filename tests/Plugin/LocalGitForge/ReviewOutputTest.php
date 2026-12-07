@@ -47,7 +47,7 @@ final class ReviewOutputTest extends TestCase
     {
         $output = $this->whenTheReviewIsWritten();
 
-        self::assertSame([['id' => 'F1', 'severity' => 'P1', 'file' => 'src/Feature.php', 'line' => 3, 'symbol' => null, 'text' => 'Missing check.', 'fixable_by' => 'builder', 'merged' => []]], $output['act_list']);
+        self::assertSame([['id' => 'F1', 'severity' => 'P1', 'file' => 'src/Feature.php', 'line' => 3, 'symbol' => null, 'text' => 'Missing check.', 'fixable_by' => 'developer', 'merged' => []]], $output['act_list']);
     }
 
     public function testAnActEntryThatMergesFindingsCarriesTheIdsOfTheMergedFindings(): void
@@ -76,7 +76,7 @@ final class ReviewOutputTest extends TestCase
      */
     private function whenTheReviewIsWritten(array $merged = []): array
     {
-        $finding = new Finding('F1', Severity::P1, 'src/Feature.php', 3, null, 'Missing check.', FixableBy::Builder, true, 'R1', new Evidence('bin/check', 'failed'))->withMerged(new FindingIds(...$merged));
+        $finding = new Finding('F1', Severity::P1, 'src/Feature.php', 3, null, 'Missing check.', FixableBy::Developer, true, 'R1', new Evidence('bin/check', 'failed'))->withMerged(new FindingIds(...$merged));
         $verdicts = [
             new PanelVerdict(Tier::Strong, new Verdict(Decision::Changes, [$finding], [], [])),
             new PanelVerdict(Tier::Standard, new Verdict(Decision::Approve, [], [], [])),

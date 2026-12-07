@@ -66,7 +66,9 @@ An `urgent` task still starts while the cap is full, one at a time: a second urg
 
 Only work waiting for a reviewer, or being read by one, counts (work being read is not counted yet). Work waiting for its checks, with failed checks, waiting to be merged, waiting for *you* or on hold doesn't count, because no reviewer can move it.
 
-**The in-flight limit** (planned: the rule is written, but the build lane does not use it yet) is a second, higher bound beside the review cap. It counts every piece of finished work that is pushed but not merged yet, whatever it waits for: a reviewer, a review in progress, its checks, a machine to run them, or the merge. When that count reaches the limit, the Developers pause too, even if the review cap is not full. Two exceptions are planned: one urgent build may start when the review cap is full (but not when this limit is full), and a rework of work already pushed is never held by this limit, because it replaces work that is already counted. By default the limit is twice the review cap. The two limits do different jobs: the review cap keeps Developers from outrunning the reviewers, and the in-flight limit keeps the pile of unmerged work small, because every piece of it may clash with the others when they are merged, and each one needs its checks run.
+**The in-flight limit** is a second bound beside the review cap, set per project. It counts the project's open pull requests, whatever they wait for, also ones a person opened, but not drafts, which is how you park one. When that count reaches the limit, no new task of the project starts. A rework or an update from main still starts, because it finishes work already counted.
+
+By default the limit is the number of build slots, and 0 turns it off. The project page shows the open pull requests against it. The review cap keeps Developers from outrunning the reviewers; the in-flight limit keeps the pile of unmerged work small, because every piece may clash with the others when merged and needs its checks run. (Planned: one urgent build may pass a full review cap, never this limit.)
 
 ## Ticks, events and deadlines: what makes things move
 
@@ -262,5 +264,5 @@ While a slot drains, the dashboard says "draining" on that slot; it usually take
 | **Hand-over** | the task goes to the Maintainer, which decides what happens next; the second time, it splits the task or, when it cannot, passes it to you (planned) |
 | **Owner cap** | at most a few things wait for you at once, so you're never flooded; more work of that kind waits its turn |
 | **Review cap** (partly built) | at most a few pieces of finished work wait for a reviewer (or are being reviewed) before the Developers pause; work waiting for its checks or to be merged doesn't count |
-| **In-flight limit** (planned) | at most a few more pieces of finished but unmerged work exist, whatever they wait for, before the Developers pause; twice the review cap by default |
+| **In-flight limit** | at most this many open pull requests per project, whatever they wait for, before new tasks of the project wait; the number of build slots by default, 0 for no limit |
 | **Parked** | a job that is waiting for something outside (CI, you) and has given its bench back |

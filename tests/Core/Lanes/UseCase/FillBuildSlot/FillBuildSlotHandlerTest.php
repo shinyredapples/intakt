@@ -274,6 +274,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             new MockClock($this->utc(self::WEDNESDAY)),
             $this->reviewCap(),
             new UrgentWork($source),
+            HeadsInFlightChecks::off($source, ['demo' => 100]),
         );
 
         $handler(new FillBuildSlot('demo', 32768));
@@ -730,6 +731,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             $clock,
             $this->reviewCap(),
             new UrgentWork($source),
+            HeadsInFlightChecks::off($source, $shares),
         );
     }
 

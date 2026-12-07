@@ -10,6 +10,16 @@
             <dt>Checked</dt><dd>{{ project.judged }}</dd>
             <dt>Failing</dt><dd>{{ project.failing }}</dd>
         </dl>
+        {%- set pulls = project.openPullRequests %}
+        <p class="small open-pulls">
+            {%- if pulls.open is null -%}
+                Open pull requests not counted yet{% if not pulls.limitOff %}, limit {{ pulls.limit }}{% else %}, no limit{% endif %}
+            {%- elseif pulls.limitOff -%}
+                {{ pulls.open }} open pull requests, no limit
+            {%- else -%}
+                {{ pulls.open }} of {{ pulls.limit }} open pull requests{% if pulls.holdsNewTasks %}: new tasks wait{% endif %}
+            {%- endif -%}
+        </p>
     </div>
     <div>
         <h2 class="label-sm">Used so far</h2>
