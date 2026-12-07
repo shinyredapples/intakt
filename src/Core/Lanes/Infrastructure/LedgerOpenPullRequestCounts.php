@@ -38,7 +38,8 @@ final readonly class LedgerOpenPullRequestCounts implements OpenPullRequestCount
     public function of(string $project): OpenPullRequests
     {
         $limit = $this->limitOf($project)->heads;
-        if (!$this->ledger->newestOfKindAbout(LedgerEventKind::HeadsInFlightCounted, $project) instanceof RecordedEvent) {
+        $counted = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadsInFlightCounted, $project);
+        if (!$counted instanceof RecordedEvent) {
             return new OpenPullRequests($limit);
         }
 

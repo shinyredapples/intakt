@@ -71,9 +71,8 @@ final readonly class BuildSlots
         return is_numeric($started) ? (int) $started : 0;
     }
 
+    // Each marked build of one project as its slot and task, because the project page tells of the lift its own builds took, a build that has ended leaves no mark, and two reads must tell the same build from a slot's next one.
     /**
-     * Each marked build of one project as its slot and task, because the project page tells of the lift its own builds took, a build that has ended leaves no mark, and two reads must tell the same build from a slot's next one.
-     *
      * @return list<string>
      */
     public function startedOnExpiringRoomFor(string $project): array
