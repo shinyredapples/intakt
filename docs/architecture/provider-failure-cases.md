@@ -25,7 +25,9 @@ A wait reads as a rate limit only by a positive mark, never by a missing failure
 5. A pinned router provider's 429 cools only the pin, so `AccountFailoverPlatform::isEveryAccountLimited(model)` also counts an account as limited when the model's pin cools and the account window itself does not. The account is read before the pin.
 6. `TierPlatform` asks after the wait read, then reads the wait again through `secondsUntilFree()`, which records nothing. Only when that wait is still the first one is the answer a limit, so a window that ended or a pin cooled again while the question was asked reads as an outage. The answer is carried as `isRateLimited` on `EveryAccountCoolingDown` and `ProviderOutage`. Nothing reads the flag yet.
 
-So a refused mark save (logged as `The limit mark of account {account} could not be saved.`), a 429 refused beside a running outage window, a window that ends or a pin cooled again between the wait read and the question, an account that is free or left out by its measured room, and a rejected key all read as not rate limited. An unsure case errs toward the outage, never toward a limit. The cases are in `tests/Core/Ai/Infrastructure/AccountCooldownWindowsTest.php`, `TierPlatformRateLimitTest.php` and `TierPlatformPinnedProviderTest.php`.
+So a refused mark save (logged as `The limit mark of account {account} could not be saved.`), a 429 refused beside a running outage window, a window that ends or a pin cooled again between the wait read and the question, an account that is free or left out by its measured room, and a rejected key all read as not rate limited. An unsure case errs toward the outage, never toward a limit.
+
+The cases are in `tests/Core/Ai/Infrastructure/AccountCooldownWindowsTest.php`, `TierPlatformRateLimitTest.php` and `TierPlatformPinnedProviderTest.php`.
 
 ## Tiers without substitutes
 
