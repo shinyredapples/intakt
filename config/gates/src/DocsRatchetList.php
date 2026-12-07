@@ -59,8 +59,9 @@ final readonly class DocsRatchetList
         return new self($cleanup, $paragraphs, $pages);
     }
 
+    // Because a tree is only its list files, the argument holds the contents under ratchet/docs/ and of ratchet/docs.json by repository path.
     /**
-     * @param array<string, string> $files the contents of the files under ratchet/docs/ and of ratchet/docs.json, by repository path
+     * @param array<string, string> $files
      */
     public static function fromFiles(array $files): ?self
     {

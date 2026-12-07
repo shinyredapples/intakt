@@ -20,11 +20,11 @@ use Intakt\Gates\MarkdownParagraph;
 use Intakt\Gates\MarkdownReader;
 use Intakt\Gates\MarkdownTextLines;
 use Intakt\Gates\UnneededDocsEntries;
-use Symfony\Component\Filesystem\Filesystem;
 use Intakt\Gates\Workspace;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(DocsGate::class)]
 #[CoversClass(DocsRatchetList::class)]

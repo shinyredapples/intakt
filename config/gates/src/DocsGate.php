@@ -167,8 +167,9 @@ final readonly class DocsGate implements Gate
             : $where.'its ceiling of '.$ceiling.' words in '.$list->fileOf($path).' and the limit of '.DocsLimits::PAGE_WORDS.' words per page; cut it to at most '.$ceiling.' words';
     }
 
+    // Because the list files are keyed by repository path, a tree without a list gives an empty array.
     /**
-     * @return array<string, string> the list files of the working tree by repository path, none when the tree has no list
+     * @return array<string, string>
      */
     private function listFilesOf(Workspace $workspace): array
     {
