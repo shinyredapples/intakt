@@ -91,6 +91,8 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
 
     private BufferingLogger $log;
 
+    private int $picks = 0;
+
     /** @var array<string, int> */
     private array $shares = ['alpha' => 100];
 
@@ -327,6 +329,15 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
         self::assertSame([[8], 1, true, 'unseen'], [$this->heldBySlots(), $this->buildStarts(), $this->marked(), $this->placeOf(7)]);
     }
 
+    public function testAnUrgentTaskBehindNormalWorkInACompleteListingStartsPastAFullReviewCapWithOneMorePick(): void
+    {
+        $this->queueFinished('gamma', '1');
+
+        $this->fill(1, $this->scripted([new Task(7, 'Task 7', 70, 'fix/seven'), new Task(6, 'Task 6', null, null), new Task(8, 'Task 8', null, null, TaskPriority::Urgent)], listed: true), 1);
+
+        self::assertSame([[8], 1, 2, 'unseen', 'unseen'], [$this->heldBySlots(), $this->buildStarts(), $this->picks, $this->placeOf(7), $this->placeOf(6)]);
+    }
+
     public function testOnlyNormalWorkPastAFullReviewCapLeavesTheSlotFreeAndRecordsNoWaitingRow(): void
     {
         $this->queueFinished('gamma', '1');
@@ -374,6 +385,7 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
     private function source(int $number, ?Closure $duringThePick = null, TaskPriority $priority = TaskPriority::Normal): WorkSource
     {
         $source = self::createStub(WorkSource::class);
+        $source->method('queue')->willReturn(WorkQueue::listed([new Task($number, 'Task '.$number, null, null, $priority)], []));
         $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, PassedOverTasks $passedOver) use ($number, $priority, &$duringThePick): WorkPick {
             if ($duringThePick instanceof Closure) {
                 $hook = $duringThePick;
@@ -446,6 +458,7 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
     private function sourceOf(array $picks): WorkSource
     {
         $source = self::createStub(WorkSource::class);
+        $source->method('queue')->willReturnCallback(static fn (string $project): WorkQueue => WorkQueue::listed(isset($picks[$project]) ? [new Task($picks[$project][0], 'Task '.$picks[$project][0], null, null, $picks[$project][1])] : [], []));
         $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, PassedOverTasks $passedOver) use ($picks): WorkPick {
             [$number, $priority] = $picks[$project] ?? [0, TaskPriority::Normal];
 
@@ -485,15 +498,16 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
         return self::getContainer()->get(EntityManagerInterface::class);
     }
 
-    // The listing is incomplete, as when a held task's pull request could not be read, so only the picks can tell where urgent work waits.
+    // By default the listing is incomplete, as when a held task's pull request could not be read, so only the picks can tell where urgent work waits.
     /**
      * @param list<Task> $tasks
      */
-    private function scripted(array $tasks): WorkSource
+    private function scripted(array $tasks, bool $listed = false): WorkSource
     {
         $source = self::createStub(WorkSource::class);
-        $source->method('queue')->willReturn(WorkQueue::incomplete());
-        $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, PassedOverTasks $passedOver) use ($tasks): WorkPick {
+        $source->method('queue')->willReturn($listed ? WorkQueue::listed($tasks, []) : WorkQueue::incomplete());
+        $source->method('nextWork')->willReturnCallback(function (string $project, WorkerState $worker, PassedOverTasks $passedOver) use ($tasks): WorkPick {
+            ++$this->picks;
             $task = 'alpha' === $project ? array_find($tasks, static fn (Task $task): bool => !$passedOver->contains($task->number)) : null;
 
             return $task instanceof Task ? WorkPick::picked($task) : WorkPick::nothing(NothingPicked::NoTaskReady);
