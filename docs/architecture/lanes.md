@@ -359,7 +359,11 @@ Nothing calls the step outside its tests yet, as for the admission step (#4475).
 
 Tests, on SQLite, with recorded GitHub CI answers, a recording `CiStartNudges` double and a controlled clock: `tests/Core/Lanes/UseCase/HandleMissedCiStart/HandleMissedCiStartTest.php`. No run for 599 seconds reads nothing; at 600 seconds the pull request is read once and nudged once; a later look does not nudge again.
 
-Also there: still no run 10 minutes after the nudge hands over once (also for a second look that read the head before); a run after the nudge is neither handed over nor nudged; a merged or closed pull request is handed over without a nudge, and as merged on the next look when the ledger refused its record; a failed read is read again next look, at 29:59 too, and handed over as `unread` at 30 minutes; a failed nudge still counts; a refused record is handed over next look; an exception before the record leaves the head due; the install's Doctrine ledger commits with the hand-over; a handed-over head is not taken for review from an earlier read.
+Also there: still no run 10 minutes after the nudge hands over once (also for a second look that read the head before); a run after the nudge is neither handed over nor nudged; a merged or closed pull request is handed over without a nudge, and as merged on the next look when the ledger refused its record.
+
+A failed read is read again next look, at 29:59 too, and handed over as `unread` at 30 minutes; a failed nudge still counts.
+
+Also there: a refused record is handed over next look; an exception before the record leaves the head due; the install's Doctrine ledger commits with the hand-over; a handed-over head is not taken for review from an earlier read.
 
 Also there, by forced order: two turns that read the head before either wrote read and nudge once; an older look whose read a newer `Pending` look overtook neither hands over nor reads and nudges; a new head after a hand-over is queued with empty times.
 
