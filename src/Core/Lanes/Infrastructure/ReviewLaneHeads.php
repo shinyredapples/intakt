@@ -315,7 +315,7 @@ final readonly class ReviewLaneHeads
     // A pending look writes pending_since only while it is empty, so a pending run is seen only for an entry read without one; a finished or red run moves the mark.
     private function noRunSeenSince(ReviewLaneHead $read): string
     {
-        return (null === $read->pendingSince ? 'pending_since IS NULL AND ' : '').$this->markUnchanged($read);
+        return ($read->pendingSince instanceof DateTimeImmutable ? '' : 'pending_since IS NULL AND ').$this->markUnchanged($read);
     }
 
     /**
