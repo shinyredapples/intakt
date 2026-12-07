@@ -96,7 +96,7 @@ final class ConcurrentConsumerJourneyOverlapOrderTest extends TestCase
     private function roundOpenedForTwoWorkers(object $message): Envelope
     {
         foreach (['first', 'late'] as $role) {
-            $worker = new Process(['php', self::WORKER, $this->directory, $role]);
+            $worker = new Process([PHP_BINARY, self::WORKER, $this->directory, $role]);
             $worker->start();
             $this->workers[] = $worker;
         }

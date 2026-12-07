@@ -28,9 +28,9 @@ final class ConcurrentConsumerJourneyDatabaseTest extends TestCase
 
     private string $earlier;
 
-    private string|false $before = false;
+    private SavedVariable $before;
 
-    private string|false $loadedBefore = false;
+    private SavedVariable $loadedBefore;
 
     private string $journeyDirectory = '';
 
@@ -47,18 +47,37 @@ final class ConcurrentConsumerJourneyDatabaseTest extends TestCase
         self::assertStringContainsString('queued:0', $queued);
     }
 
+    public function testItsTeardownKeepsADatabaseUrlThatDotenvLoadedWithoutExportingIt(): void
+    {
+        $loaded = SavedVariable::of(self::VARIABLE);
+        putenv(self::VARIABLE);
+        $_ENV[self::VARIABLE] = $_SERVER[self::VARIABLE] = 'sqlite:///:memory:';
+        $harness = new self($this->name());
+
+        try {
+            $harness->setUp();
+            $harness->named('sqlite:///:memory:?other=1');
+            $harness->tearDown();
+            $kept = [getenv(self::VARIABLE), $_ENV[self::VARIABLE] ?? null, $_SERVER[self::VARIABLE] ?? null];
+        } finally {
+            $loaded->restore();
+        }
+
+        self::assertSame([false, 'sqlite:///:memory:', 'sqlite:///:memory:'], $kept);
+    }
+
     protected function setUp(): void
     {
         $this->earlier = sys_get_temp_dir().'/intakt-journey-earlier-'.bin2hex(random_bytes(6));
         new Filesystem()->mkdir($this->earlier);
-        $this->before = getenv(self::VARIABLE);
-        $this->loadedBefore = getenv(self::LOADED);
+        $this->before = SavedVariable::of(self::VARIABLE);
+        $this->loadedBefore = SavedVariable::of(self::LOADED);
     }
 
     protected function tearDown(): void
     {
-        $this->set(self::VARIABLE, $this->before);
-        $this->set(self::LOADED, $this->loadedBefore);
+        $this->before->restore();
+        $this->loadedBefore->restore();
         new Filesystem()->remove(array_filter([$this->earlier, $this->journeyDirectory], static fn (string $folder): bool => '' !== $folder));
     }
 
@@ -77,18 +96,11 @@ final class ConcurrentConsumerJourneyDatabaseTest extends TestCase
     private function named(string $url): void
     {
         $this->set(self::VARIABLE, $url);
-        $this->set(self::LOADED, implode(',', array_diff(explode(',', (string) $this->loadedBefore), [self::VARIABLE])));
+        $this->set(self::LOADED, implode(',', array_diff(explode(',', (string) $this->loadedBefore->exported()), [self::VARIABLE])));
     }
 
-    private function set(string $name, string|false|null $value): void
+    private function set(string $name, string $value): void
     {
-        if (null === $value || false === $value) {
-            putenv($name);
-            unset($_SERVER[$name], $_ENV[$name]);
-
-            return;
-        }
-
         putenv($name.'='.$value);
         $_SERVER[$name] = $value;
         $_ENV[$name] = $value;
