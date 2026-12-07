@@ -60,7 +60,7 @@ There are two queues: tasks **waiting to be built** and finished work **waiting 
 
 Planned: within one priority and milestone, a task that more other tasks wait on, counted down the whole chain, goes before an older one; among finished changes waiting for review, the same holds within one priority (the review queue does not look at milestones). For builds it never moves a task ahead of a higher priority or an earlier milestone; for reviews it never moves one ahead of a higher priority. A follow-up made from a reviewer's nice-to-have note joins the next milestone instead of its original's, unless it fixes something that blocked the original or no later milestone is open. That is the default: you can put it on the list of settings the Maintainer may try out within limits you set ([a weekly look at speed and quality](how-intakt-works.md#a-weekly-look-at-speed-and-quality-planned)).
 
-**The review cap** (partly built: the build lane leaves a slot free while it is full, but nothing puts finished work in the review lane yet) stops the Developers from running too far ahead: when a few pieces of finished work with passing checks wait for a reviewer (2 by default), the Developers pause. Waiting work goes stale (main moves on), so building more only creates waste.
+**The review cap** (partly built: the build lane leaves a slot free while it is full; new work now joins the review lane's line, but nothing checks its tests there yet, so the cap does not fill) stops the Developers from running too far ahead: when a few pieces of finished work with passing checks wait for a reviewer (2 by default), the Developers pause. Waiting work goes stale (main moves on), so building more only creates waste.
 
 An `urgent` task still starts while it is full, one at a time.
 
