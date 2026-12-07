@@ -7,6 +7,8 @@ namespace Intakt\Core\Lanes\UseCase\LookAtQueuedHead;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
+use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\NoRunsLook;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
@@ -21,6 +23,7 @@ final readonly class LookAtQueuedHead
         private ReviewLaneHeads $heads,
         private ClockInterface $clock,
         private LoggerInterface $logger,
+        private HandleMissedCiStart $missedStart,
     ) {
     }
 
@@ -30,19 +33,10 @@ final readonly class LookAtQueuedHead
         $number = $this->heads->startLook($queued);
         $ci = $this->read($queued);
         $look = $ci instanceof CiState ? HeadLook::of($ci) : HeadLook::Unread;
-        $now = $this->clock->now();
 
-        if (HeadLook::Pending === $look) {
-            $this->heads->recordPending($queued, $now);
-        }
-
-        if (HeadLook::Finished === $look && null !== $number) {
-            $this->heads->recordFinished($queued, $now, $number);
-        }
-
-        // Only red clears the mark, because a failed read or a running rerun is no proof that a head an earlier look found green turned red.
-        if (HeadLook::Failed === $look && null !== $number) {
-            $this->heads->recordFailed($queued, $number);
+        // A look without a number found its entry replaced or taken, so it has nothing to write.
+        if (null !== $number) {
+            $this->record($queued, $look, $number);
         }
 
         return $look;
@@ -71,5 +65,20 @@ final readonly class LookAtQueuedHead
         $this->logger->warning('The forge answered the CI of another head.', ['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head, 'answered' => $ci->head->hash]);
 
         return false;
+    }
+
+    // The clock is read once, after the forge read, so every time the look writes is no earlier than what it saw.
+    private function record(ReviewLaneHead $queued, HeadLook $look, int $number): void
+    {
+        $now = $this->clock->now();
+
+        match ($look) {
+            HeadLook::Pending => $this->heads->recordPending($queued, $now, $number),
+            HeadLook::Finished => $this->heads->recordFinished($queued, $now, $number),
+            // Only red clears the mark, because a failed read or a running rerun is no proof that a head an earlier look found green turned red.
+            HeadLook::Failed => $this->heads->recordFailed($queued, $number),
+            HeadLook::NoRuns => ($this->missedStart)(new NoRunsLook($queued, $number, $now)),
+            HeadLook::Unread => null,
+        };
     }
 }
