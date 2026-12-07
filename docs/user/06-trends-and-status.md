@@ -87,14 +87,14 @@ When the free space cannot be read at all, the page shows a red "Free disk space
 
 ## Projects: every project at a glance
 
-Now shows what is moving. To see how each project is doing, open **Projects** in the menu. Every project you configured, and every project that has had a review, gets one card.
+Now shows what is moving. To see how each project is doing, open **Projects** in the menu. Every project you configured or that has had a review gets one card.
 
 1. Read the word under the name: **Running** while one of its reviews runs, **Quiet** when none does, **Failing** when the watcher keeps failing to start a review of one of its pull requests, followed by the reason.
 2. Check the middle of the card: what the project has used so far (cost and tokens), how many of its reviews are running and checked, and, under Failing, how many of its pull requests keep failing and are still retried. A pull request can fail before any review of it starts.
 3. On the right, see which changes are being reviewed now and how the last three decided ones ended. Click one to open its review.
-4. An orange count means some of its reviews wait on you. Click it to open the board at its **Waiting on you** column, where those reviews are. A pull request handed over to the Maintainer waits on the Maintainer, so it is not counted there.
-5. Click the project's name to see all of its reviews. A long name is cut short on the card; point at it to read it whole.
-6. Click **Open project page** to see the project on a page of its own, with its whole name, however long. It shows its state, its Running, Checked and Failing counts, its open pull requests against its limit (with "new tasks wait" when they do, or "expiring room started a new task past the limit" while such a task builds), its cost and tokens, each tier's model, the changes in review, how the last decided ones ended, and a link to all its reviews.
+4. An orange count means some of its reviews wait on you. Click it to open the board at its **Waiting on you** column. A pull request handed over to the Maintainer waits on the Maintainer, so it is not counted there.
+5. Click the project's name to see all its reviews. A long name is cut short on the card; point at it to read it whole.
+6. Click **Open project page** to see the project on a page of its own, with its whole name. It shows its state, Running, Checked and Failing counts, its open pull requests against its limit (saying when new tasks wait or expiring room started one), its cost and tokens, each tier's model, the changes in review, how the last decided ones ended, and a link to all its reviews.
 
    The Waiting on you count is on the card only. Click **Projects** in the breadcrumb to go back. Nothing can be changed from this page. A project named `.` or `..` has no **Open project page** link, because a browser drops those names from every address; its card still links to its reviews.
 

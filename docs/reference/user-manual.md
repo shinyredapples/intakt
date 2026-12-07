@@ -1552,7 +1552,9 @@ projects:
 
 A project without `heads_in_flight` has the number of build slots (`intakt.build.slots`) as its limit; 0 turns the limit off. While the project's open pull requests reach the limit, a free build slot starts no new task of it and goes to another project; a rework and a merge of main still start.
 
-At the limit, a new task may still start while the accounts have expiring room (weekly room that would go unused) above one typical build for each new task, of any project, already started past its limit and still building, plus one. Open pull requests past the limit use none of that room. Intakt does not measure that room yet (issue #4539), so today the limit always holds. While a task that room started is still building, the project page line says so, for example `4 of 4 open pull requests: expiring room started a new task past the limit`.
+At the limit, a new task may still start while the accounts have expiring room (weekly room that would go unused) above one typical build for each new task, of any project, already started past its limit and still building, plus one. Open pull requests past the limit use none of that room. Intakt does not measure that room yet (issue #4539), so today the limit always holds.
+
+While a task that room started is still building, the project page line says so, for example `4 of 4 open pull requests: expiring room started a new task past the limit`.
 
 The count takes every open pull request of the project, whoever opened it and whatever its branch is named. Drafts are not counted, so turn a pull request into a draft to park it. When the count cannot be read, no new task of the project starts, unless the limit is 0.
 
