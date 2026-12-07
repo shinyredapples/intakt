@@ -151,7 +151,9 @@ The same file forces the orders where a head's CI finishes inside the pick (the 
 
 It also forces those where a head leaves inside the pick (the claim rolls back and the next walk starts without a mark, or an urgent-only walk that found only normal work starts it), and where another fill commits its mark inside the pick (the second urgent claim is refused).
 
-With a work source whose `queue()` is incomplete, the same file covers an urgent task behind a normal rework starting past a full cap with no row for the rework, only normal work leaving the slot free with no `waiting` rows, a normal task offered again ending the search, and an urgent rework lost to a branch held in slot 2, then a normal rework, then an urgent new task that starts. `UrgentWorkTest` covers a walk within the cap that asks the source nothing more, and the search stopping at an urgent pick, a task offered again and no task.
+With a work source whose `queue()` is incomplete, the same file covers an urgent task behind a normal rework starting past a full cap with no row for the rework, only normal work leaving the slot free with no `waiting` rows, a normal task offered again ending the search, and an urgent rework lost to a branch held in slot 2, then a normal rework, then an urgent new task that starts.
+
+`UrgentWorkTest` covers a walk within the cap that asks the source nothing more, and the search stopping at an urgent pick, a task offered again and no task.
 
 ## Weekly shares and the build-start ledger
 
