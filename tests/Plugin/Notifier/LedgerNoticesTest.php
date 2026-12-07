@@ -46,9 +46,10 @@ final class LedgerNoticesTest extends TestCase
 
         self::assertTrue($delivery?->confirmed());
         self::assertCount(1, $notifier->pushed);
-        self::assertSame([LedgerEventKind::NoticeDelivered], $this->kinds());
-        self::assertSame('{"project":"alpha","item":"#7","kind":"owner","notifier":"scripted"}', $this->rows()[0]->event->payload);
-        self::assertSame($this->notice('state-1')->key(), $this->rows()[0]->event->subject);
+        self::assertSame([LedgerEventKind::NoticeSending, LedgerEventKind::NoticeDelivered], $this->kinds());
+        self::assertSame('{"project":"alpha","item":"#7","kind":"owner"}', $this->rows()[0]->event->payload);
+        self::assertSame('{"project":"alpha","item":"#7","kind":"owner","notifier":"scripted"}', $this->rows()[1]->event->payload);
+        self::assertSame($this->notice('state-1')->key(), $this->rows()[1]->event->subject);
     }
 
     public function testANoticeWhoseKeyAlreadyHasAConfirmedDeliveryIsNotPushedAgain(): void
@@ -60,7 +61,7 @@ final class LedgerNoticesTest extends TestCase
 
         self::assertNull($again);
         self::assertCount(1, $notifier->pushed);
-        self::assertSame([LedgerEventKind::NoticeDelivered], $this->kinds());
+        self::assertSame([LedgerEventKind::NoticeSending, LedgerEventKind::NoticeDelivered], $this->kinds());
     }
 
     public function testTheSameItemInANewStateIsPushedAgain(): void
@@ -94,8 +95,8 @@ final class LedgerNoticesTest extends TestCase
 
         self::assertFalse($delivery?->confirmed());
         self::assertSame('the phone is off', $delivery->failure);
-        self::assertSame([LedgerEventKind::NoticeDeliveryFailed], $this->kinds());
-        self::assertSame('{"project":"alpha","item":"#7","kind":"owner","notifier":"scripted","reason":"the phone is off"}', $this->rows()[0]->event->payload);
+        self::assertSame([LedgerEventKind::NoticeSending, LedgerEventKind::NoticeDeliveryFailed], $this->kinds());
+        self::assertSame('{"project":"alpha","item":"#7","kind":"owner","notifier":"scripted","reason":"the phone is off"}', $this->rows()[1]->event->payload);
     }
 
     public function testANoticeWhosePushFailedIsPushedAgainUntilOneIsConfirmed(): void
@@ -107,7 +108,7 @@ final class LedgerNoticesTest extends TestCase
         $this->notices($notifier)->send($this->notice('state-1'));
 
         self::assertCount(2, $notifier->pushed);
-        self::assertSame([LedgerEventKind::NoticeDeliveryFailed, LedgerEventKind::NoticeDelivered], $this->kinds());
+        self::assertSame([LedgerEventKind::NoticeSending, LedgerEventKind::NoticeDeliveryFailed, LedgerEventKind::NoticeSending, LedgerEventKind::NoticeDelivered], $this->kinds());
     }
 
     public function testANoticeAnotherSenderHoldsIsNotPushed(): void
@@ -124,13 +125,41 @@ final class LedgerNoticesTest extends TestCase
 
     public function testADeliveryTheLedgerRefusesIsLoggedAndStillReturned(): void
     {
-        $this->ledger = new ReadBackLedger(new InMemoryLedger(0));
+        $this->ledger = new ReadBackLedger(new InMemoryLedger(1));
         $notifier = new ScriptedNotifier();
 
         $delivery = $this->notices($notifier)->send($this->notice('state-1'));
 
         self::assertTrue($delivery?->confirmed());
         self::assertLoggedError('warning', 'The delivery of notice #7 of alpha through scripted was not recorded: the ledger is down');
+    }
+
+    public function testAConfirmedPushWhoseDeliveryRowTheLedgerRefusedIsNotPushedAgain(): void
+    {
+        $this->ledger = new ReadBackLedger(new InMemoryLedger(1));
+        $notifier = new ScriptedNotifier();
+        $this->notices($notifier)->send($this->notice('state-1'));
+        self::assertLoggedError('warning', 'The delivery of notice #7 of alpha through scripted was not recorded: the ledger is down');
+
+        $again = $this->notices($notifier)->send($this->notice('state-1'));
+
+        self::assertNull($again);
+        self::assertCount(1, $notifier->pushed);
+    }
+
+    public function testANoticeWhoseAttemptTheLedgerRefusesIsNotPushedOnAnySend(): void
+    {
+        $this->ledger = new ReadBackLedger(new InMemoryLedger(0));
+        $notifier = new ScriptedNotifier();
+
+        $first = $this->notices($notifier)->send($this->notice('state-1'));
+        $second = $this->notices($notifier)->send($this->notice('state-1'));
+
+        self::assertNull($first);
+        self::assertNull($second);
+        self::assertSame([], $notifier->pushed);
+        self::assertLoggedError('warning', 'Notice #7 of alpha was not pushed, because its attempt was not recorded: the ledger is down');
+        self::assertLoggedError('warning', 'Notice #7 of alpha was not pushed, because its attempt was not recorded: the ledger is down');
     }
 
     public function testTheKeyOfANoticeDoesNotCollideWithAShiftedSplit(): void

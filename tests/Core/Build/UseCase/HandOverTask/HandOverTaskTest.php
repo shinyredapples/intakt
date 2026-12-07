@@ -105,7 +105,21 @@ final class HandOverTaskTest extends TestCase
         $this->handOver->handOver($this->task());
 
         self::assertSame([LedgerEventKind::TaskHandedOver, LedgerEventKind::HandOverCompleted], $this->kinds());
-        self::assertSame([LedgerEventKind::NoticeDeliveryFailed], array_map(static fn (RecordedEvent $recorded): LedgerEventKind => $recorded->event->kind, [...$this->noticeLedger->readInOrder()]));
+        self::assertSame([LedgerEventKind::NoticeSending, LedgerEventKind::NoticeDeliveryFailed], array_map(static fn (RecordedEvent $recorded): LedgerEventKind => $recorded->event->kind, [...$this->noticeLedger->readInOrder()]));
+    }
+
+    public function testACompletedHandOverWhosePushFailedPushesAgainWhenItRunsAgain(): void
+    {
+        $this->notifier = new ScriptedNotifier(Delivery::failed('scripted', 'the phone is off'), Delivery::delivered('scripted'));
+        $this->handOver = $this->handOverOn($this->ledger);
+        $this->handOver->handOver($this->task());
+
+        $this->handOver->handOver($this->task());
+        $this->handOver->handOver($this->task());
+
+        self::assertCount(2, $this->notifier->pushed);
+        self::assertCount(1, $this->comments->posted);
+        self::assertSame([LedgerEventKind::TaskHandedOver, LedgerEventKind::HandOverCompleted], $this->kinds());
     }
 
     public function testAHandOverRetriedAfterAConfirmedPushDoesNotPushAgain(): void

@@ -20,6 +20,8 @@ final readonly class HomeAssistantNotifier implements Notifier
 {
     public const string NAME = 'home_assistant';
     private const float TIMEOUT_SECONDS = 10.0;
+    // A whole-request deadline next to the idle timeout, because a trickling answer resets the idle timeout and would hold the caller's lock for as long as it trickles.
+    private const float DEADLINE_SECONDS = 20.0;
 
     public function __construct(
         private HttpClientInterface $client,
@@ -41,14 +43,17 @@ final readonly class HomeAssistantNotifier implements Notifier
             return Delivery::failed(self::NAME, $endpoint);
         }
 
+        // No redirects, because a redirect to a login page that answers 200 would count as a delivery nobody received.
         try {
             $status = $this->client->request('POST', $endpoint->toString(), [
                 'auth_bearer' => (string) $this->token,
                 'json' => ['title' => 'Intakt: '.$notice->project, 'message' => $notice->message],
                 'timeout' => self::TIMEOUT_SECONDS,
+                'max_duration' => self::DEADLINE_SECONDS,
+                'max_redirects' => 0,
             ])->getStatusCode();
         } catch (TransportExceptionInterface $failure) {
-            return Delivery::failed(self::NAME, 'Home Assistant was not reached: '.$failure->getMessage());
+            return Delivery::failed(self::NAME, 'Home Assistant was not reached: '.$this->withoutToken($failure->getMessage()));
         }
 
         return $status >= 200 && $status < 300 ? Delivery::delivered(self::NAME) : Delivery::failed(self::NAME, sprintf('Home Assistant answered HTTP %d.', $status));
@@ -75,6 +80,17 @@ final readonly class HomeAssistantNotifier implements Notifier
             return 'HOME_ASSISTANT_NOTIFY_SERVICE is not a service name (lowercase letters, digits and underscores).';
         }
 
+        // Checked here and named without its value, because the HTTP client's own refusal quotes the token, and the reason is recorded in the ledger and printed.
+        if (1 === preg_match('/[^\x21-\x7E]/', (string) $this->token)) {
+            return 'HOME_ASSISTANT_TOKEN is not a bearer token (it has spaces or characters outside printable ASCII).';
+        }
+
         return $base->withPath(rtrim($base->getPath(), '/').'/api/services/notify/'.$this->service);
+    }
+
+    // Any other client message that quotes the token loses it too, because the reason leaves this class.
+    private function withoutToken(string $message): string
+    {
+        return str_replace((string) $this->token, '<token>', $message);
     }
 }

@@ -17,7 +17,7 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\Lock\LockFactory;
 
-// Every attempt is a ledger row keyed by the notice, so an item notifies once per state, a failed push is tried again by the next send, and a confirmed one never is.
+// Every attempt is recorded before the push and its result after it, both keyed by the notice, so an item notifies at most once per state, a recorded failure is tried again by the next send, and a confirmed or unrecorded push never is.
 #[AsAlias(Notices::class)]
 final readonly class LedgerNotices implements Notices
 {
@@ -51,7 +51,15 @@ final readonly class LedgerNotices implements Notices
 
     private function pushedOnce(Notice $notice): ?Delivery
     {
-        if ($this->ledger->newestOfKindAbout(LedgerEventKind::NoticeDelivered, $notice->key()) instanceof RecordedEvent) {
+        if (!$this->mayPush($notice)) {
+            return null;
+        }
+
+        $started = $this->append(LedgerEventKind::NoticeSending, $notice, []);
+
+        if (null !== $started) {
+            $this->logger->warning(sprintf('Notice %s of %s was not pushed, because its attempt was not recorded: %s', $notice->item, $notice->project, $started));
+
             return null;
         }
 
@@ -61,21 +69,44 @@ final readonly class LedgerNotices implements Notices
         return $delivery;
     }
 
-    // Logged, not raised, because the push already happened and the step that raised the notice must go on; an unrecorded confirmed push may be sent once more.
+    // A started attempt without a recorded failure counts as pushed, because its delivery row may be the one the ledger refused, and pushing again would wake the owner twice for one state.
+    private function mayPush(Notice $notice): bool
+    {
+        if ($this->ledger->newestOfKindAbout(LedgerEventKind::NoticeDelivered, $notice->key()) instanceof RecordedEvent) {
+            return false;
+        }
+
+        $started = iterator_count($this->ledger->readOfKindAbout(LedgerEventKind::NoticeSending, $notice->key()));
+        $failed = iterator_count($this->ledger->readOfKindAbout(LedgerEventKind::NoticeDeliveryFailed, $notice->key()));
+
+        return $failed >= $started;
+    }
+
+    // Logged, not raised, because the push already happened and the step that raised the notice must go on; the attempt row already keeps the notice from being pushed again.
     private function recorded(Notice $notice, Delivery $delivery): void
     {
-        $fields = ['project' => $notice->project, 'item' => $notice->item, 'kind' => $notice->kind->value, 'notifier' => $delivery->notifier];
+        $fields = ['notifier' => $delivery->notifier];
         $kind = $delivery->confirmed() ? LedgerEventKind::NoticeDelivered : LedgerEventKind::NoticeDeliveryFailed;
 
         if (!$delivery->confirmed()) {
             $fields['reason'] = $delivery->failure;
         }
 
-        $payload = json_encode($fields, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+        $failure = $this->append($kind, $notice, $fields);
+
+        if (null !== $failure) {
+            $this->logger->warning(sprintf('The delivery of notice %s of %s through %s was not recorded: %s', $notice->item, $notice->project, $delivery->notifier, $failure));
+        }
+    }
+
+    /**
+     * @param array<string, ?string> $fields
+     */
+    private function append(LedgerEventKind $kind, Notice $notice, array $fields): ?string
+    {
+        $payload = json_encode(['project' => $notice->project, 'item' => $notice->item, 'kind' => $notice->kind->value, ...$fields], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
         $appended = $this->ledger->append(new LedgerEvent($kind, $payload, $notice->key()));
 
-        if (!$appended->succeeded()) {
-            $this->logger->warning(sprintf('The delivery of notice %s of %s through %s was not recorded: %s', $notice->item, $notice->project, $delivery->notifier, $appended->failure));
-        }
+        return $appended->succeeded() ? null : (string) $appended->failure;
     }
 }

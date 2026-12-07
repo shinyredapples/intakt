@@ -96,7 +96,10 @@ final readonly class HandOverTask
      */
     private function finished(HandedOverTask $task): void
     {
+        // The notice again on a completed hand-over, because Notices pushes nothing once one is confirmed, and a push that failed for a moment must get its retry when the hand-over runs again.
         if ($this->isCompleted($task)) {
+            $this->ownerNotified($task);
+
             return;
         }
 

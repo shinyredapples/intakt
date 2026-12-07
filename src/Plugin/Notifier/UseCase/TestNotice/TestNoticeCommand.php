@@ -29,7 +29,7 @@ final readonly class TestNoticeCommand
         $delivery = $this->notices->send($this->testNotice());
 
         if (!$delivery instanceof Delivery) {
-            $io->writeln('not sent: another test notice is being sent right now');
+            $io->writeln('not sent: another test notice is being sent right now, or the ledger did not record the attempt (see the log)');
 
             return Command::FAILURE;
         }

@@ -70,6 +70,45 @@ final class HomeAssistantNotifierTest extends TestCase
         self::assertStringStartsWith('Home Assistant was not reached: Connection refused', (string) $delivery->failure);
     }
 
+    public function testATokenTheHttpClientWouldQuoteGivesAFailedDeliveryThatDoesNotNameIt(): void
+    {
+        $client = new MockHttpClient(static fn (): never => self::fail('No request was expected.'));
+
+        $delivery = new HomeAssistantNotifier($client, self::URL, 'dummy-token trailing', self::SERVICE)->deliver($this->notice());
+
+        self::assertSame('HOME_ASSISTANT_TOKEN is not a bearer token (it has spaces or characters outside printable ASCII).', $delivery->failure);
+    }
+
+    public function testATransportMessageThatQuotesTheTokenLosesIt(): void
+    {
+        $client = new MockHttpClient(new MockResponse('', ['error' => 'Refused for '.self::TOKEN]));
+
+        $delivery = new HomeAssistantNotifier($client, self::URL, self::TOKEN, self::SERVICE)->deliver($this->notice());
+
+        self::assertStringNotContainsString(self::TOKEN, (string) $delivery->failure);
+        self::assertStringStartsWith('Home Assistant was not reached: Refused for <token>', (string) $delivery->failure);
+    }
+
+    public function testARedirectIsNotFollowedAndGivesAFailedDelivery(): void
+    {
+        $response = new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => 'http://localhost:8123/auth/login']]);
+
+        $delivery = new HomeAssistantNotifier(new MockHttpClient($response), self::URL, self::TOKEN, self::SERVICE)->deliver($this->notice());
+
+        self::assertSame('Home Assistant answered HTTP 302.', $delivery->failure);
+        self::assertSame(0, $response->getRequestOptions()['max_redirects']);
+    }
+
+    public function testTheRequestHasAnOverallDeadlineNextToItsIdleTimeout(): void
+    {
+        $response = new MockResponse('[]');
+
+        new HomeAssistantNotifier(new MockHttpClient($response), self::URL, self::TOKEN, self::SERVICE)->deliver($this->notice());
+
+        self::assertSame(20.0, $response->getRequestOptions()['max_duration']);
+        self::assertSame(10.0, $response->getRequestOptions()['timeout']);
+    }
+
     /**
      * @param array{?string, ?string, ?string} $settings
      */

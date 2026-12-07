@@ -81,4 +81,5 @@ enum LedgerEventKind: string
     case HeadsInFlightCounted = 'heads_in_flight_counted';
     case NoticeDelivered = 'notice_delivered';
     case NoticeDeliveryFailed = 'notice_delivery_failed';
+    case NoticeSending = 'notice_sending';
 }

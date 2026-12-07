@@ -46,7 +46,7 @@ final class TestNoticeCommandTest extends TestCase
         self::assertSame(Command::SUCCESS, $tester->getStatusCode());
         self::assertSame("delivered through scripted\n", $tester->getDisplay());
         self::assertSame('Intakt test notice: notices reach this device.', $notifier->pushed[0]->message);
-        self::assertSame(LedgerEventKind::NoticeDelivered, [...$this->ledger->readInOrder()][0]->event->kind);
+        self::assertSame(LedgerEventKind::NoticeDelivered, [...$this->ledger->readInOrder()][1]->event->kind);
     }
 
     public function testTheTestCommandPrintsTheReasonAndFailsForANotifierThatFails(): void
@@ -55,7 +55,19 @@ final class TestNoticeCommandTest extends TestCase
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertSame("not delivered through scripted: the phone is off\n", $tester->getDisplay());
-        self::assertSame(LedgerEventKind::NoticeDeliveryFailed, [...$this->ledger->readInOrder()][0]->event->kind);
+        self::assertSame(LedgerEventKind::NoticeDeliveryFailed, [...$this->ledger->readInOrder()][1]->event->kind);
+    }
+
+    public function testTheTestCommandFailsWithoutAPushWhenTheLedgerRefusesTheAttempt(): void
+    {
+        $this->ledger = new ReadBackLedger(new InMemoryLedger(0));
+        $notifier = new ScriptedNotifier();
+
+        $tester = $this->sentWith($notifier);
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame("not sent: another test notice is being sent right now, or the ledger did not record the attempt (see the log)\n", $tester->getDisplay());
+        self::assertSame([], $notifier->pushed);
     }
 
     public function testATestNoticeSentAgainWithinTheSameSecondIsPushedAgain(): void
