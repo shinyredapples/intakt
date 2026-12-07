@@ -744,7 +744,7 @@ final class ReviewerInJobTest extends TestCase
 
     private function codexJobVerdictOf(JobRunner $runner, ?ReviewRequest $request = null): JobVerdict
     {
-        return $this->reviewer($runner)->review($request ?? $this->requestIn(ReviewLane::Code),new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::Codex, 'gpt-5.5'));
+        return $this->reviewer($runner)->review($request ?? $this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::Codex, 'gpt-5.5'));
     }
 
     private function reviewInJob(JobRunner $runner): Verdict
