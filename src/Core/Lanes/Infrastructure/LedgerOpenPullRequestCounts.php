@@ -38,6 +38,7 @@ final readonly class LedgerOpenPullRequestCounts implements OpenPullRequestCount
     public function of(string $project): OpenPullRequests
     {
         $limit = $this->limitOf($project)->heads;
+        $builds = $this->slots->startedOnExpiringRoomFor($project);
         $newest = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadsInFlightCounted, $project);
         if (!$newest instanceof RecordedEvent) {
             return new OpenPullRequests($limit);
@@ -48,7 +49,7 @@ final readonly class LedgerOpenPullRequestCounts implements OpenPullRequestCount
             return new OpenPullRequests($limit);
         }
 
-        return new OpenPullRequests($limit, $open, $newest->recordedAt, $this->buildsOnExpiringRoomUnder($project, $newest));
+        return new OpenPullRequests($limit, $open, $newest->recordedAt, $builds);
     }
 
     // The build slots where the project sets no limit, because every slot may build for one project and a limit below them would leave builders idle.
@@ -67,14 +68,5 @@ final readonly class LedgerOpenPullRequestCounts implements OpenPullRequestCount
         }
 
         return $appended->succeeded();
-    }
-
-    // The slot marks and the count are two reads: a count recorded between them would pair a stale held count with a newer mark, so the notice needs the newest count to be the same before and after the slot read, and no notice is better than a wrong one.
-    private function buildsOnExpiringRoomUnder(string $project, RecordedEvent $counted): int
-    {
-        $builds = $this->slots->startedOnExpiringRoomFor($project);
-        $again = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadsInFlightCounted, $project);
-
-        return $again instanceof RecordedEvent && $again->id->equals($counted->id) ? $builds : 0;
     }
 }

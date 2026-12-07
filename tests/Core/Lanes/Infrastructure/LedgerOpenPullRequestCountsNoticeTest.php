@@ -13,6 +13,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
@@ -20,9 +21,10 @@ use Symfony\Component\Uid\Uuid;
 
 #[Group('persistence')]
 #[CoversClass(LedgerOpenPullRequestCounts::class)]
+#[UsesClass(BuildSlots::class)]
 final class LedgerOpenPullRequestCountsNoticeTest extends TestCase
 {
-    public function testTheNoticeShowsWhenTheNewestCountStaysTheSameAcrossTheSlotRead(): void
+    public function testTheNoticeShowsWhenTheNewestCountStillHoldsNewTasks(): void
     {
         $held = $this->recorded('{"open":1}');
         $ledger = self::createStub(Ledger::class);
@@ -31,10 +33,10 @@ final class LedgerOpenPullRequestCountsNoticeTest extends TestCase
         self::assertTrue($this->counts($ledger)->of('alpha')->expiringRoomLiftedTheLimit());
     }
 
-    public function testNoNoticeShowsWhenACountIsRecordedBetweenTheCountReadAndTheSlotRead(): void
+    public function testNoNoticeShowsWhenTheNewestCountIsBelowTheLimit(): void
     {
         $ledger = self::createStub(Ledger::class);
-        $ledger->method('newestOfKindAbout')->willReturnOnConsecutiveCalls($this->recorded('{"open":1}'), $this->recorded('{"open":0}'));
+        $ledger->method('newestOfKindAbout')->willReturn($this->recorded('{"open":0}'));
 
         self::assertFalse($this->counts($ledger)->of('alpha')->expiringRoomLiftedTheLimit());
     }

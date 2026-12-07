@@ -1597,7 +1597,9 @@ The count takes every open pull request of the project, whoever opened it and wh
 
 A free build slot takes a first count of every project after asking for work, also of one with no task ready or a weekly share of 0. A project that count let through may be counted again before one of its new tasks starts. Counts are read only while at least one project has a weekly share above 0, because otherwise no slot asks for work.
 
-Only a count that could be read is recorded in the ledger as `heads_in_flight_counted`, also with the limit at 0, and the project page shows the newest one against the limit, for example `3 of 4 open pull requests`, or `3 open pull requests, no limit`. While the count holds new tasks, the line also says `expiring room let a new task start past the limit` if a build that started on expiring room still runs; it goes when that build ends or a newer count is below the limit, and a later walk that starts nothing past the limit does not remove it. The room is not measured yet, so today it does not show. To go back to the earlier default, set the limit to twice the review cap.
+Only a count that could be read is recorded in the ledger as `heads_in_flight_counted`, also with the limit at 0, and the project page shows the newest one against the limit, for example `3 of 4 open pull requests`, or `3 open pull requests, no limit`. To go back to the earlier default, set the limit to twice the review cap.
+
+While the count holds new tasks, the line also says `expiring room let a new task start past the limit` if a build that started on expiring room still runs. It goes when that build ends or a newer count is below the limit, and a later walk that starts nothing past the limit does not remove it. The room is not measured yet, so today it does not show.
 
 Any other value stops Intakt from starting, with `The limit on open pull requests of this project (heads_in_flight) must be a whole number of 0 or more, for example 4; 0 turns the limit off, and leaving it out sets it to the build slots.`
 
