@@ -24,6 +24,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
+use Symfony\Component\Mercure\HubInterface;
 use Twig\Environment;
 
 // The test environment has no hub key (MERCURE_JWT_SECRET is empty), so no listener can be authorized, as when the hub is not set up.
@@ -250,6 +251,6 @@ final class ReviewPageWithoutHubTest extends DashboardPageTestCase
         self::assertInstanceOf(LedgerReviewPages::class, $reviews);
         self::assertInstanceOf(Environment::class, $twig);
 
-        return new ShowReviewController($reviews, new LivePageRendering($twig, $log), self::createStub(SessionSummaries::class));
+        return new ShowReviewController($reviews, new LivePageRendering($twig, $log, self::createStub(HubInterface::class)),self::createStub(SessionSummaries::class));
     }
 }

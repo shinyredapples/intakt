@@ -22,6 +22,7 @@ export default class extends Controller {
     async connect() {
         this.dropped = new Set();
         this.opened = new Set();
+        this.failedOnAnotherHost = new Set();
         this.mismatched = false;
         this.note = CONNECTING;
         this.lastEventIds = new Map();
@@ -63,6 +64,10 @@ export default class extends Controller {
         events.addEventListener('open', () => this.reconnected(source));
         events.addEventListener('error', () => this.lost(source));
         events.addEventListener('message', (event) => this.received(source, event));
+        // Turbo may open the stream before the controller watches it, and its open event is then already past.
+        if (events.readyState === EventSource.OPEN) {
+            this.opened.add(source);
+        }
         if (events.readyState === EventSource.CLOSED) {
             this.lost(source);
         }
@@ -75,10 +80,14 @@ export default class extends Controller {
         if (this.mismatched) {
             return;
         }
+        // A hub on another host gets one countdown and one more try first, because a hub that is restarting or slow to answer fails the same way as one the browser cannot reach.
         if (this.isOnAnotherHost(source)) {
-            this.showMismatch(source);
+            if (this.failedOnAnotherHost.has(source)) {
+                this.showMismatch(source);
 
-            return;
+                return;
+            }
+            this.failedOnAnotherHost.add(source);
         }
         if (this.dropped.size === 0) {
             this.since = Date.now();

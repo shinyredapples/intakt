@@ -317,7 +317,7 @@ a.card.needs:hover, .card.needs.is-hover { filter: brightness(.98); }
 .conn.unreachable strong { color: var(--red); }
 .conn.unreachable .conn-dot { border-color: var(--red); border-top-color: transparent; }
 .offline-marker { padding: calc(var(--s4) + 2px) calc(var(--s8) + 2px); border: 1px solid var(--hairline); border-radius: var(--r-chip); color: var(--muted); font: 500 var(--t13)/1 var(--f-head); white-space: nowrap; }
-.conn[hidden], .offline-marker[hidden], .meta .frozen-at[hidden] { display: none; }
+.conn[hidden], .conn [hidden], .offline-marker[hidden], .meta .frozen-at[hidden] { display: none; }
 
 /* Forced colors drop the pressed button's shadow and paint every fill alike, so the pressed button gets a border and the map's bars name system colors. */
 @media (forced-colors: active) {

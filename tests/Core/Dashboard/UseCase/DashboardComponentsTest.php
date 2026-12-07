@@ -678,7 +678,7 @@ final class DashboardComponentsTest extends KernelTestCase
 
         self::assertSame('conn unreachable', $line->attr('class'));
         self::assertSame("Live updates can't connect.", $line->filter('strong')->text());
-        self::assertSame("Live updates can't connect. This page is open at intakt.lan, but MERCURE_PUBLIC_URL sends it to a hub at localhost:7781, which this browser could not reach. Set MERCURE_PUBLIC_URL to http://intakt.lan/.well-known/mercure, restart Intakt and reload this page. Until then, actions wait.", $line->filter('p')->text());
+        self::assertSame("Live updates can't connect. This page is open at intakt.lan, but MERCURE_PUBLIC_URL sends it to a hub at localhost:7781, on another host name, so it cannot subscribe there. Set MERCURE_PUBLIC_URL to http://intakt.lan/.well-known/mercure, restart Intakt and reload this page. Until then, this page does not update by itself.", $line->filter('p')->text());
     }
 
     public function testAMismatchLineHasNoCountdownAndNoTryNow(): void

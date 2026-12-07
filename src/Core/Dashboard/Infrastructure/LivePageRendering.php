@@ -10,14 +10,17 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\Flash\FlashBag;
 use Symfony\Component\HttpFoundation\Session\Flash\FlashBagInterface;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
+use Symfony\Component\Mercure\HubInterface;
 use Throwable;
 use Twig\Environment;
+use Uri\WhatWg\Url;
 
 final readonly class LivePageRendering
 {
     public function __construct(
         private Environment $twig,
         private LoggerInterface $logger,
+        private HubInterface $hub,
     ) {
     }
 
@@ -38,8 +41,24 @@ final readonly class LivePageRendering
             $flashBag->setAll($flashes);
             $this->logger->warning('A dashboard page was rendered without live updates.', ['template' => $template, 'exception' => $failure]);
 
-            return $this->twig->render($template, [...$context, 'live' => false, 'topics' => []]);
+            return $this->twig->render($template, [...$context, 'live' => false, 'topics' => [], ...$this->hubMismatchOn($request)]);
         }
+    }
+
+    /**
+     * @return array{}|array{hub_mismatch: array{page: string, hub: string, setting: string}}
+     */
+    // The Mercure bundle refuses the subscriber cookie for a hub on another host name than the page (#4489), so no stream source exists for the browser to find the mismatch, and the server says it instead.
+    private function hubMismatchOn(Request $request): array
+    {
+        $hub = Url::parse($this->hub->getPublicUrl());
+        if (null === $hub || strtolower($request->getHost()) === $hub->getAsciiHost()) {
+            return [];
+        }
+
+        $hubHost = $hub->getAsciiHost().(null === $hub->getPort() ? '' : ':'.$hub->getPort());
+
+        return ['hub_mismatch' => ['page' => $request->getHttpHost(), 'hub' => $hubHost, 'setting' => $request->getSchemeAndHttpHost().$hub->getPath()]];
     }
 
     /**
