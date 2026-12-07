@@ -82,16 +82,17 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
 
     private BufferingLogger $log;
 
-    public function testAFillIsRefusedAndAsksNoWorkSourceWhileHeadsWithFinishedCiOfAnyProjectFillTheReviewCap(): void
+    /** @var array<string, int> */
+    private array $shares = ['alpha' => 100];
+
+    public function testAFillWithOnlyNormalWorkStartsNothingWhileHeadsWithFinishedCiOfAnyProjectFillTheReviewCap(): void
     {
         $this->queueFinished('beta', '1');
         $this->queueFinished('gamma', '2');
-        $source = $this->createMock(WorkSource::class);
-        $source->expects(self::never())->method('nextWork');
 
-        $this->fill(1, $source, 2);
+        $this->fill(1, $this->source(7), 2);
 
-        self::assertSame([[], 0], [$this->heldBySlots(), $this->buildStarts()]);
+        self::assertSame([[], 0, false], [$this->heldBySlots(), $this->buildStarts(), $this->marked()]);
         self::assertSame([['info', 'A build slot stays free while the review cap is full.', ['slot' => 1, 'review_cap' => 2, 'heads_in_flight' => 2]]], $this->log->cleanLogs());
     }
 
@@ -106,14 +107,94 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
         self::assertSame([[7], 1, []], [$this->heldBySlots(), $this->buildStarts(), $this->log->cleanLogs()]);
     }
 
-    public function testAnUrgentPickIsRefusedTooWhileTheReviewCapIsFull(): void
+    public function testAnUrgentTaskStartsPastAFullReviewCapAndItsSlotIsMarked(): void
     {
         $this->queueFinished('alpha', '1');
 
         $this->fill(1, $this->source(7, priority: TaskPriority::Urgent), 1);
 
-        self::assertSame([[], 0], [$this->heldBySlots(), $this->buildStarts()]);
-        self::assertCount(1, $this->log->cleanLogs());
+        self::assertSame([[7], 1, true, []], [$this->heldBySlots(), $this->buildStarts(), $this->marked(), $this->log->cleanLogs()]);
+        self::assertSame($this->connection()->fetchOne('SELECT id FROM build_start'), $this->connection()->fetchOne('SELECT past_review_cap_start FROM build_slot WHERE number = 1'));
+    }
+
+    public function testASecondUrgentTaskWaitsWhileAMarkedBuildHoldsASlotPastTheReviewCap(): void
+    {
+        $this->shares = ['alpha' => 100, 'beta' => 100];
+        $this->queueFinished('gamma', '1');
+        $source = $this->sourceOf(['alpha' => [7, TaskPriority::Urgent], 'beta' => [8, TaskPriority::Urgent]]);
+
+        $this->fill(1, $source, 1);
+        $this->fill(2, $source, 1);
+
+        self::assertSame([1, 1], [count($this->heldBySlots()), $this->buildStarts()]);
+        self::assertSame([['info', 'A build slot stays free while the review cap is full.', ['slot' => 2, 'review_cap' => 1, 'heads_in_flight' => 1]]], $this->log->cleanLogs());
+    }
+
+    public function testANormalTaskStaysWaitingWhileTheReviewCapIsFullAndUrgentWorkStartsInItsPlace(): void
+    {
+        $this->shares = ['alpha' => 100, 'beta' => 100];
+        $this->queueFinished('gamma', '1');
+
+        $this->fill(1, $this->sourceOf(['alpha' => [7, TaskPriority::Normal], 'beta' => [8, TaskPriority::Urgent]]), 1);
+
+        self::assertSame([[8], 1, true], [$this->heldBySlots(), $this->buildStarts(), $this->marked()]);
+    }
+
+    public function testTheNextUrgentTaskStartsPastTheReviewCapOnceTheMarkedBuildsSlotIsReleased(): void
+    {
+        $this->shares = ['alpha' => 100, 'beta' => 100];
+        $this->queueFinished('gamma', '1');
+        $this->fill(1, $this->sourceOf(['alpha' => [7, TaskPriority::Urgent]]), 1);
+
+        self::assertTrue(new BuildSlots($this->connection())->release(1, 'alpha', 7));
+        $this->fill(2, $this->sourceOf(['beta' => [8, TaskPriority::Urgent]]), 1);
+
+        self::assertSame([[8], 2, true], [$this->heldBySlots(), $this->buildStarts(), $this->marked()]);
+    }
+
+    public function testTheSameTaskClaimedAgainOnTheMarkedSlotByTheOlderReleaseDoesNotBlockTheNextUrgentTask(): void
+    {
+        $this->shares = ['alpha' => 100, 'beta' => 100];
+        $this->queueFinished('gamma', '1');
+        $source = $this->sourceOf(['alpha' => [7, TaskPriority::Urgent]]);
+        $this->fill(1, $source, 1);
+        $this->claimAgainAsTheOlderRelease(1);
+
+        self::assertFalse($this->marked());
+        $this->fill(2, $this->sourceOf(['beta' => [8, TaskPriority::Urgent]]), 1);
+
+        self::assertSame([2, 3], [count($this->heldBySlots()), $this->buildStarts()]);
+    }
+
+    public function testAClaimByTheOlderReleaseInAnotherSlotOfTheProjectEndsALiveMark(): void
+    {
+        $this->queueFinished('gamma', '1');
+        $this->fill(1, $this->sourceOf(['alpha' => [7, TaskPriority::Urgent]]), 1);
+        self::assertTrue($this->marked());
+
+        new BuildStarts($this->manager())->record('alpha', new MockClock(self::WEDNESDAY)->now());
+
+        self::assertFalse($this->marked());
+    }
+
+    public function testAStartOfThisReleaseInAnotherSlotLeavesTheMarkLive(): void
+    {
+        $this->queueFinished('gamma', '1');
+        $this->fill(1, $this->sourceOf(['alpha' => [7, TaskPriority::Urgent]]), 1);
+
+        new BuildStarts($this->manager())->record('alpha', new MockClock(self::WEDNESDAY)->now(), 2);
+
+        self::assertTrue($this->marked());
+    }
+
+    public function testAHeadThatLeavesTheReviewLaneBetweenTheWalkAndTheClaimLetsTheNextWalkStartWithoutAMark(): void
+    {
+        $this->queueFinished('alpha', '1');
+        $takeTheHead = fn () => $this->heads()->takeForReview($this->queued('alpha', '1'));
+
+        $this->fill(1, $this->source(7, $takeTheHead, TaskPriority::Urgent), 1);
+
+        self::assertSame([[7], 1, false, []], [$this->heldBySlots(), $this->buildStarts(), $this->marked(), $this->log->cleanLogs()]);
     }
 
     public function testARefusedFillIsAdmittedOnceAHeadLeavesTheReviewLane(): void
@@ -163,10 +244,10 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
             $this->manager(),
             self::getContainer()->get('state_machine.lane_task'),
             2,
-            ['alpha' => 100],
+            $this->shares,
             new MockClock(self::WEDNESDAY),
             new ReviewCapAdmission($this->heads(), $cap, $this->log),
-            HeadsInFlightChecks::off($source, ['alpha' => 100]),
+            HeadsInFlightChecks::off($source, $this->shares),
         )(new FillBuildSlot('alpha', $slot));
     }
 
@@ -176,6 +257,22 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
     private function heldBySlots(): array
     {
         return $this->connection()->fetchFirstColumn('SELECT l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number');
+    }
+
+    // True while a slot holds a live mark of a build past the cap.
+    private function marked(): bool
+    {
+        return new BuildSlots($this->connection())->holdsABuildPastTheReviewCap();
+    }
+
+    // What the release before this change does to a slot: free it and claim a task again, writing a start row with no slot and leaving the mark column alone.
+    private function claimAgainAsTheOlderRelease(int $slot): void
+    {
+        $held = $this->connection()->fetchAssociative('SELECT task, project, branch FROM build_slot WHERE number = ?', [$slot]);
+        self::assertIsArray($held);
+        $this->connection()->executeStatement('UPDATE build_slot SET task = NULL, project = NULL, branch = NULL WHERE number = ?', [$slot]);
+        $this->connection()->executeStatement('UPDATE build_slot SET task = ?, project = ?, branch = ? WHERE number = ?', [$held['task'], $held['project'], $held['branch'], $slot]);
+        new BuildStarts($this->manager())->record('alpha', new MockClock(self::WEDNESDAY)->now());
     }
 
     private function buildStarts(): int
@@ -202,6 +299,21 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
             }
 
             return $passedOver->contains($number) ? WorkPick::nothing(NothingPicked::NoTaskReady) : WorkPick::picked(new Task($number, 'Task '.$number, null, null, $priority));
+        });
+
+        return $source;
+    }
+
+    /**
+     * @param array<string, array{int, TaskPriority}> $picks
+     */
+    private function sourceOf(array $picks): WorkSource
+    {
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, PassedOverTasks $passedOver) use ($picks): WorkPick {
+            [$number, $priority] = $picks[$project] ?? [0, TaskPriority::Normal];
+
+            return 0 === $number || $passedOver->contains($number) ? WorkPick::nothing(NothingPicked::NoTaskReady) : WorkPick::picked(new Task($number, 'Task '.$number, null, null, $priority));
         });
 
         return $source;

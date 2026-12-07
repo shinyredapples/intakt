@@ -26,14 +26,24 @@ final readonly class ReviewCapAdmission
 
     public function admitsABuildInto(int $slot): bool
     {
-        $headsInFlight = $this->reviewLane->waits();
-
-        if ($this->cap->admitsABuildBeside($headsInFlight)) {
+        if ($this->isWithinTheCap()) {
             return true;
         }
 
-        $this->logger->info('A build slot stays free while the review cap is full.', ['slot' => $slot, 'review_cap' => $this->cap->heads, 'heads_in_flight' => count($headsInFlight)]);
+        $this->staysFree($slot);
 
         return false;
+    }
+
+    public function isWithinTheCap(): bool
+    {
+        return $this->cap->admitsABuildBeside($this->reviewLane->waits());
+    }
+
+    public function staysFree(int $slot): void
+    {
+        $headsInFlight = $this->reviewLane->waits();
+
+        $this->logger->info('A build slot stays free while the review cap is full.', ['slot' => $slot, 'review_cap' => $this->cap->heads, 'heads_in_flight' => count($headsInFlight)]);
     }
 }

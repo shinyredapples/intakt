@@ -22,6 +22,7 @@ final readonly class Walk
         private array $firstPicks,
         private array $passedOver,
         private array $heldAtTheLimit,
+        private bool $urgentOnly = false,
     ) {
     }
 
@@ -35,9 +36,25 @@ final readonly class Walk
         return (string) array_key_last($this->heldAtTheLimit) === $project;
     }
 
+    // The contenders stay whole, because a claim that finds the cap open again hands them all to a normal walk.
+    public function urgentOnly(): self
+    {
+        return clone($this, ['urgentOnly' => true]);
+    }
+
+    public function isUrgentOnly(): bool
+    {
+        return $this->urgentOnly;
+    }
+
+    public function offersUrgentWork(): bool
+    {
+        return [] !== $this->urgentContenders();
+    }
+
     public function nextContender(): ?string
     {
-        return $this->urgentFirst()[0] ?? null;
+        return ($this->urgentOnly ? $this->urgentContenders() : $this->urgentFirst())[0] ?? null;
     }
 
     public function firstPickOf(string $project): ?Task
@@ -64,7 +81,7 @@ final readonly class Walk
         $passed = $this->passedOver;
         $passed[$project] = $passedOver;
 
-        return new self($this->slot, $this->contenders, $firstPicks, $passed, $this->heldAtTheLimit);
+        return clone($this, ['firstPicks' => $firstPicks, 'passedOver' => $passed]);
     }
 
     // Only the projects offering urgent work can outrank an urgent task, because the others wait for it whatever their standing; any other task is checked against every contender. With no urgent contender left (a project whose first pick was normal is offered an urgent task after losing that pick), the list is empty and the urgent task is admitted without asking the standing: this is intended, urgent work wins.
@@ -78,7 +95,7 @@ final readonly class Walk
 
     public function without(string $project): self
     {
-        return new self($this->slot, array_values(array_diff($this->contenders, [$project])), $this->firstPicks, $this->passedOver, $this->heldAtTheLimit);
+        return clone($this, ['contenders' => array_values(array_diff($this->contenders, [$project]))]);
     }
 
     // Urgent work goes before the share order, because the design gives it the free slot first; the standing order is kept inside each group, so among urgent projects the share still decides.

@@ -14,6 +14,8 @@ use PDO;
 use PDOException;
 use SQLite3;
 use SQLite3Exception;
+use Symfony\Bridge\Doctrine\Types\UuidType;
+use Symfony\Component\Uid\Uuid;
 use Throwable;
 
 // Plain statements only, because MySQL and MariaDB refuse an upsert written as ON CONFLICT and an UPDATE that reads its own table in a subquery.
@@ -49,7 +51,7 @@ final readonly class BuildSlots
     public function claim(int $number, Branch $branch, int $task): bool
     {
         $changed = $this->connection->executeStatement(
-            'UPDATE build_slot SET task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?), project = ?, branch = ? WHERE number = ? AND task IS NULL',
+            'UPDATE build_slot SET task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?), project = ?, branch = ?, past_review_cap_start = NULL WHERE number = ? AND task IS NULL',
             [$branch->project, $task, $branch->project, $branch->name, $number],
             [Types::STRING, Types::INTEGER, Types::STRING, Types::STRING, Types::BIGINT],
         );
@@ -61,12 +63,30 @@ final readonly class BuildSlots
     public function release(int $number, string $project, int $task): bool
     {
         $changed = $this->connection->executeStatement(
-            'UPDATE build_slot SET task = NULL, project = NULL, branch = NULL WHERE number = ? AND task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?)',
+            'UPDATE build_slot SET task = NULL, project = NULL, branch = NULL, past_review_cap_start = NULL WHERE number = ? AND task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?)',
             [$number, $project, $task],
             [Types::BIGINT, Types::STRING, Types::INTEGER],
         );
 
         return 1 === $changed;
+    }
+
+    // Names the build_start row of the claim that started the build, so the mark belongs to one claim and not to the task: the release before this one writes no mark and no slot on its start rows, and claiming the same task again on the slot cannot reproduce it. The caller holds the claim's transaction.
+    public function holdABuildPastTheReviewCap(int $number, Uuid $start): void
+    {
+        $this->connection->executeStatement(
+            'UPDATE build_slot SET past_review_cap_start = ? WHERE number = ? AND task IS NOT NULL',
+            [$start, $number],
+            [UuidType::NAME, Types::BIGINT],
+        );
+    }
+
+    // A mark is live while its slot holds a task and no start row of the project is newer without a slot: only the release before this one writes such a row (any claim of its own, in this slot or another), so its claim ends the mark instead of letting it reproduce one. Start ids are version 7, so a larger id is a later start.
+    public function holdsABuildPastTheReviewCap(): bool
+    {
+        return false !== $this->connection->fetchOne(
+            'SELECT 1 FROM build_slot b WHERE b.task IS NOT NULL AND b.past_review_cap_start IS NOT NULL AND NOT EXISTS (SELECT 1 FROM build_start s WHERE s.project = b.project AND s.slot IS NULL AND s.id > b.past_review_cap_start)',
+        );
     }
 
     // Slot 1's row is the admission lock, because every claim of any slot must wait for the claim before it to commit its start before it reads the standing. PostgreSQL, MySQL and MariaDB lock the row until the transaction ends. SQLite has no FOR UPDATE (DBAL refuses it, and the ORM's row lock writes none there either) and needs none, because the claim that follows takes the database's write lock as the transaction's first statement.
