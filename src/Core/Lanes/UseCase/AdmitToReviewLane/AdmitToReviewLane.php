@@ -10,6 +10,7 @@ use Intakt\Core\Lanes\Domain\ReviewAdmission;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
+use LogicException;
 use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Lock\LockFactory;
@@ -39,7 +40,7 @@ final readonly class AdmitToReviewLane
         $looked = $this->lookAtDueHeads();
         $now = $this->clock->now();
         $chosen = $this->admission->take($looked, $now, $freeSlots);
-        $taken = $this->takeUnderTheLaneLock($chosen);
+        $taken = $this->takeUnderTheLaneLock($this->lookOf($chosen, $looked));
         $this->lookAgainLaterAtPending($looked, $chosen);
 
         return $taken;
@@ -58,6 +59,20 @@ final readonly class AdmitToReviewLane
 
     /**
      * @param list<ReviewLaneHead> $chosen
+     * @param list<LookedHead>     $looked
+     *
+     * @return list<LookedHead>
+     */
+    private function lookOf(array $chosen, array $looked): array
+    {
+        return array_map(
+            static fn (ReviewLaneHead $head): LookedHead => array_find($looked, static fn (LookedHead $candidate): bool => $candidate->head === $head) ?? throw new LogicException('A chosen head was not looked at.'),
+            $chosen,
+        );
+    }
+
+    /**
+     * @param list<LookedHead> $chosen
      *
      * @return list<ReviewLaneHead>
      */
@@ -75,8 +90,8 @@ final readonly class AdmitToReviewLane
         }
 
         try {
-            // Taken by id under the lock, because a turn that chose the same head, or a push that replaced it, may have come first.
-            return array_values(array_filter($chosen, $this->heads->takeForReview(...)));
+            // Taken by id and by the CI each was chosen on, because a turn that chose the same head, a push that replaced it, or a newer look may have come first.
+            return $this->heads->takeAllForReview($chosen);
         } finally {
             $lock->release();
         }
@@ -93,7 +108,7 @@ final readonly class AdmitToReviewLane
 
         foreach ($looked as $head) {
             if (HeadLook::Pending === $head->look && !in_array($head->head, $chosen, true)) {
-                $this->heads->lookAgainAt($head->head, $later);
+                $this->heads->lookAgainAtWhileUnmarked($head->head, $later);
             }
         }
     }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\UseCase\AdmitToReviewLane;
 
+use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\HeadLook;
@@ -149,6 +150,80 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         EmptyDatabase::in(self::getContainer());
         new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
         $this->clock = new MockClock('2026-12-06 10:00:00 UTC');
+    }
+
+    public function testAFailedTakeAmongSeveralPutsBackTheHeadsTakenBeforeIt(): void
+    {
+        $this->queue('first');
+        $this->clock->sleep(1);
+        $this->queue('second');
+        $this->manager()->getConnection()->executeStatement("CREATE TEMP TRIGGER fail_second BEFORE DELETE ON review_lane_head WHEN OLD.project = 'second' BEGIN SELECT RAISE(ABORT, 'forced second removal failure'); END");
+
+        try {
+            $this->admit(['first' => self::GREEN, 'second' => self::GREEN], 2);
+            self::fail('Expected the second removal to fail.');
+        } catch (DriverException $failure) {
+            self::assertStringContainsString('forced second removal failure', $failure->getMessage());
+        }
+
+        self::assertSame(['first', 'second'], $this->stillQueued());
+    }
+
+    public function testAHeadWhoseCiAnotherLookFoundRedMeanwhileIsNotTaken(): void
+    {
+        $this->queue('first');
+        $this->clock->sleep(1);
+        $this->queue('second');
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willReturnCallback(function (string $project): CiState {
+            if ('second' === $project) {
+                $first = $this->queued('first');
+                $this->heads()->recordFailed($first, (int) $this->heads()->startLook($first));
+
+                return $this->ciOf(self::PENDING);
+            }
+
+            return $this->ciOf(self::GREEN);
+        });
+
+        self::assertSame([], $this->admitWith($forge, 1));
+        self::assertSame(['first', 'second'], $this->stillQueued());
+    }
+
+    public function testAnOlderPendingLookNeverPostponesAHeadANewerLookFoundFinished(): void
+    {
+        $this->queue('first');
+        $this->clock->sleep(1);
+        $this->queue('second');
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willReturnCallback(function (string $project): CiState {
+            if ('second' === $project) {
+                $first = $this->queued('first');
+                $this->heads()->recordFinished($first, $this->clock->now(), (int) $this->heads()->startLook($first));
+            }
+
+            return $this->ciOf(self::PENDING);
+        });
+
+        self::assertSame([], $this->admitWith($forge, 1));
+        self::assertSame(['first'], $this->projectsOf($this->heads()->due($this->clock->now())));
+    }
+
+    private function ciOf(string $fixture): CiState
+    {
+        $head = new CommitId(self::HEAD);
+
+        return new CiState($head, new GitHubCiRuns(new GitHubMoments(), new MockClock('2026-11-25 10:00:00 UTC'))->ofHead(new RepositoryAddress('acme', 'widgets'), $head, ['workflow_runs' => $this->fixture($fixture), 'check_suites' => $this->fixture('suites_none.json')]));
+    }
+
+    /**
+     * @return list<ReviewLaneHead>
+     */
+    private function admitWith(HeadChecks $forge, int $freeSlots): array
+    {
+        $look = new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger());
+
+        return new AdmitToReviewLane($look, $this->heads(), new ReviewAdmission(), self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
     }
 
     private function queue(string $project): void
