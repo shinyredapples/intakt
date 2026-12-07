@@ -472,7 +472,6 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         return new ReviewLaneHeads($this->manager());
     }
 
-
     private function createSqliteTrigger(string $statement): void
     {
         $connection = $this->manager()->getConnection();
@@ -483,6 +482,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
         $connection->executeStatement($statement);
     }
+
     private function manager(): EntityManagerInterface
     {
         return self::getContainer()->get(EntityManagerInterface::class);
