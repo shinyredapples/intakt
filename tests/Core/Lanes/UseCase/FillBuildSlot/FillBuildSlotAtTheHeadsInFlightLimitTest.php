@@ -498,7 +498,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
     public function testAHoldAtTheLimitLogsTheCountItsWalkReadWhenAnotherFillRecordsANewerOne(): void
     {
         $this->ledger = self::getContainer()->get(Ledger::class);
-        // Another fill's count of the same project lands between this walk's count and its hold.
+        // Another fill's count of the same project lands between this walk's count and its hold, so the ledger's newest count is no longer the one that decided the hold.
         $this->whenTheRoomIsRead = function (): void {
             self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, '{"project":"demo","open":1,"limit":2,"held":false}', 'demo'))->succeeded());
         };

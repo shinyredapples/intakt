@@ -222,7 +222,7 @@ final readonly class FillBuildSlotHandler
             });
         } catch (UniqueConstraintViolationException) {
             return Claim::Lost;
-            // Boundary: the claim's transaction, already rolled back whatever failed in it; the failure goes on to the caller.
+            // Boundary: the claim's transaction, because whatever failed in it, the database rolled back what the entity manager still holds as flushed.
         } catch (Throwable $failure) {
             $this->manager->clear();
 
@@ -269,7 +269,7 @@ final readonly class FillBuildSlotHandler
         $this->laneTask->apply($laneTask, LaneTaskTransition::Start->value);
         $this->manager->flush();
 
-        return $this->takenMarkingTheRoomItSpends($fill, $task, $walk);
+        return $this->headsInFlight->takenMarkingTheRoomItSpends($fill, $task, $walk);
     }
 
     // The clock is read once, so the start is charged to the week whose standing admitted it, also when the clock crosses into the next week between the check and the record.
@@ -287,17 +287,5 @@ final readonly class FillBuildSlotHandler
         $this->starts->record($project, $at);
 
         return true;
-    }
-
-    // The mark is written in the claim's transaction, so the next claim under the lock counts this build against the room, and a rollback leaves none.
-    private function takenMarkingTheRoomItSpends(FillBuildSlot $fill, Task $task, Walk $walk): Claim
-    {
-        if (!$this->headsInFlight->startsPastTheLimit($fill->project, $task, $walk)) {
-            return Claim::Taken;
-        }
-
-        $this->slots->markStartedOnExpiringRoom($fill->slot);
-
-        return Claim::TakenOnExpiringRoom;
     }
 }

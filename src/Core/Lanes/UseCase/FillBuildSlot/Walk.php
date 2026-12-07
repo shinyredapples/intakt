@@ -12,10 +12,10 @@ use Intakt\Plugin\WorkSource\Contract\Task;
 final readonly class Walk
 {
     /**
-     * @param list<string>                         $contenders
-     * @param array<int|string, ?Task>             $firstPicks
-     * @param array<int|string, PassedOverTasks>   $passedOver
-     * @param array<int|string, CountedHold>       $heldAtTheLimit
+     * @param list<string>                       $contenders
+     * @param array<int|string, ?Task>           $firstPicks
+     * @param array<int|string, PassedOverTasks> $passedOver
+     * @param array<int|string, CountedHold>     $heldAtTheLimit
      */
     public function __construct(
         public int $slot,
@@ -28,13 +28,13 @@ final readonly class Walk
 
     public function holdOf(string $project): HeadsInFlightHold
     {
-        return ($this->heldAtTheLimit[$project] ?? null)?->hold ?? HeadsInFlightHold::Admits;
+        return $this->heldAtTheLimit[$project]->hold ?? HeadsInFlightHold::Admits;
     }
 
     // The count this walk read and decided on, a recount included, so a hold reports it also when another fill has recorded a newer one since.
     public function countOf(string $project): ?OpenPullRequests
     {
-        return ($this->heldAtTheLimit[$project] ?? null)?->counted;
+        return $this->heldAtTheLimit[$project]->counted ?? null;
     }
 
     // Assigned by key, so the order of the counts, which countedLast() reads, stays as the walk counted them.

@@ -90,12 +90,6 @@ final readonly class HeadsInFlightCheck
         return $this->startsPastTheLimit($project, $task, $walk) && $this->heldUnlessLifted($project, $walk);
     }
 
-    // Taken from the walk's count, its recount included, and not read again under the lock, because no claim opens a pull request.
-    public function startsPastTheLimit(string $project, Task $task, Walk $walk): bool
-    {
-        return self::startsANewTask($task) && HeadsInFlightHold::AtTheLimit === $walk->holdOf($project);
-    }
-
     // Appended in the claim's transaction, after every check that can roll it back, so only a refused commit can undo it and a commit never lands without it; a refused append holds the task, because a build past the limit must have its lift on record. A task that starts below the limit, or a rework, has no lift to record.
     public function recordsAnyLift(FillBuildSlot $fill, Task $task, Walk $walk): bool
     {
@@ -112,10 +106,28 @@ final readonly class HeadsInFlightCheck
         return $appended->succeeded();
     }
 
+    // The mark is written in the claim's transaction, so the next claim under the lock counts this build against the room, and a rollback leaves none.
+    public function takenMarkingTheRoomItSpends(FillBuildSlot $fill, Task $task, Walk $walk): Claim
+    {
+        if (!$this->startsPastTheLimit($fill->project, $task, $walk)) {
+            return Claim::Taken;
+        }
+
+        $this->slots->markStartedOnExpiringRoom($fill->slot);
+
+        return Claim::TakenOnExpiringRoom;
+    }
+
     // Called once the claim committed, so a claim rolled back leaves no line saying it started.
     public function logStartOnExpiringRoom(FillBuildSlot $fill, int $task): void
     {
         $this->logger->info('Task {task} of project {project} starts in build slot {slot} on expiring room, past its limit on heads in flight.', ['project' => $fill->project, 'task' => $task, 'slot' => $fill->slot]);
+    }
+
+    // Taken from the walk's count, its recount included, and not read again under the lock, because no claim opens a pull request.
+    private function startsPastTheLimit(string $project, Task $task, Walk $walk): bool
+    {
+        return self::startsANewTask($task) && HeadsInFlightHold::AtTheLimit === $walk->holdOf($project);
     }
 
     // A limit of 0 never holds, so its count is not read a second time in one walk.
