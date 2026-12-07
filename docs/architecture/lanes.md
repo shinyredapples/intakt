@@ -227,6 +227,8 @@ A refused append holds the task (`Claim::Held`, logged as a warning), and a late
 
 The in-flight limit, in forced order on SQLite (`tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotAtTheHeadsInFlightLimitTest.php`): at the limit a free slot with only new tasks starts nothing and records the limit as the reason; a rework and a merge of main still start; 0 starts new tasks at any count, an unreadable one included, and records each count read; unset equals the build slots; an unreadable count holds new tasks; a held project leaves the slot to another.
 
+The expiring room tests are listed under T56 in `docs/plan.md`.
+
 The same file shows that a pull request opened while a later project is counted holds the earlier project's new task.
 
 The lift, in the same file: room 1.5 at the limit starts a new task and records it, room 1.0 or none known does not; with three open pull requests, a limit of 2 and no build past it, 1.5 admits one fresh build and a second needs room above 2; builds below the limit, reworks and released slots spend no room.
