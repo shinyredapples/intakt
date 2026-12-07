@@ -198,7 +198,6 @@
     },
     "docs/architecture/dashboard.md": {
       "0931542312a50d07": 1415,
-      "141443e4e5be47b9": 502,
       "186c46067baa3282": 142,
       "1e2055a45fce0e4a": 345,
       "235ec67e069faae0": 127,
@@ -218,19 +217,15 @@
       "594652a8662632b3": 135,
       "5ba039aece032c70": 500,
       "5dfb6d0538a93fd5": 283,
-      "689a2ed210a6bd2c": 856,
       "6a4e36c8b998098d": 721,
       "6bc2289336d21f15": 1464,
       "6fc585f6e210aa28": 310,
       "71a1b6d711126598": 1796,
       "7940f36d59ab75eb": 628,
-      "7b94eca714018f39": 415,
       "81396d3e56eba8e1": 1511,
-      "86f77937319ea61a": 579,
       "9beb46c3ee3df54b": 362,
       "9de77f6618365392": 183,
       "a21a45d6b891b278": 1208,
-      "a63d544f075248e2": 580,
       "aa4b67a71be6fee2": 1672,
       "acf6196b6bdbc160": 387,
       "ae8547c2fa3c9ab7": 401,
@@ -534,7 +529,6 @@
     },
     "docs/architecture/measured-use.md": {
       "051149ed69fd0388": 142,
-      "05ce9100651fde47": 266,
       "0784e2926ce6845f": 95,
       "0a3aafae686801bd": 133,
       "2ae9ddb06c75d9d0": 127,
@@ -566,9 +560,6 @@
       "3ace47c7908b0e21": 307,
       "66babda97e8c7615": 130,
       "a93e40aeddd308c0": 111
-    },
-    "docs/architecture/module-layout.md": {
-      "2d2bdd962fa92a62": 391
     },
     "docs/architecture/network-git.md": {
       "0849a1dcbfc675d5": 84,
@@ -655,7 +646,6 @@
       "7f2e4ceabfedb97b": 462,
       "80cfe47008cf4622": 239,
       "8649a1c4ca4e8fd8": 239,
-      "8b4197eabd2fa657": 95,
       "afce08a60e472c31": 1154,
       "c5da08fb154f4b70": 142,
       "cbb72789cced06cc": 638,
@@ -1363,7 +1353,6 @@
       "4909323edccfe91a": 632,
       "59a7c653350169d9": 125,
       "6181cab9ac429ae7": 214,
-      "654e508bc726b21b": 310,
       "696165872a142348": 116,
       "6d72207c86efb855": 130,
       "82bee7aa495fac6f": 226,
@@ -1766,7 +1755,6 @@
       "282d1548a932aec9": 88,
       "28fa7fd6f8605e48": 87,
       "297d8df74503ab7f": 252,
-      "29aa52b046aefff5": 190,
       "2a68b7a71ee7d31c": 102,
       "2b827a8078bc2438": 250,
       "2bd8e9527886d4c1": 236,
@@ -2006,9 +1994,6 @@
     "docs/user/04-reading-the-verdict.md": {
       "07eaddf29f8b7a51": 165
     },
-    "docs/user/07-keys-providers-and-costs.md": {
-      "602cf84fa3dff0c4": 89
-    },
     "docs/user/08-when-something-goes-wrong.md": {
       "647c71ec8c7c930c": 91,
       "fffe46808caea59b": 223
@@ -2031,21 +2016,21 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14729,
+    "docs/guide/a-tour-of-the-dashboard.md": 14721,
     "docs/guide/accounts-and-costs.md": 3006,
-    "docs/guide/demo-walkthrough.md": 1984,
-    "docs/guide/glossary.md": 2240,
+    "docs/guide/demo-walkthrough.md": 1980,
+    "docs/guide/glossary.md": 2239,
     "docs/guide/how-intakt-works.md": 4438,
     "docs/guide/steering-intakt.md": 2380,
     "docs/guide/symfony-in-intakt.md": 2648,
     "docs/guide/the-engine-room.md": 6140,
-    "docs/guide/the-journey-of-a-task.md": 5353,
+    "docs/guide/the-journey-of-a-task.md": 5349,
     "docs/guide/why-isnt-anything-happening.md": 2943,
-    "docs/guide/why-the-ai-cant-wreck-your-project.md": 4955,
+    "docs/guide/why-the-ai-cant-wreck-your-project.md": 4953,
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1516,
     "docs/user/06-trends-and-status.md": 1664,
-    "docs/user/08-when-something-goes-wrong.md": 2672,
+    "docs/user/08-when-something-goes-wrong.md": 2667,
     "docs/user/README.md": 2462
   }
 }

@@ -8,7 +8,7 @@ use Intakt\Core\Lanes\Contract\OpenPullRequests;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
 
-// One pass of a slot over the projects, in the order of the week's standing: each contender's first pick is asked once, at the start, so the walk knows which projects offer urgent work before it gives the slot to anyone. Each pick keeps the passed-over tasks it was asked with, because only those tell a source that offers a passed-over task again.
+// One pass of a slot over the projects, in the order of the week's standing: each contender's first pick is asked at the start (past a full review cap, its first urgent pick), so the walk knows which projects offer urgent work before it gives the slot to anyone. Each pick keeps the passed-over tasks it was asked with, because only those tell a source that offers a passed-over task again.
 final readonly class Walk
 {
     /**
@@ -52,10 +52,12 @@ final readonly class Walk
         return (string) array_key_last($this->heldAtTheLimit) === $project;
     }
 
-    // The contenders stay whole, because a claim that finds the cap open again hands them all to a normal walk.
-    public function under(CapAdmission $admission): self
+    /**
+     * @param array<int|string, CountedHold> $heldAtTheLimit
+     */
+    public function counted(array $heldAtTheLimit): self
     {
-        return clone($this, ['admission' => $admission]);
+        return clone($this, ['heldAtTheLimit' => $heldAtTheLimit]);
     }
 
     public function isUrgentOnly(): bool
@@ -89,8 +91,8 @@ final readonly class Walk
         return !$task->isUrgent() && array_any($this->urgentContenders(), static fn (string $urgent): bool => $urgent !== $project);
     }
 
-    // The project's next task replaces its first pick, so the project stops counting as urgent and waits behind the projects still offering urgent work; its claim then goes on from that task, not from the one it lost. Assigned by key, never spread: PHP turns a numeric project name into an integer key, and a spread renumbers integer keys, which would hand the pick to another project.
-    public function steppingAside(string $project, Task $task, PassedOverTasks $passedOver): self
+    // The project's next task replaces its pick, so a project whose next task is not urgent stops counting as urgent and waits behind the projects still offering urgent work; its claim then goes on from that task, not from the one it lost. Assigned by key, never spread: PHP turns a numeric project name into an integer key, and a spread renumbers integer keys, which would hand the pick to another project.
+    public function picking(string $project, ?Task $task, PassedOverTasks $passedOver): self
     {
         $firstPicks = $this->firstPicks;
         $firstPicks[$project] = $task;

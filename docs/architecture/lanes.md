@@ -47,7 +47,9 @@ It refuses a project that is not configured (`intakt.watcher.projects`) without 
 
 A fill that finds its slot taken asks no project, so the extra fills ask nothing once the slot is taken; while the slot stays empty, each of them repeats every project's lookup, up to N squared work-source calls for N projects with a share.
 
-`FillBuildSlotHandler` ignores a slot number below 1 or above the count and opens slot 1's row (the admission lock, below) and the slot's own. Each walk over the projects starts only while the slot is free and the review cap does not refuse every build ([below](#the-review-cap-in-the-fill)). It orders the projects with a share above 0 by `ShareStanding` over `BuildStarts::thisWeek()` ([Weekly shares](#weekly-shares-and-the-build-start-ledger)) and asks each once for its first pick, `WorkSource::nextWork(project, free, passedOver)` (`UseCase\FillBuildSlot\Walk`).
+`FillBuildSlotHandler` ignores a slot number below 1 or above the count and opens slot 1's row (the admission lock, below) and the slot's own. Each walk over the projects starts only while the slot is free and the review cap does not refuse every build ([below](#the-review-cap-in-the-fill)). It orders the projects with a share above 0 by `ShareStanding` over `BuildStarts::thisWeek()` ([Weekly shares](#weekly-shares-and-the-build-start-ledger)) and asks each for its first pick, `WorkSource::nextWork(project, free, passedOver)` (`UseCase\FillBuildSlot\Walk`).
+
+Past a full review cap it asks each for its first urgent pick ([below](#the-review-cap-in-the-fill)).
 
 **Urgent work first.** Projects whose current pick is `TaskPriority::Urgent` (the `priority:urgent` label, carried on `Task::$priority`) are tried first, in standing order among themselves, then the others in standing order. The first project with an eligible task takes the slot, and the walk claims its first pick without asking again. A project that steps aside (below) gets a new pick, so its standing follows that pick. A slot is given out only when a project has eligible work.
 
@@ -75,7 +77,7 @@ A project no longer first (another slot started its task after this fill read th
 
 A project whose urgent task is lost (another slot took it, or another slot holds its branch) and whose next task is not urgent steps aside within the same walk while another project's first pick in the walk is urgent.
 
-`Walk::steppingAside()` makes that next task its pick, so the project waits behind the urgent projects and takes the slot with it only when none of them takes the slot. A new walk would ask for the lost urgent task again, so stepping aside never starts one.
+`Walk::picking()` makes that next task its pick, so the project waits behind the urgent projects and takes the slot with it only when none of them takes the slot. A new walk would ask for the lost urgent task again, so stepping aside never starts one.
 
 A slot freed and started again meanwhile can outrank the fill each time, so a fill still outranked after those reads throws `SlotStillOutranked`, a `RecoverableMessageHandlingException`, and Messenger brings the message back instead of acknowledging it while eligible work waits.
 
@@ -109,7 +111,15 @@ Heads in review are not counted yet: the lane's admission step (`AdmitToReviewLa
 
 The default of 2 is a builder's choice, since the design sets no number: one head in review beside one queued keeps a reviewer busy without letting built work go stale. Today, with heads in review not counted, two queued heads with finished, green CI fill it, while any number of queued heads still waiting for CI do not.
 
-**Three answers.** `ReviewCapAdmission::admissionBeside()` answers `WithinTheCap`, `UrgentOnly` or `Full` (`UseCase\FillBuildSlot\CapAdmission`). With the cap full and no slot holding a live mark ([below](#the-mark-past-the-cap)) the answer is `UrgentOnly`: the walk asks every project for its first pick, keeps only the projects whose pick is urgent (`Walk::under()`, `Walk::isUrgentOnly()`), and a project whose next pick is normal offers nothing (`Walk::refuses()`).
+**Three answers.** `ReviewCapAdmission::admissionBeside()` answers `WithinTheCap`, `UrgentOnly` or `Full` (`UseCase\FillBuildSlot\CapAdmission`). With the cap full and no slot holding a live mark ([below](#the-mark-past-the-cap)) the answer is `UrgentOnly`: the walk asks every project for its first urgent pick and keeps only the projects that offer one (`Walk::isUrgentOnly()`).
+
+**Urgent work behind normal work.** The work source orders work on open pull requests before an urgent new task, so an urgent-only walk passes over normal picks (`UseCase\FillBuildSlot\UrgentWork::pastNormalWorkIn()`). A pick that is already urgent, or none, reads nothing more. After a normal pick it reads `WorkSource::queue()` once: a complete listing adds every normal ready task to `passedOver`, so one more `nextWork()` reaches the urgent work.
+
+An incomplete listing (a held task's pull request that could not be read, say) must not hide urgent work either, so the walk falls back to asking `nextWork()` again with each normal pick added to `passedOver`, one pick per normal task. The GitHub work source still offers an urgent task in that case ([Work intake](work-intake.md#pick-queue-and-failure-infrastructuregithubworksource)).
+
+The search stops at no task, an urgent task or a task already passed over; a task offered again after it was passed over makes the project offer nothing (`Walk::refuses()` refuses any normal task left). Passed-over normal tasks are kept in memory only: no claim and no `waiting` row, so the next walk finds them where they were.
+
+After a lost urgent claim (another slot took the task or holds its branch) the next pick passes over normal work the same way, so a normal rework behind the lost task does not hide the next urgent task.
 
 With no urgent pick the cap is read once more: if a head left the review lane during the walk, the same fill starts a normal walk; otherwise the fill ends and logs the refusal below. With a live mark the answer is `Full`: no work source is asked, as before.
 
@@ -146,6 +156,12 @@ Also there: the same task claimed again by the older release, a claim of the old
 The same file forces the orders where a head's CI finishes inside the pick (the claim rolls back with no start, or, with urgent work offered next, the same fill starts it past the cap).
 
 It also forces those where a head leaves inside the pick (the claim rolls back and the next walk starts without a mark, or an urgent-only walk that found only normal work starts it), and where another fill commits its mark inside the pick (the second urgent claim is refused).
+
+With a work source whose `queue()` is incomplete, the same file covers an urgent task behind a normal rework starting past a full cap with no row for the rework, only normal work leaving the slot free with no `waiting` rows, a normal task offered again ending the search, and an urgent rework lost to a branch held in slot 2, then a normal rework, then an urgent new task that starts.
+
+With a complete `queue()`, an urgent task behind two normal tasks starts after two picks in all.
+
+`UrgentWorkTest` covers a walk within the cap or with an urgent pick that reads nothing more, a complete listing passing over every normal task with one more pick, and the incomplete-listing search stopping at an urgent pick, a task offered again and no task.
 
 ## Weekly shares and the build-start ledger
 
