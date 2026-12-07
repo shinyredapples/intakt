@@ -9,6 +9,8 @@ use Intakt\Core\Mcp\Contract\OwnerClientLine;
 use Intakt\Core\Mcp\Contract\OwnerToken;
 use Intakt\Core\Platform\Contract\ReportableFailure;
 use Intakt\Core\Review\Contract\ChangeReview;
+use Intakt\Core\Review\Contract\DemoProviderBusy;
+use Intakt\Core\Review\Contract\ReviewerOutcome;
 use Intakt\Core\Review\Contract\SampleChange;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -23,6 +25,8 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 #[AsCommand(name: 'intakt:demo', description: 'Review the sample change and print the outcome, the act list, the review\'s dashboard address and the MCP client line')]
 final readonly class DemoReviewCommand implements SignalableCommandInterface
 {
+    public const string PROVIDER_BUSY = 'The AI provider is busy: it rate-limited the demo review. Try the demo again in a few minutes, or add a key for another provider.';
+
     public function __construct(
         private LocalChangeReview $review,
         private ReviewReport $report,
@@ -49,6 +53,12 @@ final readonly class DemoReviewCommand implements SignalableCommandInterface
             $review = $this->review->of($this->inputForSample($this->repository));
         } catch (ReportableFailure $failure) {
             $io->error($failure->getMessage());
+
+            return Command::FAILURE;
+        }
+
+        if ($this->providerWasBusy($review)) {
+            $io->error(self::PROVIDER_BUSY);
 
             return Command::FAILURE;
         }
@@ -86,6 +96,12 @@ final readonly class DemoReviewCommand implements SignalableCommandInterface
         $input->base = SampleChange::BASE;
 
         return $input;
+    }
+
+    // Read through the contract's fixed reason, never the provider's words, because those are untrusted and a limit is the one failure a visitor can wait out.
+    private function providerWasBusy(ChangeReview $review): bool
+    {
+        return array_any($review->reviewers, static fn (ReviewerOutcome $reviewer): bool => DemoProviderBusy::REASON === $reviewer->failure);
     }
 
     private function printVerdict(SymfonyStyle $io, ChangeReview $review): void
