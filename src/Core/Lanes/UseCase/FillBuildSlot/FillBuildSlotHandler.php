@@ -117,7 +117,7 @@ final readonly class FillBuildSlotHandler
             return [];
         }
 
-        $walk = $this->walkAsking($slot, ShareStanding::of($this->shares, $this->starts->thisWeek($this->clock->now()), $contenders)->order())->under($admission);
+        $walk = $this->walkAsking($slot, ShareStanding::of($this->shares, $this->starts->thisWeek($this->clock->now()), $contenders)->order(), $admission);
 
         // Each turn takes a project away or turns one urgent pick into normal work, so the walk ends.
         while (null !== $project = $walk->nextContender()) {
@@ -130,21 +130,38 @@ final readonly class FillBuildSlotHandler
         return $this->reviewCap->contendersLeftAfter($walk, $contenders);
     }
 
-    // Every contender is asked once before any claim, because only its pick tells whether it offers urgent work.
+    // Every contender is asked before any claim, because only its pick tells whether it offers urgent work. The contenders stay whole, because a claim that finds the cap open again hands them all to a normal walk.
     /**
      * @param list<string> $order
      */
-    private function walkAsking(int $slot, array $order): Walk
+    private function walkAsking(int $slot, array $order, CapAdmission $admission): Walk
     {
-        $firstPicks = [];
-        $passedOver = [];
+        $walk = new Walk($slot, $order, [], [], [], $admission);
 
         foreach ($order as $project) {
-            $passedOver[$project] = new PassedOverTasks(...$this->tasks->notWaiting($project));
-            $firstPicks[$project] = $this->workSource->nextWork($project, WorkerState::Free, $passedOver[$project])->task;
+            $passedOver = new PassedOverTasks(...$this->tasks->notWaiting($project));
+            $walk = $this->pastNormalWorkIn($walk->picking($project, $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task, $passedOver), $project);
         }
 
-        return new Walk($slot, $order, $firstPicks, $passedOver, $this->openPullRequestsCounted());
+        return $walk->counted($this->openPullRequestsCounted());
+    }
+
+    // Past a full review cap only urgent work may start, and the source orders work on open pull requests before an urgent new task, so normal picks would hide it; no listing is read instead, because one that comes back incomplete (a held task's pull request that could not be read) would hide it too. Normal picks are passed over in memory only, with no claim and no `waiting` row, so the next walk finds them where they were; one pick per normal task is the price. The search stops at no task, an urgent task or a task already passed over, because a source that offers a passed-over task again would loop for ever.
+    private function pastNormalWorkIn(Walk $walk, string $project): Walk
+    {
+        if (!$walk->isUrgentOnly()) {
+            return $walk;
+        }
+
+        $passedOver = $walk->passedOverBy($project);
+        $task = $walk->firstPickOf($project);
+
+        while ($task instanceof Task && !$task->isUrgent() && !$passedOver->contains($task->number)) {
+            $passedOver = $passedOver->with($task->number);
+            $task = $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task;
+        }
+
+        return $walk->picking($project, $task, $passedOver);
     }
 
     // Counted after every pick, so a pull request opened while a later contender was asked still holds the new task it brings to the limit. Every configured project is counted, a weekly share of 0 or a limit of 0 too, whatever it offers, because the project page shows the newest count and would otherwise keep showing none or an old total.
@@ -179,20 +196,20 @@ final readonly class FillBuildSlotHandler
         };
     }
 
-    // A slot that another worker filled meanwhile counts as taken, so no other project is asked for it. The walk's first pick is claimed first, so the work source is not asked twice for it. A project left with normal work while another still offers urgent work steps aside within this walk: a new walk would pick its lost urgent task again (a held branch keeps losing it) and never reach the other project.
+    // A slot that another worker filled meanwhile counts as taken, so no other project is asked for it. The walk's first pick is claimed first, so the work source is not asked twice for it. A project left with normal work while another still offers urgent work steps aside within this walk, with that work as its pick: a new walk would pick its lost urgent task again (a held branch keeps losing it) and never reach the other project. Past a full review cap, the pick after a lost claim passes over normal work as the walk's first picks did, so a normal rework behind the lost urgent task does not hide the next urgent one.
     private function fillFromTheProject(string $project, Walk $walk): Claim|Walk
     {
-        $passedOver = $walk->passedOverBy($project);
-        $task = $walk->firstPickOf($project);
-
         while ($this->slots->isFree($walk->slot)) {
+            $task = $walk->firstPickOf($project);
+            $passedOver = $walk->passedOverBy($project);
+
             // A source that offers a passed-over task again would loop for ever, so the project offers nothing instead.
             if (!$task instanceof Task || $passedOver->contains($task->number) || $walk->refuses($task)) {
                 return Claim::Lost;
             }
 
             if ($walk->holdsUrgentWorkOfAnother($project, $task)) {
-                return $walk->steppingAside($project, $task, $passedOver);
+                return $walk;
             }
 
             $claim = $this->claimedUnlessHeldAtTheLimit($project, $task, $walk);
@@ -201,7 +218,7 @@ final readonly class FillBuildSlotHandler
             }
 
             $passedOver = $passedOver->with($task->number);
-            $task = $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task;
+            $walk = $this->pastNormalWorkIn($walk->picking($project, $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task, $passedOver), $project);
         }
 
         return Claim::Taken;

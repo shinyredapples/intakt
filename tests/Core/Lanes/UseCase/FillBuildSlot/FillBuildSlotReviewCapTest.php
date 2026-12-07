@@ -43,6 +43,7 @@ use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
+use Intakt\Plugin\WorkSource\Contract\WorkQueue;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
@@ -322,6 +323,46 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
         $this->log = new BufferingLogger();
     }
 
+    public function testAnUrgentTaskBehindANormalReworkStartsPastAFullReviewCapWhileTheListingIsIncomplete(): void
+    {
+        $this->queueFinished('gamma', '1');
+
+        $this->fill(1, $this->scripted([new Task(7, 'Task 7', 70, 'fix/seven'), new Task(8, 'Task 8', null, null, TaskPriority::Urgent)]), 1);
+
+        self::assertSame([[8], 1, true, 'unseen'], [$this->heldBySlots(), $this->buildStarts(), $this->marked(), $this->placeOf(7)]);
+    }
+
+    public function testOnlyNormalWorkPastAFullReviewCapLeavesTheSlotFreeAndRecordsNoWaitingRow(): void
+    {
+        $this->queueFinished('gamma', '1');
+
+        $this->fill(1, $this->scripted([new Task(7, 'Task 7', 70, 'fix/seven'), new Task(6, 'Task 6', null, null)]), 1);
+
+        self::assertSame([[], 0, 'unseen', 'unseen'], [$this->heldBySlots(), $this->buildStarts(), $this->placeOf(7), $this->placeOf(6)]);
+        self::assertSame([['info', 'A build slot stays free while the review cap is full.', ['slot' => 1, 'review_cap' => 1, 'heads_in_flight' => 1]]], $this->log->cleanLogs());
+    }
+
+    public function testANormalTaskOfferedAgainEndsTheSearchForUrgentWorkPastAFullReviewCap(): void
+    {
+        $this->queueFinished('gamma', '1');
+
+        $this->fill(1, $this->repeating(new Task(7, 'Task 7', 70, 'fix/seven')), 1);
+
+        self::assertSame([[], 0, 'unseen'], [$this->heldBySlots(), $this->buildStarts(), $this->placeOf(7)]);
+    }
+
+    // The urgent rework's branch is held by slot 2 before the fill, so its claim is lost in that order every time.
+    public function testAnUrgentNewTaskStartsPastAFullReviewCapAfterAnUrgentReworkIsLostAndANormalReworkFollows(): void
+    {
+        $this->queueFinished('gamma', '1');
+        $this->holdTheBranchInSlot(2, 'fix/nine');
+        $urgentRework = new Task(9, 'Task 9', 90, 'fix/nine', TaskPriority::Urgent);
+
+        $this->fill(1, $this->scripted([$urgentRework, new Task(7, 'Task 7', 70, 'fix/seven'), new Task(8, 'Task 8', null, null, TaskPriority::Urgent)]), 1);
+
+        self::assertSame([[8, 99], 1, true, 'unseen'], [$this->heldBySlots(), $this->buildStarts(), $this->marked(), $this->placeOf(7)]);
+    }
+
     private function queueFinished(string $project, string $change): void
     {
         $this->queue($project, $change);
@@ -440,5 +481,39 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
     private function manager(): EntityManagerInterface
     {
         return self::getContainer()->get(EntityManagerInterface::class);
+    }
+
+    // The listing is incomplete, as when a held task's pull request could not be read, so only the picks can tell where urgent work waits.
+    /**
+     * @param list<Task> $tasks
+     */
+    private function scripted(array $tasks): WorkSource
+    {
+        $source = self::createStub(WorkSource::class);
+        $source->method('queue')->willReturn(WorkQueue::incomplete());
+        $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, PassedOverTasks $passedOver) use ($tasks): WorkPick {
+            $task = 'alpha' === $project ? array_find($tasks, static fn (Task $task): bool => !$passedOver->contains($task->number)) : null;
+
+            return $task instanceof Task ? WorkPick::picked($task) : WorkPick::nothing(NothingPicked::NoTaskReady);
+        });
+
+        return $source;
+    }
+
+    private function repeating(Task $task): WorkSource
+    {
+        $source = self::createStub(WorkSource::class);
+        $source->method('queue')->willReturn(WorkQueue::incomplete());
+        $source->method('nextWork')->willReturn(WorkPick::picked($task));
+
+        return $source;
+    }
+
+    private function holdTheBranchInSlot(int $slot, string $head): void
+    {
+        $slots = new BuildSlots($this->connection());
+        $slots->open($slot);
+        new LaneTasks($this->manager())->record('alpha', 99);
+        self::assertTrue($slots->claim($slot, Branch::of('alpha', 99, $head), 99));
     }
 }
