@@ -446,6 +446,47 @@ final class DocsGateTest extends SandboxTestCase
         self::assertSame(['ratchet/docs/ on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'], $sandbox->gateResult($this->gate(), 'main')->findings);
     }
 
+    public function testALinkedCleanupFileOnTheTargetBranchFailsAsMalformed(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('README.md', "# Shop\n");
+        new Filesystem()->mkdir($sandbox->root.'/ratchet/docs');
+        $sandbox->symlink('ratchet/docs/cleanup.json', '{"cleanup":"#1"}');
+        $sandbox->commitAll('chore: start with a linked cleanup file');
+        $sandbox->git('switch', '--quiet', '--create', 'change');
+        new Filesystem()->remove($sandbox->root.'/ratchet/docs/cleanup.json');
+        $sandbox->write('ratchet/docs/cleanup.json', '{"cleanup": "#1"}');
+        $sandbox->commitAll('chore: replace the link with a file');
+
+        self::assertSame(['ratchet/docs/ on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testASplitTargetBranchIgnoresAnUnreadableLeftoverLegacyFile(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('README.md', "# Shop\n");
+        $sandbox->write('ratchet/docs/cleanup.json', '{"cleanup": "#1"}');
+        $sandbox->write('ratchet/docs.json', '{"cleanup": "#1", "paragraphs": {"docs/a.md": {}}, "pages": {}}');
+        $sandbox->commitAll('chore: start with both layouts');
+        $blob = trim($sandbox->git('rev-parse', 'main:ratchet/docs.json')->output);
+        $sandbox->git('switch', '--quiet', '--create', 'change');
+        new Filesystem()->remove([$sandbox->root.'/ratchet/docs.json', $sandbox->root.'/.git/objects/'.substr($blob, 0, 2).'/'.substr($blob, 2)]);
+        $sandbox->commitAll('chore: remove the leftover legacy file');
+
+        self::assertSame([], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testADeletedPageListedOnlyByItsPageCountIsReportedOnce(): void
+    {
+        $sandbox = $this->changeOnAMainWithoutTheGate([], ['docs/guide/gone.md' => 1600]);
+
+        $findings = $sandbox->gateResult($this->gate(), 'main')->findings;
+
+        self::assertSame(['ratchet/docs/docs/guide/gone.md.json: page docs/guide/gone.md no longer exists; remove its entry'], $findings);
+    }
+
     public function testAPageFileTheTargetBranchLacksIsRefusedAsGrowth(): void
     {
         $sandbox = $this->changeOnAMainWithTheGate();

@@ -20,7 +20,9 @@ final readonly class UnneededDocsEntries
         $findings = [];
 
         foreach ($list->paragraphs as $path => $keys) {
-            $found = [...$this->paragraphFindings($path, $keys, $pages[$path] ?? null), $this->emptyFileFinding($list, $path, $pages[$path] ?? null)];
+            // A file that lists only the page count is checked by the page loop alone, so a deleted page is reported once.
+            $pageOnly = [] === $keys && null !== $list->pageCeiling($path);
+            $found = $pageOnly ? [] : [...$this->paragraphFindings($path, $keys, $pages[$path] ?? null), $this->emptyFileFinding($list, $path, $pages[$path] ?? null)];
             array_push($findings, ...$this->named($list->fileOf($path), $found));
         }
 

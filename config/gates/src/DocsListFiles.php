@@ -11,6 +11,8 @@ use SplFileInfo;
 
 final readonly class DocsListFiles
 {
+    private const array REGULAR_FILE_MODES = ['100644', '100755'];
+
     // Because the list files are keyed by repository path, a tree without a list gives an empty array.
     /**
      * @return array<string, string>
@@ -47,15 +49,29 @@ final readonly class DocsListFiles
      */
     public function atBase(Workspace $workspace, string $mergeBase): array
     {
-        $listed = $workspace->git(['ls-tree', '-r', '-z', '--name-only', $mergeBase, '--', DocsRatchetList::DIRECTORY, DocsRatchetList::PATH]);
+        $listed = $workspace->git(['ls-tree', '-r', '-z', $mergeBase, '--', DocsRatchetList::DIRECTORY, DocsRatchetList::PATH]);
 
         if (!$listed->succeeded()) {
             throw new ScopeFailure($listed->firstErrorLine());
         }
 
+        $modes = $this->modesOf($listed->output);
+
+        // A split target branch is read as split only, so its leftover ratchet/docs.json is never fetched and cannot block the comparison.
+        if ([] !== array_filter(array_keys($modes), static fn (string $path): bool => str_starts_with($path, DocsRatchetList::DIRECTORY))) {
+            unset($modes[DocsRatchetList::PATH]);
+        }
+
         $files = [];
 
-        foreach (array_filter(explode("\0", $listed->output), static fn (string $path): bool => '' !== $path) as $path) {
+        foreach ($modes as $path => $mode) {
+            // Like in the working tree, a link (or any entry that is no regular file) is never followed and reads as an empty file.
+            if (!in_array($mode, self::REGULAR_FILE_MODES, true)) {
+                $files[$path] = '';
+
+                continue;
+            }
+
             $shown = $workspace->git(['show', $mergeBase.':'.$path]);
 
             if (!$shown->succeeded()) {
@@ -66,6 +82,21 @@ final readonly class DocsListFiles
         }
 
         return $files;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function modesOf(string $listing): array
+    {
+        $modes = [];
+
+        foreach (array_filter(explode("\0", $listing), static fn (string $entry): bool => '' !== $entry) as $entry) {
+            [$meta, $path] = explode("\t", $entry, 2) + [1 => ''];
+            $modes[$path] = explode(' ', $meta, 2)[0];
+        }
+
+        return $modes;
     }
 
     /**
