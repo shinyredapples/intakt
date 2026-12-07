@@ -16,6 +16,9 @@ interface PinnedProviderCooldowns
 
     public function isCoolingDown(PinnedProvider $provider): bool;
 
+    // Like isCoolingDown(), but only for a window whose end was saved no later than $readAt, so a pin cooled again after a wait was read never explains that wait (issue #4437).
+    public function isCoolingDownSince(PinnedProvider $provider, DateTimeImmutable $readAt): bool;
+
     // Zero once the window has ended, else the seconds left rounded up, so a cooling pinned provider is never reported free and retried at once.
     public function secondsUntilFree(PinnedProvider $provider): int;
 

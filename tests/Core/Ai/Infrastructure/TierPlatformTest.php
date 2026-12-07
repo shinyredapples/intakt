@@ -28,6 +28,7 @@ use Symfony\AI\Platform\PlatformInterface;
 use Symfony\AI\Platform\PlatformOptions;
 use Symfony\AI\Platform\Result\DeferredResult;
 use Symfony\AI\Platform\Test\MockPlatformFactory;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 
@@ -277,7 +278,7 @@ final class TierPlatformTest extends TestCase
             Provider::ClaudeCode->value => fn (): PlatformInterface => $recording,
         ]);
 
-        return new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger());
+        return new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger(), new MockClock());
     }
 
     private function out(Provider ...$providers): AccountCooldowns
@@ -317,7 +318,7 @@ final class TierPlatformTest extends TestCase
             Provider::OpenAi->value => fn (): PlatformInterface => $this->platform(Provider::OpenAi),
         ]);
 
-        return new TierPlatform($resolver, $platforms, $cooldowns, $logger ?? new NullLogger());
+        return new TierPlatform($resolver, $platforms, $cooldowns, $logger ?? new NullLogger(), new MockClock());
     }
 
     private function platform(Provider $provider): PlatformInterface
