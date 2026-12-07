@@ -149,25 +149,6 @@ final class DemoScriptedProviderTest extends KernelTestCase
         $this->cooldowns = new AccountCooldownWindows(new ReadingsInMemory(new NativeClock()), new ArrayAdapter(), new LockFactory(new InMemoryStore()), new NativeClock(), $this->fixture->ledger(), new NullLogger(), StoredSerializerFactory::create(), [Provider::Anthropic->value => [Account::DEFAULT], Provider::OpenAi->value => [Account::DEFAULT]]);
     }
 
-    // Delivered again as Messenger does after each recoverable move, until the reviewer stays or a delivery is handed back for a retry.
-    private function reviewedBy(Vendor $vendor): RoundReviewer
-    {
-        $this->fixture->startOnTheSampleProject(1);
-        $message = $this->fixture->bus->messages[0];
-        self::assertInstanceOf(ReviewWithReviewer::class, $message);
-
-        for ($delivery = 0; $delivery < 3; ++$delivery) {
-            try {
-                $this->fixture->deliver($message, $vendor);
-
-                break;
-            } catch (ReviewerMovesToAnotherAccount) {
-            }
-        }
-
-        return $this->fixture->reviewer($message->reviewerId);
-    }
-
     private function vendor(PlatformInterface $own, ?PlatformInterface $substitute = null): Vendor
     {
         $substitutes = $substitute instanceof PlatformInterface ? [['provider' => Provider::OpenAi->value, 'model' => RoundFixture::SUBSTITUTE_MODEL]] : [];
@@ -185,5 +166,24 @@ final class DemoScriptedProviderTest extends KernelTestCase
         $vendor = new SymfonyAiVendor($tiers, $resolver, $reviewer, new JudgeAgent(new JudgePrompt(new Fence())), new UsageLedger($this->fixture->ledger(), $this->fixture->clock, new NullLogger(), StoredSerializerFactory::create()), $limit, $this->fixture->clock, $servers);
 
         return new AccountLimitedVendor($vendor, $resolver, $tiers);
+    }
+
+    // Delivered again after a move to another provider, because Messenger redelivers it then, while a retry handed back with ReviewerRateLimited must escape the test as the slow wait it is.
+    private function reviewedBy(Vendor $vendor): RoundReviewer
+    {
+        $this->fixture->startOnTheSampleProject(1);
+        $message = $this->fixture->bus->messages[0];
+        self::assertInstanceOf(ReviewWithReviewer::class, $message);
+
+        for ($delivery = 0; $delivery < 3; ++$delivery) {
+            try {
+                $this->fixture->deliver($message, $vendor);
+
+                break;
+            } catch (ReviewerMovesToAnotherAccount) {
+            }
+        }
+
+        return $this->fixture->reviewer($message->reviewerId);
     }
 }
