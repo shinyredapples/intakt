@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\Infrastructure;
 
+use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\ORM\EntityManagerInterface;
@@ -45,9 +46,10 @@ final class BuildStartsTest extends KernelTestCase
         $id = $this->starts()->record('alpha', $this->utc('2026-12-02 10:00:00'), 2);
         $older = $this->starts()->record('alpha', $this->utc('2026-12-02 10:00:00'));
 
+        /** @var Closure(Uuid): (int|string|false|null) $slotOf */
         $slotOf = fn (Uuid $start): mixed => $this->manager()->getConnection()->fetchOne('SELECT slot FROM build_start WHERE id = ?', [$start], [UuidType::NAME]);
 
-        self::assertSame([2, null], [(int) $slotOf($id), $slotOf($older) ?: null]);
+        self::assertSame([2, null], [$slotOf($id), $slotOf($older)]);
     }
 
     public function testStartsAreCountedByTheExactName(): void

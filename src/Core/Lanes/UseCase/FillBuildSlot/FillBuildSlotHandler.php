@@ -108,15 +108,14 @@ final readonly class FillBuildSlotHandler
             return [];
         }
 
-        $admission = $this->admissionInto($slot);
+        $admission = $this->admissionNow();
         if (CapAdmission::Full === $admission) {
+            $this->reviewCap->staysFree($slot);
+
             return [];
         }
 
-        $walk = $this->walkAsking($slot, ShareStanding::of($this->shares, $this->starts->thisWeek($this->clock->now()), $contenders)->order());
-        if (CapAdmission::UrgentOnly === $admission) {
-            $walk = $walk->urgentOnly();
-        }
+        $walk = $this->walkAsking($slot, ShareStanding::of($this->shares, $this->starts->thisWeek($this->clock->now()), $contenders)->order())->under($admission);
 
         // Each turn takes a project away or turns one urgent pick into normal work, so the walk ends.
         while (null !== $project = $walk->nextContender()) {
@@ -134,19 +133,13 @@ final readonly class FillBuildSlotHandler
     }
 
     // The mark of an earlier urgent build past the cap holds the next one back, so one urgent build at a time starts past a full cap.
-    private function admissionInto(int $slot): CapAdmission
+    private function admissionNow(): CapAdmission
     {
-        if ($this->reviewCap->isWithinTheCap()) {
-            return CapAdmission::WithinTheCap;
-        }
-
-        if ($this->slots->holdsABuildPastTheReviewCap()) {
-            $this->reviewCap->staysFree($slot);
-
-            return CapAdmission::Full;
-        }
-
-        return CapAdmission::UrgentOnly;
+        return match (true) {
+            $this->reviewCap->isWithinTheCap() => CapAdmission::WithinTheCap,
+            $this->slots->holdsABuildPastTheReviewCap() => CapAdmission::Full,
+            default => CapAdmission::UrgentOnly,
+        };
     }
 
     // Every contender is asked once before any claim, because only its pick tells whether it offers urgent work.
@@ -193,7 +186,7 @@ final readonly class FillBuildSlotHandler
             Claim::Lost === $claim => $walk->without($project),
             Claim::Taken === $claim => [],
             Claim::Outranked === $claim => $walk->contenders,
-            Claim::CapFull === $claim => [],
+            Claim::CapFull === $claim => $this->refusedByTheCap($walk->slot),
             Claim::CapOpened === $claim => $walk->contenders,
         };
     }
@@ -206,7 +199,7 @@ final readonly class FillBuildSlotHandler
 
         while ($this->slots->isFree($walk->slot)) {
             // A source that offers a passed-over task again would loop for ever, so the project offers nothing instead.
-            if (!$task instanceof Task || $passedOver->contains($task->number) || ($walk->isUrgentOnly() && !$task->isUrgent()) || $this->isHeldAtTheLimit($project, $task, $walk)) {
+            if (!$task instanceof Task || $passedOver->contains($task->number) || $walk->refuses($task) || $this->isHeldAtTheLimit($project, $task, $walk)) {
                 return Claim::Lost;
             }
 
@@ -263,19 +256,10 @@ final readonly class FillBuildSlotHandler
             return Claim::Lost;
         }
 
-        $admission = $this->admissionInto($fill->slot);
-        if (CapAdmission::Full === $admission) {
-            return Claim::CapFull;
-        }
-
-        if (CapAdmission::UrgentOnly === $admission && !$task->isUrgent()) {
-            $this->reviewCap->staysFree($fill->slot);
-
-            return Claim::CapFull;
-        }
-
-        if (CapAdmission::WithinTheCap === $admission && $walk->isUrgentOnly()) {
-            return Claim::CapOpened;
+        $admission = $this->admissionNow();
+        $refusal = $admission->refusalOf($task, $walk);
+        if ($refusal instanceof Claim) {
+            return $refusal;
         }
 
         $laneTask = $this->tasks->locked($fill->project, $task->number);
@@ -297,6 +281,17 @@ final readonly class FillBuildSlotHandler
         $this->manager->flush();
 
         return Claim::Taken;
+    }
+
+    // Logged here and not in the claim, because the claim rolls back and the log line is what tells a free slot beside waiting work from a lane with nothing to build.
+    /**
+     * @return list<string>
+     */
+    private function refusedByTheCap(int $slot): array
+    {
+        $this->reviewCap->staysFree($slot);
+
+        return [];
     }
 
     // The clock is read once, so the start is charged to the week whose standing admitted it, also when the clock crosses into the next week between the check and the record. The row's id is what a mark past the cap names.

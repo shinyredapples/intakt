@@ -22,7 +22,7 @@ final readonly class Walk
         private array $firstPicks,
         private array $passedOver,
         private array $heldAtTheLimit,
-        private bool $urgentOnly = false,
+        private CapAdmission $admission = CapAdmission::WithinTheCap,
     ) {
     }
 
@@ -37,14 +37,19 @@ final readonly class Walk
     }
 
     // The contenders stay whole, because a claim that finds the cap open again hands them all to a normal walk.
-    public function urgentOnly(): self
+    public function under(CapAdmission $admission): self
     {
-        return clone($this, ['urgentOnly' => true]);
+        return clone($this, ['admission' => $admission]);
     }
 
     public function isUrgentOnly(): bool
     {
-        return $this->urgentOnly;
+        return CapAdmission::UrgentOnly === $this->admission;
+    }
+
+    public function refuses(Task $task): bool
+    {
+        return $this->isUrgentOnly() && !$task->isUrgent();
     }
 
     public function offersUrgentWork(): bool
@@ -54,7 +59,7 @@ final readonly class Walk
 
     public function nextContender(): ?string
     {
-        return ($this->urgentOnly ? $this->urgentContenders() : $this->urgentFirst())[0] ?? null;
+        return ($this->isUrgentOnly() ? $this->urgentContenders() : $this->urgentFirst())[0] ?? null;
     }
 
     public function firstPickOf(string $project): ?Task

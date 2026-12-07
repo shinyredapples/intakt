@@ -234,6 +234,22 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
         $this->heads()->recordFinished($this->queued($project, $change), new MockClock(self::WEDNESDAY)->now(), 1);
     }
 
+    private function source(int $number, ?Closure $duringThePick = null, TaskPriority $priority = TaskPriority::Normal): WorkSource
+    {
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, PassedOverTasks $passedOver) use ($number, $priority, &$duringThePick): WorkPick {
+            if ($duringThePick instanceof Closure) {
+                $hook = $duringThePick;
+                $duringThePick = null;
+                $hook();
+            }
+
+            return $passedOver->contains($number) ? WorkPick::nothing(NothingPicked::NoTaskReady) : WorkPick::picked(new Task($number, 'Task '.$number, null, null, $priority));
+        });
+
+        return $source;
+    }
+
     private function fill(int $slot, WorkSource $source, int $cap): void
     {
         new FillBuildSlotHandler(
@@ -259,13 +275,6 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
         return $this->connection()->fetchFirstColumn('SELECT l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number');
     }
 
-    // True while a slot holds a live mark of a build past the cap.
-    private function marked(): bool
-    {
-        return new BuildSlots($this->connection())->holdsABuildPastTheReviewCap();
-    }
-
-    // What the release before this change does to a slot: free it and claim a task again, writing a start row with no slot and leaving the mark column alone.
     private function claimAgainAsTheOlderRelease(int $slot): void
     {
         $held = $this->connection()->fetchAssociative('SELECT task, project, branch FROM build_slot WHERE number = ?', [$slot]);
@@ -283,25 +292,14 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
         return (int) $rows;
     }
 
+    private function marked(): bool
+    {
+        return new BuildSlots($this->connection())->holdsABuildPastTheReviewCap();
+    }
+
     private function queue(string $project, string $change): void
     {
         $this->heads()->queue(new PushedHead($project, new ChangeId($change), new CommitId(str_repeat($change, 40))), new MockClock(self::WEDNESDAY)->now());
-    }
-
-    private function source(int $number, ?Closure $duringThePick = null, TaskPriority $priority = TaskPriority::Normal): WorkSource
-    {
-        $source = self::createStub(WorkSource::class);
-        $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, PassedOverTasks $passedOver) use ($number, $priority, &$duringThePick): WorkPick {
-            if ($duringThePick instanceof Closure) {
-                $hook = $duringThePick;
-                $duringThePick = null;
-                $hook();
-            }
-
-            return $passedOver->contains($number) ? WorkPick::nothing(NothingPicked::NoTaskReady) : WorkPick::picked(new Task($number, 'Task '.$number, null, null, $priority));
-        });
-
-        return $source;
     }
 
     /**
