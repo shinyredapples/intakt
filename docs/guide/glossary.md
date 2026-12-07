@@ -39,7 +39,7 @@ The words used across Intakt's guides and dashboard, in plain terms. Each entry 
 | **Head** | the latest commit of a pull request | |
 | **Hold** | a pause that lifts by itself when its reason is gone | [how it works](how-intakt-works.md#when-something-gets-stuck) |
 | **Import map** | the list that tells the browser where each JavaScript module of the dashboard lives (`importmap.php`) | [Symfony in Intakt](symfony-in-intakt.md#waiting-before-taking-a-new-release) |
-| **In-flight limit** | how much finished but not yet merged work may exist, whatever it waits for, before Developers pause; twice the review cap by default | [engine room](the-engine-room.md#queues-who-is-next) |
+| **In-flight limit** | open pull requests a project may have before its new tasks wait; the build slots by default, 0 for none | [engine room](the-engine-room.md#queues-who-is-next) |
 | **Integrity hash** | a fingerprint (sha384) of a module's exact bytes in the import map; the browser refuses a module that does not match it | [Symfony in Intakt](symfony-in-intakt.md#waiting-before-taking-a-new-release) |
 | **Issue / task** | one piece of work; on GitHub it is an issue | [writing a good task](writing-a-good-task.md) |
 | **Job** | one build, one check or one review, in its own container | [containers](containers-and-services.md) |
@@ -86,7 +86,7 @@ The words used across Intakt's guides and dashboard, in plain terms. Each entry 
 | **Specialist reviewer** | a reviewer that joins only when the change calls for it | [how it works](how-intakt-works.md#which-reviewers-look-at-a-change) |
 | **Stale (note)** | a memory note whose code changed since it was written | [project memory](project-memory.md) |
 | **Stand-in** | a cheaper reviewer on an in-between version while the usual reviewer's allowance is tight; the usual reviewer still reviews the final version | [engine room](the-engine-room.md#reviewers-substitutes-and-catch-ups) |
-| **Subscription reviewer** | a reviewer on a Claude or Codex subscription; its approval counts only when it read the change: inside Intakt through its round's read-only server, which its call received (a Claude one must also report it connected); a Claude one in a review job from its read-only copy, as its tool reports; otherwise the approval becomes blocked | [safety](why-the-ai-cant-wreck-your-project.md#a-reviewer-on-a-claude-or-codex-subscription) |
+| **Subscription reviewer** | a reviewer on a Claude or Codex subscription; its approval counts only when it read the change: inside Intakt through its round's read-only server (a Claude one must report it connected); a Claude one in a review job from its read-only copy; a Codex one there by citing a changed line; else it is blocked | [safety](why-the-ai-cant-wreck-your-project.md#a-reviewer-on-a-claude-or-codex-subscription) |
 | **Substitute** | a reviewer on another model (any company) for one no account can serve now (over its limit, or router provider paused); a catch-up is recorded as owed, running it planned. A pinned same-model fallback is none, owes none | [engine room](the-engine-room.md#reviewers-substitutes-and-catch-ups) |
 | **Take-over** | a label that hands Intakt an issue or pull request it did not create (planned) | [steering](steering-intakt.md#taking-an-item-over-by-hand-and-giving-it-back) |
 | **Tech lead** | the AI agent that checks a task against the Definition of Ready, and sizes, splits and plans it (formerly the sizer, triage and the planner) | [writing a good task](writing-a-good-task.md#definition-of-ready) |

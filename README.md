@@ -1,5 +1,3 @@
-> **Judging the Symfony AI & MCP Hackathon?** Use the tested submission, release [v0.4.1](https://github.com/shinyredapples/intakt/releases/tag/v0.4.1): the first install under [Five-minute start](#five-minute-start).
-
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/intakt-lockup-dark.svg">
@@ -22,26 +20,19 @@ AI code review by a panel from different AI labs. A finding whose quoted code is
 
 ## Five-minute start
 
-The hackathon submission, tested on both paths (release v0.4.1):
-
-```
-git clone --branch v0.4.1 https://github.com/shinyredapples/intakt.git && cd intakt
-docker compose up -d --wait
-```
-
-The latest, with everything built after the deadline (main):
-
 <!-- install-check: the daily install check runs the commands of the code block right below this comment -->
 ```
 git clone https://github.com/shinyredapples/intakt.git && cd intakt
 docker compose up -d --wait
 ```
 
-No key? Open http://localhost:7781/demo (or **See a real review** on http://localhost:7781/setup?step=5) and press **Play the demo run**: the recording of a real review of the sample change plays onto the dashboard without calling any model ([details](docs/reference/user-manual.md#playing-the-demo-run-in-the-dashboard)). The dashboard has no login, so it answers only `http://localhost:7781` on the machine that runs it; from another device, open an SSH tunnel first ([how](docs/user/08-when-something-goes-wrong.md#the-dashboard-says-open-the-dashboard-on-localhost)).
+No key? Open http://localhost:7781/demo (or **See a real review** on http://localhost:7781/setup?step=5) and press **Play the demo run**: the recording of a real review of the sample change plays onto the dashboard without calling any model ([details](docs/reference/user-manual.md#playing-the-demo-run-in-the-dashboard)). The dashboard has no login, so by default it answers only `http://localhost:7781` on the machine that runs it; from another device, open an SSH tunnel first ([how](docs/user/08-when-something-goes-wrong.md#the-dashboard-says-open-the-dashboard-on-localhost)), or list the name of a reverse proxy on your own network in `DASHBOARD_HOSTS` ([how](docs/reference/user-manual.md#behind-a-reverse-proxy)).
 
 With your agent: the clone's `.mcp.json` connects Claude Code. The review is live, so it needs a key first (see *With a key* below). Run `docker compose exec intakt php bin/console intakt:sample:show /app/var/data/sample-repository`. It prints, among other lines, `Connect an MCP client: claude mcp add --transport http intakt http://localhost:7781/mcp/owner --header "Authorization: Bearer <token>"`. Run `export INTAKT_MCP_TOKEN=<token>` with the token after `Bearer` in that line (or run the printed `claude mcp add` line instead), then start `claude` in the clone, approve the `intakt` MCP server when Claude Code asks, install the [skill](skills/intakt-review/README.md) and say *intakt review the demo* ([details](docs/reference/mcp.md)).
 
 With a key: on http://localhost:7781/setup?step=3, the setup wizard's **AI account** step, paste one provider key or Hugging Face token, press **Keep the key**, run `docker compose restart intakt`, then press **Start the first review** on step 5 ([Hugging Face details](docs/reference/user-manual.md#running-the-demo-on-a-hugging-face-token)). Or from the terminal: `docker compose exec intakt php bin/console intakt:demo` prints the verdict ([read it](docs/reference/user-manual.md#reading-a-verdict)). Calls are billed to the key's owner. The [demo walkthrough](docs/guide/demo-walkthrough.md) retells the run in plain words; [the review flow](docs/architecture/review-flow.md) draws it inside.
+
+If the AI provider is busy (it rate-limited the demo review), `intakt:demo` prints only one error message instead of the verdict and exits with code 1; try again in a few minutes or add a key for another provider.
 
 Without Docker or a key: `composer install`, then `bin/check` runs the quality gates every change passes (one JSON line per gate; with `--reuse`, an unchanged tree that passed reuses that pass and runs only the audit again, unless the tree is too large to be noted), `bin/check --journeys` the user journeys ([what they cover](docs/guide/checking-the-whole-product.md)) and `bin/console about` boots the app on SQLite.
 
@@ -82,11 +73,10 @@ Building Intakt led to 11 pull requests of its own, fixing 12 bugs, merged upstr
 
 ## Documentation
 
-- [For judges](docs/judges.md): from clone to a played review in a few minutes, and the code behind each promise.
 - [Intakt in plain words](docs/guide/README.md): friendly guides with diagrams, from the big picture to troubleshooting.
 - [User guide](docs/user/README.md): a developer's day with Intakt in nine short chapters; the [complete reference](docs/reference/user-manual.md) for owners and [technical pages](docs/architecture/README.md) for how it works and how it is built; [design](docs/design/README.md): what Intakt does and why.
-- [The hackathon](docs/hackathon.md): the first release, what was planned, achieved and comes next; [video](docs/video.md), [spec](docs/spec.md), [plan](docs/plan.md).
 - [Showcase](docs/showcase/README.md), [journey](docs/journey.md) and [highlights](https://shinyredapples.github.io/intakt/highlights/) (built from [`docs/highlights.d/`](docs/highlights.d/)): this repository built by an AI loop, in figures.
+- Started for the Symfony AI & MCP Hackathon (November 2026): [what was planned, built and comes next](docs/hackathon.md); [video](docs/video.md), [spec](docs/spec.md), [plan](docs/plan.md).
 - [Contributing](CONTRIBUTING.md) (and [how your issue or pull request is handled](CONTRIBUTING.md#how-your-issue-or-pull-request-is-handled)), [AGENTS.md](AGENTS.md), [why the AI can't wreck your project](docs/guide/why-the-ai-cant-wreck-your-project.md) and [releases](https://github.com/shinyredapples/intakt/releases) ([how a release is cut](docs/releasing.md)).
 
 ## License

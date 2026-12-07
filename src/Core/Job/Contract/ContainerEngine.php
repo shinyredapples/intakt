@@ -25,10 +25,19 @@ final readonly class ContainerEngine
      */
     public function isConfigured(): bool
     {
+        if ($this->isLeftEmpty()) {
+            return false;
+        }
+
         return match ($this->configured) {
-            null, '' => false,
             self::DOCKER => true,
             default => throw new InvalidArgumentException(sprintf('%s is "%s"; leave it empty for an install without a container engine, or set it to %s.', self::VARIABLE, $this->configured, self::DOCKER)),
         };
+    }
+
+    // Never throws, so a reader that only reports the install (the review output) does not fail on a value the review already refused.
+    public function isLeftEmpty(): bool
+    {
+        return null === $this->configured || '' === $this->configured;
     }
 }

@@ -59,6 +59,9 @@ final readonly class SymfonyAiVendor implements Vendor
     // Kept free beside a job's own limit, because cloning the head and the work before and after the job take time too.
     private const int JOB_SETUP_SECONDS = 300;
 
+    // The one switch for where a subscription CLI reviews, when the install has a container engine; Codex is here only together with the citation rule of jobReadOrRefused(), because its job reads no file its events show. An API-key provider has no CLI in the review image.
+    private const array ROUTED_TO_JOBS = [Provider::ClaudeCode, Provider::Codex];
+
     public function __construct(
         private TierInvoker $tiers,
         private TierResolver $resolver,
@@ -143,7 +146,7 @@ final readonly class SymfonyAiVendor implements Vendor
     {
         $job = $request->job;
         if ($job instanceof JobReview && $this->runsInAJob($answering, $request)) {
-            return $this->jobVerdictOn($reservation, fn (): JobVerdict => $job->answerTo($request, $answering));
+            return $this->jobVerdictOn($answering, $reservation, fn (): JobVerdict => $job->answerTo($request, $answering));
         }
 
         try {
@@ -181,10 +184,9 @@ final readonly class SymfonyAiVendor implements Vendor
         return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $request->agentSession, $job->within($seconds));
     }
 
-    // Only Claude Code, because the job's Codex has no tool that reads a file, so every approval of it would be unread, and an API-key provider has no CLI in the review image.
     private function runsInAJob(ResolvedModel $answering, ReviewRequest $request): bool
     {
-        return $request->job instanceof JobReview && Provider::ClaudeCode === $answering->provider;
+        return $request->job instanceof JobReview && in_array($answering->provider, self::ROUTED_TO_JOBS, true);
     }
 
     // Null when a job would have no time of its own; a review outside a job is never short of time here.
@@ -308,7 +310,7 @@ final readonly class SymfonyAiVendor implements Vendor
     /**
      * @param Closure(): JobVerdict $review
      */
-    private function jobVerdictOn(UsageReservation $reservation, Closure $review): Verdict
+    private function jobVerdictOn(ResolvedModel $answering, UsageReservation $reservation, Closure $review): Verdict
     {
         try {
             $answer = $review();
@@ -325,7 +327,7 @@ final readonly class SymfonyAiVendor implements Vendor
             $this->usage->settleReported($reservation, $answer->usage, $answer->account);
         }
 
-        return $this->jobReadOrRefused($answer, $this->namingAFinding($answer->verdict()));
+        return $this->jobReadOrRefused($answering, $answer, $this->namingAFinding($answer->verdict()));
     }
 
     // Only a subscription CLI in the app's own process is given the review server, because every other provider reaches it through the reviewer's own toolbox and a review job's CLI reads its checkout directly; the judge reads no repository.
@@ -382,10 +384,10 @@ final readonly class SymfonyAiVendor implements Vendor
         return $verdict->withholdsApprovalWithoutFinding() ? throw ChangesWithoutFindings::fromTheReviewer() : $verdict;
     }
 
-    // Decided here in plain code like readOrRefused(), because a mounted checkout is no read: the approve counts only when the job CLI's own events show a file of the checkout read.
-    private function jobReadOrRefused(JobVerdict $answer, Verdict $verdict): Verdict
+    // Decided in plain code like readOrRefused(), because a mounted checkout is no read: a Claude Code job's approve counts only when its CLI's own events show a file of the checkout read, a Codex job's only when its typed citations name a line the diff in its prompt adds (JobVerdict::counted()).
+    private function jobReadOrRefused(ResolvedModel $answering, JobVerdict $answer, Verdict $verdict): Verdict
     {
-        return !$verdict->mayCountAsApproval() || $answer->readTheCheckout ? $verdict : Verdict::unreadApproval();
+        return $answer->counted($verdict, $answering->provider);
     }
 
     private function judgementOn(ResolvedModel $answering, UsageReservation $reservation, JudgeRequest $request): Judgement

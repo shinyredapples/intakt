@@ -10,12 +10,16 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Domain\HeadLook;
+use Intakt\Core\Lanes\Domain\MissedCiStart;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewCap;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
+use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
+use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\NoRunsLook;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
@@ -28,6 +32,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Lanes\UseCase\HandleMissedCiStart\RecordedPullRequest;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -48,6 +53,9 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(HeadWait::class)]
 #[UsesClass(ReviewCapAdmission::class)]
 #[UsesClass(ReviewCap::class)]
+#[UsesClass(HandleMissedCiStart::class)]
+#[UsesClass(NoRunsLook::class)]
+#[UsesClass(MissedCiStart::class)]
 final class LookAtQueuedHeadTest extends KernelTestCase
 {
     // The recorded GitHub answers' head, because the mapping keeps only the runs of the head it was asked about.
@@ -55,14 +63,15 @@ final class LookAtQueuedHeadTest extends KernelTestCase
 
     private MockClock $clock;
 
-    public function testAPendingHeadGoesBackToItsQueueWithALookAgainTimeAndHoldsNothing(): void
+    public function testAPendingHeadStaysInItsQueueWithItsLookAgainTimeAndHoldsNothing(): void
     {
         $this->queue();
+        $this->clock->sleep(60);
 
         $look = $this->lookWith($this->recorded('runs_in_progress.json'))($this->queued());
 
         $queued = $this->queued();
-        self::assertSame([HeadLook::Pending, '10:00:30', '10:00:00'], [$look, $queued->lookAgainAt->format('H:i:s'), $queued->pendingSince?->format('H:i:s')]);
+        self::assertSame([HeadLook::Pending, '10:00:00', '10:01:00'], [$look, $queued->lookAgainAt->format('H:i:s'), $queued->pendingSince?->format('H:i:s')]);
         self::assertSame([0, 0], [$this->rowsIn('build_slot'), $this->rowsIn('lane_task')], 'A pending head takes no slot and starts no lane task.');
         self::assertTrue($this->heads()->takeForReview($queued), 'The pending head is still queued, not taken.');
     }
@@ -74,13 +83,13 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         self::assertSame(HeadLook::Pending, $this->lookWith($this->answering(CiRunState::Queued))($this->queued()));
     }
 
-    public function testAnUnreplacedCancelledRunIsPendingAndLooksAgain(): void
+    public function testAnUnreplacedCancelledRunIsPending(): void
     {
         $this->queue();
 
         $look = $this->lookWith($this->recorded('runs_cancelled.json'))($this->queued());
 
-        self::assertSame([HeadLook::Pending, '10:00:30', '10:00:00'], [$look, $this->queued()->lookAgainAt->format('H:i:s'), $this->queued()->pendingSince?->format('H:i:s')]);
+        self::assertSame([HeadLook::Pending, '10:00:00', '10:00:00'], [$look, $this->queued()->lookAgainAt->format('H:i:s'), $this->queued()->pendingSince?->format('H:i:s')]);
     }
 
     public function testAQueuedRunThatANewerGreenRunOfTheSameOriginReplacedHoldsTheHeadNoLonger(): void
@@ -92,7 +101,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         self::assertSame([HeadLook::Finished, null], [$look, $this->queued()->pendingSince]);
     }
 
-    public function testAHeadWithoutRunsGetsALookAgainTimeAndNoPendingSinceAlsoThirtyMinutesLater(): void
+    public function testAHeadWithoutRunsKeepsItsLookAgainTimeAndGetsNoPendingSinceAlsoThirtyMinutesLater(): void
     {
         $this->queue();
         $look = $this->lookWith($this->answering())($this->queued());
@@ -101,7 +110,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         $later = $this->lookWith($this->answering())($this->queued());
 
         $queued = $this->queued();
-        self::assertSame([HeadLook::NoRuns, HeadLook::NoRuns, '10:30:30', null], [$look, $later, $queued->lookAgainAt->format('H:i:s'), $queued->pendingSince]);
+        self::assertSame([HeadLook::NoRuns, HeadLook::NoRuns, '10:00:00', null], [$look, $later, $queued->lookAgainAt->format('H:i:s'), $queued->pendingSince]);
     }
 
     // Both turns read the row before either wrote, because that is the order in which a failed read could clear the other turn's pending read.
@@ -116,7 +125,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         $look = $this->lookWith($this->failing())($readByB);
 
         $queued = $this->queued();
-        self::assertSame([HeadLook::Unread, '10:00:00', '10:01:30'], [$look, $queued->pendingSince?->format('H:i:s'), $queued->lookAgainAt->format('H:i:s')]);
+        self::assertSame([HeadLook::Unread, '10:00:00', '10:00:00'], [$look, $queued->pendingSince?->format('H:i:s'), $queued->lookAgainAt->format('H:i:s')]);
     }
 
     public function testAFailedCiReadOfAFreshHeadLeavesPendingSinceEmpty(): void
@@ -125,7 +134,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
 
         $this->lookWith($this->failing())($this->queued());
 
-        self::assertSame(['10:00:30', null], [$this->queued()->lookAgainAt->format('H:i:s'), $this->queued()->pendingSince]);
+        self::assertSame(['10:00:00', null], [$this->queued()->lookAgainAt->format('H:i:s'), $this->queued()->pendingSince]);
     }
 
     public function testAnAnswerAboutAnotherHeadCountsAsNoRead(): void
@@ -180,7 +189,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
 
         $this->lookWith($this->answering(CiRunState::Failed))($this->queued());
 
-        self::assertTrue(new ReviewCapAdmission($this->heads(), 1, new NullLogger())->admitsABuildInto(1));
+        self::assertTrue(new ReviewCapAdmission($this->heads(), 1, new NullLogger())->isWithinTheCap());
     }
 
     public function testALookThatFindsCiFailedRecordsNoFinishedCiAndNoLookAgainTime(): void
@@ -201,12 +210,12 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         $look = $this->lookWith($this->answeringInTurn([$green], [$green, $red]));
         $admission = new ReviewCapAdmission($this->heads(), 1, new NullLogger());
         $first = $look($this->queued());
-        $refused = !$admission->admitsABuildInto(1);
+        $refused = !$admission->isWithinTheCap();
 
         $second = $look($this->queued());
 
         self::assertSame([HeadLook::Finished, true, HeadLook::Failed, null, [HeadWait::ForCi]], [$first, $refused, $second, $this->queued()->ciFinishedAt, $this->heads()->waits()]);
-        self::assertTrue($admission->admitsABuildInto(1));
+        self::assertTrue($admission->isWithinTheCap());
     }
 
     public function testAGreenHeadWhoseLaterLookFindsARunningRerunKeepsHoldingTheReviewCap(): void
@@ -266,7 +275,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         $look = $older($this->queued());
 
         self::assertSame([HeadLook::Failed, '10:00:01', [HeadWait::ForReviewer]], [$look, $this->queued()->ciFinishedAt?->format('H:i:s'), $this->heads()->waits()]);
-        self::assertFalse(new ReviewCapAdmission($this->heads(), 1, new NullLogger())->admitsABuildInto(1));
+        self::assertFalse(new ReviewCapAdmission($this->heads(), 1, new NullLogger())->isWithinTheCap());
     }
 
     // Another check's unchanged run is in both reads, because a newest-run order key would let it hide which read is newer.
@@ -349,7 +358,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
 
     private function lookWith(HeadChecks $forge): LookAtQueuedHead
     {
-        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger());
+        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(new RecordedPullRequest(), $this->heads(), self::createStub(Ledger::class), new NullLogger()));
     }
 
     // A second later, so the newer look's finished moment shows which look set the mark; the order itself comes from the looks' numbers.

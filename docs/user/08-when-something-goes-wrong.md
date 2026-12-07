@@ -4,7 +4,7 @@
 
 ## A review that will not finish
 
-It is Friday afternoon. A review started half an hour ago, and one reviewer still shows as running. This chapter lists common surprises: what you see, why, and what to do.
+It is Friday afternoon. A review started half an hour ago, and one reviewer still shows as running. This chapter lists common surprises.
 
 ## First steps
 
@@ -18,12 +18,12 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 - **What you see:** a task has no pull request, or its pull request is not merged.
 - **Why:** each such outcome records a cause: `no_progress` or `ceiling` (over its allowance), `failed_checks` (a refused bundle, a failed check, or a bug fix without a working regression test), `conflict` (with main), `question`, `review_cycles` (all rework runs used) or `protected_paths` (waits for the owner). A failed clone, a mirror failure or a refused push records none.
-- **What to do:** a task out of rework runs gets the label `intakt:needs-you`, one comment and a **You** item with its cause. Else run `php bin/console intakt:ledger:events` and read `cause` in the failed step's `build_step_ended` row, the `asked` build step before `task_parked`, `task_needs_person` or `owner_asked`.
+- **What to do:** a task out of rework runs gets a **You** item with its cause, noting the label `intakt:needs-you` and comment once written. Else run `php bin/console intakt:ledger:events` and read `cause` in the failed `build_step_ended` row, the `asked` step before `task_parked`, `task_needs_person` or `owner_asked`.
 
 ## Intakt stops at start with "not a log level"
 
 - **What you see:** Intakt does not start; the output says "INTAKT_LOG_LEVEL is set to a value that is not a log level: use one of emergency, alert, critical, error, warning, notice, info, debug."
-- **Why:** `INTAKT_LOG_LEVEL` holds something other than one of those levels in lower case, or is empty. The message does not repeat the value, so a key set there by mistake is not printed.
+- **Why:** `INTAKT_LOG_LEVEL` holds something other than one of those levels in lower case, or is empty. The message omits the value, so a key set there by mistake is not printed.
 - **What to do:** set `INTAKT_LOG_LEVEL` to one of the listed levels (`warning` is the usual one, `info` shows more), or remove it from `.env.local` and your environment to get `warning`, then start Intakt again.
 
 ## The setup wizard says no provider has a key
@@ -41,13 +41,13 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 ## A reviewer reads Blocked
 
 - **What you see:** **Blocked** beside a reviewer, with a reason such as "Every provider of the tier is out: anthropic for 300 s."
-- **Why:** every account of that provider is cooling down after a rate limit, and the tier has no substitute.
-- **What to do:** wait for the time it names, or add a second account or a substitute ([chapter 7](07-keys-providers-and-costs.md)).
+- **Why:** every account of that provider cools down after a rate limit or failed calls, and the tier has no substitute.
+- **What to do:** wait, or add a second account or a substitute ([chapter 7](07-keys-providers-and-costs.md)). The demo instead fails at once: "The AI provider is busy", exit 1.
 
 ## A reviewer reads Failed
 
 - **What you see:** **Failed** with a plain reason, such as "stopped at its output limit" or "the model endpoint could not be reached".
-- **Why:** no usable verdict came, even after one more try (a failed or timed-out review job gets none). A failed reviewer never counts as an approval.
+- **Why:** no usable verdict came, even after one more try (an unreadable answer, say); a timed-out review job fails at once, even offline. It never approves.
 - **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
 
 ## The network is down
@@ -117,7 +117,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 ## The dashboard says "Open the dashboard on localhost"
 
-On another device, the server's address shows a page telling you to open the dashboard on localhost. Nothing is broken: the dashboard has no login, so it answers only `http://localhost:7781` (or your `DASHBOARD_PORT`) on its own machine, because any other address could let a web page you visit act for you.
+On another device, the server's address shows a page asking you to open the dashboard on localhost. The dashboard has no login, so by default it answers only `http://localhost:7781` (or your `DASHBOARD_PORT`) on its machine: another address could let a page you visit act for you ([adding a name](../reference/user-manual.md#behind-a-reverse-proxy)).
 
 1. On the machine that runs Intakt, open `http://localhost:7781`.
 2. From another device, open a tunnel first: `ssh -L 7781:localhost:7781 you@your-server`.
@@ -125,11 +125,11 @@ On another device, the server's address shows a page telling you to open the das
 
 With another published port, say 8080, use it in all three places: `http://localhost:8080` and `ssh -L 8080:localhost:8080 you@your-server`.
 
-## A button says "Connecting to live updates…"
+## The page waits for live updates
 
-- **What you see:** a button stays disabled with that line below it, and after a few seconds "No live connection, so this waits."
-- **Why:** the page has no live connection to Intakt, and actions wait for it.
-- **What to do:** open the dashboard on `http://localhost:7781` (or your published port) as above, then reload the page.
+- **What you see:** a held button notes "Connecting to live updates…", then "No live connection, so this waits."; or a red line "Live updates can't connect."
+- **Why:** the page has no live connection.
+- **What to do:** follow it, then reload: open `http://localhost:7781`, or set `MERCURE_PUBLIC_URL` as it says and restart Intakt.
 
 ## The demo run did not play
 

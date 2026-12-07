@@ -104,7 +104,7 @@ Plan task T21, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
   - `tests/Core/Dashboard/UseCase/ProjectFilterLiveUpdatesTest.php` (the application's command bus queues `RoundOpened` on the `async` transport and `PublishProjectFilter` handles it; the pushed options target the page's select and equal the options of a page loaded after it).
   - `RunReviewRoundTest` (`RoundOpened` names the round and its project, and is dispatched before any reviewer message).
   - `tests/Core/Review/UseCase/RunReviewRound/DoctrineQueueTest.php` (`RoundOpened` is queued with the reviewer messages and ahead of them, and not at all when a reviewer message cannot be queued or an enclosing transaction rolls back).
-  - `ShellLiveUpdatesTest.php` (each list page has one private stream source for the shell topic and the import map, in `.main` and not as a cell of the shell grid, renders its rows while no hub runs, an event on the shell topic is private and matches what the page listens to).
+  - `ShellLiveUpdatesTest.php` (each list page has one private stream source for the shell topic and the import map, in `.main` and not as a cell of the shell grid, renders its rows while no hub runs, an event on the shell topic is private and matches what the page listens to, and on `localhost` with no setting the `mercure_access_token` cookie has no `Secure` flag and no `Domain`).
   - Also: a list page opened after a review page grants exactly the shell, Waiting on you and History topics and the round and project patterns.
   - `HistoryPageLiveUpdatesTest.php` (the application lists `PublishHistoryRow` for `LedgerEventAppended`; an appended event changes an open History page, and fills an empty one, to the rows a reload shows; a pushed reviewer's row takes its round's project as a reload does; while the hub refuses every connection, each publication is logged by `MercureLiveUpdates` and the page still lists its stored rows and its stream source).
   - Also: a page that read no row subscribes with `last_event_id=earliest`, one that read rows after the newest row's update id; one private source for the shell and History topics; every page grants the History topic, and another page subscribes without a cursor.
@@ -133,4 +133,44 @@ Plan task T21, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
   - Also: a return to an earlier board whose entry the pool could not delete is held back 59 seconds after that entry was written and pushed after 60, and an unchanged board is pushed again once its entry has expired.
   - `LiveBoardHeadlineOnSqliteTest` reads the board from a `DoctrineLedger` on SQLite and counts the posts to a `MockHttpClient` hub: one for two triggers over an unchanged ledger, two when a reviewer started between them. A board without live updates shows the current line and no stream source.
   - `JudgeRoundTest` (round state, a reviewer message delivered again after the judge).
-  - On a running instance, the step "read the judged content without a reload" of `tests/Journeys/LiveReviewProgressJourneyTest.php` applies the round's recorded updates to the review page opened before the judge (`tests/Journeys/Support/StreamedPage`) and reads there the judge's call, the findings, the round's tokens and the header totals a fresh load shows, with no text asking for a reload ([Journeys](journeys.md)).
+  - On a running instance, the step "read the judged content without a reload" of `tests/Journeys/LiveReviewProgressJourneyTest.php` applies the round's recorded updates to the review page opened before the judge (`tests/Journeys/Support/StreamedPage`) and reads there the judge's call, the findings, the round's tokens and the header totals a fresh load shows, with no shown text asking for a reload ([Journeys](journeys.md)).
+
+### Behind a reverse proxy
+
+A browser on another machine can reach the dashboard through a reverse proxy under the proxy's own host name, over plain http on the owner's network (#4531, part 1 of #4489). Nothing in the code knows the proxy product: the configuration is three things, and the default install (`http://localhost:7781`, no setting) needs none of them.
+
+- **`DASHBOARD_HOSTS`:** the extra addresses the dashboard answers, comma-separated, each written as the browser writes it in the address bar: `intakt.lan` for a proxy on port 80, `intakt.lan:8080` for another port (an entry with the scheme's default port written out, `intakt.lan:80`, matches too). Empty by default (`.env`), so only the loopback names on `DASHBOARD_PORT` are accepted.
+- **`MERCURE_PUBLIC_URL`:** the hub address the browser subscribes at, on the same name: `http://intakt.lan/.well-known/mercure`. `MERCURE_URL` stays on `localhost`, because only the app inside the container publishes there.
+- **The proxy:** it forwards every path to the container's port with the `Host` header it received unchanged, and passes `/.well-known/mercure` through as a stream (no buffering, no compression, no read timeout that ends an open event stream).
+
+Why the `Host` must stay unchanged: the Mercure bundle (`Authorization::createCookie()`) gives the subscriber cookie to the host the page was asked for, and refuses with `Unable to create authorization cookie for a hub on the different second-level domain` when that host is `localhost` and `MERCURE_PUBLIC_URL` names `intakt.lan`. `LivePageRendering` then renders the page without live updates, so it never connects, and with the mismatch words below. A proxy that rewrites `Host` to `localhost:7781` therefore cannot work.
+
+The cookie needs no change for plain http (re-tested for #4531). Asked for as `intakt.lan` with `MERCURE_PUBLIC_URL` on that name, the page sets `mercure_access_token` with no `Domain` (the host only), path `/.well-known/mercure`, `HttpOnly`, `SameSite=Strict` and no `Secure` flag, because the bundle sets `Secure` only for an `https` hub address.
+
+The cookie name stays prefix-less (`cookie_name` in the `Caddyfile` and `config/packages/mercure.yaml`), because a `__Secure-` cookie is refused over plain http, on localhost and on a listed name alike. The hub checks no `Host`: its site block answers the port under any name.
+
+`Dashboard\Infrastructure\DashboardHost` is the one home of the name rule. `isNamedBy()` accepts the loopback names on `DASHBOARD_PORT`, or a `Request::getHttpHost()` equal to a listed entry (trimmed, lowercased). For an entry that writes the scheme's default port, `getHost()` and `getPort()` joined by `:` are compared too.
+
+`isOriginOf()` judges a write. No `Origin` header leaves it to the CSRF token. Otherwise the `Origin` must be a bare `http` or `https` origin whose scheme, host and port (the scheme's default port left off) equal the request's `getSchemeAndHttpHost()`, on a request `isNamedBy()` accepts. The scheme counts, so `https://intakt.lan` is refused on a dashboard asked for over `http://intakt.lan`.
+
+`Dashboard\Infrastructure\RefuseForeignOrigin` is a `kernel.request` listener (`#[AsEventListener]`, after routing) on every dashboard route (`DashboardRoutes::PREFIX`) with a method that is not safe (`Request::isMethodSafe()`): when `isOriginOf()` says no, it answers `403` in plain text, `This change was sent from another address than the dashboard, so it was refused.`, before the controller runs. An opaque `Origin: null` is refused too.
+
+When the page subscribes at a hub whose `URL.host` differs from its own (a different host name or a different port is enough) and that hub fails on its first connection and on one more try (an error, or no answer after three countdowns), the reconnecting line says so in words once, naming `MERCURE_PUBLIC_URL`, and stops retrying (#4532, part 2 of #4489; see the Dashboard page's connection state).
+
+The browser decides this, from the page's address and the stream's, because a proxy may rewrite what the server sees.
+
+When the cookie is refused as above, there is no stream for the browser to judge: when the failure's chain holds the bundle's `RuntimeException`, `LivePageRendering`'s fallback compares `Request::getHost()` with the host name of the hub's public URL (`HubInterface::getPublicUrl()`) by the bundle's cookie domain rule. When they share no domain, it passes `hub_mismatch` (`page`, `hub`, `setting`) to `base.html.twig`, which renders the static mismatch line shown in the content.
+
+Both names are compared lowercased, and the hub's name as written in `MERCURE_PUBLIC_URL` (`parse_url()`, as the bundle reads it), not converted to ASCII, because the bundle decides on that form: a hub with non-ASCII letters shares no domain with its punycode sibling there.
+
+Not built here: the user guide chapter and an end-to-end test behind a second web server (part 3). No `TRUSTED_PROXIES` or `X-Forwarded-*` header is read, so a proxy that ends https in front of the plain http container is not covered: the request reaches the dashboard as http, and `isOriginOf()` refuses the `https` `Origin` of its writes.
+
+Tests:
+
+- `DashboardHostTest`: listed names, ports, an entry with the default port, letter case, own and foreign origins, another scheme on the same name.
+- `LiveUpdatesBehindAProxyOnSqliteTest` (group `persistence`, through the kernel with the Doctrine ledger on SQLite): the stored project and the public hub's stream on `intakt.lan`, the cookie's flags, `400` for an unlisted name, `403` for a write from another site or from `https://intakt.lan`, the form check for one from `http://intakt.lan`.
+- `RefuseForeignOriginTest`: a `POST /demo` with a foreign `Origin` gets `403`; one from the dashboard's own address or without `Origin` reaches the form check.
+- `LiveUpdatesBehindAProxyTest`: with `DASHBOARD_HOSTS` and `MERCURE_PUBLIC_URL` on `intakt.lan`, the page answers that `Host` with its stream on the public hub and the cookie's flags as above; an unlisted name still gets `400`.
+- `ShellLiveUpdatesTest`: the cookie on `localhost` with no setting.
+- `LiveUpdatesOnAProxyWithTheDefaultHubTest`: a page on `intakt.lan` (and `intakt.lan:8080`) with the default hub has no stream and shows the mismatch words with the address to set; a page on `localhost:7781` shows none.
+- `LiveUpdatesOnASiblingHubHostTest`: a page on `board.example.test` subscribes at a hub on `hub.example.test`, also written in capitals; a page on `board.xn--bcher-kva.test` with a hub on `hub.bücher.test` shows the mismatch words; without a signing key it shows no mismatch words, neither for that hub nor for one on `localhost`.

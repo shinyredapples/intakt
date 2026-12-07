@@ -58,7 +58,6 @@
                             "fixable_by": {
                                 "type": "string",
                                 "enum": [
-                                    "builder",
                                     "developer",
                                     "owner"
                                 ]

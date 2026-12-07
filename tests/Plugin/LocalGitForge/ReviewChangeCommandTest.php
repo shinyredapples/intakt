@@ -8,6 +8,7 @@ use Closure;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Contract\Cost;
+use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Review\Contract\BlockReasons;
 use Intakt\Core\Review\Contract\ChangeReview;
 use Intakt\Core\Review\Contract\ChangeReviewRequest;
@@ -368,7 +369,7 @@ final class ReviewChangeCommandTest extends TestCase
 
     private function report(): ReviewReport
     {
-        return new ReviewReport(StoredSerializerFactory::create());
+        return new ReviewReport(StoredSerializerFactory::create(), new ContainerEngine(null));
     }
 
     private function outcome(Decision $decision): ChangeReview

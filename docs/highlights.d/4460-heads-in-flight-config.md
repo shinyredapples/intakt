@@ -1,0 +1,2 @@
+## Symfony components
+| Config tree for the in-flight limit | each project's `heads_in_flight` is validated under a fixed key by its own `TreeBuilder` (a `variableNode` with a `validate()` rule that refuses anything but a whole number of 0 or more), so a negative limit stops the boot with a message naming the key, and an unset one is left to the build slots | done | T56 (#338, part #4460), `src/Core/Lanes/Infrastructure/HeadsInFlightConfiguration.php` |

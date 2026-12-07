@@ -15,6 +15,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
+use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\Mercure\Jwt\StaticTokenProvider;
 use Symfony\Component\Mercure\MockHub;
 use Symfony\Component\Mercure\Update;
@@ -53,6 +54,16 @@ final class ShellLiveUpdatesTest extends DashboardPageTestCase
         self::assertStringContainsString('match='.rawurlencode(DashboardTopics::SHELL), (string) $source->attr('src'));
         self::assertStringContainsString('<script type="importmap"', (string) $this->browser->getResponse()->getContent());
         self::assertNotEmpty($this->browser->getResponse()->headers->getCookies());
+    }
+
+    public function testTheAccessCookieOnLocalhostIsPrefixLessWithoutTheSecureFlagWithNoSetting(): void
+    {
+        $this->browser->request('GET', '/projects');
+
+        $access = array_find($this->browser->getResponse()->headers->getCookies(), static fn (Cookie $cookie): bool => 'mercure_access_token' === $cookie->getName());
+        self::assertInstanceOf(Cookie::class, $access);
+        self::assertFalse($access->isSecure());
+        self::assertNull($access->getDomain());
     }
 
     #[DataProvider('pages')]

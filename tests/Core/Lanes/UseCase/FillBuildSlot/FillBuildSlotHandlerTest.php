@@ -10,6 +10,7 @@ use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\BuildStart;
@@ -29,6 +30,7 @@ use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\RolledBackClaim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\SlotStillOutranked;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Walk;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
@@ -257,8 +259,9 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     // Slot 32768, because it is the first number a small integer column refuses on PostgreSQL and the configuration sets no such limit.
     public function testASlotNumberedAboveASmallIntegerTakesATask(): void
     {
+        $source = $this->source($this->tasksNumbered(7));
         $handler = new FillBuildSlotHandler(
-            $this->source($this->tasksNumbered(7)),
+            $source,
             $this->slots(),
             $this->tasks(),
             $this->starts(),
@@ -268,6 +271,8 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             ['demo' => 100],
             new MockClock($this->utc(self::WEDNESDAY)),
             $this->reviewCap(),
+            HeadsInFlightChecks::off($source, ['demo' => 100]),
+            new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
         );
 
         $handler(new FillBuildSlot('demo', 32768));
@@ -723,6 +728,8 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             $shares,
             $clock,
             $this->reviewCap(),
+            HeadsInFlightChecks::off($source, $shares),
+            new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
         );
     }
 

@@ -6,22 +6,19 @@ namespace Intakt\Core\Lanes\Domain;
 
 final readonly class HeadsInFlightLimit
 {
+    public const int OFF = 0;
+
     public function __construct(
         public int $heads,
     ) {
-        if ($heads < 1) {
-            throw HeadsInFlightLimitMustBePositive::given($heads);
+        if ($heads < self::OFF) {
+            throw HeadsInFlightLimitMustNotBeNegative::given($heads);
         }
     }
 
-    // Heads waiting for CI or landing still conflict with main and use CI, but they leave the reviewer free, so the limit sits above the cap.
-    public static function twiceThe(ReviewCap $cap): self
+    public function isOff(): bool
     {
-        if ($cap->heads > intdiv(PHP_INT_MAX, 2)) {
-            throw ReviewCapTooLargeToDouble::given($cap->heads);
-        }
-
-        return new self($cap->heads * 2);
+        return self::OFF === $this->heads;
     }
 
     // A count, not a list of waits, because heads awaiting owner approval, on hold or queued for rework have no HeadWait case but still conflict and use CI.
@@ -31,6 +28,6 @@ final readonly class HeadsInFlightLimit
             throw HeadsInFlightCountMustNotBeNegative::given($headsInFlight);
         }
 
-        return $headsInFlight < $this->heads;
+        return $this->isOff() || $headsInFlight < $this->heads;
     }
 }

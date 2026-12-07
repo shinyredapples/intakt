@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\Infrastructure;
 
+use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\ORM\EntityManagerInterface;
@@ -17,7 +18,9 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Uid\Uuid;
 
 #[Group('persistence')]
 #[CoversClass(BuildStarts::class)]
@@ -36,6 +39,17 @@ final class BuildStartsTest extends KernelTestCase
         $week = $this->starts()->thisWeek($at);
 
         self::assertSame([2, 1, 0], [$week->of('alpha'), $week->of('beta'), $week->of('gamma')]);
+    }
+
+    public function testARecordedStartReturnsItsIdAndTheSlotItWasStartedIn(): void
+    {
+        $id = $this->starts()->record('alpha', $this->utc('2026-12-02 10:00:00'), 2);
+        $older = $this->starts()->record('alpha', $this->utc('2026-12-02 10:00:00'));
+
+        /** @var Closure(Uuid): (int|string|false|null) $slotOf */
+        $slotOf = fn (Uuid $start): mixed => $this->manager()->getConnection()->fetchOne('SELECT slot FROM build_start WHERE id = ?', [$start], [UuidType::NAME]);
+
+        self::assertSame([2, null], [$slotOf($id), $slotOf($older)]);
     }
 
     public function testStartsAreCountedByTheExactName(): void

@@ -40,8 +40,10 @@ use Intakt\Core\Build\UseCase\BuildTask\PullRequestTextCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PushRemoteCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PushStep;
 use Intakt\Core\Build\UseCase\BuildTask\TaskAdmission;
+use Intakt\Core\Build\UseCase\HandOverTask\CurrentHandOver;
 use Intakt\Core\Build\UseCase\HandOverTask\HandedOverTask;
 use Intakt\Core\Build\UseCase\HandOverTask\HandOverTask;
+use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
 use Intakt\Core\Build\UseCase\HandOverTask\TaskNotHandedOver;
 use Intakt\Core\Build\UseCase\HandOverTask\UnfinishedHandOvers;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\AssembleReworkInput;
@@ -120,6 +122,7 @@ use Intakt\Plugin\GitHubForge\Contract\IssueLabels;
 use Intakt\Plugin\GitHubForge\Contract\IssueReads;
 use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
+use Intakt\Plugin\Notifier\Contract\Notices;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Build\ParkedTaskTable;
@@ -156,6 +159,8 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(AssembleReworkInput::class)]
 #[CoversClass(TaskOfChange::class)]
 #[CoversClass(UnfinishedHandOvers::class)]
+#[CoversClass(NewestBuildStep::class)]
+#[CoversClass(CurrentHandOver::class)]
 #[CoversClass(ReworkInputNotAssembled::class)]
 #[CoversClass(BranchOfChange::class)]
 #[CoversClass(ReworkInput::class)]
@@ -701,6 +706,29 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertCount(1, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
     }
 
+    public function testAHeadPushedByAPersonAtTheRunLimitGivesNoSecondCommentAndNoSecondWaitingItem(): void
+    {
+        $this->openedHere();
+        array_map(fn (int $attempt): CommandTester => $this->rework(), range(1, 4));
+        $this->open = [$this->change(self::PULL, 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2')];
+
+        $display = $this->rework()->getDisplay();
+
+        self::assertStringStartsWith('rework refused (run_limit_reached)', $display);
+        self::assertCount(1, $this->comments->posted);
+        self::assertCount(1, $this->labels->added);
+        self::assertCount(1, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
+    }
+
+    public function testAHandOverAtTheLimitIsKeyedOnTheTasksNewestBuildStep(): void
+    {
+        $this->openedHere();
+
+        array_map(fn (int $attempt): CommandTester => $this->rework(), range(1, 4));
+
+        self::assertSame([array_last([...$this->ledger->readOfKind(LedgerEventKind::BuildStepEnded)])?->id->toRfc4122()], $this->fieldsOf(LedgerEventKind::TaskHandedOver, 'build_step'));
+    }
+
     public function testAHandOverStoppedAfterItsRecordIsCompletedByTheNextRequestThoughCiTurnedGreen(): void
     {
         $this->stoppedHandOverAfterItsRecord();
@@ -1181,8 +1209,10 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $tasks = new TaskOfChange($this->ledger, $this->issues());
         $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger);
         $build = $this->buildTask();
-        $handOver = new HandOverTask($this->handOverLedger ?? $this->ledger, $this->labels, $this->comments, $this->locks, $this->repositories());
-        $application->addCommand(new ReworkPullRequestCommand($decide, $input, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $build, new PushRemoteCheck($this->repositories()), $tasks, $handOver, new UnfinishedHandOvers($this->handOverLedger ?? $this->ledger)));
+        $handOverLedger = $this->handOverLedger ?? $this->ledger;
+        $current = new CurrentHandOver($handOverLedger);
+        $handOver = new HandOverTask($handOverLedger, $this->labels, $this->comments, $this->locks, $this->repositories(), $current, new NewestBuildStep($handOverLedger), self::createStub(Notices::class));
+        $application->addCommand(new ReworkPullRequestCommand($decide, $input, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $build, new PushRemoteCheck($this->repositories()), $tasks, $handOver, new UnfinishedHandOvers($handOverLedger, $current), new NewestBuildStep($this->ledger)));
         $tester = new CommandTester($application->find('intakt:build:rework'));
         $tester->execute(['project' => $project, 'number' => $number, ...$this->buildOptions], $options);
 

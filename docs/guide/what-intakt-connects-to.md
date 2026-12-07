@@ -54,7 +54,9 @@ Each vendor tells Intakt which models it has, what they cost and what they are g
 | **Email** | notices, as a fallback or for a quieter setup |
 | **Webhook** | anything else: chat tools, your own scripts |
 
-You choose which kind of notice goes where: approvals and urgent problems to your phone, the rest by email if you like, quiet hours at night, and a fallback if the first one fails. Each notice is sent **once** per item and change, with a link to it on the dashboard. Notices never carry secrets and never approve anything: approving is always a click or a comment by you, on the forge.
+Today Home Assistant is the one notifier built: a task handed over to you is pushed to your phone through the Home Assistant app. The others are planned, and so is choosing which kind of notice goes where: approvals and urgent problems to your phone, the rest by email if you like, quiet hours at night, and a fallback if the first one fails.
+
+Each notice is sent **once** per item and change (a link to it on the dashboard is planned). Notices never carry secrets and never approve anything: approving is always a click or a comment by you, on the forge.
 
 ## The project's checks (gates)
 
@@ -67,6 +69,8 @@ Sometimes the network drops while an AI reviewer is working, and its AI stops wi
 Nothing is counted against the review, nobody is asked, and Intakt keeps the reviewer's conversation and notes the outage in its log of events. Intakt checks the network every few seconds, and once something answers, the reviewer carries on by itself in its own conversation.
 
 A reviewer working in a review job, its own container, is different when that job fails or runs out of time. Intakt saw the job end, so the reviewer is **Failed** with a short fixed reason, such as "the review job ran out of time", even while the network is down. Intakt does not try that job again.
+
+A job whose tool ends normally but leaves no answer Intakt can read is different: it gets one more try in a new job.
 
 While the network is down, Intakt holds three kinds of start: a review you start, a queued reviewer and the watcher's review of a new pull request head. A reviewer that is already working carries on.
 

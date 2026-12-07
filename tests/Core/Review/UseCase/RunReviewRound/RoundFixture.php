@@ -23,6 +23,7 @@ use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Memory\Contract\MemoryIndex;
+use Intakt\Core\Outage\Contract\OutageStatus;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\Fence;
@@ -37,6 +38,7 @@ use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Review\Contract\RoundJudged;
 use Intakt\Core\Review\Contract\RoundVerdicts;
+use Intakt\Core\Review\Contract\SampleChange;
 use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Contract\VerdictsOfRound;
 use Intakt\Core\Review\Domain\ChangeFindings;
@@ -143,7 +145,6 @@ final readonly class RoundFixture
     public BufferingLogger $log;
     public EventDispatcher $events;
     public RecordedRoundUpdates $updates;
-    public ScriptedConnectivity $connectivity;
     public FlippableOutageStatus $network;
     private LockFactory $locks;
     private Ledger $ledger;
@@ -157,6 +158,9 @@ final readonly class RoundFixture
         private ContainerEngine $engine = new ContainerEngine(null),
         // The application's unless a test hands in one on a scripted job runner, because the build sandbox has no container engine.
         private ?JobReviewer $jobReviewer = null,
+        public ScriptedConnectivity $connectivity = new ScriptedConnectivity(),
+        // The flippable network unless a test hands in the probed status over the same connectivity, so a start then waits for the same check the resume poll asks.
+        private ?OutageStatus $startGate = null,
     ) {
         $entities = $container->get('doctrine.orm.entity_manager');
         $this->entities = $entities;
@@ -170,7 +174,6 @@ final readonly class RoundFixture
         $this->log = new BufferingLogger();
         $this->events = new EventDispatcher();
         $this->updates = new RecordedRoundUpdates();
-        $this->connectivity = new ScriptedConnectivity();
         $this->network = new FlippableOutageStatus();
         $this->locks = new LockFactory(new InMemoryStore());
         $registry = $container->get('doctrine');
@@ -183,6 +186,15 @@ final readonly class RoundFixture
     public function start(int $reviewers): ReviewRound
     {
         return $this->round($this->startOn($this->bus, $reviewers));
+    }
+
+    // As start(), on the sample project, because only the demo's reviewers end at once when their provider is limited.
+    public function startOnTheSampleProject(int $reviewers): ReviewRound
+    {
+        $command = $this->commandFor(self::CHANGE, $reviewers);
+        $target = new ReviewTarget(new ReviewSubject(SampleChange::PROJECT, $this->checkoutRoot, self::TASK, self::DIFF), $command->target->identity);
+
+        return $this->round($this->startWith(new RunReviewRound($target, $command->panel, $command->round), $this->bus));
     }
 
     // On a panel the test hands in, so a round can run the reviewers a real configuration names.
@@ -311,10 +323,10 @@ final readonly class RoundFixture
         return new LiveRoundProgress($this->rounds($entities), $this->updates, $this->locks, new StopRequests($this->ledger, $this->ledgerPayloads()), $this->noFailedJudgings());
     }
 
-    // Over the fixture's network, so a test turns it offline between two steps; built anew each time, as each worker builds its own.
+    // Over the injected start gate when a test gives one, else the fixture's network, so a test turns it offline between two steps; built anew each time, as each worker builds its own.
     public function guard(): StartGuard
     {
-        return GuardOverTheNetwork::of($this->network, $this->clock);
+        return GuardOverTheNetwork::of($this->startGate ?? $this->network, $this->clock);
     }
 
     // A test that stops here has a worker killed right after it took the reviewer, because that is the row a kill leaves behind.

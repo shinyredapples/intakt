@@ -2,7 +2,7 @@
 
 ## In short
 
-While the network is offline, the start gate answers `offline` to a new review round, a queued reviewer and a watcher round; steps already running go on (#4360). The watcher looks at no heads, and failed head steps record nothing (#4361). A reviewer step ending without a result is interrupted, not failed (#2839); a review job that failed or timed out still fails it (#4512).
+While the network is offline, the start gate answers `offline` to a new review round, a queued reviewer and a watcher round; steps already running go on (#4360). The watcher looks at no heads, and failed head steps record nothing (#4361). A reviewer step ending without a result is interrupted, not failed (#2839); a review job that failed, timed out or exited cleanly with no readable answer (after its one retry) still fails it (#4512, #4513).
 
 An outage is a wait: it counts no failure, grows no back-off and asks no one. The first passing check of a five-second poll resumes each interrupted step (#4451).
 
@@ -34,6 +34,8 @@ A reviewer step counts as interrupted only when both signals hold: the agent end
 The rule lives in `ReviewWithReviewerHandler`, and only `isOffline()` there asks `Connectivity`. An agent ends without a result in two ways:
 
 - `Vendor::review()` throws something the typed catches do not take, and the handler's last catch (`Throwable`) calls `recordEndedWithoutResult()`. The typed catches keep their own outcomes: a rate limit or a busy account queues the reviewer again, `NoProviderLeft` blocks it, a full account moves it to another account, `VerdictUnreadable` fails it, because the agent did answer, and `ReviewJobFailed` fails it in its fixed words, because Intakt saw its review job fail or time out.
+
+  A demo reviewer (project `sample`) is the exception to the queued rate limit. When every provider carries the limit mark (`ReviewerLimits`, read through `isRateLimited` only), it fails at once as `DemoProviderBusy`. Providers cooling down after transient failures (no limit mark, also a limit beside a transient failure) leave a demo reviewer blocked with the outage, never failed as busy.
 - `Vendor::review()` returns Intakt's own blocked verdict for a cut stream (`Verdict::isCutBeforeItsResult()`). `SymfonyAiVendor` turns a Claude Code or Codex CLI that exits before its final result into that verdict. Online, it is recorded as before.
 
 "Ended without a result" means any throw from `Vendor::review()` that the typed catches do not take, including one before the agent starts (for example a refused usage reservation), so an interruption does not prove that an agent ran. Telling the two apart needs a new signal on the `Vendor` contract, which belongs to the watcher and resume part of #1284.
@@ -122,6 +124,10 @@ A database that reads only committed rows, such as PostgreSQL, can take a newer 
 When the network drops again before a worker takes the resume, the start gate refuses it. For an interrupted reviewer, `StartGateWait` then calls `ReviewerLeases::recordInterruptedAgain()`: on the locked row, the interruption count goes up by one and `outage_began` and `step_interrupted` are written. The message is not queued again with the gate's delay, so a flapping network leaves no delayed copies; the next passing poll resumes the new interruption.
 
 A step interrupted after the poll read the outage open, and before it wrote `outage_ended`, still waits, so the next poll checks and resumes it. Tests: `ResumeInterruptedStepsHandlerTest`, `ResumeOnTheDatabaseTest` (the rollback, a refused resume, a flapping network), `ResumeScheduleTest`, `InterruptedReviewersTest`, and `DoctrineLedgerTest` for the one-row read.
+
+`ResumeInTheSameSessionTest` (`persistence` group) runs one reviewer through the real Claude Code and Codex clients on fake CLIs, in a forced order: the network goes while the CLI runs, and a poll while offline starts nothing. The first passing poll starts the CLI once more with `--resume <id>` or `exec ... resume <id>`, in the same working directory and `HOME`. No failure, back-off or install-wide record is written, and the step ends with its verdict.
+
+`PassingCheckReopensStartsTest` puts `ProbedOutageStatus` behind the start gate and never advances the clock: after a step was interrupted offline, a new reviewer is refused and the watcher tick looks at no head. Once the check passes and the poll ends the outage, the reviewer starts and the first online tick looks at the due head and starts its round.
 
 ```mermaid
 flowchart TD

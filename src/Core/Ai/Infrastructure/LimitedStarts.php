@@ -81,6 +81,12 @@ final readonly class LimitedStarts
         return [] === $this->unsaved() ? new EveryAccountCoolingDown($this->provider, $seconds) : EveryAccountCoolingDown::inNoStore($this->provider, $seconds);
     }
 
+    // For a provider whose every account carries the limit mark; an unsaved limit stays unmarked, because only a stored window carries a provider's limit mark (issue #4437).
+    public function rateLimited(int $seconds): EveryAccountCoolingDown
+    {
+        return [] === $this->unsaved() ? EveryAccountCoolingDown::rateLimited($this->provider, $seconds) : EveryAccountCoolingDown::inNoStore($this->provider, $seconds);
+    }
+
     // Also one whose stored hold ended while the accounts were ranked, because its limit still runs.
     public function isALimitedOneStartable(RankedAccounts $ranked): bool
     {

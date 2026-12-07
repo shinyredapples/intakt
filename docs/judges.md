@@ -1,5 +1,7 @@
 # For judges: Intakt in a few minutes
 
+This page is history: it describes the judging of the hackathon submission v0.4.1. The current install is in the [README](../README.md#five-minute-start).
+
 The tested submission is release [v0.4.1](https://github.com/shinyredapples/intakt/releases/tag/v0.4.1), tested on path a (the keyless demo) and path b (a run with a key); step 1 below clones it. Main is welcome too, with what we built after the deadline, but it is not the tested submission.
 
 Your coding agent says it is done. Intakt tells you whether to believe it: a panel of reviewers on models from different AI labs reviews the change, every finding must quote the code it is about, and a judge makes one list to fix.
@@ -30,6 +32,7 @@ First clone and start Intakt as in steps 1 and 2 of path a.
 3. Reload http://localhost:7781/setup: card 2 now reads "1 project is configured." and lists the `sample` project. Then start the live review:
    - **If you skipped path a:** press **Start the first review** in card 3. Its live review page opens: each reviewer's row fills in as it answers, then the owl's verdict card gives the outcome and the groups below it list what to fix.
    - **If you played path a:** card 3 shows **Open the review** for the recorded run and no start button. Run `docker compose exec intakt php bin/console intakt:demo` instead. It runs the same live review and prints the verdict, each reviewer, the act list and an "Open the review:" line with the address of its review page.
+   - **If the provider is busy:** when the provider rate-limits the review, also when your substitute is disabled or its key was rejected, `intakt:demo` stops within seconds with one error message, "The AI provider is busy: it rate-limited the demo review. Try the demo again in a few minutes, or add a key for another provider.", and exit code 1.
 
 ## c. With your agent over MCP
 

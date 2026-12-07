@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Application;
 
+use Closure;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AiServices;
+use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierProviderDisabled;
@@ -31,6 +34,7 @@ use Intakt\Core\Git\Contract\GitServices;
 use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Lanes\Domain\ShareStanding;
 use Intakt\Core\Lanes\Domain\WeeklyStarts;
+use Intakt\Core\Lanes\Infrastructure\LedgerOpenPullRequestCounts;
 use Intakt\Core\Review\Contract\PanelNotConfigured;
 use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Core\Review\Infrastructure\ConfiguredPanels;
@@ -254,6 +258,26 @@ final class ProjectTiersTest extends KernelTestCase
         self::assertEquals([new ProjectOverride('alpha', 'config/**')], $container->get(InstallSettings::class)->inForce()->protectedFiles->overrides);
     }
 
+    public function testEachProjectsHeadsInFlightLimitReachesTheLanesAndAProjectWithoutOneIsLeftToTheBuildSlots(): void
+    {
+        file_put_contents($this->file, "projects:\n    beta:\n        heads_in_flight: 0\n        tiers:\n            strong: { provider: openai, model: other }\n    gamma:\n        tiers:\n            strong: { provider: openai, model: other }\n");
+
+        $container = $this->bootedContainer();
+
+        self::assertSame(['beta' => 0, 'gamma' => null], $container->getParameter(LanesServices::HEADS_IN_FLIGHT));
+        self::assertSame($container->getParameter(BuildServices::SLOTS), $container->get(LedgerOpenPullRequestCounts::class)->limitOf('gamma')->heads);
+    }
+
+    public function testANegativeHeadsInFlightLimitStopsTheBoot(): void
+    {
+        file_put_contents($this->file, "projects:\n    beta:\n        heads_in_flight: -1\n        tiers:\n            strong: { provider: openai, model: other }\n");
+
+        $this->expectException(LoaderLoadException::class);
+        $this->expectExceptionMessageMatches('/heads_in_flight/');
+
+        $this->bootedContainer();
+    }
+
     public function testAWeeklyShareAboveTheWholeWeekStopsTheBoot(): void
     {
         file_put_contents($this->file, "projects:\n    beta:\n        weekly_share: 101\n        tiers:\n            strong: { provider: openai, model: other }\n");
@@ -327,6 +351,27 @@ final class ProjectTiersTest extends KernelTestCase
         self::assertSame([Provider::Anthropic->value], array_keys($platforms->getProvidedServices()));
         self::assertInstanceOf(Claude::class, $anthropic->getModelCatalog()->getModel('big'));
         self::assertInstanceOf(TierPlatform::class, self::getContainer()->get(TierPlatform::class));
+    }
+
+    // On the booted container's own cache pool, locks and clock, so the flag is shown on the wiring an install runs (issue #4437); the wait is at least the minute, because the window ends at the next whole second.
+    public function testATierWhoseEveryAccountIsCoolingForA429ReadsAsRateLimitedOnTheContainer(): void
+    {
+        $out = $this->tierWaitAfter(static function (AccountCooldowns $cooldowns): void {
+            $cooldowns->coolDownLimited(new Account(Provider::Anthropic, 'team'), 60);
+            $cooldowns->coolDownLimited(new Account(Provider::Anthropic, Account::DEFAULT), 60);
+        });
+
+        self::assertSame([true, true], [60 <= $out->secondsUntilAnAccountIsFree, $out->isRateLimited]);
+    }
+
+    public function testATierWithOneAccountCoolingForA503DoesNotReadAsRateLimitedOnTheContainer(): void
+    {
+        $out = $this->tierWaitAfter(static function (AccountCooldowns $cooldowns): void {
+            $cooldowns->coolDownLimited(new Account(Provider::Anthropic, 'team'), 60);
+            $cooldowns->coolDown(new Account(Provider::Anthropic, Account::DEFAULT), 60);
+        });
+
+        self::assertSame([true, false], [60 <= $out->secondsUntilAnAccountIsFree, $out->isRateLimited]);
     }
 
     public function testTheAccountsOfAProviderAreTriedInTheListedOrderEachOnItsOwnPlatform(): void
@@ -511,6 +556,30 @@ final class ProjectTiersTest extends KernelTestCase
         parent::tearDown();
         $this->containers->restoreTheSharedCache();
         new Filesystem()->remove($this->file);
+    }
+
+    /**
+     * @param Closure(AccountCooldowns): void $cool
+     */
+    private function tierWaitAfter(Closure $cool): EveryAccountCoolingDown
+    {
+        $this->listAccounts('anthropic: [team, default]');
+        $_SERVER['ANTHROPIC_API_KEY_TEAM'] = 'test-value';
+        $container = $this->bootedContainer();
+        $this->emptyDatabase();
+        $cooldowns = $container->get(AccountCooldowns::class);
+        $tiers = $container->get(TierPlatform::class);
+        self::assertInstanceOf(AccountCooldowns::class, $cooldowns);
+        self::assertInstanceOf(TierPlatform::class, $tiers);
+        $cool($cooldowns);
+
+        try {
+            $tiers->answering('alpha-one', Tier::Strong);
+        } catch (EveryAccountCoolingDown $out) {
+            return $out;
+        }
+
+        self::fail('The tier was expected to wait for its cooling accounts.');
     }
 
     private function bootedStartGuard(): StartGuard
