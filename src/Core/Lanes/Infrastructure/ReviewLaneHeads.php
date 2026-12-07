@@ -161,9 +161,9 @@ final readonly class ReviewLaneHeads
         $connection = $this->connection();
         $connection->beginTransaction();
 
-        // Boundary: the transaction this method opened, which must not stay open after any failure.
         try {
             $done = $work();
+            // Boundary: rolls back the transaction this method opened and rethrows, because no failure may leave it open.
         } catch (Throwable $failure) {
             $connection->rollBack();
 
