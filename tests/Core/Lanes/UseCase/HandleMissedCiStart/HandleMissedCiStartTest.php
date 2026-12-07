@@ -256,6 +256,23 @@ final class HandleMissedCiStartTest extends KernelTestCase
         self::assertSame([HeadLook::NoRuns, ['read alpha '.self::CHANGE], null, 0], [$look, $this->pull->calls, $this->queued()->ciNudgedAt, $this->ledger->count()]);
     }
 
+    // An earlier look already found CI pending, so the newer pending look inside the older look's read leaves pending_since as it was, and only the look number it stores tells the older look that a run was seen.
+    public function testAnOlderLookDoesNotNudgeWhenALaterLookFoundPendingAgainWhileItReadThePullRequest(): void
+    {
+        $this->queue();
+        $this->lookAt('runs_in_progress.json');
+        $this->lookAt('runs_none.json');
+        $this->clock->sleep(600);
+        $read = $this->queued();
+        $this->pull->duringRead = function () use ($read): void {
+            $this->lookAtThe($read, 'runs_in_progress.json');
+        };
+
+        $look = $this->lookAtThe($read, 'runs_none.json');
+
+        self::assertSame([HeadLook::NoRuns, ['read alpha '.self::CHANGE], null, 0, '10:00:00'], [$look, $this->pull->calls, $this->queued()->ciNudgedAt, $this->ledger->count(), $this->queued()->pendingSince?->format('H:i:s')]);
+    }
+
     public function testAPullRequestUnreadForThirtyMinutesWithoutRunsIsHandedOverAsUnread(): void
     {
         $this->queue();

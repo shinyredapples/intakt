@@ -197,7 +197,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->clock->sleep(1);
         $this->queue('aged');
         $aged = $this->queued('aged');
-        $this->heads()->recordPending($aged, $this->clock->now());
+        $this->heads()->recordPending($aged, $this->clock->now(), 1);
         $this->clock->sleep(1800);
         $forge = self::createStub(HeadChecks::class);
         $forge->method('ciStateOf')->willReturnCallback(function (string $project): CiState {
@@ -224,7 +224,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->queue('backup');
         $this->clock->sleep(1);
         $this->queue('aged');
-        $this->heads()->recordPending($this->queued('aged'), $this->clock->now());
+        $this->heads()->recordPending($this->queued('aged'), $this->clock->now(), 1);
         $this->clock->sleep(1800);
         $forge = self::createStub(HeadChecks::class);
         $forge->method('ciStateOf')->willReturnCallback(function (string $project): CiState {
@@ -258,7 +258,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->queue('backup');
         $this->clock->sleep(1);
         $this->queue('aged');
-        $this->heads()->recordPending($this->queued('aged'), $this->clock->now());
+        $this->heads()->recordPending($this->queued('aged'), $this->clock->now(), 1);
         $this->clock->sleep(1800);
         $forge = self::createStub(HeadChecks::class);
         $forge->method('ciStateOf')->willReturnCallback(function (string $project): CiState {
@@ -282,7 +282,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->queue('finished');
         $this->clock->sleep(1);
         $this->queue('aged');
-        $this->heads()->recordPending($this->queued('aged'), $this->clock->now());
+        $this->heads()->recordPending($this->queued('aged'), $this->clock->now(), 1);
         $this->clock->sleep(1800);
 
         $taken = $this->admit(['finished' => self::GREEN, 'aged' => self::PENDING], 1);
@@ -296,7 +296,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->queue('stale');
         $this->clock->sleep(1);
         $this->queue('aged');
-        $this->heads()->recordPending($this->queued('aged'), $this->clock->now());
+        $this->heads()->recordPending($this->queued('aged'), $this->clock->now(), 1);
         $this->clock->sleep(1800);
         $forge = self::createStub(HeadChecks::class);
         $forge->method('ciStateOf')->willReturnCallback(function (string $project): CiState {

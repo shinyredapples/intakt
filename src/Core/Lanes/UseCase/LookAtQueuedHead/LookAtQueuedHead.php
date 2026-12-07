@@ -35,8 +35,8 @@ final readonly class LookAtQueuedHead
         $look = $ci instanceof CiState ? HeadLook::of($ci) : HeadLook::Unread;
         $now = $this->clock->now();
 
-        if (HeadLook::Pending === $look) {
-            $this->heads->recordPending($queued, $now);
+        if (HeadLook::Pending === $look && null !== $number) {
+            $this->heads->recordPending($queued, $now, $number);
         }
 
         if (HeadLook::Finished === $look && null !== $number) {
