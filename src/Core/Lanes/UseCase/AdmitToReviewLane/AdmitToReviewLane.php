@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\ReviewAdmission;
+use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
@@ -44,7 +45,7 @@ final readonly class AdmitToReviewLane
         $rest = $this->without($looked, $chosen);
         $backups = $this->lookOf($this->admission->take($rest, $now, count($rest)), $looked);
 
-        return $this->takeUnderTheLaneLock($chosen, $backups, $this->pendingOf($rest), $now->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SECONDS)));
+        return $this->takeUnderTheLaneLock(new ReviewLaneChoice($chosen, $backups, $this->pendingOf($rest)), $now->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SECONDS)));
     }
 
     /**
@@ -101,16 +102,12 @@ final readonly class AdmitToReviewLane
     }
 
     /**
-     * @param list<LookedHead>     $chosen
-     * @param list<LookedHead>     $backups
-     * @param list<ReviewLaneHead> $pending
-     *
      * @return list<ReviewLaneHead>
      */
-    private function takeUnderTheLaneLock(array $chosen, array $backups, array $pending, DateTimeImmutable $later): array
+    private function takeUnderTheLaneLock(ReviewLaneChoice $choice, DateTimeImmutable $later): array
     {
-        if ([] === $chosen) {
-            $this->heads->lookAgainAtAllWhileUnmarked($pending, $later);
+        if ([] === $choice->chosen) {
+            $this->heads->lookAgainAtAllWhileUnmarked($choice->pending, $later);
 
             return [];
         }
@@ -119,14 +116,14 @@ final readonly class AdmitToReviewLane
 
         // Tried without waiting, because a turn has a time budget and a chosen head left alone stays due for the next turn.
         if (!$lock->acquire(false)) {
-            $this->heads->lookAgainAtAllWhileUnmarked($pending, $later);
+            $this->heads->lookAgainAtAllWhileUnmarked($choice->pending, $later);
 
             return [];
         }
 
         try {
             // Taken by id and by the CI each was chosen on, because a turn that chose the same head, a push that replaced it, or a newer look may have come first; the backups fill the slots such a head leaves, and the pending heads are postponed in the same transaction only once it is known which of them stay.
-            return $this->heads->takeAllForReview($chosen, $backups, $pending, $later);
+            return $this->heads->takeAllForReview($choice, $later);
         } finally {
             $lock->release();
         }

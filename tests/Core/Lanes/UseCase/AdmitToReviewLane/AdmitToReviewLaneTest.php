@@ -11,6 +11,7 @@ use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewAdmission;
+use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\AdmitToReviewLane;
@@ -37,6 +38,7 @@ use Symfony\Component\Lock\LockFactory;
 #[UsesClass(ReviewAdmission::class)]
 #[UsesClass(ReviewLaneHeads::class)]
 #[UsesClass(ReviewLaneHead::class)]
+#[UsesClass(ReviewLaneChoice::class)]
 #[UsesClass(LookedHead::class)]
 #[UsesClass(HeadLook::class)]
 #[UsesClass(PushedHead::class)]

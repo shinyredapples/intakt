@@ -13,6 +13,7 @@ use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\PushedHead;
+use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Symfony\Bridge\Doctrine\Types\UuidType;
@@ -162,18 +163,14 @@ final readonly class ReviewLaneHeads
 
     // All or none: one removal or postponement failing puts back the heads removed before it. A head whose CI a newer look changed since it was looked at stays queued and is left out: a finished head must still be finished, a pending one must still be unmarked. Each such head leaves a slot that the next candidates fill, in order, in the same transaction; only the pending heads still queued after that are postponed, so a candidate that fills a slot is never written to first.
     /**
-     * @param list<LookedHead>     $chosen
-     * @param list<LookedHead>     $candidates
-     * @param list<ReviewLaneHead> $pending
-     *
      * @return list<ReviewLaneHead>
      */
-    public function takeAllForReview(array $chosen, array $candidates, array $pending, DateTimeImmutable $lookAgainAt): array
+    public function takeAllForReview(ReviewLaneChoice $choice, DateTimeImmutable $lookAgainAt): array
     {
-        return $this->connection()->transactional(function () use ($chosen, $candidates, $pending, $lookAgainAt): array {
+        return $this->connection()->transactional(function () use ($choice, $lookAgainAt): array {
             $taken = [];
-            foreach ([...$chosen, ...$candidates] as $looked) {
-                if (count($taken) === count($chosen)) {
+            foreach ([...$choice->chosen, ...$choice->backups] as $looked) {
+                if (count($taken) === count($choice->chosen)) {
                     break;
                 }
 
@@ -182,7 +179,7 @@ final readonly class ReviewLaneHeads
                 }
             }
 
-            $this->lookAgainAtAllWhileUnmarked(array_values(array_filter($pending, static fn (ReviewLaneHead $head): bool => !in_array($head, $taken, true))), $lookAgainAt);
+            $this->lookAgainAtAllWhileUnmarked(array_values(array_filter($choice->pending, static fn (ReviewLaneHead $head): bool => !in_array($head, $taken, true))), $lookAgainAt);
 
             return $taken;
         });
