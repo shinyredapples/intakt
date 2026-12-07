@@ -41,6 +41,22 @@ final class LedgerOpenPullRequestCountsNoticeTest extends TestCase
         self::assertFalse($this->counts($ledger)->of('alpha')->expiringRoomLiftedTheLimit());
     }
 
+    public function testTheNoticeShowsWhenAnotherCountAtTheLimitIsRecordedDuringTheSlotRead(): void
+    {
+        $ledger = self::createStub(Ledger::class);
+        $ledger->method('newestOfKindAbout')->willReturnOnConsecutiveCalls($this->recorded('{"open":1}'), $this->recorded('{"open":1}'));
+
+        self::assertTrue($this->counts($ledger)->of('alpha')->expiringRoomLiftedTheLimit());
+    }
+
+    public function testNoNoticeShowsWhenACountBelowTheLimitIsRecordedDuringTheSlotRead(): void
+    {
+        $ledger = self::createStub(Ledger::class);
+        $ledger->method('newestOfKindAbout')->willReturnOnConsecutiveCalls($this->recorded('{"open":1}'), $this->recorded('{"open":0}'));
+
+        self::assertFalse($this->counts($ledger)->of('alpha')->expiringRoomLiftedTheLimit());
+    }
+
     private function recorded(string $payload): RecordedEvent
     {
         return new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, $payload, 'alpha'), new MockClock('2026-12-07 10:00:00 UTC')->now());

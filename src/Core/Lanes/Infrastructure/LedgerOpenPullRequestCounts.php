@@ -38,14 +38,16 @@ final readonly class LedgerOpenPullRequestCounts implements OpenPullRequestCount
     public function of(string $project): OpenPullRequests
     {
         $limit = $this->limitOf($project)->heads;
-        $builds = $this->slots->startedOnExpiringRoomFor($project);
-        $newest = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadsInFlightCounted, $project);
-        if (!$newest instanceof RecordedEvent) {
+        $first = $this->openOf($project);
+        if (null === $first) {
             return new OpenPullRequests($limit);
         }
 
-        $open = PayloadFields::of($newest)->number('open');
-        if (null === $open) {
+        // The marks are read between two counts and the newer one is shown, so a recount at the limit keeps the notice and no mark is paired with a count older than itself.
+        $builds = $this->slots->startedOnExpiringRoomFor($project);
+        $newest = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadsInFlightCounted, $project);
+        $open = $newest instanceof RecordedEvent ? PayloadFields::of($newest)->number('open') : null;
+        if (!$newest instanceof RecordedEvent || null === $open) {
             return new OpenPullRequests($limit);
         }
 
@@ -68,5 +70,12 @@ final readonly class LedgerOpenPullRequestCounts implements OpenPullRequestCount
         }
 
         return $appended->succeeded();
+    }
+
+    private function openOf(string $project): ?int
+    {
+        $newest = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadsInFlightCounted, $project);
+
+        return $newest instanceof RecordedEvent ? PayloadFields::of($newest)->number('open') : null;
     }
 }
