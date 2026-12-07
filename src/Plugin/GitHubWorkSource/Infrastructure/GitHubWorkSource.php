@@ -175,7 +175,7 @@ final readonly class GitHubWorkSource implements WorkSource
     private function orderOrNone(HistoriesRead $seen, IntakePlan $plan, array $ready): ?array
     {
         $pullRequests = $this->pullRequestsOrNone($seen->project, fn (): array => $this->pullRequests->reworksAndAllOfIn($seen, $plan, $plan->openTasks()));
-        $kinds = null === $pullRequests ? null : $this->kindsOrNone($seen->project,$this->ofTasks($pullRequests['reworks'], $ready));
+        $kinds = null === $pullRequests ? null : $this->kindsOrNone($seen->project, $this->ofTasks($pullRequests['reworks'], $ready));
 
         return null === $pullRequests || null === $kinds ? null : QueueOrder::of($ready, $kinds, $this->waitingBehind($plan, $pullRequests['all']));
     }
@@ -234,7 +234,7 @@ final readonly class GitHubWorkSource implements WorkSource
     private function urgentOrderOrNone(HistoriesRead $seen, IntakePlan $plan, array $urgent): ?array
     {
         $pullRequests = $this->pullRequestsOrNone($seen->project, fn (): array => $this->pullRequests->urgentReworksAndAllOf($seen, $plan, $urgent));
-        $kinds = null === $pullRequests ? null : $this->kindsOrNone($seen->project,$this->ofTasks($pullRequests['reworks'], $urgent));
+        $kinds = null === $pullRequests ? null : $this->kindsOrNone($seen->project, $this->ofTasks($pullRequests['reworks'], $urgent));
 
         return null === $pullRequests || null === $kinds ? null : QueueOrder::of($urgent, $kinds, $this->waitingBehind($plan, $pullRequests['all']));
     }
