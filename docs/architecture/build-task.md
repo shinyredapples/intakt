@@ -4,7 +4,9 @@ Plan task T56, parts 1 (#2037), 2 (#2025), the hand-back check (#2116), the pre-
 
 `BuildTask::rework()` runs the same steps on a sent-back pull request's branch and ends at the push (#4396, see [A rework run](#a-rework-run)).
 
-The build lane calls `run()` too, once a build slot's claim committed ([Started by the build lane](#started-by-the-build-lane)); the use case itself holds no slot, queue, admission, schedule or state machine, and one run builds one task. The remote, the folder and the job image are options the caller gives: the single commands take them as arguments, and the lane's handler reads them from the project's configuration. The branch is an option of `intakt:build:task`; `intakt:build:rework` takes none and derives it from the ledger (the newest `change_opened` row of the pull request). Only the lane's handler derives a branch and a folder by a naming scheme.
+The build lane calls `run()` too, once a build slot's claim committed ([Started by the build lane](#started-by-the-build-lane)); the use case itself holds no slot, queue, admission, schedule or state machine, and one run builds one task.
+
+The remote, the folder and the job image are options the caller gives: the single commands take them as arguments, and the lane's handler reads them from the project's configuration. The branch is an option of `intakt:build:task`; `intakt:build:rework` takes none and derives it from the ledger (the newest `change_opened` row of the pull request). Only the lane's handler derives a branch and a folder by a naming scheme.
 
 ## The steps
 
@@ -175,16 +177,18 @@ Issue #4501. Once a build slot's claim committed, the fill dispatches `Build\Con
 
 - The remote is `https://github.com/<owner>/<name>` of the project's `watch.github` entry (`ConfiguredRepositories::nameOf()`), the address `PushRemoteCheck` accepts.
 - The image is the project's `review_job.image` (`ReviewServices::JOB_IMAGES`), because a build job, like a review job, needs the project image with the job tools.
-- The branch is the pull request's branch for a rework, otherwise `intakt/issue-<issue>` (`BuildClaimedTaskHandler::BRANCH_PREFIX`), under the prefix branch cleanup treats as Intakt's own.
-- The folder is new for each build: `var/builds/slot-<slot>-issue-<issue>-<12 hex digits>` (the parameter `intakt.build.clones_directory`, `BuildServices::CLONES_DIRECTORY`), because the clone step refuses a folder that exists. Nothing removes it yet.
+- The branch is the pull request's branch for a rework, otherwise `intakt/issue-<issue>` (`BuildClaimedTask::branch()`, from `BuildClaimedTask::FRESH_BRANCH_PREFIX`), under the prefix branch cleanup treats as Intakt's own. The lane's claim key is derived from the same branch, so a fresh build of issue 7 and a rework of a pull request on `intakt/issue-7` cannot hold two slots.
+- The folder is new for each build: `var/builds/slot-<slot>-issue-<issue>-<12 hex digits>` (the parameter `intakt.build.clones_directory`, `BuildServices::CLONES_DIRECTORY`), because the clone step refuses a folder that exists. The handler removes it in `finally` once the run ends, whether it passed, failed or threw.
 
 A project without a `github` entry or without a `review_job` image, and a `BuildStepNotRecorded` or `PushRemoteRefused` from the run, throw `ClaimedTaskNotBuilt`, an `UnrecoverableExceptionInterface`: Messenger moves the message to the `failed` transport without a retry, because a retry would start the whole build again in a new folder. A run that ends at a failed step is acknowledged; its steps are in the ledger.
 
-The `async` transport hands a message out again after its `redeliver_timeout` (5400 seconds), which a long build can pass. So the handler holds the `LockFactory` lock `build-claimed-task-<sha256 of the length-prefixed project and the issue>` for the whole run, taken without waiting on the shared file lock store: a copy handed out while the build still runs finds it held, logs one info record and ends. A worker that died frees its lock, so a copy handed out after that builds the task again.
+The `async` transport hands a message out again after its `redeliver_timeout` (5400 seconds), which a long build can pass.
+
+So the handler holds the `LockFactory` lock `build-claimed-task-<sha256 of the length-prefixed project and the issue>` for the whole run, taken without waiting on the shared file lock store: a copy handed out while the build still runs finds it held, logs one info record and ends. A worker that died frees its lock, so a copy handed out after that builds the task again.
 
 A rework task goes through `run()` as well, not `rework()`, so a pull request this install opened makes its admission fail at the `task` step; routing a rework through `rework()` is not built yet.
 
-Tests: `tests/Core/Build/UseCase/BuildTask/BuildClaimedTaskHandlerTest.php` covers the same eight passed step rows as a run of the command, the remote, branch, folder and image, a rework's branch, two builds of one task in two new folders, a copy handed out while the build runs, another project's lock on the same issue number, a missing repository, a missing image and an unrecorded step that frees the lock.
+Tests: `tests/Core/Build/UseCase/BuildTask/BuildClaimedTaskHandlerTest.php` covers the same eight passed step rows as a run of the command, the remote, branch, folder and image, a rework's branch, two builds of one task in two new folders, a folder removed after a run and after a stopped one, a copy handed out while the build runs, another project's lock on the same issue number, a missing repository, a missing image and an unrecorded step that frees the lock.
 
 ## The door
 

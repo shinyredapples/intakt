@@ -4,7 +4,9 @@
 
 Each task in the build lane is a `lane_task` row moved by the Workflow state machine `lane_task`. `intakt:lanes:fill` queues one `FillBuildSlot` message per build slot for each project with a weekly share above 0.
 
-A queue worker asks those projects for their next task and gives a free slot to an urgent task first, otherwise to the project furthest behind its share in builds started this week, never two slots on one branch. A slot is given out only when a project has eligible work and, for a new task, room under its in-flight limit, and once its claim commits the worker queues one build of that task ([The build of a taken claim](#the-build-of-a-taken-claim)). `intakt:lanes:release` parks a task that cannot start and lets its slot take the next task.
+A queue worker asks those projects for their next task and gives a free slot to an urgent task first, otherwise to the project furthest behind its share in builds started this week, never two slots on one branch. A slot is given out only when a project has eligible work and, for a new task, room under its in-flight limit.
+
+Once a claim commits, the worker queues one build of that task ([The build of a taken claim](#the-build-of-a-taken-claim)). `intakt:lanes:release` parks a task that cannot start and lets its slot take the next task.
 
 Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. A fill leaves its slot free while the heads with finished, green CI in the review lane fill the review cap (`intakt.lanes.review_cap`, 2 by default).
 
