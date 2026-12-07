@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Budget\Contract\ExpiringRoom;
 use Intakt\Core\Lanes\Contract\OpenPullRequests;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
+use Intakt\Core\Lanes\Domain\BuildsOnExpiringRoom;
 use Intakt\Core\Lanes\Domain\BuildStart;
 use Intakt\Core\Lanes\Domain\HeadsInFlightLimit;
 use Intakt\Core\Lanes\Domain\LaneTask;
@@ -30,6 +32,7 @@ use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\HeadsInFlightCheck;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\NewTasks;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Walk;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -56,6 +59,8 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[CoversClass(LedgerOpenPullRequestCounts::class)]
 #[CoversClass(OpenPullRequests::class)]
 #[UsesClass(HeadsInFlightLimit::class)]
+#[UsesClass(BuildsOnExpiringRoom::class)]
+#[UsesClass(NewTasks::class)]
 #[UsesClass(Claim::class)]
 #[UsesClass(Walk::class)]
 #[UsesClass(ProjectsWithAShare::class)]
@@ -301,7 +306,109 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
 
         self::assertEquals([7], $this->heldBySlots());
         self::assertSame(['{"project":"demo","open":2,"limit":2,"held":true}', '{"project":"demo","open":2,"limit":2,"held":true,"started_on_expiring_room":true}'], $this->recordedCounts());
-        self::assertSame([['info', 'Expiring room lets a new task of project {project} start: {open} open pull requests reach its limit of {limit}.', ['project' => 'demo', 'open' => 2, 'limit' => 2]]], $this->logger->cleanLogs());
+        self::assertSame([['info', 'Expiring room started task {task} of project {project} past its limit of {limit}: {open} open pull requests reach it.', ['task' => 7, 'project' => 'demo', 'limit' => 2, 'open' => 2]]], $this->logger->cleanLogs());
+    }
+
+    public function testAtTheLimitWithExpiringRoomAndNoTaskReadyNothingIsSaidToStart(): void
+    {
+        $this->room = 1.5;
+
+        $this->fill(1, $this->source(['demo' => []], ['demo' => 2]), ['demo' => 2]);
+
+        self::assertSame([], $this->logger->cleanLogs());
+    }
+
+    // Three pull requests a person opened against a limit of two spend none of the room, because only builds started past a limit draw on it.
+    public function testPullRequestsOpenPastTheLimitDoNotRaiseTheRoomTheFirstFreshBuildNeeds(): void
+    {
+        $this->room = 1.5;
+
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 3]), ['demo' => 2]);
+
+        self::assertEquals([7], $this->heldBySlots());
+    }
+
+    public function testTwoProjectsAtTheirLimitsCannotSpendTheSameRoomOfThePool(): void
+    {
+        $this->room = 1.5;
+        $this->shares = ['alpha' => 50, 'beta' => 50];
+        $source = $this->source(['alpha' => [$this->fresh(7)], 'beta' => [$this->fresh(8)]], ['alpha' => 2, 'beta' => 2]);
+
+        $this->fill(1, $source, ['alpha' => 2, 'beta' => 2]);
+        $this->fill(2, $source, ['alpha' => 2, 'beta' => 2]);
+
+        self::assertCount(1, $this->heldBySlots());
+    }
+
+    public function testABuildStartedOnExpiringRoomGivesTheRoomBackWhenItsSlotIsReleased(): void
+    {
+        $this->room = 1.5;
+        $source = $this->source(['demo' => [$this->fresh(7), $this->fresh(8)]], ['demo' => 2]);
+
+        $this->fill(1, $source, ['demo' => 2]);
+        new BuildSlots($this->connection())->release(1, 'demo', 7);
+        $this->fill(2, $source, ['demo' => 2]);
+
+        self::assertEquals([8], $this->heldBySlots());
+    }
+
+    public function testAClaimTheStandingOutranksAfterExpiringRoomLiftedItRecordsNoLift(): void
+    {
+        $this->room = 1.5;
+        $this->shares = ['alpha' => 60, 'beta' => 40];
+        $plain = $this->source(['alpha' => [$this->fresh(7)], 'beta' => [$this->fresh(8)]], ['alpha' => 2, 'beta' => 0]);
+        $startedElsewhere = false;
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static fn (string $project, WorkerState $worker, PassedOverTasks $passedOver): WorkPick => $plain->nextWork($project, $worker, $passedOver));
+        $source->method('openPullRequestCount')->willReturnCallback(function (string $project) use ($plain, &$startedElsewhere): ?int {
+            if ('beta' === $project && !$startedElsewhere) {
+                $startedElsewhere = true;
+                new BuildStarts($this->manager())->record('alpha', new MockClock(self::WEDNESDAY.' UTC')->now());
+            }
+
+            return $plain->openPullRequestCount($project);
+        });
+
+        $this->fill(1, $source, ['alpha' => 2, 'beta' => 2]);
+
+        self::assertEquals([8], $this->heldBySlots());
+        self::assertSame([], array_filter($this->recordedCounts('alpha'), static fn (string $counted): bool => str_contains($counted, 'started_on_expiring_room')));
+        self::assertSame(['0'], array_map(strval(...), $this->connection()->fetchFirstColumn('SELECT COUNT(*) FROM build_slot WHERE on_expiring_room = ?', [true], [Types::BOOLEAN])));
+    }
+
+    // Slot 1 starts on the room while slot 2 counts, and the ledger keeps no count, so only the claim's own check under the lock can hold slot 2.
+    public function testACountTheLedgerRefusedDoesNotLetASecondClaimSpendTheSameRoom(): void
+    {
+        $this->room = 1.5;
+        $this->ledger = new InMemoryLedger(0);
+        $plain = $this->source(['demo' => [$this->fresh(7), $this->fresh(8)]], ['demo' => 2]);
+        $startTheOtherSlot = true;
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static fn (string $project, WorkerState $worker, PassedOverTasks $passedOver): WorkPick => $plain->nextWork($project, $worker, $passedOver));
+        $source->method('openPullRequestCount')->willReturnCallback(function () use ($plain, &$startTheOtherSlot): int {
+            if ($startTheOtherSlot) {
+                $startTheOtherSlot = false;
+                $this->fill(1, $plain, ['demo' => 2]);
+            }
+
+            return 2;
+        });
+
+        $this->fill(2, $source, ['demo' => 2]);
+
+        self::assertEquals([7], $this->heldBySlots());
+    }
+
+    public function testALaterWalkThatStartsNothingKeepsTheNoticeOfTheBuildExpiringRoomStarted(): void
+    {
+        $this->room = 1.5;
+        $source = $this->source(['demo' => [$this->fresh(7), $this->fresh(8)]], ['demo' => 2]);
+
+        $this->fill(1, $source, ['demo' => 2]);
+        $this->fill(2, $source, ['demo' => 2]);
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertTrue($this->counts(['demo' => 2], 2)->of('demo')->startedOnExpiringRoom);
     }
 
     public function testAtTheLimitWithExpiringRoomOfOneTypicalBuildNoNewTaskStarts(): void
@@ -507,9 +614,9 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
     /**
      * @return list<string>
      */
-    private function recordedCounts(): array
+    private function recordedCounts(string $project = 'demo'): array
     {
-        return array_map(static fn (RecordedEvent $recorded): string => $recorded->event->payload, iterator_to_array($this->ledger->readOfKindAbout(LedgerEventKind::HeadsInFlightCounted, 'demo'), false));
+        return array_map(static fn (RecordedEvent $recorded): string => $recorded->event->payload, iterator_to_array($this->ledger->readOfKindAbout(LedgerEventKind::HeadsInFlightCounted, $project), false));
     }
 
     /**

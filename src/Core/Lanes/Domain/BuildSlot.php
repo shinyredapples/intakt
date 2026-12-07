@@ -25,6 +25,9 @@ final readonly class BuildSlot
         private ?string $project = null,
         #[ORM\Column(length: 255, nullable: true)]
         private ?string $branch = null,
+        // Kept on the slot, so the room the pool spends on builds started past a limit is counted under the admission lock, and a release or a rolled-back claim gives it back.
+        #[ORM\Column(options: ['default' => false])]
+        private bool $onExpiringRoom = false,
     ) {
     }
 

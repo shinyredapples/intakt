@@ -10,6 +10,7 @@ use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Types\Types;
 use Intakt\Core\Lanes\Domain\Branch;
+use Intakt\Core\Lanes\Domain\BuildsOnExpiringRoom;
 use PDO;
 use PDOException;
 use SQLite3;
@@ -61,9 +62,9 @@ final readonly class BuildSlots
     public function release(int $number, string $project, int $task): bool
     {
         $changed = $this->connection->executeStatement(
-            'UPDATE build_slot SET task = NULL, project = NULL, branch = NULL WHERE number = ? AND task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?)',
-            [$number, $project, $task],
-            [Types::BIGINT, Types::STRING, Types::INTEGER],
+            'UPDATE build_slot SET task = NULL, project = NULL, branch = NULL, on_expiring_room = ? WHERE number = ? AND task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?)',
+            [false, $number, $project, $task],
+            [Types::BOOLEAN, Types::BIGINT, Types::STRING, Types::INTEGER],
         );
 
         return 1 === $changed;
@@ -95,16 +96,29 @@ final readonly class BuildSlots
         return is_numeric($number) ? (int) $number : null;
     }
 
-    // The other slots only, so a claim this slot already wrote in its transaction is not counted as a build beside itself.
-    public function freshBuildsBeside(string $project, int $slot): int
+    // Marked inside the claim's transaction, so a claim rolled back leaves no build charged to the room.
+    public function markStartedOnExpiringRoom(int $number): void
     {
-        $running = $this->connection->fetchOne(
-            'SELECT COUNT(*) FROM build_slot WHERE project = ? AND branch LIKE ? AND number <> ?',
-            [$project, Branch::OF_A_FRESH_BUILD.'%', $slot],
-            [Types::STRING, Types::STRING, Types::BIGINT],
+        $this->connection->executeStatement(
+            'UPDATE build_slot SET on_expiring_room = ? WHERE number = ?',
+            [true, $number],
+            [Types::BOOLEAN, Types::BIGINT],
         );
+    }
 
-        return is_numeric($running) ? (int) $running : 0;
+    public function onExpiringRoom(): BuildsOnExpiringRoom
+    {
+        $rows = $this->connection->fetchAllKeyValue(
+            'SELECT project, COUNT(*) FROM build_slot WHERE on_expiring_room = ? AND project IS NOT NULL GROUP BY project',
+            [true],
+            [Types::BOOLEAN],
+        );
+        $byProject = [];
+        foreach ($rows as $project => $running) {
+            $byProject[(string) $project] = is_numeric($running) ? (int) $running : 0;
+        }
+
+        return new BuildsOnExpiringRoom($byProject);
     }
 
     // Committed only when the change answers true, so a slot written before its task was read is given back when the task cannot move. The change's own failure is what the caller gets, also when the engine already ended the transaction (InnoDB rolls back a deadlock victim) and refuses the rollback, because the caller retries only on that failure.

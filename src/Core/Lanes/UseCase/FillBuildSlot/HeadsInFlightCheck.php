@@ -6,6 +6,7 @@ namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 
 use Intakt\Core\Budget\Contract\ExpiringRoom;
 use Intakt\Core\Lanes\Contract\OpenPullRequests;
+use Intakt\Core\Lanes\Domain\BuildsOnExpiringRoom;
 use Intakt\Core\Lanes\Domain\HeadsInFlightLimit;
 use Intakt\Core\Lanes\Infrastructure\LedgerOpenPullRequestCounts;
 use Intakt\Plugin\WorkSource\Contract\Task;
@@ -28,69 +29,60 @@ final readonly class HeadsInFlightCheck
         return null === $task->reworkOf;
     }
 
-    // A count that cannot be read holds the project's new tasks, because a count taken as zero would start them past the limit, and no room lifts it then. Counted with the limit off too, because the project page shows the newest count, and without one it would show none or a total from before the limit was turned off.
-    public function holdsNewTasksOf(string $project, int $freshBuildsRunning): bool
+    // A count that cannot be read holds the project's new tasks, because a count taken as zero would start them past the limit, and no room lifts it then. Counted with the limit off too, because the project page shows the newest count, and without one it would show none or a total from before the limit was turned off. The count says whether a build expiring room started for the project still runs, so a later walk keeps the project page's notice while that build lasts.
+    public function newTasksOf(string $project, BuildsOnExpiringRoom $running): NewTasks
     {
         $limit = $this->counts->limitOf($project);
         $open = $this->workSource->openPullRequestCount($project);
         if (null === $open) {
             if ($limit->isOff()) {
-                return false;
+                return NewTasks::Start;
             }
 
             $this->logger->warning('No new task of project {project} starts: its open pull requests could not be counted against its limit of {limit}.', ['project' => $project, 'limit' => $limit->heads]);
 
-            return true;
+            return NewTasks::Wait;
         }
 
         $counted = new OpenPullRequests($limit->heads, $open);
-        $this->counts->record($project, $counted);
-        if (!$counted->holdsNewTasks()) {
-            return false;
-        }
+        $this->counts->record($project, $running->runOneOf($project) ? $counted->withANewTaskStartedOnExpiringRoom() : $counted);
 
-        return !$this->roomLiftsTheLimitOf($project, $counted, $freshBuildsRunning);
+        return match (true) {
+            !$counted->holdsNewTasks() => NewTasks::Start,
+            $this->roomLifts($running) => NewTasks::StartOnExpiringRoom,
+            default => $this->waitingAtTheLimit($project, $counted),
+        };
     }
 
     // A limit of 0 never holds, so its count is not read a second time in one walk.
-    public function stillHoldsNewTasksOf(string $project, int $freshBuildsRunning): bool
+    public function newTasksStillOf(string $project, BuildsOnExpiringRoom $running): NewTasks
     {
-        return !$this->counts->limitOf($project)->isOff() && $this->holdsNewTasksOf($project, $freshBuildsRunning);
+        return $this->counts->limitOf($project)->isOff() ? NewTasks::Start : $this->newTasksOf($project, $running);
     }
 
-    // Asked again inside the claim's transaction, after the admission lock, because two slots whose walks both saw room for one more build would otherwise both start past the limit; the newest count stands, because the forge is not asked while the lock is held. The start is recorded in the same transaction, so a rolled-back claim leaves no lift on the project page.
-    public function admitsUnderTheLock(string $project, int $freshBuildsRunning): bool
+    // Asked again inside the claim's transaction, after the admission lock, with the builds every committed claim started on the room, because two slots, of one project or of two, whose walks both saw room for one more build would otherwise both start past their limits. The walk already found the project at its limit, so its count is not read again.
+    public function roomLiftsTheLimitUnderTheLock(BuildsOnExpiringRoom $running): bool
+    {
+        return $this->roomLifts($running);
+    }
+
+    // Recorded only once the claim committed, because a rolled-back claim must leave no lift on the project page, and the ledger's write must not share the claim's transaction.
+    public function recordANewTaskStartedOnExpiringRoom(string $project, int $task): void
     {
         $counted = $this->counts->of($project);
-        if (!$counted->holdsNewTasks()) {
-            return true;
-        }
-
-        if (!$this->isLifted($counted, $freshBuildsRunning)) {
-            return false;
-        }
-
         $this->counts->record($project, $counted->withANewTaskStartedOnExpiringRoom());
-
-        return true;
+        $this->logger->info('Expiring room started task {task} of project {project} past its limit of {limit}: {open} open pull requests reach it.', ['task' => $task, 'project' => $project, 'limit' => $counted->limit, 'open' => $counted->open]);
     }
 
-    private function roomLiftsTheLimitOf(string $project, OpenPullRequests $counted, int $freshBuildsRunning): bool
+    private function roomLifts(BuildsOnExpiringRoom $running): bool
     {
-        $context = ['project' => $project, 'open' => $counted->open, 'limit' => $counted->limit];
-        if ($this->isLifted($counted, $freshBuildsRunning)) {
-            $this->logger->info('Expiring room lets a new task of project {project} start: {open} open pull requests reach its limit of {limit}.', $context);
-
-            return true;
-        }
-
-        $this->logger->info('No new task of project {project} starts: {open} open pull requests reach its limit of {limit}.', $context);
-
-        return false;
+        return HeadsInFlightLimit::isLiftedBy($this->room->inTypicalBuilds(), $running->inThePool());
     }
 
-    private function isLifted(OpenPullRequests $counted, int $freshBuildsRunning): bool
+    private function waitingAtTheLimit(string $project, OpenPullRequests $counted): NewTasks
     {
-        return new HeadsInFlightLimit($counted->limit)->isLiftedBy($this->room->inTypicalBuilds(), $counted->open ?? 0, $freshBuildsRunning);
+        $this->logger->info('No new task of project {project} starts: {open} open pull requests reach its limit of {limit}.', ['project' => $project, 'open' => $counted->open, 'limit' => $counted->limit]);
+
+        return NewTasks::Wait;
     }
 }

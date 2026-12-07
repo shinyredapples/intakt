@@ -90,44 +90,34 @@ final class HeadsInFlightLimitTest extends TestCase
 
     public function testExpiringRoomAboveOneTypicalBuildLiftsTheLimitWithNoBuildPastIt(): void
     {
-        self::assertTrue(new HeadsInFlightLimit(2)->isLiftedBy(1.01, 2, 0));
+        self::assertTrue(HeadsInFlightLimit::isLiftedBy(1.01, 0));
     }
 
     public function testExpiringRoomOfExactlyOneTypicalBuildLeavesTheLimitInPlace(): void
     {
-        self::assertFalse(new HeadsInFlightLimit(2)->isLiftedBy(1.0, 2, 0));
+        self::assertFalse(HeadsInFlightLimit::isLiftedBy(1.0, 0));
     }
 
     public function testAnUnknownExpiringRoomLeavesTheLimitInPlace(): void
     {
-        self::assertFalse(new HeadsInFlightLimit(2)->isLiftedBy(null, 2, 0));
+        self::assertFalse(HeadsInFlightLimit::isLiftedBy(null, 0));
     }
 
-    public function testEachPullRequestOpenPastTheLimitAsksOneMoreTypicalBuildOfRoom(): void
+    public function testEachFreshBuildStartedPastALimitAsksOneMoreTypicalBuildOfRoom(): void
     {
-        $limit = new HeadsInFlightLimit(2);
-
-        self::assertSame([false, true], [$limit->isLiftedBy(2.0, 3, 0), $limit->isLiftedBy(2.01, 3, 0)]);
+        self::assertSame([false, true], [HeadsInFlightLimit::isLiftedBy(3.0, 2), HeadsInFlightLimit::isLiftedBy(3.01, 2)]);
     }
 
-    public function testEachRunningFreshBuildAtTheLimitAsksOneMoreTypicalBuildOfRoom(): void
+    // Three pull requests a person opened past a limit of two spend none of the room, because only builds started past the limit draw on it.
+    public function testOpenPullRequestsPastTheLimitAskNoTypicalBuildOfRoom(): void
     {
-        $limit = new HeadsInFlightLimit(2);
-
-        self::assertSame([false, true], [$limit->isLiftedBy(3.0, 2, 2), $limit->isLiftedBy(3.01, 2, 2)]);
+        self::assertTrue(HeadsInFlightLimit::isLiftedBy(1.5, 0));
     }
 
-    public function testANegativeCountOfRunningFreshBuildsIsRefused(): void
+    public function testANegativeCountOfBuildsStartedPastALimitIsRefused(): void
     {
         $this->expectException(HeadsInFlightCountMustNotBeNegative::class);
 
-        new HeadsInFlightLimit(2)->isLiftedBy(5.0, 2, -1);
-    }
-
-    public function testANegativeCountOfOpenPullRequestsIsRefusedWhenAskingForTheLift(): void
-    {
-        $this->expectException(HeadsInFlightCountMustNotBeNegative::class);
-
-        new HeadsInFlightLimit(2)->isLiftedBy(5.0, -1, 0);
+        HeadsInFlightLimit::isLiftedBy(5.0, -1);
     }
 }

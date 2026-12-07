@@ -31,13 +31,13 @@ final readonly class HeadsInFlightLimit
         return $this->isOff() || $headsInFlight < $this->heads;
     }
 
-    // A running fresh build has no pull request yet but will open one, so it counts as past the limit once the open ones reach it; each build past the limit spends one typical build of the room and the build this would start needs one more, so two slots never spend the same room. An unknown room lifts nothing, because no reading is not a free pass.
-    public function isLiftedBy(?float $expiringRoom, int $open, int $freshBuildsRunning): bool
+    // Only the fresh builds already started past a limit are charged, those of every project, because they all draw on one pool, while open pull requests and builds started below a limit spend none of it; the build this would start needs one more typical build. An unknown room lifts nothing, because no reading is not a free pass.
+    public static function isLiftedBy(?float $expiringRoom, int $startedPastALimit): bool
     {
-        if ($open < 0 || $freshBuildsRunning < 0) {
-            throw HeadsInFlightCountMustNotBeNegative::given(min($open, $freshBuildsRunning));
+        if ($startedPastALimit < 0) {
+            throw HeadsInFlightCountMustNotBeNegative::given($startedPastALimit);
         }
 
-        return null !== $expiringRoom && $expiringRoom > max(0, $open + $freshBuildsRunning - $this->heads) + 1;
+        return null !== $expiringRoom && $expiringRoom > $startedPastALimit + 1;
     }
 }
