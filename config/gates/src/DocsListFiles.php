@@ -21,22 +21,17 @@ final readonly class DocsListFiles
     {
         // Without the trailing slash, since is_link() follows a link named with one.
         $folder = $workspace->root.'/'.rtrim(DocsRatchetList::DIRECTORY, '/');
+        $malformed = $this->malformedFolderAt($folder);
 
-        // A linked folder is never followed, so the list it would hold reads as one empty file and is malformed.
-        if (is_link(dirname($folder))) {
-            return [DocsRatchetList::PATH => ''];
-        }
-
-        if (is_link($folder)) {
-            return [DocsRatchetList::CLEANUP_PATH => ''];
+        if (null !== $malformed) {
+            return [$malformed => ''];
         }
 
         $files = $this->underFolder($folder);
-        $legacy = new SplFileInfo($workspace->root.'/'.DocsRatchetList::PATH);
 
         // A split tree is read as split only, so its leftover ratchet/docs.json is never opened and cannot block the gate.
-        if ([] === $files && $legacy->isFile()) {
-            $files[DocsRatchetList::PATH] = $this->contentsOf($legacy);
+        if ([] === $files) {
+            return $this->legacyAt($workspace->root.'/'.DocsRatchetList::PATH);
         }
 
         ksort($files);
@@ -70,13 +65,34 @@ final readonly class DocsListFiles
             return [DocsRatchetList::CLEANUP_PATH => ''];
         }
 
+        $modes = $this->toRead($modes);
+
+        // Because a recursive listing names a folder only by its files, files under the legacy path mean a folder there, which is no list file.
+        if ([] !== array_filter(array_keys($modes), static fn (string $path): bool => str_starts_with($path, DocsRatchetList::PATH.'/'))) {
+            return [DocsRatchetList::PATH => ''];
+        }
+
         $files = [];
 
-        foreach ($this->toRead($modes) as $path => $mode) {
+        foreach ($modes as $path => $mode) {
             $files[$path] = $this->contentsAt($workspace, $mergeBase.':'.$path, $mode);
         }
 
         return $files;
+    }
+
+    // A linked folder is never followed and a plain file is no folder, so the list either would hold reads as one empty file and is malformed.
+    private function malformedFolderAt(string $folder): ?string
+    {
+        if (is_link(dirname($folder))) {
+            return DocsRatchetList::PATH;
+        }
+
+        if (is_link($folder) || (file_exists($folder) && !is_dir($folder))) {
+            return DocsRatchetList::CLEANUP_PATH;
+        }
+
+        return null;
     }
 
     /**
@@ -94,7 +110,7 @@ final readonly class DocsListFiles
         // Because the parent folder's pathspec also lists the other gates' ratchet files, only this list's paths are kept.
         return array_filter(
             $modes,
-            static fn (string $path): bool => in_array($path, [dirname($folder), $folder, DocsRatchetList::PATH], true) || str_starts_with($path, DocsRatchetList::DIRECTORY),
+            static fn (string $path): bool => in_array($path, [dirname($folder), $folder, DocsRatchetList::PATH], true) || str_starts_with($path, DocsRatchetList::DIRECTORY) || str_starts_with($path, DocsRatchetList::PATH.'/'),
             ARRAY_FILTER_USE_KEY,
         );
     }
@@ -108,7 +124,7 @@ final readonly class DocsListFiles
     private function toRead(array $modes): array
     {
         if ([] !== array_filter(array_keys($modes), static fn (string $path): bool => str_starts_with($path, DocsRatchetList::DIRECTORY))) {
-            unset($modes[DocsRatchetList::PATH]);
+            return array_filter($modes, static fn (string $path): bool => DocsRatchetList::PATH !== $path && !str_starts_with($path, DocsRatchetList::PATH.'/'), ARRAY_FILTER_USE_KEY);
         }
 
         return $modes;
@@ -146,6 +162,21 @@ final readonly class DocsListFiles
         }
 
         return $files;
+    }
+
+    // A folder or a link in place of the legacy file is no list file, so like on the target branch it is malformed rather than absent.
+    /**
+     * @return array<string, string>
+     */
+    private function legacyAt(string $path): array
+    {
+        $legacy = new SplFileInfo($path);
+
+        if ($legacy->isLink() || $legacy->isDir()) {
+            return [DocsRatchetList::PATH => ''];
+        }
+
+        return $legacy->isFile() ? [DocsRatchetList::PATH => $this->contentsOf($legacy)] : [];
     }
 
     // A link is never followed, so it reads as an empty file and makes the list malformed.

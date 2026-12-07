@@ -334,6 +334,31 @@ final class DocsGateTest extends SandboxTestCase
         self::assertSame([], $sandbox->gateResult($this->gate())->findings);
     }
 
+    public function testAPlainFileInPlaceOfTheListFolderBesideALegacyListFailsAsMalformed(): void
+    {
+        $sandbox = $this->listedTree();
+        new Filesystem()->remove($sandbox->root.'/ratchet/docs');
+        $sandbox->write('ratchet/docs.json', $this->legacyJson($this->listedParagraph()));
+        $sandbox->write('ratchet/docs', 'placeholder');
+
+        $findings = $sandbox->gateResult($this->gate())->findings;
+
+        self::assertCount(1, $findings);
+        self::assertStringStartsWith('ratchet/docs/: malformed', $findings[0]);
+    }
+
+    public function testAFolderInPlaceOfTheLegacyListFailsAsMalformed(): void
+    {
+        $sandbox = $this->listedTree();
+        new Filesystem()->remove($sandbox->root.'/ratchet/docs');
+        $sandbox->write('ratchet/docs.json/cleanup.json', '{"cleanup": "#1"}');
+
+        $findings = $sandbox->gateResult($this->gate())->findings;
+
+        self::assertCount(1, $findings);
+        self::assertStringStartsWith('ratchet/docs.json: malformed', $findings[0]);
+    }
+
     public function testTheCommittedSplitSamplePasses(): void
     {
         self::assertSame([], $this->sandboxWith('docs-ratchet-split')->gateResult($this->gate())->findings);
@@ -504,6 +529,15 @@ final class DocsGateTest extends SandboxTestCase
     {
         $sandbox = $this->changeFromATargetBranchWhoseListPathIs('ratchet', static function (Sandbox $sandbox): void {
             $sandbox->symlink('ratchet', 'placeholder');
+        });
+
+        self::assertSame(['ratchet/docs.json on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testAFolderInPlaceOfTheLegacyListOnTheTargetBranchFailsAsMalformed(): void
+    {
+        $sandbox = $this->changeFromATargetBranchWhoseListPathIs('ratchet/docs.json', static function (Sandbox $sandbox): void {
+            $sandbox->write('ratchet/docs.json/cleanup.json', '{"cleanup": "#1"}');
         });
 
         self::assertSame(['ratchet/docs.json on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'], $sandbox->gateResult($this->gate(), 'main')->findings);
