@@ -34,7 +34,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
 
   Work that waits for CI, whose CI failed, that waits for a CI runner or to be merged does not count, so Developers will not wait while no review is due. Work being reviewed will count once reviews take work from the review lane, and one urgent build at a time still starts past a full cap ([The build lane](../architecture/lanes.md)).
 
-  An urgent task starts there also when it waits behind a project's normal work, such as a fix to an open pull request, or when GitHub's list of the project's work came back incomplete; the normal work it passes keeps its place.
+  An urgent task starts there also when it waits behind a project's normal work, such as a fix to an open pull request, or when a pull request of another of the project's tasks could not be read; the normal work it passes keeps its place.
 - Holding a project's new tasks at its limit on open pull requests when a build slot is filled; reworks and merges of main still start (see [The in-flight limit](#the-in-flight-limit)).
 - A queue for the review lane is planned: its store exists as code, one pushed head per project and change, a step that looks at a head's CI and leaves a head whose CI is pending in the queue without taking a review slot, and a rule that picks heads with finished CI first and admits a head pending for 30 minutes. Nothing calls them yet, so the watcher still starts reviews as before (see [The review lane's queue](../architecture/lanes.md#the-review-lanes-queue)).
 - Looking at projects, reviews, the page of one review and the steps of one task in the browser (see [below](#the-dashboard)); the button that starts the next round of a change is described [below](#the-dashboard)
