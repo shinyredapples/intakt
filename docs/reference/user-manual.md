@@ -2409,6 +2409,8 @@ When a task's build cannot start for a reason of its own, `php bin/console intak
 
 A queue worker that is killed loses nothing: the slots and tasks are read again from the database, so the message it was handling finishes the job when it is handed out again: 90 minutes after the killed worker took it, the message becomes eligible for redelivery (the queue's redelivery wait, `redeliver_timeout`).
 
+A build can run longer than that wait, so a copy of its message may be handed out while it runs. That copy finds the build's lock held and comes back ten minutes later, and a copy handed out after the build ended builds nothing. Only a build whose worker died runs again, once ([The build lane](../architecture/lanes.md)).
+
 A running queue worker then picks it up ([Release and recovery](../architecture/lanes.md#release-and-recovery)).
 
 A slot whose task was built stays taken for now: freeing the slot afterwards comes later, so run the commands only to try the slots. The setting starts to matter once build jobs get larger limits.
