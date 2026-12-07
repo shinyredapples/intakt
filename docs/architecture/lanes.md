@@ -303,7 +303,7 @@ Built in issue #4478 (part 1 of #4454); the watcher queues pushed heads since is
 
 After that transaction commits, still under the listing's lock, `ChangedHeads` hands each push to the module's contract `Contract\ReviewLaneQueue::queue(project, change, head)`. The lock keeps an overlapping tick that listed a newer head from queuing it before the older one.
 
-`UseCase\QueuePushedHead\QueuePushedHead` implements it: it calls `ReviewLaneHeads::queue()` due at the clock's now (`ClockInterface`). A database failure (`Doctrine\DBAL\Exception`, the rethrown unique violation included) is logged as an error with the project, change and head, then rethrown. `ChangedHeads` catches it, queues the other pushes, and forgets the failed changes as seen (and the listing's validator), so the next tick lists them as changed again and queues them again.
+`UseCase\QueuePushedHead\QueuePushedHead` implements it: it calls `ReviewLaneHeads::queue()` due at the clock's now (`ClockInterface`). A database failure (`Doctrine\DBAL\Exception`, the rethrown unique violation included) is logged as an error with the project, change and head, then rethrown. The watcher keeps `watcher_seen_change.queued_head` beside the seen head, written after each successful queue. After every listing `ChangedHeads` queues each seen head that differs from it, so a head whose write failed, or whose worker stopped before queueing, is queued by a later tick, and the open listing and the status pass are left alone.
 
 Nothing removes a queued head whose pull request closed yet, and with no look running its CI is never marked, so queued heads stay `ForCi` and leave the review cap as before.
 

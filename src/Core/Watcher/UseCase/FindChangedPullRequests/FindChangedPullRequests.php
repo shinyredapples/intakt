@@ -57,13 +57,18 @@ final readonly class FindChangedPullRequests
         return $this->seen->openOf($project);
     }
 
-    // So the next listing names these pull requests as changed again, for a hand-off that failed after the listing was recorded.
+    // The heads the review lane has not taken yet, recorded with the listing so a restart or a failed queue write leaves them pending.
     /**
-     * @param list<OpenChange> $changes
+     * @return list<OpenChange>
      */
-    public function forget(string $project, array $changes): void
+    public function unqueued(string $project): array
     {
-        $this->seen->forget($project, $changes);
+        return $this->seen->unqueued($project);
+    }
+
+    public function markQueued(string $project, OpenChange $queued): void
+    {
+        $this->seen->markQueued($project, $queued);
     }
 
     /**

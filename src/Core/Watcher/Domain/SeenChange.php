@@ -25,6 +25,10 @@ final class SeenChange
     #[ORM\Column(length: 26)]
     private string $updatedAt;
 
+    // The head the review lane took, kept apart from the listing's record so a head the lane could not take stays pending across ticks and restarts.
+    #[ORM\Column(length: 64, nullable: true)]
+    private ?string $queuedHead = null;
+
     public function __construct(
         #[ORM\Id]
         #[ORM\Column(length: 255)]
@@ -47,6 +51,16 @@ final class SeenChange
     {
         $this->head = $open->head->hash;
         $this->updatedAt = $this->momentOf($open);
+    }
+
+    public function isQueued(): bool
+    {
+        return $this->head === $this->queuedHead;
+    }
+
+    public function markQueued(string $head): void
+    {
+        $this->queuedHead = $head;
     }
 
     public function asOpenChange(): OpenChange

@@ -33,28 +33,22 @@ final readonly class ChangedHeads
     public function enqueue(string $project): void
     {
         $this->find->whileListing($project, function (Closure $listChanged) use ($project): void {
-            $pushed = $this->connection->transactional(fn (): array => $this->recordListing($project, $listChanged));
+            $this->connection->transactional(fn () => $this->recordListing($project, $listChanged));
             // After the commit, because the lane's queue must run outside a caller's transaction; still under the listing's lock, because an overlapping tick that listed a newer head must not queue it before this tick queues the older one.
-            $this->queueInTheReviewLane($project, $pushed);
+            $this->queueInTheReviewLane($project);
         });
     }
 
     /**
      * @param Closure(): list<OpenChange> $listChanged
-     *
-     * @return list<OpenChange>
      */
-    private function recordListing(string $project, Closure $listChanged): array
+    private function recordListing(string $project, Closure $listChanged): void
     {
-        // Read before the listing records the new heads as seen, so a push is told apart from a pull request whose title or labels moved.
-        $seenBefore = $this->find->openOf($project);
         $changed = $listChanged();
         // Every open pull request, not only the changed ones, because one listed before its opening record was written may never change again.
         $this->handedToIntakt->recognizeAmong($project, $this->find->openOf($project));
         $this->pending->enqueue($project, $changed);
         $this->recordForgotten($project, $this->pending->forgetClosed($project));
-
-        return $this->pushedAmong($changed, $seenBefore);
     }
 
     // Recorded inside that transaction, so a line the ledger refuses brings the rows and the listing's record back, and the next tick forgets them again; without the line, the card of a failed head would promise a try that never comes.
@@ -68,41 +62,18 @@ final readonly class ChangedHeads
         }
     }
 
-    // A pull request seen for the first time counts as pushed too, because its head was never queued.
-    /**
-     * @param list<OpenChange> $changed
-     * @param list<OpenChange> $seenBefore
-     *
-     * @return list<OpenChange>
-     */
-    private function pushedAmong(array $changed, array $seenBefore): array
+    // Every head the lane has not taken, not only this listing's, so a head whose queue write failed or whose worker stopped is queued by a later tick; a title or label edit leaves the head as queued and is not a push.
+    private function queueInTheReviewLane(string $project): void
     {
-        $headsBefore = [];
-        foreach ($seenBefore as $seen) {
-            $headsBefore[$seen->id->value] = $seen->head->hash;
-        }
-
-        return array_values(array_filter($changed, static fn (OpenChange $open): bool => ($headsBefore[$open->id->value] ?? null) !== $open->head->hash));
-    }
-
-    /**
-     * @param list<OpenChange> $pushed
-     */
-    private function queueInTheReviewLane(string $project, array $pushed): void
-    {
-        $unqueued = [];
-
-        foreach ($pushed as $open) {
+        foreach ($this->find->unqueued($project) as $open) {
             try {
                 $this->reviewLane->queue($project, $open->id, $open->head);
             } catch (Exception) {
-                $unqueued[] = $open;
+                // The lane logged the failure; the head stays unqueued, so the next tick tries again.
+                continue;
             }
-        }
 
-        // Forgotten as seen, so the next tick lists these pull requests as changed again and queues them again; the lane logged the failure.
-        if ([] !== $unqueued) {
-            $this->find->forget($project, $unqueued);
+            $this->find->markQueued($project, $open);
         }
     }
 }
