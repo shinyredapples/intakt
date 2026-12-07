@@ -9,6 +9,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Outage\Contract\OutageEnded;
 use Intakt\Core\Outage\Contract\StepResumed;
@@ -129,13 +130,29 @@ final readonly class WatcherLedger
         $this->append(LedgerEventKind::ProbesUnavailable, $this->headOf($project, $green) + ['reason' => $reason]);
     }
 
-    // An infrastructure alert when main's own canary fails, because then the probe path is broken for every head of the project.
+    // An infrastructure alert when main's own canary fails, because then the probe path is broken for every head of the project; keyed like main's boot result, so a head compares with it instead of running main's canary again.
     public function probePathBrokenAtMain(BootKey $key, string $reason): void
     {
-        $this->append(LedgerEventKind::ProbePathBroken, ['project' => $key->project, 'main' => $key->main->hash, 'reason' => $reason]);
+        $this->append(LedgerEventKind::ProbePathBroken, ['project' => $key->project, 'main' => $key->main->hash, 'tool_fingerprint' => $key->toolFingerprint, 'reason' => $reason]);
     }
 
-    // Raised from a head's canary only when main's canary fails too or the install failed on main's lock file, because otherwise the head may have broken its own path.
+    // Read from main's own alert, because main's canary runs once after the boot pass that is stored, and a head that reads the stored pass must compare with that canary's result.
+    public function mainCanaryFailed(BootKey $key): bool
+    {
+        $lines = $this->ledger->readOfKindsMentioning(new Mentions('"main":'.json_encode($key->main->hash, JSON_THROW_ON_ERROR)), LedgerEventKind::ProbePathBroken);
+
+        foreach ($lines as $line) {
+            $fields = PayloadFields::of($line);
+
+            if ($fields->lacks('change') && $key->project === $fields->text('project') && $key->main->hash === $fields->text('main') && $key->toolFingerprint === $fields->text('tool_fingerprint')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Raised from a head's canary only when main's canary failed too or the install failed on main's lock file, because otherwise the head may have broken its own path.
     public function probePathBrokenAtHead(string $project, HeadDecision $green, string $reason): void
     {
         $this->append(LedgerEventKind::ProbePathBroken, $this->headOf($project, $green) + ['reason' => $reason]);

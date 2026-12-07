@@ -257,19 +257,44 @@ final class BootGateTest extends KernelTestCase
         self::assertSame([], $this->linesOf(LedgerEventKind::ProbePathBroken));
     }
 
-    public function testACanaryThatFailsAtTheHeadAndAtMainMarksProbesUnavailableAndRaisesOneAlert(): void
+    public function testACanaryThatFailsAtTheHeadAfterMainsOwnCanaryFailedMarksProbesUnavailableAndRaisesTheAlertAtTheHead(): void
     {
         $gate = $this->gate();
+        $this->mainCanary = ProbeOutcome::ran(1, "the instance did not answer\nexit code: 1\n");
         $gate->admit($this->project(), $this->green());
         $this->headCanary = ProbeOutcome::ran(1, "the instance did not answer\nexit code: 1\n");
-        $this->mainCanary = ProbeOutcome::ran(1, "the instance did not answer\nexit code: 1\n");
 
         $decision = $gate->admit($this->project(), $this->green());
 
         $reason = 'the canary probe ended with exit code 1 without its line: '."the instance did not answer\nexit code: 1";
         self::assertTrue($decision->startsRound());
         self::assertSame([['project' => 'alpha', 'change' => '7', 'head' => str_repeat('b', 40), 'reason' => $reason]], $this->linesOf(LedgerEventKind::ProbesUnavailable));
-        self::assertSame([['project' => 'alpha', 'change' => '7', 'head' => str_repeat('b', 40), 'reason' => $reason]], $this->linesOf(LedgerEventKind::ProbePathBroken));
+        self::assertContains(['project' => 'alpha', 'change' => '7', 'head' => str_repeat('b', 40), 'reason' => $reason], $this->linesOf(LedgerEventKind::ProbePathBroken));
+    }
+
+    public function testAFailedHeadCanaryComparesWithMainsStoredCanaryInsteadOfRunningItAgain(): void
+    {
+        $gate = $this->gate();
+        $gate->admit($this->project(), $this->green());
+        $this->asked = [];
+        $this->headCanary = ProbeOutcome::ran(1, "the instance did not answer\nexit code: 1\n");
+        $this->mainCanary = ProbeOutcome::ran(1, "main would fail now\nexit code: 1\n");
+
+        $gate->admit($this->project(), $this->green());
+
+        self::assertSame([], $this->canariesAt(str_repeat('f', 40)));
+        self::assertCount(1, $this->linesOf(LedgerEventKind::ProbesUnavailable));
+        self::assertSame([], $this->linesOf(LedgerEventKind::ProbePathBroken));
+    }
+
+    public function testMainsFailedCanaryOfAnotherToolFingerprintRaisesNoAlertForAHead(): void
+    {
+        new WatcherLedger($this->ledger)->probePathBrokenAtMain(new BootKey('alpha', new CommitId(str_repeat('f', 40)), 'boot-tools-0'), 'an older tool failed');
+        $this->headCanary = ProbeOutcome::ran(1, "the instance did not answer\nexit code: 1\n");
+
+        $this->gate()->admit($this->project(), $this->green());
+
+        self::assertCount(1, $this->linesOf(LedgerEventKind::ProbePathBroken));
     }
 
     public function testACanaryThatFailsOnlyAtTheHeadMarksProbesUnavailableWithoutAnAlert(): void
@@ -310,7 +335,7 @@ final class BootGateTest extends KernelTestCase
 
         $this->gate()->admit($this->project(), $this->green());
 
-        self::assertContains(['project' => 'alpha', 'main' => str_repeat('f', 40), 'reason' => 'bin/probe passed its time limit of 240 seconds.'], $this->linesOf(LedgerEventKind::ProbePathBroken));
+        self::assertContains(['project' => 'alpha', 'main' => str_repeat('f', 40), 'tool_fingerprint' => BootGate::TOOL_FINGERPRINT, 'reason' => 'bin/probe passed its time limit of 240 seconds.'], $this->linesOf(LedgerEventKind::ProbePathBroken));
     }
 
     public function testTheHeadsCanaryRunsWithinAFreshBudgetForItsReview(): void
@@ -318,31 +343,6 @@ final class BootGateTest extends KernelTestCase
         $this->gate()->admit($this->project(), $this->green());
 
         self::assertEquals(ProbeBudget::forOneReview(), $this->canariesAt(str_repeat('b', 40))[0]->budget);
-    }
-
-    public function testMainsCanaryComparedForAHeadGetsOnlyTheBudgetTheHeadsCanaryLeft(): void
-    {
-        $gate = $this->gate();
-        $gate->admit($this->project(), $this->green());
-        $this->asked = [];
-        $this->headCanary = ProbeOutcome::ran(1, "the instance did not answer\nexit code: 1\n", 119.2);
-
-        $gate->admit($this->project(), $this->green());
-
-        self::assertEquals(new ProbeBudget(9, 180), $this->canariesAt(str_repeat('f', 40))[0]->budget);
-    }
-
-    public function testAMainCanaryTheReviewHadNoBudgetLeftForRaisesNoAlert(): void
-    {
-        $gate = $this->gate();
-        $gate->admit($this->project(), $this->green());
-        $this->headCanary = ProbeOutcome::timedOut('bin/probe passed its time limit of 300 seconds.', 300.4);
-        $this->mainCanary = ProbeOutcome::outOfBudget('The review\'s probe budget is spent (9 runs and 0 seconds left).');
-
-        $gate->admit($this->project(), $this->green());
-
-        self::assertSame('bin/probe passed its time limit of 300 seconds.', $this->linesOf(LedgerEventKind::ProbesUnavailable)[0]['reason'] ?? null);
-        self::assertSame([], $this->linesOf(LedgerEventKind::ProbePathBroken));
     }
 
     public function testAHeadThatFailsOrCrashesItsBootRunsNoCanary(): void

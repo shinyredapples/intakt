@@ -63,7 +63,9 @@ final readonly class BootGate implements HeadGate
 
         $main = $this->mainCommit($project);
 
-        if (!$this->mainBoots($project, $main)) {
+        $key = new BootKey($project->name, $main, self::TOOL_FINGERPRINT);
+
+        if (!$this->mainBoots($project, $key)) {
             return $green;
         }
 
@@ -75,7 +77,7 @@ final readonly class BootGate implements HeadGate
 
         // Only after a boot that passed, because the canary runs on the instance the boot proved.
         if (BootState::Booted === $head->state) {
-            $this->canaries->afterHeadBoot($project, $green, $main);
+            $this->canaries->afterHeadBoot($project, $green, $key);
         }
 
         return $green;
@@ -100,10 +102,8 @@ final readonly class BootGate implements HeadGate
         return $main instanceof CommitId ? $main : throw new LogicException('The main commit query did not answer a commit.');
     }
 
-    private function mainBoots(WatchedProject $project, CommitId $main): bool
+    private function mainBoots(WatchedProject $project, BootKey $key): bool
     {
-        $key = new BootKey($project->name, $main, self::TOOL_FINGERPRINT);
-
         return BootState::Booted === $this->results->ofMain($key, $project->source, fn () => $this->canaries->afterMainBoot($key, $project->source))->state;
     }
 }

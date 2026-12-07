@@ -46,12 +46,11 @@ final readonly class ProbeCanaries
         });
     }
 
-    // The head's review budget pays for its canary and for main's canary it is compared with, because both run on behalf of that review.
-    public function afterHeadBoot(WatchedProject $project, HeadDecision $green, CommitId $main): void
+    // The head's review budget pays for its canary, because it runs on behalf of that review.
+    public function afterHeadBoot(WatchedProject $project, HeadDecision $green, BootKey $main): void
     {
         $this->guarded(function () use ($project, $green, $main): void {
-            $budget = ProbeBudget::forOneReview();
-            $head = $this->canaryAt(new BootAt($project->source, $green->change->head), $main, $budget);
+            $head = $this->canaryAt(new BootAt($project->source, $green->change->head), $main->main, ProbeBudget::forOneReview());
             $failure = $this->failureOf($head);
 
             if (null === $failure) {
@@ -60,7 +59,7 @@ final readonly class ProbeCanaries
 
             $this->ledger->probesUnavailable($project->name, $green, $failure);
 
-            if ($this->pathBroken(new BootAt($project->source, $main), $head, $budget->after($head))) {
+            if ($this->pathBroken($main, $head)) {
                 $this->ledger->probePathBrokenAtHead($project->name, $green, $failure);
             }
         });
@@ -99,19 +98,13 @@ final readonly class ProbeCanaries
         }
     }
 
-    // Compared with main's canary, because a head can break its own probe path (its test bootstrap, its own lock file), which marks its probes unavailable but is no fault of the tools; a main canary the budget had no room for proves nothing, so it raises no alert.
-    private function pathBroken(BootAt $main, ProbeOutcome $head, ProbeBudget $left): bool
+    // Compared with the canary main ran after its stored boot pass, because a head can break its own probe path (its test bootstrap, its own lock file), which marks its probes unavailable but is no fault of the tools; main's canary is not run again, because its pass may come from the store.
+    private function pathBroken(BootKey $main, ProbeOutcome $head): bool
     {
-        if (ProbeState::MainLockFailed === $head->state) {
-            return true;
-        }
-
-        if (ProbeState::HeadLockFailed === $head->state) {
-            return false;
-        }
-
-        $atMain = $this->canaryAt($main, $main->commit, $left);
-
-        return ProbeState::OutOfBudget !== $atMain->state && null !== $this->failureOf($atMain);
+        return match ($head->state) {
+            ProbeState::MainLockFailed => true,
+            ProbeState::HeadLockFailed => false,
+            default => $this->ledger->mainCanaryFailed($main),
+        };
     }
 }
