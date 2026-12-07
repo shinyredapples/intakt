@@ -38,6 +38,7 @@ use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Exception\AccessDeniedException;
 use Symfony\Component\Finder\Finder;
+use Throwable;
 
 final readonly class ReviewJob
 {
@@ -300,7 +301,7 @@ final readonly class ReviewJob
         return $lines[1];
     }
 
-    // Only once the job gave no answer, because CompletedCodexTurn asks only of a turn that never completed in the app's own process, and only for the account whose login the job had, so no other account is touched.
+    // Only once the job gave no answer, and only for the account whose login the job had, so no other account is touched. A cooldown that cannot be written is let go, because its exception would replace the job's failure and with it the usage and stage that settle the call; the account's next call meets the same error again.
     private function coolDownAfterAnAccountError(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): void
     {
         $account = $request->login?->account;
@@ -308,10 +309,14 @@ final readonly class ReviewJob
             return;
         }
 
-        foreach (ReviewJobAnswer::codexErrorsIn($output->contents(self::ANSWER) ?? '', $request->withoutLogin(...)) as $error) {
-            if ($this->accountErrors->coolDownAfter($account, $error)) {
-                return;
+        try {
+            foreach (ReviewJobAnswer::codexErrorsIn($output->contents(self::ANSWER) ?? '', $request->withoutLogin(...)) as $error) {
+                if ($this->accountErrors->coolDownAfter($account, $error)) {
+                    return;
+                }
             }
+        } catch (Throwable) {
+            // Ignored, because the job's own failure is what this review reports.
         }
     }
 

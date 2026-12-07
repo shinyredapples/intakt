@@ -113,6 +113,43 @@ final class ReviewJobTest extends TestCase
         (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => implode("\n", $events)."\n", ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
     }
 
+    // As CompletedCodexTurn asks only of a turn that never completed, an error the CLI got over before its turn completed takes no account out.
+    public function testACodexJobWhoseTurnCompletedAfterAnErrorCoolsNothingDown(): void
+    {
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->expects(self::never())->method('coolDownAfter');
+        $events = "{\"type\":\"error\",\"message\":\"You've hit your usage limit. Try again later.\"}\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":8,\"output_tokens\":2}}\n";
+
+        $this->expectException(ReviewJobFailure::class);
+
+        (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $events, ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
+    }
+
+    public function testACodexJobsFailureSurvivesACooldownThatCannotBeWritten(): void
+    {
+        $this->accountErrors = $this->createStub(CodexAccountErrors::class);
+        $this->accountErrors->method('coolDownAfter')->willThrowException(new RuntimeException('The cooldown store is unavailable.'));
+        $events = "{\"type\":\"error\",\"message\":\"You've hit your usage limit.\"}\n";
+
+        $this->expectException(ReviewJobFailure::class);
+        $this->expectExceptionMessageIsOrContains('The reviewer\'s CLI codex exited with 1.');
+
+        (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $events, ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
+    }
+
+    // The app's own process skips a line that is no event, so a diagnostic among the events hides no account error.
+    public function testACodexJobsAccountErrorCoolsTheAccountDownThoughALineIsNoEvent(): void
+    {
+        $limit = 'You\'ve hit your usage limit.';
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), $limit)->willReturn(true);
+        $events = json_encode(['type' => 'error', 'message' => $limit], JSON_THROW_ON_ERROR)."\nnot an event\n";
+
+        $this->expectException(ReviewJobFailure::class);
+
+        (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $events, ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
+    }
+
     // Only the CLI's own error events count, so a reviewer that writes an account error's text takes no account out.
     public function testACodexAnswerQuotingAnAccountErrorCoolsNothingDown(): void
     {

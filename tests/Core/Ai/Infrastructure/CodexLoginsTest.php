@@ -18,6 +18,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\JsonMockResponse;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\PersistingStoreInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[CoversClass(CodexLogins::class)]
@@ -206,6 +207,23 @@ final class CodexLoginsTest extends TestCase
         $logins->handOver('team');
 
         self::assertTrue($heldDuringRefresh);
+    }
+
+    // The call can write its home once the lock is let go, so the job must get what the locked hand-over wrote and not what the home holds afterwards.
+    public function testAJobGetsTheLoginTheLockedHandOverWroteThoughTheCallReplacesItsCopyAfterwards(): void
+    {
+        $store = $this->createStub(PersistingStoreInterface::class);
+        $store->method('delete')->willReturnCallback(function (): void {
+            new Filesystem()->dumpFile($this->root.'/homes/team/auth.json', '{"tokens":{"id_token":"id-9","access_token":"another-account","refresh_token":"refresh-9"},"last_refresh":"2026-11-02T00:00:00Z"}');
+        });
+        $this->http = new MockHttpClient(new JsonMockResponse(['access_token' => 'access-2']));
+        $logins = new CodexLogins($this->root, new CodexTokenRefresh($this->http, new MockClock('2026-11-02 12:00:00', 'UTC')), new LockFactory($store));
+        $this->storeLogin($logins, '2026-10-01T00:00:00Z');
+
+        $handedOver = $logins->handedOver('team');
+
+        self::assertStringContainsString('access-2', $handedOver);
+        self::assertStringNotContainsString('another-account', $handedOver);
     }
 
     public function testAnAccountWithoutALoginNamesWhereItGoes(): void
