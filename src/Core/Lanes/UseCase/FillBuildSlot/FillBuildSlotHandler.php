@@ -24,6 +24,7 @@ use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Workflow\WorkflowInterface;
 use Throwable;
 
@@ -97,7 +98,7 @@ final readonly class FillBuildSlotHandler
         }
     }
 
-    // A slot already filled asks no project, so the extra fills queued for one slot (one per project) cost nothing once one of them took it; a full review cap asks none either, since every pick would be refused. An outranked claim keeps the projects not found empty, because they still have work and the next walk orders them again by the starts committed since.
+    // A slot already filled asks no project, so the extra fills queued for one slot (one per project) cost nothing once one of them took it; a full review cap with a live mark asks none either, since every pick would be refused. With the cap full and no mark, only urgent work may start, so the walk asks the projects and keeps only those offering it. An outranked claim keeps the projects not found empty, because they still have work and the next walk orders them again by the starts committed since.
     /**
      * @param list<string> $contenders
      *
@@ -105,11 +106,18 @@ final readonly class FillBuildSlotHandler
      */
     private function contendersLeftAfterAWalk(int $slot, array $contenders): array
     {
-        if (!$this->slots->isFree($slot) || !$this->reviewCap->admitsABuildInto($slot)) {
+        if (!$this->slots->isFree($slot)) {
             return [];
         }
 
-        $walk = $this->walkAsking($slot, ShareStanding::of($this->shares, $this->starts->thisWeek($this->clock->now()), $contenders)->order());
+        $admission = $this->reviewCap->admissionBeside($this->slots);
+        if (CapAdmission::Full === $admission) {
+            $this->reviewCap->staysFree($slot);
+
+            return [];
+        }
+
+        $walk = $this->walkAsking($slot, ShareStanding::of($this->shares, $this->starts->thisWeek($this->clock->now()), $contenders)->order())->under($admission);
 
         // Each turn takes a project away or turns one urgent pick into normal work, so the walk ends.
         while (null !== $project = $walk->nextContender()) {
@@ -119,7 +127,7 @@ final readonly class FillBuildSlotHandler
             }
         }
 
-        return [];
+        return $this->reviewCap->contendersLeftAfter($walk, $contenders);
     }
 
     // Every contender is asked once before any claim, because only its pick tells whether it offers urgent work.
@@ -166,7 +174,8 @@ final readonly class FillBuildSlotHandler
             Claim::Lost === $claim, Claim::Held === $claim => $walk->without($project),
             Claim::Taken === $claim, Claim::TakenOnExpiringRoom === $claim => [],
             Claim::Outranked === $claim => $walk->contenders,
-            Claim::CapFull === $claim => [],
+            Claim::CapFull === $claim => $this->refusedByTheCap($walk->slot),
+            Claim::CapOpened === $claim, Claim::CapClosed === $claim => $walk->contenders,
         };
     }
 
@@ -178,7 +187,7 @@ final readonly class FillBuildSlotHandler
 
         while ($this->slots->isFree($walk->slot)) {
             // A source that offers a passed-over task again would loop for ever, so the project offers nothing instead.
-            if (!$task instanceof Task || $passedOver->contains($task->number)) {
+            if (!$task instanceof Task || $passedOver->contains($task->number) || $walk->refuses($task)) {
                 return Claim::Lost;
             }
 
@@ -248,8 +257,10 @@ final readonly class FillBuildSlotHandler
             return Claim::Lost;
         }
 
-        if (!$this->reviewCap->admitsABuildInto($fill->slot)) {
-            return Claim::CapFull;
+        $admission = $this->reviewCap->admissionBeside($this->slots);
+        $refusal = $admission->refusalOf($task, $walk);
+        if ($refusal instanceof Claim) {
+            return $refusal;
         }
 
         $laneTask = $this->tasks->locked($fill->project, $task->number);
@@ -262,7 +273,8 @@ final readonly class FillBuildSlotHandler
             return Claim::Held;
         }
 
-        if (!$this->confirmStillFurthestBehind($fill->project, $walk->admitting($task))) {
+        $start = $this->confirmStillFurthestBehind($fill, $walk->admitting($task));
+        if (!$start instanceof Uuid) {
             return Claim::Outranked;
         }
 
@@ -270,26 +282,37 @@ final readonly class FillBuildSlotHandler
             return Claim::Held;
         }
 
+        $admission->markWhenPastTheCap($this->slots, $fill->slot, $start);
+
         $this->laneTask->apply($laneTask, LaneTaskTransition::Start->value);
         $this->manager->flush();
 
         return $this->headsInFlight->takenMarkingTheRoomItSpends($fill, $task, $walk);
     }
 
-    // The clock is read once, so the start is charged to the week whose standing admitted it, also when the clock crosses into the next week between the check and the record.
+    // Logged here and not in the claim, because the claim rolls back and the log line is what tells a free slot beside waiting work from a lane with nothing to build.
+    /**
+     * @return list<string>
+     */
+    private function refusedByTheCap(int $slot): array
+    {
+        $this->reviewCap->staysFree($slot);
+
+        return [];
+    }
+
+    // The clock is read once, so the start is charged to the week whose standing admitted it, also when the clock crosses into the next week between the check and the record. The row's id is what a mark past the cap names.
     /**
      * @param list<string> $contenders
      */
-    private function confirmStillFurthestBehind(string $project, array $contenders): bool
+    private function confirmStillFurthestBehind(FillBuildSlot $fill, array $contenders): ?Uuid
     {
         $at = $this->clock->now();
 
-        if (0 !== ShareStanding::of($this->shares, $this->starts->thisWeek($at), $contenders)->positionOf($project)) {
-            return false;
+        if (0 !== ShareStanding::of($this->shares, $this->starts->thisWeek($at), $contenders)->positionOf($fill->project)) {
+            return null;
         }
 
-        $this->starts->record($project, $at);
-
-        return true;
+        return $this->starts->record($fill->project, $at, $fill->slot);
     }
 }

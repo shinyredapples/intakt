@@ -16,7 +16,7 @@ The `Core/Lanes` module holds the state machine of a task in the build lane (pla
 
 The build slots on Messenger are built (plan T56, issue #4167, part 2 of #1568), and so are the release of a slot whose task cannot start and the recovery of a killed consumer (issue #4168, part 3 of #1568), urgent work first in the fill (issue #4297), and the fill waiting while the review cap is full (issue #4497, part 1 of #1570).
 
-The fill holds new tasks at the in-flight limit (issue #4460, part 2 of #4417, [In-flight limit](#in-flight-limit)), and lets expiring room lift it (issue #4544, part 3 of #4417). The `urgent` exception to the review cap, pause and drain are not built yet: today a full cap refuses an urgent pick too. The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
+The fill holds new tasks at the in-flight limit (issue #4460, part 2 of #4417, [In-flight limit](#in-flight-limit)), and lets expiring room lift it (issue #4544, part 3 of #4417). The `urgent` exception to the review cap is built (issue #4547, part 1 of #4498). Pause and drain are not built yet. The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
 
 ## The task's state machine
 
@@ -35,7 +35,7 @@ A new task is `waiting`. A pushed task that is sent back for a rework takes `sen
 
 ## Build slots
 
-The number of slots is the existing parameter `intakt.build.slots` (`BuildServices::SLOTS`, 1 by default). `Domain\BuildSlot` is one row of `build_slot` (migration `Version20261128110000`): the slot's number and, while it holds a task, the id of that `lane_task`, the project and the branch, or none, and `on_expiring_room` ([The lift](#in-flight-limit)).
+The number of slots is the existing parameter `intakt.build.slots` (`BuildServices::SLOTS`, 1 by default). `Domain\BuildSlot` is one row of `build_slot` (migration `Version20261128110000`): the slot's number and, while it holds a task, the id of that `lane_task`, the project and the branch, or none, `on_expiring_room` ([The lift](#in-flight-limit)), and a nullable mark `past_review_cap_start` with its count `past_review_cap_older_starts` (migration `Version20261207110000`, [below](#the-mark-past-the-cap)).
 
 The rows appear on a slot's first use, so a changed count needs no migration: a slot that is filled with an empty order, an incomplete queue or no task the work source picks still gets its free row.
 
@@ -47,7 +47,7 @@ It refuses a project that is not configured (`intakt.watcher.projects`) without 
 
 A fill that finds its slot taken asks no project, so the extra fills ask nothing once the slot is taken; while the slot stays empty, each of them repeats every project's lookup, up to N squared work-source calls for N projects with a share.
 
-`FillBuildSlotHandler` ignores a slot number below 1 or above the count and opens slot 1's row (the admission lock, below) and the slot's own. Each walk over the projects starts only while the slot is free and the review cap admits a build ([below](#the-review-cap-in-the-fill)). It orders the projects with a share above 0 by `ShareStanding` over `BuildStarts::thisWeek()` ([Weekly shares](#weekly-shares-and-the-build-start-ledger)) and asks each once for its first pick, `WorkSource::nextWork(project, free, passedOver)` (`UseCase\FillBuildSlot\Walk`).
+`FillBuildSlotHandler` ignores a slot number below 1 or above the count and opens slot 1's row (the admission lock, below) and the slot's own. Each walk over the projects starts only while the slot is free and the review cap does not refuse every build ([below](#the-review-cap-in-the-fill)). It orders the projects with a share above 0 by `ShareStanding` over `BuildStarts::thisWeek()` ([Weekly shares](#weekly-shares-and-the-build-start-ledger)) and asks each once for its first pick, `WorkSource::nextWork(project, free, passedOver)` (`UseCase\FillBuildSlot\Walk`).
 
 **Urgent work first.** Projects whose current pick is `TaskPriority::Urgent` (the `priority:urgent` label, carried on `Task::$priority`) are tried first, in standing order among themselves, then the others in standing order. The first project with an eligible task takes the slot, and the walk claims its first pick without asking again. A project that steps aside (below) gets a new pick, so its standing follows that pick. A slot is given out only when a project has eligible work.
 
@@ -55,7 +55,9 @@ Each pick goes through T47's order and its checks before a pick (write access, a
 
 A pick of `nothing`, or a source that offers a passed-over task again, means the project offers nothing: it leaves the order, its share goes to the others, and the next project is tried. With no project left, the slot stays free.
 
-For the task picked, the handler records a `waiting` row if the lane lacks one, then in one transaction (`Infrastructure\BuildSlots::inOneTransaction()`) takes the admission lock, claims the slot, checks the review cap again, reads the task's row again under a row lock and, when it is still `waiting`, checks the expiring room again for a task past the in-flight limit, runs `confirmStillFurthestBehind()`, records a start on expiring room, applies `start` and commits.
+For the task picked, the handler records a `waiting` row if the lane lacks one, then in one transaction (`Infrastructure\BuildSlots::inOneTransaction()`) takes the admission lock, claims the slot, checks the review cap again, reads the task's row again under a row lock and, when it is still `waiting`, checks the expiring room again for a task past the in-flight limit, runs `confirmStillFurthestBehind()` and records a start on expiring room.
+
+It then marks an urgent build that starts past a full review cap ([below](#the-mark-past-the-cap)), applies `start` and commits.
 
 Otherwise the transaction, with the claim, is rolled back.
 
@@ -99,19 +101,49 @@ PostgreSQL waits for the admission lock without limit by default. With a `lock_t
 
 ## The review cap in the fill
 
-Built in issue #4497 (part 1 of #1570). `UseCase\FillBuildSlot\ReviewCapAdmission` reads `ReviewLaneHeads::waits()` and asks `Domain\ReviewCap` whether it admits a build. The cap is the container parameter `intakt.lanes.review_cap` (`LanesServices::REVIEW_CAP`, set in `config/services.yaml`); a value below 1 stops the fill with `ReviewCapMustBePositive`.
+Built in issue #4497 (part 1 of #1570); the urgent exception in issue #4547. `UseCase\FillBuildSlot\ReviewCapAdmission` reads `ReviewLaneHeads::waits()` and asks `Domain\ReviewCap` whether it admits a build. The cap is the container parameter `intakt.lanes.review_cap` (`LanesServices::REVIEW_CAP`, set in `config/services.yaml`); a value below 1 stops the fill with `ReviewCapMustBePositive`.
 
 The count is install-wide, because the reviewers review every project's heads. A queued head whose CI a look found finished and green (`ci_finished_at` set, emptied when a later look finds it red) is `ForReviewer` and holds the cap; any other queued head is `ForCi` and does not. Heads in review are not counted yet: `takeForReview()` removes their row, and no step admits heads to review (part 2 of #4454).
 
 The default of 2 is a builder's choice, since the design sets no number: one head in review beside one queued keeps a reviewer busy without letting built work go stale. Today, with heads in review not counted, two queued heads with finished, green CI fill it, while any number of queued heads still waiting for CI do not.
 
-**Two checks.** The fill checks the cap before its walk, so a full cap asks no work source. It checks again inside the claim's transaction, right after the claim, because a head's CI can finish between the walk and the claim. On SQLite the claim has taken the write lock by then, so the read sees every committed look.
+**Three answers.** `ReviewCapAdmission::admissionBeside()` answers `WithinTheCap`, `UrgentOnly` or `Full` (`UseCase\FillBuildSlot\CapAdmission`). With the cap full and no slot holding a live mark ([below](#the-mark-past-the-cap)) the answer is `UrgentOnly`: the walk asks every project for its first pick, keeps only the projects whose pick is urgent (`Walk::under()`, `Walk::isUrgentOnly()`), and a project whose next pick is normal offers nothing (`Walk::refuses()`).
 
-A refusal there is `Claim::CapFull`: the transaction rolls back, so the slot stays free, the task stays `waiting` and no start is charged. Either refusal ends the fill and acknowledges the message; it logs one `info` line, `A build slot stays free while the review cap is full.`, with the slot, the cap and the number of heads in flight.
+With no urgent pick the cap is read once more: if a head left the review lane during the walk, the same fill starts a normal walk; otherwise the fill ends and logs the refusal below. With a live mark the answer is `Full`: no work source is asked, as before.
+
+**Two checks.** The fill checks the cap before its walk. It checks again inside the claim's transaction, right after the claim, because a head's CI can finish between the walk and the claim. On SQLite the claim has taken the write lock by then, so the read sees every committed look.
+
+In the claim the answer is read again (`CapAdmission::refusalOf()`). `UrgentOnly` admits an urgent task. It refuses a normal task of an urgent-only walk with `Claim::CapFull`, and a normal task of a normal walk (a head's CI finished during the walk) with `Claim::CapClosed`: the claim rolls back and the same fill starts an urgent-only walk, so another project's urgent work still starts.
+
+`Full` refuses any task with `Claim::CapFull`: the transaction rolls back, so the slot stays free, the task stays `waiting` and no start is charged. `WithinTheCap` after an urgent-only walk (a head left the review lane before the same fill read the cap again) is `Claim::CapOpened`: the claim rolls back and the new walk starts normal work, with no mark.
+
+`Claim::CapFull` ends the fill and acknowledges the message; it logs one `info` line, `A build slot stays free while the review cap is full.`, with the slot, the cap and the number of heads in flight. A cap that keeps changing between walks counts against the walks a fill may make, like an outranked claim.
+
+### The mark past the cap
+
+An urgent build started on `UrgentOnly` is marked: its claim records its `build_start` row, whose new nullable `slot` column only this release writes, and `BuildSlots::holdABuildPastTheReviewCap()` writes that row's id into the slot's new nullable `past_review_cap_start` column, in the claim's transaction, with the number of the slot's project's `build_start` rows that have no `slot` in `past_review_cap_older_starts`. The mark names the claim, not the task. `claim()` and `release()` clear both.
+
+`BuildSlots::holdsABuildPastTheReviewCap()` reads a mark as live while its slot holds a task of the project of the marked `build_start` row and the number of that project's `build_start` rows with no `slot` is still the one counted. The count, not the order of the start ids, decides, because no start row is ever deleted while the version 7 ids follow a clock that may be set back.
+
+The release before this change writes no `slot` and no mark. Any claim it makes for the marked project, on the marked slot (even of the same task) or in any other slot, writes such a row and ends the mark, so it cannot reproduce one.
+
+Its claims for other projects leave the mark in place, except one that gives the marked slot to another project: that ends the mark, because the slot's project no longer matches the marked start's, whatever the counts.
+
+Both counts and the match compare project names byte for byte (`COLLATE BINARY` on SQLite, `COLLATE "C"` on PostgreSQL, a binary cast on MySQL and MariaDB), so under a collation that ignores case a claim for `alpha` does not end the mark of `Alpha`.
+
+The price, chosen on purpose, is at most one extra urgent build past the cap during a rollback; failing closed would let a stale mark block urgent work for good. The migration `Version20261207110000` only adds the three nullable columns (add, don't move).
 
 A refused slot is filled again only by a later `intakt:lanes:fill` (or a release's fills) once a head left the review lane; nothing queues a fill when a head leaves. The fill attempts' log lines and the `build_start` rows are the ledger of what was refused and what started.
 
-Tests, on SQLite: `tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotReviewCapTest.php` covers a fill refused with no work-source call while two finished heads of other projects fill the cap, heads waiting for CI that do not hold it, an urgent pick refused too, a refused slot filled once a head leaves, and the forced order where a head's CI finishes inside the pick, so the claim rolls back with no start.
+Tests, on SQLite: `tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotReviewCapTest.php` covers a normal pick refused while two finished heads of other projects fill the cap, heads waiting for CI that do not hold it, an urgent task starting past a full cap with its slot marked, a second urgent task waiting, urgent work starting in place of a normal task, and the next urgent task starting once the marked slot is released.
+
+Also there: the same task claimed again by the older release, a claim of the older release in another slot ending the mark, also with a lower start id than the mark's, one for another project leaving it unless it takes the marked slot, a start of this release in another slot leaving it, and a refused slot filled once a head leaves.
+
+`tests/Core/Lanes/Infrastructure/BuildSlotsCaseInsensitiveMarkTest.php` rebuilds the project columns with `NOCASE` on SQLite and covers an older claim for a project that differs only in case, before and after the mark, and one for the marked project itself.
+
+The same file forces the orders where a head's CI finishes inside the pick (the claim rolls back with no start, or, with urgent work offered next, the same fill starts it past the cap).
+
+It also forces those where a head leaves inside the pick (the claim rolls back and the next walk starts without a mark, or an urgent-only walk that found only normal work starts it), and where another fill commits its mark inside the pick (the second urgent claim is refused).
 
 ## Weekly shares and the build-start ledger
 
@@ -125,7 +157,7 @@ Every per-project section (and the share) is filed under the key the projects tr
 
 PHP turns keys such as `0` or `7` into integers but keeps names with a leading zero, such as `01`, as strings. A name made of digits stays an integer key there; every reader looks a share up by the name as text. Any other value (below 0, above 100, a fraction, text, a boolean, null) stops the boot. Shares are weights: only their ratio matters, so 60 and 40 split the builds 3 to 2.
 
-**Ledger.** `Domain\BuildStart` is one row of `build_start` (migration `Version20261202100000`): a UUID, the project and `started_at` in UTC, indexed by `started_at`. `Infrastructure\BuildStarts::record(project, at)` inserts a row on the connection, so it joins the caller's transaction.
+**Ledger.** `Domain\BuildStart` is one row of `build_start` (migration `Version20261202100000`): a UUID, the project, `started_at` in UTC (indexed) and a nullable `slot` (migration `Version20261207110000`). `Infrastructure\BuildStarts::record(project, at, slot)` inserts a row on the connection, so it joins the caller's transaction, and returns the row's id; the fill passes the slot, and a row without one is a start of the release before.
 
 `thisWeek(at)` counts the starts from Monday 00:00 UTC of `at`'s week up to the next Monday, per exact project name: the rows are counted in PHP, never with `GROUP BY`, because a case-insensitive collation would count `Alpha` and `alpha` as one. Neither method reads the clock: both take the instant of the claim, so one reading serves a claim and its charge, also when the clock crosses into the next week between two readings.
 
@@ -137,7 +169,7 @@ Tests: `tests/Core/Lanes/Domain/ShareStandingTest.php` (the order, a forced orde
 
 **A task that cannot start never idles its slot** (`docs/design/05-architecture/06-budget-and-model-planner.md`). `intakt:lanes:release <project> <task> <reason>` (`UseCase\ReleaseBuildSlot\ReleaseBuildSlotCommand`) refuses a project that is not configured, a reason that is empty after trimming, and a task no slot holds (`BuildSlots::holding()`), dispatching nothing. Otherwise it dispatches `ReleaseBuildSlot` (project, the slot that holds the task, task, trimmed reason) to the `async` transport. Nothing else calls it yet, because no job starter exists in the lane.
 
-`ReleaseBuildSlotHandler` runs in one `BuildSlots::inOneTransaction()`: first `BuildSlots::release()` empties the slot's task, project and branch and clears its `on_expiring_room` mark, only where the slot still holds that task (its id read by the statement itself, so the write is the transaction's first statement, as the claim is).
+`ReleaseBuildSlotHandler` runs in one `BuildSlots::inOneTransaction()`: first `BuildSlots::release()` empties the slot's task, project, branch and mark past the cap and clears its `on_expiring_room` mark, only where the slot still holds that task (its id read by the statement itself, so the write is the transaction's first statement, as the claim is).
 
 Then the task's row is read again under the row lock, and when `park` is enabled it is applied, the reason recorded and the entity manager flushed. The handler then reads the stored place back (`LaneTasks::storedPlaceOf()`), because a flush that matched no row raises nothing.
 

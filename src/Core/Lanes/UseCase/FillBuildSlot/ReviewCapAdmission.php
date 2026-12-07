@@ -6,6 +6,7 @@ namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 
 use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Lanes\Domain\ReviewCap;
+use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -24,16 +25,46 @@ final readonly class ReviewCapAdmission
         $this->cap = new ReviewCap($cap);
     }
 
-    public function admitsABuildInto(int $slot): bool
+    public function isWithinTheCap(): bool
+    {
+        return $this->cap->admitsABuildBeside($this->reviewLane->waits());
+    }
+
+    // The mark of an earlier urgent build past the cap holds the next one back, so one urgent build at a time starts past a full cap.
+    public function admissionBeside(BuildSlots $slots): CapAdmission
+    {
+        return match (true) {
+            $this->isWithinTheCap() => CapAdmission::WithinTheCap,
+            $slots->holdsABuildPastTheReviewCap() => CapAdmission::Full,
+            default => CapAdmission::UrgentOnly,
+        };
+    }
+
+    // A walk that ended without a claim leaves no project, unless it asked for urgent work only: then no claim read the cap again, and a head that left the review lane during the walk would leave the normal work it passed over beside a free slot, so the cap is read once more and, open, hands the contenders to a normal walk.
+    /**
+     * @param list<string> $contenders
+     *
+     * @return list<string>
+     */
+    public function contendersLeftAfter(Walk $walk, array $contenders): array
+    {
+        if (!$walk->isUrgentOnly()) {
+            return [];
+        }
+
+        if ($this->isWithinTheCap()) {
+            return $contenders;
+        }
+
+        $this->staysFree($walk->slot);
+
+        return [];
+    }
+
+    public function staysFree(int $slot): void
     {
         $headsInFlight = $this->reviewLane->waits();
 
-        if ($this->cap->admitsABuildBeside($headsInFlight)) {
-            return true;
-        }
-
         $this->logger->info('A build slot stays free while the review cap is full.', ['slot' => $slot, 'review_cap' => $this->cap->heads, 'heads_in_flight' => count($headsInFlight)]);
-
-        return false;
     }
 }

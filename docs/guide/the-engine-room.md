@@ -62,7 +62,7 @@ Planned: within one priority and milestone, a task that more other tasks wait on
 
 **The review cap** (partly built: the build lane leaves a slot free while it is full, but nothing puts finished work in the review lane yet) stops the Developers from running too far ahead: when a few pieces of finished work with passing checks wait for a reviewer (2 by default), the Developers pause. Waiting work goes stale (main moves on), so building more only creates waste.
 
-An `urgent` task is planned to still start, one at a time; today a full cap holds it too.
+An `urgent` task still starts while it is full, one at a time.
 
 Only work waiting for a reviewer, or being read by one, counts (work being read is not counted yet). Work waiting for its checks, with failed checks, waiting to be merged, waiting for *you* or on hold doesn't count, because no reviewer can move it.
 
