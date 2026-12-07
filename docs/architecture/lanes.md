@@ -55,7 +55,9 @@ Each pick goes through T47's order and its checks before a pick (write access, a
 
 A pick of `nothing`, or a source that offers a passed-over task again, means the project offers nothing: it leaves the order, its share goes to the others, and the next project is tried. With no project left, the slot stays free.
 
-For the task picked, the handler records a `waiting` row if the lane lacks one, then in one transaction (`Infrastructure\BuildSlots::inOneTransaction()`) takes the admission lock, claims the slot, checks the review cap again, reads the task's row again under a row lock and, when it is still `waiting`, checks the expiring room again for a task past the in-flight limit, runs `confirmStillFurthestBehind()`, appends a start on expiring room to the ledger, applies `start` (marking a start on expiring room) and commits. Otherwise the transaction, with the claim, is rolled back.
+For the task picked, the handler records a `waiting` row if the lane lacks one, then in one transaction (`Infrastructure\BuildSlots::inOneTransaction()`) takes the admission lock, claims the slot, checks the review cap again, reads the task's row again under a row lock and, when it is still `waiting`, checks the expiring room again for a task past the in-flight limit, runs `confirmStillFurthestBehind()`, records a start on expiring room, applies `start` and commits.
+
+Otherwise the transaction, with the claim, is rolled back.
 
 A task that is not `waiting`, or that another slot already holds, is added to `passedOver` and the next pick is asked for.
 
@@ -191,7 +193,11 @@ At the limit (unless lifted), or with a count of null, a project whose limit is 
 
 The count is read before the admission lock, not under it: a start does not open a pull request, so no claim changes the count, and a forge read would hold every other slot's admission.
 
-**The reason.** Each count read is appended to the ledger as `heads_in_flight_counted` (project, open, limit, `held`), and a hold at the limit is logged at `info` ("No new task of project {project} starts: ...") once a task is held, not when the count is read, because expiring room may still let it start; a count of null is not recorded. GitHub's work source logs a failed forge read as a warning at any limit, 0 included; the hold on a null count is logged as a warning only when the limit is above 0. A refused append is logged; with the limit above 0 it holds new tasks as a warning when no older count is on record or the count is at the limit, so it keeps the lift off (below), and below the limit an older count lets them start.
+**The reason.** Each count read is appended to the ledger as `heads_in_flight_counted` (project, open, limit, `held`), and a hold at the limit is logged at `info` ("No new task of project {project} starts: ...") once a task is held, not when the count is read, because expiring room may still let it start; a count of null is not recorded.
+
+GitHub's work source logs a failed forge read as a warning at any limit, 0 included; the hold on a null count is logged as a warning only when the limit is above 0.
+
+A refused append is logged. With the limit above 0 it holds new tasks, logged as a warning, when no older count is on record or the count is at the limit, so it keeps the lift off (below); below the limit an older count lets them start.
 
 **The lift.** At the limit a fresh build may still start on the pool's expiring room (issue #4544, decision 3 of the [budget design](../design/05-architecture/06-budget-and-model-planner.md)). `Contract\ExpiringRoom::typicalBuilds()` answers the room in typical builds, or null when unknown.
 
@@ -205,7 +211,9 @@ Those builds are counted over every slot, whatever project it builds for, becaus
 
 The walk asks the room once for a held fresh task; under the admission lock the claim reads the room and the marks again before it confirms its standing, so a slot that started on the same room meanwhile holds it (`Claim::Held`, the project's turn ends). The lift lifts only this limit: the review cap, and a task the owner holds, still hold.
 
-After the standing is confirmed, the last check that can roll the claim back, the fill appends `started_on_expiring_room` (project, task, slot) in the claim's transaction (`HeadsInFlightCheck::recordsAnyLift()`), so the record and the start commit together or not at all. A refused append holds the task (`Claim::Held`, logged as a warning), and a later fill starts it once the ledger takes the record. After the commit the fill logs at `info` "Task {task} of project {project} starts in build slot {slot} on expiring room, ..."; a claim rolled back logs nothing.
+After the standing is confirmed, the last check that can roll the claim back, the fill appends `started_on_expiring_room` (project, task, slot) in the claim's transaction (`HeadsInFlightCheck::recordsAnyLift()`), so the record and the start commit together or not at all.
+
+A refused append holds the task (`Claim::Held`, logged as a warning), and a later fill starts it once the ledger takes the record. After the commit the fill logs at `info` "Task {task} of project {project} starts in build slot {slot} on expiring room, ..."; a claim rolled back logs nothing.
 
 `LedgerOpenPullRequestCounts::of()` (behind `Contract\OpenPullRequestCounts`) returns `Contract\OpenPullRequests`: the limit configured now with the newest recorded count, so the project page shows "N of M open pull requests" (": new tasks wait" when held) without a forge read, "not counted yet" before a fill counted, and "no limit" at 0.
 
