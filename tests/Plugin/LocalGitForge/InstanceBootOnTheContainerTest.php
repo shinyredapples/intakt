@@ -11,8 +11,8 @@ use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\InstanceBoot;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
-use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Dotenv\Dotenv;
 
 // The boot as the container wires it from the shipped .env, because a default that starts no boot job turns the gate off on every install.
