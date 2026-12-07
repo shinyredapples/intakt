@@ -175,7 +175,11 @@ A send that throws after the commit dispatches `ReleaseBuildSlot` with the reaso
 
 `Build\UseCase\BuildTask\BuildClaimedTaskHandler` runs it through `BuildTask::run()`, the use case of `intakt:build:task`, so its steps reach the ledger the same way ([Build task](build-task.md#started-by-the-build-lane)). Releasing the slot when the build ends is not built yet.
 
-Tests: `FillBuildSlotHandlerTest` covers a taken claim queuing exactly one build of that task in that slot with no transaction open, a rework queued with its pull request's branch, a lost claim, a claim lost on a held branch, an outranked claim, a fill outranked in every walk and a slot another worker took, which queue no build, and a send that fails after the commit, which gives the slot back and parks the task (on SQLite).
+Before it builds, the handler checks through `Lanes\Contract\HeldClaims` that the slot still holds the task. A claim released while its message waited (for example by `intakt:lanes:release`) builds nothing and logs why.
+
+**Redelivery.** The transport hands a message out again once it was out longer than its `redeliver_timeout`, which a long build passes. The handler holds a per-task lock for the whole run. A copy that finds it held throws `ClaimedBuildStillRunning`, a recoverable failure with a ten-minute retry delay, so the copy is queued again instead of being acknowledged as done. A run that ends, passed or stopped, is marked in the `intakt.build.finished_claims` cache pool (`FinishedClaims`, keyed by project, issue, slot and claim time) before its lock is freed, so a copy handed out after it builds nothing. A worker that died marks nothing and frees its lock, so the copy that comes back builds the task once. A cleared cache only lets a late copy build the task again.
+
+Tests: `FillBuildSlotHandlerTest` covers a taken claim queuing exactly one build of that task in that slot with no transaction open, a rework queued with its pull request's branch, a lost claim, a claim lost on a held branch, an outranked claim, a fill outranked in every walk and a slot another worker took, which queue no build, and a send that fails after the commit, which gives the slot back and parks the task (on SQLite). `testTheClaimAFillTookIsHeldUntilItsSlotIsReleased` shows the claim check on SQLite. `BuildClaimedTaskHandlerTest` forces the redelivery orders: a copy while the build runs comes back later, a copy after the run builds nothing, a copy after a worker died builds once, and a released claim builds nothing.
 
 ## Weekly shares and the build-start ledger
 

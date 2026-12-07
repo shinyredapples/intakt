@@ -11,7 +11,6 @@ use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
-use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Lanes\Contract\ExpiringRoom;
 use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Contract\OpenPullRequests;
@@ -334,7 +333,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         self::assertEquals([7], $this->heldBySlots());
         self::assertSame(['{"project":"demo","task":7,"slot":1}'], $this->startsOnExpiringRoom());
         self::assertSame(1, new BuildSlots($this->connection())->startedOnExpiringRoom());
-        self::assertEquals([new BuildClaimedTask('demo', 7, 1, null)], $this->builds?->messages);
+        self::assertSame([['demo', 7, 1, null]], $this->builds?->claims());
         self::assertSame([
             ['info', 'Task {task} of project {project} starts in build slot {slot} on expiring room, past its limit on heads in flight.', ['project' => 'demo', 'task' => 7, 'slot' => 1]],
         ], $this->logger->cleanLogs());

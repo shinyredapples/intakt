@@ -27,6 +27,7 @@ use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\Infrastructure\SlotHeldClaims;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
@@ -77,6 +78,7 @@ use Symfony\Component\Messenger\Exception\TransportException;
 #[UsesClass(LaneTaskStateMachine::class)]
 #[UsesClass(LaneTaskMarkingStore::class)]
 #[UsesClass(BuildClaimedTask::class)]
+#[UsesClass(SlotHeldClaims::class)]
 #[UsesClass(ReleaseBuildSlot::class)]
 #[UsesClass(ReleaseBuildSlotHandler::class)]
 #[UsesClass(ReviewCapAdmission::class)]
@@ -576,15 +578,32 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     {
         $this->fill(2, [7, 3]);
 
-        self::assertEquals([new BuildClaimedTask('demo', 7, 2, null)], $this->builds->messages);
+        self::assertSame([['demo', 7, 2, null]], $this->builds->claims());
         self::assertSame([false], $this->builds->sentInATransaction);
+        // The fill's clock, so a copy of the message tells this claim from a later one of the same task.
+        self::assertEquals($this->utc(self::WEDNESDAY), $this->builds->messages[0]->claimedAt ?? null);
+    }
+
+    // The check a queued build makes before it starts (BuildClaimedTaskHandler): the slot holds the claim the fill took, and no longer once it was released, so the build of a released claim builds nothing.
+    public function testTheClaimAFillTookIsHeldUntilItsSlotIsReleased(): void
+    {
+        $this->fill(2, [7]);
+        $claims = new SlotHeldClaims($this->slots());
+
+        self::assertTrue($claims->holds('demo', 7, 2));
+        self::assertFalse($claims->holds('demo', 7, 1));
+        self::assertFalse($claims->holds('other', 7, 2));
+
+        self::assertTrue($this->slots()->release(2, 'demo', 7));
+
+        self::assertFalse($claims->holds('demo', 7, 2));
     }
 
     public function testATakenReworkQueuesItsBuildOnThePullRequestsBranch(): void
     {
         $this->fillFrom(1, $this->source([new Task(7, 'First issue', 42, 'feat/7-first-issue')]));
 
-        self::assertEquals([new BuildClaimedTask('demo', 7, 1, 'feat/7-first-issue')], $this->builds->messages);
+        self::assertSame([['demo', 7, 1, 'feat/7-first-issue']], $this->builds->claims());
     }
 
     // Forced order, because only a send that fails after the commit and a release delivered before the next fill show that the slot is given back and the parked task is not claimed again.
@@ -609,7 +628,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->fill(1, [7, 8]);
 
         self::assertEquals([8], $this->heldBySlots());
-        self::assertEquals([new BuildClaimedTask('demo', 8, 1, null)], $this->builds->messages);
+        self::assertSame([['demo', 8, 1, null]], $this->builds->claims());
     }
 
     // Forced order: slot 1 holds task 7 and a stale reader still offers only 7 to slot 2, so every claim of slot 2 is lost.
@@ -622,7 +641,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->fillFrom(2, $offeredEvenIfHeld);
 
         self::assertEquals([7], $this->heldBySlots());
-        self::assertEquals([new BuildClaimedTask('demo', 7, 1, null)], $this->builds->messages);
+        self::assertSame([['demo', 7, 1, null]], $this->builds->claims());
     }
 
     public function testAClaimLostOnABranchAnotherSlotHoldsQueuesOnlyTheBuildOfTheTaskTakenInstead(): void
@@ -632,7 +651,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->fillFrom(1, $this->source($tasks));
         $this->fillFrom(2, $this->source($tasks));
 
-        self::assertEquals([new BuildClaimedTask('demo', 7, 1, 'feat/7-first-issue'), new BuildClaimedTask('demo', 9, 2, null)], $this->builds->messages);
+        self::assertSame([['demo', 7, 1, 'feat/7-first-issue'], ['demo', 9, 2, null]], $this->builds->claims());
     }
 
     // Task 7 has no pull request yet, so its build pushes intakt/issue-7; task 8 reworks a pull request whose head is that same git branch, so the two claims collide on one branch and slot 2 takes task 9 instead.
@@ -643,7 +662,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->fillFrom(1, $this->source($tasks));
         $this->fillFrom(2, $this->source($tasks));
 
-        self::assertEquals([new BuildClaimedTask('demo', 7, 1, null), new BuildClaimedTask('demo', 9, 2, null)], $this->builds->messages);
+        self::assertSame([['demo', 7, 1, null], ['demo', 9, 2, null]], $this->builds->claims());
     }
 
     // Forced order as in the outranked claim above: slot 1's claim of alpha's task 7 is outranked by slot 2's start, so only slot 2's start of 7 and slot 1's start of beta's 8 queue a build.
@@ -656,7 +675,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
 
         $this->fillAmong(1, $this->sourceByProject(['alpha' => $this->tasksNumbered(7, 9), 'beta' => $this->tasksNumbered(8)], $slotTwoFirst), $shares);
 
-        self::assertEquals([new BuildClaimedTask('alpha', 7, 2, null), new BuildClaimedTask('beta', 8, 1, null)], $this->builds->messages);
+        self::assertSame([['alpha', 7, 2, null], ['beta', 8, 1, null]], $this->builds->claims());
     }
 
     public function testAFillOutrankedInEveryWalkQueuesNoBuild(): void
@@ -694,7 +713,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
 
         $this->fill(1, [3]);
 
-        self::assertEquals([new BuildClaimedTask('demo', 7, 1, null)], $this->builds->messages);
+        self::assertSame([['demo', 7, 1, null]], $this->builds->claims());
     }
 
     protected function setUp(): void

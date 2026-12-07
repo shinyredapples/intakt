@@ -184,11 +184,13 @@ A project without a `github` entry or without a `review_job` image, and a `Build
 
 The `async` transport hands a message out again after its `redeliver_timeout` (5400 seconds), which a long build can pass.
 
-So the handler holds the `LockFactory` lock `build-claimed-task-<sha256 of the length-prefixed project and the issue>` for the whole run, taken without waiting on the shared file lock store: a copy handed out while the build still runs finds it held, logs one info record and ends. A worker that died frees its lock, so a copy handed out after that builds the task again.
+So the handler holds the `LockFactory` lock `build-claimed-task-<sha256 of the length-prefixed project and the issue>` for the whole run, taken without waiting on the shared file lock store: a copy handed out while the build still runs finds it held and throws `ClaimedBuildStillRunning` (recoverable, retried after ten minutes), so the transport row is not acknowledged as done. A run that ends is marked in `FinishedClaims` (the `intakt.build.finished_claims` pool) before the lock is freed, so a copy handed out after it builds nothing. A worker that died marks nothing and frees its lock, so the copy that comes back builds the task once.
+
+Before all this, the handler asks `Lanes\Contract\HeldClaims` whether the slot still holds the task; a claim released while the message waited builds nothing.
 
 A rework task goes through `run()` as well, not `rework()`, so a pull request this install opened makes its admission fail at the `task` step; routing a rework through `rework()` is not built yet.
 
-Tests: `tests/Core/Build/UseCase/BuildTask/BuildClaimedTaskHandlerTest.php` covers the same eight passed step rows as a run of the command, the remote, branch, folder and image, a rework's branch, two builds of one task in two new folders, a folder removed after a run and after a stopped one, a copy handed out while the build runs, another project's lock on the same issue number, a missing repository, a missing image and an unrecorded step that frees the lock.
+Tests: `tests/Core/Build/UseCase/BuildTask/BuildClaimedTaskHandlerTest.php` covers the same eight passed step rows as a run of the command, the remote, branch, folder and image, a rework's branch, two claims of one task built in two new folders, a folder removed after a run and after a stopped one, a copy handed out while the build runs (comes back later), after the run (builds nothing) and after a worker died (builds once), a released claim, another project's lock on the same issue number, a missing repository, a missing image and an unrecorded step that frees the lock.
 
 ## The door
 

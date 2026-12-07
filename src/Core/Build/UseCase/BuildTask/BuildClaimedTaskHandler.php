@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Build\Contract\BuildServices;
+use Intakt\Core\Lanes\Contract\HeldClaims;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
@@ -31,12 +32,18 @@ final readonly class BuildClaimedTaskHandler
         private string $clones,
         private LockFactory $locks,
         private LoggerInterface $logger,
+        private HeldClaims $claims,
+        private FinishedClaims $finished,
     ) {
     }
 
-    // The queue hands a message out again once it was out longer than the transport's redeliver_timeout, which a long build can pass, so the task's lock is held for the whole run: a copy handed out while the build still runs finds it held and ends. A worker that died frees its lock, so the copy then builds the task again. The outcome is not read here, because every step it names is already in the ledger.
+    // The queue hands a message out again once it was out longer than the transport's redeliver_timeout, which a long build can pass, and acknowledging that copy would delete the row the running worker needs if it dies. So the task's lock is held for the whole run, and a copy that finds it held comes back later (ClaimedBuildStillRunning). A run that ended is marked before the lock is freed, so a copy handed out after it builds nothing; a worker that died marks nothing, so the copy then builds the task once. The outcome is not read here, because every step it names is already in the ledger.
     public function __invoke(BuildClaimedTask $claimed): void
     {
+        if (!$this->stillToBuild($claimed)) {
+            return;
+        }
+
         $request = $this->requestFor($claimed);
         $lock = $this->locks->createLock(
             self::runLockKeyOf($claimed),
@@ -45,18 +52,17 @@ final readonly class BuildClaimedTaskHandler
         );
 
         if (!$lock->acquire(blocking: false)) {
-            $this->logger->info('The build of issue {issue} of project "{project}" is still running, so its message handed out again ends.', ['issue' => $claimed->issue, 'project' => $claimed->project]);
-
-            return;
+            throw ClaimedBuildStillRunning::of($claimed);
         }
 
         try {
-            (void) $this->buildTask->run($request);
-        } catch (BuildStepNotRecorded|PushRemoteRefused $failure) {
-            throw ClaimedTaskNotBuilt::stopped($claimed, $failure);
+            // Read again under the lock, because a copy that waited for it may find the run it waited for ended.
+            if ($this->finished->finished($claimed)) {
+                return;
+            }
+
+            $this->run($claimed, $request);
         } finally {
-            // The clone is the build's scratch copy: the pushed branch and the ledger keep what the build made, so nothing reads the folder after the run.
-            new Filesystem()->remove($request->directory);
             $lock->release();
         }
     }
@@ -65,6 +71,26 @@ final readonly class BuildClaimedTaskHandler
     public static function runLockKeyOf(BuildClaimedTask $claimed): string
     {
         return 'build-claimed-task-'.hash('sha256', strlen($claimed->project).':'.$claimed->project.':'.$claimed->issue);
+    }
+
+    // A claim released while its message waited, or one whose build already ran, builds nothing: the slot may hold another task by now, and a second run of the same claim would build the task twice.
+    private function stillToBuild(BuildClaimedTask $claimed): bool
+    {
+        $context = ['issue' => $claimed->issue, 'project' => $claimed->project, 'slot' => $claimed->slot];
+
+        if (!$this->claims->holds($claimed->project, $claimed->issue, $claimed->slot)) {
+            $this->logger->info('Slot {slot} no longer holds issue {issue} of project "{project}", so its queued build is not started.', $context);
+
+            return false;
+        }
+
+        if ($this->finished->finished($claimed)) {
+            $this->logger->info('The build of issue {issue} of project "{project}" in slot {slot} already ran for this claim, so this copy of its message builds nothing.', $context);
+
+            return false;
+        }
+
+        return true;
     }
 
     private function requestFor(BuildClaimedTask $claimed): BuildTaskRequest
@@ -82,9 +108,23 @@ final readonly class BuildClaimedTaskHandler
         );
     }
 
-    // A fresh folder for every build, because the clone step refuses a folder that exists and an earlier build of the same task or slot leaves its folder behind.
+    // A fresh folder for every build, because the clone step refuses a folder that exists, and a worker that died during an earlier build of the same task may have left its folder behind.
     private function cloneFolderFor(BuildClaimedTask $claimed): string
     {
         return sprintf('%s/slot-%d-issue-%d-%s', $this->clones, $claimed->slot, $claimed->issue, bin2hex(random_bytes(6)));
+    }
+
+    private function run(BuildClaimedTask $claimed, BuildTaskRequest $request): void
+    {
+        try {
+            (void) $this->buildTask->run($request);
+        } catch (BuildStepNotRecorded|PushRemoteRefused $failure) {
+            throw ClaimedTaskNotBuilt::stopped($claimed, $failure);
+        } finally {
+            // Marked whatever the end, because the queue never retries a build: a run that stopped stays stopped until the lane claims the task again.
+            $this->finished->markFinished($claimed);
+            // The clone is the build's scratch copy: the pushed branch and the ledger keep what the build made, so nothing reads the folder after the run.
+            new Filesystem()->remove($request->directory);
+        }
     }
 }

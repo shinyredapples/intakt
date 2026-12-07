@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\Contract;
 
+use DateTimeImmutable;
 use Intakt\Core\Platform\Contract\CommandMessage;
 
 // Sent by the build lane once a slot's claim of the task committed, so the build runs in a queue worker and never inside the claim's transaction.
@@ -18,6 +19,8 @@ final readonly class BuildClaimedTask implements CommandMessage
         public int $slot,
         // Null for a fresh build, because only a rework has a branch already: the head branch of its open pull request.
         public ?string $pullRequestBranch,
+        // When the claim committed, so a copy of this message tells its own claim from a later claim of the same task in the same slot.
+        public DateTimeImmutable $claimedAt,
     ) {
     }
 

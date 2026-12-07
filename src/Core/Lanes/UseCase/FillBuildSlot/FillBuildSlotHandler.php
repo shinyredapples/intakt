@@ -332,7 +332,7 @@ final readonly class FillBuildSlotHandler
     private function startTheBuild(FillBuildSlot $fill, Task $task): void
     {
         try {
-            $this->bus->dispatch(new BuildClaimedTask($fill->project, $task->number, $fill->slot, $task->reworkBranch));
+            $this->bus->dispatch(new BuildClaimedTask($fill->project, $task->number, $fill->slot, $task->reworkBranch, $this->clock->now()));
         }
         // Boundary: the send after the claim committed, because a slot whose build was never queued would stay held with nothing building in it. The release parks the task and queues the slot's fills, then the failure goes on to Messenger.
         catch (Throwable $failure) {

@@ -39,6 +39,9 @@ framework:
             # On this host's filesystem, so a worker that found the Waiting on you page's lock taken can tell the holder in another worker to publish once more; a cleared cache only loses a mark the holder was about to read.
             !php/const Intakt\Core\Dashboard\Contract\DashboardServices::WAITING_PAGES:
                 adapter: cache.app
+            # On this host's filesystem, so a copy of a build's message handed out after the build ran builds nothing in any worker; a cleared cache only lets such a copy build the task again.
+            !php/const Intakt\Core\Build\Contract\BuildServices::FINISHED_CLAIMS:
+                adapter: cache.app
 
 when@test:
     framework:
@@ -64,4 +67,7 @@ when@test:
                     adapter: cache.adapter.array
                 # In memory, so no out-of-date mark outlives the test that set it.
                 !php/const Intakt\Core\Dashboard\Contract\DashboardServices::WAITING_PAGES:
+                    adapter: cache.adapter.array
+                # In memory, so no finished claim outlives the test that built it.
+                !php/const Intakt\Core\Build\Contract\BuildServices::FINISHED_CLAIMS:
                     adapter: cache.adapter.array
