@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
 use Closure;
+use Error;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
@@ -20,6 +21,7 @@ use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\DoctrineInstallWideFailures;
 use Intakt\Core\Git\Contract\Paths;
+use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\PushedHead;
@@ -288,6 +290,41 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
 
         self::assertSame([str_repeat(self::RED, 40)], $connection->fetchFirstColumn("SELECT head FROM review_lane_head WHERE project = 'alpha' AND change_id = '1'"));
+    }
+
+    public function testTheNextTickQueuesTheLatestHeadAfterAnInterruptionBetweenTheListingAndTheQueueWrite(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $stop = new Error('interrupted at the hand-off');
+        $queue = self::createStub(ReviewLaneQueue::class);
+        $queue->method('queue')->willThrowException($stop);
+        $this->handler = $this->handler(reviewLane: $queue);
+        $this->listing->opens('alpha', RecordedForge::change('1', self::RED, '2026-11-02T10:00:30Z'));
+
+        try {
+            $this->tick();
+            self::fail('The interruption must reach the caller.');
+        } catch (Error $failure) {
+            self::assertSame($stop, $failure);
+        }
+
+        $this->handler = $this->handler();
+        $this->tick();
+
+        self::assertSame([str_repeat(self::RED, 40)], $this->entities->getConnection()->fetchFirstColumn("SELECT head FROM review_lane_head WHERE project = 'alpha' AND change_id = '1'"));
+    }
+
+    public function testAFailedQueueWriteLeavesTheOpenPullRequestToTheStatusPass(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->roundStatus = ReviewStatus::WaitingOnYou;
+        $this->entities->getConnection()->executeStatement("CREATE TRIGGER reject_queue BEFORE UPDATE ON review_lane_head BEGIN SELECT RAISE(ABORT, 'queue unavailable'); END");
+        $this->listing->opens('alpha', RecordedForge::change('7', self::PENDING, '2026-11-02T10:00:30Z'));
+
+        $this->tick();
+
+        self::assertSame(['status:waiting-on-you'], $this->statusLabels->on('7'));
     }
 
     public function testAPullRequestWhoseListingMovedWithoutANewHeadIsNotQueuedInTheReviewLaneAgain(): void
@@ -2054,7 +2091,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     }
 
     // The waits may go to their own pending heads, so a test can break the wait for a forge pause and nothing else.
-    private function handler(?InstallWideFailures $installWide = null, ?PendingHeads $waits = null, ?PendingHeads $backOffs = null): WatchPullRequestsHandler
+    private function handler(?InstallWideFailures $installWide = null, ?PendingHeads $waits = null, ?PendingHeads $backOffs = null, ?ReviewLaneQueue $reviewLane = null): WatchPullRequestsHandler
     {
         $locks = new LockFactory($this->locks);
         $ledger = new WatcherLedger($this->ledger);
@@ -2083,7 +2120,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses, $this->connectivity);
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses, $this->connectivity);
     }
 
     // Each lookup goes to the stored rounds except one of a change the test made unreadable, because the decisions need one pull request's lookup to fail alone.
