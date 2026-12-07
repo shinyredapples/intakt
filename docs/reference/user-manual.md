@@ -34,7 +34,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
 
   Work that waits for CI, whose CI failed, that waits for a CI runner or to be merged does not count, so Developers will not wait while no review is due. Work being reviewed will count once reviews take work from the review lane, and until the planned urgent exception exists an urgent build waits too ([The build lane](../architecture/lanes.md)).
 - Holding a project's new tasks at its limit on open pull requests when a build slot is filled; reworks and merges of main still start (see [The in-flight limit](#the-in-flight-limit)).
-- A queue for the review lane is planned: its store exists as code, one pushed head per project and change, and a step that puts a head whose CI is pending or unreadable back to look again 30 seconds later, without taking a review slot. Nothing calls it yet, so the watcher still starts reviews as before (see [The review lane's queue](../architecture/lanes.md#the-review-lanes-queue)).
+- A queue for the review lane is planned: its store exists as code, one pushed head per project and change, a step that looks at a head's CI and leaves a head whose CI is pending in the queue without taking a review slot, and a rule that picks heads with finished CI first and admits a head pending for 30 minutes. Nothing calls them yet, so the watcher still starts reviews as before (see [The review lane's queue](../architecture/lanes.md#the-review-lanes-queue)).
 - Looking at projects, reviews, the page of one review and the steps of one task in the browser (see [below](#the-dashboard)); the button that starts the next round of a change is described [below](#the-dashboard)
 - Connecting an agent through MCP: the owner's server answers `list_projects`, `review_status`, `review_verdicts` and `review_act_list`, serves a round's findings, and starts a review of a branch with `start_review` when the owner's token is sent and writes are allowed (see [Connecting an agent through MCP](mcp.md)); starting a review of a pull request is planned
 
@@ -143,10 +143,10 @@ A hand-over item is a card with the Developer (a beaver, with its name "Develope
 
 - A first line naming the task, its project and why it was handed over ("Issue 7 of alpha was handed over to you (review_cycles)").
 - A line with the project's name and how long it has waited.
-- What happens meanwhile (Intakt stopped working on the task, labelled the issue and commented once why; a person decides what happens next).
+- What happens meanwhile. Once the hand-over is done: Intakt stopped working on the task, labelled the issue and commented once why; a person decides what happens next. Before that: the hand-over is not finished, Intakt has not confirmed the label and the comment, so they may be missing, and Intakt tries again on the next rework request of its pull request.
 - One button, "See the task on the board", which opens the general board at `/?board=1`, where the task's cards are if it still has any.
 
-A hand-over item leaves the page when the task is built again.
+A hand-over item shows as soon as Intakt records the hand-over, also when writing the label or comment fails. It leaves the page when the task is built again. A task gets one item per hand-over: a commit a person pushes at the run limit, or a second pull request of the same issue, adds no second item, and only a new build of the task can lead to a new one.
 
 The octopus waits once at the top, beside how many things need you; a card has an amber edge. From 1100 pixels wide the button sits on the right of the words; on a narrower window everything is one column with the button last. When nothing waits, the page says **Nothing needs you**. Answering an item on the page itself comes later.
 
@@ -1922,7 +1922,11 @@ Intakt posts the outcome of a review round as one review comment on the pull req
 
 ## Releases
 
-Releases normally come from the [release train](../releasing.md#the-release-train): twice a day it cuts a release from a green `main`, but only when a `feat` or `fix` commit landed since the previous tag. The owner cuts milestone versions by hand. Every release is a signed tag and a GitHub release marked pre-release before `v1.0.0`. `v0.1.0` has hand-written notes; every later release uses generated notes. A pull request from this repository (not from a fork) is labeled `feat`, `fix` or `docs` from the type in its title when it is opened, reopened or its title changes (a new push leaves the label alone, because the label follows the title), so the notes list it under Features, Fixes or Docs; anything else lands under "Other changes". A pull request whose labeling run failed, or that was retitled before this rule reached `main`, can still carry the label of an old title; the person preparing the release then corrects or adds the label by hand. No CHANGELOG file is kept. See [Releasing](../releasing.md).
+Releases normally come from the [release train](../releasing.md#the-release-train): twice a day it cuts a release from a green `main`, but only when a `feat` or `fix` commit landed since the previous tag. The owner cuts milestone versions by hand. Every release is a signed tag and a GitHub release; from `v0.5.0` on it is a full release, not a pre-release. A milestone may get hand-written notes, as `v0.1.0` and `v0.5.0` did; every other release uses generated notes.
+
+A pull request from this repository (not from a fork) is labeled `feat`, `fix` or `docs` from the type in its title when it is opened, reopened or its title changes (a new push leaves the label alone, because the label follows the title), so the notes list it under Features, Fixes or Docs; anything else lands under "Other changes".
+
+A pull request whose labeling run failed, or that was retitled before this rule reached `main`, can still carry the label of an old title; the person preparing the release then corrects or adds the label by hand. No CHANGELOG file is kept. See [Releasing](../releasing.md).
 
 ## The weekly report: the loop's reviews and Intakt's
 
@@ -2246,7 +2250,7 @@ Each refusal at the limit then hands the task over: it labels the task's issue `
 
 It prints `handed over: issue <n> is labelled intakt:needs-you and waits for you`, or `not handed over:` and the reason, for example when no build of this install names the task of the pull request.
 
-The next request for the pull request finishes a hand-over that stopped half-way first, whatever its decision (also when CI turned green or the pull request closed), and never posts a second comment or lists the task twice.
+The next request for the pull request finishes a hand-over that stopped half-way first, whatever its decision (also when CI turned green or the pull request closed), and never posts a second comment or lists the task twice. A new head pushed by a person is no new hand-over either: the task is handed over again only after Intakt built it again.
 
 If it stops again, the command prints `not handed over:` and the reason and exits with 1 before it checks anything else; it also stops so, writing nothing to GitHub, when the project now names another repository than the pull request's. The item leaves once a build step of the task is recorded again.
 
