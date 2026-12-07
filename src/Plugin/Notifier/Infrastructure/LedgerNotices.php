@@ -83,14 +83,14 @@ final readonly class LedgerNotices implements Notices
             return true;
         }
 
-        $attempt = self::attemptOf($newest);
+        $attempt = $this->attemptOf($newest);
 
         if (null === $attempt) {
             return false;
         }
 
         foreach ($this->ledger->readOfKindAbout(LedgerEventKind::NoticeDeliveryFailed, $notice->key()) as $failure) {
-            if (self::attemptOf($failure) === $attempt) {
+            if ($this->attemptOf($failure) === $attempt) {
                 return true;
             }
         }
@@ -98,7 +98,7 @@ final readonly class LedgerNotices implements Notices
         return false;
     }
 
-    private static function attemptOf(RecordedEvent $recorded): ?string
+    private function attemptOf(RecordedEvent $recorded): ?string
     {
         $payload = json_decode($recorded->event->payload, true);
         $attempt = is_array($payload) ? ($payload['attempt'] ?? null) : null;
