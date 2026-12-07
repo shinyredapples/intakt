@@ -11,6 +11,8 @@ final class EveryAccountCoolingDown extends RuntimeException
 {
     public private(set) bool $isInAStore = true;
 
+    public private(set) bool $isRateLimited = false;
+
     public function __construct(
         Provider $provider,
         public readonly int $secondsUntilAnAccountIsFree,
@@ -23,6 +25,15 @@ final class EveryAccountCoolingDown extends RuntimeException
     {
         $out = new self($provider, $seconds);
         $out->isInAStore = false;
+
+        return $out;
+    }
+
+    // Only when every account carries a provider's limit mark, read after the wait, so a catcher can tell a rate limit from an outage (issue #4437).
+    public static function rateLimited(Provider $provider, int $seconds): self
+    {
+        $out = new self($provider, $seconds);
+        $out->isRateLimited = true;
 
         return $out;
     }
