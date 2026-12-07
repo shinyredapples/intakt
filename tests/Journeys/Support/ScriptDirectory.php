@@ -239,7 +239,7 @@ final readonly class ScriptDirectory
         return $read;
     }
 
-    // Status and Retry-After only when armed, so a script without them reads back as it was written and answers 200.
+    // Status and Retry-After only when armed, so a script without them reads back as it was written and answers 200; a null is no default but a malformed value, so it cannot pass for a 200.
     /**
      * @param array<mixed> $answer
      *
@@ -247,8 +247,8 @@ final readonly class ScriptDirectory
      */
     private function answerIn(array $answer): ?array
     {
-        $status = $answer['status'] ?? 200;
-        $retryAfter = $answer['retry_after'] ?? '';
+        $status = array_key_exists('status', $answer) ? $answer['status'] : 200;
+        $retryAfter = array_key_exists('retry_after', $answer) ? $answer['retry_after'] : '';
 
         if (!is_string($answer['content_type'] ?? null) || !is_string($answer['body'] ?? null) || !is_int($status) || $status < 200 || $status > 599 || !is_string($retryAfter)) {
             return null;

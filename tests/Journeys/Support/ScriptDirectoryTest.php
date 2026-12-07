@@ -267,6 +267,24 @@ final class ScriptDirectoryTest extends TestCase
         $this->scripts()->script();
     }
 
+    public function testAScriptWithANullStatusIsRefusedRatherThanReadAsA200(): void
+    {
+        file_put_contents($this->path.'/script.json', '{"weight":0,"answers":[{"content_type":"text/plain","body":"","status":null}]}');
+
+        $this->expectException(ScriptNotArmed::class);
+
+        $this->scripts()->script();
+    }
+
+    public function testAScriptWithANullRetryAfterIsRefusedRatherThanReadAsNoHeader(): void
+    {
+        file_put_contents($this->path.'/script.json', '{"weight":0,"answers":[{"content_type":"text/plain","body":"","retry_after":null}]}');
+
+        $this->expectException(ScriptNotArmed::class);
+
+        $this->scripts()->script();
+    }
+
     public function testAScriptWithoutAnswersIsRefused(): void
     {
         file_put_contents($this->path.'/script.json', '{"weight":1,"answers":[]}');
