@@ -31,7 +31,7 @@ How `bin/probe` works:
 
 1. A budget with no run or no second left is `out_of_budget`, before any snapshot.
 2. It reads `bin/instance` and `bin/probe` at the harness commit (a binary one, or a missing one, is `path_broken`), and `composer.json` and `composer.lock` at the probed commit and at the harness commit.
-3. Unlike the [boot step](boot-step.md#how-a-commit-boots), whose worktree snapshot has a `.git` file that leads back to the repository, it exports the commit's tree (`LocalGitForge::withExportOf()`: `git archive` through `HardenedGit`, extracted with `tar` into a fresh temporary folder) with no `.git`, beside the same kind of scratch home (`Infrastructure/CommitSnapshots::withExportOf()`). It runs `composer install` there, in the sandbox below (600 seconds).
+3. Unlike the [boot step](boot-step.md#how-a-commit-boots), whose worktree snapshot has a `.git` file that leads back to the repository, it exports the commit's tree (`LocalGitForge::withExportOf()`: `git archive --worktree-attributes` through `HardenedGit`, extracted with `tar` into a fresh temporary folder) with no `.git`, beside the same kind of scratch home (`Infrastructure/CommitSnapshots::withExportOf()`). The export ignores the commit's `.gitattributes`, because the hardened call's attribute source is the empty tree: no `export-ignore` leaves a file out and no `export-subst` rewrites one. It runs `composer install` there, in the sandbox below (600 seconds).
 
    An install that fails or passes its limit is `main_lock_failed` only when `composer.json` and `composer.lock` are byte-identical at the probed commit and at the harness commit (a lock file missing at both counts as identical, since the manifests are compared too), and `head_lock_failed` in every other case; a `composer` or a sandbox that cannot run is `path_broken`.
 4. It places main's `bin/instance` and `bin/probe` and the probe at `tests/Probe/<name>`, each removed first so writing never follows a link; a `bin`, `tests` or `tests/Probe` that is a link or a file is `path_broken`.
@@ -40,11 +40,13 @@ How `bin/probe` works:
    The outcome is `ran` with the exit code, the last 8,192 bytes of the output (behind `...` when cut) and the run's seconds, measured with `hrtime()`.
 6. The export and its home are removed afterwards, so nothing the probe writes reaches the branch or the repository.
 
-**The sandbox.** `Infrastructure/ProbeSandbox` runs the install and the probe under `unshare --map-root-user --mount --pid --fork --kill-child --mount-proc` (the probe with `--net` too). Before the step starts, it covers each of these folders with an empty `tmpfs`: the live repository, its Git folder (`git rev-parse --git-common-dir`), `HOME` and `COMPOSER_HOME` of the booting install, and the install's own folder. It then binds the export, its scratch home and `COMPOSER_CACHE_DIR` back.
+**The sandbox.** `Infrastructure/ProbeSandbox` runs the install and the probe under `unshare --map-root-user --mount --pid --fork --kill-child --mount-proc` (the probe with `--net` too). Before the step starts, it covers each of these folders with an empty `tmpfs`: the live repository, its Git folder (`git rev-parse --git-common-dir`), `HOME` and `COMPOSER_HOME` of the booting install, the install's own folder, and the temp folder, which holds other reviews' snapshots and exports. It then binds the export and its scratch home back.
+
+The package cache (`COMPOSER_CACHE_DIR`) is bound back for the install only, read-only and with `COMPOSER_CACHE_READ_ONLY=1`, so the commit's Composer plugins cannot change packages that later installs reuse. The probe gets no cache: it is covered like the other folders.
 
 Its `mount` calls run with `LIBMOUNT_FORCE_MOUNT2=always`, so they use `mount(2)`: CI's seccomp profile allows that call but refuses the descriptor-based ones (`fsopen`, `open_tree`, `move_mount`) without `CAP_SYS_ADMIN`, and `mount` from util-linux 2.39 on prefers those.
 
-Last, `setpriv --bounding-set=-all --inh-caps=-all --no-new-privs` drops every capability before the step starts, so the namespace's root cannot unmount a cover and reach a hidden folder again.
+Last, `setpriv --bounding-set=-all --inh-caps=-all --no-new-privs` drops every capability before the step starts, so the namespace's root cannot unmount a cover and reach a hidden folder again. The `ready` line is printed from inside `setpriv`, so a drop that fails is a sandbox that did not start. Only absolute entries of the inherited `PATH` are kept, because the step starts in the export and a relative entry would run a file of the commit named like a tool.
 
 Known limit: there is no full filesystem sandbox, so the commit's code can still read other files the install's user can read outside those folders, the residual risk the boot step already accepts.
 
@@ -58,9 +60,9 @@ Nothing in the product calls it yet: the watcher's probe canary after a boot and
 
 Tests: `tests/Core/Review/Contract/ProbeBudgetTest.php`, `tests/Core/Review/Contract/ProbeFileTest.php` (names on both sides of the rule) and `tests/Plugin/LocalGitForge/ProbeRunTest.php`, with a stub `bin/probe`:
 
-- output and exit code, main's `bin/probe` over the head's, nothing written reaching the branch or the repository, and a probe that finds no `.git` and whose `git` commands leave the repository's refs, hooks and config unchanged;
-- the sandbox: a probe that reaches no network and ends within its budget, one that cannot unmount the cover over the repository, one that sees neither the live repository nor its Git folder and cannot write there, cannot read the install's home, and a sandbox that cannot start being `path_broken` (the tests that need the namespaces are skipped on a host that refuses them);
-- the lock cases (main's manifest and lock file, main's manifest without a lock file, the head's own lock file, a head's manifest without a lock file), a main without `bin/probe`, a `tests/Probe` that is a file, and a `tests` or `bin` that is a link;
+- output and exit code, main's `bin/probe` over the head's, nothing written reaching the branch or the repository, a probe that finds no `.git` and whose `git` commands leave the repository's refs, hooks and config unchanged, and an export that keeps files the commit marks `export-ignore` or `export-subst`;
+- the sandbox: a probe that reaches no network and ends within its budget, one that cannot unmount the cover over the repository, one that sees neither the live repository nor its Git folder and cannot write there, cannot read the install's home, cannot write into the package cache or another folder of the temp folder, a commit's own `unshare` not running through a relative `PATH` entry, and a sandbox that cannot start or drop its capabilities being `path_broken` (the tests that need the namespaces are skipped on a host that refuses them);
+- the lock cases (main's manifest and lock file, main's manifest without a lock file, the head's own lock file, a head's manifest without a lock file, a binary lock file of the same size), a main without `bin/probe`, a `tests/Probe` that is a file, and a `tests` or `bin` that is a link;
 - the own time limit and the budget's smaller one ending as `timed_out`, no process of a timed-out run left behind, the seconds charged, and a spent budget running nothing;
 - the kept tail and the query handler.
 
