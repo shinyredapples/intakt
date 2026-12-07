@@ -51,9 +51,9 @@ final readonly class ReviewLaneHead
         // Set once the head went to the Maintainer, so no turn looks at it again until a new head replaces it.
         #[ORM\Column(name: 'handed_over_at', type: 'utc_datetime_immutable', nullable: true)]
         public ?DateTimeImmutable $handedOverAt = null,
-        // The highest number of a look that found a run, pending, finished or red, so a missed-start read can tell that a look saw CI start since it read the entry, even when pending_since was set already.
-        #[ORM\Column(name: 'run_seen_look', nullable: true)]
-        public ?int $runSeenLook = null,
+        // The highest number of a look that found a run, pending, finished or red (0 before any), so a missed-start read can tell that a look saw CI start since it read the entry, even when pending_since was set already.
+        #[ORM\Column(name: 'run_seen_look', options: ['default' => 0])]
+        public int $runSeenLook = 0,
     ) {
     }
 

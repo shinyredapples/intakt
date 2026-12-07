@@ -28,8 +28,10 @@ final readonly class ReviewLaneHeads
     private const string UTC_INSTANT = 'utc_datetime_immutable';
     // Each lost attempt means a competing turn inserted or took the change's head meanwhile, so a few attempts cover every real interleaving and an endless race still fails loudly.
     private const int QUEUE_ATTEMPTS = 3;
-    // Only ever raised, like ci_mark_look, because two looks can write in the other order than they read.
-    private const string RUN_SEEN = 'run_seen_look = CASE WHEN run_seen_look IS NULL OR run_seen_look < ? THEN ? ELSE run_seen_look END';
+    // Only ever raised, like ci_mark_look, because two looks can write in the other order than they read; look numbers start at 1, so 0 means no look found a run.
+    private const string RUN_SEEN = 'run_seen_look = CASE WHEN run_seen_look < ? THEN ? ELSE run_seen_look END';
+    // Every pending, finished or red look raises run_seen_look, so a look that found a run since the entry was read always changes it.
+    private const string NO_RUN_SEEN_SINCE = 'run_seen_look = ?';
     private const string COLUMNS = 'id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look';
 
     public function __construct(
@@ -149,9 +151,9 @@ final readonly class ReviewLaneHeads
     public function claimNudge(ReviewLaneHead $read, DateTimeImmutable $claimedAt, DateTimeImmutable $at): bool
     {
         return 1 === $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_nudged_at = ? WHERE id = ? AND ci_nudged_at IS NULL AND ci_read_at = ? AND '.$this->noRunSeenSince($read),
-            [$at, $read->id, $claimedAt, ...$this->runSeenParameters($read)],
-            [self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT, ...$this->runSeenTypes($read)],
+            'UPDATE review_lane_head SET ci_nudged_at = ? WHERE id = ? AND ci_nudged_at IS NULL AND ci_read_at = ? AND '.self::NO_RUN_SEEN_SINCE,
+            [$at, $read->id, $claimedAt, $read->runSeenLook],
+            [self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT, Types::INTEGER],
         );
     }
 
@@ -159,9 +161,9 @@ final readonly class ReviewLaneHeads
     public function handOverAfterRead(ReviewLaneHead $read, DateTimeImmutable $claimedAt, DateTimeImmutable $at): bool
     {
         return 1 === $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET handed_over_at = ? WHERE id = ? AND handed_over_at IS NULL AND ci_read_at = ? AND '.$this->noRunSeenSince($read),
-            [$at, $read->id, $claimedAt, ...$this->runSeenParameters($read)],
-            [self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT, ...$this->runSeenTypes($read)],
+            'UPDATE review_lane_head SET handed_over_at = ? WHERE id = ? AND handed_over_at IS NULL AND ci_read_at = ? AND '.self::NO_RUN_SEEN_SINCE,
+            [$at, $read->id, $claimedAt, $read->runSeenLook],
+            [self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT, Types::INTEGER],
         );
     }
 
@@ -314,28 +316,6 @@ final readonly class ReviewLaneHeads
         return null === $read->ciMarkLook ? 'ci_mark_look IS NULL' : 'ci_mark_look = ?';
     }
 
-    // Every pending, finished or red look stores its number when it is higher, so any look that found a run since the entry was read changes run_seen_look.
-    private function noRunSeenSince(ReviewLaneHead $read): string
-    {
-        return null === $read->runSeenLook ? 'run_seen_look IS NULL' : 'run_seen_look = ?';
-    }
-
-    /**
-     * @return list<int>
-     */
-    private function runSeenParameters(ReviewLaneHead $read): array
-    {
-        return null === $read->runSeenLook ? [] : [$read->runSeenLook];
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function runSeenTypes(ReviewLaneHead $read): array
-    {
-        return null === $read->runSeenLook ? [] : [Types::INTEGER];
-    }
-
     /**
      * @return list<int>
      */
@@ -350,13 +330,6 @@ final readonly class ReviewLaneHeads
     private function markTypes(ReviewLaneHead $read): array
     {
         return null === $read->ciMarkLook ? [] : [Types::INTEGER];
-    }
-
-    private function numberOrNull(mixed $stored): ?int
-    {
-        assert(null === $stored || is_numeric($stored));
-
-        return null === $stored ? null : (int) $stored;
     }
 
     private function tryToQueue(PushedHead $pushed, DateTimeImmutable $at, int $attempt): bool
@@ -379,7 +352,7 @@ final readonly class ReviewLaneHeads
     private function replace(PushedHead $pushed, DateTimeImmutable $at): bool
     {
         return 0 < $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET id = ?, head = ?, look_again_at = ?, pending_since = NULL, ci_finished_at = NULL, looks = 0, ci_mark_look = NULL, no_runs_since = NULL, ci_read_at = NULL, ci_nudged_at = NULL, handed_over_at = NULL, run_seen_look = NULL WHERE project = ? AND change_id = ? AND head <> ?',
+            'UPDATE review_lane_head SET id = ?, head = ?, look_again_at = ?, pending_since = NULL, ci_finished_at = NULL, looks = 0, ci_mark_look = NULL, no_runs_since = NULL, ci_read_at = NULL, ci_nudged_at = NULL, handed_over_at = NULL, run_seen_look = 0 WHERE project = ? AND change_id = ? AND head <> ?',
             [Uuid::v7(), $pushed->head->hash, $at, $pushed->project, $pushed->change->value, $pushed->head->hash],
             [UuidType::NAME, Types::STRING, self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
         );
@@ -397,7 +370,7 @@ final readonly class ReviewLaneHeads
     {
         $this->connection()->insert(
             'review_lane_head',
-            ['id' => Uuid::v7(), 'project' => $pushed->project, 'change_id' => $pushed->change->value, 'head' => $pushed->head->hash, 'look_again_at' => $at, 'pending_since' => null, 'ci_finished_at' => null, 'looks' => 0, 'ci_mark_look' => null, 'no_runs_since' => null, 'ci_read_at' => null, 'ci_nudged_at' => null, 'handed_over_at' => null, 'run_seen_look' => null],
+            ['id' => Uuid::v7(), 'project' => $pushed->project, 'change_id' => $pushed->change->value, 'head' => $pushed->head->hash, 'look_again_at' => $at, 'pending_since' => null, 'ci_finished_at' => null, 'looks' => 0, 'ci_mark_look' => null, 'no_runs_since' => null, 'ci_read_at' => null, 'ci_nudged_at' => null, 'handed_over_at' => null, 'run_seen_look' => 0],
             ['id' => UuidType::NAME, 'project' => Types::STRING, 'change_id' => Types::STRING, 'head' => Types::STRING, 'look_again_at' => self::UTC_INSTANT, 'pending_since' => self::UTC_INSTANT, 'ci_finished_at' => self::UTC_INSTANT, 'looks' => Types::INTEGER, 'ci_mark_look' => Types::INTEGER, 'no_runs_since' => self::UTC_INSTANT, 'ci_read_at' => self::UTC_INSTANT, 'ci_nudged_at' => self::UTC_INSTANT, 'handed_over_at' => self::UTC_INSTANT, 'run_seen_look' => Types::INTEGER],
         );
     }
@@ -419,9 +392,9 @@ final readonly class ReviewLaneHeads
         $ciFinishedAt = $connection->convertToPHPValue($row['ci_finished_at'], self::UTC_INSTANT);
         assert($id instanceof Uuid && $lookAgainAt instanceof DateTimeImmutable && (null === $pendingSince || $pendingSince instanceof DateTimeImmutable));
         assert((null === $ciFinishedAt || $ciFinishedAt instanceof DateTimeImmutable) && is_numeric($row['looks']) && (null === $row['ci_mark_look'] || is_numeric($row['ci_mark_look'])));
-        assert(is_string($row['project']) && is_string($row['change_id']) && is_string($row['head']));
+        assert(is_string($row['project']) && is_string($row['change_id']) && is_string($row['head']) && is_numeric($row['run_seen_look']));
 
-        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, (int) $row['looks'], null === $row['ci_mark_look'] ? null : (int) $row['ci_mark_look'], $this->instantOrNull($row['no_runs_since']), $this->instantOrNull($row['ci_read_at']), $this->instantOrNull($row['ci_nudged_at']), $this->instantOrNull($row['handed_over_at']), $this->numberOrNull($row['run_seen_look']));
+        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, (int) $row['looks'], null === $row['ci_mark_look'] ? null : (int) $row['ci_mark_look'], $this->instantOrNull($row['no_runs_since']), $this->instantOrNull($row['ci_read_at']), $this->instantOrNull($row['ci_nudged_at']), $this->instantOrNull($row['handed_over_at']), (int) $row['run_seen_look']);
     }
 
     private function instantOrNull(mixed $stored): ?DateTimeImmutable

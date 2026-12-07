@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\LookAtQueuedHead;
 
+use DateTimeImmutable;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
@@ -35,24 +36,24 @@ final readonly class LookAtQueuedHead
         $look = $ci instanceof CiState ? HeadLook::of($ci) : HeadLook::Unread;
         $now = $this->clock->now();
 
-        if (HeadLook::Pending === $look && null !== $number) {
-            $this->heads->recordPending($queued, $now, $number);
-        }
-
-        if (HeadLook::Finished === $look && null !== $number) {
-            $this->heads->recordFinished($queued, $now, $number);
-        }
-
-        // Only red clears the mark, because a failed read or a running rerun is no proof that a head an earlier look found green turned red.
-        if (HeadLook::Failed === $look && null !== $number) {
-            $this->heads->recordFailed($queued, $number);
-        }
-
-        if (HeadLook::NoRuns === $look && null !== $number) {
-            ($this->missedStart)(new NoRunsLook($queued, $number, $now));
+        // A look without a number found its entry replaced or taken, so it has nothing to write.
+        if (null !== $number) {
+            $this->record($queued, $look, $number, $now);
         }
 
         return $look;
+    }
+
+    private function record(ReviewLaneHead $queued, HeadLook $look, int $number, DateTimeImmutable $now): void
+    {
+        match ($look) {
+            HeadLook::Pending => $this->heads->recordPending($queued, $now, $number),
+            HeadLook::Finished => $this->heads->recordFinished($queued, $now, $number),
+            // Only red clears the mark, because a failed read or a running rerun is no proof that a head an earlier look found green turned red.
+            HeadLook::Failed => $this->heads->recordFailed($queued, $number),
+            HeadLook::NoRuns => ($this->missedStart)(new NoRunsLook($queued, $number, $now)),
+            HeadLook::Unread => null,
+        };
     }
 
     private function read(ReviewLaneHead $queued): ?CiState
