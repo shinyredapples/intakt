@@ -375,11 +375,6 @@ final class ReviewChangeCommandTest extends TestCase
         return new ReviewReport(StoredSerializerFactory::create());
     }
 
-    private function probes(): HeadProbes
-    {
-        return new HeadProbes(new ContainerEngine(null), new ProbeRun(), new NullLogger());
-    }
-
     private function outcome(Decision $decision): ChangeReview
     {
         $finding = new Finding('F1', Severity::P1, 'src/Feature.php', 3, null, 'Missing check.', FixableBy::Builder, false, null, null);
@@ -398,5 +393,10 @@ final class ReviewChangeCommandTest extends TestCase
         $panels->method('panelForChange')->willReturn(new Panel([$reviewer], QuorumPolicy::All));
 
         return $panels;
+    }
+
+    private function probes(): HeadProbes
+    {
+        return new HeadProbes(new ContainerEngine(null), new ProbeRun(), new NullLogger());
     }
 }
