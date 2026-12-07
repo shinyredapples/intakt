@@ -18,12 +18,22 @@ final readonly class DocsListFiles
     public function inWorkingTree(Workspace $workspace): array
     {
         $files = [];
-        $folder = $workspace->root.'/'.DocsRatchetList::DIRECTORY;
+        // Without the trailing slash, since is_link() follows a link named with one.
+        $folder = $workspace->root.'/'.rtrim(DocsRatchetList::DIRECTORY, '/');
 
-        if (is_dir($folder) && !is_link($folder)) {
+        // A linked folder is never followed, so the list it would hold reads as one empty file and is malformed.
+        if (is_link(dirname($folder))) {
+            return [DocsRatchetList::PATH => ''];
+        }
+
+        if (is_link($folder)) {
+            return [DocsRatchetList::CLEANUP_PATH => ''];
+        }
+
+        if (is_dir($folder)) {
             foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $entry) {
                 if ($entry instanceof SplFileInfo) {
-                    $files[DocsRatchetList::DIRECTORY.substr($entry->getPathname(), strlen($folder))] = $this->contentsOf($entry);
+                    $files[DocsRatchetList::DIRECTORY.substr($entry->getPathname(), strlen($folder) + 1)] = $this->contentsOf($entry);
                 }
             }
         }

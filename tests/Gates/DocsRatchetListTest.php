@@ -39,6 +39,19 @@ final class DocsRatchetListTest extends TestCase
         self::assertNull($list);
     }
 
+    public function testASplitTreeIgnoresALeftoverLegacyFile(): void
+    {
+        $list = DocsRatchetList::fromFiles([
+            'ratchet/docs/cleanup.json' => '{"cleanup": "#7"}',
+            'ratchet/docs/docs/a.md.json' => '{"pages": 1600}',
+            'ratchet/docs.json' => '{"cleanup": "#1", "paragraphs": {}, "pages": {"docs/b.md": 1700}}',
+        ]);
+
+        self::assertInstanceOf(DocsRatchetList::class, $list);
+        self::assertSame('#7', $list->cleanup);
+        self::assertSame(['docs/a.md' => 1600], $list->pages);
+    }
+
     public function testACleanupFileAloneIsAnEmptySplitList(): void
     {
         $list = DocsRatchetList::fromFiles(['ratchet/docs/cleanup.json' => '{"cleanup": "#1"}']);

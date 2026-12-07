@@ -11,6 +11,11 @@ final readonly class DocsListGrowth
      */
     public function between(DocsRatchetList $base, DocsRatchetList $head): array
     {
+        // Because a split target branch is read as split only, a change that brings back the shared file has no list to compare.
+        if (DocsRatchetLayout::Split === $base->layout && DocsRatchetLayout::Legacy === $head->layout) {
+            return [DocsRatchetList::CLEANUP_PATH.': missing, but the target branch has split the list, so '.DocsRatchetList::PATH.' is no longer read; restore '.DocsRatchetList::DIRECTORY.' from the target branch'];
+        }
+
         return [...$this->cleanupChange($base, $head), ...$this->newFiles($base, $head), ...$this->paragraphGrowth($base, $head), ...$this->pageGrowth($base, $head)];
     }
 

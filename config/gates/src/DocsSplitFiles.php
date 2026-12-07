@@ -16,6 +16,8 @@ final readonly class DocsSplitFiles
      */
     public function listOf(array $files): ?DocsRatchetList
     {
+        // Because a split tree is read as split only, a leftover ratchet/docs.json is no page file and is not read.
+        $files = array_filter($files, static fn (string $path): bool => str_starts_with($path, DocsRatchetList::DIRECTORY), ARRAY_FILTER_USE_KEY);
         $cleanup = $this->cleanupOf($files[DocsRatchetList::CLEANUP_PATH] ?? null);
         unset($files[DocsRatchetList::CLEANUP_PATH]);
         $paragraphs = [];

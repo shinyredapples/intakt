@@ -334,6 +334,55 @@ final class DocsGateTest extends SandboxTestCase
         self::assertSame([], $sandbox->gateResult($this->gate())->findings);
     }
 
+    public function testTheCommittedSplitSamplePasses(): void
+    {
+        self::assertSame([], $this->sandboxWith('docs-ratchet-split')->gateResult($this->gate())->findings);
+    }
+
+    public function testALinkedListFolderIsNotFollowed(): void
+    {
+        $outside = $this->listedTree();
+        $sandbox = $this->listedTree();
+        new Filesystem()->remove($sandbox->root.'/ratchet/docs');
+        $sandbox->symlink('ratchet/docs', $outside->root.'/ratchet/docs');
+
+        $findings = $sandbox->gateResult($this->gate())->findings;
+
+        self::assertCount(1, $findings);
+        self::assertStringStartsWith('ratchet/docs/: malformed', $findings[0]);
+    }
+
+    public function testALinkedRatchetFolderIsNotFollowed(): void
+    {
+        $outside = $this->listedTree();
+        $sandbox = $this->listedTree();
+        new Filesystem()->remove($sandbox->root.'/ratchet');
+        $sandbox->symlink('ratchet', $outside->root.'/ratchet');
+
+        $findings = $sandbox->gateResult($this->gate())->findings;
+
+        self::assertCount(1, $findings);
+        self::assertStringStartsWith('ratchet/docs.json: malformed', $findings[0]);
+    }
+
+    public function testReturningToTheLegacyFileAfterTheTargetBranchSplitTheListFails(): void
+    {
+        $sandbox = $this->changeOnAMainWithTheGate();
+        new Filesystem()->remove($sandbox->root.'/ratchet/docs');
+        $sandbox->write('ratchet/docs.json', $this->legacyJson($this->listedParagraph()));
+        $sandbox->commitAll('chore: restore the shared list');
+
+        self::assertSame(['ratchet/docs/cleanup.json: missing, but the target branch has split the list, so ratchet/docs.json is no longer read; restore ratchet/docs/ from the target branch'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testASplitTreeWithALeftoverLegacyFilePasses(): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write('ratchet/docs.json', $this->legacyJson([]));
+
+        self::assertSame([], $sandbox->gateResult($this->gate())->findings);
+    }
+
     public function testAPageFileWithNoEntriesLeftFailsAskingToDeleteIt(): void
     {
         $sandbox = $this->listedTree();

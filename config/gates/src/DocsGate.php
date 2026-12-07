@@ -162,6 +162,4 @@ final readonly class DocsGate implements Gate
             ? $where.'the limit of '.DocsLimits::PAGE_WORDS.' words per page in '.$this->limits->limitedFolders().'; split it into pages or cut words'
             : $where.'its ceiling of '.$ceiling.' words in '.$list->fileOf($path).' and the limit of '.DocsLimits::PAGE_WORDS.' words per page; cut it to at most '.$ceiling.' words';
     }
-
-    // Because the list files are keyed by repository path, a tree without a list gives an empty array.
 }
