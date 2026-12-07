@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 
+use Intakt\Core\Lanes\Contract\OpenPullRequests;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
 
@@ -14,7 +15,7 @@ final readonly class Walk
      * @param list<string>                       $contenders
      * @param array<int|string, ?Task>           $firstPicks
      * @param array<int|string, PassedOverTasks> $passedOver
-     * @param array<int|string, bool>            $heldAtTheLimit
+     * @param array<int|string, CountedHold>     $heldAtTheLimit
      */
     public function __construct(
         public int $slot,
@@ -22,12 +23,28 @@ final readonly class Walk
         private array $firstPicks,
         private array $passedOver,
         private array $heldAtTheLimit,
+        private CapAdmission $admission = CapAdmission::WithinTheCap,
     ) {
     }
 
-    public function holdsNewTasksOf(string $project): bool
+    public function holdOf(string $project): HeadsInFlightHold
     {
-        return $this->heldAtTheLimit[$project] ?? false;
+        return $this->heldAtTheLimit[$project]->hold ?? HeadsInFlightHold::Admits;
+    }
+
+    // The count this walk read and decided on, a recount included, so a hold reports it also when another fill has recorded a newer one since.
+    public function countOf(string $project): ?OpenPullRequests
+    {
+        return $this->heldAtTheLimit[$project]->counted ?? null;
+    }
+
+    // Assigned by key, so the order of the counts, which countedLast() reads, stays as the walk counted them.
+    public function recounted(string $project, CountedHold $hold): self
+    {
+        $held = $this->heldAtTheLimit;
+        $held[$project] = $hold;
+
+        return new self($this->slot, $this->contenders, $this->firstPicks, $this->passedOver, $held);
     }
 
     public function countedLast(string $project): bool
@@ -35,9 +52,25 @@ final readonly class Walk
         return (string) array_key_last($this->heldAtTheLimit) === $project;
     }
 
+    // The contenders stay whole, because a claim that finds the cap open again hands them all to a normal walk.
+    public function under(CapAdmission $admission): self
+    {
+        return clone($this, ['admission' => $admission]);
+    }
+
+    public function isUrgentOnly(): bool
+    {
+        return CapAdmission::UrgentOnly === $this->admission;
+    }
+
+    public function refuses(Task $task): bool
+    {
+        return $this->isUrgentOnly() && !$task->isUrgent();
+    }
+
     public function nextContender(): ?string
     {
-        return $this->urgentFirst()[0] ?? null;
+        return ($this->isUrgentOnly() ? $this->urgentContenders() : $this->urgentFirst())[0] ?? null;
     }
 
     public function firstPickOf(string $project): ?Task
@@ -64,7 +97,7 @@ final readonly class Walk
         $passed = $this->passedOver;
         $passed[$project] = $passedOver;
 
-        return new self($this->slot, $this->contenders, $firstPicks, $passed, $this->heldAtTheLimit);
+        return clone($this, ['firstPicks' => $firstPicks, 'passedOver' => $passed]);
     }
 
     // Only the projects offering urgent work can outrank an urgent task, because the others wait for it whatever their standing; any other task is checked against every contender. With no urgent contender left (a project whose first pick was normal is offered an urgent task after losing that pick), the list is empty and the urgent task is admitted without asking the standing: this is intended, urgent work wins.
@@ -78,7 +111,15 @@ final readonly class Walk
 
     public function without(string $project): self
     {
-        return new self($this->slot, array_values(array_diff($this->contenders, [$project])), $this->firstPicks, $this->passedOver, $this->heldAtTheLimit);
+        return clone($this, ['contenders' => array_values(array_diff($this->contenders, [$project]))]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function urgentContenders(): array
+    {
+        return array_values(array_filter($this->contenders, fn (string $project): bool => true === $this->firstPickOf($project)?->isUrgent()));
     }
 
     // Urgent work goes before the share order, because the design gives it the free slot first; the standing order is kept inside each group, so among urgent projects the share still decides.
@@ -88,13 +129,5 @@ final readonly class Walk
     private function urgentFirst(): array
     {
         return [...$this->urgentContenders(), ...array_values(array_diff($this->contenders, $this->urgentContenders()))];
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function urgentContenders(): array
-    {
-        return array_values(array_filter($this->contenders, fn (string $project): bool => true === $this->firstPickOf($project)?->isUrgent()));
     }
 }

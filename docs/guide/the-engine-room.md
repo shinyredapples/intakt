@@ -62,13 +62,15 @@ Planned: within one priority and milestone, a task that more other tasks wait on
 
 **The review cap** (partly built: the build lane leaves a slot free while it is full, but nothing puts finished work in the review lane yet) stops the Developers from running too far ahead: when a few pieces of finished work with passing checks wait for a reviewer (2 by default), the Developers pause. Waiting work goes stale (main moves on), so building more only creates waste.
 
-An `urgent` task is planned to still start, one at a time; today a full cap holds it too.
+An `urgent` task still starts while it is full, one at a time.
 
 Only work waiting for a reviewer, or being read by one, counts (work being read is not counted yet). Work waiting for its checks, with failed checks, waiting to be merged, waiting for *you* or on hold doesn't count, because no reviewer can move it.
 
-**The in-flight limit** is a second bound beside the review cap, set per project. It counts the project's open pull requests, whatever they wait for, also ones a person opened, but not drafts, which is how you park one. When that count reaches the limit, no new task of the project starts. A rework or an update from main still starts, because it finishes work already counted.
+**The in-flight limit** is a second bound, set per project. It counts the project's open pull requests, whatever they wait for, a person's too, but not drafts, which is how you park one. When that count reaches the limit, no new task of the project starts. A rework or an update from main still starts, because it finishes work already counted.
 
-By default the limit is the number of build slots, and 0 turns it off. The project page shows the open pull requests against it. The review cap keeps Developers from outrunning the reviewers; the in-flight limit keeps the pile of unmerged work small, because every piece may clash with the others when merged and needs its checks run. (Planned: one urgent build may pass a full review cap, never this limit.)
+By default the limit is the number of build slots, and 0 turns it off. The project page shows the open pull requests against it. It keeps the pile of unmerged work small: every piece may clash with the others when merged and needs its checks run.
+
+Model time expiring unused lifts the limit while above one typical build per new task started past it and still running, plus one. Until #4539 measures it, the limit holds.
 
 ## Ticks, events and deadlines: what makes things move
 

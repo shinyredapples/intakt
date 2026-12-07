@@ -10,6 +10,7 @@ use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
@@ -30,6 +31,7 @@ use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\RolledBackClaim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\SlotStillOutranked;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Walk;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
@@ -275,6 +277,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             $this->reviewCap(),
             HeadsInFlightChecks::off($source, ['demo' => 100]),
             $this->builds,
+            new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
         );
 
         $handler(new FillBuildSlot('demo', 32768));
@@ -833,6 +836,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             $this->reviewCap(),
             HeadsInFlightChecks::off($source, $shares),
             $this->builds,
+            new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
         );
     }
 
