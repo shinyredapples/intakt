@@ -250,7 +250,6 @@
       "ea527ce2e9525644": 950,
       "ea58d1dfa7451e48": 343,
       "f66905b6d9695aa3": 1603,
-      "f7788f46d0c0ba5b": 986,
       "fc86cd418d55d802": 114
     },
     "docs/architecture/demo-recording.md": {
@@ -1365,7 +1364,6 @@
       "48c3b57344537a70": 170,
       "4909323edccfe91a": 632,
       "59a7c653350169d9": 125,
-      "5f0fbe378ec32deb": 2044,
       "6181cab9ac429ae7": 214,
       "654e508bc726b21b": 310,
       "696165872a142348": 116,
@@ -1880,7 +1878,6 @@
       "8732c6bc0d8cd5e5": 81,
       "8936b1db5801377e": 118,
       "8968e6c0145e7002": 278,
-      "8d4128528fc01d6b": 406,
       "8d82a8e81ccba9ed": 85,
       "909f09fed4cfc900": 130,
       "90ada6fb608e81d4": 171,
@@ -2009,8 +2006,7 @@
       "16b89ebabe102f4f": 97
     },
     "docs/user/04-reading-the-verdict.md": {
-      "07eaddf29f8b7a51": 165,
-      "9679b3fb36b2ea36": 133
+      "07eaddf29f8b7a51": 165
     },
     "docs/user/07-keys-providers-and-costs.md": {
       "602cf84fa3dff0c4": 89
@@ -2037,7 +2033,7 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14732,
+    "docs/guide/a-tour-of-the-dashboard.md": 14729,
     "docs/guide/accounts-and-costs.md": 3006,
     "docs/guide/demo-walkthrough.md": 1984,
     "docs/guide/glossary.md": 2240,
