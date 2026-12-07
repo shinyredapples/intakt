@@ -316,13 +316,6 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
         self::assertFalse($this->marked());
     }
 
-    protected function setUp(): void
-    {
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
-        $this->log = new BufferingLogger();
-    }
-
     public function testAnUrgentTaskBehindANormalReworkStartsPastAFullReviewCapWhileTheListingIsIncomplete(): void
     {
         $this->queueFinished('gamma', '1');
@@ -361,6 +354,13 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
         $this->fill(1, $this->scripted([$urgentRework, new Task(7, 'Task 7', 70, 'fix/seven'), new Task(8, 'Task 8', null, null, TaskPriority::Urgent)]), 1);
 
         self::assertSame([[8, 99], 1, true, 'unseen'], [$this->heldBySlots(), $this->buildStarts(), $this->marked(), $this->placeOf(7)]);
+    }
+
+    protected function setUp(): void
+    {
+        EmptyDatabase::in(self::getContainer());
+        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+        $this->log = new BufferingLogger();
     }
 
     private function queueFinished(string $project, string $change): void
