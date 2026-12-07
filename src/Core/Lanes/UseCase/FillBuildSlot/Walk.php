@@ -98,6 +98,14 @@ final readonly class Walk
         return clone($this, ['contenders' => array_values(array_diff($this->contenders, [$project]))]);
     }
 
+    /**
+     * @return list<string>
+     */
+    private function urgentContenders(): array
+    {
+        return array_values(array_filter($this->contenders, fn (string $project): bool => true === $this->firstPickOf($project)?->isUrgent()));
+    }
+
     // Urgent work goes before the share order, because the design gives it the free slot first; the standing order is kept inside each group, so among urgent projects the share still decides.
     /**
      * @return list<string>
@@ -105,13 +113,5 @@ final readonly class Walk
     private function urgentFirst(): array
     {
         return [...$this->urgentContenders(), ...array_values(array_diff($this->contenders, $this->urgentContenders()))];
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function urgentContenders(): array
-    {
-        return array_values(array_filter($this->contenders, fn (string $project): bool => true === $this->firstPickOf($project)?->isUrgent()));
     }
 }

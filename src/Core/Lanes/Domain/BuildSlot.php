@@ -26,9 +26,9 @@ final readonly class BuildSlot
         #[ORM\Column(length: 255, nullable: true)]
         private ?string $branch = null,
         #[ORM\Column(name: 'past_review_cap_start', type: 'uuid', nullable: true)]
-        private ?Uuid $pastReviewCapStart = null,
+        public ?Uuid $pastReviewCapStart = null,
         #[ORM\Column(name: 'past_review_cap_older_starts', type: Types::BIGINT, nullable: true)]
-        private ?int $pastReviewCapOlderStarts = null,
+        public ?int $pastReviewCapOlderStarts = null,
     ) {
     }
 

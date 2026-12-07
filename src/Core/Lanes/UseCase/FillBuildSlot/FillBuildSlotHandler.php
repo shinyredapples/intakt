@@ -125,22 +125,7 @@ final readonly class FillBuildSlotHandler
             }
         }
 
-        return $walk->isUrgentOnly() ? $this->refusedOrWalkedAgain($slot, $contenders) : [];
-    }
-
-    // An urgent-only walk that offered no urgent work claimed nothing, so no claim read the cap again: a head that left the review lane during the walk would leave the normal work it passed over waiting beside a free slot. The cap is read once more, and if it opened the contenders go to a normal walk.
-    /**
-     * @param list<string> $contenders
-     *
-     * @return list<string>
-     */
-    private function refusedOrWalkedAgain(int $slot, array $contenders): array
-    {
-        if ($this->reviewCap->isWithinTheCap()) {
-            return $contenders;
-        }
-
-        return $this->refusedByTheCap($slot);
+        return $this->reviewCap->contendersLeftAfter($walk, $contenders);
     }
 
     // The mark of an earlier urgent build past the cap holds the next one back, so one urgent build at a time starts past a full cap.

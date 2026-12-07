@@ -257,7 +257,7 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
         self::assertSame([[7], 1, false, []], [$this->heldBySlots(), $this->buildStarts(), $this->marked(), $this->log->cleanLogs()]);
     }
 
-    // The second fill's walk reads the cap with no mark, and the first fill commits its mark inside the second fill's pick, before the second claim.
+    // The first fill runs inside the second fill's pick, because only there do both walks read the cap with no mark and the second claim comes after the first commit.
     public function testAnUrgentClaimWhoseWalkSawNoMarkHonorsTheMarkAnotherClaimCommittedMeanwhile(): void
     {
         $this->queueFinished('gamma', '1');

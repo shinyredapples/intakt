@@ -29,6 +29,27 @@ final readonly class ReviewCapAdmission
         return $this->cap->admitsABuildBeside($this->reviewLane->waits());
     }
 
+    // A walk that ended without a claim leaves no project, unless it asked for urgent work only: then no claim read the cap again, and a head that left the review lane during the walk would leave the normal work it passed over beside a free slot, so the cap is read once more and, open, hands the contenders to a normal walk.
+    /**
+     * @param list<string> $contenders
+     *
+     * @return list<string>
+     */
+    public function contendersLeftAfter(Walk $walk, array $contenders): array
+    {
+        if (!$walk->isUrgentOnly()) {
+            return [];
+        }
+
+        if ($this->isWithinTheCap()) {
+            return $contenders;
+        }
+
+        $this->staysFree($walk->slot);
+
+        return [];
+    }
+
     public function staysFree(int $slot): void
     {
         $headsInFlight = $this->reviewLane->waits();
