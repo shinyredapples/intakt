@@ -11,6 +11,7 @@ use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\RolledBackClaim;
 use Intakt\Core\Lanes\Contract\ExpiringRoom;
 use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Contract\OpenPullRequests;
@@ -76,6 +77,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[CoversClass(CountedHold::class)]
 #[CoversClass(Claim::class)]
 #[CoversClass(BuildSlots::class)]
+#[CoversClass(RolledBackClaim::class)]
 #[UsesClass(HeadsInFlightLimit::class)]
 #[UsesClass(ReviewLaneHeads::class)]
 #[UsesClass(ReviewLaneHead::class)]
@@ -741,7 +743,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
             new MockClock(self::WEDNESDAY.' UTC'),
             new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger()),
             new HeadsInFlightCheck($source, $this->counts($limits, $this->slots), $this->logger, $this->expiringRoom(), $this->ledger, new BuildSlots($this->connection())),
-            self::getContainer()->get(ManagerRegistry::class),
+            new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
         )(new FillBuildSlot('demo', $slot));
     }
 

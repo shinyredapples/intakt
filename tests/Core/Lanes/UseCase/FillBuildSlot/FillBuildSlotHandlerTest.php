@@ -11,6 +11,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\RolledBackClaim;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\BuildStart;
@@ -271,7 +272,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             new MockClock($this->utc(self::WEDNESDAY)),
             $this->reviewCap(),
             HeadsInFlightChecks::off($source, ['demo' => 100]),
-            self::getContainer()->get(ManagerRegistry::class),
+            new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
         );
 
         $handler(new FillBuildSlot('demo', 32768));
@@ -728,7 +729,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             $clock,
             $this->reviewCap(),
             HeadsInFlightChecks::off($source, $shares),
-            self::getContainer()->get(ManagerRegistry::class),
+            new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
         );
     }
 
