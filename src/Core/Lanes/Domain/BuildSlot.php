@@ -58,4 +58,9 @@ final readonly class BuildSlot
     {
         return $this->pastReviewCapStart;
     }
+
+    public function pastReviewCapSlotlessStarts(): ?int
+    {
+        return $this->pastReviewCapSlotlessStarts;
+    }
 }

@@ -268,6 +268,7 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
         $this->fill(2, $this->offering([$this->urgent(8)]), 1);
 
         self::assertSame([[7], 'unseen', [self::STAYS_FREE]], [$this->heldBySlots(), $this->placeOf(8), array_column($this->log->cleanLogs(), 1)]);
+        self::assertSame(1, $this->manager()->find(BuildSlot::class, 1)?->pastReviewCapSlotlessStarts());
     }
 
     public function testAnUrgentTaskWhoseHeadsCiFinishesBetweenTheWalkAndTheClaimStartsPastTheCap(): void
