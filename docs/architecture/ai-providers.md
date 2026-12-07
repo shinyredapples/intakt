@@ -164,7 +164,11 @@ Review tests: `tests/Core/Review/UseCase/RunReviewRound/SameVendorAccountFailove
 
 `freeAt(PinnedProvider)` gives the end of the hold, or null when there is none, like `AccountCooldowns::freeAt()`, so one read says both whether the provider is held and until when.
 
-`isCoolingDownSince(PinnedProvider, readAt)` is `isCoolingDown()` for a window whose end was saved no later than `readAt`. The cache item holds an `Infrastructure\PinnedWindow` (the end and the instant it was saved), written first without the instant and then with the instant read once that first save returned; an end without an instant, or stored as a bare instant, still holds the provider but never counts (see [Provider failure cases](provider-failure-cases.md#telling-a-rate-limit-from-an-outage)). A second save the cache refuses or fails is logged as `The save instant of pinned provider {provider} could not be saved.` and the pin still counts as saved, so the account is not cooled. Rollback limit (the "Add, don't move, on upgrade" principle): a release this one may roll back to cannot load a stored `PinnedWindow`, reads it as a miss, and the provider reads free until its next 429 (at most one extra 429). That is that release's existing fallback, so no drain is needed.
+`isCoolingDownSince(PinnedProvider, readAt)` is `isCoolingDown()` for a window whose end was saved no later than `readAt`. The cache item holds an `Infrastructure\PinnedWindow` (the end and the instant it was saved), written first without the instant and then with the instant read once that first save returned; an end without an instant, or stored as a bare instant, still holds the provider but never counts (see [Provider failure cases](provider-failure-cases.md#telling-a-rate-limit-from-an-outage)).
+
+A second save the cache refuses or fails is logged as `The save instant of pinned provider {provider} could not be saved.` and the pin still counts as saved, so the account is not cooled.
+
+Rollback limit (the "Add, don't move, on upgrade" principle): a release this one may roll back to cannot load a stored `PinnedWindow`, reads it as a miss, and the provider reads free until its next 429 (at most one extra 429). That is that release's existing fallback, so no drain is needed.
 
 An account window ends at the first whole second from the limit's end (a limit of `AccountCooldowns::LONGEST_SECONDS` or more, in the window and in the call itself, at the read's whole second plus that day), because the rate limiter closes it at a whole one, so a limit saved there never reads as longer than its window.
 
