@@ -108,7 +108,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
         $taken = $this->admit(['slow' => self::PENDING, 'other' => self::PENDING, 'third' => self::PENDING], 1);
 
-        self::assertSame([['slow'], ['other', 'third'], '10:01:00', '10:31:00'], [$this->projectsOf($taken), $this->stillQueued(), $this->queued('other')->lookAgainAt->format('H:i:s'), $this->queued('third')->lookAgainAt->format('H:i:s')]);
+        self::assertSame([['slow'], ['other', 'third'], '10:31:00', '10:31:00'], [$this->projectsOf($taken), $this->stillQueued(), $this->queued('other')->lookAgainAt->format('H:i:s'), $this->queued('third')->lookAgainAt->format('H:i:s')]);
     }
 
     public function testAHeadThatIsNotDueYetIsNotLookedAt(): void
@@ -203,6 +203,81 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         });
 
         self::assertSame(['finished', 'aged'], $this->projectsOf($this->admitWith($forge, 2)));
+    }
+
+    public function testAFailingBackupTakeDoesNotLoseTheHeadsTakenBeforeIt(): void
+    {
+        $this->queue('stale');
+        $this->clock->sleep(1);
+        $this->queue('taken');
+        $this->clock->sleep(1);
+        $this->queue('backup');
+        $this->clock->sleep(1);
+        $this->queue('aged');
+        $this->heads()->recordPending($this->queued('aged'), $this->clock->now());
+        $this->clock->sleep(1800);
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willReturnCallback(function (string $project): CiState {
+            if ('aged' === $project) {
+                $stale = $this->queued('stale');
+                $this->heads()->recordFailed($stale, (int) $this->heads()->startLook($stale));
+
+                return $this->ciOf(self::PENDING);
+            }
+
+            return $this->ciOf(self::GREEN);
+        });
+        $this->manager()->getConnection()->executeStatement("CREATE TEMP TRIGGER fail_backup BEFORE DELETE ON review_lane_head WHEN OLD.project = 'backup' BEGIN SELECT RAISE(ABORT, 'forced backup failure'); END");
+
+        try {
+            $this->admitWith($forge, 2);
+            self::fail('Expected the backup take to fail.');
+        } catch (DriverException $failure) {
+            self::assertStringContainsString('forced backup failure', $failure->getMessage());
+        }
+
+        self::assertContains('taken', $this->stillQueued());
+    }
+
+    public function testASecondStaleBackupDoesNotIdleTheSlotEither(): void
+    {
+        $this->queue('stale');
+        $this->clock->sleep(1);
+        $this->queue('finished');
+        $this->clock->sleep(1);
+        $this->queue('backup');
+        $this->clock->sleep(1);
+        $this->queue('aged');
+        $this->heads()->recordPending($this->queued('aged'), $this->clock->now());
+        $this->clock->sleep(1800);
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willReturnCallback(function (string $project): CiState {
+            if ('aged' === $project) {
+                foreach (['stale', 'backup'] as $name) {
+                    $stale = $this->queued($name);
+                    $this->heads()->recordFailed($stale, (int) $this->heads()->startLook($stale));
+                }
+
+                return $this->ciOf(self::PENDING);
+            }
+
+            return $this->ciOf(self::GREEN);
+        });
+
+        self::assertSame(['finished', 'aged'], $this->projectsOf($this->admitWith($forge, 2)));
+    }
+
+    public function testAnUnusedPendingBackupGetsATimeToLookAgain(): void
+    {
+        $this->queue('finished');
+        $this->clock->sleep(1);
+        $this->queue('aged');
+        $this->heads()->recordPending($this->queued('aged'), $this->clock->now());
+        $this->clock->sleep(1800);
+
+        $taken = $this->admit(['finished' => self::GREEN, 'aged' => self::PENDING], 1);
+
+        self::assertSame([['finished'], ['aged'], '10:31:01'], [$this->projectsOf($taken), $this->stillQueued(), $this->queued('aged')->lookAgainAt->format('H:i:s')]);
     }
 
     public function testAHeadWhoseCiAnotherLookFoundRedMeanwhileIsNotTaken(): void

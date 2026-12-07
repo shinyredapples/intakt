@@ -150,17 +150,22 @@ final readonly class ReviewLaneHeads
         );
     }
 
-    // All or none: one removal failing puts back the heads removed before it. A head whose CI a newer look changed since it was looked at stays queued and is left out: a finished head must still be finished, a pending one must still be unmarked.
+    // All or none: one removal failing puts back the heads removed before it. A head whose CI a newer look changed since it was looked at stays queued and is left out: a finished head must still be finished, a pending one must still be unmarked. Each such head leaves a slot that the next candidates fill, in order, in the same transaction.
     /**
      * @param list<LookedHead> $chosen
+     * @param list<LookedHead> $candidates
      *
      * @return list<ReviewLaneHead>
      */
-    public function takeAllForReview(array $chosen): array
+    public function takeAllForReview(array $chosen, array $candidates = []): array
     {
-        return $this->connection()->transactional(function () use ($chosen): array {
+        return $this->connection()->transactional(function () use ($chosen, $candidates): array {
             $taken = [];
-            foreach ($chosen as $looked) {
+            foreach ([...$chosen, ...$candidates] as $looked) {
+                if (count($taken) === count($chosen)) {
+                    break;
+                }
+
                 if ($this->takeWhileCiHolds($looked)) {
                     $taken[] = $looked->head;
                 }

@@ -40,9 +40,10 @@ final readonly class AdmitToReviewLane
         $looked = $this->lookAtDueHeads();
         $now = $this->clock->now();
         $chosen = $this->lookOf($this->admission->take($looked, $now, $freeSlots), $looked);
-        $backups = $this->lookOf($this->admission->take($this->without($looked, $chosen), $now, count($chosen)), $looked);
-        // Before the take commits, so a failing write cannot leave heads removed and unreported; chosen heads and their backups keep their time.
-        $this->lookAgainLaterAtPending($looked, array_map(static fn (LookedHead $kept): ReviewLaneHead => $kept->head, [...$chosen, ...$backups]));
+        $rest = $this->without($looked, $chosen);
+        $backups = $this->lookOf($this->admission->take($rest, $now, count($rest)), $looked);
+        // Before the take commits, so a failing write cannot leave heads removed and unreported; chosen heads keep their time, and a backup that is taken is removed anyway.
+        $this->lookAgainLaterAtPending($looked, array_map(static fn (LookedHead $kept): ReviewLaneHead => $kept->head, $chosen));
 
         return $this->takeUnderTheLaneLock($chosen, $backups);
     }
@@ -121,14 +122,8 @@ final readonly class AdmitToReviewLane
         }
 
         try {
-            // Taken by id and by the CI each was chosen on, because a turn that chose the same head, a push that replaced it, or a newer look may have come first.
-            $taken = $this->heads->takeAllForReview($chosen);
-            $missing = count($chosen) - count($taken);
-
-            // A chosen head a newer look invalidated must not idle its slot: the next eligible heads fill it.
-            return 0 === $missing || [] === $backups
-                ? $taken
-                : [...$taken, ...$this->heads->takeAllForReview($this->lookOf($this->admission->take($backups, $this->clock->now(), $missing), $backups))];
+            // Taken by id and by the CI each was chosen on, because a turn that chose the same head, a push that replaced it, or a newer look may have come first; the backups fill the slots such a head leaves.
+            return $this->heads->takeAllForReview($chosen, $backups);
         } finally {
             $lock->release();
         }
