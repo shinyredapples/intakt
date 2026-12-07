@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot;
 
+use Doctrine\DBAL\DriverManager;
+use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\LedgerOpenPullRequestCounts;
 use Intakt\Core\Lanes\Infrastructure\UnmeasuredExpiringRoom;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\HeadsInFlightCheck;
@@ -21,6 +23,9 @@ final class HeadsInFlightChecks
     {
         $ledger = new InMemoryLedger();
 
-        return new HeadsInFlightCheck($source, new LedgerOpenPullRequestCounts($ledger, new NullLogger(), array_map(static fn (): int => 0, $shares), 1), new NullLogger(), new UnmeasuredExpiringRoom(), $ledger);
+        // A limit that is off never reaches the expiring room, so the slots it would count are never read and an empty database stands in for them.
+        $slots = new BuildSlots(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]));
+
+        return new HeadsInFlightCheck($source, new LedgerOpenPullRequestCounts($ledger, new NullLogger(), array_map(static fn (): int => 0, $shares), 1), new NullLogger(), new UnmeasuredExpiringRoom(), $ledger, $slots);
     }
 }

@@ -7,6 +7,7 @@ namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 use Intakt\Core\Lanes\Contract\ExpiringRoom;
 use Intakt\Core\Lanes\Contract\OpenPullRequests;
 use Intakt\Core\Lanes\Domain\ExpiringRoomLift;
+use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\LedgerOpenPullRequestCounts;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -24,6 +25,7 @@ final readonly class HeadsInFlightCheck
         private LoggerInterface $logger,
         private ExpiringRoom $room,
         private Ledger $ledger,
+        private BuildSlots $slots,
     ) {
     }
 
@@ -58,16 +60,40 @@ final readonly class HeadsInFlightCheck
         return $recorded ? HeadsInFlightHold::AtTheLimit : HeadsInFlightHold::Unknown;
     }
 
-    // A limit of 0 never holds, so its count is not read a second time in one walk.
-    public function stillHoldOf(string $project): HeadsInFlightHold
+    // The walk counted the projects in turn, so a pull request opened while a later project was counted is missing from this project's count: such a project is counted again just before the claim, after every other read of the walk. The recount stays in the walk, so the claim knows whether it starts past the limit.
+    public function recountedBefore(string $project, Task $task, Walk $walk): Walk
     {
-        return $this->counts->limitOf($project)->isOff() ? HeadsInFlightHold::Admits : $this->holdOf($project);
+        if (!self::startsANewTask($task) || HeadsInFlightHold::Admits !== $walk->holdOf($project) || $walk->countedLast($project)) {
+            return $walk;
+        }
+
+        return $walk->recounted($project, $this->stillHoldOf($project));
     }
 
-    // The room is the pool's, so the builds it already carries are counted over every project; an unknown room never lifts the limit.
-    public function liftedByExpiringRoom(int $startedPastTheLimit): bool
+    // A task the room lets past the limit here is checked again under the admission lock, because another slot may start one on the same room meanwhile.
+    public function holds(string $project, Task $task, Walk $walk): bool
     {
-        return new ExpiringRoomLift($this->room->typicalBuilds())->admitsAFreshBuildBeside($startedPastTheLimit);
+        if (!self::startsANewTask($task)) {
+            return false;
+        }
+
+        return match ($walk->holdOf($project)) {
+            HeadsInFlightHold::Admits => false,
+            HeadsInFlightHold::Unknown => true,
+            HeadsInFlightHold::AtTheLimit => !$this->liftedByExpiringRoom(),
+        };
+    }
+
+    // The room and the builds it carries are read again, because another slot may have started on the same room since the walk.
+    public function holdsUnderTheLock(string $project, Task $task, Walk $walk): bool
+    {
+        return $this->startsPastTheLimit($project, $task, $walk) && !$this->liftedByExpiringRoom();
+    }
+
+    // Taken from the walk's count, its recount included, and not read again under the lock, because no claim opens a pull request.
+    public function startsPastTheLimit(string $project, Task $task, Walk $walk): bool
+    {
+        return self::startsANewTask($task) && HeadsInFlightHold::AtTheLimit === $walk->holdOf($project);
     }
 
     // Called once the claim committed, so a claim rolled back leaves neither a record nor a line saying it started; a refused append is only logged, because the slot already holds the task.
@@ -80,5 +106,19 @@ final readonly class HeadsInFlightCheck
         }
 
         $this->logger->info('Task {task} of project {project} starts in build slot {slot} on expiring room, past its limit on heads in flight.', ['project' => $fill->project, 'task' => $task, 'slot' => $fill->slot]);
+    }
+
+    // A limit of 0 never holds, so its count is not read a second time in one walk.
+    private function stillHoldOf(string $project): HeadsInFlightHold
+    {
+        return $this->counts->limitOf($project)->isOff() ? HeadsInFlightHold::Admits : $this->holdOf($project);
+    }
+
+    // The room is the pool's, so the builds it already carries are counted over every slot, whatever project it builds for; an unknown room never lifts the limit.
+    private function liftedByExpiringRoom(): bool
+    {
+        $started = $this->slots->startedOnExpiringRoom();
+
+        return new ExpiringRoomLift($this->room->typicalBuilds())->admitsAFreshBuildBeside($started);
     }
 }

@@ -411,8 +411,9 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         new BuildSlots($this->connection())->release(1, 'demo', 7);
         $this->fill(2, $source, ['demo' => 2]);
 
+        $this->manager()->clear();
         self::assertEquals([8], $this->heldBySlots());
-        self::assertSame(1, new BuildSlots($this->connection())->startedOnExpiringRoom());
+        self::assertSame([false, true], [$this->manager()->find(BuildSlot::class, 1)?->startedOnExpiringRoom(), $this->manager()->find(BuildSlot::class, 2)?->startedOnExpiringRoom()]);
     }
 
     public function testTwoProjectsAtTheirLimitsShareThePoolsRoomSoOnOneAndAHalfOnlyOneStarts(): void
@@ -421,7 +422,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         $this->room = 1.5;
         $open = ['alpha' => 2, 'beta' => 2];
         $limits = ['alpha' => 2, 'beta' => 2];
-        // Slot 2's walk lets beta's task past the limit on the room it reads; slot 1 starts alpha's task on the same room before slot 2 claims, so only the check under the admission lock can hold beta's.
+        // Slot 2's walk counts the builds on the room (none), then reads the room, and slot 1 starts alpha's task on it right then, so only the check under slot 2's admission lock can hold beta's task.
         $this->whenTheRoomIsRead = fn () => $this->fill(1, $this->source(['alpha' => [$this->fresh(7)]], $open), $limits);
 
         $this->fill(2, $this->source(['beta' => [$this->fresh(8)]], $open), $limits);
@@ -429,7 +430,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         self::assertEquals([7], $this->heldBySlots());
         self::assertSame(['waiting'], $this->placesOf(8));
         self::assertSame(['{"project":"alpha","task":7,"slot":1}'], $this->startsOnExpiringRoom());
-        self::assertCount(1, array_filter($this->logger->cleanLogs(), static fn (array $log): bool => str_contains($log[1], 'on expiring room')));
+        self::assertSame(1, $this->logsOfAStartOnExpiringRoom());
     }
 
     public function testACountWhoseRecordIsRefusedWithNoOlderCountHoldsTheNewTaskWhateverTheRoom(): void
@@ -469,7 +470,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         $this->room = 1.5;
         $starts = new BuildStarts($this->manager());
         $starts->record('beta', new MockClock(self::WEDNESDAY.' UTC')->now());
-        // Alpha, furthest behind when the walk orders it, is pushed ahead of beta before its claim on the room confirms its standing.
+        // Two starts land for alpha while its walk reads the room, so its claim, already past the room check, is outranked by beta when it confirms its standing and rolls back.
         $this->whenTheRoomIsRead = static function () use ($starts): void {
             $starts->record('alpha', new MockClock(self::WEDNESDAY.' UTC')->now());
             $starts->record('alpha', new MockClock(self::WEDNESDAY.' UTC')->now());
@@ -481,7 +482,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         self::assertSame([], $this->startsOnExpiringRoom());
         self::assertSame(0, new BuildSlots($this->connection())->startedOnExpiringRoom());
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, '{}', 'alpha'))->succeeded());
-        self::assertSame([], array_filter($this->logger->cleanLogs(), static fn (array $log): bool => str_contains($log[1], 'on expiring room')));
+        self::assertSame(0, $this->logsOfAStartOnExpiringRoom());
     }
 
     public function testTheProjectPageReadsTheNewestCountAgainstTheLimitConfiguredNow(): void
@@ -558,7 +559,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
             $this->shares,
             new MockClock(self::WEDNESDAY.' UTC'),
             new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger()),
-            new HeadsInFlightCheck($source, $this->counts($limits, $this->slots), $this->logger, $this->expiringRoom(), $this->ledger),
+            new HeadsInFlightCheck($source, $this->counts($limits, $this->slots), $this->logger, $this->expiringRoom(), $this->ledger, new BuildSlots($this->connection())),
         )(new FillBuildSlot('demo', $slot));
     }
 
@@ -577,6 +578,11 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         });
 
         return $room;
+    }
+
+    private function logsOfAStartOnExpiringRoom(): int
+    {
+        return count(array_filter($this->logger->cleanLogs(), static fn (mixed $log): bool => is_array($log) && is_string($log[1] ?? null) && str_contains($log[1], 'on expiring room')));
     }
 
     /**
