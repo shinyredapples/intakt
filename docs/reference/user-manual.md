@@ -712,7 +712,11 @@ It runs in the project's review job image (the `review_job` image below, which `
 docker build -t intakt-boot docker/boot
 ```
 
-It holds PHP 8.5, Composer and the extensions `intl`, `zip`, `bcmath` and `pcntl`. On this image, a project whose main needs another PHP version or an extension beyond `intl`, `zip`, `bcmath` and `pcntl` fails its install on main. It then gets a `main_boot_failed` alert and its heads are reviewed without the boot check; the fix is a review job image for the project. Intakt does not tell such an install failure apart from a real one, because that would also hide the real ones. Until `intakt-boot` is built, such a project's heads are reviewed without the boot check, and the log says `The boot gate failed, so the review starts without it.` ([Boot step](../architecture/boot-step.md)).
+It holds PHP 8.5, Composer and the extensions `intl`, `zip`, `bcmath` and `pcntl`.
+
+On this image, a project whose main needs another PHP version or an extension beyond `intl`, `zip`, `bcmath` and `pcntl` fails its install on main. It then gets a `main_boot_failed` alert and its heads are reviewed without the boot check; the fix is a review job image for the project. Intakt does not tell such an install failure apart from a real one, because that would also hide the real ones.
+
+Until `intakt-boot` is built, such a project's heads are reviewed without the boot check, and the log says `The boot gate failed, so the review starts without it.` ([Boot step](../architecture/boot-step.md)).
 
 Every project boots in the Docker Engine at `/var/run/docker.sock` whatever `INTAKT_CONTAINER_ENGINE` says, since that setting only moves reviews into jobs. After you change a project's image, or build it again under the same name, main is booted again in the new one.
 
