@@ -332,16 +332,53 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         self::assertEquals([7], $this->heldBySlots());
     }
 
+    // Slot 1 starts alpha's build on the room while slot 2 counts, after slot 2's walk read its picks, so only slot 2's check under the admission lock can hold beta.
     public function testTwoProjectsAtTheirLimitsCannotSpendTheSameRoomOfThePool(): void
     {
         $this->room = 1.5;
         $this->shares = ['alpha' => 50, 'beta' => 50];
-        $source = $this->source(['alpha' => [$this->fresh(7)], 'beta' => [$this->fresh(8)]], ['alpha' => 2, 'beta' => 2]);
+        $plain = $this->source(['alpha' => [$this->fresh(7)], 'beta' => [$this->fresh(8)]], ['alpha' => 2, 'beta' => 2]);
 
-        $this->fill(1, $source, ['alpha' => 2, 'beta' => 2]);
-        $this->fill(2, $source, ['alpha' => 2, 'beta' => 2]);
+        $this->fill(2, $this->startingSlotOneOnTheFirstCount($plain, ['alpha' => 2, 'beta' => 2]), ['alpha' => 2, 'beta' => 2]);
 
-        self::assertCount(1, $this->heldBySlots());
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame(['building', 'waiting'], $this->placesOf(7, 8));
+        self::assertSame(['alpha'], $this->startedProjects());
+    }
+
+    // The walk charges no build to the room, so a build on expiring room that ends while the forge counts leaves its room to the next claim.
+    public function testABuildOnExpiringRoomThatEndsWhileAnotherSlotCountsLeavesItsRoomToThatSlot(): void
+    {
+        $this->room = 1.5;
+        $plain = $this->source(['demo' => [$this->fresh(7), $this->fresh(8)]], ['demo' => 2]);
+        $this->fill(1, $plain, ['demo' => 2]);
+        $releaseSlotOne = true;
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static fn (string $project, WorkerState $worker, PassedOverTasks $passedOver): WorkPick => $plain->nextWork($project, $worker, $passedOver));
+        $source->method('openPullRequestCount')->willReturnCallback(function () use (&$releaseSlotOne): int {
+            if ($releaseSlotOne) {
+                $releaseSlotOne = false;
+                new BuildSlots($this->connection())->release(1, 'demo', 7);
+            }
+
+            return 2;
+        });
+
+        $this->fill(2, $source, ['demo' => 2]);
+
+        self::assertEquals([8], $this->heldBySlots());
+    }
+
+    // Slot 2's walk counts before slot 1 starts on the room and records its count after that start, so its count says nothing of the lift.
+    public function testAWalkThatCountedBeforeAStartOnExpiringRoomKeepsTheNoticeOfThatStart(): void
+    {
+        $this->room = 1.5;
+        $plain = $this->source(['demo' => [$this->fresh(7), $this->fresh(8)]], ['demo' => 2]);
+
+        $this->fill(2, $this->startingSlotOneOnTheFirstCount($plain, ['demo' => 2]), ['demo' => 2]);
+
+        self::assertStringNotContainsString('started_on_expiring_room', $this->recordedCounts()[array_key_last($this->recordedCounts())]);
+        self::assertTrue($this->counts(['demo' => 2], 2)->of('demo')->startedOnExpiringRoom);
     }
 
     public function testABuildStartedOnExpiringRoomGivesTheRoomBackWhenItsSlotIsReleased(): void
@@ -409,25 +446,24 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, '{"project":"alpha","open":2,"limit":2,"held":true}'))->succeeded());
     }
 
-    // Slot 1 starts on the room while slot 2 counts, and the ledger keeps no count, so only the claim's own check under the lock can hold slot 2.
-    public function testACountTheLedgerRefusedDoesNotLetASecondClaimSpendTheSameRoom(): void
+    public function testACountTheLedgerRefusesWithNoOlderCountStartsNoNewTaskOnExpiringRoom(): void
+    {
+        $this->room = 9.0;
+        $this->ledger = new InMemoryLedger(0);
+
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 2]), ['demo' => 2]);
+
+        self::assertSame([[], ['unseen']], [$this->heldBySlots(), $this->placesOf(7)]);
+        self::assertSame(['warning', 'warning'], array_column($this->logger->cleanLogs(), 0));
+    }
+
+    public function testACountTheLedgerRefusesAfterAnOlderCountStillLetsExpiringRoomStartANewTask(): void
     {
         $this->room = 1.5;
-        $this->ledger = new InMemoryLedger(0);
-        $plain = $this->source(['demo' => [$this->fresh(7), $this->fresh(8)]], ['demo' => 2]);
-        $startTheOtherSlot = true;
-        $source = self::createStub(WorkSource::class);
-        $source->method('nextWork')->willReturnCallback(static fn (string $project, WorkerState $worker, PassedOverTasks $passedOver): WorkPick => $plain->nextWork($project, $worker, $passedOver));
-        $source->method('openPullRequestCount')->willReturnCallback(function () use ($plain, &$startTheOtherSlot): int {
-            if ($startTheOtherSlot) {
-                $startTheOtherSlot = false;
-                $this->fill(1, $plain, ['demo' => 2]);
-            }
+        $this->ledger = new InMemoryLedger(1);
+        $this->ledger->append(new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, '{"project":"demo","open":2,"limit":2,"held":true}', 'demo'));
 
-            return 2;
-        });
-
-        $this->fill(2, $source, ['demo' => 2]);
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 2]), ['demo' => 2]);
 
         self::assertEquals([7], $this->heldBySlots());
     }
@@ -491,10 +527,12 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         $source = $this->source(['demo' => [$this->fresh(7), $this->fresh(8)]], ['demo' => 2]);
 
         $this->fill(1, $source, ['demo' => 2]);
+        $this->logger->cleanLogs();
         $this->fill(2, $source, ['demo' => 2]);
 
         self::assertEquals([7], $this->heldBySlots());
-        self::assertSame(['building', 'unseen'], $this->placesOf(7, 8));
+        self::assertSame(['building', 'waiting'], $this->placesOf(7, 8));
+        self::assertSame([['info', 'No new task of project {project} starts: {open} open pull requests reach its limit of {limit}.', ['project' => 'demo', 'open' => 2, 'limit' => 2]]], $this->logger->cleanLogs());
     }
 
     public function testTwoFreshBuildsStartPastTheLimitWhenTheRoomIsAboveTwoTypicalBuilds(): void
@@ -508,24 +546,13 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         self::assertEquals([7, 8], $this->heldBySlots());
     }
 
-    // Slot 1 starts its build past the limit while slot 2 counts the open pull requests, after slot 2 read the running builds, because that is the gap two walks that both saw room for one build land in.
+    // Slot 1 starts its build past the limit while slot 2 counts the open pull requests, because that is the gap two walks that both saw room for one build land in.
     public function testABuildStartedPastTheLimitDuringAnotherSlotsWalkHoldsThatSlotsNewTaskAtItsClaim(): void
     {
         $this->room = 1.5;
         $plain = $this->source(['demo' => [$this->fresh(7), $this->fresh(8)]], ['demo' => 2]);
-        $startTheOtherSlot = true;
-        $source = self::createStub(WorkSource::class);
-        $source->method('nextWork')->willReturnCallback(static fn (string $project, WorkerState $worker, PassedOverTasks $passedOver): WorkPick => $plain->nextWork($project, $worker, $passedOver));
-        $source->method('openPullRequestCount')->willReturnCallback(function () use ($plain, &$startTheOtherSlot): int {
-            if ($startTheOtherSlot) {
-                $startTheOtherSlot = false;
-                $this->fill(1, $plain, ['demo' => 2]);
-            }
 
-            return 2;
-        });
-
-        $this->fill(2, $source, ['demo' => 2]);
+        $this->fill(2, $this->startingSlotOneOnTheFirstCount($plain, ['demo' => 2]), ['demo' => 2]);
 
         self::assertEquals([7], $this->heldBySlots());
         self::assertSame(['building', 'waiting'], $this->placesOf(7, 8));
@@ -609,6 +636,27 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         return $source;
     }
 
+    // The other slot fills from the plain source on the first count this source gives, so it commits after this slot's walk read its picks and before this slot claims.
+    /**
+     * @param array<int|string, ?int> $limits
+     */
+    private function startingSlotOneOnTheFirstCount(WorkSource $plain, array $limits): WorkSource
+    {
+        $startSlotOne = true;
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static fn (string $project, WorkerState $worker, PassedOverTasks $passedOver): WorkPick => $plain->nextWork($project, $worker, $passedOver));
+        $source->method('openPullRequestCount')->willReturnCallback(function (string $project) use ($plain, $limits, &$startSlotOne): ?int {
+            if ($startSlotOne) {
+                $startSlotOne = false;
+                $this->fill(1, $plain, $limits);
+            }
+
+            return $plain->openPullRequestCount($project);
+        });
+
+        return $source;
+    }
+
     /**
      * @param array<int|string, ?int> $limits
      */
@@ -634,7 +682,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
      */
     private function counts(array $limits, int $slots): LedgerOpenPullRequestCounts
     {
-        return new LedgerOpenPullRequestCounts($this->ledger, $this->logger, $limits, $slots);
+        return new LedgerOpenPullRequestCounts($this->ledger, $this->logger, $limits, $slots, new BuildSlots($this->connection()));
     }
 
     /**

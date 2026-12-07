@@ -46,13 +46,13 @@ final readonly class BuildSlots
         return false !== $this->connection->fetchOne('SELECT 1 FROM build_slot WHERE number = ? AND task IS NULL', [$number]);
     }
 
-    // False when the slot is busy. A task or branch another slot holds throws UniqueConstraintViolationException from the unique indexes, which the handler catches as a lost claim, because only they hold for two transactions that both read the slots before either wrote, on every engine and isolation level. The task's id is read by the statement itself, so this write can be the first statement of its transaction.
+    // False when the slot is busy. A task or branch another slot holds throws UniqueConstraintViolationException from the unique indexes, which the handler catches as a lost claim, because only they hold for two transactions that both read the slots before either wrote, on every engine and isolation level. The task's id is read by the statement itself, so this write can be the first statement of its transaction. The room mark is cleared here too, because a release of the version before this one frees a slot without knowing the mark.
     public function claim(int $number, Branch $branch, int $task): bool
     {
         $changed = $this->connection->executeStatement(
-            'UPDATE build_slot SET task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?), project = ?, branch = ? WHERE number = ? AND task IS NULL',
-            [$branch->project, $task, $branch->project, $branch->name, $number],
-            [Types::STRING, Types::INTEGER, Types::STRING, Types::STRING, Types::BIGINT],
+            'UPDATE build_slot SET task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?), project = ?, branch = ?, on_expiring_room = ? WHERE number = ? AND task IS NULL',
+            [$branch->project, $task, $branch->project, $branch->name, false, $number],
+            [Types::STRING, Types::INTEGER, Types::STRING, Types::STRING, Types::BOOLEAN, Types::BIGINT],
         );
 
         return 1 === $changed;

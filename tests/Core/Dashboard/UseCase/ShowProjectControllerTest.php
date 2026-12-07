@@ -11,9 +11,13 @@ use Intakt\Core\Dashboard\Infrastructure\ProjectPaths;
 use Intakt\Core\Dashboard\UseCase\ShowProject\ShowProjectController;
 use Intakt\Core\Lanes\Contract\OpenPullRequestCounts;
 use Intakt\Core\Lanes\Contract\OpenPullRequests;
+use Intakt\Core\Lanes\Domain\Branch;
+use Intakt\Core\Lanes\Domain\BuildsOnExpiringRoom;
+use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\LedgerOpenPullRequestCounts;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Tests\Application\EmptyDatabase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -27,6 +31,9 @@ use Psr\Log\NullLogger;
 #[UsesClass(ProjectCard::class)]
 #[UsesClass(LedgerOpenPullRequestCounts::class)]
 #[UsesClass(OpenPullRequests::class)]
+#[UsesClass(BuildSlots::class)]
+#[UsesClass(BuildsOnExpiringRoom::class)]
+#[UsesClass(Branch::class)]
 final class ShowProjectControllerTest extends DashboardPageTestCase
 {
     /**
@@ -122,10 +129,26 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
     {
         $this->ledger->startRound('round-1', 'alpha');
         $this->ledger->append(new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, '{"project":"alpha","open":1,"limit":1,"held":true}', 'alpha'));
+        $this->buildSlots();
 
         $page = $this->browser->request('GET', '/projects/alpha');
 
         self::assertSame('1 of 1 open pull requests: new tasks wait', $page->filter('.psum p.open-pulls')->text());
+    }
+
+    // A walk that counted before that build started may record its count after the start, so the slot the build holds keeps the notice.
+    public function testTheProjectPageKeepsTheExpiringRoomNoticeWhileThatBuildRunsAfterANewerCountWithoutIt(): void
+    {
+        $this->ledger->startRound('round-1', 'alpha');
+        $this->ledger->append(new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, '{"project":"alpha","open":1,"limit":1,"held":true}', 'alpha'));
+        $slots = $this->buildSlots();
+        $slots->open(2);
+        $slots->claim(2, Branch::of('alpha', 7, null), 7);
+        $slots->markStartedOnExpiringRoom(2);
+
+        $page = $this->browser->request('GET', '/projects/alpha');
+
+        self::assertSame('1 of 1 open pull requests: expiring room started a new task past the limit', $page->filter('.psum p.open-pulls')->text());
     }
 
     public function testTheProjectPageSaysInTheSameLineWhenExpiringRoomStartedANewTaskPastTheLimit(): void
@@ -151,7 +174,7 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
     {
         $this->ledger->startRound('round-1', 'alpha');
         $this->ledger->append(new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, '{"project":"alpha","open":5,"limit":0,"held":false}', 'alpha'));
-        self::getContainer()->set(OpenPullRequestCounts::class, new LedgerOpenPullRequestCounts($this->ledger, new NullLogger(), ['alpha' => 0], 1));
+        self::getContainer()->set(OpenPullRequestCounts::class, new LedgerOpenPullRequestCounts($this->ledger, new NullLogger(), ['alpha' => 0], 1, $this->buildSlots()));
 
         $page = $this->browser->request('GET', '/projects/alpha');
 
@@ -161,7 +184,7 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
     public function testTheProjectPageSaysNoLimitBeforeAFillCountedTheOpenPullRequests(): void
     {
         $this->ledger->startRound('round-1', 'alpha');
-        self::getContainer()->set(OpenPullRequestCounts::class, new LedgerOpenPullRequestCounts($this->ledger, new NullLogger(), ['alpha' => 0], 1));
+        self::getContainer()->set(OpenPullRequestCounts::class, new LedgerOpenPullRequestCounts($this->ledger, new NullLogger(), ['alpha' => 0], 1, $this->buildSlots()));
 
         $page = $this->browser->request('GET', '/projects/alpha');
 
@@ -196,5 +219,13 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
         self::assertResponseIsSuccessful();
         self::assertCount(0, $page->filter('turbo-mercure-stream-source'));
         self::assertCount(1, $page->filter('[data-project="alpha"]'));
+    }
+
+    // Only the open pull request line reads the database, for the slots a build on expiring room holds, so only its tests create the schema.
+    private function buildSlots(): BuildSlots
+    {
+        EmptyDatabase::rowsIn(self::getContainer());
+
+        return new BuildSlots(self::getContainer()->get('doctrine.dbal.default_connection'));
     }
 }

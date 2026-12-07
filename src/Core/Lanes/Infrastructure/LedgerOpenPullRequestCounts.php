@@ -33,9 +33,11 @@ final readonly class LedgerOpenPullRequestCounts implements OpenPullRequestCount
         private array $limits,
         #[Autowire(param: BuildServices::SLOTS)]
         private int $slots,
+        private BuildSlots $buildSlots,
     ) {
     }
 
+    // The notice of a start on expiring room also comes from the slot that build still holds, because a walk that counted before that start may record its count after it.
     public function of(string $project): OpenPullRequests
     {
         $limit = $this->limitOf($project)->heads;
@@ -52,7 +54,7 @@ final readonly class LedgerOpenPullRequestCounts implements OpenPullRequestCount
 
         $counted = new OpenPullRequests($limit, $open, $newest->recordedAt);
 
-        return $fields->has(self::STARTED_ON_EXPIRING_ROOM) ? $counted->withANewTaskStartedOnExpiringRoom() : $counted;
+        return $fields->has(self::STARTED_ON_EXPIRING_ROOM) || $this->buildSlots->onExpiringRoom()->runOneOf($project) ? $counted->withANewTaskStartedOnExpiringRoom() : $counted;
     }
 
     // The build slots where the project sets no limit, because every slot may build for one project and a limit below them would leave builders idle.
@@ -61,8 +63,8 @@ final readonly class LedgerOpenPullRequestCounts implements OpenPullRequestCount
         return new HeadsInFlightLimit($this->limits[$project] ?? $this->slots);
     }
 
-    // A refused append is only logged, because the count still decides this fill; only the project page misses it.
-    public function record(string $project, OpenPullRequests $counted): void
+    // A refused append is logged and told, because the count still decides this fill below the limit, while a start on expiring room needs a count the ledger keeps.
+    public function record(string $project, OpenPullRequests $counted): bool
     {
         $fields = ['project' => $project, 'open' => $counted->open, 'limit' => $counted->limit, 'held' => $counted->holdsNewTasks()];
         $payload = json_encode($counted->startedOnExpiringRoom ? [...$fields, self::STARTED_ON_EXPIRING_ROOM => true] : $fields, JSON_THROW_ON_ERROR);
@@ -70,5 +72,7 @@ final readonly class LedgerOpenPullRequestCounts implements OpenPullRequestCount
         if (!$appended->succeeded()) {
             $this->logger->warning('The count of open pull requests of project {project} was not recorded: {reason}', ['project' => $project, 'reason' => $appended->failure]);
         }
+
+        return $appended->succeeded();
     }
 }

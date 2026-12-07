@@ -6,7 +6,6 @@ namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 
 use Intakt\Core\Budget\Contract\ExpiringRoom;
 use Intakt\Core\Lanes\Contract\OpenPullRequests;
-use Intakt\Core\Lanes\Domain\BuildsOnExpiringRoom;
 use Intakt\Core\Lanes\Domain\HeadsInFlightLimit;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\LedgerOpenPullRequestCounts;
@@ -30,8 +29,8 @@ final readonly class HeadsInFlightCheck
         return null === $task->reworkOf;
     }
 
-    // A count that cannot be read holds the project's new tasks, because a count taken as zero would start them past the limit, and no room lifts it then. Counted with the limit off too, because the project page shows the newest count, and without one it would show none or a total from before the limit was turned off. The count says whether a build expiring room started for the project still runs, so a later walk keeps the project page's notice while that build lasts.
-    public function newTasksOf(string $project, BuildsOnExpiringRoom $running): NewTasks
+    // A count that cannot be read holds the project's new tasks, because a count taken as zero would start them past the limit, and no room lifts it then. Counted with the limit off too, because the project page shows the newest count, and without one it would show none or a total from before the limit was turned off. The walk charges no build to the room, because a build started past a limit may end while the forge counts: only the claim, under the admission lock, reads the builds the room already carries.
+    public function newTasksOf(string $project): NewTasks
     {
         $limit = $this->counts->limitOf($project);
         $open = $this->workSource->openPullRequestCount($project);
@@ -46,25 +45,26 @@ final readonly class HeadsInFlightCheck
         }
 
         $counted = new OpenPullRequests($limit->heads, $open);
-        $this->counts->record($project, $running->runOneOf($project) ? $counted->withANewTaskStartedOnExpiringRoom() : $counted);
+        $recorded = $this->counts->record($project, $counted);
 
         return match (true) {
             !$counted->holdsNewTasks() => NewTasks::Start,
-            $this->roomLifts($running) => NewTasks::StartOnExpiringRoom,
-            default => $this->waitingAtTheLimit($project, $counted),
+            !HeadsInFlightLimit::isLiftedBy($this->room->inTypicalBuilds(), 0) => $this->waitingAtTheLimit($project, $counted),
+            !$recorded && null === $this->counts->of($project)->open => $this->waitingUncounted($project, $limit),
+            default => NewTasks::StartOnExpiringRoom,
         };
     }
 
     // A limit of 0 never holds, so its count is not read a second time in one walk.
-    public function newTasksStillOf(string $project, BuildsOnExpiringRoom $running): NewTasks
+    public function newTasksStillOf(string $project): NewTasks
     {
-        return $this->counts->limitOf($project)->isOff() ? NewTasks::Start : $this->newTasksOf($project, $running);
+        return $this->counts->limitOf($project)->isOff() ? NewTasks::Start : $this->newTasksOf($project);
     }
 
-    // Asked again inside the claim's transaction, after the admission lock, with the builds every committed claim started on the room, because two slots, of one project or of two, whose walks both saw room for one more build would otherwise both start past their limits. The walk already found the project at its limit, so its count is not read again. The slot is marked in the same transaction, so a claim rolled back charges nothing.
+    // Asked inside the claim's transaction, after the admission lock, with the builds every committed claim started on the room, because two slots, of one project or of two, whose walks both saw room for one more build would otherwise both start past their limits. The walk already found the project at its limit, so its count is not read again. The slot is marked in the same transaction, so a claim rolled back charges nothing.
     public function claimOnExpiringRoom(BuildSlots $slots, int $slot): Claim
     {
-        if (!$this->roomLifts($slots->onExpiringRoom())) {
+        if (!HeadsInFlightLimit::isLiftedBy($this->room->inTypicalBuilds(), $slots->onExpiringRoom()->inThePool())) {
             return Claim::AtTheLimit;
         }
 
@@ -81,14 +81,23 @@ final readonly class HeadsInFlightCheck
         $this->logger->info('Expiring room started task {task} of project {project} past its limit of {limit}: {open} open pull requests reach it.', ['task' => $task, 'project' => $project, 'limit' => $counted->limit, 'open' => $counted->open]);
     }
 
-    private function roomLifts(BuildsOnExpiringRoom $running): bool
+    // Told after the claim rolled back, because the room the walk saw was spent by builds that other claims started past a limit meanwhile.
+    public function heldAtTheLimit(string $project): void
     {
-        return HeadsInFlightLimit::isLiftedBy($this->room->inTypicalBuilds(), $running->inThePool());
+        $this->waitingAtTheLimit($project, $this->counts->of($project));
     }
 
     private function waitingAtTheLimit(string $project, OpenPullRequests $counted): NewTasks
     {
         $this->logger->info('No new task of project {project} starts: {open} open pull requests reach its limit of {limit}.', ['project' => $project, 'open' => $counted->open, 'limit' => $counted->limit]);
+
+        return NewTasks::Wait;
+    }
+
+    // With no count on the ledger, the count this walk read is unknown to anybody after it, so the room is not spent on it, as for a count the forge could not give.
+    private function waitingUncounted(string $project, HeadsInFlightLimit $limit): NewTasks
+    {
+        $this->logger->warning('No new task of project {project} starts: its open pull requests could not be recorded against its limit of {limit}.', ['project' => $project, 'limit' => $limit->heads]);
 
         return NewTasks::Wait;
     }

@@ -143,10 +143,9 @@ final readonly class FillBuildSlotHandler
      */
     private function openPullRequestsCounted(): array
     {
-        $running = $this->slots->onExpiringRoom();
         $atTheLimit = [];
         foreach (array_map(strval(...), array_keys($this->shares)) as $project) {
-            $atTheLimit[$project] = $this->headsInFlight->newTasksOf($project, $running);
+            $atTheLimit[$project] = $this->headsInFlight->newTasksOf($project);
         }
 
         return $atTheLimit;
@@ -204,10 +203,10 @@ final readonly class FillBuildSlotHandler
             return $walk;
         }
 
-        return $walk->countedAgain($project, $this->headsInFlight->newTasksStillOf($project, $this->slots->onExpiringRoom()));
+        return $walk->countedAgain($project, $this->headsInFlight->newTasksStillOf($project));
     }
 
-    // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal. A start on expiring room is told only after the commit, so a claim rolled back says nothing.
+    // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal. A start on expiring room is told only after the commit, so a claim rolled back says nothing, and a claim the room no longer covers says so once it rolled back.
     private function claimed(FillBuildSlot $fill, Task $task, Walk $walk): Claim
     {
         $this->tasks->record($fill->project, $task->number);
@@ -225,6 +224,10 @@ final readonly class FillBuildSlotHandler
 
         if (Claim::TakenOnExpiringRoom === $claim) {
             $this->headsInFlight->recordANewTaskStartedOnExpiringRoom($fill->project, $task->number);
+        }
+
+        if (Claim::AtTheLimit === $claim) {
+            $this->headsInFlight->heldAtTheLimit($fill->project);
         }
 
         return $claim;
