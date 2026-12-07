@@ -38,11 +38,6 @@ final readonly class LedgerOpenPullRequestCounts implements OpenPullRequestCount
     public function of(string $project): OpenPullRequests
     {
         $limit = $this->limitOf($project)->heads;
-        $counted = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadsInFlightCounted, $project);
-        if (!$counted instanceof RecordedEvent) {
-            return new OpenPullRequests($limit);
-        }
-
         // The marks are read before and after the shown count, and only a build marked in both lifts it: that build ran while the count was read, so a build marked after that read or ended before it never pairs with it.
         $before = $this->slots->startedOnExpiringRoomFor($project);
         $newest = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadsInFlightCounted, $project);

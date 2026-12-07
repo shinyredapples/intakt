@@ -41,49 +41,33 @@ final class LedgerOpenPullRequestCountsNoticeTest extends TestCase
         self::assertFalse($this->counts($ledger)->of('alpha')->expiringRoomLiftedTheLimit());
     }
 
-    public function testTheNoticeShowsWhenTheSecondCountReadFindsAnotherCountAtTheLimit(): void
+    public function testNoNoticeShowsBeforeAnyCountIsRecorded(): void
     {
         $ledger = self::createStub(Ledger::class);
-        $ledger->method('newestOfKindAbout')->willReturnOnConsecutiveCalls($this->recorded('{"open":1}'), $this->recorded('{"open":1}'));
+        $ledger->method('newestOfKindAbout')->willReturn(null);
 
-        self::assertTrue($this->counts($ledger)->of('alpha')->expiringRoomLiftedTheLimit());
+        self::assertFalse($this->counts($ledger)->of('alpha')->expiringRoomLiftedTheLimit());
     }
 
     public function testNoNoticeShowsWhenAnAdmittedBuildMarksItsSlotOnlyAfterTheShownCountIsRead(): void
     {
         $slots = $this->markedSlots(marked: false);
-        $reads = 0;
         $ledger = self::createStub(Ledger::class);
-        $ledger->method('newestOfKindAbout')->willReturnCallback(function () use (&$reads, $slots): RecordedEvent {
-            ++$reads;
-            if (2 === $reads) {
-                $slots->markStartedOnExpiringRoom(1);
-            }
+        $ledger->method('newestOfKindAbout')->willReturnCallback(function () use ($slots): RecordedEvent {
+            $held = $this->recorded('{"open":1}');
+            $slots->markStartedOnExpiringRoom(1);
 
-            return $this->recorded(3 > $reads ? '{"open":1}' : '{"open":0}');
+            return $held;
         });
 
         self::assertFalse(new LedgerOpenPullRequestCounts($ledger, $slots, new NullLogger(), ['alpha' => 1], 1)->of('alpha')->expiringRoomLiftedTheLimit());
     }
 
-    public function testNoNoticeShowsWhenTheSecondCountReadFindsACountBelowTheLimit(): void
-    {
-        $ledger = self::createStub(Ledger::class);
-        $ledger->method('newestOfKindAbout')->willReturnOnConsecutiveCalls($this->recorded('{"open":1}'), $this->recorded('{"open":0}'));
-
-        self::assertFalse($this->counts($ledger)->of('alpha')->expiringRoomLiftedTheLimit());
-    }
-
     public function testNoNoticeShowsWhenTheBuildEndsBeforeACountAtTheLimitTakesEffect(): void
     {
         $slots = $this->markedSlots();
-        $reads = 0;
         $ledger = self::createStub(Ledger::class);
-        $ledger->method('newestOfKindAbout')->willReturnCallback(function () use (&$reads, $slots): RecordedEvent {
-            ++$reads;
-            if (1 === $reads) {
-                return $this->recorded('{"open":0}');
-            }
+        $ledger->method('newestOfKindAbout')->willReturnCallback(function () use ($slots): RecordedEvent {
             self::assertTrue($slots->release(1, 'alpha', 7));
 
             return $this->recorded('{"open":1}');
