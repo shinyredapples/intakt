@@ -20,6 +20,17 @@ use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\DoctrineInstallWideFailures;
 use Intakt\Core\Git\Contract\Paths;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Core\Lanes\Domain\HeadLook;
+use Intakt\Core\Lanes\Domain\LookedHead;
+use Intakt\Core\Lanes\Domain\PushedHead;
+use Intakt\Core\Lanes\Domain\ReviewAdmission;
+use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
+use Intakt\Core\Lanes\Domain\ReviewLaneHead;
+use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\AdmitToReviewLane;
+use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
+use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -181,6 +192,16 @@ use Symfony\Component\Messenger\Exception\HandlerFailedException;
 #[UsesClass(EventRecord::class)]
 #[UsesClass(LedgerEvent::class)]
 #[UsesClass(UtcDateTimeImmutableType::class)]
+#[UsesClass(QueuePushedHead::class)]
+#[UsesClass(PushedHead::class)]
+#[UsesClass(ReviewLaneHeads::class)]
+#[UsesClass(ReviewLaneHead::class)]
+#[UsesClass(AdmitToReviewLane::class)]
+#[UsesClass(LookAtQueuedHead::class)]
+#[UsesClass(ReviewAdmission::class)]
+#[UsesClass(ReviewLaneChoice::class)]
+#[UsesClass(LookedHead::class)]
+#[UsesClass(HeadLook::class)]
 final class WatchPullRequestsHandlerTest extends KernelTestCase
 {
     private const string PENDING = 'a';
@@ -224,6 +245,57 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         self::assertSame([], $this->commands->started);
         self::assertSame([LedgerEventKind::HeadPending], $this->ledger->kinds());
+    }
+
+    public function testAPushedHeadWithPendingCiGoesBackToTheReviewLaneQueueWithALookAgainTimeWhileTheSlotAndTheLaneLockStayFree(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tick();
+
+        $taken = $this->admitToTheReviewLane();
+
+        $queued = $this->queuedInTheReviewLane('1');
+        self::assertSame([[], str_repeat(self::PENDING, 40), '10:01:00', '10:00:00'], [$taken, $queued->head, $queued->lookAgainAt->format('H:i:s'), $queued->pendingSince?->format('H:i:s')]);
+        self::assertSame([], $this->commands->started, 'The pending head takes no review slot.');
+        $lane = self::getContainer()->get(LockFactory::class)->createLock(AdmitToReviewLane::LANE_LOCK);
+        self::assertTrue($lane->acquire(false), 'The pending head leaves the lane lock free.');
+        $lane->release();
+    }
+
+    public function testTheLatestPushedHeadOfAChangeReplacesTheOneQueuedBeforeInTheReviewLane(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->clock->sleep(60);
+        $this->listing->opens('alpha', RecordedForge::change('1', self::RED, '2026-11-02T10:00:30Z'));
+
+        $this->tick();
+
+        self::assertSame([str_repeat(self::RED, 40)], $this->entities->getConnection()->fetchFirstColumn("SELECT head FROM review_lane_head WHERE project = 'alpha' AND change_id = '1'"));
+        self::assertSame('10:01:00', $this->queuedInTheReviewLane('1')->lookAgainAt->format('H:i:s'));
+    }
+
+    public function testAPullRequestWhoseListingMovedWithoutANewHeadIsNotQueuedInTheReviewLaneAgain(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        self::assertTrue($this->reviewLaneHeads()->takeForReview($this->queuedInTheReviewLane('1')));
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T10:00:30Z'));
+
+        $this->tick();
+
+        self::assertNull($this->reviewLaneHeads()->queued('alpha', new ChangeId('1')));
+    }
+
+    public function testATickThatQueuesNoPushedHeadLeavesTheReviewLaneQueueEmpty(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->entities->getConnection()->executeStatement('DELETE FROM review_lane_head');
+
+        $this->tick();
+
+        self::assertSame(0, (int) $this->entities->getConnection()->fetchOne('SELECT COUNT(*) FROM review_lane_head'), 'An unchanged listing names no push.');
     }
 
     public function testATickRecordsTheListedPullRequestIntaktOpenedAsHandedToIntaktBeforeItsHeadDecision(): void
@@ -1873,6 +1945,30 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         ($this->handler)(new WatchPullRequests('alpha'));
     }
 
+    // One turn of the lane's admission step after the tick, with one free review slot, reading CI from the same recordings as the tick.
+    /**
+     * @return list<ReviewLaneHead>
+     */
+    private function admitToTheReviewLane(): array
+    {
+        $look = new LookAtQueuedHead($this->checks, $this->reviewLaneHeads(), $this->clock, $this->logger);
+
+        return new AdmitToReviewLane($look, $this->reviewLaneHeads(), new ReviewAdmission(), self::getContainer()->get(LockFactory::class), $this->clock)(1);
+    }
+
+    private function queuedInTheReviewLane(string $change): ReviewLaneHead
+    {
+        $queued = $this->reviewLaneHeads()->queued('alpha', new ChangeId($change));
+        self::assertInstanceOf(ReviewLaneHead::class, $queued);
+
+        return $queued;
+    }
+
+    private function reviewLaneHeads(): ReviewLaneHeads
+    {
+        return new ReviewLaneHeads($this->entities);
+    }
+
     private function causeOf(LedgerEventKind $kind): string
     {
         $line = array_search($kind, $this->ledger->kinds(), true);
@@ -1972,7 +2068,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses, $this->connectivity);
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses, $this->connectivity);
     }
 
     // Each lookup goes to the stored rounds except one of a change the test made unreadable, because the decisions need one pull request's lookup to fail alone.
