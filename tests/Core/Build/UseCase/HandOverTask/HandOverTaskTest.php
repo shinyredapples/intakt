@@ -556,6 +556,25 @@ final class HandOverTaskTest extends TestCase
         self::assertCount(1, $this->notifier->pushed);
     }
 
+    // Forced after the snapshot of the unfinished retry's last read before its notice, because no check can see a build step that lands after it, so a push that failed once is not tried again.
+    public function testAnUnfinishedHandOverWhosePushFailedDoesNotPushAgainWhenOvertakenAfterItsLastRead(): void
+    {
+        $this->notifier = new ScriptedNotifier(Delivery::failed('scripted', 'the phone is off'), Delivery::delivered('scripted'));
+        $task = $this->task()->keyedOn($this->buildStepRecorded());
+        $this->ledger->refused = LedgerEventKind::HandOverCompleted;
+
+        try {
+            $this->handOverOn($this->ledger)->handOver($task);
+            self::fail('The completion record failed, so the hand-over must stop.');
+        } catch (TaskNotHandedOver) {
+            $this->ledger->refused = null;
+        }
+
+        $this->handOverOn($this->ledgerBuildingDuringRead(5))->handOver($task);
+
+        self::assertCount(1, $this->notifier->pushed);
+    }
+
     public function testTheKeyOfAHandOverDoesNotCollideWithAShiftedSplit(): void
     {
         self::assertNotSame(

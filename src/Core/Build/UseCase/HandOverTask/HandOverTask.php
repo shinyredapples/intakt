@@ -193,7 +193,7 @@ final readonly class HandOverTask
         }
     }
 
-    // Keyed by the hand-over, so a retry sends no second push once one is confirmed; a failed push is recorded by Notices and not raised, because the Needs-you item already shows the owner the task.
+    // Keyed by the hand-over, so a retry sends no second push once one was attempted; a failed push is recorded by Notices and not raised, because the Needs-you item already shows the owner the task.
     private function ownerNotified(HandedOverTask $task): void
     {
         $message = sprintf('Task #%d of %s needs you: %s.', $task->task, $task->project, $task->cause->value);

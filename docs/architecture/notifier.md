@@ -7,7 +7,7 @@ flowchart LR
   ho[HandOverTask] --> n[Notices::send]
   t[intakt:notifier:test] --> n
   n -- not owner --> x[nothing pushed]
-  n -- confirmed or unfinished attempt for the key --> x
+  n -- earlier attempt for the key --> x
   n -- lock held --> x
   n -- attempt row refused --> x
   n -- notice_sending --> d[Notifier::deliver]
@@ -31,11 +31,11 @@ flowchart LR
 
 1. A notice that is not `owner` returns null: it is neither pushed nor recorded.
 2. It takes the Symfony Lock `notice-lock-<key>` without waiting; a held lock returns null, so two senders never push one notice twice.
-3. Under the lock, a `notice_delivered` row about the key returns null: an item notifies once per state. So does a newest `notice_sending` row about the key that no `notice_delivery_failed` row names by its `attempt`: an attempt whose result was not recorded may have been pushed. A failure row without `attempt` answers no numbered attempt, so it never hides a newer one. When the newest `notice_sending` row has no `attempt` (written before attempts were numbered), the rows without `attempt` pair up by count: the notice may be pushed again only when there are at least as many such failure rows as such attempt rows.
-4. Otherwise it appends `notice_sending` (key as subject, `project`, `item`, `kind`, and `attempt`: the number of earlier `notice_sending` rows about the key plus one). When the ledger refuses it, nothing is pushed: it logs a warning (`Notice <item> of <project> was not pushed, because its attempt was not recorded: ...`) and returns null.
+3. Under the lock, any `notice_sending` row about the key returns null, whatever result follows it: an item gets one attempt per state. A recorded failure is not tried again, because a build step is recorded without the caller's lock and a second push could land after it, and an attempt whose result row is missing may have reached the owner.
+4. Otherwise it appends `notice_sending` (key as subject, `project`, `item`, `kind`). When the ledger refuses it, nothing is pushed: it logs a warning (`Notice <item> of <project> was not pushed, because its attempt was not recorded: ...`) and returns null.
 5. It calls `Notifier::deliver()` and appends `notice_delivered` or `notice_delivery_failed` with the same fields, `notifier` and, for a failure, `reason`.
 
-A failed push is tried again by the next `send()` of the same notice. A result row the ledger refuses is logged as a warning and the delivery is still returned, because the push already happened; its `notice_sending` row keeps the notice from being pushed again, so a notice is pushed at most once per state. There is no retry with back-off, no fallback notifier and no "not delivered" mark on the card yet.
+A failed push is recorded and not tried again by a later `send()` of the same notice. A result row the ledger refuses is logged as a warning and the delivery is still returned, because the push already happened; its `notice_sending` row keeps the notice from being pushed again, so a notice is pushed at most once per state. There is no retry (the design's retry with back-off is not built), no fallback notifier and no "not delivered" mark on the card yet.
 
 ## Home Assistant
 

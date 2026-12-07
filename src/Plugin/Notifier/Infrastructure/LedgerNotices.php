@@ -17,7 +17,7 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\Lock\LockFactory;
 
-// Every attempt is recorded before the push and its result after it, both keyed by the notice, so an item notifies at most once per state, a recorded failure is tried again by the next send, and a confirmed or unrecorded push never is.
+// Every attempt is recorded before the push and its result after it, both keyed by the notice, so an item notifies at most once per state and a failed push is reported, never raised.
 #[AsAlias(Notices::class)]
 final readonly class LedgerNotices implements Notices
 {
@@ -51,12 +51,11 @@ final readonly class LedgerNotices implements Notices
 
     private function pushedOnce(Notice $notice): ?Delivery
     {
-        if (!$this->mayPush($notice)) {
+        if ($this->wasAttempted($notice)) {
             return null;
         }
 
-        $attempt = (string) (iterator_count($this->ledger->readOfKindAbout(LedgerEventKind::NoticeSending, $notice->key())) + 1);
-        $started = $this->append(LedgerEventKind::NoticeSending, $notice, ['attempt' => $attempt]);
+        $started = $this->append(LedgerEventKind::NoticeSending, $notice, []);
 
         if (null !== $started) {
             $this->logger->warning(sprintf('Notice %s of %s was not pushed, because its attempt was not recorded: %s', $notice->item, $notice->project, $started));
@@ -65,49 +64,15 @@ final readonly class LedgerNotices implements Notices
         }
 
         $delivery = $this->notifier->deliver($notice);
-        $this->recorded($notice, $attempt, $delivery);
+        $this->recorded($notice, $delivery);
 
         return $delivery;
     }
 
-    // The newest attempt counts as pushed unless a failure names that attempt, because its delivery row may be the one the ledger refused, and pushing again would wake the owner twice for one state. Matched by attempt, not by counting rows, because a failure recorded before attempts were recorded answers no attempt and must not hide a newer one.
-    private function mayPush(Notice $notice): bool
+    // Any earlier attempt ends the notice, also a recorded failure, because whatever its result row says, a sender cannot tell whether the state it announces still holds by the time a second push lands (a build step is recorded without the caller's lock), and a refused result row may hide a push that reached the owner. One attempt is all an item gets per state; the failure stays recorded.
+    private function wasAttempted(Notice $notice): bool
     {
-        if ($this->ledger->newestOfKindAbout(LedgerEventKind::NoticeDelivered, $notice->key()) instanceof RecordedEvent) {
-            return false;
-        }
-
-        $newest = $this->ledger->newestOfKindAbout(LedgerEventKind::NoticeSending, $notice->key());
-
-        if (!$newest instanceof RecordedEvent) {
-            return true;
-        }
-
-        $attempt = $this->attemptOf($newest);
-        $failures = [...$this->ledger->readOfKindAbout(LedgerEventKind::NoticeDeliveryFailed, $notice->key())];
-
-        // Rows written before attempts were numbered pair up by count, because neither side names the other, and each such push whose failure was recorded may be tried again.
-        if (null === $attempt) {
-            return $this->unnumbered($failures) >= $this->unnumbered([...$this->ledger->readOfKindAbout(LedgerEventKind::NoticeSending, $notice->key())]);
-        }
-
-        return array_any($failures, fn (RecordedEvent $failure): bool => $this->attemptOf($failure) === $attempt);
-    }
-
-    private function attemptOf(RecordedEvent $recorded): ?string
-    {
-        $payload = json_decode($recorded->event->payload, true);
-        $attempt = is_array($payload) ? ($payload['attempt'] ?? null) : null;
-
-        return is_string($attempt) ? $attempt : null;
-    }
-
-    /**
-     * @param list<RecordedEvent> $rows
-     */
-    private function unnumbered(array $rows): int
-    {
-        return count(array_filter($rows, fn (RecordedEvent $row): bool => null === $this->attemptOf($row)));
+        return $this->ledger->newestOfKindAbout(LedgerEventKind::NoticeSending, $notice->key()) instanceof RecordedEvent;
     }
 
     /**
@@ -122,9 +87,9 @@ final readonly class LedgerNotices implements Notices
     }
 
     // Logged, not raised, because the push already happened and the step that raised the notice must go on; the attempt row already keeps the notice from being pushed again.
-    private function recorded(Notice $notice, string $attempt, Delivery $delivery): void
+    private function recorded(Notice $notice, Delivery $delivery): void
     {
-        $fields = ['attempt' => $attempt, 'notifier' => $delivery->notifier];
+        $fields = ['notifier' => $delivery->notifier];
         $kind = $delivery->confirmed() ? LedgerEventKind::NoticeDelivered : LedgerEventKind::NoticeDeliveryFailed;
 
         if (!$delivery->confirmed()) {

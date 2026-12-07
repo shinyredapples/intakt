@@ -23,7 +23,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 ## A hand-over did not reach your phone
 
 - **What you see:** a task waits for you under **You**, but your phone showed nothing.
-- **Why:** the push goes through Home Assistant. When its settings are empty, or Home Assistant could not be reached or refused, the notice is recorded as not delivered and the hand-over goes on.
+- **Why:** the push goes through Home Assistant. When its settings are empty, or Home Assistant could not be reached or refused, the notice is recorded as not delivered and the hand-over goes on. That notice is not sent again; the task still waits for you under **You**.
 - **What to do:**
   1. Set `HOME_ASSISTANT_URL`, `HOME_ASSISTANT_TOKEN` and `HOME_ASSISTANT_NOTIFY_SERVICE` (see [Notices on your phone](../reference/user-manual.md#notices-on-your-phone)).
   2. Run `php bin/console intakt:notifier:test`. It prints `delivered through home_assistant`, or the reason it was not delivered.
