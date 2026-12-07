@@ -2,7 +2,7 @@
 
 ## In short
 
-While the network is offline, the start gate answers `offline` to a new review round, a queued reviewer and a watcher round; steps already running go on (#4360). The watcher looks at no heads, and failed head steps record nothing (#4361). A reviewer step ending without a result is interrupted, not failed (#2839); a review job that failed or timed out still fails it (#4512).
+While the network is offline, the start gate answers `offline` to a new review round, a queued reviewer and a watcher round; steps already running go on (#4360). The watcher looks at no heads, and failed head steps record nothing (#4361). A reviewer step ending without a result is interrupted, not failed (#2839); a review job that failed, timed out or exited cleanly with no readable answer (after its one retry) still fails it (#4512, #4513).
 
 An outage is a wait: it counts no failure, grows no back-off and asks no one. The first passing check of a five-second poll resumes each interrupted step (#4451).
 
@@ -122,6 +122,10 @@ A database that reads only committed rows, such as PostgreSQL, can take a newer 
 When the network drops again before a worker takes the resume, the start gate refuses it. For an interrupted reviewer, `StartGateWait` then calls `ReviewerLeases::recordInterruptedAgain()`: on the locked row, the interruption count goes up by one and `outage_began` and `step_interrupted` are written. The message is not queued again with the gate's delay, so a flapping network leaves no delayed copies; the next passing poll resumes the new interruption.
 
 A step interrupted after the poll read the outage open, and before it wrote `outage_ended`, still waits, so the next poll checks and resumes it. Tests: `ResumeInterruptedStepsHandlerTest`, `ResumeOnTheDatabaseTest` (the rollback, a refused resume, a flapping network), `ResumeScheduleTest`, `InterruptedReviewersTest`, and `DoctrineLedgerTest` for the one-row read.
+
+`ResumeInTheSameSessionTest` (`persistence` group) runs one reviewer through the real Claude Code and Codex clients on fake CLIs, in a forced order: the network goes while the CLI runs, and a poll while offline starts nothing. The first passing poll starts the CLI once more with `--resume <id>` or `exec ... resume <id>`, in the same working directory and `HOME`. No failure, back-off or install-wide record is written, and the step ends with its verdict.
+
+`PassingCheckReopensStartsTest` puts `ProbedOutageStatus` behind the start gate and never advances the clock: after a step was interrupted offline, a new reviewer is refused and the watcher tick looks at no head. Once the check passes and the poll ends the outage, the reviewer starts and the first online tick looks at the due head and starts its round.
 
 ```mermaid
 flowchart TD

@@ -59,7 +59,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     private const string PLACEHOLDER_KEY = 'journey-placeholder';
     // Two workers, because the sample panel has two reviewers.
     private const int CONCURRENCY = 2;
-    // Ten seconds, so the calls of one round's two reviewers overlap even when the second worker takes its message late, and every step stays well within 120 seconds.
+    // Ten seconds per call, which no step's order depends on (the steps that need an order hold the calls), so every step stays well within 120 seconds.
     private const float WEIGHT_SECONDS = 10.0;
     private const float WAIT_SECONDS = 90.0;
     private const float POLL_SECONDS = 0.2;
@@ -91,9 +91,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         $scripts = $this->step('arm the scripted vendor', $this->armTheScriptedVendor(...));
         $dashboard = $this->step('boot a kernel on the instance', $this->bootAKernelOnTheInstance(...));
         $app = $this->containerOf($dashboard);
-        $this->step('start the review server', function (): void {
-            $this->server = ReviewServer::start();
-        });
+        $this->step('start the review server', $this->startTheReviewServer(...));
         $consumer = $this->step('start one concurrent consumer as the entrypoint does', fn (): ConsumerProcess => $this->startedConsumer(ConsumerProcess::command(self::CONCURRENCY)));
         $this->step('let the consumer learn that a reviewer message does not batch', function () use ($app, $scripts): void {
             $this->runTheFirstRound($app, $scripts);
@@ -137,15 +135,18 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         return 'two reviewers in one concurrent consumer';
     }
 
+    // A database of this run's own, in its own folder, because a single-file run otherwise shares var/ with every earlier run, whose consumers ended by SIGTERM or the message limit leave rows on the queue that keep it busy past the next run's quiet-queue wait.
     private function createTheDatabase(): void
     {
-        self::assertStringContainsString('[OK]', $this->console(['doctrine:migrations:migrate']));
+        $this->directory = sys_get_temp_dir().'/intakt-journey-'.bin2hex(random_bytes(6));
+        new Filesystem()->mkdir($this->directory);
+
+        self::assertStringContainsString('[OK]', $this->console(['doctrine:migrations:migrate'], $this->environment()));
     }
 
     // Rebuilt again after the seed, because the sample project counts only in a container built after it was written.
     private function seedTheSampleProject(): void
     {
-        $this->directory = sys_get_temp_dir().'/intakt-journey-'.bin2hex(random_bytes(6));
         $this->rebuildContainer($this->environment());
         $output = $this->console(['intakt:sample:seed', $this->directory.'/sample', $this->configuration()], $this->environment());
         $this->rebuildContainer($this->environment());
@@ -158,7 +159,12 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
      */
     private function environment(): array
     {
-        return ['ANTHROPIC_API_KEY' => self::PLACEHOLDER_KEY, 'INTAKT_CONFIG' => $this->configuration()];
+        return ['ANTHROPIC_API_KEY' => self::PLACEHOLDER_KEY, 'INTAKT_CONFIG' => $this->configuration(), 'DATABASE_URL' => $this->databaseUrl()];
+    }
+
+    private function databaseUrl(): string
+    {
+        return 'sqlite:///'.$this->directory.'/data.db';
     }
 
     private function configuration(): string
@@ -215,6 +221,12 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         $container = $dashboard->getContainer();
 
         return $container instanceof TestContainer ? $container : self::fail('the kernel of the journey has no test container');
+    }
+
+    // On the run's own database, because its tools read the round under review from there.
+    private function startTheReviewServer(): void
+    {
+        $this->server = ReviewServer::start($this->environment());
     }
 
     // On the instance's queue, with the review server's address, because each reviewer lists its tools there before its model call.
@@ -285,10 +297,19 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         }
     }
 
+    // Both calls held until both started, so they overlap however late the second worker takes its message, instead of only when it does so within the script's weight. ConcurrentConsumerJourneyOverlapOrderTest forces the latest order on this method.
     private function reviewersOfOneRoundOverlap(TestContainer $app, ScriptDirectory $scripts): void
     {
         $before = count($scripts->calls());
-        $this->openRound($app);
+        $scripts->hold();
+
+        try {
+            $this->openRound($app);
+            $this->waitUntil(static fn (): bool => count($scripts->calls()) >= $before + 2, 'two held calls of the round', $scripts);
+        } finally {
+            $scripts->release();
+        }
+
         $calls = $this->endedCallsAfter($scripts, $before, 2);
         $round = new CallRecords($calls);
         $recorded = json_encode($calls, JSON_THROW_ON_ERROR);

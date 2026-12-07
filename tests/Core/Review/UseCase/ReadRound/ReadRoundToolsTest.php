@@ -182,7 +182,7 @@ final class ReadRoundToolsTest extends KernelTestCase
     {
         $answer = new RoundActList('round', true, [$this->findingAt('A')], ReplayMark::Live);
 
-        self::assertArrayNotHasKey('judge_note', $this->firstActEntryAsJson($answer));
+        self::assertArrayNotHasKey('verdict_note', $this->firstActEntryAsJson($answer));
     }
 
     public function testAnActListEntryWithAJudgeNoteShowsItFencedInTheToolAnswer(): void
@@ -200,7 +200,7 @@ final class ReadRoundToolsTest extends KernelTestCase
         $data = json_decode(json_encode($answer, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
 
         self::assertSame(['roundId', 'judged', 'act', 'mark'], array_keys($data));
-        self::assertSame(['id', 'severity', 'file', 'line', 'symbol', 'text', 'fixable_by', 'repeat', 'requirement', 'evidence', 'regression', 'gate_gap', 'title', 'kind', 'merged', 'judge_note'], array_keys($this->firstActEntryAsJson($answer)));
+        self::assertSame(['id', 'severity', 'file', 'line', 'symbol', 'text', 'fixable_by', 'repeat', 'requirement', 'evidence', 'regression', 'gate_gap', 'title', 'kind', 'merged', 'verdict_note'], array_keys($this->firstActEntryAsJson($answer)));
     }
 
     public function testAJudgeAnswerThatRejectsAP1LeavesItOnTheActListWithTheJudgesNote(): void
@@ -495,7 +495,7 @@ final class ReadRoundToolsTest extends KernelTestCase
      */
     private function fencedNoteOf(array $entry): ?string
     {
-        $note = $entry['judge_note'] ?? null;
+        $note = $entry['verdict_note'] ?? null;
         self::assertIsString($note);
 
         return new Fence()->contentOf(UntrustedSource::ActList, $note);
