@@ -39,6 +39,8 @@ The page never shows the key again, only its provider and at most its last four 
 
 Prefer the terminal? `docker compose exec intakt php bin/console intakt:demo` runs the same review and prints the outcome, the list of things to fix and the address of the review in the dashboard. Its `probes: unavailable` line is expected: the demo has no container engine, so reviewers read the change and run nothing.
 
+If the provider rate-limits the review, it stops within seconds with "The AI provider is busy" and exit code 1: try again in a few minutes, or add a key for another provider.
+
 ## What you see while it runs
 
 The top of the page tells the story so far. Under the title comes the task sentence, then a path from **Pass 1** to **Merge**, where the meerkat stands on the pass that is being read. The rounds, tokens and estimated cost are in the **Full record**, which a link at the bottom of the page opens.

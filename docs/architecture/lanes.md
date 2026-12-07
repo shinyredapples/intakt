@@ -10,7 +10,7 @@ Every slot write, its task's move and its charge to the `build_start` ledger sha
 
 A project's new tasks wait while its open pull requests reach its in-flight limit (`heads_in_flight`, its build slots when unset, 0 for off); reworks and merges of main still start. Expiring room may lift the limit for a fresh build, but the room is not measured yet (#4539), so today the limit always holds.
 
-The review lane keeps pushed heads in a queue, one per change; a head whose CI is pending stays there and holds nothing. An admission step takes heads under one lane lock (finished CI first, a head pending for 30 minutes by age); nothing queues heads or calls the step yet ([The review lane's queue](#the-review-lanes-queue)).
+The review lane keeps pushed heads in a queue, one per change; a head whose CI is pending stays there and holds nothing. An admission step takes heads under one lane lock (finished CI first, a head pending for 30 minutes by age); a head with no CI run for 10 minutes has its pull request read once, nudged once, then handed to the Maintainer. Nothing queues heads or calls the step yet ([The review lane's queue](#the-review-lanes-queue)).
 
 The `Core/Lanes` module holds the state machine of a task in the build lane (plan T56, issue #4166, part 1 of #1568) and the two admission rules of the build lane: the review cap (issue #2573) and the limit on all heads in flight (issue #2574).
 
@@ -301,27 +301,30 @@ The rules and the machine: `tests/Core/Lanes/Domain/ReviewCapTest.php`, `tests/C
 
 Built in issue #4478 (part 1 of #4454). The watcher does not queue heads yet and nothing calls the admission step yet (both #4475), so nothing in a running install writes to the queue; the fill only reads it for the [review cap](#the-review-cap-in-the-fill).
 
-**The queue.** `Domain\ReviewLaneHead` is one row of `review_lane_head` (migration `Version20261206110000`): a UUID, the project, the change (`change_id`), the head's commit, `look_again_at`, the nullable `pending_since` and `ci_finished_at` (the times in UTC), and the integers `looks` (default 0) and nullable `ci_mark_look` (`ci_finished_at`, `looks` and `ci_mark_look` from migration `Version20261206120000`), with one row per project and change (a unique index). `Infrastructure\ReviewLaneHeads` writes it with plain conditional statements on the connection, so two turns that read the same row never overwrite each other's facts.
+**The queue.** `Domain\ReviewLaneHead` is one row of `review_lane_head` (migration `Version20261206110000`): a UUID, the project, the change (`change_id`), the head's commit, `look_again_at`, the nullable `pending_since` and `ci_finished_at` (the times in UTC), and the integers `looks` (default 0) and nullable `ci_mark_look` (`ci_finished_at`, `looks` and `ci_mark_look` from migration `Version20261206120000`), with one row per project and change (a unique index). The nullable times `no_runs_since`, `ci_read_at`, `ci_nudged_at` and `handed_over_at` of a [missed CI start](#a-missed-ci-start), and the integer `run_seen_look` (default 0), come from migration `Version20261207120000`.
 
-- `queue(PushedHead, at)` (`Domain\PushedHead`: the project, the change and the head's commit) inserts the head, due at `at` and not pending. A different head for a queued change replaces the queued one under a new id and resets `look_again_at` to `at`, `looks` to 0 and `pending_since`, `ci_finished_at` and `ci_mark_look` to empty; the same head queued again keeps its id and times. It runs outside a caller's transaction.
+`Infrastructure\ReviewLaneHeads` writes it with plain conditional statements on the connection, so two turns that read the same row never overwrite each other's facts.
+
+- `queue(PushedHead, at)` (`Domain\PushedHead`: the project, the change and the head's commit) inserts the head, due at `at` and not pending. A different head for a queued change replaces the queued one under a new id and resets `look_again_at` to `at`, `looks` to 0 and `pending_since`, `ci_finished_at`, `ci_mark_look` and the four missed-start times to empty and `run_seen_look` to 0; the same head queued again keeps its id and times. It runs outside a caller's transaction.
 - When a concurrent insert wins (a unique violation), `queue()` starts over: it replaces that head, or inserts again when a review took it meanwhile. After three lost attempts it rethrows the violation and the push may be left unqueued: the exception reaches the caller (#4475), which has to queue the head again.
-- `takeForReview(entry)` removes the row only while it still has that entry's id. A head pushed for a change in review finds no row and is queued as the change's next turn, not dropped (unless `queue()` rethrows, as above). `queue()` does not remember heads already taken, so the same head queued again after its review is a new turn: the caller (#4475) queues each push once.
-- `recordPending(entry, at)` sets `pending_since` only while it is empty, and `lookAgainAt(entry, at)` sets `look_again_at`; both match the entry's id, which every replacement renews, so a turn that read a replaced entry leaves the newer one alone, also after pushes A, B, A.
+- `takeForReview(entry)` removes the row only while it still has that entry's id and is not handed over. A head pushed for a change in review finds no row and is queued as the change's next turn, not dropped (unless `queue()` rethrows, as above). `queue()` does not remember heads already taken, so the same head queued again after its review is a new turn: the caller (#4475) queues each push once.
+- `recordPending(entry, at, look)` sets `pending_since` only while it is empty and raises `run_seen_look` to the look's number (below), and `lookAgainAt(entry, at)` sets `look_again_at`; both match the entry's id, which every replacement renews, so a turn that read a replaced entry leaves the newer one alone, also after pushes A, B, A.
 - `startLook(entry)` gives a look its number before the forge read: in one transaction it adds 1 to `looks` of the row with the entry's id and reads the sum back, so the row lock the increment takes keeps two looks from getting the same number. A replaced or taken entry matches no row and gives null.
 - `recordFinished(entry, at, look)` sets `ci_finished_at` (only while empty) and `recordFailed(entry, look)` empties it. Both match the entry's id too, so a look at a replaced head leaves the newer head's mark alone.
 - Both also write the look's number to `ci_mark_look`, and only `WHERE id = ? AND (ci_mark_look IS NULL OR ci_mark_look < ?)`. A look that started later saw CI at least as new, so its write wins whichever write lands last, and a write with the mark's own number changes nothing. The order does not depend on what the forge reports: a re-run on GitHub keeps its run's creation time, and an unchanged later check can hide which read is newer.
+- `recordPending()`, `recordFinished()` and `recordFailed()` also set `run_seen_look` to the look's number while it is lower (look numbers start at 1), so every look that found a run changes it, even when `pending_since` was set already. The [missed CI start](#a-missed-ci-start) guards compare it.
 - A look whose forge read overlaps a later look can have its newer observation refused: look 1 takes its number, its read stalls, look 2 reads red and writes it, then look 1 sees green and is refused. The head then stays `ForCi`, outside the cap, until the next look takes a higher number and writes the mark.
 - The store accepts that limit: no order kept only inside the store can tell which forge answer is newer, a number taken after the read fails the same way in the mirror case, and the forge's own run times cannot order the reads. The cost is one head too few in the cap until the next look.
-- `due(now)` gives the queued heads of every project whose `look_again_at` is at or before `now`, earliest first.
-- `waits()` gives the `HeadWait` of every queued head, of all projects: `ForReviewer` with `ci_finished_at` set, else `ForCi` ([The review cap in the fill](#the-review-cap-in-the-fill)).
+- `due(now)` gives the queued heads of every project whose `look_again_at` is at or before `now`, earliest first, leaving out heads handed over (`handed_over_at` set).
+- `waits()` gives the `HeadWait` of every queued head not handed over, of all projects: `ForReviewer` with `ci_finished_at` set, else `ForCi` ([The review cap in the fill](#the-review-cap-in-the-fill)).
 
 **A look at a queued head.** `UseCase\LookAtQueuedHead\LookAtQueuedHead` reads the head's CI through the Forge contract `HeadChecks::ciStateOf()` and folds it with `Domain\HeadLook::of()`.
 
 The fold first drops a cancelled or queued run that a newer run of the same origin on the same head replaced (`CiState::withoutReplacedRuns()`, the rule the watcher's `AdmissionDecision` uses too). Then no runs is `NoRuns`; a failed run is `Failed`, also while other runs still go; a queued, unfinished or cancelled run is `Pending`; anything else is `Finished`. A `ForgeReadFailed`, or an answer about another head, is `Unread`.
 
-It takes its number with `startLook()` before the read and reads the clock (`ClockInterface`) once after it; a look that got no number writes no mark. `Pending` records `pending_since` (only while empty). No outcome moves `look_again_at`: when to look again is left to the admission step (below), and the backoff of the design's pending-aware re-checks is not built.
+It takes its number with `startLook()` before the read and reads the clock (`ClockInterface`) once after it; a look that got no number writes no mark. `Pending` records `pending_since` (only while empty) and `run_seen_look`. No outcome moves `look_again_at`: when to look again is left to the admission step (below), and the backoff of the design's pending-aware re-checks is not built.
 
-So a failed read never clears or overwrites a `pending_since` another turn wrote, and a head with no CI run never gets one (the missed CI start is #4455).
+So a failed read never clears or overwrites a `pending_since` another turn wrote, and a head with no CI run never gets one. A `NoRuns` look that got a number goes on to the [missed CI start](#a-missed-ci-start) step.
 
 `Finished` records `ci_finished_at` (only while empty) and leaves the times as they are, so the head now holds the review cap. The step takes no review slot and no lane lock: the head stays in its queue.
 
@@ -333,13 +336,13 @@ Both outcomes pass the look's number, so a red look that started earlier and wri
 
 **Which heads to take.** `Domain\ReviewAdmission::take(heads, now, freeSlots)` gets each queued head with its latest look (`Domain\LookedHead`) and returns at most `freeSlots` heads, writing nothing. It takes the `Finished` heads first, oldest `ci_finished_at` first (one without the mark counts as finished at `now`).
 
-Free slots left over go to `Pending` heads whose `pending_since` is at least 30 minutes before `now`, oldest first, so a slow pipeline is not starved. `Failed`, `NoRuns` and `Unread` heads are never taken, whatever their times: a red head keeps an earlier `pending_since`, and a head with no CI run never ages in (#4455).
+Free slots left over go to `Pending` heads whose `pending_since` is at least 30 minutes before `now`, oldest first, so a slow pipeline is not starved. `Failed`, `NoRuns` and `Unread` heads are never taken, whatever their times: a red head keeps an earlier `pending_since`, and a head with no CI run never ages in: it takes the [missed CI start](#a-missed-ci-start) path instead.
 
 **Admitting heads to review.** Built in issue #4523 (part 2 of #4479). `UseCase\AdmitToReviewLane\AdmitToReviewLane` runs one turn of the lane with the caller's number of free review slots and returns the heads it took. It reads the heads whose `look_again_at` has come (`ReviewLaneHeads::due(now)`, earliest first), looks at each with `LookAtQueuedHead`, and asks `ReviewAdmission::take()` which to take. No lock is held up to here.
 
 Only when heads were chosen does it ask for the lane lock (Symfony Lock, `AdmitToReviewLane::LANE_LOCK`) without waiting. Held, it calls `takeAllForReview()` with the turn's `Domain\ReviewLaneChoice`: the chosen heads, in order every other eligible head as a backup, and every pending head that was not chosen. It runs in one transaction, so a failing removal or postponement puts back the heads removed before it.
 
-A head is removed only while it still holds the CI it was chosen on: a finished head must still have `ci_finished_at` (a newer red look empties it), a pending one must have the `ci_mark_look` it was read with. A head another turn took, a push replaced or a newer look changed is left out of the result, and the next backups that still hold fill the slots it leaves.
+A head is removed only while it is not handed over and still holds the CI it was chosen on: a finished head must still have `ci_finished_at` (a newer red look empties it), a pending one must have the `ci_mark_look` it was read with. A head another turn took, a push replaced or a newer look changed is left out of the result, and the next backups that still hold fill the slots it leaves.
 
 After the removals, in the same transaction, the pending heads that were not taken are postponed, so a pending backup that fills a slot is never written to first; then it releases the lock. Busy, it takes nothing and writes nothing for the chosen heads, so they stay due for the next turn.
 
@@ -347,10 +350,66 @@ Every head the look found `Pending` that the lane did not choose and did not tak
 
 A chosen head keeps its time whether or not the lock was free, and no other outcome moves the time. The free slots come from the caller (#4475); the step keeps no slot count of its own.
 
+### A missed CI start
+
+Built in issue #4455 (part 2 of #4426). A forge can miss a push and start no run, so `LookAtQueuedHead` hands each `NoRuns` look, with its number and time (`UseCase\HandleMissedCiStart\NoRunsLook`), to `UseCase\HandleMissedCiStart\HandleMissedCiStart`. A `NoRuns` head is never postponed, so it stays due and is looked at every turn.
+
+The step first records `no_runs_since` (`recordNoRuns()`, only while empty). Then `Domain\MissedCiStart::of(head, now)` decides from the stored times alone, with `MissedCiStart::AFTER_SECONDS` (600, the design's 10 minutes):
+
+- `Wait` before 10 minutes since `no_runs_since` (a first look counts from now), or before 10 minutes since `ci_nudged_at`.
+- `ReadOnce` once 10 minutes passed with no `ci_nudged_at`.
+- `HandOver` once 10 minutes passed since `ci_nudged_at`.
+
+**Read once.** `claimRead(entry, look, at)` sets `ci_read_at` before the read, only while `handed_over_at` and `ci_nudged_at` are empty, `looks` still equals the look's number and no claim younger than `MissedCiStart::READ_CLAIM_LAPSES_AFTER_SECONDS` (600) holds. So of two turns only one reads, an older look never reads after a newer one started, and a turn that died while reading holds the read up for 10 minutes only. The pull request is read through the Forge contract `CiStartNudges::stateOf()` ([Nudging a missed CI start](forge-contract.md#nudging-a-missed-ci-start)).
+
+A failed read (`ForgeReadFailed`, `ForgeRateLimited`, `ChangeNotFound`) is logged as a warning and `releaseRead()` empties the claim again, only while it is this turn's, so it neither nudges nor hands over. Only during the first 30 minutes since `no_runs_since` (`MissedCiStart::READS_GIVE_UP_AFTER_SECONDS`, 1800) does the next look read again: a failed read from then on hands the head over with cause `unread`. A merged or closed pull request is handed over at once, without a nudge, by `handOverAfterRead(entry, claimedAt, at)`.
+
+A hand-over after a read that does not happen (refused by the ledger, cut off by an exception, or a run seen meanwhile) also gives the claim back, so the next look reads again and hands over with the cause it reads. The claim is given back in a `finally`, so an exception never leaves it set.
+
+**Nudge once.** After reading an open pull request, `claimNudge(entry, claimedAt, at)` sets `ci_nudged_at`, only while it is empty, `ci_read_at` still holds this turn's claim and no look found a run since the entry was read: `run_seen_look` unchanged. `handOverAfterRead()` requires the same. A newer look that also found no runs does not stop it. If a look found a run, the claim is given back and nothing is nudged, because that look decides.
+
+A turn that dies while reading never sets `ci_nudged_at`, so the hand-over never counts a nudge that did not come; only a turn that dies between `claimNudge()` and the forge call does. A look that starts during the nudge call itself is not seen.
+
+The open pull request then gets `CiStartNudges::nudge()` (on GitHub a close and a reopen). A failed nudge is logged and still counts as the one nudge. It is no CI retry: no run failed. A look that later finds a run is `Pending`, `Finished` or `Failed` (red CI) and never reaches this step.
+
+**Hand over once.** `handOver(entry, look, at)` sets `handed_over_at` only while it is empty and `looks` still equals the look's number, so a later look that may have seen the run start decides instead. In the same transaction (`atomically()`, which commits only when the hand-over and its record both succeed) it appends `ci_start_handed_over` (project, change, head, `cause`: `nothing_started`, `merged`, `closed-unmerged` or `unread`; [Ledger](ledger.md)).
+
+A record the ledger refuses is logged and rolls the write back, and so does an exception, so the head is never out of the queue without its record and the next look hands it over. A handed-over head leaves `due()` and `waits()`, and `takeForReview()` and `takeAllForReview()` no longer remove it, also for a turn that read it before. A new head for the change replaces it with empty times.
+
+**Concurrent turns.** The step holds no lock; each write is one conditional statement, and its guard is what keeps two turns apart.
+
+A read needs `claimRead()` (the look still the newest, not handed over, not nudged, no live claim). A nudge or a hand-over after a read needs this turn's claim and `run_seen_look` unchanged since the entry was read. A hand-over without a read needs `handOver()` (the look still the newest). A turn whose guard fails writes nothing and leaves the decision to the turn that changed the row.
+
+Nothing calls the step outside its tests yet, as for the admission step (#4475).
+
+**Picking up a handed-over head.** `intakt:lanes:handed-over` (`UseCase\ReturnHandedOverHead\HandedOverHeadsCommand`) lists the rows `handedOver()` gives: every head with `handed_over_at` set, oldest hand-over first, with project, change, head and hand-over time.
+
+With `<project> <change>` it calls `returnHandedOver(project, change, now)`, which empties `handed_over_at`, `no_runs_since`, `ci_read_at` and `ci_nudged_at`, sets `look_again_at` to now and gives the row a new id, only while the head is handed over. The head is then due at once and gets a fresh ten minutes, one read and one nudge.
+
+A turn that read the entry before the hand-over gets no look number at the new id, so it never hands the head over again. A head not handed over, or a project without a change, fails with an error and changes nothing.
+
+Nothing notifies the Maintainer: the notice and Needs-you item come with the other hand-overs (T67).
+
+Tests, on SQLite, with recorded GitHub CI answers, a recording `CiStartNudges` double and a controlled clock: `tests/Core/Lanes/UseCase/HandleMissedCiStart/HandleMissedCiStartTest.php`. No run for 599 seconds reads nothing; at 600 seconds the pull request is read once and nudged once; a later look does not nudge again.
+
+Also there: still no run 10 minutes after the nudge hands over once (also for a second look that read the head before); a run after the nudge is neither handed over nor nudged; a merged or closed pull request is handed over without a nudge, and as merged on the next look when the ledger refused its record.
+
+A failed read is read again next look, at 29:59 too, and handed over as `unread` at 30 minutes; a failed nudge still counts.
+
+Also there: a refused record is handed over next look; an exception before the record leaves the head due; the install's Doctrine ledger commits with the hand-over; a handed-over head is not taken for review from an earlier read.
+
+Also there, by forced order: two turns that read the head before either wrote read and nudge once; an older look whose read a newer `Pending` look overtook neither hands over nor reads and nudges.
+
+Also by forced order: a newer `Pending` look during the pull request's read stops the older look's nudge, also when an earlier look had set `pending_since` already; an entry read before a closed pull request's hand-over neither reads nor nudges it again once its claim lapsed and it reopened; a merged hand-over cut off by an exception is handed over as merged next look; a new head after a hand-over is queued with empty times.
+
+Also there: a turn that died after claiming the read leaves nothing nudged, and the read is taken again once its claim lapsed; a newer look that also found no runs during the read does not stop the nudge; an entry read before a hand-over does not hand the returned head over again.
+
+The command's tests, on SQLite: `tests/Core/Lanes/UseCase/ReturnHandedOverHead/HandedOverHeadsCommandTest.php`. Only handed-over heads are listed, an empty list says so, a head put back is due at once with empty missed-start times, and a queued head, another project's change, an unknown change or a missing change is refused.
+
 Tests, on SQLite:
 
 - `tests/Core/Lanes/Infrastructure/ReviewLaneHeadsTest.php` (a second head replaces the first and resets its times, the same head keeps them, a head for a change in review is queued next, a replaced head is not taken, `pending_since` written only while empty, a replaced entry's turn leaves the newer one alone, also after pushes A, B, A).
-- Also in `ReviewLaneHeadsTest.php`: two looks on one entry take numbers 1 and 2, a look at a replaced or taken entry takes none.
+- Also in `ReviewLaneHeadsTest.php`: two looks on one entry take numbers 1 and 2, a look at a replaced or taken entry takes none; every pending, red or finished look raises `run_seen_look`, also with `pending_since` set, and an older one never lowers it.
 - Also there: finished CI written only while empty, cleared by a new head and left alone by a look at the replaced one; finished CI emptied by a failed look, but not by a failed look at a replaced head, one that started earlier or one with the mark's own number, and not set by a green look that started earlier; the waits of a finished and an unfinished head, and none once a review took the head).
 - `tests/Core/Lanes/Infrastructure/ReviewLaneHeadsRaceTest.php` (a competing insert forced between the update and the insert, taken by a review before the retry or left queued, and a queue that loses every attempt).
 - `tests/Core/Lanes/UseCase/LookAtQueuedHead/LookAtQueuedHeadTest.php` (a pending head, replayed from a recorded GitHub answer, stays queued with its look-again time and holds nothing, an unreplaced cancelled run is pending, a queued run a newer green run replaced holds nothing, a head without runs keeps its look-again time and still has no `pending_since` 30 minutes later, the forced order where one turn records pending and the other turn's read then fails, an answer about another head).
