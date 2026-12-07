@@ -86,8 +86,8 @@ final class HomeAssistantNotifierTest extends TestCase
         $delivery = new HomeAssistantNotifier($client, self::URL, self::TOKEN, self::SERVICE)->deliver($this->notice());
 
         self::assertSame(HomeAssistantNotifier::NOT_REACHED, $delivery->failure);
-        self::assertStringNotContainsString(self::TOKEN, (string) $delivery->failure);
-        self::assertStringNotContainsString(self::URL, (string) $delivery->failure);
+        self::assertStringNotContainsString(self::TOKEN, $delivery->failure);
+        self::assertStringNotContainsString(self::URL, $delivery->failure);
     }
 
     public function testAnAddressWithAPasswordAndAPortOutOfRangeGivesAFailedDeliveryThatDoesNotNameIt(): void

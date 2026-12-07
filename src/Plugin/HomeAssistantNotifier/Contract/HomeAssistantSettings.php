@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\HomeAssistantNotifier\Contract;
 
-// The environment variables that set up the Home Assistant notifier, named once for the notifier, its failure reasons and the settings page.
+// In the contract, because the notifier, its failure reasons and the settings page must name the same variables, and a typo in one of them would silently leave notices unsent.
 final readonly class HomeAssistantSettings
 {
     public const string URL = 'HOME_ASSISTANT_URL';
