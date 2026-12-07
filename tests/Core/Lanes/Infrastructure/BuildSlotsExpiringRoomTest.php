@@ -37,7 +37,7 @@ final class BuildSlotsExpiringRoomTest extends TestCase
         $first = Uuid::v7()->toBinary();
         $next = Uuid::v7()->toBinary();
         $this->connection->executeStatement('DROP TABLE build_slot');
-        $this->connection->executeStatement('CREATE TABLE build_slot (number INTEGER PRIMARY KEY, task BLOB, project TEXT, branch TEXT, on_expiring_room BOOLEAN NOT NULL DEFAULT 0)');
+        $this->connection->executeStatement('CREATE TABLE build_slot (number INTEGER PRIMARY KEY, task BLOB, project TEXT, branch TEXT, on_expiring_room BOOLEAN NOT NULL DEFAULT 0, past_review_cap_start BLOB, past_review_cap_older_starts INTEGER)');
         $this->connection->insert('build_slot', ['number' => 1, 'task' => $first, 'project' => 'alpha', 'branch' => 'b7', 'on_expiring_room' => 1], ['task' => ParameterType::BINARY]);
         $before = $this->slots->startedOnExpiringRoomFor('alpha');
         $this->connection->executeStatement('UPDATE build_slot SET task = ? WHERE number = 1', [$next], [ParameterType::BINARY]);
@@ -58,7 +58,7 @@ final class BuildSlotsExpiringRoomTest extends TestCase
     protected function setUp(): void
     {
         $this->connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
-        $this->connection->executeStatement('CREATE TABLE build_slot (number INTEGER PRIMARY KEY, task INTEGER, project TEXT, branch TEXT, on_expiring_room BOOLEAN NOT NULL DEFAULT 0)');
+        $this->connection->executeStatement('CREATE TABLE build_slot (number INTEGER PRIMARY KEY, task INTEGER, project TEXT, branch TEXT, on_expiring_room BOOLEAN NOT NULL DEFAULT 0, past_review_cap_start BLOB, past_review_cap_older_starts INTEGER)');
         $this->connection->executeStatement('CREATE TABLE lane_task (id INTEGER PRIMARY KEY, project TEXT, task INTEGER)');
         $this->slots = new BuildSlots($this->connection);
     }
