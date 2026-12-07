@@ -3,7 +3,7 @@
     "title": "Output of intakt:review --format=json",
     "type": "object",
     "additionalProperties": false,
-    "required": ["round_id", "round", "decision", "exit_code", "verdicts", "act_list", "tokens", "cost", "reasons", "kinds"],
+    "required": ["round_id", "round", "decision", "exit_code", "verdicts", "act_list", "tokens", "cost", "reasons", "kinds", "probes"],
     "properties": {
         "round_id": {"type": "string", "minLength": 1},
         "round": {"type": "integer", "minimum": 1},
@@ -37,7 +37,7 @@
                     "text": {"type": "string", "minLength": 1},
                     "fixable_by": {"enum": ["developer", "owner"]},
                     "merged": {"type": "array", "items": {"type": "string", "minLength": 1}},
-                    "judge_note": {"type": "string", "minLength": 1}
+                    "verdict_note": {"type": "string", "minLength": 1}
                 }
             }
         },
@@ -87,6 +87,7 @@
                     "enum": ["estimated"]
                 }
             }
-        }
+        },
+        "probes": {"enum": ["unavailable", "not_yet_built"]}
     }
 }

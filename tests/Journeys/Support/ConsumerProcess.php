@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Journeys\Support;
 
 use Closure;
+use Intakt\Tests\Support\Log\LogRecords;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MonotonicClock;
 use Symfony\Component\Process\Process;
@@ -47,7 +48,8 @@ final class ConsumerProcess
      */
     public static function startedIn(string $projectDirectory, array $command, array $variables): self
     {
-        $process = new Process($command, $projectDirectory, $variables, null, null);
+        // Without the test run's records file (false drops it from the child's environment), because the test logger would take the consumer's log from its stderr there, while an install's consumer, like one under the journeys gate, which runs without that file, logs to stderr.
+        $process = new Process($command, $projectDirectory, [...$variables, LogRecords::FILE_VARIABLE => false], null, null);
         $process->start();
 
         return new self($process, new MonotonicClock(), new ProcParents()->entryOf(...));

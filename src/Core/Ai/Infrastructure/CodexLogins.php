@@ -28,17 +28,15 @@ final readonly class CodexLogins implements CodexLoginState
     // Under the account's lock, because a refresh replaces the refresh token and a second refresh with the old one would lose the login.
     public function handOver(string $account): string
     {
-        $this->assertAccountName($account);
-        $lock = $this->locks->createLock(AiServices::CODEX_LOGIN_LOCK_PREFIX.$account);
-        $lock->acquire(true);
-
-        try {
-            $this->copyReadOnly($account, $this->refreshedIfDue($account));
-        } finally {
-            $lock->release();
-        }
+        $this->copiedUnderLock($account);
 
         return $this->callHome($account);
+    }
+
+    // The copy's contents and not its home, because a review job gets the login as an input file of its own and never shares the call home. What the locked hand-over wrote, never the home read again, because a call can replace its copy once the lock is let go.
+    public function handedOver(string $account): string
+    {
+        return $this->copiedUnderLock($account);
     }
 
     public function loginFile(string $account): string
@@ -61,6 +59,19 @@ final readonly class CodexLogins implements CodexLoginState
         }
 
         return true;
+    }
+
+    private function copiedUnderLock(string $account): string
+    {
+        $this->assertAccountName($account);
+        $lock = $this->locks->createLock(AiServices::CODEX_LOGIN_LOCK_PREFIX.$account);
+        $lock->acquire(true);
+
+        try {
+            return $this->copyReadOnly($account, $this->refreshedIfDue($account));
+        } finally {
+            $lock->release();
+        }
     }
 
     // The name becomes a path and a lock key, so only a name an account can have is accepted.
@@ -97,9 +108,12 @@ final readonly class CodexLogins implements CodexLoginState
         return CodexLogin::fromJson($json);
     }
 
-    private function copyReadOnly(string $account, CodexLogin $login): void
+    private function copyReadOnly(string $account, CodexLogin $login): string
     {
-        $this->write($this->callHome($account).'/'.self::LOGIN_FILE, $login->json(), 0o400);
+        $json = $login->json();
+        $this->write($this->callHome($account).'/'.self::LOGIN_FILE, $json, 0o400);
+
+        return $json;
     }
 
     private function callHome(string $account): string

@@ -234,7 +234,6 @@
       "aa4b67a71be6fee2": 1672,
       "acf6196b6bdbc160": 387,
       "ae8547c2fa3c9ab7": 401,
-      "b2ea3ede81739827": 183,
       "b30a57ba3acab575": 614,
       "b9e785d8734d7644": 341,
       "bcae03e028d6cce8": 499,
@@ -251,7 +250,6 @@
       "ea527ce2e9525644": 950,
       "ea58d1dfa7451e48": 343,
       "f66905b6d9695aa3": 1603,
-      "f7788f46d0c0ba5b": 986,
       "fc86cd418d55d802": 114
     },
     "docs/architecture/demo-recording.md": {
@@ -343,7 +341,6 @@
       "35d0282e0854a5c7": 151,
       "37cf952ffcd075d0": 156,
       "3acc7c6056c02dc6": 1304,
-      "3ad7499c3acbb038": 1079,
       "47d8b364c6e7b8a0": 220,
       "498aa8eff774367a": 456,
       "57d406052864d7bd": 693,
@@ -494,7 +491,6 @@
       "2cc585c5086de1d9": 229,
       "32bc1148b2bf74b8": 81,
       "61c8d30a3246b523": 421,
-      "76054240e2f97580": 81,
       "cb972aaec1562a8e": 113
     },
     "docs/architecture/ledger.md": {
@@ -533,9 +529,7 @@
       "33aa541f6355f9a9": 154,
       "473b54558613ae25": 106,
       "85e7b7bf62ef55b3": 93,
-      "b4bd99a702073f1e": 216,
       "c964a612353b1f11": 373,
-      "d1349bfa1ed92e72": 473,
       "f1d7dfa9efe4b24c": 865
     },
     "docs/architecture/measured-use.md": {
@@ -666,7 +660,6 @@
       "c5da08fb154f4b70": 142,
       "cbb72789cced06cc": 638,
       "d09d3d0c0abeeda8": 219,
-      "d57513f3839a2179": 723,
       "d75a6b9ec872e272": 277,
       "e402ea9aed1542c3": 727,
       "ec02f68c7f10daab": 1757,
@@ -696,12 +689,9 @@
     "docs/architecture/review-verdicts.md": {
       "01b4350c9be1bbe0": 371,
       "3df1b161022b07ad": 287,
-      "557c96d65191a2d2": 209,
       "94f4e735af412b3d": 178,
       "aad82ca03f376c60": 91,
-      "b46d03ace587a6eb": 1356,
       "d82cd4f6f3ac01d2": 90,
-      "db858f0546f2f435": 304,
       "edbcce6fda62eb05": 494,
       "f1efd75f6f70ca10": 88,
       "f8cb2f85587dd9a1": 1464
@@ -756,7 +746,6 @@
       "4a010eb3f2c5e457": 177,
       "7560c16d7ea659dc": 165,
       "774d720c74accae5": 91,
-      "a790d45a88dac48c": 115,
       "bc03644dfc44e5eb": 90,
       "d625d5602699b893": 383,
       "dac5e5abb071e1f8": 99
@@ -793,7 +782,6 @@
       "1a33671f258f39a4": 211,
       "3d70066673df390e": 254,
       "577724b84d6d3acf": 138,
-      "75957cc83c8772eb": 952,
       "d458d17c77a38845": 159,
       "f9da8ec51b958feb": 146
     },
@@ -1165,7 +1153,6 @@
       "1bf094f09b495e6d": 153,
       "20827881fc346889": 173,
       "3099ad889e7d58d2": 131,
-      "31b247bfd42ca355": 155,
       "3b488cb4a14e1b06": 95,
       "49e0de5f5f462968": 188,
       "6b6b4036909a4b3e": 237,
@@ -1190,7 +1177,6 @@
       "f5fca88bfbc7c0b2": 166
     },
     "docs/design/05-architecture/13-dashboard.md": {
-      "050fe938a8682f59": 104,
       "058dccb65af787ff": 175,
       "06f6dc31b002077a": 191,
       "07adac8df7f918cc": 305,
@@ -1212,7 +1198,6 @@
       "53737d3df4626d79": 92,
       "6270dbdf36b47b7c": 104,
       "7c94b79373d70334": 140,
-      "81ec09138cbcaf8d": 119,
       "88e6ef74016756ea": 121,
       "891dd1478829d837": 107,
       "8b8a704fd3aa2061": 109,
@@ -1224,7 +1209,6 @@
       "c3d582b2629532eb": 152,
       "c7d16af7b22e0a5e": 207,
       "d098d7424937e29f": 211,
-      "d43bb49baa807ef0": 156,
       "d4824aaf085c15a5": 161,
       "d613c00d58cdc137": 92,
       "dd8f9abb53d6e1db": 107,
@@ -1379,7 +1363,6 @@
       "48c3b57344537a70": 170,
       "4909323edccfe91a": 632,
       "59a7c653350169d9": 125,
-      "5f0fbe378ec32deb": 2044,
       "6181cab9ac429ae7": 214,
       "654e508bc726b21b": 310,
       "696165872a142348": 116,
@@ -1543,8 +1526,7 @@
     },
     "docs/guide/using-intakt-from-your-assistant.md": {
       "40abbf0e22a576cb": 95,
-      "81c96b1757730260": 127,
-      "e1e7e024d7b2f0aa": 101
+      "81c96b1757730260": 127
     },
     "docs/guide/what-intakt-connects-to.md": {
       "c5c248b29cca785a": 181
@@ -1712,8 +1694,6 @@
       "fbaaf813f82b6451": 90
     },
     "docs/reference/mcp.md": {
-      "4d9a0ba8fee9159e": 170,
-      "6fffbdaf572f401f": 283,
       "8099885dbbf51886": 222,
       "bf6813065f3bb08c": 181,
       "db8913c2d16d11db": 92,
@@ -1771,7 +1751,6 @@
       "1c0af5398c4f46e4": 292,
       "1d409a73098bd20b": 551,
       "1e5af9ed94a783f2": 475,
-      "1f99fe456ad81138": 182,
       "2009ee4203a6fc75": 105,
       "21911a6e338af7e1": 351,
       "219f8c616b1aa2e8": 103,
@@ -1829,7 +1808,6 @@
       "4f448f416a6b4edc": 581,
       "5045b70156379110": 511,
       "51759d7cb9736059": 285,
-      "51c16df223a079fd": 451,
       "524d6e6b56a16d0e": 106,
       "53b06af023549146": 172,
       "53d2237a608ed47b": 184,
@@ -1860,7 +1838,6 @@
       "6940281b280e2a49": 244,
       "6acea4ad4ed791dd": 106,
       "6ba46be73f93821f": 445,
-      "6c4f2563eb7c8322": 107,
       "6c8fa30a719813df": 81,
       "6d4e12a95d5300a8": 133,
       "6d756b1f58b25c3a": 704,
@@ -1900,7 +1877,6 @@
       "8732c6bc0d8cd5e5": 81,
       "8936b1db5801377e": 118,
       "8968e6c0145e7002": 278,
-      "8d4128528fc01d6b": 406,
       "8d82a8e81ccba9ed": 85,
       "909f09fed4cfc900": 130,
       "90ada6fb608e81d4": 171,
@@ -1950,7 +1926,6 @@
       "c4658486d5ac63c0": 124,
       "c585fc199f7a5ab4": 83,
       "c5cea14a21abfb49": 267,
-      "c5e2f776aed9155b": 217,
       "c69d5feb2be59840": 192,
       "c8c863b69070fc5b": 97,
       "c93c68a720c027ee": 409,
@@ -1974,7 +1949,6 @@
       "dc5994e349a50c96": 137,
       "dca7592588a05d12": 88,
       "ddf8a1beab092fa6": 154,
-      "dff0b0dc276088e6": 87,
       "e1bc9ef9c0eeab03": 99,
       "e3802d1fad0d9a5a": 379,
       "e49e0dfe317b459a": 102,
@@ -2031,8 +2005,7 @@
       "16b89ebabe102f4f": 97
     },
     "docs/user/04-reading-the-verdict.md": {
-      "07eaddf29f8b7a51": 165,
-      "9679b3fb36b2ea36": 133
+      "07eaddf29f8b7a51": 165
     },
     "docs/user/07-keys-providers-and-costs.md": {
       "602cf84fa3dff0c4": 89
@@ -2059,22 +2032,21 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14732,
+    "docs/guide/a-tour-of-the-dashboard.md": 14729,
     "docs/guide/accounts-and-costs.md": 3006,
     "docs/guide/demo-walkthrough.md": 1984,
     "docs/guide/glossary.md": 2240,
     "docs/guide/how-intakt-works.md": 4438,
     "docs/guide/steering-intakt.md": 2380,
     "docs/guide/symfony-in-intakt.md": 2648,
-    "docs/guide/the-engine-room.md": 6147,
+    "docs/guide/the-engine-room.md": 6146,
     "docs/guide/the-journey-of-a-task.md": 5353,
     "docs/guide/why-isnt-anything-happening.md": 2943,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4955,
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1516,
     "docs/user/06-trends-and-status.md": 1664,
-    "docs/user/08-when-something-goes-wrong.md": 2674,
-    "docs/user/09-running-it-for-a-team.md": 1503,
+    "docs/user/08-when-something-goes-wrong.md": 2672,
     "docs/user/README.md": 2462
   }
 }

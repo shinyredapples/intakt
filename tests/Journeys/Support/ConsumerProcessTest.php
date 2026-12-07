@@ -7,6 +7,7 @@ namespace Intakt\Tests\Journeys\Support;
 use Closure;
 use DateTimeZone;
 use Intakt\Tests\Journeys\Support\Fixtures\ProcessTable;
+use Intakt\Tests\Support\Log\LogRecords;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -59,6 +60,22 @@ final class ConsumerProcessTest extends TestCase
         self::assertNotNull($consumer->endedWithin(30.0));
         self::assertSame(3, $consumer->exitCode());
         self::assertSame('stopped on its limit', $consumer->errorOutput());
+    }
+
+    // The run's records file named in this process's environment as the run's extension names it, so the test does not depend on the configuration it runs under.
+    public function testAConsumerStartedWhileTheTestRunRecordsItsLogWritesItsLogToItsOwnErrorOutput(): void
+    {
+        $previous = getenv(LogRecords::FILE_VARIABLE);
+        $this->nameTheRecordsFile('records-of-this-run');
+
+        try {
+            $consumer = ConsumerProcess::startedIn(dirname(__DIR__, 3), ['php', '-r', 'require "vendor/autoload.php"; fwrite(STDERR, null === Intakt\Tests\Support\Log\LogRecords::ofThisRun() ? "its own error output" : "the run\'s records");'], []);
+        } finally {
+            $this->nameTheRecordsFile($previous);
+        }
+
+        self::assertNotNull($consumer->endedWithin(30.0));
+        self::assertSame('its own error output', $consumer->errorOutput());
     }
 
     public function testARunningProcessHasNoExitCodeYet(): void
@@ -656,5 +673,20 @@ final class ConsumerProcessTest extends TestCase
     private function entries(array $entries): Closure
     {
         return static fn (int $pid): ?ProcessEntry => $entries[$pid] ?? null;
+    }
+
+    // In all three places LogRecords::startRun() sets it, because Symfony's Process builds a child's environment from them; false removes it again.
+    private function nameTheRecordsFile(string|false $file): void
+    {
+        putenv(false === $file ? LogRecords::FILE_VARIABLE : LogRecords::FILE_VARIABLE.'='.$file);
+
+        if (false === $file) {
+            unset($_ENV[LogRecords::FILE_VARIABLE], $_SERVER[LogRecords::FILE_VARIABLE]);
+
+            return;
+        }
+
+        $_ENV[LogRecords::FILE_VARIABLE] = $file;
+        $_SERVER[LogRecords::FILE_VARIABLE] = $file;
     }
 }

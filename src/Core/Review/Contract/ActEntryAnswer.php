@@ -33,6 +33,6 @@ final readonly class ActEntryAnswer implements JsonSerializable
         $fields = get_object_vars($this->entry);
         $note = $this->entry->judgeNote();
 
-        return null === $note ? $fields : [...$fields, 'judge_note' => new Fence()->wrap(UntrustedSource::ActList, $note)->rendered()];
+        return null === $note ? $fields : [...$fields, 'verdict_note' => new Fence()->wrap(UntrustedSource::ActList, $note)->rendered()];
     }
 }

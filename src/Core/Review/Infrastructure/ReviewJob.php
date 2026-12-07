@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Infrastructure;
 
 use DateTimeInterface;
+use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountLogin;
+use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\EgressHosts;
@@ -26,6 +28,8 @@ use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use InvalidArgumentException;
 use NoDiscard;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use SensitiveParameter;
 use SplFileInfo;
 use SplFileObject;
@@ -36,6 +40,7 @@ use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Exception\AccessDeniedException;
 use Symfony\Component\Finder\Finder;
+use Throwable;
 
 final readonly class ReviewJob
 {
@@ -68,11 +73,13 @@ final readonly class ReviewJob
         private JobRunner $jobs,
         private Filesystem $filesystem,
         private ClockInterface $clock,
+        private CodexAccountErrors $accountErrors,
         #[Autowire('%kernel.project_dir%/docker/job/review.sh')]
         private string $reviewScript,
         // Under the project folder like the jobs' output directories, because the engine mounts host paths.
         #[Autowire('%kernel.project_dir%/var/prompts')]
         private string $promptFolder,
+        private LoggerInterface $logger = new NullLogger(),
     ) {
     }
 
@@ -214,11 +221,17 @@ final readonly class ReviewJob
             throw ReviewJobFailure::withoutResult();
         }
 
-        return match ($result->end->cause) {
-            JobCause::MemoryKilled => throw ReviewJobFailure::outOfMemory($this->usageIn($request, $result->output), $this->stageOf($request, $result->output)),
-            JobCause::TimedOut => throw ReviewJobFailure::outOfTime($this->usageIn($request, $result->output), $this->stageOf($request, $result->output)),
-            JobCause::Exited => 0 === $result->end->exitCode ? $this->answered($request, $result->output) : throw $this->endedWith($request, $result->output, $result->end->exitCode),
-        };
+        try {
+            return match ($result->end->cause) {
+                JobCause::MemoryKilled => throw ReviewJobFailure::outOfMemory($this->usageIn($request, $result->output), $this->stageOf($request, $result->output)),
+                JobCause::TimedOut => throw ReviewJobFailure::outOfTime($this->usageIn($request, $result->output), $this->stageOf($request, $result->output)),
+                JobCause::Exited => 0 === $result->end->exitCode ? $this->answered($request, $result->output) : throw $this->endedWith($request, $result->output, $result->end->exitCode),
+            };
+        } catch (ReviewJobFailure|UnreadableJobAnswer $failure) {
+            $this->coolDownAfterAnAccountError($request, $result->output);
+
+            throw $failure;
+        }
     }
 
     /**
@@ -289,6 +302,39 @@ final readonly class ReviewJob
         preg_match_all('/^'.$pattern.'\n/m', $log, $lines);
 
         return $lines[1];
+    }
+
+    // Only once the job gave no answer, and only for the account whose login the job had, so no other account is touched. A cooldown that cannot be written is logged and not thrown, because its exception would replace the job's failure and with it the usage and stage that settle the call; the account's next call meets the same error again.
+    private function coolDownAfterAnAccountError(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): void
+    {
+        $account = $request->login?->account;
+        if (Provider::Codex !== $request->model->provider || !$account instanceof Account) {
+            return;
+        }
+
+        try {
+            foreach (ReviewJobAnswer::codexErrorsIn($output->contents(self::ANSWER) ?? '', $request->withoutLogin(...)) as $error) {
+                if ($this->accountErrors->coolDownAfter($account, $error)) {
+                    return;
+                }
+            }
+            // Boundary: the job's failure, with its usage and stage, which the caller must get whatever the cooldown store does.
+        } catch (Throwable $unwritten) {
+            $this->warnedOfAnUnwrittenCooldown($account, $unwritten);
+        }
+    }
+
+    // False when the logger throws too: its exception is dropped, because it would replace the job's failure, with which the caller settles the call by its usage and stage, and nothing is left to report it with.
+    private function warnedOfAnUnwrittenCooldown(Account $account, Throwable $unwritten): bool
+    {
+        try {
+            $this->logger->warning('The cooldown of account {account} after a review job failed was not written.', ['account' => $account->key(), 'exception' => $unwritten]);
+            // Boundary: the job's failure, which a logger that cannot write must not replace.
+        } catch (Throwable) {
+            return false;
+        }
+
+        return true;
     }
 
     // A failed removal is ignored, because an exception thrown here would replace the job's answer or its failure, and with it the usage the job reported; the next review's sweep removes what stays.

@@ -24,24 +24,29 @@ final readonly class ReviewServer
     }
 
     // Once more on a fresh port, because another program can take the free port between freePort() and the server's bind.
-    public static function start(): self
+    /**
+     * @param array<string, string> $environment
+     */
+    public static function start(array $environment = []): self
     {
         try {
-            return self::startOn(self::freePort());
+            return self::startOn(self::freePort(), environment: $environment);
         } catch (ReviewServerExited) {
-            return self::startOn(self::freePort());
+            return self::startOn(self::freePort(), environment: $environment);
         }
     }
 
     // Started only once its own process bound the port's listening socket itself, the port answered with the board and the process still runs after that answer, so a port another program holds never counts, also not while the server is still starting, and neither does a server that exits right after it answered or once the boot time ended.
     /**
+     * @param array<string, string> $environment
+     *
      * @throws ReviewServerExited
      * @throws ReviewServerDidNotAnswer
      */
-    public static function startOn(int $port, float $bootSeconds = self::BOOT_SECONDS): self
+    public static function startOn(int $port, float $bootSeconds = self::BOOT_SECONDS, array $environment = []): self
     {
         // E in variables_order, because without it the runtime would never see the instance's environment (as in bin/instance's built-in server).
-        $process = new Process([PHP_BINARY, '-d', 'variables_order=EGPCS', '-S', PortListener::ADDRESS.':'.$port, '-t', self::ROOT.'/public', self::ROOT.'/public/index.php'], self::ROOT, ['DASHBOARD_PORT' => (string) $port]);
+        $process = new Process([PHP_BINARY, '-d', 'variables_order=EGPCS', '-S', PortListener::ADDRESS.':'.$port, '-t', self::ROOT.'/public', self::ROOT.'/public/index.php'], self::ROOT, [...$environment, 'DASHBOARD_PORT' => (string) $port]);
         $process->start();
         $server = new self($process, $port);
         $listener = new PortListener();

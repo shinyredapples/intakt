@@ -53,13 +53,15 @@ final readonly class LedgerOpenPullRequestCounts implements OpenPullRequestCount
         return new HeadsInFlightLimit($this->limits[$project] ?? $this->slots);
     }
 
-    // A refused append is only logged, because the count still decides this fill; only the project page misses it.
-    public function record(string $project, OpenPullRequests $counted): void
+    // A refused append is logged and answered false, because the count still decides this fill's hold, while a lift of the limit needs the count it was lifted from on record.
+    public function record(string $project, OpenPullRequests $counted): bool
     {
         $payload = json_encode(['project' => $project, 'open' => $counted->open, 'limit' => $counted->limit, 'held' => $counted->holdsNewTasks()], JSON_THROW_ON_ERROR);
         $appended = $this->ledger->append(new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, $payload, $project));
         if (!$appended->succeeded()) {
             $this->logger->warning('The count of open pull requests of project {project} was not recorded: {reason}', ['project' => $project, 'reason' => $appended->failure]);
         }
+
+        return $appended->succeeded();
     }
 }

@@ -7,6 +7,7 @@ namespace Intakt\Tests\Plugin\LocalGitForge;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
+use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\ChangeReviewRequest;
 use Intakt\Core\Review\Contract\FailureInWords;
@@ -75,7 +76,7 @@ final class FailedReviewerReportTest extends KernelTestCase
         );
 
         $review = $reviewChange->review($this->request(), new IgnoredProgress());
-        $lines = new ReviewReport(StoredSerializerFactory::create())->asLines($review);
+        $lines = new ReviewReport(StoredSerializerFactory::create(), new ContainerEngine(null))->asLines($review);
 
         self::assertSame('blocked (round 1 counted)', $lines[0]);
         self::assertContains('standard reviewer: approve, 0 findings counted', $lines);
