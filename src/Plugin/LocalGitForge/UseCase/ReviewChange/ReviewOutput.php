@@ -21,7 +21,7 @@ final readonly class ReviewOutput
         'decision',
         'exitCode',
         'verdicts',
-        'actList' => ['id', 'severity', 'file', 'line', 'symbol', 'text', 'fixable_by', 'merged', 'judge_note'],
+        'actList' => ['id', 'severity', 'file', 'line', 'symbol', 'text', 'fixable_by', 'merged', 'verdict_note'],
         'tokens',
         'cost',
         'reasons',
