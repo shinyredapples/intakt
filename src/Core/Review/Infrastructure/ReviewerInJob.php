@@ -18,6 +18,7 @@ use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictParser;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Domain\OwnerProposals;
+use Intakt\Core\Review\Infrastructure\ReviewerAnswer\CitingVerdict;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
 use Override;
 use Symfony\AI\Platform\Exception\ValidationException;
@@ -41,6 +42,7 @@ final readonly class ReviewerInJob implements JobReviewer
         private ValidatorInterface $validator,
         SerializerInterface $serializer,
         private OpenFindingIds $ids = new OpenFindingIds(),
+        private DiffAddedLines $added = new DiffAddedLines(new DiffPaths()),
     ) {
         // The form the job prompt asks for, because the job's CLI cannot hold its answer to a schema.
         $this->text = new VerdictInText($serializer, AnswerForm::ProseAroundBlock);
@@ -58,7 +60,7 @@ final readonly class ReviewerInJob implements JobReviewer
             Provider::Codex => $this->logins->codex(),
             default => null,
         };
-        $prompt = $this->jobPrompt->textOf($this->prompt->messagesFor($request->conversation, $request->brief, $request->checkout));
+        $prompt = $this->jobPrompt->textOf($this->prompt->messagesFor($request->conversation, $request->brief, $request->checkout), $this->formOf($model));
         $clone = $this->clones->cloneAt($request->checkout->root(), $job->head);
 
         // Removed also when the job throws, because a head must not stay on the host.
@@ -76,7 +78,18 @@ final readonly class ReviewerInJob implements JobReviewer
             $this->removeKeepingTheResult($clone);
         }
 
-        return new JobVerdict($this->verdictOrRefusal($request, $run, $answer), $read, $answer->usage, $login?->account);
+        $parsed = $this->answerOrRefusal($run, $answer);
+
+        return new JobVerdict($this->verdictOrRefusal($request, $parsed), $read, $answer->usage, $login?->account, $this->citesTheChange($request, $parsed));
+    }
+
+    // Codex has no tool that reads a file in its job, so it answers in the form that cites the lines it read; Claude Code keeps the plain form, whose proof is its confirmed read.
+    /**
+     * @return class-string<ReviewerAnswer|CitingVerdict>
+     */
+    private function formOf(ResolvedModel $model): string
+    {
+        return Provider::Codex === $model->provider ? CitingVerdict::class : ReviewerAnswer::class;
     }
 
     // Caught here, because a check that fails confirms no read and the job's usage still has to settle the call.
@@ -98,22 +111,61 @@ final readonly class ReviewerInJob implements JobReviewer
         }
     }
 
-    private function verdictOrRefusal(ReviewRequest $request, ReviewJobRequest $run, ReviewJobAnswer $answer): Verdict|VerdictUnreadable
+    private function answerOrRefusal(ReviewJobRequest $run, ReviewJobAnswer $answer): ReviewerAnswer|CitingVerdict|VerdictUnreadable
     {
         try {
-            return $this->verdictOf($request, $run, $answer);
+            return $this->parser->parseWith(fn (): ReviewerAnswer|CitingVerdict => $this->validated($this->answerIn($run, $answer)));
         } catch (VerdictUnreadable $unreadable) {
             return $unreadable;
         }
     }
 
+    private function verdictOrRefusal(ReviewRequest $request, ReviewerAnswer|CitingVerdict|VerdictUnreadable $answer): Verdict|VerdictUnreadable
+    {
+        if ($answer instanceof VerdictUnreadable) {
+            return $answer;
+        }
+
+        try {
+            return $this->checked($request, $answer->toVerdict());
+        } catch (VerdictUnreadable $unreadable) {
+            return $unreadable;
+        }
+    }
+
+    // Against the diff the job's prompt carried, never one the model echoes, and only from the answer's typed places, never from its prose.
+    private function citesTheChange(ReviewRequest $request, ReviewerAnswer|CitingVerdict|VerdictUnreadable $answer): bool
+    {
+        return $answer instanceof CitingVerdict && $answer->citesALineOf($this->added->in($request->brief->change->diff));
+    }
+
+    private function answerIn(ReviewJobRequest $run, ReviewJobAnswer $answer): ReviewerAnswer|CitingVerdict
+    {
+        return CitingVerdict::class === $this->formOf($run->model)
+            ? $this->text->citingVerdictOf($answer->text, $run->withoutLogin(...))
+            : $this->text->verdictOf($answer->text, $run->withoutLogin(...));
+    }
+
+    // Checked here, because no platform's validator sees an answer read from a job.
+    /**
+     * @template T of ReviewerAnswer|CitingVerdict
+     *
+     * @param T $verdict
+     *
+     * @return T
+     */
+    private function validated(ReviewerAnswer|CitingVerdict $verdict): ReviewerAnswer|CitingVerdict
+    {
+        $violations = $this->validator->validate($verdict);
+
+        return 0 === count($violations) ? $verdict : throw new ValidationException($violations);
+    }
+
     /**
      * @throws VerdictUnreadable
      */
-    private function verdictOf(ReviewRequest $request, ReviewJobRequest $run, ReviewJobAnswer $answer): Verdict
+    private function checked(ReviewRequest $request, Verdict $verdict): Verdict
     {
-        $verdict = $this->parser->parseWith(fn (): Verdict => $this->validated($this->text->verdictOf($answer->text, $run->withoutLogin(...)))->toVerdict());
-
         $this->ids->refuseClaimedFailureIds($verdict);
         $counted = $this->ids->asTheRoundCounts($request->brief, $this->proposalsLowered($request, $verdict));
 
@@ -123,14 +175,6 @@ final readonly class ReviewerInJob implements JobReviewer
         }
 
         return $this->ids->checkedAgainst($request->brief, $counted);
-    }
-
-    // Checked here, because no platform's validator sees an answer read from a job.
-    private function validated(ReviewerAnswer $verdict): ReviewerAnswer
-    {
-        $violations = $this->validator->validate($verdict);
-
-        return 0 === count($violations) ? $verdict : throw new ValidationException($violations);
     }
 
     // Before the cut check and the vendor's read check, as ReviewerAgent does, because a proposal lowered to a P3 can count as approval.

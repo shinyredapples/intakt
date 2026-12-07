@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use Intakt\Core\Review\Infrastructure\ReviewerAnswer\CitingVerdict;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict;
 use Symfony\AI\Platform\Message\MessageBag;
 use Symfony\AI\Platform\Message\SystemMessage;
@@ -24,8 +25,11 @@ final readonly class JobPrompt
     ) {
     }
 
-    // In the messages' own order, so every fence the reviewer prompt put around untrusted text stays as it was.
-    public function textOf(MessageBag $messages): string
+    // In the messages' own order, so every fence the reviewer prompt put around untrusted text stays as it was; it ends with the schema of the form its answer is read by.
+    /**
+     * @param class-string<Verdict|CitingVerdict> $form
+     */
+    public function textOf(MessageBag $messages, string $form = Verdict::class): string
     {
         $texts = array_map(static fn (object $message): string => match (true) {
             $message instanceof SystemMessage => (string) $message->getContent(),
@@ -33,12 +37,15 @@ final readonly class JobPrompt
             default => '',
         }, $messages->getMessages());
 
-        return implode(self::SEPARATOR, [...array_filter($texts, static fn (string $text): bool => '' !== $text), self::UNTRUSTED_CHECKOUT, $this->answerForm()]);
+        return implode(self::SEPARATOR, [...array_filter($texts, static fn (string $text): bool => '' !== $text), self::UNTRUSTED_CHECKOUT, $this->answerForm($form)]);
     }
 
-    private function answerForm(): string
+    /**
+     * @param class-string<Verdict|CitingVerdict> $form
+     */
+    private function answerForm(string $form): string
     {
-        $format = $this->formats->create(Verdict::class);
+        $format = $this->formats->create($form);
 
         return sprintf(self::ANSWER_FORM, json_encode($format['json_schema']['schema'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
     }
