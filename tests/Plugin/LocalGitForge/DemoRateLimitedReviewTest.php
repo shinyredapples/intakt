@@ -58,7 +58,7 @@ use Symfony\Component\Routing\RouteCollection;
 #[Group('persistence')]
 #[CoversClass(DemoReviewCommand::class)]
 #[UsesClass(LocalChangeReview::class)]
-#[UsesClass(ReviewChange::class)]
+#[CoversClass(ReviewChange::class)]
 #[UsesClass(ReviewerLimits::class)]
 #[UsesClass(FailureInWords::class)]
 final class DemoRateLimitedReviewTest extends KernelTestCase
@@ -82,6 +82,19 @@ final class DemoRateLimitedReviewTest extends KernelTestCase
         self::assertLessThan(10, $fixture->clock->now()->getTimestamp() - $startedAt->getTimestamp());
     }
 
+    public function testADemoReviewWhoseReviewerWasRateLimitedEndsWhileItsJudgingIsStillQueued(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $provider = new FailingWhenRead(new RateLimitExceededException(self::PROVIDER_WAIT_SECONDS));
+        $startedAt = $fixture->clock->now();
+
+        $tester = $this->whenTheDemoRuns($fixture, $provider, judges: false);
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('The AI provider is busy', $tester->getDisplay());
+        self::assertLessThan(10, $fixture->clock->now()->getTimestamp() - $startedAt->getTimestamp());
+    }
+
     protected function setUp(): void
     {
         $this->sample = new TemporaryRepository();
@@ -97,13 +110,14 @@ final class DemoRateLimitedReviewTest extends KernelTestCase
         parent::tearDown();
     }
 
-    private function whenTheDemoRuns(RoundFixture $fixture, FailingWhenRead $provider): CommandTester
+    // Without judging, the judge stays queued as it does behind a busy worker, so only the reviewer's failure can end the wait in time.
+    private function whenTheDemoRuns(RoundFixture $fixture, FailingWhenRead $provider, bool $judges = true): CommandTester
     {
         $servers = self::createStub(ReviewServerAccesses::class);
         $servers->method('forRound')->willReturn(new ReviewServerAccess('intakt-review', 'http://localhost:7780/mcp/review', 'round-credential', new ReviewTools('read_file')));
         $vendor = new ScriptedDemoVendor($fixture, $servers)->of($provider);
         $delivered = 0;
-        $work = static function () use ($fixture, $vendor, &$delivered): void {
+        $work = static function () use ($fixture, $vendor, $judges, &$delivered): void {
             foreach (array_slice($fixture->bus->messages, $delivered) as $message) {
                 try {
                     $fixture->deliver($message, $vendor);
@@ -115,7 +129,7 @@ final class DemoRateLimitedReviewTest extends KernelTestCase
                 ++$delivered;
             }
 
-            foreach ($fixture->judgings() as $judging) {
+            foreach ($judges ? $fixture->judgings() : [] as $judging) {
                 $fixture->judge($vendor)($judging);
             }
         };
