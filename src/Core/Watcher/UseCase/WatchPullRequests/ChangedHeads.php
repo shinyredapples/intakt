@@ -69,7 +69,7 @@ final readonly class ChangedHeads
             try {
                 $this->reviewLane->queue($project, $open->id, $open->head);
             } catch (Exception) {
-                // The lane logged the failure; the head stays unqueued, so the next tick tries again.
+                // The lane logged the failure; the head stays unqueued, so the next tick tries again and logs again while the failure lasts, on purpose: each line is one failed try.
                 continue;
             }
 

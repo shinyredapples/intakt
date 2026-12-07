@@ -124,11 +124,11 @@ final readonly class SeenListings
             'UPDATE watcher_seen_change SET queued_head = ? WHERE project = ? AND change_ref = ? AND head = ?',
             [$queued->head->hash, $project, $queued->id->value, $queued->head->hash],
         );
-        // Kept in step on a loaded row, because a later read in this tick would otherwise see the head as unqueued.
+        // Detached rather than updated, because a loaded row changed here would stay dirty, and a later flush of this entity manager (unrelated work, outside the listing's lock) would write the acknowledgement over a newer listing's empty one; a later read in this tick reloads the row.
         $seen = $this->entities->getUnitOfWork()->tryGetById(['project' => $project, 'change' => $queued->id->value], SeenChange::class);
 
-        if ($seen instanceof SeenChange && $seen->asOpenChange()->head->hash === $queued->head->hash) {
-            $seen->markQueued($queued->head->hash);
+        if ($seen instanceof SeenChange) {
+            $this->entities->detach($seen);
         }
     }
 

@@ -381,6 +381,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         self::assertSame(['1', '2'], $connection->fetchFirstColumn("SELECT change_id FROM review_lane_head WHERE project = 'alpha' ORDER BY change_id"));
         self::assertSame(str_repeat(self::RED, 40), $connection->fetchOne("SELECT head FROM review_lane_head WHERE project = 'alpha' AND change_id = '2'"));
+        self::assertSame([null, str_repeat(self::RED, 40)], $connection->fetchFirstColumn("SELECT queued_head FROM watcher_seen_change WHERE project = 'alpha' ORDER BY change_ref"), 'Only the refused acknowledgement is missing.');
         self::assertIsArray(array_find($this->logger->logged, static fn (array $line): bool => 'Could not record the head the review lane took; a later tick queues it again.' === $line[0] && '1' === ($line[1]['change'] ?? null)));
     }
 

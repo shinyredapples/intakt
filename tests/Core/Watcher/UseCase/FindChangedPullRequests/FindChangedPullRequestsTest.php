@@ -234,6 +234,27 @@ final class FindChangedPullRequestsTest extends KernelTestCase
         self::assertSame('new', $this->entities->find(ListingValidator::class, 'beta')?->value());
     }
 
+    public function testAnAcknowledgementIsSeenAtOnceAndALaterFlushOfItsWorkerNeverAcknowledgesANewerListing(): void
+    {
+        $older = new SeenListings($this->entities, $this->locks);
+        $newer = new SeenListings(new EntityManager($this->entities->getConnection(), $this->entities->getConfiguration()), $this->locks);
+        $a = RecordedForge::change('7', 'a', '2026-11-01T10:00:00Z');
+        $b = RecordedForge::change('7', 'b', '2026-11-01T10:00:00Z');
+        $this->recordWith($older, $a);
+        $older->markQueued('alpha', $a);
+        self::assertSame([], $older->unqueued('alpha'), 'The worker that acknowledged the head sees it as queued in the same tick.');
+        $this->recordWith($newer, $b);
+        $newer->markQueued('alpha', $b);
+        // A push back to the first head, listed by the newer worker, which stops before queueing it.
+        $this->recordWith($newer, $a);
+
+        // The older worker flushes for unrelated work, outside the listing's lock.
+        $this->entities->flush();
+
+        self::assertSame(['7'], $this->ids($newer->unqueued('alpha')));
+        self::assertNull($this->entities->getConnection()->fetchOne("SELECT queued_head FROM watcher_seen_change WHERE project = 'alpha' AND change_ref = '7'"));
+    }
+
     protected function setUp(): void
     {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
@@ -251,6 +272,13 @@ final class FindChangedPullRequestsTest extends KernelTestCase
         self::assertInstanceOf(DateTimeImmutable::class, $moment);
 
         return new OpenChange(new ChangeId($id), new CommitId(str_repeat('a', 40)), $moment);
+    }
+
+    private function recordWith(SeenListings $seen, OpenChange $change): void
+    {
+        $seen->whileListing('alpha', static function () use ($seen, $change): void {
+            $seen->record('alpha', [$change], null);
+        });
     }
 
     /**
