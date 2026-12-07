@@ -109,7 +109,7 @@ A claim outranked by another slot's start begins a new walk, which can ask every
 
   `urgentReworksAndAllOf()` then lists the branches again and reads the history of every open pull request whose author has write access. One that closes an urgent task in that history, or is on its branch, but was not found for it refuses the read ("GitHub holds pull request #n closing urgent task #m, which the read of the urgent tasks did not find, ..."), because the branch listing may still show its old body.
 
-  A history that cannot be read again is judged by the last trusted history the same pick read of that pull request (`HistoriesRead`, kept for one pick), because the failed read for every open task may have seen it close an urgent task. With none read, it is let pass, as the urgent read decided by the body the branch listing showed.
+  A history that cannot be read again is judged by the last trusted history the same pick read of that pull request (`HistoriesRead`, kept for one pick and filled by `reworksAndAllOfIn()`), because the failed read for every open task may have seen it close an urgent task. With none read, it is let pass, as the urgent read decided by the body the branch listing showed.
 
   With no urgent ready task, or when the urgent read is refused too, it is `ListingIncomplete`, before any steering check. `queue` still answers `incomplete`.
 

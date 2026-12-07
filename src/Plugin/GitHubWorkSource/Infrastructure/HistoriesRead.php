@@ -5,12 +5,19 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubWorkSource\Infrastructure;
 
 use Intakt\Plugin\GitHubForge\Contract\IssueHistory;
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// The trusted histories one pick has read, kept for that pick only, because the urgent tasks' read after a failed read for every open task must not forget a body that read saw when a history cannot be read again.
+// The trusted histories one read of a project's pull requests has seen, kept for that read only (one pick), because the urgent tasks' read after a failed read for every open task must not forget a body that read saw when a history cannot be read again.
+#[Exclude]
 final class HistoriesRead
 {
     /** @var array<int, IssueHistory> */
     private array $histories = [];
+
+    public function __construct(
+        public readonly string $project,
+    ) {
+    }
 
     public function remember(int $pullRequest, IssueHistory $history): void
     {

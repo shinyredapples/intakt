@@ -73,8 +73,8 @@ final readonly class GitHubWorkSource implements WorkSource
 
         // A pull request that could not be read or ranked (a held task's, say) leaves the order of normal work unknown, so no normal task is offered; it must not hide urgent work, which goes before normal work in any order. Only the urgent ready tasks' pull requests are then read and ranked again, so one that belongs to no urgent task stays out of the read; their order counts only the waits those reads show.
         $urgent = $this->urgentOf($ready);
-        $seen = new HistoriesRead();
-        $order = $this->orderOrNone($project, $plan, $ready, $seen) ?? ([] === $urgent ? null : $this->urgentOrderOrNone($project, $plan, $urgent, $seen));
+        $seen = new HistoriesRead($project);
+        $order = $this->orderOrNone($seen, $plan, $ready) ?? ([] === $urgent ? null : $this->urgentOrderOrNone($seen, $plan, $urgent));
         if (null === $order) {
             return WorkPick::nothing(NothingPicked::ListingIncomplete);
         }
@@ -172,10 +172,10 @@ final readonly class GitHubWorkSource implements WorkSource
      *
      * @return list<QueuedIssue>|null
      */
-    private function orderOrNone(string $project, IntakePlan $plan, array $ready, HistoriesRead $seen): ?array
+    private function orderOrNone(HistoriesRead $seen, IntakePlan $plan, array $ready): ?array
     {
-        $pullRequests = $this->pullRequestsOrNone($project, fn (): array => $this->pullRequests->reworksAndAllOf($project, $plan, $plan->openTasks(), $seen));
-        $kinds = null === $pullRequests ? null : $this->kindsOrNone($project, $this->ofTasks($pullRequests['reworks'], $ready));
+        $pullRequests = $this->pullRequestsOrNone($seen->project, fn (): array => $this->pullRequests->reworksAndAllOfIn($seen, $plan, $plan->openTasks()));
+        $kinds = null === $pullRequests ? null : $this->kindsOrNone($seen->project,$this->ofTasks($pullRequests['reworks'], $ready));
 
         return null === $pullRequests || null === $kinds ? null : QueueOrder::of($ready, $kinds, $this->waitingBehind($plan, $pullRequests['all']));
     }
@@ -231,10 +231,10 @@ final readonly class GitHubWorkSource implements WorkSource
      *
      * @return list<QueuedIssue>|null
      */
-    private function urgentOrderOrNone(string $project, IntakePlan $plan, array $urgent, HistoriesRead $seen): ?array
+    private function urgentOrderOrNone(HistoriesRead $seen, IntakePlan $plan, array $urgent): ?array
     {
-        $pullRequests = $this->pullRequestsOrNone($project, fn (): array => $this->pullRequests->urgentReworksAndAllOf($project, $plan, $urgent, $seen));
-        $kinds = null === $pullRequests ? null : $this->kindsOrNone($project, $this->ofTasks($pullRequests['reworks'], $urgent));
+        $pullRequests = $this->pullRequestsOrNone($seen->project, fn (): array => $this->pullRequests->urgentReworksAndAllOf($seen, $plan, $urgent));
+        $kinds = null === $pullRequests ? null : $this->kindsOrNone($seen->project,$this->ofTasks($pullRequests['reworks'], $urgent));
 
         return null === $pullRequests || null === $kinds ? null : QueueOrder::of($urgent, $kinds, $this->waitingBehind($plan, $pullRequests['all']));
     }

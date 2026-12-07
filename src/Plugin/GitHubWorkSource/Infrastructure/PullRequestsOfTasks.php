@@ -43,7 +43,7 @@ final readonly class PullRequestsOfTasks
     public function reworksOf(string $project, IntakePlan $plan, array $tasks): array
     {
         $open = $this->allOpenOf($project, $plan);
-        $historyOf = $this->trustedHistoryReadOncePerPullRequest($project, new HistoriesRead());
+        $historyOf = $this->trustedHistoryReadOncePerPullRequest(new HistoriesRead($project));
         $reworks = [];
         foreach ($tasks as $task) {
             $found = array_find($this->candidatesOf($task->number(), $plan, $open), $this->countsFor($task->number(), $plan, $historyOf));
@@ -80,10 +80,25 @@ final readonly class PullRequestsOfTasks
      * @throws ForgeRateLimited
      * @throws TrustNotChecked
      */
-    public function reworksAndAllOf(string $project, IntakePlan $plan, array $tasks, HistoriesRead $seen = new HistoriesRead()): array
+    public function reworksAndAllOf(string $project, IntakePlan $plan, array $tasks): array
     {
-        $open = $this->allOpenOf($project, $plan);
-        $historyOf = $this->trustedHistoryReadOncePerPullRequest($project, $seen);
+        return $this->reworksAndAllOfIn(new HistoriesRead($project), $plan, $tasks);
+    }
+
+    // The same read, remembering the histories it sees in the pick's own record, because the urgent tasks' read after it fails judges a history it cannot read again by the last one seen.
+    /**
+     * @param list<QueuedIssue> $tasks
+     *
+     * @return array{reworks: array<int, BranchPullRequest>, all: array{of: array<int, list<int>>, closedBy: array<int, list<int>>}}
+     *
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     * @throws TrustNotChecked
+     */
+    public function reworksAndAllOfIn(HistoriesRead $seen, IntakePlan $plan, array $tasks): array
+    {
+        $open = $this->allOpenOf($seen->project, $plan);
+        $historyOf = $this->trustedHistoryReadOncePerPullRequest($seen);
         $reworks = [];
         $pullRequests = [];
         $closedBy = [];
@@ -102,7 +117,7 @@ final readonly class PullRequestsOfTasks
         return ['reworks' => $reworks, 'all' => ['of' => $pullRequests, 'closedBy' => $closedBy]];
     }
 
-    // For the urgent tasks alone, after the read for every open task failed, which may have seen a pull request whose body now closes an urgent task while the branch listing still shows the old body. So every open pull request by an account with write access then has its history read on a branch listing of its own, and one that closes an urgent task in that history, or is on its branch, but was not found for it fails this read; the urgent tasks' candidates are read twice, which only this rare read pays. The histories the failed read saw are passed in, because a history that cannot be read again is then judged by the last one seen.
+    // For the urgent tasks alone, after the read for every open task failed, which may have seen a pull request whose body now closes an urgent task while the branch listing still shows the old body. So every open pull request by an account with write access then has its history read on a branch listing of its own, and one that closes an urgent task in that history, or is on its branch, but was not found for it fails this read; the urgent tasks' candidates are read twice, which only this rare read pays. The pick's record of the histories the failed read saw is passed in, because a history that cannot be read again is then judged by the last one seen; with none seen it is let pass, because then the urgent tasks' read decided by the body the branch listing showed, as every read does. A rate limit is not let pass, because every read after it fails too.
     /**
      * @param list<QueuedIssue> $urgent
      *
@@ -112,13 +127,20 @@ final readonly class PullRequestsOfTasks
      * @throws ForgeRateLimited
      * @throws TrustNotChecked
      */
-    public function urgentReworksAndAllOf(string $project, IntakePlan $plan, array $urgent, HistoriesRead $seen): array
+    public function urgentReworksAndAllOf(HistoriesRead $seen, IntakePlan $plan, array $urgent): array
     {
-        $read = $this->reworksAndAllOf($project, $plan, $urgent, $seen);
-        $historyOf = $this->trustedHistoryReadOncePerPullRequest($project, $seen);
+        $read = $this->reworksAndAllOfIn($seen, $plan, $urgent);
+        $historyOf = $this->trustedHistoryReadOncePerPullRequest($seen);
+        $readOrLastSeen = static function (BranchPullRequest $pull) use ($historyOf, $seen): ?IssueHistory {
+            try {
+                return $historyOf($pull);
+            } catch (ForgeReadFailed|TrustNotChecked) {
+                return $seen->lastOf($pull->number);
+            }
+        };
         $numbers = array_map(static fn (QueuedIssue $issue): int => $issue->number(), $urgent);
-        foreach ($this->allOpenOf($project, $plan) as $pull) {
-            $this->closesNoneOf($pull, $historyOf, $seen, array_values(array_filter($numbers, static fn (int $task): bool => !in_array($pull->number, $read['all']['of'][$task] ?? [], true))));
+        foreach ($this->allOpenOf($seen->project, $plan) as $pull) {
+            $this->closesNoneOf($pull, $readOrLastSeen, array_values(array_filter($numbers, static fn (int $task): bool => !in_array($pull->number, $read['all']['of'][$task] ?? [], true))));
         }
 
         return $read;
@@ -154,17 +176,17 @@ final readonly class PullRequestsOfTasks
     /**
      * @return Closure(BranchPullRequest): ?IssueHistory
      */
-    private function trustedHistoryReadOncePerPullRequest(string $project, HistoriesRead $seen): Closure
+    private function trustedHistoryReadOncePerPullRequest(HistoriesRead $seen): Closure
     {
         $answers = [];
-        $steers = function (string $account) use ($project, &$answers): bool {
-            return $answers[$account] ??= $this->accounts->steers($project, $account);
+        $steers = function (string $account) use ($seen, &$answers): bool {
+            return $answers[$account] ??= $this->accounts->steers($seen->project, $account);
         };
         $histories = [];
 
-        return function (BranchPullRequest $pull) use ($project, $steers, $seen, &$histories): ?IssueHistory {
+        return function (BranchPullRequest $pull) use ($steers, $seen, &$histories): ?IssueHistory {
             if (!array_key_exists($pull->number, $histories)) {
-                $histories[$pull->number] = $this->trustedHistoryOf($project, $pull, $steers);
+                $histories[$pull->number] = $this->trustedHistoryOf($seen->project, $pull, $steers);
                 if ($histories[$pull->number] instanceof IssueHistory) {
                     $seen->remember($pull->number, $histories[$pull->number]);
                 }
@@ -244,18 +266,14 @@ final readonly class PullRequestsOfTasks
         return false;
     }
 
-    // A failed history read is judged by the last trusted history this pick saw of that pull request, because the failed read for every open task may have seen it close an urgent task; with none seen it is let pass, because then the urgent tasks' read decided by the body the branch listing showed, as every read does. A rate limit is not let pass, because every read after it fails too. The body is not compared with the listed one, because only the tasks it closes now matter.
+    // The body is not compared with the listed one, because only the tasks it closes now matter.
     /**
      * @param Closure(BranchPullRequest): ?IssueHistory $historyOf
      * @param list<int>                                 $notFoundFor
      */
-    private function closesNoneOf(BranchPullRequest $pull, Closure $historyOf, HistoriesRead $seen, array $notFoundFor): void
+    private function closesNoneOf(BranchPullRequest $pull, Closure $historyOf, array $notFoundFor): void
     {
-        try {
-            $history = $historyOf($pull);
-        } catch (ForgeReadFailed|TrustNotChecked) {
-            $history = $seen->lastOf($pull->number);
-        }
+        $history = $historyOf($pull);
 
         $closed = array_find($notFoundFor, fn (int $task): bool => $history instanceof IssueHistory && $this->closesNow($task, $pull, $history));
         if (null !== $closed) {
