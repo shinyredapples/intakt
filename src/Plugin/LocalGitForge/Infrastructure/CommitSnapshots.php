@@ -55,6 +55,28 @@ final readonly class CommitSnapshots
         });
     }
 
+    // The same scratch home beside an export of the commit, which has no .git, for a step that must have no way back into the repository.
+    /**
+     * @template T
+     *
+     * @param Closure(string): T $work
+     *
+     * @return T
+     */
+    public function withExportOf(LocalGitForge $forge, CommitId $commit, Closure $work): mixed
+    {
+        return $forge->withExportOf($commit, function (string $export) use ($work): mixed {
+            $filesystem = new Filesystem();
+            $filesystem->mkdir($this->homeOf($export), 0o700);
+
+            try {
+                return $work($export);
+            } finally {
+                $filesystem->remove($this->homeOf($export));
+            }
+        });
+    }
+
     public function install(string $snapshot, int $seconds): ComposerInstall
     {
         return $this->installEnd($this->run(self::INSTALL, $snapshot, $seconds));

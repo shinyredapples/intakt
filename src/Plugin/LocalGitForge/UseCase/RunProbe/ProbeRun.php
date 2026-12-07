@@ -17,7 +17,7 @@ use Intakt\Plugin\LocalGitForge\Infrastructure\ProbeSandbox;
 use Symfony\Component\Process\Process;
 use Throwable;
 
-// Runs one probe through the project's bin/probe in a throwaway snapshot of the commit, with its install and its run in a sandbox that hides the live repository and the booting install's credentials, and the run cut off the network; the snapshot is removed after the run, so nothing the probe writes reaches the branch.
+// Runs one probe through the project's bin/probe in a throwaway export of the commit with no .git, with its install and its run in a sandbox that hides the live repository and the booting install's credentials, and the run cut off the network; the export is removed after the run, so nothing the probe writes reaches the branch or the repository.
 final readonly class ProbeRun
 {
     // Both from the harness commit, because bin/probe boots the instance through bin/instance, and a head must not change the path that judges it.
@@ -59,13 +59,13 @@ final readonly class ProbeRun
             }
 
             $lockFailure = $this->installsAsMain($forge, $run) ? ProbeState::MainLockFailed : ProbeState::HeadLockFailed;
-            $repository = $run->at->source->repository;
+            $hidden = $this->hiddenFor($run->at->source->repository, $forge->gitCommonDirectory());
 
-            return $this->snapshots->withSnapshotOf(
+            return $this->snapshots->withExportOf(
                 $forge,
                 $run->at->commit,
-                function (string $snapshot) use ($repository, $harness, $run, $lockFailure): ProbeOutcome {
-                    $sandbox = $this->snapshots->sandboxOf($snapshot, $this->hiddenFor($repository, $snapshot));
+                function (string $snapshot) use ($hidden, $harness, $run, $lockFailure): ProbeOutcome {
+                    $sandbox = $this->snapshots->sandboxOf($snapshot, $hidden);
 
                     return $this->installFailureIn($sandbox, $lockFailure) ?? $this->placedAndRunIn($sandbox, $harness, $run);
                 },
@@ -121,20 +121,14 @@ final readonly class ProbeRun
         }
     }
 
-    // Read from the snapshot's .git file before the commit's code runs, because a repository that is itself a worktree keeps its Git metadata outside its folder.
+    // The Git folder too, because a repository that is itself a worktree keeps its Git metadata outside its folder, which the commit's code could otherwise find by its path.
     /**
      * @return list<string>
      */
-    private function hiddenFor(string $repository, string $snapshot): array
+    private function hiddenFor(string $repository, string $gitFolder): array
     {
-        $link = (string) file_get_contents($snapshot.'/.git');
-
-        if (1 !== preg_match('#^gitdir: (.+)$#m', $link, $match)) {
-            throw new ProbeSandboxRefused(sprintf('The snapshot at %s names no Git folder.', $snapshot));
-        }
-
         $folders = array_filter(
-            [$repository, dirname($match[1], 2), (string) getenv('HOME'), (string) getenv('COMPOSER_HOME'), self::INSTALL_FOLDER],
+            [$repository, $gitFolder, (string) getenv('HOME'), (string) getenv('COMPOSER_HOME'), self::INSTALL_FOLDER],
             static fn (string $folder): bool => '' !== $folder && is_dir($folder),
         );
 

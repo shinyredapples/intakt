@@ -111,6 +111,17 @@ final class ProbeRunTest extends TestCase
         self::assertFileDoesNotExist($this->repository->path.'/.git/hooks/post-checkout');
     }
 
+    public function testAProbeRunsInACopyWithoutGitAndItsGitCommandsLeaveTheRepositoryUnchanged(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $before = $this->gitMetadata();
+
+        $outcome = $this->probeAt($head, "<?php\n\$root = dirname(__DIR__, 2);\necho file_exists(\$root.'/.git') ? 'has .git' : 'no .git', \"\\n\";\nexec('git update-ref refs/heads/written-by-probe HEAD 2>&1; git config probe.written yes 2>&1; git tag written-by-probe 2>&1');\n@mkdir(\$root.'/.git/hooks', 0777, true);\nfile_put_contents(\$root.'/.git/hooks/post-checkout', 'x');\nfile_put_contents(\$root.'/.git/config', '[core]');\n");
+
+        self::assertStringStartsWith("no .git\n", $outcome->output);
+        self::assertSame($before, $this->gitMetadata());
+    }
+
     public function testAProbeCannotReadTheHomeOfTheBootingInstall(): void
     {
         $home = $this->repository->path.'-install-home';
@@ -334,6 +345,14 @@ final class ProbeRunTest extends TestCase
     private function probeAt(string $head, string $probe): ProbeOutcome
     {
         return new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Probe.php', $probe), ProbeBudget::forOneReview()));
+    }
+
+    // The refs, the hooks and the config, which a probe with a way back into the repository could change.
+    private function gitMetadata(): string
+    {
+        $git = $this->repository->path.'/.git';
+
+        return $this->repository->log('--all', '--format=%H %D').(string) file_get_contents($git.'/config').implode(',', (array) scandir($git.'/hooks')).implode(',', (array) scandir($git.'/refs/heads'));
     }
 
     private function at(string $commit): BootAt
