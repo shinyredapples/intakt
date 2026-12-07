@@ -120,15 +120,15 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return $this->isEveryAccountLimitedFor($this->modelWaits->routerProviderOf($model), $readAt);
     }
 
-    private function isEveryAccountLimitedFor(?string $routerProvider, DateTimeImmutable $readAt): bool
-    {
-        return array_all(array_keys($this->platforms), fn (string $name): bool => $this->isLimitedFor(new Account($this->provider, $name), $routerProvider, $readAt));
-    }
-
     #[Override]
     public function getModelCatalog(): ModelCatalogInterface
     {
         return array_first($this->platforms)->getModelCatalog();
+    }
+
+    private function isEveryAccountLimitedFor(?string $routerProvider, DateTimeImmutable $readAt): bool
+    {
+        return array_all(array_keys($this->platforms), fn (string $name): bool => $this->isLimitedFor(new Account($this->provider, $name), $routerProvider, $readAt));
     }
 
     // A cooling pin counts as limited for the model it pins, because only a pinned router provider's 429 cools a pin (AccountPlatform::coolDownLimited()); the account is read before the pin, so a pin still cooling after the account was found free outlasted any other window and is the cause left, while a pin read first could end before an outage window that a later read then misses.
