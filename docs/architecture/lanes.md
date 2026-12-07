@@ -319,7 +319,11 @@ Built in issue #4478 (part 1 of #4454); the watcher queues pushed heads since is
 
 After that transaction commits, still under the listing's lock, `ChangedHeads` hands each push to the module's contract `Contract\ReviewLaneQueue::queue(project, change, head)`. The lock keeps an overlapping tick that listed a newer head from queuing it before the older one.
 
-`UseCase\QueuePushedHead\QueuePushedHead` implements it: it calls `ReviewLaneHeads::queue()` due at the clock's now (`ClockInterface`). A database failure (`Doctrine\DBAL\Exception`, the rethrown unique violation included) is logged as an error with the project, change and head, then rethrown. The watcher keeps `watcher_seen_change.queued_head` beside the seen head, written after each successful queue and cleared when a listing records a different head, so a push back to a head queued before still replaces a newer head the lane took without the watcher recording it. After every listing `ChangedHeads` queues each seen head that differs from it, so a head whose write failed, or whose worker stopped before queueing, is queued by a later tick, and the open listing and the status pass are left alone.
+`UseCase\QueuePushedHead\QueuePushedHead` implements it: it calls `ReviewLaneHeads::queue()` due at the clock's now (`ClockInterface`). A database failure (`Doctrine\DBAL\Exception`, the rethrown unique violation included) is logged as an error with the project, change and head, then rethrown.
+
+The watcher keeps `watcher_seen_change.queued_head` beside the seen head, written after each successful queue and cleared when a listing records a different head, so a push back to a head queued before still replaces a newer head the lane took without the watcher recording it.
+
+After every listing `ChangedHeads` queues each seen head that differs from it, so a head whose write failed, or whose worker stopped first, is queued by a later tick; the open listing and the status pass stay as they were.
 
 Nothing removes a queued head whose pull request closed yet, and with no look running its CI is never marked, so queued heads stay `ForCi` and leave the review cap as before.
 
