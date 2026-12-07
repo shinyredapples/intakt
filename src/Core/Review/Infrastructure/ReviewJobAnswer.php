@@ -78,7 +78,8 @@ final readonly class ReviewJobAnswer
      */
     public static function codexErrorsIn(#[SensitiveParameter] string $output, #[SensitiveParameter] Closure $redacted): array
     {
-        $events = self::redacted(array_values(array_filter(array_map(self::eventOf(...), self::linesOf($output)), is_array(...))), $redacted);
+        $lines = self::linesOf($output);
+        $events = self::redacted(array_values(array_filter(array_map(self::eventOf(...), $lines), is_array(...))), $redacted);
 
         if ([] !== array_filter($events, static fn (array $event): bool => 'turn.completed' === ($event[self::TYPE] ?? null) && is_array($event['usage'] ?? null))) {
             return [];

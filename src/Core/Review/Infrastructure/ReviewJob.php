@@ -28,6 +28,8 @@ use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use InvalidArgumentException;
 use NoDiscard;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use SensitiveParameter;
 use SplFileInfo;
 use SplFileObject;
@@ -77,6 +79,7 @@ final readonly class ReviewJob
         // Under the project folder like the jobs' output directories, because the engine mounts host paths.
         #[Autowire('%kernel.project_dir%/var/prompts')]
         private string $promptFolder,
+        private LoggerInterface $logger = new NullLogger(),
     ) {
     }
 
@@ -301,7 +304,7 @@ final readonly class ReviewJob
         return $lines[1];
     }
 
-    // Only once the job gave no answer, and only for the account whose login the job had, so no other account is touched. A cooldown that cannot be written is let go, because its exception would replace the job's failure and with it the usage and stage that settle the call; the account's next call meets the same error again.
+    // Only once the job gave no answer, and only for the account whose login the job had, so no other account is touched. A cooldown that cannot be written is logged and not thrown, because its exception would replace the job's failure and with it the usage and stage that settle the call; the account's next call meets the same error again.
     private function coolDownAfterAnAccountError(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): void
     {
         $account = $request->login?->account;
@@ -315,8 +318,9 @@ final readonly class ReviewJob
                     return;
                 }
             }
-        } catch (Throwable) {
-            // Ignored, because the job's own failure is what this review reports.
+        // Boundary: the job's failure, with its usage and stage, which the caller must get whatever the cooldown store does.
+        } catch (Throwable $unwritten) {
+            $this->logger->warning('The cooldown of account {account} after a review job failed was not written.', ['account' => $account->key(), 'exception' => $unwritten]);
         }
     }
 

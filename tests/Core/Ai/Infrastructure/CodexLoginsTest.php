@@ -212,7 +212,7 @@ final class CodexLoginsTest extends TestCase
     // The call can write its home once the lock is let go, so the job must get what the locked hand-over wrote and not what the home holds afterwards.
     public function testAJobGetsTheLoginTheLockedHandOverWroteThoughTheCallReplacesItsCopyAfterwards(): void
     {
-        $store = $this->createStub(PersistingStoreInterface::class);
+        $store = self::createStub(PersistingStoreInterface::class);
         $store->method('delete')->willReturnCallback(function (): void {
             new Filesystem()->dumpFile($this->root.'/homes/team/auth.json', '{"tokens":{"id_token":"id-9","access_token":"another-account","refresh_token":"refresh-9"},"last_refresh":"2026-11-02T00:00:00Z"}');
         });
