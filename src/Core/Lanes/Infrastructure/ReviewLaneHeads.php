@@ -30,7 +30,7 @@ final readonly class ReviewLaneHeads
     private const int QUEUE_ATTEMPTS = 3;
     // Only ever raised, like ci_mark_look, because two looks can write in the other order than they read.
     private const string RUN_SEEN = 'run_seen_look = CASE WHEN run_seen_look IS NULL OR run_seen_look < ? THEN ? ELSE run_seen_look END';
-    private const string COLUMNS ='id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look';
+    private const string COLUMNS = 'id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look';
 
     public function __construct(
         private EntityManagerInterface $manager,
