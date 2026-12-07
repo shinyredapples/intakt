@@ -111,6 +111,18 @@ final class ProbeRunTest extends TestCase
         self::assertFileDoesNotExist($this->repository->path.'/.git/hooks/post-checkout');
     }
 
+    // The stand-in harness cuts no network itself, so only the sandbox's own network namespace can make this fail at once: without a route the kernel refuses the address instead of letting it time out.
+    public function testAProbeRunsWithoutNetworkAndAnswersWithinItsBudget(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->probeAt($head, "<?php\n\$socket = @stream_socket_client('tcp://192.0.2.1:80', \$code, \$error, 5);\necho false === \$socket ? \$error : 'connected', \"\\n\";\n");
+
+        self::assertSame(ProbeState::Ran, $outcome->state);
+        self::assertSame("Network is unreachable\nexit code: 0\n", $outcome->output);
+        self::assertLessThan(ProbeBudget::forOneReview()->seconds, $outcome->seconds);
+    }
+
     // The namespace's root may unmount what the sandbox mounted itself unless its capabilities are gone, and then the cover over the repository is lifted.
     public function testAProbeCannotUnmountTheCoverOverTheLiveRepository(): void
     {
