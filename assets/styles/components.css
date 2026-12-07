@@ -313,11 +313,12 @@ a.card.needs:hover, .card.needs.is-hover { filter: brightness(.98); }
 /* Connection state; the page stays at full contrast while it shows (DESIGN.md: never fade the page). */
 .conn { display: flex; align-items: center; gap: var(--s12); margin-bottom: var(--s16); padding: var(--s12) var(--s16); border-radius: var(--r-card); background: var(--tint); }
 .conn p { flex: 1; margin: 0; }
+.conn-addr { font-family: var(--f-mono); font-size: var(--t13); overflow-wrap: anywhere; }
 .conn-dot { flex: none; width: 10px; height: 10px; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; }
 .conn.unreachable strong { color: var(--red); }
 .conn.unreachable .conn-dot { border-color: var(--red); border-top-color: transparent; }
 .offline-marker { padding: calc(var(--s4) + 2px) calc(var(--s8) + 2px); border: 1px solid var(--hairline); border-radius: var(--r-chip); color: var(--muted); font: 500 var(--t13)/1 var(--f-head); white-space: nowrap; }
-.conn[hidden], .offline-marker[hidden], .meta .frozen-at[hidden] { display: none; }
+.conn[hidden], .conn [hidden], .offline-marker[hidden], .meta .frozen-at[hidden] { display: none; }
 
 /* Forced colors drop the pressed button's shadow and paint every fill alike, so the pressed button gets a border and the map's bars name system colors. */
 @media (forced-colors: active) {
