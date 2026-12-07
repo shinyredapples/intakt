@@ -185,7 +185,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return FileContent::ofBytes($path, $commit, $this->blob($this->blobAt($commit, $path)));
     }
 
-    // The blob id of the file, which tells two binary files apart where their content read names only their size.
+    // The blob id of the file, because the content read of a binary file names only its size and so cannot tell two of them apart.
     public function blobAt(CommitId $head, string $path): string
     {
         // ls-tree lists nothing for a missing path but fails when the head cannot be read, which keeps the two apart.

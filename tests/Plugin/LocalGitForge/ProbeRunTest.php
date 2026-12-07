@@ -282,7 +282,7 @@ final class ProbeRunTest extends TestCase
         self::assertSame('package', $package);
     }
 
-    // The temp folder holds other reviews' snapshots and exports beside this one.
+    // A sibling folder, because the temp folder holds other reviews' snapshots and exports beside this one.
     public function testAProbeCannotWriteIntoAnotherFolderOfTheTempFolder(): void
     {
         $sibling = sys_get_temp_dir().'/intakt-review-'.bin2hex(random_bytes(6));
