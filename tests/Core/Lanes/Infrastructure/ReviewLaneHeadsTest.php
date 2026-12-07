@@ -59,7 +59,7 @@ final class ReviewLaneHeadsTest extends KernelTestCase
         $this->heads()->queue($this->pushed(self::SECOND), $this->at('10:10'));
 
         $queued = $this->queued();
-        self::assertSame([self::SECOND, '10:10', null, 0, 1],[$queued->head, $queued->lookAgainAt->format('H:i'), $queued->pendingSince, $queued->runSeenLook, $this->rows()]);
+        self::assertSame([self::SECOND, '10:10', null, 0, 1], [$queued->head, $queued->lookAgainAt->format('H:i'), $queued->pendingSince, $queued->runSeenLook, $this->rows()]);
     }
 
     public function testTheSameHeadQueuedAgainKeepsItsTimes(): void
