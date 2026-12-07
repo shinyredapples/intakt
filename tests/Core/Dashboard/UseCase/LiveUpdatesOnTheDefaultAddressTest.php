@@ -57,6 +57,12 @@ final class LiveUpdatesOnTheDefaultAddressTest extends DashboardPageTestCase
     protected function tearDown(): void
     {
         foreach ($this->before as $name => $value) {
+            if (null === $value) {
+                unset($_SERVER[$name], $_ENV[$name]);
+
+                continue;
+            }
+
             $_SERVER[$name] = $_ENV[$name] = $value;
         }
 
@@ -66,7 +72,7 @@ final class LiveUpdatesOnTheDefaultAddressTest extends DashboardPageTestCase
 
     private function given(string $name, string $value): void
     {
-        $this->before[$name] = $_SERVER[$name] ?? '';
+        $this->before[$name] = $_SERVER[$name] ?? null;
         $_SERVER[$name] = $_ENV[$name] = $value;
     }
 }
