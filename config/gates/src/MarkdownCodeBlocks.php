@@ -39,8 +39,13 @@ final readonly class MarkdownCodeBlocks
     private function after(string $line, MarkdownFencePosition $before): MarkdownFencePosition
     {
         // An HTML comment block holds no Markdown up to its "-->", so a fence inside it opens no code block.
+        // A comment reopened after "-->" starts no HTML block in CommonMark, so it holds only up to the next blank line, where Markdown is read again.
+        if ($before->inComment && $before->reopened && '' === trim($line)) {
+            return new MarkdownFencePosition($before->lists, null, MarkdownLineKind::Blank);
+        }
+
         if ($before->inComment && !$this->leavesItsItem($line, $before->lists)) {
-            return new MarkdownFencePosition($before->lists, null, MarkdownLineKind::Blank, $this->staysOpen($line));
+            return $this->inComment($before->lists, MarkdownLineKind::Blank, $line, $before->reopened);
         }
 
         $open = '' === trim($line) ? $before->lists : $this->indents->within($before->lists, $this->indents->indent($line));
@@ -60,6 +65,16 @@ final readonly class MarkdownCodeBlocks
     {
         // An HTML block takes no lazy line, so a comment opened in an item ends with the item at a line indented less than its content.
         return '' !== trim($line) && $this->indents->indent($line) < $this->indents->innermost($lists);
+    }
+
+    /**
+     * @param list<int> $lists
+     */
+    private function inComment(array $lists, MarkdownLineKind $kind, string $inside, bool $reopened = false): MarkdownFencePosition
+    {
+        $open = $this->staysOpen($inside);
+
+        return new MarkdownFencePosition($lists, null, $kind, $open, reopened: $open && ($reopened || str_contains($inside, self::COMMENT_END)));
     }
 
     // Because the rest after "-->" reads like a line outside a comment, "--> <!--" and "<!-- a --> <!--" leave a comment open.
@@ -98,7 +113,7 @@ final readonly class MarkdownCodeBlocks
         }
 
         if (1 === preg_match(self::COMMENT_START, $content, $start)) {
-            return new MarkdownFencePosition($lists, null, MarkdownLineKind::ListItem, $this->staysOpen($start[1]));
+            return $this->inComment($lists, MarkdownLineKind::ListItem, $start[1]);
         }
 
         $fence = $this->fences->fenceAfter($content, null);
@@ -120,7 +135,7 @@ final readonly class MarkdownCodeBlocks
         }
 
         if (1 === preg_match(self::COMMENT_START, $content, $start)) {
-            return new MarkdownFencePosition($open, null, MarkdownLineKind::Blank, $this->staysOpen($start[1]));
+            return $this->inComment($open, MarkdownLineKind::Blank, $start[1]);
         }
 
         $kind = new MarkdownTextLines($this->fences, $this->indents)->kindOf($line, $before->kind, $open);

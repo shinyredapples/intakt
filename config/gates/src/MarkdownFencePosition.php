@@ -18,6 +18,7 @@ final readonly class MarkdownFencePosition
         public MarkdownLineKind $kind,
         public bool $inComment = false,
         public bool $opensItem = false,
+        public bool $reopened = false,
     ) {
     }
 }

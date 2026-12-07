@@ -194,6 +194,15 @@ final class MarkdownReaderTest extends TestCase
         self::assertContains('After.', array_map(static fn (MarkdownParagraph $paragraph): string => $paragraph->text, $page->paragraphs()));
     }
 
+    public function testACommentReopenedOnItsClosingLineEndsAtTheNextBlankLine(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/blank.md', "<!--\n--> text <!--\n\n```\n-->\n```\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/blank.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
     public function testACommentClosedAndReopenedOnAListMarkerHidesTheFenceAfterIt(): void
     {
         new Filesystem()->dumpFile($this->root.'/docs/marker.md', "- <!-- a --> <!--\n  ```\n  hidden\n  -->\n\n## In short\n\nSummary.\n\n## Details\n\n".trim(str_repeat('body ', 81))."\n");

@@ -27,6 +27,7 @@ final readonly class MarkdownLineKinds
         private array $quoteIndents,
         private array $fenceIndents = [],
         private array $fencedItems = [],
+        private bool $itemHeadings = true,
     ) {
     }
 
@@ -142,7 +143,7 @@ final readonly class MarkdownLineKinds
         return match (true) {
             '' === trim($content) => MarkdownLineKind::Blank,
             $this->startsIndentedCode($content, $previous, $lists) => MarkdownLineKind::Code,
-            1 === preg_match(self::HEADING, $this->withinItem($content, $lists)) => MarkdownLineKind::Heading,
+            1 === preg_match(self::HEADING, $this->itemHeadings ? $this->withinItem($content, $lists) : $content) => MarkdownLineKind::Heading,
             1 === preg_match(self::THEMATIC_BREAK, $content) => MarkdownLineKind::Break,
             $this->indents->startsItem($content, $previous, $lists) => $this->indents->opensWithCode($content) ? MarkdownLineKind::CodeItem : MarkdownLineKind::ListItem,
             default => MarkdownLineKind::Prose,

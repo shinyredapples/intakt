@@ -659,6 +659,13 @@ final class MarkdownPageTest extends TestCase
         self::assertSame(['Item.'], $this->texts($page->paragraphs()));
     }
 
+    public function testAHeadingIndentedPastAnItemsContentLeavesTheParagraphLimitAsBefore(): void
+    {
+        $page = $this->page('- '.$this->words(40), '    ### Detail', '    '.$this->words(41));
+
+        self::assertSame(82, max(array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs())));
+    }
+
     private function page(string ...$lines): MarkdownPage
     {
         return new MarkdownPage('docs/page.md', array_values($lines));
