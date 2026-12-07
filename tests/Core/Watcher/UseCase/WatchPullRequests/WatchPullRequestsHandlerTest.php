@@ -295,7 +295,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $this->tick();
 
-        self::assertSame(0, (int) $this->entities->getConnection()->fetchOne('SELECT COUNT(*) FROM review_lane_head'), 'An unchanged listing names no push.');
+        self::assertFalse($this->entities->getConnection()->fetchOne('SELECT 1 FROM review_lane_head'), 'An unchanged listing names no push.');
     }
 
     public function testATickRecordsTheListedPullRequestIntaktOpenedAsHandedToIntaktBeforeItsHeadDecision(): void
@@ -1945,7 +1945,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         ($this->handler)(new WatchPullRequests('alpha'));
     }
 
-    // One turn of the lane's admission step after the tick, with one free review slot, reading CI from the same recordings as the tick.
+    // Run by the test after the tick, because the tick does not call the admission step yet (part 2 of #4475).
     /**
      * @return list<ReviewLaneHead>
      */
