@@ -31,6 +31,7 @@ use Intakt\Core\Lanes\UseCase\FillBuildSlot\CapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\FirstPick;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\UrgentWork;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Walk;
@@ -59,6 +60,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(Claim::class)]
 #[CoversClass(CapAdmission::class)]
 #[CoversClass(UrgentWork::class)]
+#[CoversClass(FirstPick::class)]
 #[CoversClass(BuildSlots::class)]
 #[CoversClass(BuildStarts::class)]
 #[CoversClass(ReviewLaneHeads::class)]
@@ -227,7 +229,33 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
         $this->fill(1, $this->source(7, $finishTheHead), 1);
 
         self::assertSame([[], 0, 'waiting'], [$this->heldBySlots(), $this->buildStarts(), $this->placeOf(7)]);
-        self::assertSame([['info', self::STAYS_FREE, ['slot' => 1, 'review_cap' => 1, 'heads_in_flight' => 1]]], $this->log->cleanLogs());
+        self::assertSame([['info', self::STAYS_FREE, ['slot' => 1, 'review_cap' => 1, 'heads_in_flight' => 1]], ['info', self::URGENT_ONLY, ['slot' => 1, 'review_cap' => 1, 'heads_in_flight' => 1]]], $this->log->cleanLogs());
+    }
+
+    // Forced order: the head's CI fills the cap during the normal pick, so the claim is refused, and the same fill walks again for urgent work only.
+    public function testAFillWhoseNormalClaimTheCapRefusesStartsTheUrgentTaskBehindIt(): void
+    {
+        $this->queue('alpha', '1');
+        $finishTheHead = fn () => $this->heads()->recordFinished($this->queued('alpha', '1'), new MockClock(self::WEDNESDAY)->now(), 1);
+
+        $this->fill(1, $this->offering([$this->normal(7), $this->urgent(9)], $finishTheHead), 1);
+
+        self::assertSame([[9], [1], 1], [$this->heldBySlots(), $this->markedSlots(), $this->buildStarts()]);
+        self::assertSame([self::STAYS_FREE, self::URGENT_ONLY], array_column($this->log->cleanLogs(), 1));
+    }
+
+    // Starts are stored to the second, so the release before this one starting in the same second just before the marked claim must not end the mark.
+    public function testASlotlessStartEarlierInTheSameSecondLeavesTheMarkStanding(): void
+    {
+        $this->queueFinished('alpha', '1');
+        $earlier = Uuid::v7();
+        $this->fill(1, $this->offering([$this->urgent(7)]), 1);
+        $this->olderReleaseStarted($earlier);
+        $this->log->cleanLogs();
+
+        $this->fill(2, $this->offering([$this->urgent(8)]), 1);
+
+        self::assertSame([[7], 'unseen', [self::STAYS_FREE]], [$this->heldBySlots(), $this->placeOf(8), array_column($this->log->cleanLogs(), 1)]);
     }
 
     public function testAnUrgentTaskWhoseHeadsCiFinishesBetweenTheWalkAndTheClaimStartsPastTheCap(): void
@@ -345,9 +373,14 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
             'UPDATE build_slot SET task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?), project = ?, branch = ? WHERE number = ? AND task IS NULL',
             ['alpha', $task, 'alpha', 'issue/'.$task, $slot],
         );
+        $this->olderReleaseStarted(Uuid::v7());
+    }
+
+    private function olderReleaseStarted(Uuid $id): void
+    {
         $this->connection()->insert(
             'build_start',
-            ['id' => Uuid::v7(), 'project' => 'alpha', 'started_at' => new MockClock(self::WEDNESDAY)->now()],
+            ['id' => $id, 'project' => 'alpha', 'started_at' => new MockClock(self::WEDNESDAY)->now()],
             ['id' => UuidType::NAME, 'started_at' => 'utc_datetime_immutable'],
         );
     }

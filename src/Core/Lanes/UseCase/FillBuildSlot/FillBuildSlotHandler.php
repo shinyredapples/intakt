@@ -137,8 +137,9 @@ final readonly class FillBuildSlotHandler
         $passedOver = [];
 
         foreach ($order as $project) {
-            $passedOver[$project] = $this->urgentWork->passingOverNormalWorkAt($admission, $project, new PassedOverTasks(...$this->tasks->notWaiting($project)));
-            $firstPicks[$project] = $this->nextPickOf($project, $passedOver[$project], $admission);
+            $first = $this->urgentWork->firstPickAt($admission, $project, new PassedOverTasks(...$this->tasks->notWaiting($project)));
+            $passedOver[$project] = $first->passedOver;
+            $firstPicks[$project] = $first->task;
         }
 
         return new Walk($slot, $order, $firstPicks, $passedOver, $this->openPullRequestsCounted(), $admission);
@@ -167,7 +168,7 @@ final readonly class FillBuildSlotHandler
         return $heldAtTheLimit;
     }
 
-    // An outranked claim hands every contender still in the walk to the next walk, because each of them still has work that the newer standing must order again.
+    // An outranked claim hands every contender still in the walk to the next walk, because each of them still has work that the newer standing must order again. So does a claim refused because a head's CI filled the review cap during the walk: the next walk reads the cap again and asks for urgent work only, or for none when one urgent build already runs past it.
     /**
      * @return Walk|list<string>
      */
@@ -179,8 +180,7 @@ final readonly class FillBuildSlotHandler
             $claim instanceof Walk => $claim,
             Claim::Lost === $claim => $walk->without($project),
             Claim::Taken === $claim => [],
-            Claim::Outranked === $claim => $walk->contenders,
-            Claim::CapFull === $claim => [],
+            Claim::Outranked === $claim, Claim::CapFull === $claim => $walk->contenders,
         };
     }
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot;
 
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\CapAdmission;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\FirstPick;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\UrgentWork;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
@@ -18,6 +19,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(UrgentWork::class)]
+#[CoversClass(FirstPick::class)]
 #[UsesClass(Task::class)]
 #[UsesClass(PassedOverTasks::class)]
 #[UsesClass(WorkPick::class)]
@@ -25,60 +27,79 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(CapAdmission::class)]
 final class UrgentWorkTest extends TestCase
 {
-    public function testACompleteListingPassesOverEveryNormalTaskWithoutAPick(): void
+    public function testACompleteListingPassesOverEveryNormalTaskAndPicksOnce(): void
     {
         $source = $this->createMock(WorkSource::class);
         $source->expects(self::once())->method('queue')->willReturn(WorkQueue::listed([$this->normal(7), $this->urgent(8), $this->normal(9)], []));
-        $source->expects(self::never())->method('nextWork');
+        $source->expects(self::once())->method('nextWork')->willReturn(WorkPick::picked($this->urgent(8)));
 
-        $passedOver = new UrgentWork($source)->passingOverNormalWorkOf('alpha', new PassedOverTasks(3));
+        $first = new UrgentWork($source)->firstUrgentPickOf('alpha', new PassedOverTasks(3));
 
-        self::assertSame([true, true, false, true], [$passedOver->contains(3), $passedOver->contains(7), $passedOver->contains(8), $passedOver->contains(9)]);
+        self::assertSame([true, true, false, true, 8], [$first->passedOver->contains(3), $first->passedOver->contains(7), $first->passedOver->contains(8), $first->passedOver->contains(9), $first->task?->number]);
     }
 
-    public function testWithinTheCapNothingIsPassedOverAndNothingIsListed(): void
+    public function testWithinTheCapNothingIsPassedOverAndTheSourcesOwnPickStands(): void
     {
         $source = $this->createMock(WorkSource::class);
         $source->expects(self::never())->method('queue');
-
+        $source->method('nextWork')->willReturn(WorkPick::picked($this->normal(7)));
         $passedOver = new PassedOverTasks(3);
 
-        self::assertSame($passedOver, new UrgentWork($source)->passingOverNormalWorkAt(CapAdmission::WithinTheCap, 'alpha', $passedOver));
+        $first = new UrgentWork($source)->firstPickAt(CapAdmission::WithinTheCap, 'alpha', $passedOver);
+
+        self::assertSame([$passedOver, 7], [$first->passedOver, $first->task?->number]);
     }
 
-    public function testPastTheCapTheNormalWorkIsPassedOver(): void
+    public function testPastTheCapTheNormalWorkIsPassedOverAndTheUrgentTaskPicked(): void
     {
         $source = self::createStub(WorkSource::class);
         $source->method('queue')->willReturn(WorkQueue::listed([$this->normal(7), $this->urgent(8)], []));
+        $source->method('nextWork')->willReturn(WorkPick::picked($this->urgent(8)));
 
-        $passedOver = new UrgentWork($source)->passingOverNormalWorkAt(CapAdmission::PastTheCap, 'alpha', new PassedOverTasks());
+        $first = new UrgentWork($source)->firstPickAt(CapAdmission::PastTheCap, 'alpha', new PassedOverTasks());
 
-        self::assertSame([true, false], [$passedOver->contains(7), $passedOver->contains(8)]);
+        self::assertSame([true, false, 8], [$first->passedOver->contains(7), $first->passedOver->contains(8), $first->task?->number]);
     }
 
     public function testAnIncompleteListingPassesOverEachNormalPickUntilAnUrgentOne(): void
     {
-        $passedOver = new UrgentWork($this->picking($this->normal(7), $this->normal(9), $this->urgent(8)))->passingOverNormalWorkOf('alpha', new PassedOverTasks());
+        $first = new UrgentWork($this->picking($this->normal(7), $this->normal(9), $this->urgent(8)))->firstUrgentPickOf('alpha', new PassedOverTasks());
 
-        self::assertSame([true, true, false], [$passedOver->contains(7), $passedOver->contains(9), $passedOver->contains(8)]);
+        self::assertSame([true, true, false, 8], [$first->passedOver->contains(7), $first->passedOver->contains(9), $first->passedOver->contains(8), $first->task?->number]);
     }
 
-    public function testAnIncompleteListingStopsWhenThePickOffersATaskAlreadyPassedOver(): void
+    // The urgent pick that ends the search is kept, because asking the source again could fail on a read and leave the slot free beside urgent work.
+    public function testTheUrgentPickThatEndsAnIncompleteListingsSearchSurvivesALaterReadFailure(): void
+    {
+        $source = self::createStub(WorkSource::class);
+        $source->method('queue')->willReturn(WorkQueue::incomplete());
+        $source->method('nextWork')->willReturnOnConsecutiveCalls(
+            WorkPick::picked(new Task(7, 'Normal rework', 70, 'fix/seven')),
+            WorkPick::picked($this->urgent(9)),
+            WorkPick::nothing(NothingPicked::ListingIncomplete),
+        );
+
+        $first = new UrgentWork($source)->firstUrgentPickOf('alpha', new PassedOverTasks());
+
+        self::assertSame([true, 9], [$first->passedOver->contains(7), $first->task?->number]);
+    }
+
+    public function testAnIncompleteListingStopsWithoutAPickWhenThePickOffersATaskAlreadyPassedOver(): void
     {
         $source = self::createStub(WorkSource::class);
         $source->method('queue')->willReturn(WorkQueue::incomplete());
         $source->method('nextWork')->willReturn(WorkPick::picked($this->normal(7)));
 
-        $passedOver = new UrgentWork($source)->passingOverNormalWorkOf('alpha', new PassedOverTasks());
+        $first = new UrgentWork($source)->firstUrgentPickOf('alpha', new PassedOverTasks());
 
-        self::assertSame([true, false], [$passedOver->contains(7), $passedOver->contains(8)]);
+        self::assertSame([true, false, null], [$first->passedOver->contains(7), $first->passedOver->contains(8), $first->task]);
     }
 
-    public function testAnIncompleteListingStopsWhenThePickOffersNothing(): void
+    public function testAnIncompleteListingStopsWithoutAPickWhenThePickOffersNothing(): void
     {
-        $passedOver = new UrgentWork($this->picking($this->normal(7)))->passingOverNormalWorkOf('alpha', new PassedOverTasks());
+        $first = new UrgentWork($this->picking($this->normal(7)))->firstUrgentPickOf('alpha', new PassedOverTasks());
 
-        self::assertTrue($passedOver->contains(7));
+        self::assertSame([true, null], [$first->passedOver->contains(7), $first->task]);
     }
 
     public function testTheNextUrgentTaskIsOffered(): void

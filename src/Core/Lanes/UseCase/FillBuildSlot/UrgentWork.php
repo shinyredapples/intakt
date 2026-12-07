@@ -18,13 +18,17 @@ final readonly class UrgentWork
     }
 
     // Below a full cap any task may start, so nothing is passed over and the work source's own pick stands.
-    public function passingOverNormalWorkAt(CapAdmission $admission, string $project, PassedOverTasks $passedOver): PassedOverTasks
+    public function firstPickAt(CapAdmission $admission, string $project, PassedOverTasks $passedOver): FirstPick
     {
-        return CapAdmission::PastTheCap === $admission ? $this->passingOverNormalWorkOf($project, $passedOver) : $passedOver;
+        if (CapAdmission::PastTheCap !== $admission) {
+            return new FirstPick($passedOver, $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task);
+        }
+
+        return $this->firstUrgentPickOf($project, $passedOver);
     }
 
     // One listing passes over every normal ready task at once. A listing that came back short must not hide urgent work behind a task it could not read, so the picks themselves are passed over then, one at a time.
-    public function passingOverNormalWorkOf(string $project, PassedOverTasks $passedOver): PassedOverTasks
+    public function firstUrgentPickOf(string $project, PassedOverTasks $passedOver): FirstPick
     {
         $queue = $this->workSource->queue($project);
         if (!$queue->complete) {
@@ -37,7 +41,7 @@ final readonly class UrgentWork
             }
         }
 
-        return $passedOver;
+        return new FirstPick($passedOver, $this->nextOf($project, $passedOver));
     }
 
     // Null when the project offers no urgent task: a normal task here is one the passing over did not reach, and a passed-over task offered again would loop for ever.
@@ -48,13 +52,17 @@ final readonly class UrgentWork
         return true === $task?->isUrgent() && !$passedOver->contains($task->number) ? $task : null;
     }
 
-    // Stops at no task, at an urgent task, and at a task already passed over, because a source that offers it again would otherwise be asked for ever.
-    private function passingOverPickedNormalWorkOf(string $project, PassedOverTasks $passedOver): PassedOverTasks
+    // Stops at no task, at an urgent task, and at a task already passed over, because a source that offers it again would otherwise be asked for ever. The urgent task that ends the search is its pick, so no second read can lose it.
+    private function passingOverPickedNormalWorkOf(string $project, PassedOverTasks $passedOver): FirstPick
     {
         while (true) {
             $task = $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task;
-            if (!$task instanceof Task || $task->isUrgent() || $passedOver->contains($task->number)) {
-                return $passedOver;
+            if (!$task instanceof Task || $passedOver->contains($task->number)) {
+                return new FirstPick($passedOver, null);
+            }
+
+            if ($task->isUrgent()) {
+                return new FirstPick($passedOver, $task);
             }
 
             $passedOver = $passedOver->with($task->number);

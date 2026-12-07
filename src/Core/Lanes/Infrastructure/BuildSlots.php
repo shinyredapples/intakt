@@ -81,13 +81,14 @@ final readonly class BuildSlots
         );
     }
 
-    // Counted only while no start with an empty slot of the mark's project came at or after the marked one, because the release before the mark existed frees and claims a slot without touching it, also for the same task again, and charges every start it makes with no slot. A start of that release elsewhere in the project ends the mark too, since one more urgent build past the cap after a rollback is better than none for good.
+    // Counted only while no start with an empty slot of the mark's project came after the marked one, because the release before the mark existed frees and claims a slot without touching it, also for the same task again, and charges every start it makes with no slot. A start of that release elsewhere in the project ends the mark too, since one more urgent build past the cap after a rollback is better than none for good. A start is stored to the second, so within one second the ids decide: both releases write version 7 ids, which sort by the millisecond they were made.
     public function holdABuildPastTheReviewCap(): bool
     {
         return false !== $this->connection->fetchOne(
             'SELECT 1 FROM build_slot b JOIN build_start s ON s.id = b.past_review_cap_start'
             .' WHERE b.task IS NOT NULL AND b.project = s.project'
-            .' AND NOT EXISTS (SELECT 1 FROM build_start o WHERE o.slot IS NULL AND o.project = s.project AND o.started_at >= s.started_at)',
+            .' AND NOT EXISTS (SELECT 1 FROM build_start o WHERE o.slot IS NULL AND o.project = s.project'
+            .' AND (o.started_at > s.started_at OR (o.started_at = s.started_at AND o.id > s.id)))',
         );
     }
 
