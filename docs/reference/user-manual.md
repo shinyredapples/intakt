@@ -678,9 +678,15 @@ Descriptor 3 can be a pipe, a file or a memfd (an anonymous in-memory file, as a
 
 Intakt can boot a commit of a project's local repository the same way: in a job container with a scratch copy of the commit it runs `composer install` (without the commit's Composer scripts) and then `bin/instance`, taken from main for a pull request's head, so a head that changes `bin/instance` cannot pass its own check. The job gets none of the install's environment, home, keys or database, and reaches only the package registries.
 
-It runs in the project's review job image (the `review_job` image below, which `intakt:job:build-image --kind=review` builds with the project's PHP). A project without one boots nothing: every boot is a crash and the review goes ahead without the boot check ([Boot step](../architecture/boot-step.md)).
+It runs in the project's review job image (the `review_job` image below, which `intakt:job:build-image --kind=review` builds with the project's PHP). A project without one boots in Intakt's boot image, which you build once on the machine that runs Docker, beside the egress proxy:
 
-A project with one boots in the Docker Engine at `/var/run/docker.sock` whatever `INTAKT_CONTAINER_ENGINE` says, since that setting only moves reviews into jobs. After you change a project's image, or build it again under the same name, main is booted again in the new one.
+```
+docker build -t intakt-boot docker/boot
+```
+
+It holds PHP 8.5, Composer and the extensions `intl`, `zip`, `bcmath` and `pcntl`. A project that needs another extension fails to install on main as well, so its heads are reviewed without the boot check; give it a review job image to boot it. Until `intakt-boot` is built, such a project's heads are reviewed without the boot check, and the log says `The boot gate failed, so the review starts without it.` ([Boot step](../architecture/boot-step.md)).
+
+Every project boots in the Docker Engine at `/var/run/docker.sock` whatever `INTAKT_CONTAINER_ENGINE` says, since that setting only moves reviews into jobs. After you change a project's image, or build it again under the same name, main is booted again in the new one.
 
 The result is booted, failed or crashed. Failed carries the reason `bin/instance` or Composer gave, or Intakt's own reason naming the step and the limit when `composer install` passes its limit of 600 seconds or `bin/instance` its limit of 180 seconds, or the job itself runs past its limit or out of memory, because a head that hangs counts as a head that does not boot.
 
@@ -1323,7 +1329,7 @@ Each finding line is redacted like a review, as a whole and on its own, so a red
 
 A round can be marked stale after it started, when its head is refused later because it no longer boots. The watcher boots a green head only when its pull request author is trusted (a person with write access, Intakt's own GitHub App or the maintainer) and the head is a branch of the project's own repository.
 
-It boots that head again each time the listing names its pull request, and marks the round of a head that now fails to boot while main boots. The boot runs the head's `composer install` and `bin/instance` in a job container, in the project's review job image, away from your install's files, keys and database (see above).
+It boots that head again each time the listing names its pull request, and marks the round of a head that now fails to boot while main boots. The boot runs the head's `composer install` and `bin/instance` in a job container, in the project's review job image or Intakt's boot image, away from your install's files, keys and database (see above).
 
 Another author's head, a head from a fork (also a deleted fork, whoever opened it), or one whose trust check fails, is never booted, so its round is never marked stale this way: it is reviewed unbooted, and the ledger records `head_boot_skipped` with the cause `boot_skipped_untrusted_author`.
 

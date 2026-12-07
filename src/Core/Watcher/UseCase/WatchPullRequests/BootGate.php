@@ -45,6 +45,9 @@ final readonly class BootGate implements HeadGate
         // The image is part of the boot tools, so main's result from another image (or from before the boot ran in a job) never judges a head.
         #[Autowire(param: ReviewServices::JOB_IMAGES)]
         private array $images = [],
+        // For a project without a review job image, so a project watched before the boot ran in a job keeps its boot gate without new configuration.
+        #[Autowire(param: ReviewServices::BOOT_IMAGE)]
+        private string $bootImage = 'intakt-boot',
     ) {
     }
 
@@ -100,22 +103,22 @@ final readonly class BootGate implements HeadGate
         return $main instanceof CommitId ? $main : throw new LogicException('The main commit query did not answer a commit.');
     }
 
-    // The id the tag names now, because a rebuild under the same tag must not let main's result from the old image judge a head booted in the new one; null when nothing can boot, which the boot step reports as a crash.
-    private function imageOf(WatchedProject $project): ?string
+    // The id the tag names now, because a rebuild under the same tag must not let main's result from the old image judge a head booted in the new one; an image the engine does not know fails the gate, which the review then starts without.
+    private function imageOf(WatchedProject $project): string
     {
         $image = $this->images[$project->name] ?? '';
 
-        return '' === $image ? null : $this->jobImages->idOf($image);
+        return $this->jobImages->idOf('' === $image ? $this->bootImage : $image);
     }
 
-    private function mainBoots(WatchedProject $project, CommitId $main, ?string $image): bool
+    private function mainBoots(WatchedProject $project, CommitId $main, string $image): bool
     {
         return BootState::Booted === $this->results->ofMain(new BootKey($project->name, $main, $this->toolFingerprintOf($image)), $project->source, $image)->state;
     }
 
     // Hashed, because the key's column is shorter than an id with its tool name.
-    private function toolFingerprintOf(?string $image): string
+    private function toolFingerprintOf(string $image): string
     {
-        return self::BOOT_TOOLS.' '.hash('sha256', $image ?? '');
+        return self::BOOT_TOOLS.' '.hash('sha256', $image);
     }
 }

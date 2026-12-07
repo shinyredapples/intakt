@@ -128,6 +128,16 @@ final class BootScriptTest extends TestCase
         self::assertSame(BootStep::BootTimedOut->value, $this->runScript(bootSeconds: 1));
     }
 
+    public function testAFailureLinePastTheLengthLimitIsCutWhileTheStepStillSaysTheHarnessExitedWithAnError(): void
+    {
+        $this->snapshot();
+        $line = json_encode(['status' => 'failed', 'reason' => str_repeat('error details ', 400)], JSON_THROW_ON_ERROR);
+        $this->harness("<?php\nfile_put_contents('php://fd/3', ".var_export($line, true).");\nexit(1);\n");
+
+        self::assertSame(BootStep::HarnessExitedNonZero->value, $this->runScript());
+        self::assertSame(substr($line, 0, 4000), $this->written('boot-status'));
+    }
+
     public function testAMissingSnapshotIsReportedAsNotPrepared(): void
     {
         $this->harness(self::STATUS_HARNESS);

@@ -284,13 +284,33 @@ final class InstanceBootTest extends TestCase
         self::assertSame([BootState::Failed, 'no port'], [$outcome->state, $outcome->reason]);
     }
 
-    public function testAHarnessThatReportsReadyButExitsWithAnErrorIsACrash(): void
+    public function testAReadyLineTheCommitWroteOverTheStatusOfAHarnessThatExitedWithAnErrorIsStillAFailedBoot(): void
     {
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
 
         $outcome = $this->bootWith(RecordingBootJobs::booted('{"status":"ready"}', 1), $head);
 
-        self::assertSame(BootState::Crashed, $outcome->state);
+        self::assertSame([BootState::Failed, 'bin/instance exited with an error; its status line: {"status":"ready"}'], [$outcome->state, $outcome->reason]);
+    }
+
+    public function testAHarnessThatExitedWithAnErrorWithoutAStatusLineIsAFailedBoot(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->bootWith(RecordingBootJobs::booted('', 1), $head);
+
+        self::assertSame([BootState::Failed, 'bin/instance exited with an error and reported no status line.'], [$outcome->state, $outcome->reason]);
+    }
+
+    public function testAFailureLineCutAtTheScriptsLengthLimitIsStillAFailedBoot(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $line = substr(json_encode(['status' => 'failed', 'reason' => str_repeat('error details ', 400)], JSON_THROW_ON_ERROR), 0, 4000);
+
+        $outcome = $this->bootWith(RecordingBootJobs::booted($line, 1), $head);
+
+        self::assertSame(BootState::Failed, $outcome->state);
+        self::assertStringStartsWith('bin/instance exited with an error; its status line: {"status":"failed","reason":"error details', $outcome->reason);
     }
 
     public function testARunnerThatRefusesTheJobIsACrashRatherThanAnException(): void
@@ -312,17 +332,6 @@ final class InstanceBootTest extends TestCase
 
         self::assertSame(BootState::Booted, $outcome->state, $outcome->reason);
         self::assertSame([self::IMAGE], array_map(static fn (JobSpec $spec): string => $spec->image, $jobs->specs));
-    }
-
-    public function testAProjectWithoutAReviewJobImageIsACrashWithoutStartingAJob(): void
-    {
-        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
-        $jobs = RecordingBootJobs::booted('{"status":"ready"}');
-
-        $outcome = $this->boot($jobs)->of($this->at($head, null), $this->main);
-
-        self::assertSame([BootState::Crashed, 'The project "alpha" has no review job image (review_job.image), so its commits cannot boot in a job container.'], [$outcome->state, $outcome->reason]);
-        self::assertSame([], $jobs->specs);
     }
 
     public function testTheJobsInputsAreStagedUnderTheInputsFolderNotInTheTemporaryDirectory(): void
@@ -426,8 +435,8 @@ final class InstanceBootTest extends TestCase
         return new InstanceBoot($jobs, new Filesystem(), dirname(__DIR__, 3).'/docker/job/boot.sh', $this->inputs);
     }
 
-    private function at(string $head, ?string $image = self::IMAGE): BootAt
+    private function at(string $head): BootAt
     {
-        return new BootAt('alpha', new ChangeSource($this->repository->path, 'main'), new CommitId($head), $image);
+        return new BootAt('alpha', new ChangeSource($this->repository->path, 'main'), new CommitId($head), self::IMAGE);
     }
 }

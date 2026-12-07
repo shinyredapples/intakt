@@ -62,11 +62,6 @@ final readonly class InstanceBoot
     {
         try {
             $image = $target->image;
-
-            if (null === $image) {
-                return BootOutcome::crashed(sprintf('The project "%s" has no review job image (review_job.image), so its commits cannot boot in a job container.', $target->project));
-            }
-
             $forge = $this->forgeFor($target->source);
             $instance = $forge->fileAt($harness, self::HARNESS);
 
@@ -148,12 +143,17 @@ final readonly class InstanceBoot
     {
         $line = trim($result->output->contents('boot-status') ?? '');
         $status = json_decode($line, true);
-        $exited = BootStep::HarnessExitedZero === $step;
+        $reason = is_array($status) ? $this->failureReasonOf($status) : null;
+
+        // The step alone decides a harness that exited with an error, because the commit's code can write the status file and so must never turn a failure into a crash, which lets the review start; the line only names the reason.
+        if (BootStep::HarnessExitedNonZero === $step) {
+            return BootOutcome::failed($reason ?? ('' === $line ? 'bin/instance exited with an error and reported no status line.' : 'bin/instance exited with an error; its status line: '.$line));
+        }
 
         return match (true) {
             !is_array($status) => BootOutcome::crashed('bin/instance reported no status line.'),
-            in_array($line, self::READY_LINES, true) && $exited => BootOutcome::booted(),
-            null !== ($reason = $this->failureReasonOf($status)) => BootOutcome::failed($reason),
+            in_array($line, self::READY_LINES, true) => BootOutcome::booted(),
+            null !== $reason => BootOutcome::failed($reason),
             default => BootOutcome::crashed('bin/instance reported a status line it does not define: '.$line),
         };
     }

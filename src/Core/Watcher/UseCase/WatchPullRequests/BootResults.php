@@ -44,7 +44,7 @@ final readonly class BootResults
     ) {
     }
 
-    public function ofMain(BootKey $key, ChangeSource $source, ?string $image = null): BootOutcome
+    public function ofMain(BootKey $key, ChangeSource $source, string $image): BootOutcome
     {
         $now = $this->clock->now();
         $stored = $this->storedFor($key);

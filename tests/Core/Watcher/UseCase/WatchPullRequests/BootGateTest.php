@@ -76,6 +76,7 @@ final class BootGateTest extends KernelTestCase
 
     private const string IMAGE_ID = 'sha256:1111111111111111111111111111111111111111111111111111111111111111';
     private const string REBUILT_IMAGE_ID = 'sha256:2222222222222222222222222222222222222222222222222222222222222222';
+    private const string BOOT_IMAGE_ID = 'sha256:3333333333333333333333333333333333333333333333333333333333333333';
 
     private EntityManagerInterface $entities;
     /** @var list<object> */
@@ -87,7 +88,7 @@ final class BootGateTest extends KernelTestCase
     /** @var array<string, string> */
     private array $images = ['alpha' => 'intakt-job/alpha:review'];
     /** @var array<string, string> */
-    private array $imageIds = ['intakt-job/alpha:review' => self::IMAGE_ID, 'intakt-job/alpha:review-2' => self::REBUILT_IMAGE_ID];
+    private array $imageIds = ['intakt-job/alpha:review' => self::IMAGE_ID, 'intakt-job/alpha:review-2' => self::REBUILT_IMAGE_ID, 'intakt-boot' => self::BOOT_IMAGE_ID];
     private bool $authorTrusted = true;
     private bool $trustCheckDown = false;
     private Ledger $ledger;
@@ -247,14 +248,22 @@ final class BootGateTest extends KernelTestCase
         self::assertSame([self::IMAGE_ID], $this->bootedImages(BootHarnessAtMain::class));
     }
 
-    public function testAProjectWithoutAReviewJobImageLooksNoImageUpAndItsCommitsBootWithoutOne(): void
+    public function testAProjectWithoutAReviewJobImageBootsMainAndItsHeadInTheDefaultBootImage(): void
     {
         $this->images = [];
-        $this->imageIds = [];
 
         $this->gate()->admit($this->project(), $this->green());
 
-        self::assertSame([null], $this->bootedImages(BootHarness::class));
+        self::assertSame([self::BOOT_IMAGE_ID], $this->bootedImages(BootHarness::class));
+        self::assertSame([self::BOOT_IMAGE_ID], $this->bootedImages(BootHarnessAtMain::class));
+    }
+
+    public function testAHeadOfAProjectWithoutAReviewJobImageThatFailsWhileMainBootsIsStillSentBack(): void
+    {
+        $this->images = [];
+        $this->head = BootOutcome::failed('The server did not start.');
+
+        self::assertSame(HeadAdmission::FailedBoot, $this->gate()->admit($this->project(), $this->green())->admission);
     }
 
     public function testAnImageTheEngineDoesNotKnowLogsAnErrorAndTheReviewStillStarts(): void
@@ -318,7 +327,7 @@ final class BootGateTest extends KernelTestCase
         $logger = new RecordingLogger(LogRecords::ofThisRun() ?? self::fail('No log records.'));
         $results = new BootResults($bus, $this->entities, new MockClock('2026-11-13T10:00:00+00:00'), new WatcherLedger(new DashboardLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore()));
 
-        return new BootGate($bus, $this->authors(), $results, new WatcherLedger($this->ledger), $logger, $this->jobImages(), $this->images);
+        return new BootGate($bus, $this->authors(), $results, new WatcherLedger($this->ledger), $logger, $this->jobImages(), $this->images, 'intakt-boot');
     }
 
     /**
