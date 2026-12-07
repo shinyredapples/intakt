@@ -30,6 +30,15 @@ final readonly class ReviewLaneHead
         // Empty until a read finds CI pending, so a head whose CI never started does not age into admission.
         #[ORM\Column(name: 'pending_since', type: 'utc_datetime_immutable', nullable: true)]
         public ?DateTimeImmutable $pendingSince,
+        // Empty until a look finds CI finished, because only then can a reviewer take the head, so only then does it hold the review cap.
+        #[ORM\Column(name: 'ci_finished_at', type: 'utc_datetime_immutable', nullable: true)]
+        public ?DateTimeImmutable $ciFinishedAt,
+        // How many looks started at this entry, so each look takes its own number before it reads.
+        #[ORM\Column(options: ['default' => 0])]
+        public int $looks,
+        // The number of the look that last set or emptied ciFinishedAt, because two looks can write in the other order than they read, and only the look that started later may decide the mark.
+        #[ORM\Column(name: 'ci_mark_look', nullable: true)]
+        public ?int $ciMarkLook,
     ) {
     }
 

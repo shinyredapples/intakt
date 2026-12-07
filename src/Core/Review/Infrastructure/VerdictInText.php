@@ -109,10 +109,12 @@ final readonly class VerdictInText
     private function deserialized(string $content): ReviewerAnswer
     {
         try {
-            return $this->serializer->deserialize($content, ReviewerAnswer::class, JsonEncoder::FORMAT, self::STRICT);
+            $answer = $this->serializer->deserialize($content, ReviewerAnswer::class, JsonEncoder::FORMAT, self::STRICT);
         } catch (TypeError $error) {
             // Kept so a constructor's type error still fails the mapping, because serializers before 8.2.0-BETA2 passed an object on as a list of findings: upstream/serializer-object-collection-accepts-any-object
             throw new UnexpectedValueException($error->getMessage(), $error->getCode(), $error);
         }
+
+        return $answer;
     }
 }

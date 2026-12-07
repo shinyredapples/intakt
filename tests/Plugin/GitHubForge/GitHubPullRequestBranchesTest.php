@@ -175,6 +175,22 @@ final class GitHubPullRequestBranchesTest extends TestCase
         self::assertCount(10, $api->requests);
     }
 
+    public function testADraftPullRequestIsListedAsADraft(): void
+    {
+        $api = new RecordedIssueApi();
+        $api->pages = [1 => $this->page([[...$this->pull(12, 'feat/7'), 'draft' => true], $this->pull(13, 'feat/8')])];
+
+        self::assertSame([true, false], array_map(static fn (BranchPullRequest $pull): bool => $pull->draft, $api->pullRequestBranches()->openOf('alpha')));
+    }
+
+    public function testAPullRequestListedWithoutItsDraftFlagFailsTheListing(): void
+    {
+        $api = new RecordedIssueApi();
+        $api->pages = [1 => $this->page([array_diff_key($this->pull(12, 'feat/7'), ['draft' => true])])];
+
+        self::assertSame('GitHub listed a pull request without "draft".', $this->failureOf($api)->getMessage());
+    }
+
     public function testAPullRequestWithoutItsBranchFailsTheListing(): void
     {
         $api = new RecordedIssueApi();
@@ -252,7 +268,7 @@ final class GitHubPullRequestBranchesTest extends TestCase
      */
     private function pull(int $number, string $branch, string $author = 'ana'): array
     {
-        return ['number' => $number, 'html_url' => 'https://github.com/acme/widgets/pull/'.$number, 'head' => ['ref' => $branch, 'sha' => self::HEAD], 'user' => ['login' => $author], 'updated_at' => '2026-11-10T10:00:00Z', 'body' => 'Closes #7'];
+        return ['number' => $number, 'html_url' => 'https://github.com/acme/widgets/pull/'.$number, 'head' => ['ref' => $branch, 'sha' => self::HEAD], 'user' => ['login' => $author], 'updated_at' => '2026-11-10T10:00:00Z', 'body' => 'Closes #7', 'draft' => false];
     }
 
     private function single(?bool $mergeable, string $head = self::HEAD, string $state = 'open'): string

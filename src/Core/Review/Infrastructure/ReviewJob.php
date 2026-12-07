@@ -77,7 +77,7 @@ final readonly class ReviewJob
     }
 
     /**
-     * @throws ReviewJobFailure
+     * @throws ReviewJobFailure|UnreadableJobAnswer
      * @throws InvalidArgumentException
      * @throws JobRefused
      * @throws DockerEngineFailed

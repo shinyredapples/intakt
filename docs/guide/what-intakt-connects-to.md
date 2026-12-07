@@ -66,6 +66,10 @@ Sometimes the network drops while an AI reviewer is working, and its AI stops wi
 
 Nothing is counted against the review, nobody is asked, and Intakt keeps the reviewer's conversation and notes the outage in its log of events. Intakt checks the network every few seconds, and once something answers, the reviewer carries on by itself in its own conversation.
 
+A reviewer working in a review job, its own container, is different when that job fails or runs out of time. Intakt saw the job end, so the reviewer is **Failed** with a short fixed reason, such as "the review job ran out of time", even while the network is down. Intakt does not try that job again.
+
+A job whose tool ends normally but leaves no answer Intakt can read is different: it gets one more try in a new job.
+
 While the network is down, Intakt holds three kinds of start: a review you start, a queued reviewer and the watcher's review of a new pull request head. A reviewer that is already working carries on.
 
 The watcher stops looking at pull requests, and nothing that goes wrong for a pull request during the outage counts as a failure. Queued reviewers and the watcher's starts resume on their own once the network answers again. A review you start by hand while offline is refused with the cause "offline"; start it again later.

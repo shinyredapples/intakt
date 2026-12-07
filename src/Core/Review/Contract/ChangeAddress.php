@@ -39,6 +39,16 @@ final readonly class ChangeAddress
         return 1 === preg_match(self::PULL_REQUEST_PATH, $uri->getRawPath(), $match) ? $match[3] : null;
     }
 
+    // "owner/name" in lower case, null for an address that is no GitHub pull request, so a caller can check the repository a write would go to.
+    public static function repository(string $address): ?string
+    {
+        if (null === self::pullRequestNumber($address)) {
+            return null;
+        }
+
+        return 1 === preg_match(self::PULL_REQUEST_PATH, (string) Uri::parse(self::canonical($address))?->getRawPath(), $match) ? $match[1].'/'.$match[2] : null;
+    }
+
     public static function sameChange(string $one, string $other): bool
     {
         return self::canonical($one) === self::canonical($other);

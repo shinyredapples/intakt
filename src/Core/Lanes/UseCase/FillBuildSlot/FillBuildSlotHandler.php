@@ -49,6 +49,8 @@ final readonly class FillBuildSlotHandler
         #[Autowire(param: LanesServices::WEEKLY_SHARES)]
         private array $shares,
         private ClockInterface $clock,
+        private ReviewCapAdmission $reviewCap,
+        private HeadsInFlightCheck $headsInFlight,
         private MessageBusInterface $bus,
     ) {
     }
@@ -96,7 +98,7 @@ final readonly class FillBuildSlotHandler
         }
     }
 
-    // A slot already filled asks no project, so the extra fills queued for one slot (one per project) cost nothing once one of them took it. An outranked claim keeps the projects not found empty, because they still have work and the next walk orders them again by the starts committed since.
+    // A slot already filled asks no project, so the extra fills queued for one slot (one per project) cost nothing once one of them took it; a full review cap asks none either, since every pick would be refused. An outranked claim keeps the projects not found empty, because they still have work and the next walk orders them again by the starts committed since.
     /**
      * @param list<string> $contenders
      *
@@ -104,7 +106,7 @@ final readonly class FillBuildSlotHandler
      */
     private function contendersLeftAfterAWalk(int $slot, array $contenders): array
     {
-        if (!$this->slots->isFree($slot)) {
+        if (!$this->slots->isFree($slot) || !$this->reviewCap->admitsABuildInto($slot)) {
             return [];
         }
 
@@ -135,7 +137,21 @@ final readonly class FillBuildSlotHandler
             $firstPicks[$project] = $this->workSource->nextWork($project, WorkerState::Free, $passedOver[$project])->task;
         }
 
-        return new Walk($slot, $order, $firstPicks, $passedOver);
+        return new Walk($slot, $order, $firstPicks, $passedOver, $this->openPullRequestsCounted());
+    }
+
+    // Counted after every pick, so a pull request opened while a later contender was asked still holds the new task it brings to the limit. Every configured project is counted, a weekly share of 0 or a limit of 0 too, whatever it offers, because the project page shows the newest count and would otherwise keep showing none or an old total.
+    /**
+     * @return array<int|string, bool>
+     */
+    private function openPullRequestsCounted(): array
+    {
+        $heldAtTheLimit = [];
+        foreach (array_map(strval(...), array_keys($this->shares)) as $project) {
+            $heldAtTheLimit[$project] = $this->headsInFlight->holdsNewTasksOf($project);
+        }
+
+        return $heldAtTheLimit;
     }
 
     // An outranked claim hands every contender still in the walk to the next walk, because each of them still has work that the newer standing must order again.
@@ -151,6 +167,7 @@ final readonly class FillBuildSlotHandler
             Claim::Lost === $claim => $walk->without($project),
             Claim::Taken === $claim => [],
             Claim::Outranked === $claim => $walk->contenders,
+            Claim::CapFull === $claim => [],
         };
     }
 
@@ -162,7 +179,7 @@ final readonly class FillBuildSlotHandler
 
         while ($this->slots->isFree($walk->slot)) {
             // A source that offers a passed-over task again would loop for ever, so the project offers nothing instead.
-            if (!$task instanceof Task || $passedOver->contains($task->number)) {
+            if (!$task instanceof Task || $passedOver->contains($task->number) || $this->isHeldAtTheLimit($project, $task, $walk)) {
                 return Claim::Lost;
             }
 
@@ -180,6 +197,16 @@ final readonly class FillBuildSlotHandler
         }
 
         return Claim::Taken;
+    }
+
+    // The order puts work on open pull requests first, so behind a held new task only new tasks wait and the project offers nothing. The walk counted the projects in turn, so a pull request opened while a later project was counted is missing from this project's count: such a project is counted again just before the claim, after every other read of the walk.
+    private function isHeldAtTheLimit(string $project, Task $task, Walk $walk): bool
+    {
+        if (!HeadsInFlightCheck::startsANewTask($task)) {
+            return false;
+        }
+
+        return $walk->holdsNewTasksOf($project) || (!$walk->countedLast($project) && $this->headsInFlight->stillHoldsNewTasksOf($project));
     }
 
     // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal.
@@ -205,12 +232,16 @@ final readonly class FillBuildSlotHandler
         return $claim;
     }
 
-    // The admission lock comes first, so a claim never holds a branch's unique index entry while it waits for the admission row: otherwise slot 1, whose own row is the admission row, could wait on that entry while its holder waits on slot 1, a deadlock. On SQLite the lock writes nothing, so the claim is still the first statement and takes the write lock that keeps another slot's commit from landing between the read of the task and the claim. Both come before any plain read, so the standing is read after the claim before it committed. Anything but Taken rolls the slot's claim back.
+    // The admission lock comes first, so a claim never holds a branch's unique index entry while it waits for the admission row: otherwise slot 1, whose own row is the admission row, could wait on that entry while its holder waits on slot 1, a deadlock. On SQLite the lock writes nothing, so the claim is still the first statement and takes the write lock that keeps another slot's commit from landing between the read of the task and the claim. Both come before any plain read, so the standing is read after the claim before it committed, and so is the review lane, whose head may have finished its CI since the walk. Anything but Taken rolls the slot's claim back.
     private function startHoldingTheSlot(FillBuildSlot $fill, Task $task, Walk $walk): Claim
     {
         $this->slots->lockAdmission();
         if (!$this->slots->claim($fill->slot, Branch::of($fill->project, $task->number, $task->reworkBranch), $task->number)) {
             return Claim::Lost;
+        }
+
+        if (!$this->reviewCap->admitsABuildInto($fill->slot)) {
+            return Claim::CapFull;
         }
 
         $laneTask = $this->tasks->locked($fill->project, $task->number);

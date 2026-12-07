@@ -10,6 +10,7 @@ Plan task T47. `Plugin/WorkSource` is the contract. `Plugin/GitHubWorkSource` ho
 - `WorkSource::openWork(project)` answers an `OpenWork`, or null for a short listing or a failed read. The Maintainer's flow report reads it ([The Maintainer's flow report](maintainer.md)). It holds:
   - the plan's ready and held tasks as `OpenTask`s: the priority, the trusted waits resolved to tasks (each a `TaskNumber`) through every open pull request of each task as `PullRequestsOfTasks::allOf()` reads them now, and the address of the lowest of them (a `TaskChange`);
   - every open `Milestone` with its number, title, due date and open tasks (each a `TaskNumber`).
+- `WorkSource::openPullRequestCount(project)` answers the number of the project's open pull requests the in-flight limit counts (every one, whoever opened it; drafts are not counted), or null for a short listing or a failed read ([In-flight limit](lanes.md#in-flight-limit)).
 - `WorkSource::failedForGood(project, number, reason)` records that a task failed for good, so the tasks that wait on it are held with that reason.
 
 ## The `eligibility_label` key
@@ -87,9 +88,11 @@ Tests: `tests/Plugin/GitHubWorkSource/Infrastructure/CompleteListingTest.php` (g
 
 ## Pick, queue and failure (`Infrastructure\GitHubWorkSource`)
 
-Issue #3308, part 1 of #2667. The container calls `queue` from `intakt:queue:show` (below) and `closeFinishedUmbrellas` from `intakt:umbrellas:close` ([Closing an umbrella](#closing-an-umbrella)), and the build lane's `FillBuildSlotHandler` calls `nextWork` for each build slot it fills ([The build lane](lanes.md#build-slots)), and `intakt:maintainer:flow-report` calls `openWork`; nothing calls `failedForGood` yet.
+Issue #3308, part 1 of #2667. The container calls `queue` from `intakt:queue:show` (below) and `closeFinishedUmbrellas` from `intakt:umbrellas:close` ([Closing an umbrella](#closing-an-umbrella)), and the build lane's `FillBuildSlotHandler` calls `nextWork` for each build slot it fills ([The build lane](lanes.md#build-slots)) and `openPullRequestCount` before it claims a new task ([In-flight limit](lanes.md#in-flight-limit)), and `intakt:maintainer:flow-report` calls `openWork`; nothing calls `failedForGood` yet.
 
-For one free slot, `FillBuildSlotHandler` calls `nextWork` once for each project with a weekly share in a walk, because only the pick's `Task::$priority` tells whether the project offers urgent work, which goes first. It asks again only for a project whose pick another slot took meanwhile, and asks no project once the slot is taken. A claim outranked by another slot's start begins a new walk, which can ask every remaining project again.
+For one free slot, `FillBuildSlotHandler` calls `nextWork` once for each project with a weekly share in a walk, because only the pick's `Task::$priority` tells whether the project offers urgent work, which goes first. It asks again only for a project whose pick another slot took meanwhile, and asks no project once the slot is taken. The review cap is checked before the walk starts, so while it is full the fill makes no work-source call at all ([Lanes](lanes.md#the-review-cap-in-the-fill)).
+
+A claim outranked by another slot's start begins a new walk, which can ask every remaining project again.
 
 - **`nextWork`** returns `WorkerNotTakingWork` for a worker that will not take work first, before any forge call or store read, then takes the `IntakePlan` of `CompleteListing::planOf()`; a short listing (`null`, its reason already logged) is `ListingIncomplete`. Over a complete plan it first closes every umbrella whose parts are all closed ([Closing an umbrella](#closing-an-umbrella)).
 

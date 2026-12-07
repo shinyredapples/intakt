@@ -19,8 +19,8 @@ use WeakMap;
 // The test environment's HTTP client: with a script directory it answers every call from the armed script after holding it for the script's weight and for as long as the journey holds the directory, so a consumer's model calls overlap measurably and reach no provider; without one it is the real client.
 final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInterface
 {
-    // A minute, because a held call must outlast a journey's stop request or grace period while the step stays far below 120 seconds.
-    private const float HOLD_CEILING_SECONDS = 60.0;
+    // Longer than any wait of a journey, so a held call never ends on its own while the journey still waits for what the hold must show (a refused reviewer, a stop answer); a journey that fails releases it in its tearDown, and the ceiling only ends a call no one releases.
+    private const float HOLD_CEILING_SECONDS = 100.0;
 
     private const float HOLD_POLL_SECONDS = 0.2;
 

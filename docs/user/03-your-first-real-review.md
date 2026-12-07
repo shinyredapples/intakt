@@ -50,8 +50,8 @@ On a phone, a long model name in the cost wraps beside the word "Cost:", and the
 While the round is in review, a box headed **Now** has three parts:
 
 - **Reviewers** counts who has finished and shows each reviewer's role, model and state.
-- **To fix** stays empty until the owl has judged.
-- **The judge's call** says the owl has not judged yet.
+- **To fix** stays empty in a first round until the Code reviewers' verdict step has run; on a later pass it shows the findings of the last checked round that are still open.
+- **The Code reviewers' verdict step**, beside the owl, says it has not run for this round yet.
 
 To watch more, open the Full record: its live log shows each reviewer at work, the files it reads, the searches it runs, and finally its verdict and one line per finding.
 

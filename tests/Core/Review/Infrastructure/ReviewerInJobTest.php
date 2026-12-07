@@ -52,6 +52,7 @@ use Intakt\Core\Review\Infrastructure\ReviewJob;
 use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
 use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Core\Review\Infrastructure\ReviewJobImages;
+use Intakt\Core\Review\Infrastructure\UnreadableJobAnswer;
 use Intakt\Core\Review\Infrastructure\VerdictInText;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Core\Job\OutputFiles;
@@ -80,6 +81,7 @@ use Throwable;
 #[CoversClass(JobPrompt::class)]
 #[CoversClass(VerdictInText::class)]
 #[CoversClass(OpenFindingIds::class)]
+#[CoversClass(UnreadableJobAnswer::class)]
 #[UsesClass(ReviewJob::class)]
 #[UsesClass(ReviewJobAnswer::class)]
 #[UsesClass(ClaudeCodeJobEvents::class)]
@@ -268,21 +270,33 @@ final class ReviewerInJobTest extends TestCase
         self::assertStringEndsWith(json_encode($formats->create(ReviewerAnswer::class)['json_schema']['schema'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), $prompt);
     }
 
-    public function testAFailedCliWithReportedUsageHandsItOnWithItsAccount(): void
+    public function testAnEmptyAnswerFromACliThatExitedCleanlyIsAKeySafeUnreadableVerdict(): void
+    {
+        $answer = $this->jobVerdictOf($this->answering(''));
+
+        try {
+            $answer->verdict();
+            self::fail('An empty answer was taken as a verdict.');
+        } catch (VerdictUnreadable $unreadable) {
+            self::assertSame(VerdictUnreadable::IN_WORDS.': the CLI claude_code in the review job exited without an answer it could read.', $unreadable->keySafeInWords());
+        }
+    }
+
+    public function testAnEmptyAnswerWithReportedUsageHandsItOnWithItsAccount(): void
     {
         $answer = $this->jobVerdictOf($this->answering('', usage: ['input_tokens' => 100, 'output_tokens' => 20]));
 
         self::assertSame([100, 'team'], [$answer->usage[0]->getPromptTokens(), $answer->account?->name]);
-        $this->expectException(ReviewJobFailure::class);
+        $this->expectException(VerdictUnreadable::class);
         $answer->verdict();
     }
 
-    public function testAFailedCliWithoutReportedUsageIsHandedOnWithNone(): void
+    public function testAnEmptyAnswerWithoutReportedUsageIsHandedOnWithNone(): void
     {
         $answer = $this->jobVerdictOf($this->answering(''));
 
         self::assertSame([], $answer->usage);
-        $this->expectException(ReviewJobFailure::class);
+        $this->expectException(VerdictUnreadable::class);
         $answer->verdict();
     }
 
@@ -332,7 +346,7 @@ final class ReviewerInJobTest extends TestCase
 
             throw ReviewJobFailure::withoutResult();
         });
-        $open = new Finding('F1', Severity::P1, 'src/Cart.php', 3, null, 'The bus loses a message.', FixableBy::Builder, false, null, null);
+        $open = new Finding('F1', Severity::P1, 'src/Cart.php', 3, null, 'The bus loses a message.', FixableBy::Developer, false, null, null);
         $brief = new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', 'diff'), [$open], 2, ['F1' => new EscalationVerdict(EscalationOutcome::Rejected, 'The retry in send() delivers it.')]);
 
         try {
@@ -405,7 +419,7 @@ final class ReviewerInJobTest extends TestCase
     {
         $this->expectException(VerdictUnreadable::class);
 
-        $this->reviewInJob($this->answering("```json\n".'{"verdict":"changes","findings":[{"id":"","severity":"P1","file":null,"line":null,"symbol":null,"text":"","fixable_by":"builder","repeat":false,"requirement":null,"evidence":null,"regression":false}],"resolved":[],"follow_ups":[]}'."\n```"));
+        $this->reviewInJob($this->answering("```json\n".'{"verdict":"changes","findings":[{"id":"","severity":"P1","file":null,"line":null,"symbol":null,"text":"","fixable_by":"developer","repeat":false,"requirement":null,"evidence":null,"regression":false}],"resolved":[],"follow_ups":[]}'."\n```"));
     }
 
     public function testAVerdictResolvingAnIdThatWasNotOpenIsUnreadable(): void
