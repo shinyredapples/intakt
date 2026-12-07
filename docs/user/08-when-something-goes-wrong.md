@@ -42,7 +42,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 - **What you see:** **Blocked** beside a reviewer, with a reason such as "Every provider of the tier is out: anthropic for 300 s."
 - **Why:** every account of that provider cools down after a rate limit or failed calls, and the tier has no substitute.
-- **What to do:** wait for the time it names, or add a second account or a substitute ([chapter 7](07-keys-providers-and-costs.md)). A rate-limited demo reviewer fails at once instead.
+- **What to do:** wait for the time it names, or add a second account or a substitute ([chapter 7](07-keys-providers-and-costs.md)). A rate-limited demo reviewer fails at once instead, and `intakt:demo` stops with "The AI provider is busy" and exit code 1.
 
 ## A reviewer reads Failed
 

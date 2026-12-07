@@ -666,6 +666,8 @@ A reviewer whose call the provider limits (a rate limit or quota) goes back to t
 
 The demo project (`sample`) is the exception: its reviewer does not wait. When every provider it could use rate-limited it, it fails at once with "The provider limited the demo reviewer's calls. Try the demo again in a few minutes."; when a provider failed for another reason (for example a 503), it is blocked with that outage.
 
+That also covers a rate-limited primary whose substitute is disabled or whose key was rejected. `intakt:demo` then prints only "The AI provider is busy: it rate-limited the demo review. Try the demo again in a few minutes, or add a key for another provider." and exits 1, within seconds.
+
 At most 3 calls run at the same time for one provider account (`intakt.vendor_account_parallel_calls` in `config/services.yaml`); a further reviewer waits in the queue the same way. While Messenger will still try a failed message again, its reviewer is left as it is and its next try can still give a verdict.
 
 A message that Messenger gives up on, once its tries are used up (it lands in the `failed` queue, shown by `php bin/console messenger:failed:show`), makes its reviewer blocked in the same step, before the message is parked, which counts as finished, so the round still completes.
@@ -2093,6 +2095,8 @@ docker compose exec intakt php bin/console intakt:demo
 ```
 
 It prints what `intakt:review` prints (the outcome, each reviewer, the act list, the tokens and the cost), then the address of this review in the dashboard (`Open the review: http://localhost:7781/reviews/<round id>`) and the line that connects an MCP client (below). It ends with the same exit codes as `intakt:review`: 0 for approve, 10 for changes, 11 for blocked, and 1 when it cannot start, for example `INTAKT_SAMPLE_REPOSITORY is not set` outside the compose demo or a project file without the `sample` project. Use `intakt:review` for your own projects.
+
+It also ends with 1 when the provider rate-limited the review: it then prints only "The AI provider is busy" with what to do, and no outcome, address or MCP line.
 
 The first start also makes the owner's MCP token, unless `MCP_OWNER_TOKEN` is set in `.env.local` (then yours is used), keeps it in `/app/var/data/mcp-owner-token` on the volume, and allows write tools for the demo (`MCP_OWNER_ACCESS` defaults to `mcp_tool_write` in the container). The `intakt:sample:show` command above also prints a line to connect an MCP client, after the review command, and so does `intakt:demo` after its review (both read the kept token file, so they print it also when run with `docker compose exec`; without any token they print one line saying to set `MCP_OWNER_TOKEN` in `.env.local`):
 

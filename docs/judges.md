@@ -32,6 +32,7 @@ First clone and start Intakt as in steps 1 and 2 of path a.
 3. Reload http://localhost:7781/setup: card 2 now reads "1 project is configured." and lists the `sample` project. Then start the live review:
    - **If you skipped path a:** press **Start the first review** in card 3. Its live review page opens: each reviewer's row fills in as it answers, then the owl's verdict card gives the outcome and the groups below it list what to fix.
    - **If you played path a:** card 3 shows **Open the review** for the recorded run and no start button. Run `docker compose exec intakt php bin/console intakt:demo` instead. It runs the same live review and prints the verdict, each reviewer, the act list and an "Open the review:" line with the address of its review page.
+   - **If the provider is busy:** when the provider rate-limits the review, also when your substitute is disabled or its key was rejected, `intakt:demo` stops within seconds with one error line, "The AI provider is busy: it rate-limited the demo review. Try the demo again in a few minutes, or add a key for another provider.", and exit code 1.
 
 ## c. With your agent over MCP
 
