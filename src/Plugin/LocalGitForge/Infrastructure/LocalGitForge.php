@@ -185,6 +185,21 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return FileContent::ofBytes($path, $commit, $this->blob($this->blobAt($commit, $path)));
     }
 
+    // The blob id of the file, which tells two binary files apart where their content read names only their size.
+    public function blobAt(CommitId $head, string $path): string
+    {
+        // ls-tree lists nothing for a missing path but fails when the head cannot be read, which keeps the two apart.
+        $entries = explode("\0", $this->read(['ls-tree', '-z', '--full-tree', $head->hash, '--', $path]));
+
+        foreach ($entries as $entry) {
+            if (1 === preg_match('/^\d{6} blob ([0-9a-f]{40}|[0-9a-f]{64})\t(.*)$/s', $entry, $match) && $match[2] === $path) {
+                return $match[1];
+            }
+        }
+
+        throw FileNotFoundAtHead::at($path, $head);
+    }
+
     // A regular file only, because a gitlink or a symbolic link at a page's path holds no page to read.
     public function holdsRegularFileAt(CommitId $commit, string $path): bool
     {
@@ -300,20 +315,6 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     private function pathsBetween(CommitRange $commits): Paths
     {
         return new Paths(...array_map(static fn (ChangedFile $file): string => $file->path, [...$this->changedFiles($commits)]));
-    }
-
-    private function blobAt(CommitId $head, string $path): string
-    {
-        // ls-tree lists nothing for a missing path but fails when the head cannot be read, which keeps the two apart.
-        $entries = explode("\0", $this->read(['ls-tree', '-z', '--full-tree', $head->hash, '--', $path]));
-
-        foreach ($entries as $entry) {
-            if (1 === preg_match('/^\d{6} blob ([0-9a-f]{40}|[0-9a-f]{64})\t(.*)$/s', $entry, $match) && $match[2] === $path) {
-                return $match[1];
-            }
-        }
-
-        throw FileNotFoundAtHead::at($path, $head);
     }
 
     private function blob(string $id): string

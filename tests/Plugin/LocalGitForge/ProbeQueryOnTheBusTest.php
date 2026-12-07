@@ -7,7 +7,7 @@ namespace Intakt\Tests\Plugin\LocalGitForge;
 use Intakt\Core\Review\Contract\BootAt;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\ProbeBudget;
-use Intakt\Core\Review\Contract\ProbeCanary;
+use Intakt\Core\Review\Contract\ProbeFile;
 use Intakt\Core\Review\Contract\ProbeOutcome;
 use Intakt\Core\Review\Contract\ProbeState;
 use Intakt\Core\Review\Contract\RunProbe;
@@ -32,7 +32,7 @@ final class ProbeQueryOnTheBusTest extends KernelTestCase
         self::assertInstanceOf(MessageBusInterface::class, $queries);
         $at = new BootAt(new ChangeSource('/nonexistent', 'main'), new CommitId(str_repeat('a', 40)));
 
-        $outcome = $queries->dispatch(new RunProbe($at, $at->commit, ProbeCanary::file(), new ProbeBudget(0, 300)))->last(HandledStamp::class)?->getResult();
+        $outcome = $queries->dispatch(new RunProbe($at, $at->commit, new ProbeFile('Check.php', "<?php\n"), new ProbeBudget(0, 300)))->last(HandledStamp::class)?->getResult();
 
         self::assertInstanceOf(ProbeOutcome::class, $outcome);
         self::assertSame(ProbeState::OutOfBudget, $outcome->state);

@@ -98,29 +98,29 @@ final readonly class ProbeRun
         return $files;
     }
 
-    // Main's install only when the commit carries main's manifest and lock file byte for byte, because a head that edits either can fail an install that main's own would pass; a lock file missing at both counts as the same only beside the same manifest, which both files are compared for.
+    // Main's install only when the commit carries main's manifest and lock file byte for byte, because a head that edits either can fail an install that main's own would pass; a lock file missing at both counts as the same only beside the same manifest, which both files are compared for. By blob id, because the content read of a binary file names only its size.
     private function installsAsMain(LocalGitForge $forge, RunProbe $run): bool
     {
-        return array_all(self::INSTALL_FILES, fn ($path) => $this->fileAt($forge, $run->at->commit, $path) === $this->fileAt($forge, $run->harness, $path));
+        return array_all(self::INSTALL_FILES, fn (string $path): bool => $this->blobAt($forge, $run->at->commit, $path) === $this->blobAt($forge, $run->harness, $path));
     }
 
-    private function fileAt(LocalGitForge $forge, CommitId $commit, string $path): ?string
+    private function blobAt(LocalGitForge $forge, CommitId $commit, string $path): ?string
     {
         try {
-            return $forge->fileAt($commit, $path)->content;
+            return $forge->blobAt($commit, $path);
         } catch (FileNotFoundAtHead) {
             return null;
         }
     }
 
-    // The Git folder too, because a repository that is itself a worktree keeps its Git metadata outside its folder, which the commit's code could otherwise find by its path.
+    // The Git folder too, because a repository that is itself a worktree keeps its Git metadata outside its folder, which the commit's code could otherwise find by its path. The temp folder too, because it holds other reviews' snapshots and exports; this export and its scratch home lie inside it and are bound back after the hiding.
     /**
      * @return list<string>
      */
     private function hiddenFor(string $repository, string $gitFolder): array
     {
         $folders = array_filter(
-            [$repository, $gitFolder, (string) getenv('HOME'), (string) getenv('COMPOSER_HOME'), self::INSTALL_FOLDER],
+            [$repository, $gitFolder, (string) getenv('HOME'), (string) getenv('COMPOSER_HOME'), self::INSTALL_FOLDER, sys_get_temp_dir()],
             static fn (string $folder): bool => '' !== $folder && is_dir($folder),
         );
 

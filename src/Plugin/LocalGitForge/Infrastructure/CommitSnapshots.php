@@ -20,7 +20,7 @@ final readonly class CommitSnapshots
     // The shell's codes for a command it cannot execute (126) or cannot find (127), because a missing or broken composer is the step's fault, never the commit's.
     private const array COULD_NOT_RUN = [126, 127];
 
-    // An allowlist, so neither the install nor the commit's code gets a token of the booting install from its environment (COMPOSER_AUTH); HOME and COMPOSER_HOME are left out too, because Composer loads the install's auth.json from COMPOSER_HOME or from under HOME and a plugin of the commit reads those tokens through Composer's config, so both processes get a scratch home instead; COMPOSER_CACHE_DIR stays, so the package cache is shared when the install sets one.
+    // An allowlist, so neither the install nor the commit's code gets a token of the booting install from its environment (COMPOSER_AUTH); HOME and COMPOSER_HOME are left out too, because Composer loads the install's auth.json from COMPOSER_HOME or from under HOME and a plugin of the commit reads those tokens through Composer's config, so both processes get a scratch home instead; COMPOSER_CACHE_DIR stays, so the package cache is shared when the install sets one (read-only in the probe sandbox).
     private const array INHERITED_VARIABLES = [
         'PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TMPDIR', 'COMPOSER_CACHE_DIR',
         'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy',
@@ -116,7 +116,7 @@ final readonly class CommitSnapshots
      */
     public function run(array $command, string $snapshot, int $seconds): ?Process
     {
-        $process = new Process($command, $snapshot, $this->environment($this->homeOf($snapshot)), timeout: $seconds);
+        $process = new Process([$this->resolved($command[0]), ...array_slice($command, 1)], $snapshot, $this->environment($this->homeOf($snapshot)), timeout: $seconds);
 
         // A commit's own process that passes its limit is the commit's failure (null), so a commit that hangs cannot switch a check off with a crash.
         try {
@@ -162,6 +162,23 @@ final readonly class CommitSnapshots
         };
     }
 
+    // Looked up in the absolute entries of PATH here, because proc_open looks a bare name up in this process's own PATH, where an empty or relative entry would find the commit's file in the snapshot it starts in.
+    private function resolved(string $program): string
+    {
+        if (str_contains($program, '/')) {
+            return $program;
+        }
+
+        foreach (explode(':', $this->absoluteEntriesOf((string) getenv('PATH'))) as $entry) {
+            if ('' !== $entry && is_file($entry.'/'.$program) && is_executable($entry.'/'.$program)) {
+                return $entry.'/'.$program;
+            }
+        }
+
+        // A path that cannot exist, so a program missing from every absolute entry cannot run (127) rather than be found by proc_open's own lookup.
+        return '/nonexistent/'.$program;
+    }
+
     private function homeOf(string $snapshot): string
     {
         return $snapshot.self::SCRATCH_HOME_SUFFIX;
@@ -183,6 +200,16 @@ final readonly class CommitSnapshots
             }
         }
 
+        if (isset($environment['PATH'])) {
+            $environment['PATH'] = $this->absoluteEntriesOf((string) $environment['PATH']);
+        }
+
         return [...$environment, 'HOME' => $home, 'COMPOSER_HOME' => $home];
+    }
+
+    // Only absolute entries, because the process starts in the snapshot, where an empty or relative entry would run a file of the commit named unshare, sh or composer before the sandbox.
+    private function absoluteEntriesOf(string $path): string
+    {
+        return implode(':', array_filter(explode(':', $path), static fn (string $entry): bool => str_starts_with($entry, '/')));
     }
 }

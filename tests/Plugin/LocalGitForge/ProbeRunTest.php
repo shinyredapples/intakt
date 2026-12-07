@@ -31,6 +31,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\Process;
 
 #[CoversClass(ProbeRun::class)]
 #[CoversClass(RunProbeHandler::class)]
@@ -229,6 +230,131 @@ final class ProbeRunTest extends TestCase
 
         self::assertSame(ProbeState::PathBroken, $outcome->state);
         self::assertSame('composer could not run: the probe sandbox could not start: unshare: write failed /proc/self/uid_map: Operation not permitted', $outcome->output);
+    }
+
+    // The install's step sees the shared package cache read-only, so a Composer plugin of the commit cannot change packages that later installs reuse; the step here writes as such a plugin would, from inside the install's sandbox.
+    public function testTheInstallsSandboxCannotWriteIntoTheSharedPackageCache(): void
+    {
+        $cache = $this->repository->path.'-cache';
+        new Filesystem()->mkdir($cache);
+        $snapshot = $this->repository->path.'-snapshot';
+        new Filesystem()->mkdir([$snapshot, $snapshot.'-home']);
+        $previous = getenv('COMPOSER_CACHE_DIR');
+        putenv('COMPOSER_CACHE_DIR='.$cache);
+
+        try {
+            $sandbox = new CommitSnapshots()->sandboxOf($snapshot, []);
+            $process = new CommitSnapshots()->run($sandbox->around(['sh', '-c', 'touch "$COMPOSER_CACHE_DIR/written-by-plugin" 2>/dev/null; echo "$COMPOSER_CACHE_READ_ONLY"']), $snapshot, 30);
+        } finally {
+            putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
+        }
+
+        $written = is_file($cache.'/written-by-plugin');
+        new Filesystem()->remove([$cache, $snapshot, $snapshot.'-home']);
+
+        self::assertInstanceOf(Process::class, $process);
+        self::assertTrue(ProbeSandbox::started($process));
+        self::assertSame("1\n", $process->getOutput());
+        self::assertFalse($written);
+    }
+
+    public function testAProbeCannotSeeOrWriteIntoTheSharedPackageCache(): void
+    {
+        $cache = $this->repository->path.'-cache';
+        new Filesystem()->dumpFile($cache.'/package.zip', 'package');
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $folder = var_export($cache, true);
+        $previous = getenv('COMPOSER_CACHE_DIR');
+        putenv('COMPOSER_CACHE_DIR='.$cache);
+
+        try {
+            $outcome = $this->probeAt($head, "<?php\n@file_put_contents({$folder}.'/package.zip', 'changed');\n@file_put_contents({$folder}.'/written-by-probe', 'x');\necho is_file({$folder}.'/package.zip') ? 'cache visible' : 'cache hidden', \"\\n\";\n");
+        } finally {
+            putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
+        }
+
+        $files = (array) scandir($cache);
+        $package = file_get_contents($cache.'/package.zip');
+        new Filesystem()->remove($cache);
+
+        self::assertSame("cache hidden\nexit code: 0\n", $outcome->output);
+        self::assertSame(['.', '..', 'package.zip'], $files);
+        self::assertSame('package', $package);
+    }
+
+    // The temp folder holds other reviews' snapshots and exports beside this one.
+    public function testAProbeCannotWriteIntoAnotherFolderOfTheTempFolder(): void
+    {
+        $sibling = sys_get_temp_dir().'/intakt-review-'.bin2hex(random_bytes(6));
+        new Filesystem()->mkdir($sibling);
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $folder = var_export($sibling, true);
+
+        $outcome = $this->probeAt($head, "<?php\n@file_put_contents({$folder}.'/written-by-probe', 'x');\necho is_dir({$folder}) ? 'sibling visible' : 'sibling hidden', \"\\n\";\n");
+
+        $files = (array) scandir($sibling);
+        new Filesystem()->remove($sibling);
+
+        self::assertSame("sibling hidden\nexit code: 0\n", $outcome->output);
+        self::assertSame(['.', '..'], $files);
+    }
+
+    // A binary file's content read names only its size, so two different lock files of the same size must still count as different.
+    public function testADifferentBinaryLockFileOfTheSameSizeIsTheHeadsOwn(): void
+    {
+        $this->repository->checkout('main');
+        $this->main = new CommitId($this->repository->commitFile('composer.lock', "A\0"));
+        $this->repository->checkoutNewBranch('binary-lock');
+        $head = $this->repository->commitFile('composer.lock', "B\0");
+
+        $outcome = $this->probeAt($head, "<?php\n");
+
+        self::assertSame(ProbeState::HeadLockFailed, $outcome->state);
+    }
+
+    public function testASandboxWhoseCapabilityDropFailsHasNotStarted(): void
+    {
+        $tools = $this->repository->path.'-tools';
+        new Filesystem()->dumpFile($tools.'/setpriv', "#!/bin/sh\necho 'setpriv: setresuid failed: Operation not permitted' >&2\nexit 1\n");
+        new Filesystem()->chmod($tools.'/setpriv', 0o755);
+        $snapshot = $this->repository->path.'-snapshot';
+        new Filesystem()->mkdir([$snapshot, $snapshot.'-home']);
+        $previous = (string) getenv('PATH');
+        putenv('PATH='.$tools.':'.$previous);
+
+        try {
+            $process = new CommitSnapshots()->runOfflineIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['echo', 'ran'], 30);
+        } finally {
+            putenv('PATH='.$previous);
+            new Filesystem()->remove([$tools, $snapshot, $snapshot.'-home']);
+        }
+
+        self::assertInstanceOf(Process::class, $process);
+        self::assertFalse(ProbeSandbox::started($process));
+        self::assertSame('setpriv: setresuid failed: Operation not permitted', ProbeSandbox::errorOutputOf($process));
+        self::assertSame('', $process->getOutput());
+    }
+
+    // The process starts in the export, so a relative PATH entry would find the commit's own unshare before the real one.
+    public function testACommitsOwnUnshareDoesNotRunThroughARelativePathEntry(): void
+    {
+        $marker = $this->repository->path.'-ran';
+        $this->repository->commitFile('unshare', "#!/bin/sh\ntouch ".escapeshellarg($marker)."\nexit 1\n");
+        $head = $this->repository->makeExecutable('unshare');
+        $previous = (string) getenv('PATH');
+        putenv('PATH=.:'.$previous);
+
+        try {
+            $outcome = $this->probeAt($head, "<?php\necho 'ran';\n");
+        } finally {
+            putenv('PATH='.$previous);
+        }
+
+        $ran = file_exists($marker);
+        new Filesystem()->remove($marker);
+
+        self::assertFalse($ran);
+        self::assertSame("ranexit code: 0\n", $outcome->output);
     }
 
     public function testAFailedInstallWithMainsLockFileAndManifestIsTheInstallsFault(): void

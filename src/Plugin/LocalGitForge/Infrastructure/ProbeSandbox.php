@@ -17,7 +17,7 @@ final readonly class ProbeSandbox
 
     private const string WITHOUT_NETWORK = '--net';
 
-    // The snapshot, the scratch home and the package cache are opened before anything is hidden and bound back from those descriptors, because they may lie inside a hidden folder; --no-canonicalize, because mount would otherwise resolve the descriptor to the path the hiding just covered. setpriv drops every capability before the step, because the namespace's root could otherwise unmount the covers and reach the hidden folders again. COMPOSER_ALLOW_SUPERUSER, because Composer turns plugins off for root, and root here is only the namespace's, mapped to the install's own user. LIBMOUNT_FORCE_MOUNT2, because mount otherwise uses the descriptor-based mount calls (fsopen, open_tree, move_mount), which a seccomp filter like Docker's refuses without CAP_SYS_ADMIN outside the namespace while it allows mount(2); it is unset again so the step does not inherit it.
+    // The snapshot, the scratch home and the package cache are opened before anything is hidden and bound back from those descriptors, because they may lie inside a hidden folder; --no-canonicalize, because mount would otherwise resolve the descriptor to the path the hiding just covered. The package cache is bound back read-only, and only for the install, because the commit's Composer plugins could otherwise change packages that later installs reuse. setpriv drops every capability before the step, because the namespace's root could otherwise unmount the covers and reach the hidden folders again; the ready line comes from inside setpriv, so a drop that fails is a sandbox that could not start. COMPOSER_ALLOW_SUPERUSER, because Composer turns plugins off for root, and root here is only the namespace's, mapped to the install's own user. LIBMOUNT_FORCE_MOUNT2, because mount otherwise uses the descriptor-based mount calls (fsopen, open_tree, move_mount), which a seccomp filter like Docker's refuses without CAP_SYS_ADMIN outside the namespace while it allows mount(2); it is unset again so the step does not inherit it.
     private const string SETUP = <<<'SH'
         set -e
         export COMPOSER_ALLOW_SUPERUSER=1 LIBMOUNT_FORCE_MOUNT2=always
@@ -33,12 +33,16 @@ final readonly class ProbeSandbox
         mkdir -p "$snapshot" "$home"
         mount --no-canonicalize --bind /proc/self/fd/3 "$snapshot"
         mount --no-canonicalize --bind /proc/self/fd/4 "$home"
-        if [ -n "$cache" ]; then mkdir -p "$cache"; mount --no-canonicalize --bind /proc/self/fd/5 "$cache"; fi
+        if [ -n "$cache" ]; then
+            mkdir -p "$cache"
+            mount --no-canonicalize --bind /proc/self/fd/5 "$cache"
+            mount -o remount,bind,ro "$cache"
+            export COMPOSER_CACHE_READ_ONLY=1
+        fi
         exec 3<&- 4<&- 5<&-
         cd "$snapshot"
         unset LIBMOUNT_FORCE_MOUNT2
-        echo 'intakt probe sandbox ready' >&2
-        exec setpriv --bounding-set=-all --inh-caps=-all --no-new-privs -- "$@"
+        exec setpriv --bounding-set=-all --inh-caps=-all --no-new-privs -- sh -c 'echo "intakt probe sandbox ready" >&2; exec "$@"' sh "$@"
         SH;
 
     /**
@@ -51,7 +55,7 @@ final readonly class ProbeSandbox
     ) {
     }
 
-    // With the network, because the install fetches the commit's packages.
+    // With the network, because the install fetches the commit's packages, and with the package cache read-only.
     /**
      * @param list<string> $command
      *
@@ -59,9 +63,10 @@ final readonly class ProbeSandbox
      */
     public function around(array $command): array
     {
-        return [...self::NAMESPACES, ...$this->setUpThen($command)];
+        return [...self::NAMESPACES, ...$this->setUpThen($command, $this->cache(), $this->hidden)];
     }
 
+    // Without the package cache, hidden like the other folders, because the probe needs no package and must change none.
     /**
      * @param list<string> $command
      *
@@ -69,7 +74,9 @@ final readonly class ProbeSandbox
      */
     public function offlineAround(array $command): array
     {
-        return [...self::NAMESPACES, self::WITHOUT_NETWORK, ...$this->setUpThen($command)];
+        $cache = $this->cache();
+
+        return [...self::NAMESPACES, self::WITHOUT_NETWORK, ...$this->setUpThen($command, '', '' === $cache ? $this->hidden : [...$this->hidden, $cache])];
     }
 
     public static function started(Process $process): bool
@@ -87,13 +94,19 @@ final readonly class ProbeSandbox
 
     /**
      * @param list<string> $command
+     * @param list<string> $hidden
      *
      * @return list<string>
      */
-    private function setUpThen(array $command): array
+    private function setUpThen(array $command, string $cache, array $hidden): array
+    {
+        return ['sh', '-c', self::SETUP, 'sh', $this->snapshot, $this->home, $cache, ...$hidden, '--', ...$command];
+    }
+
+    private function cache(): string
     {
         $cache = getenv('COMPOSER_CACHE_DIR');
 
-        return ['sh', '-c', self::SETUP, 'sh', $this->snapshot, $this->home, false === $cache ? '' : $cache, ...$this->hidden, '--', ...$command];
+        return false === $cache ? '' : $cache;
     }
 }
