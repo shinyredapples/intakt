@@ -155,7 +155,7 @@ final readonly class GitHubWorkSource implements WorkSource
     }
 
     /**
-     * @param list<QueuedIssue>                                                                                                   $ready
+     * @param list<QueuedIssue>                                                                                                     $ready
      * @param array{reworks: array<int, BranchPullRequest>, all: array{of: array<int, list<int>>, closedBy: array<int, list<int>>}} $pullRequests
      */
     private function pickRanked(string $project, IntakePlan $plan, array $ready, array $pullRequests): WorkPick
