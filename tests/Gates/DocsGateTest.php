@@ -20,6 +20,7 @@ use Intakt\Gates\MarkdownParagraph;
 use Intakt\Gates\MarkdownReader;
 use Intakt\Gates\MarkdownTextLines;
 use Intakt\Gates\UnneededDocsEntries;
+use Symfony\Component\Filesystem\Filesystem;
 use Intakt\Gates\Workspace;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -168,7 +169,7 @@ final class DocsGateTest extends SandboxTestCase
         $findings = $sandbox->gateResult($this->gate())->findings;
 
         self::assertCount(1, $findings);
-        self::assertStringStartsWith('docs/guide/long.md: page of 1502 words, over its ceiling of 1501 words in ratchet/docs.json and the limit of 1500 words per page', $findings[0]);
+        self::assertStringStartsWith('docs/guide/long.md: page of 1502 words, over its ceiling of 1501 words in ratchet/docs/docs/guide/long.md.json and the limit of 1500 words per page', $findings[0]);
     }
 
     public function testAChangedListedParagraphFailsBecauseItsKeyNoLongerMatches(): void
@@ -185,16 +186,16 @@ final class DocsGateTest extends SandboxTestCase
     public function testDeletingTheListFails(): void
     {
         $sandbox = $this->listedTree();
-        unlink($sandbox->root.'/ratchet/docs.json');
+        new Filesystem()->remove($sandbox->root.'/ratchet/docs');
 
-        self::assertSame(['ratchet/docs.json: missing; this list of oversized paragraphs and pages may only shrink, restore it from the target branch'], $sandbox->gateResult($this->gate())->findings);
+        self::assertSame(['ratchet/docs/cleanup.json: missing; this list of oversized paragraphs and pages may only shrink, restore it from the target branch'], $sandbox->gateResult($this->gate())->findings);
     }
 
     public function testAnEmptyListPassesOnDocumentationWithinTheLimits(): void
     {
         $sandbox = $this->emptySandbox();
         $sandbox->write('README.md', "Short documentation.\n");
-        $sandbox->write('ratchet/docs.json', '{"cleanup": "#1", "paragraphs": {}, "pages": {}}');
+        $this->writeList($sandbox, []);
 
         self::assertSame([], $sandbox->gateResult($this->gate())->findings);
     }
@@ -202,7 +203,7 @@ final class DocsGateTest extends SandboxTestCase
     public function testAnEmptyListFailsOnAnOversizedParagraph(): void
     {
         $sandbox = $this->listedTree();
-        $sandbox->write('ratchet/docs.json', '{"cleanup": "#1", "paragraphs": {}, "pages": {}}');
+        $this->writeList($sandbox, []);
 
         $findings = $sandbox->gateResult($this->gate())->findings;
 
@@ -267,75 +268,153 @@ final class DocsGateTest extends SandboxTestCase
         self::assertSame(['README.md is not valid UTF-8'], $sandbox->gateResult($this->gate())->findings);
     }
 
-    public function testANumericPageKeyMakesTheListMalformed(): void
-    {
-        $sandbox = $this->listedTree();
-        $sandbox->write('ratchet/docs.json', '{"cleanup": "#1", "paragraphs": {}, "pages": {"1": 100}}');
-
-        $findings = $sandbox->gateResult($this->gate())->findings;
-
-        self::assertCount(1, $findings);
-        self::assertStringStartsWith('ratchet/docs.json: malformed', $findings[0]);
-    }
-
-    public function testAParagraphKeyWithATrailingNewlineMakesTheListMalformed(): void
-    {
-        $sandbox = $this->listedTree();
-        $sandbox->write('ratchet/docs.json', '{"cleanup": "#1", "paragraphs": {"README.md": {"0123456789abcdef\n": 81}}, "pages": {}}');
-
-        $findings = $sandbox->gateResult($this->gate())->findings;
-
-        self::assertCount(1, $findings);
-        self::assertStringStartsWith('ratchet/docs.json: malformed', $findings[0]);
-    }
-
+    /**
+     * @param array<string, string> $files
+     */
     #[DataProvider('malformedLists')]
-    public function testAMalformedListFailsWithAFindingNotAnError(string $list): void
+    public function testAMalformedListFailsWithAFindingNotAnError(array $files): void
     {
         $sandbox = $this->listedTree();
-        $sandbox->write('ratchet/docs.json', $list);
+
+        foreach ($files as $path => $contents) {
+            $sandbox->write($path, $contents);
+        }
 
         $findings = $sandbox->gateResult($this->gate())->findings;
 
         self::assertCount(1, $findings);
-        self::assertStringStartsWith('ratchet/docs.json: malformed, expected {"cleanup": "#<issue>", "paragraphs": {"<page>.md": {"<16 hex key>": <words>}}, "pages": {"<page>.md": <words>}}', $findings[0]);
+        self::assertStringStartsWith('ratchet/docs/: malformed, expected '.DocsRatchetList::SHAPE, $findings[0]);
     }
 
     /**
-     * @return array<string, array{string}>
+     * @return array<string, array{array<string, string>}>
      */
     public static function malformedLists(): array
     {
-        $paragraphs = '"cleanup": "#1", "paragraphs": {"docs/a.md": {"0123456789abcdef": 90}}';
+        $page = 'ratchet/docs/docs/a.md.json';
 
         return [
-            'not JSON' => ['{"paragraphs":'],
-            'not an object' => ['[1, 2]'],
-            'no pages' => ['{'.$paragraphs.'}'],
-            'an unknown key' => ['{'.$paragraphs.', "pages": {}, "summaries": {}}'],
-            'a numeric page key in paragraphs' => ['{"cleanup": "#1", "paragraphs": {"7": {"0123456789abcdef": 90}}, "pages": {}}'],
-            'a page key that is not Markdown' => ['{"cleanup": "#1", "paragraphs": {}, "pages": {"docs/a.txt": 1600}}'],
-            'a key that is not 16 hex characters' => ['{"cleanup": "#1", "paragraphs": {"docs/a.md": {"0123456789ABCDEF": 90}}, "pages": {}}'],
-            'a count that is not a number' => ['{"cleanup": "#1", "paragraphs": {}, "pages": {"docs/user/a.md": "1600"}}'],
-            'a count of zero' => ['{"cleanup": "#1", "paragraphs": {}, "pages": {"docs/user/a.md": 0}}'],
-            'a page without keys' => ['{"cleanup": "#1", "paragraphs": {"docs/a.md": {}}, "pages": {}}'],
-            'keys that are a list' => ['{"cleanup": "#1", "paragraphs": {"docs/a.md": [90]}, "pages": {}}'],
-            'no cleanup issue' => ['{"paragraphs": {}, "pages": {}}'],
-            'a cleanup issue without its hash' => ['{"cleanup": "4053", "paragraphs": {}, "pages": {}}'],
-            'a cleanup issue that is a number' => ['{"cleanup": 4053, "paragraphs": {}, "pages": {}}'],
-            'a cleanup issue of zero' => ['{"cleanup": "#0", "paragraphs": {}, "pages": {}}'],
+            'a page file that is not JSON' => [[$page => '{"paragraphs":']],
+            'a page file that is a list' => [[$page => '[1, 2]']],
+            'a paragraphs entry that is a list' => [[$page => '{"paragraphs": []}']],
+            'a page file with an unknown key' => [[$page => '{"paragraphs": {}, "summaries": {}}']],
+            'a file that is not a Markdown page' => [['ratchet/docs/docs/a.txt.json' => '{"pages": 1600}']],
+            'a file that is not a JSON file' => [['ratchet/docs/docs/a.md' => '{"pages": 1600}']],
+            'a numeric page name' => [['ratchet/docs/1.json' => '{"pages": 1600}']],
+            'a key that is not 16 hex characters' => [[$page => '{"paragraphs": {"0123456789ABCDEF": 90}}']],
+            'a key with a trailing newline' => [[$page => '{"paragraphs": {"0123456789abcdef\n": 90}}']],
+            'a count that is not a number' => [[$page => '{"pages": "1600"}']],
+            'a count of zero' => [[$page => '{"pages": 0}']],
+            'no cleanup issue' => [['ratchet/docs/cleanup.json' => '{}']],
+            'a cleanup issue without its hash' => [['ratchet/docs/cleanup.json' => '{"cleanup": "4053"}']],
+            'a cleanup issue that is a number' => [['ratchet/docs/cleanup.json' => '{"cleanup": 4053}']],
+            'a cleanup issue of zero' => [['ratchet/docs/cleanup.json' => '{"cleanup": "#0"}']],
+            'a cleanup file with another key' => [['ratchet/docs/cleanup.json' => '{"cleanup": "#1", "pages": 1}']],
         ];
     }
 
-    public function testAJsonListInPlaceOfAnObjectMakesTheListMalformed(): void
+    public function testATreeSplitWithoutItsCleanupFileFailsInsteadOfReadingTheLegacyFile(): void
     {
         $sandbox = $this->listedTree();
-        $sandbox->write('ratchet/docs.json', '{"cleanup": "#1", "paragraphs": {"'.self::LISTED_PAGE.'": {"'.$this->key($this->words(90, 'listed')).'": 90}}, "pages": []}');
+        $sandbox->write('ratchet/docs.json', $this->legacyJson($this->listedParagraph()));
+        unlink($sandbox->root.'/ratchet/docs/cleanup.json');
 
         $findings = $sandbox->gateResult($this->gate())->findings;
 
         self::assertCount(1, $findings);
-        self::assertStringStartsWith('ratchet/docs.json: malformed', $findings[0]);
+        self::assertStringStartsWith('ratchet/docs/: malformed', $findings[0]);
+    }
+
+    public function testALegacyListStillPassesWhileTheTreeHasNoSplitFiles(): void
+    {
+        $sandbox = $this->listedTree();
+        new Filesystem()->remove($sandbox->root.'/ratchet/docs');
+        $sandbox->write('ratchet/docs.json', $this->legacyJson($this->listedParagraph()));
+
+        self::assertSame([], $sandbox->gateResult($this->gate())->findings);
+    }
+
+    public function testAPageFileWithNoEntriesLeftFailsAskingToDeleteIt(): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write('ratchet/docs/README.md.json', '{"paragraphs": {}}');
+
+        self::assertSame(['ratchet/docs/README.md.json: no entries left; delete the file'], $sandbox->gateResult($this->gate())->findings);
+    }
+
+    public function testAPageFileWithOnlyAPageCeilingIsNotEmpty(): void
+    {
+        $sandbox = $this->listedTree(['docs/guide/long.md' => 1501]);
+        $sandbox->write('docs/guide/long.md', $this->page(1501));
+
+        self::assertSame([], $sandbox->gateResult($this->gate())->findings);
+    }
+
+    public function testTwoBranchesThatEachRemoveAKeyOfADifferentPageMergeWithoutConflict(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('docs/architecture/one.md', "# One\n\n".$this->words(90, 'one')."\n\n".$this->words(91, 'uno')."\n");
+        $sandbox->write('docs/architecture/two.md', "# Two\n\n".$this->words(90, 'two')."\n\n".$this->words(91, 'dos')."\n");
+        $this->writeList($sandbox, [
+            'docs/architecture/one.md' => [$this->key($this->words(90, 'one')) => 90, $this->key($this->words(91, 'uno')) => 91],
+            'docs/architecture/two.md' => [$this->key($this->words(90, 'two')) => 90, $this->key($this->words(91, 'dos')) => 91],
+        ]);
+        $sandbox->commitAll('chore: start');
+        $sandbox->git('switch', '--quiet', '--create', 'first');
+        $sandbox->write('docs/architecture/one.md', "# One\n\n".$this->words(90, 'one')."\n");
+        $this->writeList($sandbox, [
+            'docs/architecture/one.md' => [$this->key($this->words(90, 'one')) => 90],
+            'docs/architecture/two.md' => [$this->key($this->words(90, 'two')) => 90, $this->key($this->words(91, 'dos')) => 91],
+        ]);
+        $sandbox->commitAll('docs: shorten the first page');
+        $sandbox->git('switch', '--quiet', 'main');
+        $sandbox->git('switch', '--quiet', '--create', 'second');
+        $sandbox->write('docs/architecture/two.md', "# Two\n\n".$this->words(90, 'two')."\n");
+        $this->writeList($sandbox, [
+            'docs/architecture/one.md' => [$this->key($this->words(90, 'one')) => 90, $this->key($this->words(91, 'uno')) => 91],
+            'docs/architecture/two.md' => [$this->key($this->words(90, 'two')) => 90],
+        ]);
+        $sandbox->commitAll('docs: shorten the second page');
+
+        $merged = $sandbox->git('merge', '--no-edit', 'first');
+
+        self::assertTrue($merged->succeeded(), $merged->output);
+        self::assertSame([], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testATargetBranchSplitWithoutItsCleanupFileFailsAsMalformed(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('ratchet/docs/docs/a.md.json', '{"paragraphs": {}}');
+        $sandbox->write('ratchet/docs.json', $this->legacyJson([]));
+        $sandbox->commitAll('chore: start');
+        $sandbox->git('switch', '--quiet', '--create', 'change');
+        $this->writeListedTree($sandbox);
+        $sandbox->commitAll('feat: add the gate');
+
+        self::assertSame(['ratchet/docs/ on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testAPageFileTheTargetBranchLacksIsRefusedAsGrowth(): void
+    {
+        $sandbox = $this->changeOnAMainWithTheGate();
+        $sandbox->write('docs/architecture/new.md', $this->words(81, 'fresh')."\n");
+        $this->writeList($sandbox, [...$this->listedParagraph(), 'docs/architecture/new.md' => [$this->key($this->words(81, 'fresh')) => 81]]);
+        $sandbox->commitAll('docs: add a page');
+
+        self::assertSame(['ratchet/docs/docs/architecture/new.md.json is not on the target branch\'s list; the list may only shrink, so bring the page within the limits instead of listing it'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testANewKeyInAFileTheTargetBranchHasIsRefusedNamingThatFile(): void
+    {
+        $sandbox = $this->changeOnAMainWithTheGate();
+        $sandbox->write(self::LISTED_PAGE, "# Long\n\n".$this->words(90, 'listed')."\n\n".$this->words(85, 'more')."\n");
+        $this->writeList($sandbox, [self::LISTED_PAGE => [$this->key($this->words(90, 'listed')) => 90, $this->key($this->words(85, 'more')) => 85]]);
+        $sandbox->commitAll('docs: add a paragraph');
+
+        self::assertSame(['ratchet/docs/'.self::LISTED_PAGE.'.json: paragraph '.$this->key($this->words(85, 'more')).' of '.self::LISTED_PAGE.' is not on the target branch\'s list; the list may only shrink, so bring the paragraph within 80 words instead'], $sandbox->gateResult($this->gate(), 'main')->findings);
     }
 
     public function testACopyOfAListedParagraphOnTheSamePageFails(): void
@@ -349,15 +428,15 @@ final class DocsGateTest extends SandboxTestCase
     public function testAnUnreadableListOnTheTargetBranchFails(): void
     {
         $sandbox = $this->changeOnAMainWithTheGate();
-        $blob = trim($sandbox->git('rev-parse', 'main:ratchet/docs.json')->output);
+        $blob = trim($sandbox->git('rev-parse', 'main:ratchet/docs/'.self::LISTED_PAGE.'.json')->output);
         unlink($sandbox->root.'/.git/objects/'.substr($blob, 0, 2).'/'.substr($blob, 2));
         $sandbox->write('docs/architecture/new.md', $this->words(81, 'fresh')."\n");
-        $sandbox->write('ratchet/docs.json', $this->listJson([...$this->listedParagraph(), 'docs/architecture/new.md' => [$this->key($this->words(81, 'fresh')) => 81]]));
+        $this->writeList($sandbox, [...$this->listedParagraph(), 'docs/architecture/new.md' => [$this->key($this->words(81, 'fresh')) => 81]]);
 
         $findings = $sandbox->gateResult($this->gate(), 'main')->findings;
 
         self::assertCount(1, $findings);
-        self::assertStringStartsWith('ratchet/docs.json on the target branch: unreadable', $findings[0]);
+        self::assertStringStartsWith('ratchet/docs/ on the target branch: unreadable', $findings[0]);
     }
 
     public function testAListedKeyOfOnlyDigitsIsRead(): void
@@ -375,7 +454,7 @@ final class DocsGateTest extends SandboxTestCase
 
         $findings = $sandbox->gateResult($this->gate(), 'main')->findings;
 
-        self::assertSame(['ratchet/docs.json: page docs/architecture/gone.md no longer exists; remove its entry'], $findings);
+        self::assertSame(['ratchet/docs/docs/architecture/gone.md.json: page docs/architecture/gone.md no longer exists; remove its entry'], $findings);
     }
 
     public function testALooseCeilingFailsWhileTheTargetBranchHasNoGate(): void
@@ -384,32 +463,32 @@ final class DocsGateTest extends SandboxTestCase
 
         $findings = $sandbox->gateResult($this->gate(), 'main')->findings;
 
-        self::assertSame(['ratchet/docs.json: page docs/guide/long.md lists 1600 words but has 1501; lower it to 1501'], $findings);
+        self::assertSame(['ratchet/docs/docs/guide/long.md.json: page docs/guide/long.md lists 1600 words but has 1501; lower it to 1501'], $findings);
     }
 
     public function testAKeyWhoseParagraphIsWithinTheLimitFails(): void
     {
         $sandbox = $this->listedTree();
         $sandbox->write('docs/architecture/short.md', $this->words(10, 'short')."\n");
-        $sandbox->write('ratchet/docs.json', $this->listJson([...$this->listedParagraph(), 'docs/architecture/short.md' => [$this->key($this->words(10, 'short')) => 10]]));
+        $this->writeList($sandbox, [...$this->listedParagraph(), 'docs/architecture/short.md' => [$this->key($this->words(10, 'short')) => 10]]);
 
-        self::assertSame(['ratchet/docs.json: paragraph '.$this->key($this->words(10, 'short')).' of docs/architecture/short.md has 10 words, within the limit of 80; remove its key'], $sandbox->gateResult($this->gate())->findings);
+        self::assertSame(['ratchet/docs/docs/architecture/short.md.json: paragraph '.$this->key($this->words(10, 'short')).' of docs/architecture/short.md has 10 words, within the limit of 80; remove its key'], $sandbox->gateResult($this->gate())->findings);
     }
 
     public function testALooseParagraphCeilingFails(): void
     {
         $sandbox = $this->listedTree();
-        $sandbox->write('ratchet/docs.json', $this->listJson([self::LISTED_PAGE => [$this->key($this->words(90, 'listed')) => 95]]));
+        $this->writeList($sandbox, [self::LISTED_PAGE => [$this->key($this->words(90, 'listed')) => 95]]);
 
-        self::assertSame(['ratchet/docs.json: paragraph '.$this->key($this->words(90, 'listed')).' of '.self::LISTED_PAGE.' lists 95 words but has 90; lower it to 90'], $sandbox->gateResult($this->gate())->findings);
+        self::assertSame(['ratchet/docs/'.self::LISTED_PAGE.'.json: paragraph '.$this->key($this->words(90, 'listed')).' of '.self::LISTED_PAGE.' lists 95 words but has 90; lower it to 90'], $sandbox->gateResult($this->gate())->findings);
     }
 
     public function testAParagraphCeilingBelowItsWordsFails(): void
     {
         $sandbox = $this->listedTree();
-        $sandbox->write('ratchet/docs.json', $this->listJson([self::LISTED_PAGE => [$this->key($this->words(90, 'listed')) => 85]]));
+        $this->writeList($sandbox, [self::LISTED_PAGE => [$this->key($this->words(90, 'listed')) => 85]]);
 
-        self::assertSame([self::LISTED_PAGE.':3: paragraph of 90 words, over its ceiling of 85 words in ratchet/docs.json and the limit of 80 words per paragraph; split it or cut words to at most 85'], $sandbox->gateResult($this->gate())->findings);
+        self::assertSame([self::LISTED_PAGE.':3: paragraph of 90 words, over its ceiling of 85 words in ratchet/docs/'.self::LISTED_PAGE.'.json and the limit of 80 words per paragraph; split it or cut words to at most 85'], $sandbox->gateResult($this->gate())->findings);
     }
 
     public function testAPageEntryWithinThePageLimitFails(): void
@@ -417,7 +496,7 @@ final class DocsGateTest extends SandboxTestCase
         $sandbox = $this->listedTree(['docs/guide/short.md' => 1600]);
         $sandbox->write('docs/guide/short.md', "Two words.\n");
 
-        self::assertSame(['ratchet/docs.json: page docs/guide/short.md has 2 words, within the limit of 1500; remove its entry'], $sandbox->gateResult($this->gate())->findings);
+        self::assertSame(['ratchet/docs/docs/guide/short.md.json: page docs/guide/short.md has 2 words, within the limit of 1500; remove its entry'], $sandbox->gateResult($this->gate())->findings);
     }
 
     public function testAPageEntryWithoutAPageLimitFails(): void
@@ -425,34 +504,34 @@ final class DocsGateTest extends SandboxTestCase
         $sandbox = $this->listedTree(['docs/architecture/big.md' => 2251]);
         $sandbox->write('docs/architecture/big.md', $this->page(2251));
 
-        self::assertSame(['ratchet/docs.json: page docs/architecture/big.md has no page limit (only pages under docs/user/ and docs/guide/ do); remove its entry'], $sandbox->gateResult($this->gate())->findings);
+        self::assertSame(['ratchet/docs/docs/architecture/big.md.json: page docs/architecture/big.md has no page limit (only pages under docs/user/ and docs/guide/ do); remove its entry'], $sandbox->gateResult($this->gate())->findings);
     }
 
     public function testAListThatGrewAgainstTheTargetBranchFails(): void
     {
         $sandbox = $this->changeOnAMainWithTheGate();
         $sandbox->write('docs/architecture/new.md', $this->words(81, 'fresh')."\n");
-        $sandbox->write('ratchet/docs.json', $this->listJson([...$this->listedParagraph(), 'docs/architecture/new.md' => [$this->key($this->words(81, 'fresh')) => 81]]));
+        $this->writeList($sandbox, [...$this->listedParagraph(), 'docs/architecture/new.md' => [$this->key($this->words(81, 'fresh')) => 81]]);
         $sandbox->commitAll('docs: add a page');
 
-        self::assertSame(['ratchet/docs.json: paragraph '.$this->key($this->words(81, 'fresh')).' of docs/architecture/new.md is not on the target branch\'s list; the list may only shrink, so bring the paragraph within 80 words instead'], $sandbox->gateResult($this->gate(), 'main')->findings);
+        self::assertSame(['ratchet/docs/docs/architecture/new.md.json is not on the target branch\'s list; the list may only shrink, so bring the page within the limits instead of listing it'], $sandbox->gateResult($this->gate(), 'main')->findings);
     }
 
     public function testARaisedPageCeilingAgainstTheTargetBranchFails(): void
     {
         $sandbox = $this->changeOnAMainWithTheGate(['docs/guide/long.md' => 1501]);
         $sandbox->write('docs/guide/long.md', $this->page(1501)."\nMore.\n");
-        $sandbox->write('ratchet/docs.json', $this->listJson($this->listedParagraph(), ['docs/guide/long.md' => 1502]));
+        $this->writeList($sandbox, $this->listedParagraph(), ['docs/guide/long.md' => 1502]);
         $sandbox->commitAll('docs: grow the page');
 
-        self::assertSame(['ratchet/docs.json: page docs/guide/long.md rose from 1501 to 1502 words; the list may only shrink, so cut the page to at most 1501 words instead'], $sandbox->gateResult($this->gate(), 'main')->findings);
+        self::assertSame(['ratchet/docs/docs/guide/long.md.json: page docs/guide/long.md rose from 1501 to 1502 words; the list may only shrink, so cut the page to at most 1501 words instead'], $sandbox->gateResult($this->gate(), 'main')->findings);
     }
 
     public function testAListThatShrankAgainstTheTargetBranchPasses(): void
     {
         $sandbox = $this->changeOnAMainWithTheGate(['docs/guide/long.md' => 1501]);
         $sandbox->write('docs/guide/long.md', $this->page(1500));
-        $sandbox->write('ratchet/docs.json', $this->listJson($this->listedParagraph()));
+        $this->writeList($sandbox, $this->listedParagraph());
         $sandbox->commitAll('docs: shorten the page');
 
         self::assertSame([], $sandbox->gateResult($this->gate(), 'main')->findings);
@@ -461,10 +540,10 @@ final class DocsGateTest extends SandboxTestCase
     public function testAnotherCleanupIssueAgainstTheTargetBranchFails(): void
     {
         $sandbox = $this->changeOnAMainWithTheGate();
-        $sandbox->write('ratchet/docs.json', str_replace('"#1"', '"#2"', $this->listJson($this->listedParagraph())));
+        $this->writeList($sandbox, $this->listedParagraph(), [], '#2');
         $sandbox->commitAll('chore: swap the cleanup issue');
 
-        self::assertSame(['ratchet/docs.json: the cleanup issue changed from #1 to #2; the list may only shrink, so keep #1'], $sandbox->gateResult($this->gate(), 'main')->findings);
+        self::assertSame(['ratchet/docs/cleanup.json: the cleanup issue changed from #1 to #2; the list may only shrink, so keep #1'], $sandbox->gateResult($this->gate(), 'main')->findings);
     }
 
     public function testAMalformedListOnTheTargetBranchFails(): void
@@ -510,7 +589,7 @@ final class DocsGateTest extends SandboxTestCase
     {
         $sandbox->write('README.md', "# Shop\n\nA short readme.\n");
         $sandbox->write(self::LISTED_PAGE, "# Long\n\n".$this->words(90, 'listed')."\n");
-        $sandbox->write('ratchet/docs.json', $this->listJson($this->listedParagraph(), $pages));
+        $this->writeList($sandbox, $this->listedParagraph(), $pages);
     }
 
     /**
@@ -526,7 +605,7 @@ final class DocsGateTest extends SandboxTestCase
         $sandbox->git('switch', '--quiet', '--create', 'change');
         $this->writeListedTree($sandbox);
         $sandbox->write('docs/guide/long.md', $this->page(1501));
-        $sandbox->write('ratchet/docs.json', $this->listJson([...$this->listedParagraph(), ...$paragraphs], ['docs/guide/long.md' => 1501, ...$pages]));
+        $this->writeList($sandbox, [...$this->listedParagraph(), ...$paragraphs], ['docs/guide/long.md' => 1501, ...$pages]);
         $sandbox->commitAll('feat: add the docs gate');
 
         return $sandbox;
@@ -563,9 +642,32 @@ final class DocsGateTest extends SandboxTestCase
      * @param array<string, array<string, int>> $paragraphs
      * @param array<string, int>                $pages
      */
-    private function listJson(array $paragraphs, array $pages = []): string
+    private function writeList(Sandbox $sandbox, array $paragraphs, array $pages = [], string $cleanup = '#1'): void
     {
-        return json_encode(['cleanup' => '#1', 'paragraphs' => (object) $paragraphs, 'pages' => (object) $pages], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        new Filesystem()->remove([$sandbox->root.'/ratchet/docs', $sandbox->root.'/ratchet/docs.json']);
+        $sandbox->write('ratchet/docs/cleanup.json', json_encode(['cleanup' => $cleanup], JSON_THROW_ON_ERROR));
+
+        foreach (array_unique([...array_keys($paragraphs), ...array_keys($pages)]) as $page) {
+            $entries = [];
+
+            if (isset($paragraphs[$page])) {
+                $entries['paragraphs'] = (object) $paragraphs[$page];
+            }
+
+            if (isset($pages[$page])) {
+                $entries['pages'] = $pages[$page];
+            }
+
+            $sandbox->write('ratchet/docs/'.$page.'.json', json_encode($entries, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+        }
+    }
+
+    /**
+     * @param array<string, array<string, int>> $paragraphs
+     */
+    private function legacyJson(array $paragraphs): string
+    {
+        return json_encode(['cleanup' => '#1', 'paragraphs' => (object) $paragraphs, 'pages' => (object) []], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
     }
 
     private function key(string $text): string

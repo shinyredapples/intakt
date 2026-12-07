@@ -11,7 +11,7 @@ final readonly class DocsListGrowth
      */
     public function between(DocsRatchetList $base, DocsRatchetList $head): array
     {
-        return [...$this->cleanupChange($base, $head), ...$this->paragraphGrowth($base, $head), ...$this->pageGrowth($base, $head)];
+        return [...$this->cleanupChange($base, $head), ...$this->newFiles($base, $head), ...$this->paragraphGrowth($base, $head), ...$this->pageGrowth($base, $head)];
     }
 
     // Because only deleting entries and lowering counts is a shrink (docs/design/04-constraints.md), another cleanup issue is a change the list may not make.
@@ -24,7 +24,24 @@ final readonly class DocsListGrowth
             return [];
         }
 
-        return [DocsRatchetList::PATH.': the cleanup issue changed from '.$base->cleanup.' to '.$head->cleanup.'; the list may only shrink, so keep '.$base->cleanup];
+        return [$head->cleanupFile().': the cleanup issue changed from '.$base->cleanup.' to '.$head->cleanup.'; the list may only shrink, so keep '.$base->cleanup];
+    }
+
+    // Because a page the target branch does not list is growth, a new file is refused like a new key (a renamed page is for now a deleted file and a new one).
+    /**
+     * @return list<string>
+     */
+    private function newFiles(DocsRatchetList $base, DocsRatchetList $head): array
+    {
+        $findings = [];
+
+        foreach (array_unique([...array_keys($head->paragraphs), ...array_keys($head->pages)]) as $page) {
+            if (!$base->listsPage($page)) {
+                $findings[] = $head->fileOf($page).' is not on the target branch\'s list; the list may only shrink, so bring the page within the limits instead of listing it';
+            }
+        }
+
+        return $findings;
     }
 
     /**
@@ -35,8 +52,13 @@ final readonly class DocsListGrowth
         $findings = [];
 
         foreach ($head->paragraphs as $path => $keys) {
+            // Because a new file is already refused as a whole, its keys add no second finding.
+            if (!$base->listsPage($path)) {
+                continue;
+            }
+
             foreach ($keys as $key => $words) {
-                $entry = DocsRatchetList::PATH.': paragraph '.$key.' of '.$path;
+                $entry = $head->fileOf($path).': paragraph '.$key.' of '.$path;
                 $before = $base->paragraphCeiling($path, (string) $key);
 
                 if (null === $before) {
@@ -58,7 +80,11 @@ final readonly class DocsListGrowth
         $findings = [];
 
         foreach ($head->pages as $path => $words) {
-            $entry = DocsRatchetList::PATH.': page '.$path;
+            if (!$base->listsPage($path)) {
+                continue;
+            }
+
+            $entry = $head->fileOf($path).': page '.$path;
             $before = $base->pageCeiling($path);
 
             if (null === $before) {
