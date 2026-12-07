@@ -30,6 +30,11 @@ final class AccountWindowsOnAClock implements AccountCooldowns
     private array $limitedUntil = [];
 
     /**
+     * @var array<string, DateTimeImmutable>
+     */
+    private array $limitedSince = [];
+
+    /**
      * @param array<string, list<string>> $accounts
      */
     public function __construct(private readonly ClockInterface $clock, private readonly array $accounts)
@@ -48,6 +53,7 @@ final class AccountWindowsOnAClock implements AccountCooldowns
     {
         if ($this->startWindow($account, $resetInSeconds)) {
             $this->limitedUntil[$account->key()] = $this->ends[$account->key()];
+            $this->limitedSince[$account->key()] = $this->clock->now();
         }
     }
 
@@ -85,19 +91,20 @@ final class AccountWindowsOnAClock implements AccountCooldowns
     }
 
     #[Override]
-    public function isLimited(Account $account): bool
+    public function isLimited(Account $account, DateTimeImmutable $readAt): bool
     {
         $until = $this->limitedUntil[$account->key()] ?? null;
+        $since = $this->limitedSince[$account->key()] ?? null;
 
-        return null !== $until && $until > $this->clock->now() && !$this->isRejected($account);
+        return null !== $until && $until > $this->clock->now() && null !== $since && $since <= $readAt && !$this->isRejected($account);
     }
 
     #[Override]
-    public function isEveryAccountLimited(Provider $provider): bool
+    public function isEveryAccountLimited(Provider $provider, DateTimeImmutable $readAt): bool
     {
         $names = $this->accounts[$provider->value] ?? [];
 
-        return [] !== $names && array_all($names, fn (string $name): bool => $this->isLimited(new Account($provider, $name)));
+        return [] !== $names && array_all($names, fn (string $name): bool => $this->isLimited(new Account($provider, $name), $readAt));
     }
 
     #[Override]

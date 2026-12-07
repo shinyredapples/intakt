@@ -73,6 +73,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
+use Symfony\Component\Clock\MockClock;
 use Symfony\AI\Agent\MessageStore\InMemoryMessageStore;
 use Symfony\AI\Platform\Exception\RateLimitExceededException;
 use Symfony\AI\Platform\PlatformInterface;
@@ -250,7 +251,7 @@ final class RankedReviewOnStoredReadingsTest extends KernelTestCase
         $platforms = [Account::DEFAULT => $default ?? $this->answering(Account::DEFAULT), 'team' => $this->answering('team')];
         $picks = new LedgerAccountPicks($this->fixture->ledger(), $this->fixture->ledgerPayloads(), StoredSerializerFactory::create(), new NullLogger());
         $accounts = new AccountFailoverPlatform(Provider::ClaudeCode, $platforms, $cooldowns, $clock, new NullLogger(), new NoPinnedProviderCooldowns(), $this->ranking, $picks);
-        $tiers = new TierPlatform($resolver, new ServiceLocator([Provider::ClaudeCode->value => static fn (): PlatformInterface => $accounts]), $cooldowns, new NullLogger());
+        $tiers = new TierPlatform($resolver, new ServiceLocator([Provider::ClaudeCode->value => static fn (): PlatformInterface => $accounts]), $cooldowns, new NullLogger(), new MockClock());
         $reviewer = new ReviewerAgent(RemembersNothing::prompt(), new ReviewerToolboxFactory()->create(...), new ReviewerRuns(new InMemoryMessageStore(), new StreamingFallbacks(new InMemoryLedger(), new NullLogger()), new LiveProgress(new RecordedRoundUpdates()), new ReviewerStopping(new StopRequests(new InMemoryLedger(), new LedgerPayloads(StoredSerializerFactory::create())))));
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 3);
         $servers = self::createStub(ReviewServerAccesses::class);

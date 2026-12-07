@@ -51,13 +51,13 @@ final readonly class NoCooldowns implements AccountCooldowns
     }
 
     #[Override]
-    public function isLimited(Account $account): bool
+    public function isLimited(Account $account, DateTimeImmutable $readAt): bool
     {
         return false;
     }
 
     #[Override]
-    public function isEveryAccountLimited(Provider $provider): bool
+    public function isEveryAccountLimited(Provider $provider, DateTimeImmutable $readAt): bool
     {
         return false;
     }

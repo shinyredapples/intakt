@@ -9,6 +9,7 @@ use Intakt\Core\Ai\Contract\PinnedProvider;
 use Intakt\Core\Ai\Contract\PinnedProviderCooldownNotSaved;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Infrastructure\PinnedProviderCooldownWindows;
+use Intakt\Core\Ai\Infrastructure\PinnedWindow;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -27,6 +28,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(Account::class)]
 #[UsesClass(Provider::class)]
 #[UsesClass(PinnedProvider::class)]
+#[UsesClass(PinnedWindow::class)]
 final class PinnedProviderCooldownWindowsTest extends TestCase
 {
     private ArrayAdapter $pool;
@@ -37,6 +39,73 @@ final class PinnedProviderCooldownWindowsTest extends TestCase
     public function testAPinnedProviderThatWasNeverCooledDownIsUsable(): void
     {
         self::assertFalse($this->cooldowns()->isCoolingDown($this->deepinfra()));
+    }
+
+    public function testAPinSavedBeforeAWaitReadCoolsDownSinceThatRead(): void
+    {
+        $cooldowns = $this->cooldowns();
+        $cooldowns->coolDown($this->deepinfra(), 60);
+        $readAt = $this->clock->now();
+        $this->clock->sleep(1);
+
+        self::assertTrue($cooldowns->isCoolingDownSince($this->deepinfra(), $readAt));
+    }
+
+    public function testAPinSavedAfterAWaitReadDoesNotCoolDownSinceThatRead(): void
+    {
+        $cooldowns = $this->cooldowns();
+        $readAt = $this->clock->now();
+        $this->clock->sleep(1);
+
+        $cooldowns->coolDown($this->deepinfra(), 60);
+
+        self::assertSame([true, false], [$cooldowns->isCoolingDown($this->deepinfra()), $cooldowns->isCoolingDownSince($this->deepinfra(), $readAt)]);
+    }
+
+    public function testAPinExtendedAfterAWaitReadDoesNotCoolDownSinceThatRead(): void
+    {
+        $cooldowns = $this->cooldowns();
+        $cooldowns->coolDown($this->deepinfra(), 30);
+        $readAt = $this->clock->now();
+        $this->clock->sleep(1);
+
+        $cooldowns->coolDown($this->deepinfra(), 60);
+
+        self::assertFalse($cooldowns->isCoolingDownSince($this->deepinfra(), $readAt));
+    }
+
+    public function testAPinKeptAgainstAShorterLaterWindowStillCoolsDownSinceAReadBetweenThem(): void
+    {
+        $cooldowns = $this->cooldowns();
+        $cooldowns->coolDown($this->deepinfra(), 60);
+        $readAt = $this->clock->now();
+        $this->clock->sleep(1);
+
+        $cooldowns->coolDown($this->deepinfra(), 10);
+
+        self::assertTrue($cooldowns->isCoolingDownSince($this->deepinfra(), $readAt));
+    }
+
+    public function testAPinThatHasEndedDoesNotCoolDownSinceAnEarlierRead(): void
+    {
+        $cooldowns = $this->cooldowns();
+        $cooldowns->coolDown($this->deepinfra(), 2);
+        $readAt = $this->clock->now();
+        $this->clock->sleep(2);
+
+        self::assertFalse($cooldowns->isCoolingDownSince($this->deepinfra(), $readAt));
+    }
+
+    // An end saved as a bare instant before windows carried their save instant still holds the provider, but never explains a wait.
+    public function testAPinSavedWithoutItsSaveInstantHoldsTheProviderButNeverCoolsDownSinceARead(): void
+    {
+        $key = 'pinned-provider-cooldown-'.hash('xxh128', $this->deepinfra()->key());
+        $this->pool->save($this->pool->getItem($key)->set($this->clock->now()->modify('+60 seconds')));
+        $this->clock->sleep(1);
+
+        $cooldowns = $this->cooldowns();
+
+        self::assertSame([true, false], [$cooldowns->isCoolingDown($this->deepinfra()), $cooldowns->isCoolingDownSince($this->deepinfra(), $this->clock->now())]);
     }
 
     public function testThePinsWaitIsRoundedUpToAWholeSecondAndIsZeroOnceItsWindowHasEnded(): void

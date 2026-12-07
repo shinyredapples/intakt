@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Ai\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AgentSession;
@@ -113,11 +114,11 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     }
 
     // Asked after a wait read, so a tier can tell a rate limit from an outage; every account must be limited for the model, and an account that is free, rejected its key or cools for anything else reads as not limited, so an unsure read ends as an outage (issue #4437).
-    public function isEveryAccountLimited(string|Model $model): bool
+    public function isEveryAccountLimited(string|Model $model, DateTimeImmutable $readAt): bool
     {
         $routerProvider = $this->modelWaits->routerProviderOf($model);
 
-        return array_all(array_keys($this->platforms), fn (string $name): bool => $this->isLimitedFor(new Account($this->provider, $name), $routerProvider));
+        return array_all(array_keys($this->platforms), fn (string $name): bool => $this->isLimitedFor(new Account($this->provider, $name), $routerProvider, $readAt));
     }
 
     #[Override]
@@ -127,9 +128,9 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     }
 
     // A cooling pin counts as limited for the model it pins, because only a pinned router provider's 429 cools a pin (AccountPlatform::coolDownLimited()); the account is read before the pin, so a pin still cooling after the account was found free outlasted any other window and is the cause left, while a pin read first could end before an outage window that a later read then misses.
-    private function isLimitedFor(Account $account, ?string $routerProvider): bool
+    private function isLimitedFor(Account $account, ?string $routerProvider, DateTimeImmutable $readAt): bool
     {
-        if ($this->cooldowns->isLimited($account)) {
+        if ($this->cooldowns->isLimited($account, $readAt)) {
             return true;
         }
 
@@ -137,7 +138,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
             return false;
         }
 
-        return $this->pinnedCooldowns->isCoolingDown(new PinnedProvider($account, $routerProvider));
+        return $this->pinnedCooldowns->isCoolingDownSince(new PinnedProvider($account, $routerProvider), $readAt);
     }
 
     /**

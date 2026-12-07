@@ -581,8 +581,19 @@ final class AccountCooldownWindowsTest extends TestCase
 
         $cooldowns->coolDownLimited($this->default(), 300);
 
-        self::assertTrue($cooldowns->isLimited($this->default()));
+        self::assertTrue($cooldowns->isLimited($this->default(), $this->now()));
         self::assertEqualsWithDelta(300, $this->secondsUntilFree($this->default()), 1);
+    }
+
+    // A wait read a second before the limit was saved could not have seen its window, so the limit never explains that wait.
+    public function testALimitSavedAfterTheWaitWasReadDoesNotReadAsLimitedForThatRead(): void
+    {
+        $cooldowns = $this->cooldowns();
+        $readAt = $this->now()->modify('-1 second');
+
+        $cooldowns->coolDownLimited($this->default(), 300);
+
+        self::assertSame([true, false], [$cooldowns->isCoolingDown($this->default()), $cooldowns->isLimited($this->default(), $readAt)]);
     }
 
     public function testAnAccountWaitingForItsPlansResetReadsAsLimited(): void
@@ -591,7 +602,7 @@ final class AccountCooldownWindowsTest extends TestCase
 
         $cooldowns->coolDownUntilPlanResets($this->default());
 
-        self::assertTrue($cooldowns->isLimited($this->default()));
+        self::assertTrue($cooldowns->isLimited($this->default(), $this->now()));
     }
 
     public function testAnAccountCooledForAFailureDoesNotReadAsLimited(): void
@@ -601,12 +612,12 @@ final class AccountCooldownWindowsTest extends TestCase
         $cooldowns->coolDown($this->default(), null);
 
         self::assertTrue($cooldowns->isCoolingDown($this->default()));
-        self::assertFalse($cooldowns->isLimited($this->default()));
+        self::assertFalse($cooldowns->isLimited($this->default(), $this->now()));
     }
 
     public function testAFreeAccountDoesNotReadAsLimited(): void
     {
-        self::assertFalse($this->cooldowns()->isLimited($this->default()));
+        self::assertFalse($this->cooldowns()->isLimited($this->default(), $this->now()));
     }
 
     public function testARejectedKeyDoesNotReadAsLimited(): void
@@ -615,7 +626,7 @@ final class AccountCooldownWindowsTest extends TestCase
 
         $cooldowns->coolDownRejected($this->default());
 
-        self::assertFalse($cooldowns->isLimited($this->default()));
+        self::assertFalse($cooldowns->isLimited($this->default(), $this->now()));
     }
 
     public function testAKeyRejectedWhileALimitRunsNoLongerReadsAsLimited(): void
@@ -625,7 +636,7 @@ final class AccountCooldownWindowsTest extends TestCase
 
         $cooldowns->coolDownRejected($this->default());
 
-        self::assertFalse($cooldowns->isLimited($this->default()));
+        self::assertFalse($cooldowns->isLimited($this->default(), $this->now()));
     }
 
     public function testALimitRefusedBesideARunningFailureWindowDoesNotReadAsLimited(): void
@@ -635,7 +646,7 @@ final class AccountCooldownWindowsTest extends TestCase
 
         $cooldowns->coolDownLimited($this->default(), 300);
 
-        self::assertFalse($cooldowns->isLimited($this->default()));
+        self::assertFalse($cooldowns->isLimited($this->default(), $this->now()));
         self::assertEqualsWithDelta(60, $this->secondsUntilFree($this->default()), 1);
     }
 
@@ -646,7 +657,7 @@ final class AccountCooldownWindowsTest extends TestCase
 
         $cooldowns->coolDown($this->default(), null);
 
-        self::assertFalse($cooldowns->isLimited($this->default()));
+        self::assertFalse($cooldowns->isLimited($this->default(), $this->now()));
         self::assertEqualsWithDelta(300, $this->secondsUntilFree($this->default()), 1);
     }
 
@@ -657,7 +668,7 @@ final class AccountCooldownWindowsTest extends TestCase
         $cooldowns->coolDownLimited($this->default(), 300);
         $cooldowns->coolDownLimited($this->team(), 300);
 
-        self::assertTrue($cooldowns->isEveryAccountLimited(Provider::Anthropic));
+        self::assertTrue($cooldowns->isEveryAccountLimited(Provider::Anthropic, $this->now()));
     }
 
     public function testAProviderWhoseEveryAccountFailedDoesNotReadAsEveryAccountLimited(): void
@@ -667,7 +678,7 @@ final class AccountCooldownWindowsTest extends TestCase
         $cooldowns->coolDown($this->default(), null);
         $cooldowns->coolDown($this->team(), null);
 
-        self::assertFalse($cooldowns->isEveryAccountLimited(Provider::Anthropic));
+        self::assertFalse($cooldowns->isEveryAccountLimited(Provider::Anthropic, $this->now()));
     }
 
     public function testAProviderWithOneLimitedAndOneFailedAccountDoesNotReadAsEveryAccountLimited(): void
@@ -677,7 +688,7 @@ final class AccountCooldownWindowsTest extends TestCase
         $cooldowns->coolDownLimited($this->default(), 300);
         $cooldowns->coolDown($this->team(), null);
 
-        self::assertFalse($cooldowns->isEveryAccountLimited(Provider::Anthropic));
+        self::assertFalse($cooldowns->isEveryAccountLimited(Provider::Anthropic, $this->now()));
     }
 
     public function testAProviderWithOneLimitedAndOneFreeAccountDoesNotReadAsEveryAccountLimited(): void
@@ -686,12 +697,12 @@ final class AccountCooldownWindowsTest extends TestCase
 
         $cooldowns->coolDownLimited($this->default(), 300);
 
-        self::assertFalse($cooldowns->isEveryAccountLimited(Provider::Anthropic));
+        self::assertFalse($cooldowns->isEveryAccountLimited(Provider::Anthropic, $this->now()));
     }
 
     public function testAProviderWithoutAccountsDoesNotReadAsEveryAccountLimited(): void
     {
-        self::assertFalse($this->cooldowns()->isEveryAccountLimited(Provider::ClaudeCode));
+        self::assertFalse($this->cooldowns()->isEveryAccountLimited(Provider::ClaudeCode, $this->now()));
     }
 
     // Forced order: the cache saves the window and refuses only the limit mark, so the window stays and the cause is unknown.
@@ -702,7 +713,7 @@ final class AccountCooldownWindowsTest extends TestCase
 
         $cooldowns->coolDownLimited($this->default(), 300);
 
-        self::assertSame([true, false], [$cooldowns->isCoolingDown($this->default()), $cooldowns->isLimited($this->default())]);
+        self::assertSame([true, false], [$cooldowns->isCoolingDown($this->default()), $cooldowns->isLimited($this->default(), $this->now())]);
         self::assertSame([LedgerEventKind::AccountCooledDown], $this->ledger->kinds());
         self::assertSame(['The limit mark of account {account} could not be saved.'], array_column($logger->cleanLogs(), 1));
     }
@@ -717,7 +728,7 @@ final class AccountCooldownWindowsTest extends TestCase
 
         $cooldowns->coolDown($this->default(), null);
 
-        self::assertSame([true, false], [$cooldowns->isCoolingDown($this->default()), $cooldowns->isLimited($this->default())]);
+        self::assertSame([true, false], [$cooldowns->isCoolingDown($this->default()), $cooldowns->isLimited($this->default(), $this->now())]);
     }
 
     // Forced order: the cache refuses the rejection's marker, so the rejection must still end the limit's mark on its own.
@@ -730,7 +741,7 @@ final class AccountCooldownWindowsTest extends TestCase
 
         $cooldowns->coolDownRejected($this->default());
 
-        self::assertSame([true, false, false], [$cooldowns->isCoolingDown($this->default()), $cooldowns->isRejected($this->default()), $cooldowns->isLimited($this->default())]);
+        self::assertSame([true, false, false], [$cooldowns->isCoolingDown($this->default()), $cooldowns->isRejected($this->default()), $cooldowns->isLimited($this->default(), $this->now())]);
     }
 
     // Forced order: the cache refuses every write of the limit mark, so only the unsure mark under its own key can end it.
@@ -745,7 +756,7 @@ final class AccountCooldownWindowsTest extends TestCase
 
         $cooldowns->coolDown($this->default(), null);
 
-        self::assertSame([true, false, []], [$cooldowns->isCoolingDown($this->default()), $cooldowns->isLimited($this->default()), $logger->cleanLogs()]);
+        self::assertSame([true, false, []], [$cooldowns->isCoolingDown($this->default()), $cooldowns->isLimited($this->default(), $this->now()), $logger->cleanLogs()]);
     }
 
     // Forced order: the cache refuses to delete the limit mark, so the failure leaves an unsure mark that outlives its window; everything else is cleared as if the window had ended, and the next limit's new window must delete the unsure mark again.
@@ -759,7 +770,7 @@ final class AccountCooldownWindowsTest extends TestCase
 
         $cooldowns->coolDownLimited($this->default(), 300);
 
-        self::assertTrue($cooldowns->isLimited($this->default()));
+        self::assertTrue($cooldowns->isLimited($this->default(), $this->now()));
     }
 
     // Forced order: the cache refuses both the deletion of the limit mark and the unsure mark, which is the one case left, so it is logged as an error.
@@ -813,6 +824,12 @@ final class AccountCooldownWindowsTest extends TestCase
     private function cooldowns(): AccountCooldownWindows
     {
         return $this->cooldownsAt(new NativeClock());
+    }
+
+    // The instant a wait would be read after everything a test did, on the store's own clock.
+    private function now(): DateTimeImmutable
+    {
+        return new NativeClock()->now();
     }
 
     private function cooldownsOn(PoolRefusingWrites $pool, LoggerInterface $logger): AccountCooldownWindows

@@ -49,6 +49,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
+use Symfony\Component\Clock\MockClock;
 use Symfony\AI\Agent\MessageStore\InMemoryMessageStore;
 use Symfony\AI\Platform\Model;
 use Symfony\AI\Platform\PlatformInterface;
@@ -167,7 +168,7 @@ final class FirstReviewOfTwoReviewersTest extends KernelTestCase
             $platforms[$provider->value] = static fn (): PlatformInterface => $platform;
         }
 
-        $tiers = new TierPlatform($resolver, new ServiceLocator($platforms), new NoCooldowns(), new NullLogger());
+        $tiers = new TierPlatform($resolver, new ServiceLocator($platforms), new NoCooldowns(), new NullLogger(), new MockClock());
         $agent = new ReviewerAgent(RemembersNothing::prompt(), new ReviewerToolboxFactory()->create(...), new ReviewerRuns(new InMemoryMessageStore(), new StreamingFallbacks(new InMemoryLedger(), new NullLogger()), new LiveProgress(new RecordedRoundUpdates()), new ReviewerStopping(new StopRequests(new InMemoryLedger(), new LedgerPayloads(StoredSerializerFactory::create())))));
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 2);
 

@@ -33,11 +33,11 @@ interface AccountCooldowns
 
     public function isRejected(Account $account): bool;
 
-    // True only while the account cools down with its limit mark and kept its key, so a missing or refused mark or an ended window reads as an outage, never as a limit.
-    public function isLimited(Account $account): bool;
+    // True only while the account cools down with its limit mark, kept its key and its limit window was saved no later than $readAt, the instant before the wait was read, so a missing or refused mark, an ended window or a window saved after that read (which the read may not have seen) reads as an outage, never as a limit.
+    public function isLimited(Account $account, DateTimeImmutable $readAt): bool;
 
     // False for a provider without accounts or with any account that is free or not limited, because an unsure read must fall back to the outage.
-    public function isEveryAccountLimited(Provider $provider): bool;
+    public function isEveryAccountLimited(Provider $provider, DateTimeImmutable $readAt): bool;
 
     // False for a provider without accounts, because then nothing was rejected.
     public function isEveryAccountRejected(Provider $provider): bool;

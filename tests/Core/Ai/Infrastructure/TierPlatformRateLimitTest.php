@@ -133,6 +133,29 @@ final class TierPlatformRateLimitTest extends TestCase
         self::assertSame([60, false], [$out->secondsUntilAnAccountIsFree, $out->isRateLimited]);
     }
 
+    // Forced order: the outage window of 60 s is read, ends, and a limit of 60 s is saved before the limit is asked, so the limit waits as long as the outage the read saw and only when it was saved tells them apart.
+    public function testALimitAsLongAsAnOutageThatEndedAfterTheWaitReadWaitsAsNoRateLimit(): void
+    {
+        $windows = $this->accounts;
+        $clock = $this->clock;
+        $account = new Account(Provider::Anthropic, Account::DEFAULT);
+        $windows->coolDown($account, 60);
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('secondsUntilAnAccountIsFree')->willReturnCallback(static function (Provider $provider) use ($windows, $clock, $account): int {
+            $seconds = $windows->secondsUntilAnAccountIsFree($provider);
+            $clock->sleep(60);
+            $windows->coolDownLimited($account, 60);
+
+            return $seconds;
+        });
+        $cooldowns->method('isEveryAccountLimited')->willReturnCallback($windows->isEveryAccountLimited(...));
+
+        $out = $this->failureOf(fn (): ResolvedModel => $this->onAnthropic($cooldowns)->answering('demo', Tier::Strong));
+
+        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
+        self::assertSame([60, false, 60], [$out->secondsUntilAnAccountIsFree, $out->isRateLimited, $windows->secondsUntilFree($account)]);
+    }
+
     // Forced order through a substitute, because outageOf() asks the same question after its own wait read.
     public function testAnOutageWhoseWindowEndsBetweenTheWaitReadAndTheLimitQuestionCarriesNoRateLimit(): void
     {
@@ -212,7 +235,7 @@ final class TierPlatformRateLimitTest extends TestCase
             Provider::Anthropic->value => static fn (): PlatformInterface => $substitute,
         ]);
 
-        return new TierPlatform(new ConfiguredTierResolver(['demo' => ['tiers' => ['strong' => $strong]]], []), $platforms, $cooldowns, new NullLogger());
+        return new TierPlatform(new ConfiguredTierResolver(['demo' => ['tiers' => ['strong' => $strong]]], []), $platforms, $cooldowns, new NullLogger(), $this->clock);
     }
 
     // A plain platform, so the tier reads the account windows themselves.
@@ -220,7 +243,7 @@ final class TierPlatformRateLimitTest extends TestCase
     {
         $platforms = new ServiceLocator([Provider::Anthropic->value => static fn (): PlatformInterface => MockPlatformFactory::createPlatform('answer')]);
 
-        return new TierPlatform(new ConfiguredTierResolver(['demo' => ['tiers' => ['strong' => ['provider' => Provider::Anthropic->value, 'model' => 'big']]]], []), $platforms, $cooldowns, new NullLogger());
+        return new TierPlatform(new ConfiguredTierResolver(['demo' => ['tiers' => ['strong' => ['provider' => Provider::Anthropic->value, 'model' => 'big']]]], []), $platforms, $cooldowns, new NullLogger(), $this->clock);
     }
 
     // A limited Anthropic account on the mocked clock whose wait read moves the clock on by the given seconds, so the windows end before anything else is read.

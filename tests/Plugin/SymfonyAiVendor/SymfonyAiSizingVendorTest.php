@@ -120,7 +120,7 @@ final class SymfonyAiSizingVendorTest extends KernelTestCase
         $usage = new UsageLedger($ledger, new MockClock('2026-11-28 12:00:00 UTC'), new NullLogger(), StoredSerializerFactory::create());
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 1);
 
-        return new SymfonyAiSizingVendor(new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger()), new SizingAgent(new SizingPrompt(new Fence())), $usage, $limit);
+        return new SymfonyAiSizingVendor(new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger(), new MockClock()), new SizingAgent(new SizingPrompt(new Fence())), $usage, $limit);
     }
 
     private function request(): SizingRequest

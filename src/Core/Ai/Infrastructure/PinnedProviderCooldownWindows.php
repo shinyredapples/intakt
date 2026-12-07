@@ -40,10 +40,11 @@ final readonly class PinnedProviderCooldownWindows implements PinnedProviderCool
         }
 
         $key = $this->keyOf($provider);
-        $until = $this->clock->now()->modify(sprintf('+%d seconds', min(AccountCooldowns::LONGEST_SECONDS, $seconds)));
+        $now = $this->clock->now();
+        $until = $now->modify(sprintf('+%d seconds', min(AccountCooldowns::LONGEST_SECONDS, $seconds)));
 
         try {
-            $saved = $this->extend($key, $until);
+            $saved = $this->extend($key, new PinnedWindow($until, $now));
             // Boundary: a lock or cache that fails is a window not saved, so the caller handles one exception and still cools the account and passes on the provider's 429.
         } catch (Throwable $failure) {
             throw new PinnedProviderCooldownNotSaved($provider, $failure);
@@ -60,6 +61,13 @@ final readonly class PinnedProviderCooldownWindows implements PinnedProviderCool
         $until = $this->endOf($this->keyOf($provider));
 
         return $until instanceof DateTimeImmutable && $this->clock->now() < $until;
+    }
+
+    public function isCoolingDownSince(PinnedProvider $provider, DateTimeImmutable $readAt): bool
+    {
+        $window = $this->windowOf($this->keyOf($provider));
+
+        return $window instanceof PinnedWindow && $window->savedAt <= $readAt && $this->clock->now() < $window->until;
     }
 
     // Rounded up from the stored end, so 1.2 seconds left is a wait of 2 and a full day read at once is still at most AccountCooldowns::LONGEST_SECONDS.
@@ -86,9 +94,19 @@ final readonly class PinnedProviderCooldownWindows implements PinnedProviderCool
 
     private function endOf(string $key): ?DateTimeImmutable
     {
-        $until = $this->pool->getItem($key)->get();
+        return $this->windowOf($key)?->until;
+    }
 
-        return $until instanceof DateTimeImmutable ? $until : null;
+    // An end saved before windows carried their save instant reads as saved at its end, so it still holds the provider but never explains a wait read while it runs.
+    private function windowOf(string $key): ?PinnedWindow
+    {
+        $window = $this->pool->getItem($key)->get();
+
+        return match (true) {
+            $window instanceof PinnedWindow => $window,
+            $window instanceof DateTimeImmutable => new PinnedWindow($window, $window),
+            default => null,
+        };
     }
 
     // Hashed, because a router provider name comes from a model id and may hold characters PSR-6 reserves in keys.
@@ -97,8 +115,8 @@ final readonly class PinnedProviderCooldownWindows implements PinnedProviderCool
         return self::PREFIX.hash('xxh128', $provider->key());
     }
 
-    // True when a running window already ends as late, because answers in flight arrive in any order and the later end must stay.
-    private function extend(string $key, DateTimeImmutable $until): bool
+    // True when a running window already ends as late, because answers in flight arrive in any order and the later end must stay; a kept window keeps its save instant, because its end is the one every read since then has seen.
+    private function extend(string $key, PinnedWindow $window): bool
     {
         // Under the lock every worker takes, because two answers in flight could otherwise replace a later end with an earlier one.
         $lock = $this->locks->createLock($key);
@@ -106,11 +124,11 @@ final readonly class PinnedProviderCooldownWindows implements PinnedProviderCool
 
         try {
             $running = $this->endOf($key);
-            if ($running instanceof DateTimeImmutable && $running >= $until) {
+            if ($running instanceof DateTimeImmutable && $running >= $window->until) {
                 return true;
             }
 
-            return $this->pool->save($this->pool->getItem($key)->set($until));
+            return $this->pool->save($this->pool->getItem($key)->set($window));
         } finally {
             $lock->release();
         }
