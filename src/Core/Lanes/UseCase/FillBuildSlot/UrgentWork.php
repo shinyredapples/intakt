@@ -1,0 +1,36 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
+
+use Intakt\Plugin\WorkSource\Contract\Task;
+use Intakt\Plugin\WorkSource\Contract\WorkerState;
+use Intakt\Plugin\WorkSource\Contract\WorkSource;
+
+// Past a full review cap only urgent work may start, and the source orders work on open pull requests before an urgent new task, so normal picks would hide it; no listing is read instead, because one that comes back incomplete (a held task's pull request that could not be read) would hide it too. Normal picks are passed over in memory only, with no claim and no `waiting` row, so the next walk finds them where they were; one pick per normal task is the price.
+final readonly class UrgentWork
+{
+    public function __construct(
+        private WorkSource $workSource,
+    ) {
+    }
+
+    // The search stops at no task, an urgent task or a task already passed over, because a source that offers a passed-over task again would loop for ever; the walk then refuses what is left unless it is urgent.
+    public function pastNormalWorkIn(Walk $walk, string $project): Walk
+    {
+        if (!$walk->isUrgentOnly()) {
+            return $walk;
+        }
+
+        $passedOver = $walk->passedOverBy($project);
+        $task = $walk->firstPickOf($project);
+
+        while ($task instanceof Task && !$task->isUrgent() && !$passedOver->contains($task->number)) {
+            $passedOver = $passedOver->with($task->number);
+            $task = $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task;
+        }
+
+        return $walk->picking($project, $task, $passedOver);
+    }
+}

@@ -33,6 +33,8 @@ final readonly class FillBuildSlotHandler
 {
     private const int CLAIMS_REFUSED_AT_MOST = 3;
 
+    private UrgentWork $urgentWork;
+
     /**
      * @param array<int|string, int> $shares
      */
@@ -53,6 +55,7 @@ final readonly class FillBuildSlotHandler
         private HeadsInFlightCheck $headsInFlight,
         private RolledBackClaim $rolledBack,
     ) {
+        $this->urgentWork = new UrgentWork($workSource);
     }
 
     // Each pick comes from nextWork(), so the work source's checks before a pick (write access, a changed item, a failure) hold for every task a slot takes. The message's project does not choose the work: every project with a share is asked, urgent work goes first and the week's standing orders the rest.
@@ -140,28 +143,10 @@ final readonly class FillBuildSlotHandler
 
         foreach ($order as $project) {
             $passedOver = new PassedOverTasks(...$this->tasks->notWaiting($project));
-            $walk = $this->pastNormalWorkIn($walk->picking($project, $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task, $passedOver), $project);
+            $walk = $this->urgentWork->pastNormalWorkIn($walk->picking($project, $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task, $passedOver), $project);
         }
 
         return $walk->counted($this->openPullRequestsCounted());
-    }
-
-    // Past a full review cap only urgent work may start, and the source orders work on open pull requests before an urgent new task, so normal picks would hide it; no listing is read instead, because one that comes back incomplete (a held task's pull request that could not be read) would hide it too. Normal picks are passed over in memory only, with no claim and no `waiting` row, so the next walk finds them where they were; one pick per normal task is the price. The search stops at no task, an urgent task or a task already passed over, because a source that offers a passed-over task again would loop for ever.
-    private function pastNormalWorkIn(Walk $walk, string $project): Walk
-    {
-        if (!$walk->isUrgentOnly()) {
-            return $walk;
-        }
-
-        $passedOver = $walk->passedOverBy($project);
-        $task = $walk->firstPickOf($project);
-
-        while ($task instanceof Task && !$task->isUrgent() && !$passedOver->contains($task->number)) {
-            $passedOver = $passedOver->with($task->number);
-            $task = $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task;
-        }
-
-        return $walk->picking($project, $task, $passedOver);
     }
 
     // Counted after every pick, so a pull request opened while a later contender was asked still holds the new task it brings to the limit. Every configured project is counted, a weekly share of 0 or a limit of 0 too, whatever it offers, because the project page shows the newest count and would otherwise keep showing none or an old total.
@@ -218,7 +203,7 @@ final readonly class FillBuildSlotHandler
             }
 
             $passedOver = $passedOver->with($task->number);
-            $walk = $this->pastNormalWorkIn($walk->picking($project, $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task, $passedOver), $project);
+            $walk = $this->urgentWork->pastNormalWorkIn($walk->picking($project, $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task, $passedOver), $project);
         }
 
         return Claim::Taken;

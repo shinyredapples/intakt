@@ -109,7 +109,7 @@ The default of 2 is a builder's choice, since the design sets no number: one hea
 
 **Three answers.** `ReviewCapAdmission::admissionBeside()` answers `WithinTheCap`, `UrgentOnly` or `Full` (`UseCase\FillBuildSlot\CapAdmission`). With the cap full and no slot holding a live mark ([below](#the-mark-past-the-cap)) the answer is `UrgentOnly`: the walk asks every project for its first urgent pick and keeps only the projects that offer one (`Walk::isUrgentOnly()`).
 
-**Urgent work behind normal work.** The work source orders work on open pull requests before an urgent new task, so an urgent-only walk passes over each normal pick (`FillBuildSlotHandler::pastNormalWorkIn()`): it adds the task to `passedOver` and asks `nextWork()` again, one pick per normal task. The fill reads no `WorkSource::queue()` listing, so a listing that would come back incomplete (a held task's pull request that could not be read) hides no urgent work.
+**Urgent work behind normal work.** The work source orders work on open pull requests before an urgent new task, so an urgent-only walk passes over each normal pick (`UseCase\FillBuildSlot\UrgentWork::pastNormalWorkIn()`): it adds the task to `passedOver` and asks `nextWork()` again, one pick per normal task. The fill reads no `WorkSource::queue()` listing, so a listing that would come back incomplete (a held task's pull request that could not be read) hides no urgent work.
 
 The search stops at no task, an urgent task or a task already passed over; a task offered again after it was passed over makes the project offer nothing (`Walk::refuses()` refuses any normal task left). Passed-over normal tasks are kept in memory only: no claim and no `waiting` row, so the next walk finds them where they were.
 
@@ -151,7 +151,7 @@ The same file forces the orders where a head's CI finishes inside the pick (the 
 
 It also forces those where a head leaves inside the pick (the claim rolls back and the next walk starts without a mark, or an urgent-only walk that found only normal work starts it), and where another fill commits its mark inside the pick (the second urgent claim is refused).
 
-With a work source whose `queue()` is incomplete, the same file covers an urgent task behind a normal rework starting past a full cap with no row for the rework, only normal work leaving the slot free with no `waiting` rows, a normal task offered again ending the search, and an urgent rework lost to a branch held in slot 2, then a normal rework, then an urgent new task that starts.
+With a work source whose `queue()` is incomplete, the same file covers an urgent task behind a normal rework starting past a full cap with no row for the rework, only normal work leaving the slot free with no `waiting` rows, a normal task offered again ending the search, and an urgent rework lost to a branch held in slot 2, then a normal rework, then an urgent new task that starts. `UrgentWorkTest` covers a walk within the cap that asks the source nothing more, and the search stopping at an urgent pick, a task offered again and no task.
 
 ## Weekly shares and the build-start ledger
 

@@ -34,6 +34,7 @@ use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\RolledBackClaim;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\UrgentWork;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Walk;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -61,6 +62,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(FillBuildSlotHandler::class)]
 #[CoversClass(Claim::class)]
 #[CoversClass(ReviewLaneHeads::class)]
+#[CoversClass(UrgentWork::class)]
 #[UsesClass(ReviewCap::class)]
 #[UsesClass(HeadWait::class)]
 #[UsesClass(ReviewLaneHead::class)]
