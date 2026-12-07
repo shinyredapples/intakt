@@ -71,6 +71,14 @@ final readonly class BuildSlots
         return is_numeric($started) ? (int) $started : 0;
     }
 
+    // Counted for one project, because the project page tells of the lift its own builds took and a build that has ended leaves no mark.
+    public function startedOnExpiringRoomFor(string $project): int
+    {
+        $started = $this->connection->fetchOne('SELECT COUNT(*) FROM build_slot WHERE on_expiring_room = ? AND task IS NOT NULL AND project = ?', [true, $project], [Types::BOOLEAN, Types::STRING]);
+
+        return is_numeric($started) ? (int) $started : 0;
+    }
+
     // Frees the slot only while it holds this task, so a release delivered again after the slot took its next task leaves that task in place. The task's id is read by the statement itself, so this write can be the first statement of its transaction, as the claim is.
     public function release(int $number, string $project, int $task): bool
     {

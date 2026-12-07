@@ -207,6 +207,8 @@ The wired `Infrastructure\UnmeasuredExpiringRoom` always answers null, because t
 
 `Domain\ExpiringRoomLift` admits a fresh build while the room is above one typical build for each fresh build started past the limit and still running, plus one; null never admits. Builds started below the limit, reworks, merges of main and open pull requests above the limit spend no room.
 
+**The notice.** The project page says in the same line when expiring room let a new task start past the limit. It shows while the newest count holds new tasks and a slot of the project still holds a marked task (`BuildSlots::startedOnExpiringRoomFor()`, carried as `OpenPullRequests::$buildsOnExpiringRoom`, read by `expiringRoomLiftedTheLimit()`). It reads the marks, not the latest walk, so a walk that starts nothing past the limit leaves it; it goes when that build ends or a newer count is below the limit. Today the room is unmeasured, so no build is marked and the notice never shows.
+
 Those builds are counted over every slot, whatever project it builds for, because the room is the pool's: the claim marks its slot (`build_slot.on_expiring_room`, migration `Version20261207100000`) in its transaction, and a release clears the mark.
 
 `HeadsInFlightCheck::holdOf()` answers a `CountedHold`, a `HeadsInFlightHold` with the count that decided it: `AtTheLimit` only for a count read and recorded. An unreadable count, a count at the limit whose record the ledger refused, and a refused one with no older count on record are `Unknown` and are never lifted.
@@ -221,7 +223,7 @@ A claim whose write fails after the append (the task transition's flush, the slo
 
 `RolledBackClaim` clears an open entity manager and resets a closed one through the manager registry, as `DoctrineLedger` does. Otherwise the lift's record would stay in Doctrine's identity map and collide with the next ledger record, to which SQLite gives the same position.
 
-`LedgerOpenPullRequestCounts::of()` (behind `Contract\OpenPullRequestCounts`) returns `Contract\OpenPullRequests`: the limit configured now with the newest recorded count, so the project page shows "N of M open pull requests" (": new tasks wait" when held) without a forge read, "not counted yet" before a fill counted, and "no limit" at 0.
+`LedgerOpenPullRequestCounts::of()` (behind `Contract\OpenPullRequestCounts`) returns `Contract\OpenPullRequests`: the limit configured now with the newest recorded count, so the project page shows "N of M open pull requests" (": new tasks wait" when held, then ", expiring room let a new task start past the limit" while the notice below holds) without a forge read, "not counted yet" before a fill counted, and "no limit" at 0.
 
 ## Tests
 

@@ -26,11 +26,12 @@ final readonly class LedgerOpenPullRequestCounts implements OpenPullRequestCount
      */
     public function __construct(
         private Ledger $ledger,
+        private BuildSlots $slots,
         private LoggerInterface $logger,
         #[Autowire(param: LanesServices::HEADS_IN_FLIGHT)]
         private array $limits,
         #[Autowire(param: BuildServices::SLOTS)]
-        private int $slots,
+        private int $slotCount,
     ) {
     }
 
@@ -44,13 +45,13 @@ final readonly class LedgerOpenPullRequestCounts implements OpenPullRequestCount
 
         $open = PayloadFields::of($newest)->number('open');
 
-        return null === $open ? new OpenPullRequests($limit) : new OpenPullRequests($limit, $open, $newest->recordedAt);
+        return null === $open ? new OpenPullRequests($limit) : new OpenPullRequests($limit, $open, $newest->recordedAt, $this->slots->startedOnExpiringRoomFor($project));
     }
 
     // The build slots where the project sets no limit, because every slot may build for one project and a limit below them would leave builders idle.
     public function limitOf(string $project): HeadsInFlightLimit
     {
-        return new HeadsInFlightLimit($this->limits[$project] ?? $this->slots);
+        return new HeadsInFlightLimit($this->limits[$project] ?? $this->slotCount);
     }
 
     // A refused append is logged and answered false, because the count still decides this fill's hold, while a lift of the limit needs the count it was lifted from on record.

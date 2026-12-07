@@ -26,6 +26,6 @@ final class HeadsInFlightChecks
         // A limit that is off never reaches the expiring room, so the slots it would count are never read and an empty database stands in for them.
         $slots = new BuildSlots(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]));
 
-        return new HeadsInFlightCheck($source, new LedgerOpenPullRequestCounts($ledger, new NullLogger(), array_map(static fn (): int => 0, $shares), 1), new NullLogger(), new UnmeasuredExpiringRoom(), $ledger, $slots);
+        return new HeadsInFlightCheck($source, new LedgerOpenPullRequestCounts($ledger, $slots, new NullLogger(), array_map(static fn (): int => 0, $shares), 1), new NullLogger(), new UnmeasuredExpiringRoom(), $ledger, $slots);
     }
 }
