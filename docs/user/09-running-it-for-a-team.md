@@ -74,7 +74,7 @@ Open **Team** in the dashboard's menu (in the bottom bar on a phone) to see each
 
 ## Who can open the dashboard
 
-The dashboard has no login. It answers only on `localhost`, and `compose.yaml` publishes its port on the loopback address only. If you publish it on another address, anyone who reaches it can use it. Keep it on your machine, or behind your own access control.
+The dashboard has no login. It answers only on `localhost`, plus any name you add for a reverse proxy ([Behind a reverse proxy](../reference/user-manual.md#behind-a-reverse-proxy)), and `compose.yaml` publishes its port on the loopback address only. If you publish it on another address, anyone who reaches it can use it. Keep it on your machine, or behind your own access control.
 
 ## Running Intakt's own CI on your machines
 
