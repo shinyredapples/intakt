@@ -6,6 +6,7 @@ namespace Intakt\Core\Bench\UseCase\RunBench;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use InvalidArgumentException;
 use Intakt\Core\Bench\Contract\BenchReview;
 use Intakt\Core\Bench\Contract\BenchReviewerResult;
 use Intakt\Core\Bench\Contract\RepeatedChange;
@@ -44,6 +45,14 @@ final readonly class BenchResultFile
         $this->filesystem->dumpFile($path, json_encode($this->documentOf($project, $ranAt, $changes), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n");
 
         return $path;
+    }
+
+    /**
+     * @param array{reviewer: string, verdict?: string, judge?: string} $prompts the prompts of a stored result, new or written before the rename
+     */
+    public static function verdictPromptHashOf(array $prompts): string
+    {
+        return $prompts['verdict'] ?? $prompts['judge'] ?? throw new InvalidArgumentException('A bench result names no verdict prompt hash.');
     }
 
     // A random part beside the moment, because two runs in the same second must not overwrite each other.
