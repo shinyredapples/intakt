@@ -145,15 +145,6 @@ final readonly class FillBuildSlotHandler
         return new Walk($slot, $order, $firstPicks, $passedOver, $this->openPullRequestsCounted(), $admission);
     }
 
-    private function nextPickOf(string $project, PassedOverTasks $passedOver, CapAdmission $admission): ?Task
-    {
-        if (CapAdmission::PastTheCap === $admission) {
-            return $this->urgentWork->nextOf($project, $passedOver);
-        }
-
-        return $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task;
-    }
-
     // Counted after every pick, so a pull request opened while a later contender was asked still holds the new task it brings to the limit. Every configured project is counted, a weekly share of 0 or a limit of 0 too, whatever it offers, because the project page shows the newest count and would otherwise keep showing none or an old total.
     /**
      * @return array<int|string, bool>
@@ -288,5 +279,14 @@ final readonly class FillBuildSlotHandler
         }
 
         return $this->starts->record($fill->project, $fill->slot, $at);
+    }
+
+    private function nextPickOf(string $project, PassedOverTasks $passedOver, CapAdmission $admission): ?Task
+    {
+        if (CapAdmission::PastTheCap === $admission) {
+            return $this->urgentWork->nextOf($project, $passedOver);
+        }
+
+        return $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task;
     }
 }
