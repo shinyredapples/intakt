@@ -83,7 +83,7 @@ With the live connection down, a list still shows everything written down. A run
 
   While the latest round runs, a tinted box, "Now: round 2 in review", says where things stand: what each reviewer is doing, the problems from the last judged round that are still to fix (click one to open it in the Full record), and that the judge has not decided yet.
 
-  A small meerkat head sits before each reviewer's line and an owl beside the judge's part; the same meerkat sits before each reviewer's name in the live log, and a small owl beside each round's "Findings and the judge's call"; they are only pictures, and the words beside them say everything.
+  A meerkat head sits before each reviewer's line and an owl beside the judge's part; the same meerkat sits before each reviewer's name in the live log, and an owl beside each round's "Findings and the Code reviewers' verdict step"; they are only pictures, and the words beside them say everything.
 
   The open page updates the box without a reload: the count of finished reviewers grows, and so does the count of started reviewers in the round in the Full record, both from the same update, so they never disagree.
 

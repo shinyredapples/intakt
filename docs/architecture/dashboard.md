@@ -323,7 +323,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   `GET` and `POST` are `dashboard_run_setup` at `/setup`, whose `POST` is the address check (Setup wizard below), and `dashboard_add_project` at `/projects/new`, whose `POST` runs the checks of steps 1 and 4 (Add a project below). Symfony also routes `HEAD` to each route that accepts `GET`, so these answer `HEAD` with the headers and an empty body, while a `POST`-only route does not.
 
-  The `GET` routes are `dashboard_list_waiting` at `/waiting` (`UseCase/ListWaiting/ListWaitingController`, see Waiting on you page above), `dashboard_list_projects` at `/projects` (`UseCase/ListProjects/ListProjectsController`) and `dashboard_show_health` at `/projects/health` (`UseCase/ShowHealth/ShowHealthController`, see Health page above), and the routes of the review list, the review page, the board and the status below.
+  The `GET` routes include `dashboard_list_waiting` at `/waiting` (`UseCase/ListWaiting/ListWaitingController`, see Waiting on you page above), `dashboard_list_projects` at `/projects` (`UseCase/ListProjects/ListProjectsController`) and `dashboard_show_health` at `/projects/health` (`UseCase/ShowHealth/ShowHealthController`, see Health page above), and the routes of the review list, the review page, the board and the status below.
 
   `dashboard_list_reviews` at `/reviews` (`UseCase/ListReviews/ListReviewsController`) takes the optional query parameter `project`. The parameter chooses the top bar's project filter, passed to the layout as `linked_project`. When the install lists that name, it also chooses the page's breadcrumb and Projects mark, passed as `project_trail` (App shell, below). Every round and failing head stays on the page, so the filter can switch to any project it offers.
 
@@ -337,7 +337,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   Then the round's tokens with its cost (`Cost::reading()`): the configured price's figure, `unknown, no price for <models>`, or `unknown` for a usage without input tokens. A figure is marked estimated with its price date (see Figure kinds on the review page below).
 
-  Above them, under the title, stands the latest round's task sentence (`Review::source()->task`, escaped; `Task not recorded.` when none). Then the meta line of the review: the number of rounds, the review's total tokens (`number_format` with a comma as thousands separator), the review's total cost (the rounds' costs added, unknown when one round is), and the latest start.
+  The task sentence (`Review::source()->task`, escaped; `Task not recorded.` when none) stands under the title of the main view, not of the Full record. The Full record shows the review's meta line there instead: the number of rounds, the review's total tokens (`number_format` with a comma as thousands separator), the review's total cost (the rounds' costs added, unknown when one round is), and the latest start.
 
   `dashboard_show_board` at `/` (`UseCase/ShowBoard/ShowBoardController`) is the board (see Board page above). The exception is a demo install whose ledger holds no review (`Board::hasNoReview()` of the board it already read, and `SampleChangeSource::hasRepository()`). There it answers `303` to `/setup?step=5`, so the address the README and the demo give opens the setup wizard's Ready step until the first review starts (see Setup wizard below).
 
@@ -355,7 +355,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   `dashboard_show_status` at `/status` (`UseCase/ShowStatus/ShowStatusController`) is no page: it answers the status JSON, see [Status read model](status.md). `dashboard_show_lanes` at `/lanes` (`UseCase/ShowLanes/ShowLanesController`) is the Status page behind the board's status line.
 
-  Templates auto-escape every ledger value. No ledger value uses `|raw`; only the fixed SVG paths of `templates/dashboard/components/icon.html.twig` do.
+  Templates auto-escape every ledger value. No ledger value uses `|raw`; only fixed icons do: the SVG paths of `templates/dashboard/components/icon.html.twig` and the check icons that `_setup_step_4.html.twig` and `_add_project_step_3.html.twig` set as literals.
 - **Reviewer table (#2267, part 2 of #2261, decisions D3 and D6):** `_round_body.html.twig` gives each `ReviewerOutcome` one row with four cells from `_reviewer_cells.html.twig`. The live row of a reviewer placed after the page loaded renders them too. The cells are the role, the model with its AI lab, the outcome and the findings count.
 
   The model cell is `ReviewerOutcome::modelAndLab()` (#3273). For a model whose lab `Domain/AiLab::of()` knows, it is the model's name from `AiLab::modelName()` with the lab in parentheses, for example `Kimi K3.1 (Moonshot AI)` for `moonshotai/Kimi-K3.1:deepinfra`. For a model of an unknown lab it is `ReviewerOutcome::$model` alone.
@@ -364,7 +364,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   `AiLab` is the one home of the model-to-lab mapping: a lab namespace such as `openai/` or a family name such as `gpt` or `opus` as a whole word, so `acme/gptish` has no lab. The cell a live update places or replaces is the same partial, so it reads as a reload renders it (#3274).
 
-  The model cell sits in `round-<round>-reviewer-<reviewer>-model` (`_reviewer_model_cell.html.twig`, which `round_changed` replaces, #2534). The outcome sits in `round-<round>-reviewer-<reviewer>-state` (`_reviewer_state_cell.html.twig`), a `span.reviewer-outcome`.
+  The model cell sits in `round-<round>-reviewer-<reviewer>-model` (`_reviewer_model_cell.html.twig`, which `round_changed` replaces, #2534). The outcome cell is the `td` `round-<round>-reviewer-<reviewer>-state` (`_reviewer_state_cell.html.twig`), which wraps a `span.reviewer-outcome`.
 
   It holds a `.dot.ok` and muted `running`, muted `stopped`, or the outcome chip of `ReviewerOutcome::outcome()`. That chip is `ReviewOutcome::ofReviewer`: Approved, Changes requested (shown as "Changes needed", #3256), Blocked or Failed, through `components/outcome_chip.html.twig` with `plain: true`, with the failure or block note after it as muted text.
 
