@@ -534,7 +534,6 @@
     },
     "docs/architecture/measured-use.md": {
       "051149ed69fd0388": 142,
-      "05ce9100651fde47": 266,
       "0784e2926ce6845f": 95,
       "0a3aafae686801bd": 133,
       "2ae9ddb06c75d9d0": 127,
@@ -566,9 +565,6 @@
       "3ace47c7908b0e21": 307,
       "66babda97e8c7615": 130,
       "a93e40aeddd308c0": 111
-    },
-    "docs/architecture/module-layout.md": {
-      "2d2bdd962fa92a62": 391
     },
     "docs/architecture/network-git.md": {
       "0849a1dcbfc675d5": 84,
@@ -1766,7 +1762,6 @@
       "282d1548a932aec9": 88,
       "28fa7fd6f8605e48": 87,
       "297d8df74503ab7f": 252,
-      "29aa52b046aefff5": 190,
       "2a68b7a71ee7d31c": 102,
       "2b827a8078bc2438": 250,
       "2bd8e9527886d4c1": 236,
@@ -2031,7 +2026,7 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14729,
+    "docs/guide/a-tour-of-the-dashboard.md": 14727,
     "docs/guide/accounts-and-costs.md": 3006,
     "docs/guide/demo-walkthrough.md": 1984,
     "docs/guide/glossary.md": 2240,

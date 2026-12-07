@@ -35,7 +35,9 @@ flowchart LR
 4. Otherwise it appends `notice_sending` (key as subject, `project`, `item`, `kind`). When the ledger refuses it, nothing is pushed: it logs a warning (`Notice <item> of <project> was not pushed, because its attempt was not recorded: ...`) and returns null.
 5. It calls `Notifier::deliver()` and appends `notice_delivered` or `notice_delivery_failed` with the same fields, `notifier` and, for a failure, `reason`.
 
-A failed push is recorded and not tried again by a later `send()` of the same notice. A result row the ledger refuses is logged as a warning and the delivery is still returned, because the push already happened; its `notice_sending` row keeps the notice from being pushed again, so a notice is pushed at most once per state. There is no retry (the design's retry with back-off is not built), no fallback notifier and no "not delivered" mark on the card yet.
+A failed push is recorded and not tried again by a later `send()` of the same notice.
+
+A result row the ledger refuses is logged as a warning and the delivery is still returned, because the push already happened; its `notice_sending` row keeps the notice from being pushed again, so a notice is pushed at most once per state. There is no retry (the design's retry with back-off is not built), no fallback notifier and no "not delivered" mark on the card yet.
 
 ## Home Assistant
 
@@ -45,15 +47,17 @@ A failed delivery, never an exception, comes from:
 
 - an empty setting: `Home Assistant is not configured: <variable> is empty.`;
 - an address that is not `http` or `https` with a host, or has a query or fragment;
-- an address with a user name or password: `HOME_ASSISTANT_URL has a user name or password in it ...`, named without its value;
+- an address with user information (`user@` or `user:password@`): `HOME_ASSISTANT_URL has a user name or password in it; give the token in HOME_ASSISTANT_TOKEN instead.`, refused before the request so a password never reaches a client message, and named without its value;
 - a service name that is not lowercase letters, digits and underscores (it becomes a path segment);
 - a token with a space or a character outside printable ASCII: `HOME_ASSISTANT_TOKEN is not a bearer token ...`, checked before the request, because HttpClient's own refusal quotes the token;
-- a transport error, or an address the client refuses (a port out of range): the fixed `Home Assistant was not reached (...)`, because the client's message can quote the address or the token, and the reason is recorded and printed;
+- a transport error or a request the client refuses as invalid (an out-of-range port, for example): the fixed reason `HomeAssistantNotifier::NOT_REACHED`, `Home Assistant was not reached (connection refused, timeout, TLS failure or an address the client refused).` The client's own message is neither recorded nor logged, because it can quote the address and the token;
 - a status outside 2xx, a redirect included: `Home Assistant answered HTTP <status>.` (the body is not read).
 
 ## Callers
 
-- `HandOverTask` sends one `owner` notice after the comment and before `hand_over_completed`, with the hand-over's key as the state, item `#<issue>` and the message `Task #<issue> of <project> needs you: <cause>.` Right before the notice, it checks again that the hand-over is still the current one; a build step recorded since refuses it as superseded, without a push. A run of a completed hand-over sends no notice, not even after a failed push, because a build step can land after its last check and the push would then announce an item that is gone. See [Hand-overs](hand-overs.md).
+- `HandOverTask` sends one `owner` notice after the comment and before `hand_over_completed`, with the hand-over's key as the state, item `#<issue>` and the message `Task #<issue> of <project> needs you: <cause>.` Right before the notice, it checks again that the hand-over is still the current one; a build step recorded since refuses it as superseded, without a push. See [Hand-overs](hand-overs.md).
+  - A build step recorded after that last check and before the push can still leave one notice that is out of date, because a push to an outside service cannot be part of a ledger transaction. This window is accepted: the notice points to the dashboard, which shows the current state.
+  - A run of a completed hand-over sends no notice, not even after a failed push, because a build step can land after its last check and the push would then announce an item that is gone.
 - `intakt:notifier:test` sends a test `owner` notice (project `intakt`, item `test notice`, a random UUID as state, so every run is new, also two runs within the same second) and prints `delivered through <notifier>` (exit 0), `not delivered through <notifier>: <reason>` (exit 1), or, when nothing was pushed, `not sent: another test notice is being sent right now, or the ledger did not record the attempt (see the log)` (exit 1).
 
 Outage notices (`Core/Budget`) and the watchdog's notices are not sent through it yet.

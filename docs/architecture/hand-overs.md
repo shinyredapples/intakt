@@ -28,7 +28,9 @@ A row written before #4504 has no `build_step`; `HandedOverTask` then keeps the 
 
 ## Running it again
 
-A run first looks for `hand_over_completed`. If it finds one, it only checks that the hand-over is still current (a build step recorded since throws `TaskNotHandedOver` as superseded, without a push) and stops, sending no notice even after a failed push: build steps are recorded without the hand-over lock, so one can land after that last check, and a push then would announce an item that is gone. Otherwise it skips step 1 when the item exists and repeats the rest, which are idempotent. So a stop after the item, or a failed label or comment, only completes the hand-over on the next run: no second item, no second comment, no new build. A failed forge write or ledger append throws `TaskNotHandedOver`.
+A run first looks for `hand_over_completed`. If it finds one, it only checks that the hand-over is still current (a build step recorded since throws `TaskNotHandedOver` as superseded, without a push) and stops, sending no notice even after a failed push: build steps are recorded without the hand-over lock, so one can land after that last check, and a push then would announce an item that is gone.
+
+Otherwise it skips step 1 when the item exists and repeats the rest, which are idempotent. So a stop after the item, or a failed label or comment, only completes the hand-over on the next run: no second item, no second comment, no new build. A failed forge write or ledger append throws `TaskNotHandedOver`.
 
 ## The caller
 
@@ -54,6 +56,8 @@ The board's Needs you card and the You badge (`WaitingCount`) count these items 
 
 The item shows from the first row, so the owner sees it when the forge writes fail (#4504, D3). Only with `completedAt` does its text say Intakt labelled the issue and commented once. Until then it says the hand-over is not finished: Intakt has not confirmed the label and the comment, which may be missing (also when both were written and only the completion row failed).
 
-Tests: `HandOverTaskTest` (label, one comment, one item, one notice and none on a repeat or after a confirmed push, a failed push that still completes and is not pushed again by the next run, also when a build step lands after that run's last read and when the completion row was refused, repeat, heads `a1` and `b2` or two pull requests with no build step between them, a new build step, an older request after a newer build and hand-over, one a build step overtook, also during the decision, rows from before #4504 (also two of one build, the later completed), failed label or completion row and the card, stopped after the item, refused record, issue 0 and 1, busy, another repository).
+Notice tests in `HandOverTaskTest`: one notice and none on a repeat or after a confirmed push, a failed push that still completes and is not pushed again by the next run, also when a build step lands after that run's last read and when the completion row was refused.
+
+Tests: `HandOverTaskTest` (label, one comment, one item, repeat, heads `a1` and `b2` or two pull requests with no build step between them, a new build step, an older request after a newer build and hand-over, one a build step overtook, also during the decision, rows from before #4504 (also two of one build, the later completed), failed label or completion row and the card, stopped after the item, refused record, issue 0 and 1, busy, another repository).
 
 More tests: `GitHubTaskLabelsTest`, `ReworkPullRequestCommandTest` (the hand-over at the limit, an unfinished one completed before `nothing_to_rework` and `not_open`, one that stops again ending the request, one report per hand-over, and a head a person pushed at the limit), `ReworkOnTheContainerTest`, `ChangeAddressTest`, `NewestBuildStepTest`, `UnfinishedHandOversTest` (also a row without `build_step`, and a row a build step or an earlier hand-over supersedes), `LedgerHandedOverTasksTest`, `WaitingItemTest`, `WaitingCountTest`, `ShowBoardControllerTest`, `ListWaitingControllerTest` and `StatusReadModelTest`.
