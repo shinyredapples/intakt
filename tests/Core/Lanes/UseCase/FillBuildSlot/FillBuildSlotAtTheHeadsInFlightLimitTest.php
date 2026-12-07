@@ -377,7 +377,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
 
         $this->fill(2, $this->startingSlotOneOnTheFirstCount($plain, ['demo' => 2]), ['demo' => 2]);
 
-        self::assertStringNotContainsString('started_on_expiring_room', array_last($this->recordedCounts()));
+        self::assertSame('{"project":"demo","open":2,"limit":2,"held":true}', array_last($this->recordedCounts()));
         self::assertTrue($this->counts(['demo' => 2], 2)->of('demo')->startedOnExpiringRoom);
     }
 

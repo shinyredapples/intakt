@@ -108,7 +108,7 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
         $source->expects(self::never())->method('nextWork');
         $room = $this->createMock(ExpiringRoom::class);
         $room->expects(self::never())->method('inTypicalBuilds');
-        $atTheLimit = new HeadsInFlightCheck($source, new LedgerOpenPullRequestCounts(new InMemoryLedger(), $this->log, ['alpha' => 1], 2, new BuildSlots($this->connection())), $room, $this->log);
+        $atTheLimit = new HeadsInFlightCheck($source, new LedgerOpenPullRequestCounts(new InMemoryLedger(), $this->log, ['alpha' => 1], 2, new BuildSlots(self::getContainer()->get(EntityManagerInterface::class)->getConnection())), $room, $this->log);
 
         $this->handler($source, 1, $atTheLimit)(new FillBuildSlot('alpha', 1));
 
