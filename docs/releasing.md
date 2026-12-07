@@ -23,7 +23,7 @@ Planned versions:
 | --- | --- |
 | `v0.1.0` | cut on 2026-11-11: the review loop. M3 and M4 were done; M2's provider-limit tasks #19, #415 and #416 were still open |
 | `v0.1.1`, `v0.1.2` and so on | the trains after `v0.1.0` |
-| `v0.2.0` | the hackathon submission (M5) |
+| `v0.2.0` | the planned milestone for the hackathon submission (M5), later replaced by `v0.4.1` |
 | `v0.4.1` | the tested hackathon submission, 2026-11-22 |
 | `v0.5.0` | cut on 2026-12-06: the first release after the hackathon and the first full release |
 
