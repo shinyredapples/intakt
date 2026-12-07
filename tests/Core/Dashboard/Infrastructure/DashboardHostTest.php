@@ -79,6 +79,20 @@ final class DashboardHostTest extends TestCase
         yield 'a name listed with spaces around it' => [[' intakt.lan '], 'intakt.lan'];
         yield 'a name listed with its port' => [['intakt.lan:8080'], 'intakt.lan:8080'];
         yield 'the second of two names' => [['intakt.lan', 'intakt.home.example'], 'intakt.home.example'];
+        yield 'a name listed with the default http port' => [['intakt.lan:80'], 'intakt.lan'];
+        yield 'a name listed with the default http port, asked for with it' => [['intakt.lan:80'], 'intakt.lan:80'];
+    }
+
+    public function testANameListedWithTheDefaultHttpsPortNamesTheDashboardOverHttps(): void
+    {
+        $request = Request::create('/', server: ['HTTP_HOST' => 'intakt.lan', 'HTTPS' => 'on']);
+
+        self::assertTrue(new DashboardHost(7780, ['intakt.lan:443'])->isNamedBy($request));
+    }
+
+    public function testANameListedWithTheDefaultHttpPortIsRefusedWithAnotherPort(): void
+    {
+        self::assertFalse(new DashboardHost(7780, ['intakt.lan:80'])->isNamedBy($this->requestTo('intakt.lan:8080')));
     }
 
     /**
@@ -119,7 +133,7 @@ final class DashboardHostTest extends TestCase
         yield 'localhost' => ['localhost:7780', 'http://localhost:7780'];
         yield 'IPv6 loopback' => ['[::1]:7780', 'http://[::1]:7780'];
         yield 'a listed name over http' => ['intakt.lan', 'http://intakt.lan'];
-        yield 'a listed name behind a proxy that ends https' => ['intakt.lan', 'https://intakt.lan'];
+        yield 'a listed name with the default port written out' => ['intakt.lan', 'http://intakt.lan:80'];
         yield 'a listed name in other letter case' => ['intakt.lan', 'http://INTAKT.lan'];
         yield 'a listed name with its port' => ['intakt.lan:8080', 'http://intakt.lan:8080'];
     }
@@ -147,6 +161,22 @@ final class DashboardHostTest extends TestCase
         yield 'an origin with a query' => ['localhost:7780', 'http://localhost:7780?x=1'];
         yield 'a listed name without its port' => ['intakt.lan:8080', 'http://intakt.lan'];
         yield 'an unlisted site that names itself' => ['attacker.example', 'http://attacker.example'];
+        yield 'https on the name of an http dashboard' => ['intakt.lan', 'https://intakt.lan'];
+        yield 'https on loopback' => ['localhost:7780', 'https://localhost:7780'];
+    }
+
+    public function testAnHttpOriginOnTheNameOfAnHttpsDashboardIsForeign(): void
+    {
+        $request = Request::create('/', 'POST', server: ['HTTP_HOST' => 'intakt.lan', 'HTTP_ORIGIN' => 'http://intakt.lan', 'HTTPS' => 'on']);
+
+        self::assertFalse(new DashboardHost(7780, ['intakt.lan'])->isOriginOf($request));
+    }
+
+    public function testAnHttpsOriginOnTheNameOfAnHttpsDashboardIsItsOwn(): void
+    {
+        $request = Request::create('/', 'POST', server: ['HTTP_HOST' => 'intakt.lan', 'HTTP_ORIGIN' => 'https://intakt.lan', 'HTTPS' => 'on']);
+
+        self::assertTrue(new DashboardHost(7780, ['intakt.lan'])->isOriginOf($request));
     }
 
     #[DataProvider('foreignOrigins')]

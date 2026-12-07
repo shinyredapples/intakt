@@ -42,7 +42,7 @@ final readonly class DashboardHost
     {
         $origin = $request->headers->get('Origin');
 
-        return null === $origin || ($this->isNamedBy($request) && $this->addressOf($origin) === $request->getHttpHost());
+        return null === $origin || ($this->isNamedBy($request) && $this->originOf($origin) === $request->getSchemeAndHttpHost());
     }
 
     private function isLoopbackOnThePort(Request $request): bool
@@ -54,11 +54,12 @@ final readonly class DashboardHost
     {
         $listed = array_map(static fn (string $entry): string => strtolower(trim($entry)), $this->listed);
 
-        return in_array($request->getHttpHost(), $listed, true);
+        // Also with the port written out, because getHttpHost() drops the scheme's default port that an entry may name.
+        return in_array($request->getHttpHost(), $listed, true) || in_array($request->getHost().':'.$request->getPort(), $listed, true);
     }
 
-    // Written as the Host header of the same address, so the scheme a proxy ended in front of the dashboard does not count.
-    private function addressOf(string $origin): ?string
+    // Written as Request::getSchemeAndHttpHost() writes the same address, so an origin on another scheme or port is another address.
+    private function originOf(string $origin): ?string
     {
         $uri = Uri::parse($origin);
         $scheme = $uri?->getScheme();
@@ -69,7 +70,7 @@ final readonly class DashboardHost
 
         $port = $uri->getPort();
 
-        return $uri->getHost().(null === $port || self::DEFAULT_PORTS[$scheme] === $port ? '' : ':'.$port);
+        return $scheme.'://'.$uri->getHost().(null === $port || self::DEFAULT_PORTS[$scheme] === $port ? '' : ':'.$port);
     }
 
     private function isBareOrigin(Uri $uri): bool

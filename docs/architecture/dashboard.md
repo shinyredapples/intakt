@@ -484,7 +484,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   - `tests/Core/Dashboard/UseCase/ShowErrorControllerTest.php`: `/nowhere/at-all`, `/does-not-exist`, theme switch, a 405 with its `Allow` header and the generic line. A 404 and a 405 under each foreign host of `DashboardHostTest::FOREIGN_HOSTS` show no project, no shell and keep the `Allow` header, and a 404 under each loopback name still lists the projects.
   - `ShowServerErrorTest.php`: reference in page and log, no message or trace, the shell while the ledger stays down, plain fallback when the render fails, no ledger read for a foreign host.
-  - `tests/Core/Dashboard/Infrastructure/DashboardHostTest.php`: the foreign hosts, the loopback names, another configured port, listed addresses, and own and foreign `Origin` values.
+  - `tests/Core/Dashboard/Infrastructure/DashboardHostTest.php`: the foreign hosts, the loopback names, another configured port, listed addresses (one with the default port written out included), and own and foreign `Origin` values (another scheme on the same name is foreign).
 - **Existing pages (#1102, part #1196, decision D9):** `/projects`, `/reviews` and `/reviews/{round}` keep their routes and controllers (`/reviews` and `/reviews/{round}` their content too; `/projects` shows one summary card per project since #3696) and are built from the shared components inside the shell.
 
   Each opens with `.page-head` (on a review page and on `/reviews?project=<name>` after the breadcrumb, see App shell above; the `h1` and a `.lead` line; on a review page the lead is the `p.task-sentence` and the `p.meta` line, and the start form, and since #1535 the round's stop form, sit in `.actions`).
