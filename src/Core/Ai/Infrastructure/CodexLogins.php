@@ -39,19 +39,6 @@ final readonly class CodexLogins implements CodexLoginState
         return $this->copiedUnderLock($account);
     }
 
-    private function copiedUnderLock(string $account): string
-    {
-        $this->assertAccountName($account);
-        $lock = $this->locks->createLock(AiServices::CODEX_LOGIN_LOCK_PREFIX.$account);
-        $lock->acquire(true);
-
-        try {
-            return $this->copyReadOnly($account, $this->refreshedIfDue($account));
-        } finally {
-            $lock->release();
-        }
-    }
-
     public function loginFile(string $account): string
     {
         $this->assertAccountName($account);
@@ -72,6 +59,19 @@ final readonly class CodexLogins implements CodexLoginState
         }
 
         return true;
+    }
+
+    private function copiedUnderLock(string $account): string
+    {
+        $this->assertAccountName($account);
+        $lock = $this->locks->createLock(AiServices::CODEX_LOGIN_LOCK_PREFIX.$account);
+        $lock->acquire(true);
+
+        try {
+            return $this->copyReadOnly($account, $this->refreshedIfDue($account));
+        } finally {
+            $lock->release();
+        }
     }
 
     // The name becomes a path and a lock key, so only a name an account can have is accepted.
