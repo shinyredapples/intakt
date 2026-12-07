@@ -151,7 +151,7 @@ final readonly class FillBuildSlotHandler
         return $heldAtTheLimit;
     }
 
-    // An outranked claim hands every contender still in the walk to the next walk, because each of them still has work that the newer standing must order again. A claim held under the lock by the room another slot took meanwhile ends the project's turn, because behind its held new task only new tasks wait.
+    // An outranked claim hands every contender still in the walk to the next walk, because each of them still has work that the newer standing must order again. A claim held under the lock, by the room another slot took meanwhile or by a lift the ledger refused to record, ends the project's turn, because behind its held new task only new tasks wait.
     /**
      * @return Walk|list<string>
      */
@@ -207,7 +207,7 @@ final readonly class FillBuildSlotHandler
         return $this->claimed(new FillBuildSlot($project, $walk->slot), $task, $walk);
     }
 
-    // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal. A start on expiring room is recorded only after the commit, so a claim rolled back or refused at the commit leaves no record of it.
+    // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal. A start on expiring room is logged only after the commit, so a claim rolled back or refused at the commit leaves no line saying it started.
     private function claimed(FillBuildSlot $fill, Task $task, Walk $walk): Claim
     {
         $this->tasks->record($fill->project, $task->number);
@@ -224,13 +224,13 @@ final readonly class FillBuildSlotHandler
         }
 
         if (Claim::TakenOnExpiringRoom === $claim) {
-            $this->headsInFlight->recordStartOnExpiringRoom($fill, $task->number);
+            $this->headsInFlight->logStartOnExpiringRoom($fill, $task->number);
         }
 
         return $claim;
     }
 
-    // The admission lock comes first, so a claim never holds a branch's unique index entry while it waits for the admission row: otherwise slot 1, whose own row is the admission row, could wait on that entry while its holder waits on slot 1, a deadlock. On SQLite the lock writes nothing, so the claim is still the first statement and takes the write lock that keeps another slot's commit from landing between the read of the task and the claim. Both come before any plain read, so the standing is read after the claim before it committed, and so is the review lane, whose head may have finished its CI since the walk. Anything but a take rolls the slot's claim back.
+    // The admission lock comes first, so a claim never holds a branch's unique index entry while it waits for the admission row: otherwise slot 1, whose own row is the admission row, could wait on that entry while its holder waits on slot 1, a deadlock. On SQLite the lock writes nothing, so the claim is still the first statement and takes the write lock that keeps another slot's commit from landing between the read of the task and the claim. Both come before any plain read, so the standing is read after the claim before it committed, and so is the review lane, whose head may have finished its CI since the walk. The lift by expiring room is recorded after the last check that can roll the claim back, so the ledger and the slot commit it together or not at all. Anything but a take rolls the slot's claim back.
     private function startHoldingTheSlot(FillBuildSlot $fill, Task $task, Walk $walk): Claim
     {
         $this->slots->lockAdmission();
@@ -254,6 +254,10 @@ final readonly class FillBuildSlotHandler
 
         if (!$this->confirmStillFurthestBehind($fill->project, $walk->admitting($task))) {
             return Claim::Outranked;
+        }
+
+        if ($this->headsInFlight->startsPastTheLimit($fill->project, $task, $walk) && !$this->headsInFlight->recordsTheLift($fill, $task->number)) {
+            return Claim::Held;
         }
 
         $this->laneTask->apply($laneTask, LaneTaskTransition::Start->value);

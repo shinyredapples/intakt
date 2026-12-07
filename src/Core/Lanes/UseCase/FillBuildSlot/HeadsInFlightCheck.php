@@ -34,7 +34,7 @@ final readonly class HeadsInFlightCheck
         return null === $task->reworkOf;
     }
 
-    // A count that cannot be read holds the project's new tasks, because a count taken as zero would start them past the limit; so does a count whose record was refused, with no lift, because no record would show why a lift started a build past it. Counted with the limit off too, because the project page shows the newest count, and without one it would show none or a total from before the limit was turned off.
+    // A count that cannot be read holds the project's new tasks, because a count taken as zero would start them past the limit; so does a count whose record was refused with no older count on record, and one at the limit whose record was refused, with no lift, because no record would show why a build started. A count at the limit is logged only once a task is held, because expiring room may still let it start. Counted with the limit off too, because the project page shows the newest count, and without one it would show none or a total from before the limit was turned off.
     public function holdOf(string $project): HeadsInFlightHold
     {
         $limit = $this->counts->limitOf($project);
@@ -51,13 +51,13 @@ final readonly class HeadsInFlightCheck
 
         $counted = new OpenPullRequests($limit->heads, $open);
         $recorded = $this->counts->record($project, $counted);
-        if (!$counted->holdsNewTasks()) {
-            return HeadsInFlightHold::Admits;
+        if (!$recorded && !$limit->isOff() && (null === $this->counts->of($project)->open || $counted->holdsNewTasks())) {
+            $this->logger->warning('No new task of project {project} starts: its count of {open} open pull requests against its limit of {limit} was not recorded.', ['project' => $project, 'open' => $open, 'limit' => $limit->heads]);
+
+            return HeadsInFlightHold::Unknown;
         }
 
-        $this->logger->info('No new task of project {project} starts: {open} open pull requests reach its limit of {limit}.', ['project' => $project, 'open' => $open, 'limit' => $limit->heads]);
-
-        return $recorded ? HeadsInFlightHold::AtTheLimit : HeadsInFlightHold::Unknown;
+        return $counted->holdsNewTasks() ? HeadsInFlightHold::AtTheLimit : HeadsInFlightHold::Admits;
     }
 
     // The walk counted the projects in turn, so a pull request opened while a later project was counted is missing from this project's count: such a project is counted again just before the claim, after every other read of the walk. The recount stays in the walk, so the claim knows whether it starts past the limit.
@@ -80,14 +80,14 @@ final readonly class HeadsInFlightCheck
         return match ($walk->holdOf($project)) {
             HeadsInFlightHold::Admits => false,
             HeadsInFlightHold::Unknown => true,
-            HeadsInFlightHold::AtTheLimit => !$this->liftedByExpiringRoom(),
+            HeadsInFlightHold::AtTheLimit => $this->heldUnlessLifted($project),
         };
     }
 
     // The room and the builds it carries are read again, because another slot may have started on the same room since the walk.
     public function holdsUnderTheLock(string $project, Task $task, Walk $walk): bool
     {
-        return $this->startsPastTheLimit($project, $task, $walk) && !$this->liftedByExpiringRoom();
+        return $this->startsPastTheLimit($project, $task, $walk) && $this->heldUnlessLifted($project);
     }
 
     // Taken from the walk's count, its recount included, and not read again under the lock, because no claim opens a pull request.
@@ -96,15 +96,21 @@ final readonly class HeadsInFlightCheck
         return self::startsANewTask($task) && HeadsInFlightHold::AtTheLimit === $walk->holdOf($project);
     }
 
-    // Called once the claim committed, so a claim rolled back leaves neither a record nor a line saying it started; a refused append is only logged, because the slot already holds the task.
-    public function recordStartOnExpiringRoom(FillBuildSlot $fill, int $task): void
+    // Appended in the claim's transaction, after every check that can roll it back, so only a refused commit can undo it and a commit never lands without it; a refused append holds the task, because a build past the limit must have its lift on record.
+    public function recordsTheLift(FillBuildSlot $fill, int $task): bool
     {
         $payload = json_encode(['project' => $fill->project, 'task' => $task, 'slot' => $fill->slot], JSON_THROW_ON_ERROR);
         $appended = $this->ledger->append(new LedgerEvent(LedgerEventKind::StartedOnExpiringRoom, $payload, $fill->project));
         if (!$appended->succeeded()) {
-            $this->logger->warning('The start of task {task} of project {project} on expiring room was not recorded: {reason}', ['project' => $fill->project, 'task' => $task, 'reason' => $appended->failure]);
+            $this->logger->warning('Task {task} of project {project} does not start past its limit: its lift by expiring room was not recorded: {reason}', ['project' => $fill->project, 'task' => $task, 'reason' => $appended->failure]);
         }
 
+        return $appended->succeeded();
+    }
+
+    // Called once the claim committed, so a claim rolled back leaves no line saying it started.
+    public function logStartOnExpiringRoom(FillBuildSlot $fill, int $task): void
+    {
         $this->logger->info('Task {task} of project {project} starts in build slot {slot} on expiring room, past its limit on heads in flight.', ['project' => $fill->project, 'task' => $task, 'slot' => $fill->slot]);
     }
 
@@ -114,11 +120,16 @@ final readonly class HeadsInFlightCheck
         return $this->counts->limitOf($project)->isOff() ? HeadsInFlightHold::Admits : $this->holdOf($project);
     }
 
-    // The room is the pool's, so the builds it already carries are counted over every slot, whatever project it builds for; an unknown room never lifts the limit.
-    private function liftedByExpiringRoom(): bool
+    // The room is the pool's, so the builds it already carries are counted over every slot, whatever project it builds for; an unknown room never lifts the limit. The count logged is the one recorded in this walk, because only a recorded count is at the limit.
+    private function heldUnlessLifted(string $project): bool
     {
         $started = $this->slots->startedOnExpiringRoom();
+        if (new ExpiringRoomLift($this->room->typicalBuilds())->admitsAFreshBuildBeside($started)) {
+            return false;
+        }
 
-        return new ExpiringRoomLift($this->room->typicalBuilds())->admitsAFreshBuildBeside($started);
+        $this->logger->info('No new task of project {project} starts: {open} open pull requests reach its limit of {limit}.', ['project' => $project, 'open' => $this->counts->of($project)->open, 'limit' => $this->counts->limitOf($project)->heads]);
+
+        return true;
     }
 }

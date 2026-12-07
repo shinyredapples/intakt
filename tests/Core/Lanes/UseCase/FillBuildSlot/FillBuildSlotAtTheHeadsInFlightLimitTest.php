@@ -324,7 +324,6 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         self::assertSame(['{"project":"demo","task":7,"slot":1}'], $this->startsOnExpiringRoom());
         self::assertSame(1, new BuildSlots($this->connection())->startedOnExpiringRoom());
         self::assertSame([
-            ['info', 'No new task of project {project} starts: {open} open pull requests reach its limit of {limit}.', ['project' => 'demo', 'open' => 2, 'limit' => 2]],
             ['info', 'Task {task} of project {project} starts in build slot {slot} on expiring room, past its limit on heads in flight.', ['project' => 'demo', 'task' => 7, 'slot' => 1]],
         ], $this->logger->cleanLogs());
     }
@@ -337,6 +336,65 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
 
         self::assertSame([], $this->heldBySlots());
         self::assertSame([], $this->startsOnExpiringRoom());
+        self::assertSame([['info', 'No new task of project {project} starts: {open} open pull requests reach its limit of {limit}.', ['project' => 'demo', 'open' => 2, 'limit' => 2]]], $this->logger->cleanLogs());
+    }
+
+    public function testALiftOnTheDoctrineLedgerCommitsItsRecordWithTheClaimAndTheNextAppendSucceeds(): void
+    {
+        $this->ledger = self::getContainer()->get(Ledger::class);
+        $this->room = 1.5;
+
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 2]), ['demo' => 2]);
+
+        $this->manager()->clear();
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame(['{"project":"demo","task":7,"slot":1}'], $this->startsOnExpiringRoom());
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, '{}', 'demo'))->succeeded());
+    }
+
+    public function testBelowTheLimitACountWhoseRecordIsRefusedWithNoOlderCountHoldsTheNewTask(): void
+    {
+        $ledger = new KindRefusingLedger(new InMemoryLedger());
+        $ledger->refused = LedgerEventKind::HeadsInFlightCounted;
+        $this->ledger = $ledger;
+
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 1]), ['demo' => 2]);
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame(['unseen'], $this->placesOf(7));
+    }
+
+    public function testBelowTheLimitACountWhoseRecordIsRefusedStartsTheNewTaskOnAnOlderCount(): void
+    {
+        $inner = new InMemoryLedger();
+        self::assertTrue($inner->append(new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, '{"project":"demo","open":1,"limit":2,"held":false}', 'demo'))->succeeded());
+        $ledger = new KindRefusingLedger($inner);
+        $ledger->refused = LedgerEventKind::HeadsInFlightCounted;
+        $this->ledger = $ledger;
+
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 1]), ['demo' => 2]);
+
+        self::assertEquals([7], $this->heldBySlots());
+    }
+
+    public function testALiftWhoseRecordIsRefusedStartsNothingAndTheFillAfterTheLedgerRecoversStartsItWithItsRecord(): void
+    {
+        $ledger = new KindRefusingLedger(new InMemoryLedger());
+        $ledger->refused = LedgerEventKind::StartedOnExpiringRoom;
+        $this->ledger = $ledger;
+        $this->room = 1.5;
+        $source = $this->source(['demo' => [$this->fresh(7)]], ['demo' => 2]);
+
+        $this->fill(1, $source, ['demo' => 2]);
+        $heldWhileRefused = $this->heldBySlots();
+        $markedWhileRefused = new BuildSlots($this->connection())->startedOnExpiringRoom();
+        $logsWhileRefused = $this->logsOfAStartOnExpiringRoom();
+        $ledger->refused = null;
+        $this->fill(1, $source, ['demo' => 2]);
+
+        self::assertSame([[], 0, 0], [$heldWhileRefused, $markedWhileRefused, $logsWhileRefused]);
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame(['{"project":"demo","task":7,"slot":1}'], $this->startsOnExpiringRoom());
     }
 
     public function testAtTheLimitAnUnknownExpiringRoomStartsNoNewTask(): void

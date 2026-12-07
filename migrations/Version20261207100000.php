@@ -17,7 +17,7 @@ final class Version20261207100000 extends AbstractMigration
         return 'Mark on build_slot a fresh build started on expiring room past the in-flight limit';
     }
 
-    // Defaults to false, so a rollback keeps the database for the release before, which writes no mark (docs/design/02-principles.md, add, don't move, on upgrade).
+    // Defaults to false, so a rollback keeps the database for the release before, which writes no mark (docs/design/02-principles.md, add, don't move, on upgrade). That release neither writes nor clears the mark, so a slot it reuses may keep a stale one, and after the next upgrade one more build counts against the room until that slot is released: an error toward holding the limit, never toward lifting it.
     public function up(Schema $schema): void
     {
         $table = $schema->getTable('build_slot');
