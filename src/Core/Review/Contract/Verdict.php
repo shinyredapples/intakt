@@ -159,6 +159,27 @@ final readonly class Verdict
         return self::raisedByIntakt($finding);
     }
 
+    // The unread approval of a review job whose CLI has no tool that reads a file, under the same id so it counts and shows as one, with the reason its own proof failed.
+    public static function uncitedApproval(): self
+    {
+        $finding = new Finding(
+            id: self::UNREAD_APPROVAL,
+            severity: Severity::P1,
+            file: null,
+            line: null,
+            symbol: null,
+            text: 'The reviewer approved, or asked only for P3 changes, which can count as approval, but cited no line the change adds or removes: its review job has no tool that reads a file, so only a cited changed line of the diff it was given shows that it read the change, and the approval is refused and the review is blocked.',
+            fixable_by: FixableBy::Owner,
+            repeat: false,
+            requirement: 'An approval from a reviewer without a file tool counts only when it cites a line the change adds or removes.',
+            evidence: null,
+            title: 'Approval without a cited line',
+            kind: FindingKind::Other,
+        );
+
+        return self::raisedByIntakt($finding);
+    }
+
     public static function cutApproval(): self
     {
         $finding = new Finding(

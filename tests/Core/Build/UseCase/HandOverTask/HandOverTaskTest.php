@@ -25,13 +25,19 @@ use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
+use Intakt\Plugin\Notifier\Contract\Delivery;
+use Intakt\Plugin\Notifier\Contract\Notice;
+use Intakt\Plugin\Notifier\Contract\NoticeKind;
+use Intakt\Plugin\Notifier\Infrastructure\LedgerNotices;
 use Intakt\Tests\Core\Build\ReadBackLedger;
 use Intakt\Tests\Core\Build\UseCase\SizeTask\KindRefusingLedger;
 use Intakt\Tests\Core\Build\UseCase\SizeTask\PostedTaskComments;
+use Intakt\Tests\Plugin\Notifier\ScriptedNotifier;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
@@ -53,6 +59,9 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(LedgerHandedOverTasks::class)]
 #[UsesClass(HandOverItem::class)]
 #[UsesClass(WaitingItem::class)]
+#[UsesClass(LedgerNotices::class)]
+#[UsesClass(Notice::class)]
+#[UsesClass(Delivery::class)]
 final class HandOverTaskTest extends TestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/9';
@@ -62,6 +71,8 @@ final class HandOverTaskTest extends TestCase
     private PostedTaskLabels $labels;
     private PostedTaskComments $comments;
     private LockFactory $locks;
+    private ScriptedNotifier $notifier;
+    private ReadBackLedger $noticeLedger;
     private ?string $configured = 'acme/widgets';
     private HandOverTask $handOver;
 
@@ -73,6 +84,68 @@ final class HandOverTaskTest extends TestCase
         self::assertCount(1, $this->comments->posted);
         self::assertSame([LedgerEventKind::TaskHandedOver, LedgerEventKind::HandOverCompleted], $this->kinds());
         self::assertStringContainsString('"cause":"review_cycles","change":"'.self::PULL.'","head":"a1"', $this->payloadOf(LedgerEventKind::TaskHandedOver));
+    }
+
+    public function testAHandOverPushesOneOwnerNoticeAndARepeatedHandOverPushesNone(): void
+    {
+        $this->handOver->handOver($this->task());
+        $this->handOver->handOver($this->task());
+
+        self::assertCount(1, $this->notifier->pushed);
+        self::assertSame(NoticeKind::Owner, $this->notifier->pushed[0]->kind);
+        self::assertSame('Task #7 of alpha needs you: review_cycles.', $this->notifier->pushed[0]->message);
+        self::assertSame($this->task()->key(), $this->notifier->pushed[0]->state);
+    }
+
+    public function testAFailedPushIsRecordedAndTheHandOverStillCompletes(): void
+    {
+        $this->notifier = new ScriptedNotifier(Delivery::failed('scripted', 'the phone is off'));
+        $this->handOver = $this->handOverOn($this->ledger);
+
+        $this->handOver->handOver($this->task());
+
+        self::assertSame([LedgerEventKind::TaskHandedOver, LedgerEventKind::HandOverCompleted], $this->kinds());
+        self::assertSame([LedgerEventKind::NoticeSending, LedgerEventKind::NoticeDeliveryFailed], array_map(static fn (RecordedEvent $recorded): LedgerEventKind => $recorded->event->kind, [...$this->noticeLedger->readInOrder()]));
+    }
+
+    public function testACompletedHandOverWhosePushFailedDoesNotPushAgainWhenItRunsAgain(): void
+    {
+        $this->notifier = new ScriptedNotifier(Delivery::failed('scripted', 'the phone is off'), Delivery::delivered('scripted'));
+        $this->handOver = $this->handOverOn($this->ledger);
+        $this->handOver->handOver($this->task());
+
+        $this->handOver->handOver($this->task());
+        $this->handOver->handOver($this->task());
+
+        self::assertCount(1, $this->notifier->pushed);
+        self::assertCount(1, $this->comments->posted);
+        self::assertSame([LedgerEventKind::TaskHandedOver, LedgerEventKind::HandOverCompleted], $this->kinds());
+    }
+
+    public function testAHandOverRetriedAfterAConfirmedPushDoesNotPushAgain(): void
+    {
+        $this->ledger->refused = LedgerEventKind::HandOverCompleted;
+
+        try {
+            $this->handOver->handOver($this->task());
+            self::fail('The completion record failed, so the hand-over must stop.');
+        } catch (TaskNotHandedOver) {
+            $this->ledger->refused = null;
+        }
+
+        $this->handOver->handOver($this->task());
+
+        self::assertCount(1, $this->notifier->pushed);
+        self::assertSame([LedgerEventKind::TaskHandedOver, LedgerEventKind::HandOverCompleted], $this->kinds());
+    }
+
+    public function testATaskBuiltAgainAndHandedOverAgainPushesANewNotice(): void
+    {
+        $this->handOver->handOver($this->task());
+
+        $this->handOver->handOver(new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, self::PULL, 'b2', $this->buildStepRecorded()));
+
+        self::assertCount(2, $this->notifier->pushed);
     }
 
     public function testAHandOverRepeatedForTheSameTaskPostsNoSecondCommentAndNoSecondItem(): void
@@ -454,6 +527,54 @@ final class HandOverTaskTest extends TestCase
         self::assertNotNull($waiting[0]->completedAt);
     }
 
+    // Forced from inside the decision's read, because build steps are recorded without the hand-over lock and clear the waiting item the retried push would announce.
+    public function testACompletedHandOverOvertakenByABuildStepDuringItsRetryIsRefusedWithoutAPush(): void
+    {
+        $this->notifier = new ScriptedNotifier(Delivery::failed('scripted', 'the phone is off'), Delivery::delivered('scripted'));
+        $task = $this->task()->keyedOn($this->buildStepRecorded());
+        $this->handOverOn($this->ledger)->handOver($task);
+
+        try {
+            $this->handOverOn($this->ledgerBuildingDuringRead(1))->handOver($task);
+            self::fail('A build step was recorded during the retry, so the hand-over must stop.');
+        } catch (TaskNotHandedOver $refusal) {
+            self::assertStringContainsString('superseded', $refusal->getMessage());
+        }
+
+        self::assertCount(1, $this->notifier->pushed);
+    }
+
+    // Forced after the snapshot of the retry's last read, because no check can see a build step that lands after it, so the retry must not push at all.
+    public function testACompletedHandOverOvertakenAfterItsLastReadDoesNotPushAgain(): void
+    {
+        $this->notifier = new ScriptedNotifier(Delivery::failed('scripted', 'the phone is off'), Delivery::delivered('scripted'));
+        $task = $this->task()->keyedOn($this->buildStepRecorded());
+        $this->handOverOn($this->ledger)->handOver($task);
+
+        $this->handOverOn($this->ledgerBuildingDuringRead(3))->handOver($task);
+
+        self::assertCount(1, $this->notifier->pushed);
+    }
+
+    // Forced after the snapshot of the unfinished retry's last read before its notice, because no check can see a build step that lands after it, so a push that failed once is not tried again.
+    public function testAnUnfinishedHandOverWhosePushFailedDoesNotPushAgainWhenOvertakenAfterItsLastRead(): void
+    {
+        $this->notifier = new ScriptedNotifier(Delivery::failed('scripted', 'the phone is off'), Delivery::delivered('scripted'));
+        $task = $this->task()->keyedOn($this->buildStepRecorded());
+        $this->ledger->refused = LedgerEventKind::HandOverCompleted;
+
+        try {
+            $this->handOverOn($this->ledger)->handOver($task);
+            self::fail('The completion record failed, so the hand-over must stop.');
+        } catch (TaskNotHandedOver) {
+            $this->ledger->refused = null;
+        }
+
+        $this->handOverOn($this->ledgerBuildingDuringRead(5))->handOver($task);
+
+        self::assertCount(1, $this->notifier->pushed);
+    }
+
     public function testTheKeyOfAHandOverDoesNotCollideWithAShiftedSplit(): void
     {
         self::assertNotSame(
@@ -468,12 +589,17 @@ final class HandOverTaskTest extends TestCase
         $this->labels = new PostedTaskLabels();
         $this->comments = new PostedTaskComments();
         $this->locks = new LockFactory(new InMemoryStore());
+        $this->notifier = new ScriptedNotifier();
+        $this->noticeLedger = new ReadBackLedger(new InMemoryLedger());
         $this->handOver = $this->handOverOn($this->ledger);
     }
 
+    // The notice rows go to a ledger of their own, so the hand-over's rows read as before.
     private function handOverOn(Ledger $ledger): HandOverTask
     {
-        return new HandOverTask($ledger, $this->labels, $this->comments, $this->locks, $this->repositories(), new CurrentHandOver($ledger), new NewestBuildStep($ledger));
+        $notices = new LedgerNotices($this->noticeLedger, $this->notifier, $this->locks, new NullLogger());
+
+        return new HandOverTask($ledger, $this->labels, $this->comments, $this->locks, $this->repositories(), new CurrentHandOver($ledger), new NewestBuildStep($ledger), $notices);
     }
 
     // Appended after the snapshot of the given read, because build steps are recorded without the hand-over lock and can land while a decision reads the ledger.
