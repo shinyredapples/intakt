@@ -324,7 +324,9 @@ After that transaction commits, still under the listing's lock, `ChangedHeads` h
 
 `UseCase\QueuePushedHead\QueuePushedHead` implements it: it calls `ReviewLaneHeads::queue()` due at the clock's now (`ClockInterface`). A database failure (`Doctrine\DBAL\Exception`, the rethrown unique violation included) is logged as an error with the project, change and head, then rethrown.
 
-After each successful queue `SeenListings::markQueued()` writes the head to `queued_head` with one plain statement, only while the row still holds that head. It detaches the worker's loaded row instead of changing it, so a later flush of that worker cannot write the acknowledgement over a newer listing's empty one, and a later read in the tick reloads it. Because a listing empties it on a different head, a push back to a head queued before still replaces a newer head the lane took without the watcher recording it.
+After each successful queue `SeenListings::markQueued()` writes the head to `queued_head` with one plain statement, only while the row still holds that head. Because a listing empties `queued_head` on a different head, a push back to a head queued before still replaces a newer head the lane took without the watcher recording it.
+
+`markQueued()` detaches the worker's loaded row instead of changing it, so a later flush of that worker cannot write the acknowledgement over a newer listing's empty one, and a later read in the tick reloads it.
 
 A refused acknowledgement is logged as an error and the tick goes on with the next head: a flush would close the entity manager and fail every head after it. The head is queued again by a later tick.
 
