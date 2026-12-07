@@ -318,7 +318,7 @@ final readonly class ReviewJob
                     return;
                 }
             }
-        // Boundary: the job's failure, with its usage and stage, which the caller must get whatever the cooldown store does.
+            // Boundary: the job's failure, with its usage and stage, which the caller must get whatever the cooldown store does.
         } catch (Throwable $unwritten) {
             $this->logger->warning('The cooldown of account {account} after a review job failed was not written.', ['account' => $account->key(), 'exception' => $unwritten]);
         }
