@@ -135,6 +135,7 @@ final readonly class InstanceBoot
             BootStep::HarnessExitedZero, BootStep::HarnessExitedNonZero => $this->statusOf($result, $step),
             BootStep::NotPrepared => BootOutcome::crashed('The boot job could not place the snapshot or the harness in its work area.'),
             BootStep::OutputNotCleared => BootOutcome::crashed('The boot job could not clear its output directory of what the commit wrote there.'),
+            BootStep::StartCheckFailed => BootOutcome::crashed('The boot job\'s start check failed, so the commit was not installed.'),
             null => BootOutcome::crashed(sprintf('The boot job exited with %d, which is no step of its script.', $result->end->exitCode)),
         };
     }

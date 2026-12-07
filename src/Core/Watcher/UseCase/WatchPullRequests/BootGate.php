@@ -27,7 +27,7 @@ use Throwable;
 final readonly class BootGate implements HeadGate
 {
     // Nothing computes a fingerprint of the boot job's script yet, so one constant stands for it; changing docker/job/boot.sh means changing it.
-    public const string BOOT_TOOLS = 'boot-job-2';
+    public const string BOOT_TOOLS = 'boot-job-3';
     // Written as the cause of the head_boot_skipped line, so a reader tells a head nobody booted from one that booted.
     public const string UNTRUSTED_AUTHOR = 'boot_skipped_untrusted_author';
 

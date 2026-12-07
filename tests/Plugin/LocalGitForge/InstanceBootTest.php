@@ -16,6 +16,7 @@ use Intakt\Core\Job\Contract\JobInput;
 use Intakt\Core\Job\Contract\JobLimits;
 use Intakt\Core\Job\Contract\JobOutput;
 use Intakt\Core\Job\Contract\JobOutputFile;
+use Intakt\Core\Job\Contract\JobOutputRefused;
 use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobSpec;
@@ -52,6 +53,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(JobLimits::class)]
 #[UsesClass(JobOutput::class)]
 #[UsesClass(JobOutputFile::class)]
+#[UsesClass(JobOutputRefused::class)]
 #[UsesClass(JobRefused::class)]
 #[UsesClass(JobResult::class)]
 #[UsesClass(JobSpec::class)]
@@ -321,6 +323,25 @@ final class InstanceBootTest extends TestCase
         $outcome = $this->bootWith($jobs, $head);
 
         self::assertSame(BootState::Crashed, $outcome->state);
+    }
+
+    public function testAnOutputTheRunnerRefusesIsACrashNamingTheRefusal(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $jobs = new RecordingBootJobs(static fn (): JobResult => throw JobOutputRefused::notAPlainFile('boot-status'));
+
+        $outcome = $this->bootWith($jobs, $head);
+
+        self::assertSame([BootState::Crashed, 'The job output "boot-status" is not a plain file; links and folders are refused.'], [$outcome->state, $outcome->reason]);
+    }
+
+    public function testAJobWhoseStartCheckFailedIsACrashNotAFailureOfTheHead(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->bootWith(RecordingBootJobs::reaching(BootStep::StartCheckFailed), $head);
+
+        self::assertSame([BootState::Crashed, 'The boot job\'s start check failed, so the commit was not installed.'], [$outcome->state, $outcome->reason]);
     }
 
     public function testTheCommitBootsInTheImageIdItsTargetNames(): void

@@ -41,16 +41,25 @@ finish() {
     exit "$1"
 }
 
+# Seconds between a step's TERM and its KILL, because a process that ignores TERM would otherwise hold the script until the job's own limit ends the container, and the step would never be reported.
+kill_grace=10
+
+# A start check that could not reach what the job needs (a registry through its proxy) is the infrastructure's fault, so the install never starts and the head never goes back for it, as in review.sh.
+if [ -n "${INTAKT_REDUCED_MODE:-}" ]; then
+    finish 89
+fi
+
 if ! mkdir -p "$work" || ! cp -R "$snapshot/." "$work/" || ! cd "$work"; then
     finish 80
 fi
 
 # Plugins stay on, because symfony/runtime writes vendor/autoload_runtime.php as one; the container is what keeps the commit's code away from the install.
-timeout "$install_seconds" composer install --no-interaction --no-progress --no-scripts > /dev/null 2> "$work.log" < /dev/null
+timeout -k "$kill_grace" "$install_seconds" composer install --no-interaction --no-progress --no-scripts > /dev/null 2> "$work.log" < /dev/null
 status=$?
 case "$status" in
     0) ;;
-    124) finish 81 ;;
+    # 137 is timeout's own code when its KILL after the grace ended the step.
+    124|137) finish 81 ;;
     # The shell's codes for a command it cannot execute or cannot find: a missing composer is the image's fault, never the commit's.
     126|127) finish 82 ;;
     *) finish 83 ;;
@@ -71,10 +80,10 @@ mkdir -p bin && rm -rf bin/instance && cp "$harness" bin/instance || finish 80
 rm -f "$work.status"
 
 # bin/instance writes its status on descriptor 3 only; moved to stdout and its log to stderr, so no log line can pass for the status.
-timeout "$boot_seconds" sh -c 'exec "$@" 3>&1 1>&2' sh php bin/instance > "$work.status" 2> /dev/null < /dev/null
+timeout -k "$kill_grace" "$boot_seconds" sh -c 'exec "$@" 3>&1 1>&2' sh php bin/instance > "$work.status" 2> /dev/null < /dev/null
 status=$?
 case "$status" in
     0) finish 86 ;;
-    124) finish 85 ;;
+    124|137) finish 85 ;;
     *) finish 87 ;;
 esac

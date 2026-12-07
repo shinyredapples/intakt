@@ -16,4 +16,5 @@ enum BootStep: int
     case HarnessExitedZero = 86;
     case HarnessExitedNonZero = 87;
     case OutputNotCleared = 88;
+    case StartCheckFailed = 89;
 }

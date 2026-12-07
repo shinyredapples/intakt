@@ -17,7 +17,7 @@ final class BootScriptTest extends TestCase
 {
     private const string STATUS_HARNESS = "<?php\necho \"log line\\n\";\nfile_put_contents('php://fd/3', '{\"status\":\"ready\"}'.\"\\n\");\n";
 
-    private const array SYSTEM_COMMANDS = ['chmod', 'cp', 'head', 'ls', 'mkdir', 'rm', 'sh', 'sleep', 'tail', 'timeout'];
+    private const array SYSTEM_COMMANDS = ['chmod', 'cp', 'head', 'ls', 'mkdir', 'rm', 'sh', 'sleep', 'tail', 'timeout', 'touch'];
 
     private string $folder;
 
@@ -114,6 +114,43 @@ final class BootScriptTest extends TestCase
         self::assertSame(BootStep::InstallTimedOut->value, $this->runScript(installSeconds: 1));
     }
 
+    public function testAnInstallThatIgnoresTermIsKilledAfterTheGraceAndStillReportedAsTimedOut(): void
+    {
+        $this->snapshot();
+        $this->harness(self::STATUS_HARNESS);
+        $this->composer("trap '' TERM\nsleep 60\nsleep 60\n");
+
+        self::assertSame(BootStep::InstallTimedOut->value, $this->runScript(installSeconds: 1));
+    }
+
+    public function testAHarnessThatIgnoresTermIsKilledAfterTheGraceAndStillReportedAsTimedOut(): void
+    {
+        $this->snapshot();
+        $this->harness("<?php\npcntl_signal(SIGTERM, SIG_IGN);\nsleep(60);\n");
+
+        self::assertSame(BootStep::BootTimedOut->value, $this->runScript(bootSeconds: 1));
+    }
+
+    public function testAJobInItsReducedModeStopsBeforeTheInstall(): void
+    {
+        $this->snapshot();
+        $this->harness(self::STATUS_HARNESS);
+        $this->composer("touch \"\$INTAKT_JOB_OUTPUT/installed\"\n");
+
+        self::assertSame(BootStep::StartCheckFailed->value, $this->runScript(reducedMode: 'egress'));
+        self::assertSame([], $this->outputFiles());
+    }
+
+    public function testAStatusFileTheInstallPlantedAsAFolderIsStillAFailedBoot(): void
+    {
+        $this->snapshot();
+        $this->harness(self::STATUS_HARNESS);
+        $this->composer("mkdir ../boot.status\n");
+
+        self::assertSame(BootStep::HarnessExitedNonZero->value, $this->runScript());
+        self::assertNull($this->written('boot-status'));
+    }
+
     public function testAComposerThatIsNotThereIsReportedAsCouldNotRun(): void
     {
         $this->snapshot();
@@ -185,7 +222,7 @@ final class BootScriptTest extends TestCase
     }
 
     // Only links to the commands the script and the stubs run, because a folder of the system's (the PHP binary's own in the CI image) may hold a real composer, which would run in place of the stub.
-    private function runScript(int $installSeconds = 30, int $bootSeconds = 30): int
+    private function runScript(int $installSeconds = 30, int $bootSeconds = 30, string|false $reducedMode = false): int
     {
         $finder = new ExecutableFinder();
         mkdir($this->folder.'/system');
@@ -199,7 +236,7 @@ final class BootScriptTest extends TestCase
         $process = new Process(
             ['/bin/sh', '-c', (string) file_get_contents(dirname(__DIR__, 3).'/docker/job/boot.sh'), 'intakt-boot', $this->folder.'/snapshot', $this->folder.'/instance', (string) $installSeconds, (string) $bootSeconds],
             null,
-            ['PATH' => $path, 'INTAKT_JOB_OUTPUT' => $this->folder.'/output', 'TMPDIR' => $this->folder.'/work'],
+            ['PATH' => $path, 'INTAKT_JOB_OUTPUT' => $this->folder.'/output', 'TMPDIR' => $this->folder.'/work', 'INTAKT_REDUCED_MODE' => $reducedMode],
         );
 
         return $process->run();
