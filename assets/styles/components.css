@@ -313,6 +313,7 @@ a.card.needs:hover, .card.needs.is-hover { filter: brightness(.98); }
 /* Connection state; the page stays at full contrast while it shows (DESIGN.md: never fade the page). */
 .conn { display: flex; align-items: center; gap: var(--s12); margin-bottom: var(--s16); padding: var(--s12) var(--s16); border-radius: var(--r-card); background: var(--tint); }
 .conn p { flex: 1; margin: 0; }
+.conn-addr { font-family: var(--f-mono); font-size: var(--t13); overflow-wrap: anywhere; }
 .conn-dot { flex: none; width: 10px; height: 10px; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; }
 .conn.unreachable strong { color: var(--red); }
 .conn.unreachable .conn-dot { border-color: var(--red); border-top-color: transparent; }

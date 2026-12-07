@@ -672,6 +672,12 @@ final class DashboardComponentsTest extends KernelTestCase
         self::assertSame('tryNow', $line->filter('button')->attr('data-connection-target'));
     }
 
+    // Every page carries the shell's copy, so a code element in it would count as a command on pages that offer none.
+    public function testTheShellsReconnectingLineHoldsNoCodeElement(): void
+    {
+        self::assertCount(0, $this->render('connection', ['live' => true])->filter('code'));
+    }
+
     public function testAMismatchLineSaysThePageAndTheHubAreOnDifferentHostsAndNamesTheSettingToChange(): void
     {
         $line = $this->render('connection', ['mismatch' => true, 'page' => 'intakt.lan', 'hub' => 'localhost:7781', 'setting' => 'http://intakt.lan/.well-known/mercure'])->filter('.conn');
