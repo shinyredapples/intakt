@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\UseCase\AdmitToReviewLane;
 
 use Doctrine\DBAL\Exception\DriverException;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\HeadLook;
@@ -153,7 +154,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->queue('first');
         $this->clock->sleep(1);
         $this->queue('second');
-        $this->manager()->getConnection()->executeStatement("CREATE TEMP TRIGGER fail_second BEFORE DELETE ON review_lane_head WHEN OLD.project = 'second' BEGIN SELECT RAISE(ABORT, 'forced second removal failure'); END");
+        $this->createSqliteTrigger("CREATE TEMP TRIGGER fail_second BEFORE DELETE ON review_lane_head WHEN OLD.project = 'second' BEGIN SELECT RAISE(ABORT, 'forced second removal failure'); END");
 
         try {
             $this->admit(['first' => self::GREEN, 'second' => self::GREEN], 2);
@@ -170,7 +171,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->queue('finished');
         $this->clock->sleep(1);
         $this->queue('pending');
-        $this->manager()->getConnection()->executeStatement("CREATE TEMP TRIGGER fail_deferral BEFORE UPDATE OF look_again_at ON review_lane_head WHEN OLD.project = 'pending' BEGIN SELECT RAISE(ABORT, 'forced deferral failure'); END");
+        $this->createSqliteTrigger("CREATE TEMP TRIGGER fail_deferral BEFORE UPDATE OF look_again_at ON review_lane_head WHEN OLD.project = 'pending' AND NOT EXISTS (SELECT 1 FROM review_lane_head WHERE project = 'finished') BEGIN SELECT RAISE(ABORT, 'forced deferral failure'); END");
 
         try {
             $this->admit(['finished' => self::GREEN, 'pending' => self::PENDING], 1);
@@ -229,7 +230,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
             return $this->ciOf(self::GREEN);
         });
-        $this->manager()->getConnection()->executeStatement("CREATE TEMP TRIGGER fail_backup BEFORE DELETE ON review_lane_head WHEN OLD.project = 'backup' BEGIN SELECT RAISE(ABORT, 'forced backup failure'); END");
+        $this->createSqliteTrigger("CREATE TEMP TRIGGER fail_backup BEFORE DELETE ON review_lane_head WHEN OLD.project = 'backup' BEGIN SELECT RAISE(ABORT, 'forced backup failure'); END");
 
         try {
             $this->admitWith($forge, 2);
@@ -300,7 +301,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
             return $this->ciOf(self::GREEN);
         });
-        $this->manager()->getConnection()->executeStatement("CREATE TEMP TRIGGER fail_deferral BEFORE UPDATE OF look_again_at ON review_lane_head WHEN OLD.project = 'aged' BEGIN SELECT RAISE(ABORT, 'unexpected postponement'); END");
+        $this->createSqliteTrigger("CREATE TEMP TRIGGER fail_deferral BEFORE UPDATE OF look_again_at ON review_lane_head WHEN OLD.project = 'aged' BEGIN SELECT RAISE(ABORT, 'unexpected postponement'); END");
 
         self::assertSame(['aged'], $this->projectsOf($this->admitWith($forge, 1)));
     }
@@ -471,6 +472,17 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         return new ReviewLaneHeads($this->manager());
     }
 
+
+    private function createSqliteTrigger(string $statement): void
+    {
+        $connection = $this->manager()->getConnection();
+
+        if (!$connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('The trigger that forces a write to fail is written for SQLite.');
+        }
+
+        $connection->executeStatement($statement);
+    }
     private function manager(): EntityManagerInterface
     {
         return self::getContainer()->get(EntityManagerInterface::class);
