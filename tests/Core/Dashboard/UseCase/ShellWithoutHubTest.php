@@ -16,6 +16,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
+use Symfony\Component\Mercure\HubInterface;
 use Twig\Environment;
 
 // The test environment has no hub key (MERCURE_JWT_SECRET is empty), so no listener can be authorized, as when the hub is not set up.
@@ -60,7 +61,7 @@ final class ShellWithoutHubTest extends DashboardPageTestCase
         $twig = self::getContainer()->get(Environment::class);
         self::assertInstanceOf(Environment::class, $twig);
 
-        $page = new Crawler(new LivePageRendering($twig, $log)->render($request, 'dashboard/projects.html.twig', ['projects' => []]));
+        $page = new Crawler(new LivePageRendering($twig, $log, self::createStub(HubInterface::class))->render($request, 'dashboard/projects.html.twig', ['projects' => []]));
 
         self::assertCount(1, $page->filter('.toast'));
         self::assertSame('Started round 2.', $page->filter('.toast')->text());

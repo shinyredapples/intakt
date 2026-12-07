@@ -38,6 +38,7 @@ use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Review\Contract\RoundJudged;
 use Intakt\Core\Review\Contract\RoundVerdicts;
+use Intakt\Core\Review\Contract\SampleChange;
 use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Contract\VerdictsOfRound;
 use Intakt\Core\Review\Domain\ChangeFindings;
@@ -185,6 +186,15 @@ final readonly class RoundFixture
     public function start(int $reviewers): ReviewRound
     {
         return $this->round($this->startOn($this->bus, $reviewers));
+    }
+
+    // As start(), on the sample project, because only the demo's reviewers end at once when their provider is limited.
+    public function startOnTheSampleProject(int $reviewers): ReviewRound
+    {
+        $command = $this->commandFor(self::CHANGE, $reviewers);
+        $target = new ReviewTarget(new ReviewSubject(SampleChange::PROJECT, $this->checkoutRoot, self::TASK, self::DIFF), $command->target->identity);
+
+        return $this->round($this->startWith(new RunReviewRound($target, $command->panel, $command->round), $this->bus));
     }
 
     // On a panel the test hands in, so a round can run the reviewers a real configuration names.

@@ -11,6 +11,7 @@ const DROPPED_AT = Date.UTC(2026, 10, 9, 11, 12, 4);
 const HUB = 'http://localhost:7781/.well-known/mercure?match=review%2Frounds%2Fround-1';
 
 class FakeEventSource {
+    static OPEN = 1;
     static CLOSED = 2;
     readyState = 0;
     listeners = new Map();
@@ -34,9 +35,9 @@ class FakeEventSource {
 
 // As Turbo's <turbo-mercure-stream-source>: a changed src closes its EventSource and opens a new one.
 class FakeStreamSource extends FakeElement {
-    constructor() {
+    constructor(hub = HUB) {
         super();
-        this.attributes.set('src', HUB);
+        this.attributes.set('src', hub);
         this.es = new FakeEventSource();
     }
 
@@ -127,9 +128,16 @@ async function shellOn(sources, { actions = [], elapsed = [], address = 'http://
     shell.frozenTargets = elapsed;
     shell.lineTarget = new FakeElement();
     shell.lineTarget.hidden = true;
+    shell.lostTarget = new FakeElement();
     shell.titleTarget = new FakeElement('Reconnecting.');
     shell.sinceTarget = new FakeElement();
     shell.countdownTarget = new FakeElement();
+    shell.tryNowTarget = new FakeElement('Try now');
+    shell.mismatchTarget = new FakeElement();
+    shell.mismatchTarget.hidden = true;
+    shell.pageTarget = new FakeElement();
+    shell.hubTarget = new FakeElement();
+    shell.settingTarget = new FakeElement();
     shell.markerTarget = new FakeElement('Offline');
     shell.markerTarget.hidden = true;
     await shell.connect();
@@ -502,7 +510,7 @@ test('a held action says why it waits and what to do after five seconds without 
 
 test('a page on the default port names the address without a port', async (t) => {
     const action = new FakeButton();
-    const { source } = await connectedShell(t, undefined, { actions: [action], address: 'http://localhost/reviews/round-1' });
+    const { source } = await connectedShell(t, [new FakeStreamSource('http://localhost/.well-known/mercure?match=x')], { actions: [action], address: 'http://localhost/reviews/round-1' });
     source.es.emit('error');
 
     t.mock.timers.tick(5000);
@@ -721,4 +729,231 @@ test('a page without a live connection never shows the line', async (t) => {
 
     assert.equal(shell.lineTarget.hidden, true);
     assert.equal(shell.markerTarget.hidden, true);
+});
+
+const PROXY_PAGE = 'http://intakt.lan/reviews/round-1';
+const HUB_ON_LOCALHOST = 'http://localhost:7781/.well-known/mercure?match=review%2Frounds%2Fround-1';
+
+function hubOnAnotherHost() {
+    return new FakeStreamSource(HUB_ON_LOCALHOST);
+}
+
+// The first drop, the countdown and the one more try that fails as well.
+function failsTwice(t, source) {
+    source.es.emit('error');
+    t.mock.timers.tick(5000);
+    source.es.emit('error');
+}
+
+test('a hub on another host that never opened says in words that the page and the hub disagree', async (t) => {
+    const { shell, source } = await connectedShell(t, [hubOnAnotherHost()], { address: PROXY_PAGE });
+
+    failsTwice(t, source);
+
+    assert.equal(shell.lineTarget.hidden, false);
+    assert.equal(shell.markerTarget.hidden, false);
+    assert.equal(shell.mismatchTarget.hidden, false);
+    assert.equal(shell.pageTarget.textContent, 'intakt.lan');
+    assert.equal(shell.hubTarget.textContent, 'localhost:7781');
+    assert.equal(shell.settingTarget.textContent, 'http://intakt.lan/.well-known/mercure');
+    assert.equal(shell.lineTarget.classList.contains('unreachable'), true);
+});
+
+test('a hub on another host that never opened hides the reconnecting words, the countdown and Try now', async (t) => {
+    const { shell, source } = await connectedShell(t, [hubOnAnotherHost()], { address: PROXY_PAGE });
+
+    failsTwice(t, source);
+
+    assert.equal(shell.lostTarget.hidden, true);
+    assert.equal(shell.tryNowTarget.hidden, true);
+});
+
+test('a hub on another host that never opened is never tried again', async (t) => {
+    const { source } = await connectedShell(t, [hubOnAnotherHost()], { address: PROXY_PAGE });
+    failsTwice(t, source);
+    const dropped = source.es;
+
+    t.mock.timers.tick(150000);
+
+    assert.equal(source.es, dropped);
+    assert.equal(dropped.readyState, FakeEventSource.CLOSED);
+});
+
+test('a hub on another host that refused the stream before the controller started shows the mismatch words', async (t) => {
+    const source = hubOnAnotherHost();
+    source.es.close();
+
+    const { shell } = await connectedShell(t, [source], { address: PROXY_PAGE });
+    t.mock.timers.tick(5000);
+    source.es.emit('error');
+
+    assert.equal(shell.mismatchTarget.hidden, false);
+});
+
+test('the mismatch words are shown once and do not change while the page stays open', async (t) => {
+    const { shell, source } = await connectedShell(t, [hubOnAnotherHost()], { address: PROXY_PAGE });
+    failsTwice(t, source);
+    const shown = [shell.pageTarget.textContent, shell.hubTarget.textContent, shell.settingTarget.textContent, shell.sinceTarget.textContent];
+
+    t.mock.timers.tick(150000);
+
+    assert.deepEqual([shell.pageTarget.textContent, shell.hubTarget.textContent, shell.settingTarget.textContent, shell.sinceTarget.textContent], shown);
+    assert.equal(shell.titleTarget.textContent, 'Reconnecting.');
+    assert.equal(shell.lostTarget.hidden, true);
+});
+
+test('a held action on a page whose hub is on another host names the setting to change', async (t) => {
+    const action = new FakeButton();
+    const { source } = await connectedShell(t, [hubOnAnotherHost()], { actions: [action], address: PROXY_PAGE });
+
+    failsTwice(t, source);
+
+    assert.equal(action.disabled, true);
+    assert.equal(action.note.textContent, 'No live connection, so this waits. Set MERCURE_PUBLIC_URL to http://intakt.lan/.well-known/mercure, restart Intakt and reload this page.');
+});
+
+test('an action that appears on a page whose hub is on another host is held with the setting note', async (t) => {
+    const actions = [];
+    const { source, shell } = await connectedShell(t, [hubOnAnotherHost()], { actions, address: PROXY_PAGE });
+    failsTwice(t, source);
+    const late = new FakeButton();
+
+    appear(shell, actions, late);
+
+    assert.equal(late.disabled, true);
+    assert.match(late.note.textContent, /Set MERCURE_PUBLIC_URL to http:\/\/intakt\.lan\/\.well-known\/mercure/);
+});
+
+test('a hub on the same host name but another port counts as on another host', async (t) => {
+    const { shell, source } = await connectedShell(t, [new FakeStreamSource('http://localhost:8080/.well-known/mercure?match=x')]);
+
+    failsTwice(t, source);
+
+    assert.equal(shell.mismatchTarget.hidden, false);
+    assert.equal(shell.hubTarget.textContent, 'localhost:8080');
+    assert.equal(shell.settingTarget.textContent, 'http://localhost:7781/.well-known/mercure');
+});
+
+test('a hub on the page host that drops still shows the reconnecting line and tries again', async (t) => {
+    const { shell, source } = await connectedShell(t);
+    const dropped = source.es;
+
+    dropped.emit('error');
+    t.mock.timers.tick(5000);
+
+    assert.equal(shell.mismatchTarget.hidden, true);
+    assert.equal(shell.lostTarget.hidden, false);
+    assert.equal(shell.tryNowTarget.hidden, false);
+    assert.notEqual(source.es, dropped);
+});
+
+test('a hub on another host that opened once and then dropped shows the reconnecting line, not the mismatch', async (t) => {
+    const { shell, source } = await connectedShell(t, [new FakeStreamSource('http://hub.intakt.lan/.well-known/mercure?match=x')], { address: PROXY_PAGE });
+    source.es.emit('open');
+    const dropped = source.es;
+
+    dropped.emit('error');
+    t.mock.timers.tick(5000);
+
+    assert.equal(shell.mismatchTarget.hidden, true);
+    assert.equal(shell.titleTarget.textContent, 'Reconnecting.');
+    assert.notEqual(source.es, dropped);
+});
+
+test('a later drop of another source on the page host leaves the mismatch words standing', async (t) => {
+    const other = new FakeStreamSource('http://intakt.lan/.well-known/mercure?match=x');
+    const { shell, source } = await connectedShell(t, [hubOnAnotherHost(), other], { address: PROXY_PAGE });
+    failsTwice(t, source);
+
+    other.es.emit('error');
+    t.mock.timers.tick(5000);
+
+    assert.equal(shell.mismatchTarget.hidden, false);
+    assert.equal(shell.lostTarget.hidden, true);
+});
+
+test('a drop on the page host after a page restored from a copy cached with the mismatch words shows the reconnecting line', async (t) => {
+    const { shell, source } = await connectedShell(t);
+    shell.mismatchTarget.hidden = false;
+    shell.lostTarget.hidden = true;
+    shell.tryNowTarget.hidden = true;
+
+    source.es.emit('error');
+
+    assert.equal(shell.mismatchTarget.hidden, true);
+    assert.equal(shell.lostTarget.hidden, false);
+    assert.equal(shell.tryNowTarget.hidden, false);
+});
+
+test('a shell that leaves a page whose hub is on another host enables the actions it disabled', async (t) => {
+    const action = new FakeButton();
+    const { shell, source } = await connectedShell(t, [hubOnAnotherHost()], { actions: [action], address: PROXY_PAGE });
+    failsTwice(t, source);
+
+    shell.disconnect();
+
+    assert.equal(action.disabled, false);
+});
+
+test('a hub on another host that fails once before it ever opened shows the reconnecting line and tries again', async (t) => {
+    const { shell, source } = await connectedShell(t, [hubOnAnotherHost()], { address: PROXY_PAGE });
+    const dropped = source.es;
+
+    dropped.emit('error');
+    t.mock.timers.tick(5000);
+
+    assert.equal(shell.mismatchTarget.hidden, true);
+    assert.equal(shell.lostTarget.hidden, false);
+    assert.equal(shell.tryNowTarget.hidden, false);
+    assert.notEqual(source.es, dropped);
+});
+
+test('a hub on another host that opens on its one more try hides the line without the mismatch words', async (t) => {
+    const { shell, source } = await connectedShell(t, [hubOnAnotherHost()], { address: PROXY_PAGE });
+    source.es.emit('error');
+    t.mock.timers.tick(5000);
+
+    source.es.emit('open');
+
+    assert.equal(shell.lineTarget.hidden, true);
+    assert.equal(shell.mismatchTarget.hidden, true);
+});
+
+test('a hub on another host already open when the controller starts drops to the reconnecting line, not the mismatch', async (t) => {
+    const source = hubOnAnotherHost();
+    source.es.readyState = FakeEventSource.OPEN;
+    const { shell } = await connectedShell(t, [source], { address: PROXY_PAGE });
+
+    failsTwice(t, source);
+
+    assert.equal(shell.mismatchTarget.hidden, true);
+    assert.equal(shell.lostTarget.hidden, false);
+});
+
+test('a hub on another host whose one more try hangs for three countdowns says in words that the page and the hub disagree', async (t) => {
+    const { shell, source } = await connectedShell(t, [hubOnAnotherHost()], { address: PROXY_PAGE });
+    source.es.emit('error');
+    t.mock.timers.tick(5000);
+    const hung = source.es;
+
+    t.mock.timers.tick(15000);
+
+    assert.equal(shell.mismatchTarget.hidden, false);
+    assert.equal(shell.lostTarget.hidden, true);
+    assert.equal(shell.tryNowTarget.hidden, true);
+    assert.equal(source.es, hung);
+    assert.equal(hung.readyState, FakeEventSource.CLOSED);
+});
+
+test('a hub on another host whose one more try hangs for less than three countdowns is still left to finish', async (t) => {
+    const { shell, source } = await connectedShell(t, [hubOnAnotherHost()], { address: PROXY_PAGE });
+    source.es.emit('error');
+    t.mock.timers.tick(5000);
+    const pending = source.es;
+
+    t.mock.timers.tick(14000);
+
+    assert.equal(shell.mismatchTarget.hidden, true);
+    assert.equal(source.es, pending);
+    assert.notEqual(pending.readyState, FakeEventSource.CLOSED);
 });

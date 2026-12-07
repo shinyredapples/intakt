@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
+use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Job\Contract\JobRunner;
@@ -151,7 +152,7 @@ final class ReviewJobInContainerTest extends TestCase
             return $container->run($spec);
         });
 
-        $review = new ReviewJob(new ReviewJobImages(['demo' => 'intakt-job/demo:review']), $runner, new Filesystem(), new MockClock('2026-11-25 10:00:00'), self::SCRIPT, $this->folder.'/prompts');
+        $review = new ReviewJob(new ReviewJobImages(['demo' => 'intakt-job/demo:review']), $runner, new Filesystem(), new MockClock('2026-11-25 10:00:00'), self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts');
 
         return $review->run(new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), 'PLANT-prompt'));
     }

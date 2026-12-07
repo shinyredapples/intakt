@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 use Closure;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountLogin;
+use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
@@ -40,6 +41,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use SensitiveParameter;
 use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
@@ -90,11 +93,105 @@ final class ReviewJobTest extends TestCase
 
     private string $promptSeen = '';
 
+    private ?CodexAccountErrors $accountErrors = null;
+
+    private ?LoggerInterface $logger = null;
+
     public function testAJobThatExitedWithTheCliAnswerGivesTheAnswersText(): void
     {
         $answer = $this->reviews($this->answered(self::CLAUDE_ANSWER))->run($this->request());
 
         self::assertSame('{"verdict":"approve"}', $answer->text);
+    }
+
+    public function testACodexJobWhoseCliReportedAnAccountErrorCoolsTheAccountOfItsLoginDown(): void
+    {
+        $limit = 'You\'ve hit your usage limit. Try again later.';
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), $limit)->willReturn(true);
+        $events = ['{"type":"turn.started"}', json_encode(['type' => 'error', 'message' => $limit], JSON_THROW_ON_ERROR), json_encode(['type' => 'turn.failed', 'error' => ['message' => $limit]], JSON_THROW_ON_ERROR)];
+
+        $this->expectException(ReviewJobFailure::class);
+        $this->expectExceptionMessageIsOrContains('The reviewer\'s CLI codex exited with 1.');
+
+        (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => implode("\n", $events)."\n", ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
+    }
+
+    // No cooldown here, because CompletedCodexTurn asks only of a turn that never completed in the app's own process.
+    public function testACodexJobWhoseTurnCompletedAfterAnErrorCoolsNothingDown(): void
+    {
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->expects(self::never())->method('coolDownAfter');
+        $events = "{\"type\":\"error\",\"message\":\"You've hit your usage limit. Try again later.\"}\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":8,\"output_tokens\":2}}\n";
+
+        $this->expectException(ReviewJobFailure::class);
+
+        (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $events, ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
+    }
+
+    public function testACodexJobsFailureSurvivesACooldownThatCannotBeWritten(): void
+    {
+        $this->accountErrors = self::createStub(CodexAccountErrors::class);
+        $this->accountErrors->method('coolDownAfter')->willThrowException(new RuntimeException('The cooldown store is unavailable.'));
+        $events = "{\"type\":\"error\",\"message\":\"You've hit your usage limit.\"}\n";
+
+        $this->expectException(ReviewJobFailure::class);
+        $this->expectExceptionMessageIsOrContains('The reviewer\'s CLI codex exited with 1.');
+
+        (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $events, ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
+    }
+
+    public function testACooldownThatCannotBeWrittenIsLoggedAsAWarning(): void
+    {
+        $this->accountErrors = self::createStub(CodexAccountErrors::class);
+        $this->accountErrors->method('coolDownAfter')->willThrowException(new RuntimeException('The cooldown store is unavailable.'));
+        $this->logger = $this->createMock(LoggerInterface::class);
+        $this->logger->expects(self::once())->method('warning')->with(self::stringContains('was not written'), self::callback(static fn (array $context): bool => 'codex.default' === $context['account'] && $context['exception'] instanceof RuntimeException));
+
+        $this->expectException(ReviewJobFailure::class);
+
+        (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => "{\"type\":\"error\",\"message\":\"You've hit your usage limit.\"}\n", ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
+    }
+
+    public function testACodexJobsFailureKeepsItsUsageAndStageWhenTheCooldownAndItsWarningBothFail(): void
+    {
+        $this->accountErrors = self::createStub(CodexAccountErrors::class);
+        $this->accountErrors->method('coolDownAfter')->willThrowException(new RuntimeException('The cooldown store is unavailable.'));
+        $this->logger = $this->createMock(LoggerInterface::class);
+        $this->logger->expects(self::once())->method('warning')->willThrowException(new RuntimeException('The log storage is full.'));
+        $events = "{\"type\":\"error\",\"message\":\"You've hit your usage limit.\"}\n";
+
+        try {
+            (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $events, ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
+            self::fail('A failed codex job was taken as an answer.');
+        } catch (ReviewJobFailure $failure) {
+            self::assertSame([[], ReviewJobStage::AfterTheCli], [$failure->usage, $failure->stage]);
+        }
+    }
+
+    // The app's own process skips a line that is no event, so a diagnostic among the events hides no account error.
+    public function testACodexJobsAccountErrorCoolsTheAccountDownThoughALineIsNoEvent(): void
+    {
+        $limit = 'You\'ve hit your usage limit.';
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), $limit)->willReturn(true);
+        $events = json_encode(['type' => 'error', 'message' => $limit], JSON_THROW_ON_ERROR)."\nnot an event\n";
+
+        $this->expectException(ReviewJobFailure::class);
+
+        (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $events, ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
+    }
+
+    // Only the CLI's own error events count, so a reviewer that writes an account error's text takes no account out.
+    public function testACodexAnswerQuotingAnAccountErrorCoolsNothingDown(): void
+    {
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->expects(self::never())->method('coolDownAfter');
+        $quoted = json_encode(['type' => 'item.completed', 'item' => ['type' => 'agent_message', 'text' => 'You\'ve hit your usage limit.']], JSON_THROW_ON_ERROR);
+
+        $this->expectException(UnreadableJobAnswer::class);
+
+        (void) $this->reviews($this->answered($quoted."\n", 'codex'))->run($this->requestWithCodexLogin());
     }
 
     public function testTheCheckoutAndThePromptAreTheJobsOnlyInputs(): void
@@ -797,7 +894,7 @@ final class ReviewJobTest extends TestCase
      */
     private function useCase(JobRunner $runner, array $images = ['demo' => 'intakt-job/demo:review'], Filesystem $filesystem = new Filesystem()): ReviewJob
     {
-        return new ReviewJob(new ReviewJobImages($images), $runner, $filesystem, new MockClock(self::NOW), self::SCRIPT, $this->folder.'/prompts');
+        return new ReviewJob(new ReviewJobImages($images), $runner, $filesystem, new MockClock(self::NOW), $this->accountErrors ?? self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts', $this->logger ?? new NullLogger());
     }
 
     // Without the test runner's own frames, because they hold every other test; the closure is sensitive, because it holds the planted text itself.

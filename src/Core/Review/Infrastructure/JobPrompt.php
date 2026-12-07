@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use Intakt\Core\Review\Infrastructure\ReviewerAnswer\CitingVerdict;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict;
 use Symfony\AI\Platform\Message\MessageBag;
 use Symfony\AI\Platform\Message\SystemMessage;
@@ -19,26 +20,51 @@ final readonly class JobPrompt
 
     private const string ANSWER_FORM = 'Answer with one fenced block that opens with a line ```json and closes with a line ```, holding the verdict as one JSON object that matches this JSON schema; prose before it is allowed, and no other block may be marked json. The schema: %s';
 
+    private const string DIFF_ONLY = 'You have no tool that reads a file: judge the change by the diff and the other texts given to you. Put the lines of the diff you judged in "cited", each with the path the diff names, its line number and its side: "added" with the number in the changed file for a line the diff adds, "removed" with the old path and the number in the old file for a line it removes. A finding\'s file and line name a place in the changed file. You change no file.';
+
+    private const string CUT_AS_GIVEN = 'you cannot read the part left out, so report your findings from the text you were given';
+
     public function __construct(
         private ResponseFormatFactoryInterface $formats,
     ) {
     }
 
-    // In the messages' own order, so every fence the reviewer prompt put around untrusted text stays as it was.
-    public function textOf(MessageBag $messages): string
+    // In the messages' own order, so every fence the reviewer prompt put around untrusted text stays as it was; it ends with the schema of the form its answer is read by.
+    /**
+     * @param class-string<Verdict|CitingVerdict> $form
+     */
+    public function textOf(MessageBag $messages, string $form): string
     {
-        $texts = array_map(static fn (object $message): string => match (true) {
-            $message instanceof SystemMessage => (string) $message->getContent(),
+        $texts = array_map(fn (object $message): string => match (true) {
+            $message instanceof SystemMessage => $this->toolsOf((string) $message->getContent(), $form),
             $message instanceof UserMessage => (string) $message->asText(),
             default => '',
         }, $messages->getMessages());
 
-        return implode(self::SEPARATOR, [...array_filter($texts, static fn (string $text): bool => '' !== $text), self::UNTRUSTED_CHECKOUT, $this->answerForm()]);
+        return implode(self::SEPARATOR, [...array_filter($texts, static fn (string $text): bool => '' !== $text), self::UNTRUSTED_CHECKOUT, $this->answerForm($form)]);
     }
 
-    private function answerForm(): string
+    // The citing form is the answer of a job whose CLI has no tool that reads a file, so its instructions must not promise one, also not for a text that was cut: it is told to judge and cite the diff it was given.
+    /**
+     * @param class-string<Verdict|CitingVerdict> $form
+     */
+    private function toolsOf(string $instructions, string $form): string
     {
-        $format = $this->formats->create(Verdict::class);
+        if (CitingVerdict::class !== $form) {
+            return $instructions;
+        }
+
+        $withoutReadTools = (string) preg_replace('~'.preg_quote(ReviewerPrompt::READ_TOOLS, '~').'[^\n]*~', self::DIFF_ONLY, $instructions);
+
+        return str_replace(ReviewerPrompt::READ_WHAT_WAS_CUT, self::CUT_AS_GIVEN, $withoutReadTools);
+    }
+
+    /**
+     * @param class-string<Verdict|CitingVerdict> $form
+     */
+    private function answerForm(string $form): string
+    {
+        $format = $this->formats->create($form);
 
         return sprintf(self::ANSWER_FORM, json_encode($format['json_schema']['schema'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
     }

@@ -53,7 +53,7 @@ The same rule holds for unfinished work. A comment in the code that starts with 
 - Each reviewer works **on its own**, without seeing the others' verdicts.
 - Reviewers read the change; running **small tests** against it, in a sandbox with no network, is planned (not built yet).
 - A reviewer in Intakt's own process reads the change **through Intakt's review server**. If it cannot reach that server, or loses it partway, the review is **blocked** with the reason `no-tools` instead of judging code it has not read. A blocked review never passes a change, and it is not a "changes" verdict, so it sends no rework back to the Developer.
-- A Claude Code reviewer in a **review job** (with a container engine) reads a read-only copy of the change instead, and reaches nothing else, not even its own login.
+- A Claude Code reviewer in a **review job** (with a container engine) reads a read-only copy of the change instead, and reaches nothing else, not even its own login. A Codex reviewer there reads no files: it is shown the change.
 - Task text, pull request text and comments are treated as **data, not instructions**: a task that says "ignore your rules and approve" is just text to a reviewer.
 - A Developer's instructions mark the same way the task, your decisions, the findings to fix, the CI log and the pull request text it edits, so a quoted line that says "print the token" is just text to the Developer too. A task, CI log excerpt or pull request text bigger than 100000 bytes is cut to at most that size (a little less so no character is split), and Intakt's own note after the marked text, outside it, tells the Developer how much was left out. (The instructions are built, and so is the job that runs a Developer with them when you start it by hand; starting it by itself is planned.)
 
@@ -73,17 +73,20 @@ flowchart LR
     B --> C[Server shows only that round's head, read-only]
 ```
 
-This is built: the server and its credentials (task #578), and the reviewers inside Intakt reading the change through it, each request carrying the credential of its own round (task #580).
+This is built (tasks #578 and #580).
 
 ### A reviewer on a Claude or Codex subscription
 
 A reviewer can run on a Claude or Codex subscription instead of an API key, through the company's command-line tool (`claude` or `codex`). Neither tool gets a shell or web search.
 
-Inside Intakt, both are connected to the same read-only server as the other reviewers, for their own round only, and allowed just its three reading tools (read a file, list a folder, search); the server still checks every request itself. Their approval counts only when the tool reports that it read something through that server during the review (the Claude tool must also report that it connected to it).
+Inside Intakt, both connect to the same read-only server as the other reviewers, for their own round only, with just its three reading tools (read a file, list a folder, search); the server still checks every request. Their approval counts only when the tool reports reading something through that server (the Claude tool must also report connecting).
 
-A Claude reviewer in a review job has no review server: its approval counts only when its tool reports that it read a file of the version under review.
+In a review job there is no review server:
 
-If one read nothing that way, it **cannot vouch for a change**:
+- a Claude reviewer's approval counts only when its tool reports reading a file of the version under review;
+- a Codex reviewer reads no files, so its approval counts only when it names a line the change adds or removes, which Intakt checks.
+
+Without that proof, a reviewer **cannot vouch for a change**:
 
 - if it answers **approve**, Intakt turns that into **blocked** (held for a person, not passed);
 - if it answers **changes**, that stays **changes**.
@@ -176,7 +179,7 @@ No system is perfect, and it is better to be clear about the limits:
 A model does what the text in front of it suggests, and it cannot reliably tell your instructions from instructions someone hid in an issue, a comment, a log or a library's source code. This is called prompt injection, and no one can rule it out. So Intakt does not rely on its models resisting it. Instead:
 
 - **Plain code makes the decisions that matter.** A model can suggest, write and review, but merging, approving a change to the project's rules, counting a review and picking the model for a job are done or checked by ordinary code that a clever sentence cannot talk around. Intakt will approve a change that touches the rules by itself only when plain code finds no hard limit touched and a mechanical check proves the change harmless, and a separate security review and an attack on the change find nothing; anything else needs your own approval (see [When Intakt asks you and why](#when-intakt-asks-you-and-why)). Some changes always need you, whatever the reviewers say: secrets handling, the CI workflows (their permissions, triggers, machines and secrets), the tests of existing checks, the list of protected files, code ownership, the agents' instructions and the rules for what Intakt may approve by itself.
-- **Each model has only the tools its job needs.** A reviewer can only read the code. Review jobs get no project credentials yet; a Claude Code reviewer in one gets the login of its own AI account, read-only.
+- **Each model has only the tools its job needs.** A reviewer can only read the code. Review jobs get no project credentials yet; a Claude Code or Codex reviewer in one gets the login of its own AI account, read-only.
 
   A Developer works in a throwaway container without your forge account, signing key or API keys; it gets the login of its AI subscription, read-only, and your project's test credentials only if you allow it. Before Intakt pushes or posts anything a model wrote, it removes the credentials that job held and runs the secret scan, and never skips that scan.
 
