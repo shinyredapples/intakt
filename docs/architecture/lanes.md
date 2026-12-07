@@ -35,7 +35,7 @@ A new task is `waiting`. A pushed task that is sent back for a rework takes `sen
 
 ## Build slots
 
-The number of slots is the existing parameter `intakt.build.slots` (`BuildServices::SLOTS`, 1 by default). `Domain\BuildSlot` is one row of `build_slot` (migration `Version20261128110000`): the slot's number and, while it holds a task, the id of that `lane_task`, the project and the branch, or none. The rows appear on a slot's first use, so a changed count needs no migration: a slot that is filled with an empty order, an incomplete queue or no task the work source picks still gets its free row.
+The number of slots is the existing parameter `intakt.build.slots` (`BuildServices::SLOTS`, 1 by default). `Domain\BuildSlot` is one row of `build_slot` (migration `Version20261128110000`): the slot's number and, while it holds a task, the id of that `lane_task`, the project and the branch, or none, and a nullable mark `past_review_cap_start` (migration `Version20261207100000`, [below](#the-mark-past-the-cap)). The rows appear on a slot's first use, so a changed count needs no migration: a slot that is filled with an empty order, an incomplete queue or no task the work source picks still gets its free row.
 
 `intakt:lanes:fill <project>` (`UseCase\FillBuildSlot\FillBuildSlotsCommand`) only queues fills: for each configured slot it dispatches one `UseCase\FillBuildSlot\FillBuildSlot` (a project and the slot number) per project with a weekly share above 0 (`Domain\ProjectsWithAShare`).
 
@@ -45,7 +45,7 @@ It refuses a project that is not configured (`intakt.watcher.projects`) without 
 
 A fill that finds its slot taken asks no project, so the extra fills ask nothing once the slot is taken; while the slot stays empty, each of them repeats every project's lookup, up to N squared work-source calls for N projects with a share.
 
-`FillBuildSlotHandler` ignores a slot number below 1 or above the count and opens slot 1's row (the admission lock, below) and the slot's own. Each walk over the projects starts only while the slot is free and the review cap admits a build ([below](#the-review-cap-in-the-fill)). It orders the projects with a share above 0 by `ShareStanding` over `BuildStarts::thisWeek()` ([Weekly shares](#weekly-shares-and-the-build-start-ledger)) and asks each once for its first pick, `WorkSource::nextWork(project, free, passedOver)` (`UseCase\FillBuildSlot\Walk`).
+`FillBuildSlotHandler` ignores a slot number below 1 or above the count and opens slot 1's row (the admission lock, below) and the slot's own. Each walk over the projects starts only while the slot is free and the review cap does not refuse every build ([below](#the-review-cap-in-the-fill)). It orders the projects with a share above 0 by `ShareStanding` over `BuildStarts::thisWeek()` ([Weekly shares](#weekly-shares-and-the-build-start-ledger)) and asks each once for its first pick, `WorkSource::nextWork(project, free, passedOver)` (`UseCase\FillBuildSlot\Walk`).
 
 **Urgent work first.** Projects whose current pick is `TaskPriority::Urgent` (the `priority:urgent` label, carried on `Task::$priority`) are tried first, in standing order among themselves, then the others in standing order. The first project with an eligible task takes the slot, and the walk claims its first pick without asking again. A project that steps aside (below) gets a new pick, so its standing follows that pick. A slot is given out only when a project has eligible work.
 
@@ -129,7 +129,7 @@ Every per-project section (and the share) is filed under the key the projects tr
 
 PHP turns keys such as `0` or `7` into integers but keeps names with a leading zero, such as `01`, as strings. A name made of digits stays an integer key there; every reader looks a share up by the name as text. Any other value (below 0, above 100, a fraction, text, a boolean, null) stops the boot. Shares are weights: only their ratio matters, so 60 and 40 split the builds 3 to 2.
 
-**Ledger.** `Domain\BuildStart` is one row of `build_start` (migration `Version20261202100000`): a UUID, the project and `started_at` in UTC, indexed by `started_at`. `Infrastructure\BuildStarts::record(project, at)` inserts a row on the connection, so it joins the caller's transaction.
+**Ledger.** `Domain\BuildStart` is one row of `build_start` (migration `Version20261202100000`): a UUID, the project, `started_at` in UTC (indexed) and a nullable `slot` (migration `Version20261207100000`). `Infrastructure\BuildStarts::record(project, at, slot)` inserts a row on the connection, so it joins the caller's transaction, and returns the row's id; the fill passes the slot, and a row without one is a start of the release before.
 
 `thisWeek(at)` counts the starts from Monday 00:00 UTC of `at`'s week up to the next Monday, per exact project name: the rows are counted in PHP, never with `GROUP BY`, because a case-insensitive collation would count `Alpha` and `alpha` as one. Neither method reads the clock: both take the instant of the claim, so one reading serves a claim and its charge, also when the clock crosses into the next week between two readings.
 
@@ -141,7 +141,7 @@ Tests: `tests/Core/Lanes/Domain/ShareStandingTest.php` (the order, a forced orde
 
 **A task that cannot start never idles its slot** (`docs/design/05-architecture/06-budget-and-model-planner.md`). `intakt:lanes:release <project> <task> <reason>` (`UseCase\ReleaseBuildSlot\ReleaseBuildSlotCommand`) refuses a project that is not configured, a reason that is empty after trimming, and a task no slot holds (`BuildSlots::holding()`), dispatching nothing. Otherwise it dispatches `ReleaseBuildSlot` (project, the slot that holds the task, task, trimmed reason) to the `async` transport. Nothing else calls it yet, because no job starter exists in the lane.
 
-`ReleaseBuildSlotHandler` runs in one `BuildSlots::inOneTransaction()`: first `BuildSlots::release()` empties the slot's task, project and branch, only where the slot still holds that task (its id read by the statement itself, so the write is the transaction's first statement, as the claim is).
+`ReleaseBuildSlotHandler` runs in one `BuildSlots::inOneTransaction()`: first `BuildSlots::release()` empties the slot's task, project, branch and mark, only where the slot still holds that task (its id read by the statement itself, so the write is the transaction's first statement, as the claim is).
 
 Then the task's row is read again under the row lock, and when `park` is enabled it is applied, the reason recorded and the entity manager flushed. The handler then reads the stored place back (`LaneTasks::storedPlaceOf()`), because a flush that matched no row raises nothing.
 
