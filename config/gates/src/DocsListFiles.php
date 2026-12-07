@@ -34,7 +34,8 @@ final readonly class DocsListFiles
         $files = $this->underFolder($folder);
         $legacy = new SplFileInfo($workspace->root.'/'.DocsRatchetList::PATH);
 
-        if ($legacy->isFile()) {
+        // A split tree is read as split only, so its leftover ratchet/docs.json is never opened and cannot block the gate.
+        if ([] === $files && $legacy->isFile()) {
             $files[DocsRatchetList::PATH] = $this->contentsOf($legacy);
         }
 
@@ -49,13 +50,25 @@ final readonly class DocsListFiles
      */
     public function atBase(Workspace $workspace, string $mergeBase): array
     {
-        $listed = $workspace->git(['ls-tree', '-r', '-z', $mergeBase, '--', DocsRatchetList::DIRECTORY, DocsRatchetList::PATH]);
+        $folder = rtrim(DocsRatchetList::DIRECTORY, '/');
+        $parent = dirname($folder);
+        // Without a trailing slash, since Git lists a linked or plain-file folder only under its bare path.
+        $listed = $workspace->git(['ls-tree', '-r', '-z', $mergeBase, '--', $parent, $folder, DocsRatchetList::PATH]);
 
         if (!$listed->succeeded()) {
             throw new ScopeFailure($listed->firstErrorLine());
         }
 
-        $modes = $this->modesOf($listed->output);
+        $modes = $this->modesOf($listed->output, $folder);
+
+        // Because a recursive listing names a folder only by its files, an entry at a folder's own path is no folder, and like a linked folder in the working tree it is malformed.
+        if (isset($modes[$parent])) {
+            return [DocsRatchetList::PATH => ''];
+        }
+
+        if (isset($modes[$folder])) {
+            return [DocsRatchetList::CLEANUP_PATH => ''];
+        }
 
         // A split target branch is read as split only, so its leftover ratchet/docs.json is never fetched and cannot block the comparison.
         if ([] !== array_filter(array_keys($modes), static fn (string $path): bool => str_starts_with($path, DocsRatchetList::DIRECTORY))) {
@@ -87,7 +100,7 @@ final readonly class DocsListFiles
     /**
      * @return array<string, string>
      */
-    private function modesOf(string $listing): array
+    private function modesOf(string $listing, string $folder): array
     {
         $modes = [];
 
@@ -96,7 +109,12 @@ final readonly class DocsListFiles
             $modes[$path] = explode(' ', $meta, 2)[0];
         }
 
-        return $modes;
+        // The parent folder's pathspec also lists the other gates' ratchet files, which are not this list's.
+        return array_filter(
+            $modes,
+            static fn (string $path): bool => in_array($path, [dirname($folder), $folder, DocsRatchetList::PATH], true) || str_starts_with($path, DocsRatchetList::DIRECTORY),
+            ARRAY_FILTER_USE_KEY,
+        );
     }
 
     /**

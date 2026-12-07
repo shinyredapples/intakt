@@ -478,6 +478,46 @@ final class DocsGateTest extends SandboxTestCase
         self::assertSame([], $sandbox->gateResult($this->gate(), 'main')->findings);
     }
 
+    public function testALinkedListFolderOnTheTargetBranchBesideALegacyFileFailsAsMalformed(): void
+    {
+        $legacy = $this->legacyJson([]);
+        $sandbox = $this->changeFromATargetBranchWhoseListPathIs('ratchet/docs', static function (Sandbox $sandbox) use ($legacy): void {
+            $sandbox->write('ratchet/docs.json', $legacy);
+            $sandbox->symlink('ratchet/docs', 'placeholder');
+        });
+
+        self::assertSame(['ratchet/docs/ on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testAPlainFileInPlaceOfTheListFolderOnTheTargetBranchFailsAsMalformed(): void
+    {
+        $legacy = $this->legacyJson([]);
+        $sandbox = $this->changeFromATargetBranchWhoseListPathIs('ratchet/docs', static function (Sandbox $sandbox) use ($legacy): void {
+            $sandbox->write('ratchet/docs.json', $legacy);
+            $sandbox->write('ratchet/docs', 'placeholder');
+        });
+
+        self::assertSame(['ratchet/docs/ on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testALinkedRatchetFolderOnTheTargetBranchFailsAsMalformed(): void
+    {
+        $sandbox = $this->changeFromATargetBranchWhoseListPathIs('ratchet', static function (Sandbox $sandbox): void {
+            $sandbox->symlink('ratchet', 'placeholder');
+        });
+
+        self::assertSame(['ratchet/docs.json on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testASplitTreeNeverOpensAnUnreadableLeftoverLegacyFile(): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write('ratchet/docs.json', '{');
+        chmod($sandbox->root.'/ratchet/docs.json', 0o000);
+
+        self::assertSame([], $sandbox->gateResult($this->gate())->findings);
+    }
+
     public function testADeletedPageListedOnlyByItsPageCountIsReportedOnce(): void
     {
         $sandbox = $this->changeOnAMainWithoutTheGate([], ['docs/guide/gone.md' => 1600]);
@@ -717,6 +757,24 @@ final class DocsGateTest extends SandboxTestCase
 
         $sandbox->commitAll('chore: start');
         $sandbox->git('switch', '--quiet', '--create', 'change');
+
+        return $sandbox;
+    }
+
+    /**
+     * @param callable(Sandbox): void $placeOnTheTargetBranch
+     */
+    private function changeFromATargetBranchWhoseListPathIs(string $path, callable $placeOnTheTargetBranch): Sandbox
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('README.md', "# Shop\n");
+        $placeOnTheTargetBranch($sandbox);
+        $sandbox->commitAll('chore: start with an odd list path');
+        $sandbox->git('switch', '--quiet', '--create', 'change');
+        new Filesystem()->remove($sandbox->root.'/'.$path);
+        $sandbox->write('ratchet/docs/cleanup.json', '{"cleanup": "#1"}');
+        $sandbox->commitAll('chore: replace it with a split list');
 
         return $sandbox;
     }
