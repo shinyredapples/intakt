@@ -18,6 +18,7 @@ use Intakt\Core\Lanes\Domain\ShareStanding;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
+use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlot;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
@@ -34,6 +35,9 @@ use Throwable;
 final readonly class FillBuildSlotHandler
 {
     private const int CLAIMS_REFUSED_AT_MOST = 3;
+
+    // The reason a parked task shows, so the Maintainer reads why its slot was given back before any build ran.
+    public const string NOT_QUEUED = 'the build could not be queued';
 
     private UrgentWork $urgentWork;
 
@@ -327,6 +331,14 @@ final readonly class FillBuildSlotHandler
     // Only once the claim committed, so a claim rolled back or lost never leaves a build behind. A worker that stops between the commit and this send leaves the slot held without a build.
     private function startTheBuild(FillBuildSlot $fill, Task $task): void
     {
-        $this->bus->dispatch(new BuildClaimedTask($fill->project, $task->number, $fill->slot, $task->reworkBranch));
+        try {
+            $this->bus->dispatch(new BuildClaimedTask($fill->project, $task->number, $fill->slot, $task->reworkBranch));
+        }
+        // Boundary: the send after the claim committed, because a slot whose build was never queued would stay held with nothing building in it. The release parks the task and queues the slot's fills, then the failure goes on to Messenger.
+        catch (Throwable $failure) {
+            $this->bus->dispatch(new ReleaseBuildSlot($fill->project, $fill->slot, $task->number, self::NOT_QUEUED));
+
+            throw $failure;
+        }
     }
 }

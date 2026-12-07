@@ -34,6 +34,8 @@ use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\RolledBackClaim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\SlotStillOutranked;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Walk;
+use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlot;
+use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlotHandler;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
@@ -50,6 +52,7 @@ use Psr\Log\NullLogger;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Messenger\Exception\RecoverableExceptionInterface;
+use Symfony\Component\Messenger\Exception\TransportException;
 
 #[Group('persistence')]
 #[CoversClass(FillBuildSlotHandler::class)]
@@ -74,6 +77,8 @@ use Symfony\Component\Messenger\Exception\RecoverableExceptionInterface;
 #[UsesClass(LaneTaskStateMachine::class)]
 #[UsesClass(LaneTaskMarkingStore::class)]
 #[UsesClass(BuildClaimedTask::class)]
+#[UsesClass(ReleaseBuildSlot::class)]
+#[UsesClass(ReleaseBuildSlotHandler::class)]
 #[UsesClass(ReviewCapAdmission::class)]
 #[UsesClass(ReviewLaneHeads::class)]
 final class FillBuildSlotHandlerTest extends KernelTestCase
@@ -580,6 +585,31 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->fillFrom(1, $this->source([new Task(7, 'First issue', 42, 'feat/7-first-issue')]));
 
         self::assertEquals([new BuildClaimedTask('demo', 7, 1, 'feat/7-first-issue')], $this->builds->messages);
+    }
+
+    // Forced order, because only a send that fails after the commit and a release delivered before the next fill show that the slot is given back and the parked task is not claimed again.
+    public function testABuildWhoseSendFailsAfterTheClaimGivesItsSlotBackAndTheNextFillQueuesOneBuildOfTheNextTask(): void
+    {
+        $this->builds->failingSends = 1;
+
+        try {
+            $this->fill(1, [7, 8]);
+            self::fail('The failed send did not reach Messenger.');
+        } catch (TransportException) {
+        }
+
+        $release = new ReleaseBuildSlot('demo', 1, 7, FillBuildSlotHandler::NOT_QUEUED);
+        self::assertEquals([$release], $this->builds->releases);
+        new ReleaseBuildSlotHandler($this->slots(), $this->tasks(), $this->manager(), self::getContainer()->get('state_machine.lane_task'), $this->builds, ['demo' => 100])($release);
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame(['parked'], $this->placesOf(7));
+        self::assertSame(FillBuildSlotHandler::NOT_QUEUED, $this->manager()->getRepository(LaneTask::class)->findOneBy(['task' => 7])?->whyItWaits());
+
+        $this->fill(1, [7, 8]);
+
+        self::assertEquals([8], $this->heldBySlots());
+        self::assertEquals([new BuildClaimedTask('demo', 8, 1, null)], $this->builds->messages);
     }
 
     // Forced order: slot 1 holds task 7 and a stale reader still offers only 7 to slot 2, so every claim of slot 2 is lost.

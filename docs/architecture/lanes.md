@@ -171,9 +171,11 @@ Issue #4501 (part 1 of #4491). When `FillBuildSlotHandler::claimed()` gets `Clai
 
 A lost claim (the task or its branch already held, the task not `waiting`), an outranked claim, a claim rolled back on a unique index and a fill that finds its slot taken by another worker queue no build. A worker that stops between the commit and the send leaves the slot held without a build; nothing recovers that yet.
 
+A send that throws after the commit dispatches `ReleaseBuildSlot` with the reason `FillBuildSlotHandler::NOT_QUEUED` ("the build could not be queued") and rethrows, so the release parks the task and queues the slot's fills. A parked task only resumes, so the next fill claims the next waiting task. When the transport refuses the release too, the slot stays held as after a stopped worker.
+
 `Build\UseCase\BuildTask\BuildClaimedTaskHandler` runs it through `BuildTask::run()`, the use case of `intakt:build:task`, so its steps reach the ledger the same way ([Build task](build-task.md#started-by-the-build-lane)). Releasing the slot when the build ends is not built yet.
 
-Tests: `FillBuildSlotHandlerTest` covers a taken claim queuing exactly one build of that task in that slot with no transaction open, a rework queued with its pull request's branch, a lost claim, a claim lost on a held branch, an outranked claim, a fill outranked in every walk and a slot another worker took, which queue no build (on SQLite).
+Tests: `FillBuildSlotHandlerTest` covers a taken claim queuing exactly one build of that task in that slot with no transaction open, a rework queued with its pull request's branch, a lost claim, a claim lost on a held branch, an outranked claim, a fill outranked in every walk and a slot another worker took, which queue no build, and a send that fails after the commit, which gives the slot back and parks the task (on SQLite).
 
 ## Weekly shares and the build-start ledger
 
