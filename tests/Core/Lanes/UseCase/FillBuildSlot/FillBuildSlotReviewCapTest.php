@@ -160,6 +160,19 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
         self::assertSame([[9], 1, 'unseen', [self::URGENT_ONLY]], [$this->heldBySlots(), $this->buildStarts(), $this->placeOf(7), array_column($this->log->cleanLogs(), 1)]);
     }
 
+    // Decision 2 of 2026-12-07 on #4498: slot 2 already builds on the urgent rework's branch, so its claim is lost, and the normal rework picked next must not end the search.
+    public function testAnIncompleteListingStillStartsTheUrgentNewTaskAfterAnUrgentReworkLosesItsClaimBeforeANormalRework(): void
+    {
+        $this->fill(2, $this->offering([new Task(5, 'Task 5', 50, 'fix/seven')]), 1);
+        $this->queueFinished('alpha', '1');
+        $this->log->cleanLogs();
+        $tasks = [new Task(7, 'Task 7', 70, 'fix/seven', TaskPriority::Urgent), new Task(8, 'Task 8', 80, 'fix/eight'), $this->urgent(9)];
+
+        $this->fill(1, $this->offering($tasks, queue: WorkQueue::incomplete()), 1);
+
+        self::assertSame([[9, 5], [1], 'unseen', [self::URGENT_ONLY]], [$this->heldBySlots(), $this->markedSlots(), $this->placeOf(8), array_column($this->log->cleanLogs(), 1)]);
+    }
+
     public function testASecondUrgentTaskWaitsWhileOneBuildPastTheReviewCapRuns(): void
     {
         $this->queueFinished('alpha', '1');

@@ -111,7 +111,7 @@ The default of 2 is a builder's choice, since the design sets no number: one hea
 
 It checks again inside the claim's transaction, right after the claim (`admissionOf()`), because a head's CI can finish between the walk and the claim. On SQLite the claim has taken the write lock by then, so the read sees every committed look and mark.
 
-A refusal there is `Claim::CapFull`: the transaction rolls back, so the slot stays free, the task stays `waiting` and no start is charged. The fill then starts a new walk, as after an outranked claim: it checks the cap again, so it looks for urgent work only (`PastTheCap`) or ends (`Full`).
+A refusal there is `Claim::CapFull`: the transaction rolls back, so the slot stays free, the task stays `waiting` and no start is charged. The fill then starts a new walk, as after an outranked claim: it checks the cap again, so it looks for urgent work only (`PastTheCap`), ends (`Full`), or, when a review head left the lane before this check (`WithinTheCap`), walks for any work, normal tasks included.
 
 A refusal before the walk ends the fill and acknowledges the message. Each refusal logs one `info` line, `A build slot stays free while the review cap is full.`, with the slot, the cap and the number of heads in flight. A walk for urgent work only logs `A build slot takes only urgent work while the review cap is full.` with the same fields.
 
@@ -123,9 +123,9 @@ That later fill admits a normal task once a head left the review lane, and an ur
 
 Built in issue #4498 (part 2 of #1570). While the cap is full, one `urgent` build at a time still starts ([Choosing work](../design/05-architecture/03-choosing-work.md), step 5). The [in-flight limit](#in-flight-limit) still applies: an urgent new task past the cap waits while its project is at the limit, like any new task.
 
-**Urgent-only search.** In a `PastTheCap` walk, `UseCase\FillBuildSlot\UrgentWork::firstUrgentPickOf()` reads the project's `queue()` once and passes over every normal ready task in memory, so the first pick (`nextOf()`) is the project's urgent task through `nextWork()` and its checks, or nothing. It returns a `FirstPick`: the pick and the tasks passed over. A normal pick is never claimed and never gets a `lane_task` row.
+**Urgent-only search.** In a `PastTheCap` walk, `UseCase\FillBuildSlot\UrgentWork::firstUrgentPickOf()` reads the project's `queue()` once and passes over every normal ready task in memory, so its one pick is the project's urgent task through `nextWork()` and its checks, or nothing. It returns a `FirstPick`: the pick and the tasks passed over. A normal pick is never claimed and never gets a `lane_task` row.
 
-**Incomplete listing.** When `queue()` answers `WorkQueue::incomplete()` (a held task's pull request could not be read), the normal tasks are passed over one pick at a time: `nextWork()` is asked until it returns no task, an urgent task or a task already passed over. An urgent task that ends the search is the walk's pick, so no second read can lose it.
+**Incomplete listing.** When `queue()` answers `WorkQueue::incomplete()` (a held task's pull request could not be read), the normal tasks are passed over one pick at a time: `nextWork()` is asked until it returns no task, an urgent task or a task already passed over. An urgent task that ends the search is the walk's pick, so no second read can lose it. After a lost urgent claim, `nextOf()` asks for the next pick the same way, on either listing, so a normal task no listing passed over does not hide the next urgent task.
 
 This path records no row and claims nothing for a normal task. When the read that failed is the pull-request lookup `nextWork()` shares ([Work intake](work-intake.md#pick-queue-and-failure-infrastructuregithubworksource)), `nextWork()` answers `ListingIncomplete` too, and the project offers nothing, as it would below the cap.
 
@@ -137,11 +137,11 @@ The release before this one writes none of these columns, so freeing the marked 
 
 Tests, on SQLite: `tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotReviewCapTest.php` covers a fill that asks no work source while the cap is full and an urgent build runs past it, heads waiting for CI that do not hold it, an urgent task starting past the cap with its mark, and a normal task neither started nor given a row.
 
-It also covers an urgent task behind normal work, the incomplete listing with a normal rework first, a second urgent task waiting, a refused slot filled once a head leaves, and the head whose CI finishes inside the pick for a normal and an urgent task.
+It also covers an urgent task behind normal work, the incomplete listing with a normal rework first, an urgent rework whose claim is lost before a normal rework and an urgent new task, a second urgent task waiting, a refused slot filled once a head leaves, and the head whose CI finishes inside the pick for a normal and an urgent task.
 
 Its forced orders: slot 1's urgent build commits during slot 2's pick, so slot 2's claim is refused; the release before this one frees the marked slot and claims its task again, and the next urgent task still starts; a marked slot released, after which the next urgent task starts; a head whose CI fills the cap during a normal pick, after which the same fill starts the urgent task behind it.
 
-Two forced orders check the mark's count: a slot-less start committed before the mark whose id sorts after the marked one, which leaves the mark standing, and one committed after the mark whose id sorts before it, which ends the mark. `UrgentWorkTest` covers both listing paths, each stop, the urgent pick kept when a later read fails, and `nextOf()`.
+Two forced orders check the mark's count: a slot-less start committed before the mark whose id sorts after the marked one, which leaves the mark standing, and one committed after the mark whose id sorts before it, which ends the mark. `UrgentWorkTest` covers both listing paths, each stop, the urgent pick kept when a later read fails, and `nextOf()` passing over a normal pick after a lost urgent claim.
 
 ## Weekly shares and the build-start ledger
 

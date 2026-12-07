@@ -41,15 +41,13 @@ final readonly class UrgentWork
             }
         }
 
-        return new FirstPick($passedOver, $this->nextOf($project, $passedOver));
+        return new FirstPick($passedOver, $this->urgentPickOf($project, $passedOver));
     }
 
-    // Null when the project offers no urgent task: a normal task here is one the passing over did not reach, and a passed-over task offered again would loop for ever.
+    // After a lost claim the next pick can be a normal task no listing passed over, so it is passed over in memory like the picks of an incomplete listing instead of ending the search before the next urgent task.
     public function nextOf(string $project, PassedOverTasks $passedOver): ?Task
     {
-        $task = $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task;
-
-        return true === $task?->isUrgent() && !$passedOver->contains($task->number) ? $task : null;
+        return $this->passingOverPickedNormalWorkOf($project, $passedOver)->task;
     }
 
     // Stops at no task, at an urgent task, and at a task already passed over, because a source that offers it again would otherwise be asked for ever. The urgent task that ends the search is its pick, so no second read can lose it.
@@ -67,5 +65,13 @@ final readonly class UrgentWork
 
             $passedOver = $passedOver->with($task->number);
         }
+    }
+
+    // The complete listing already passed over every normal ready task, so its single pick stands: a normal task here is one the listing did not reach.
+    private function urgentPickOf(string $project, PassedOverTasks $passedOver): ?Task
+    {
+        $task = $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task;
+
+        return true === $task?->isUrgent() && !$passedOver->contains($task->number) ? $task : null;
     }
 }

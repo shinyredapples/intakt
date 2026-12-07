@@ -107,9 +107,34 @@ final class UrgentWorkTest extends TestCase
         self::assertSame(8, new UrgentWork($this->picking($this->urgent(8)))->nextOf('alpha', new PassedOverTasks())?->number);
     }
 
-    public function testANormalPickOffersNoUrgentTask(): void
+    public function testANormalPickWithNothingBehindItOffersNoUrgentTask(): void
     {
         self::assertNull(new UrgentWork($this->picking($this->normal(7)))->nextOf('alpha', new PassedOverTasks()));
+    }
+
+    // Decision 2 of 2026-12-07 on #4498: the urgent rework's claim was lost, and the normal rework picked next must not hide the urgent new task behind it.
+    public function testTheNextUrgentTaskIsOfferedPastANormalPickAfterALostUrgentClaim(): void
+    {
+        $source = self::createStub(WorkSource::class);
+        $source->method('queue')->willReturn(WorkQueue::incomplete());
+        $source->method('nextWork')->willReturnOnConsecutiveCalls(
+            WorkPick::picked(new Task(7, 'Urgent rework', 70, 'fix/seven', TaskPriority::Urgent)),
+            WorkPick::picked(new Task(8, 'Normal rework', 80, 'fix/eight')),
+            WorkPick::picked($this->urgent(9)),
+        );
+        $search = new UrgentWork($source);
+
+        $first = $search->firstUrgentPickOf('alpha', new PassedOverTasks());
+
+        self::assertSame([7, 9], [$first->task?->number, $search->nextOf('alpha', $first->passedOver->with(7))?->number]);
+    }
+
+    public function testTheNextPickStopsAtANormalTaskOfferedAgain(): void
+    {
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturn(WorkPick::picked($this->normal(8)));
+
+        self::assertNull(new UrgentWork($source)->nextOf('alpha', new PassedOverTasks(7)));
     }
 
     public function testAnUrgentTaskAlreadyPassedOverIsNotOfferedAgain(): void
