@@ -49,11 +49,12 @@ final class DemoRateLimitedJourneyTest extends JourneyTestCase
         self::assertStringContainsString(DemoReviewCommand::PROVIDER_BUSY, preg_replace('/\s+/', ' ', $demo['output']) ?? '');
         self::assertStringNotContainsString('Open the review', $demo['output']);
         self::assertLessThan(self::DEMO_SECONDS, $demo['seconds']);
-        self::assertNotSame([], $scripts->calls(), 'the provider was never called, so no 429 reached the reviewer');    }
+        self::assertNotSame([], $scripts->calls(), 'the provider was never called, so no 429 reached the reviewer');
+    }
 
     protected function tearDown(): void
     {
-        if (null !== $this->consumer && $this->consumer->isRunning()) {
+        if ($this->consumer instanceof ConsumerProcess && $this->consumer->isRunning()) {
             $this->consumer->signal(SIGTERM);
 
             if (null === $this->consumer->endedWithin(self::STOP_SECONDS)) {
