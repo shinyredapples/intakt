@@ -41,6 +41,12 @@ final readonly class CodexLogins implements CodexLoginState
         return $this->callHome($account);
     }
 
+    // The read-only copy's contents, for a review job, which gets them as an input file of its own instead of the call home.
+    public function handedOver(string $account): string
+    {
+        return new Filesystem()->readFile($this->handOver($account).'/'.self::LOGIN_FILE);
+    }
+
     public function loginFile(string $account): string
     {
         $this->assertAccountName($account);

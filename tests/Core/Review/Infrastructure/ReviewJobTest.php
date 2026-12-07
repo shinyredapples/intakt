@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 use Closure;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountLogin;
+use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
@@ -90,11 +91,38 @@ final class ReviewJobTest extends TestCase
 
     private string $promptSeen = '';
 
+    private ?CodexAccountErrors $accountErrors = null;
+
     public function testAJobThatExitedWithTheCliAnswerGivesTheAnswersText(): void
     {
         $answer = $this->reviews($this->answered(self::CLAUDE_ANSWER))->run($this->request());
 
         self::assertSame('{"verdict":"approve"}', $answer->text);
+    }
+
+    public function testACodexJobWhoseCliReportedAnAccountErrorCoolsTheAccountOfItsLoginDown(): void
+    {
+        $limit = 'You\'ve hit your usage limit. Try again later.';
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), $limit)->willReturn(true);
+        $events = ['{"type":"turn.started"}', json_encode(['type' => 'error', 'message' => $limit], JSON_THROW_ON_ERROR), json_encode(['type' => 'turn.failed', 'error' => ['message' => $limit]], JSON_THROW_ON_ERROR)];
+
+        $this->expectException(ReviewJobFailure::class);
+        $this->expectExceptionMessage('The reviewer\'s CLI codex exited with 1.');
+
+        (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => implode("\n", $events)."\n", ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
+    }
+
+    // Only the CLI's own error events count, so a reviewer that writes an account error's text takes no account out.
+    public function testACodexAnswerQuotingAnAccountErrorCoolsNothingDown(): void
+    {
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->expects(self::never())->method('coolDownAfter');
+        $quoted = json_encode(['type' => 'item.completed', 'item' => ['type' => 'agent_message', 'text' => 'You\'ve hit your usage limit.']], JSON_THROW_ON_ERROR);
+
+        $this->expectException(UnreadableJobAnswer::class);
+
+        (void) $this->reviews($this->answered($quoted."\n", 'codex'))->run($this->requestWithCodexLogin());
     }
 
     public function testTheCheckoutAndThePromptAreTheJobsOnlyInputs(): void
@@ -797,7 +825,7 @@ final class ReviewJobTest extends TestCase
      */
     private function useCase(JobRunner $runner, array $images = ['demo' => 'intakt-job/demo:review'], Filesystem $filesystem = new Filesystem()): ReviewJob
     {
-        return new ReviewJob(new ReviewJobImages($images), $runner, $filesystem, new MockClock(self::NOW), self::SCRIPT, $this->folder.'/prompts');
+        return new ReviewJob(new ReviewJobImages($images), $runner, $filesystem, new MockClock(self::NOW), $this->accountErrors ?? self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts');
     }
 
     // Without the test runner's own frames, because they hold every other test; the closure is sensitive, because it holds the planted text itself.

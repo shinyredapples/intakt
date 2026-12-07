@@ -70,6 +70,19 @@ final readonly class ReviewJobAnswer
         return self::usageOf($provider, self::redacted(self::events(self::withoutCutLastLine($output)) ?? [], $redacted));
     }
 
+    // Only from the Codex CLI's own error and turn.failed events, never from an agent message, so a reviewer's text cannot take an account out (CompletedCodexTurn reads the same events in the app's own process).
+    /**
+     * @param Closure(string): string $redacted
+     *
+     * @return list<string>
+     */
+    public static function codexErrorsIn(#[SensitiveParameter] string $output, #[SensitiveParameter] Closure $redacted): array
+    {
+        $events = self::redacted(self::events(self::withoutCutLastLine($output)) ?? [], $redacted);
+
+        return array_values(array_filter(array_map(self::codexErrorOf(...), $events), is_string(...)));
+    }
+
     /**
      * @return list<array<mixed>>|null
      */
@@ -197,5 +210,19 @@ final readonly class ReviewJobAnswer
         }
 
         return is_string($item['text'] ?? null) ? $item['text'] : null;
+    }
+
+    /**
+     * @param array<mixed> $event
+     */
+    private static function codexErrorOf(array $event): ?string
+    {
+        $message = match ($event[self::TYPE] ?? null) {
+            'error' => $event['message'] ?? null,
+            'turn.failed' => is_array($event['error'] ?? null) ? $event['error']['message'] ?? null : null,
+            default => null,
+        };
+
+        return is_string($message) ? $message : null;
     }
 }

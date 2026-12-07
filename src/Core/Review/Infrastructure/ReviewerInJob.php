@@ -52,8 +52,12 @@ final readonly class ReviewerInJob implements JobReviewer
     #[Override]
     public function review(ReviewRequest $request, JobReview $job, ResolvedModel $model): JobVerdict
     {
-        // Only for Claude Code, because no other provider's CLI can read files in a job.
-        $login = Provider::ClaudeCode === $model->provider ? $this->logins->claudeCode() : null;
+        // The account the call runs on, never another's; none for an API-key provider, whose job the review job refuses for want of a CLI.
+        $login = match ($model->provider) {
+            Provider::ClaudeCode => $this->logins->claudeCode(),
+            Provider::Codex => $this->logins->codex(),
+            default => null,
+        };
         $prompt = $this->jobPrompt->textOf($this->prompt->messagesFor($request->conversation, $request->brief, $request->checkout));
         $clone = $this->clones->cloneAt($request->checkout->root(), $job->head);
 

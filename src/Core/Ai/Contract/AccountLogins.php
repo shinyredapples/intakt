@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Ai\Contract;
 
+use Symfony\AI\Platform\Exception\AuthenticationException;
+
 interface AccountLogins
 {
     // The free account the ranking by measured room puts first, because a call in the app's own process takes it too.
@@ -13,4 +15,13 @@ interface AccountLogins
      * @throws NoAccountEnabled
      */
     public function claudeCode(): AccountLogin;
+
+    // Picked as claudeCode() picks, among the enabled accounts with a kept login; its token is the account's whole auth.json, refreshed and copied as for a call in the app's own process, so a job never refreshes it.
+    /**
+     * @throws EveryAccountCoolingDown
+     * @throws EveryKeyRejected
+     * @throws NoAccountEnabled
+     * @throws AuthenticationException when the login's refresh was refused
+     */
+    public function codex(): AccountLogin;
 }

@@ -9,10 +9,12 @@ use FilesystemIterator;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
+use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEnd;
+use Intakt\Core\Job\Contract\JobInput;
 use Intakt\Core\Job\Contract\JobOutput;
 use Intakt\Core\Job\Contract\JobOutputFile;
 use Intakt\Core\Job\Contract\JobResult;
@@ -115,6 +117,8 @@ final class ReviewerInJobTest extends TestCase
 
     private const string PROPOSAL_ONLY = VerdictInTextTest::PROPOSAL_ONLY;
 
+    private const string CODEX_LOGIN = '{"OPENAI_API_KEY":null,"tokens":{"id_token":"PLANT-codex-id","access_token":"PLANT-codex-access","refresh_token":"PLANT-codex-refresh","account_id":"acc-1"},"last_refresh":"2026-12-01T00:00:00Z"}';
+
     private string $folder = '';
 
     private string $worktree = '';
@@ -196,6 +200,34 @@ final class ReviewerInJobTest extends TestCase
         self::assertSame($this->head, $this->seen['commits']);
         self::assertStringNotContainsString($this->folder, $this->seen['config']);
         self::assertSame("intakt-review\n".ReviewJob::CHECKOUT."\n".$this->head."\n".ReviewJob::PROMPT."\nclaude_code\nclaude-sonnet-5-5\n".ReviewJob::LOGIN, $this->seen['command']);
+    }
+
+    public function testACodexReviewerCalledDirectlyRunsCodexInTheJobWithTheLoginOfItsAccount(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("Looks right.\n\n```json\n".self::APPROVE."\n```", ['input_tokens' => 300, 'cached_input_tokens' => 100, 'output_tokens' => 40]));
+
+        self::assertSame('0', $this->seen['exit'], $this->seen['log']);
+        self::assertSame("intakt-review\n".ReviewJob::CHECKOUT."\n".$this->head."\n".ReviewJob::PROMPT."\ncodex\ngpt-5.5\n".ReviewJob::LOGIN, $this->seen['command']);
+        self::assertSame([self::CODEX_LOGIN, self::CODEX_LOGIN], [$this->seen['login'], (string) file_get_contents($this->folder.'/token')]);
+        self::assertStringNotContainsString('PLANT-codex', (string) file_get_contents($this->folder.'/arguments'));
+        self::assertSame('codex.team', $answer->account?->key());
+        self::assertSame([300, 40], [$answer->usage[0]->getPromptTokens(), $answer->usage[0]->getCompletionTokens()]);
+    }
+
+    // The job's Codex has no tool that reads a file, so its approval shows no read and the vendor keeps it as an unread approval (#2017).
+    public function testACodexJobsApprovalIsReadButShowsNoReadOfTheCheckout(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::APPROVE."\n```"));
+
+        self::assertSame(Decision::Approve, $answer->verdict()->verdict);
+        self::assertFalse($answer->readTheCheckout);
+    }
+
+    public function testACodexJobsPromptCarriesTheDiffOfTheChangeFenced(): void
+    {
+        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::APPROVE."\n```"));
+
+        self::assertMatchesRegularExpression('/The diff of the change:\s+<<<UNTRUSTED '.UntrustedSource::Diff->value.' (fence-[0-9a-f]{16})>>>\ndiff --git a\/src\/Cart\.php b\/src\/Cart\.php\n<<<END \1>>>/', $this->seen['prompt']);
     }
 
     public function testTwoRolesOnOneHeadGetJobsOfTheirOwn(): void
@@ -486,11 +518,35 @@ final class ReviewerInJobTest extends TestCase
      */
     private function answering(string $text, array $before = [], array $usage = []): JobRunner
     {
+        $result = ['type' => 'result', 'is_error' => false, 'result' => $text] + ([] === $usage ? [] : ['usage' => $usage]);
+
+        return $this->answeringWith([...$before, $result]);
+    }
+
+    // codex is scripted as its exec --json stream shows a completed turn, because no test reaches a vendor.
+    /**
+     * @param array<string, int> $usage
+     */
+    private function answeringAsCodex(string $text, array $usage = []): JobRunner
+    {
+        return $this->answeringWith([
+            ['type' => 'thread.started', 'thread_id' => 'thread-1'],
+            ['type' => 'turn.started'],
+            ['type' => 'item.completed', 'item' => ['id' => 'item_0', 'type' => 'agent_message', 'text' => $text]],
+            ['type' => 'turn.completed', 'usage' => $usage],
+        ]);
+    }
+
+    /**
+     * @param list<array<string, mixed>> $events
+     */
+    private function answeringWith(array $events): JobRunner
+    {
         if (0 === posix_geteuid()) {
             self::markTestSkipped('This user ignores file permissions (superuser), so no checkout is read-only.');
         }
         $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use ($text, $before, $usage): JobResult {
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use ($events): JobResult {
             $clone = $spec->inputs[0]->hostPath;
             $this->mounted[] = $clone;
             $this->jobIds[] = $spec->id->value;
@@ -500,10 +556,11 @@ final class ReviewerInJobTest extends TestCase
             $this->seen['config'] = (string) file_get_contents($clone.'/.git/config');
             $this->seen['commits'] = trim($this->git($clone, 'rev-list', '--all'));
             $this->changeModes($clone, static fn (int $mode): int => $mode & ~0o222);
-            $result = ['type' => 'result', 'is_error' => false, 'result' => $text] + ([] === $usage ? [] : ['usage' => $usage]);
-            file_put_contents($this->folder.'/answer.txt', implode("\n", array_map(static fn (array $event): string => json_encode($event, JSON_THROW_ON_ERROR), [...$before, $result]))."\n");
-            $this->givenClaude('git rev-parse HEAD > "$RECORD/head"; printf "%s\n" "$@" > "$RECORD/arguments"; printf "%s" "$CLAUDE_CODE_OAUTH_TOKEN" > "$RECORD/token"; cat "$RECORD/answer.txt"');
-            $run = $this->runTheScript($clone, $spec->inputs[1]->hostPath, $spec->inputs[2]->hostPath);
+            file_put_contents($this->folder.'/answer.txt', implode("\n", array_map(static fn (array $event): string => json_encode($event, JSON_THROW_ON_ERROR), $events))."\n");
+            $record = 'git rev-parse HEAD > "$RECORD/head"; printf "%s\n" "$@" > "$RECORD/arguments"; ';
+            $this->givenCli('claude', $record.'printf "%s" "$CLAUDE_CODE_OAUTH_TOKEN" > "$RECORD/token"; cat "$RECORD/answer.txt"');
+            $this->givenCli('codex', $record.'cat "$CODEX_HOME/auth.json" > "$RECORD/token"; cat "$RECORD/answer.txt"');
+            $run = $this->runTheScript($spec);
             $this->changeModes($clone, static fn (int $mode): int => $mode | 0o200);
             $this->seen['exit'] = (string) $run->getExitCode();
             $this->seen['log'] = (string) @file_get_contents($this->folder.'/output/'.ReviewJob::LOG);
@@ -524,6 +581,11 @@ final class ReviewerInJobTest extends TestCase
         $runner->method('run')->willReturn(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $answer, ReviewJob::LOG => "claude_code exited with 0\n"])));
 
         return $runner;
+    }
+
+    private function codexJobVerdictOf(JobRunner $runner): JobVerdict
+    {
+        return $this->reviewer($runner)->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::Codex, 'gpt-5.5'));
     }
 
     private function reviewInJob(JobRunner $runner): Verdict
@@ -563,7 +625,7 @@ final class ReviewerInJobTest extends TestCase
             RemembersNothing::prompt(),
             new JobPrompt(new ResponseFormatFactory()),
             new HeadClones($clones, $this->folder.'/clones'),
-            new ReviewJob(new ReviewJobImages(['alpha' => 'intakt-job/alpha:review']), $runner, new Filesystem(), new MockClock('2026-11-25 10:00:00'), self::SCRIPT, $this->folder.'/prompts'),
+            new ReviewJob(new ReviewJobImages(['alpha' => 'intakt-job/alpha:review']), $runner, new Filesystem(), new MockClock('2026-11-25 10:00:00'), self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts'),
             $this->loggedIn(),
             new VerdictParser(),
             Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator(),
@@ -587,18 +649,22 @@ final class ReviewerInJobTest extends TestCase
     {
         $logins = self::createStub(AccountLogins::class);
         $logins->method('claudeCode')->willReturn(new AccountLogin(new Account(Provider::ClaudeCode, 'team'), self::TOKEN));
+        $logins->method('codex')->willReturn(new AccountLogin(new Account(Provider::Codex, 'team'), self::CODEX_LOGIN));
 
         return $logins;
     }
 
-    private function givenClaude(string $body): void
+    private function givenCli(string $name, string $body): void
     {
-        file_put_contents($this->folder.'/bin/claude', "#!/bin/sh\n".$body."\n");
-        chmod($this->folder.'/bin/claude', 0o755);
+        file_put_contents($this->folder.'/bin/'.$name, "#!/bin/sh\n".$body."\n");
+        chmod($this->folder.'/bin/'.$name, 0o755);
     }
 
-    private function runTheScript(string $checkout, string $prompt, string $login): Process
+    // With the provider and model of the job's own command, so each provider's CLI runs as the job would run it.
+    private function runTheScript(JobSpec $spec): Process
     {
+        [$checkout, $prompt, $login] = array_map(static fn (JobInput $input): string => $input->hostPath, $spec->inputs);
+        [, , , , , , , $provider, $model] = [...$spec->command];
         $proxy = 'http://egress-proxy:3128';
         $environment = [
             'HOME' => $this->folder.'/job',
@@ -617,7 +683,7 @@ final class ReviewerInJobTest extends TestCase
             'RECORD' => $this->folder,
         ];
         new Filesystem()->copy($prompt, $this->folder.'/prompt.md');
-        $run = new Process(['/bin/sh', '-c', (string) file_get_contents(self::SCRIPT), 'intakt-review', $checkout, $this->head, $this->folder.'/prompt.md', 'claude_code', 'claude-sonnet-5-5', $login], null, $environment, timeout: 20);
+        $run = new Process(['/bin/sh', '-c', (string) file_get_contents(self::SCRIPT), 'intakt-review', $checkout, $this->head, $this->folder.'/prompt.md', $provider, $model, $login], null, $environment, timeout: 20);
         $run->run();
 
         return $run;

@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\Infrastructure;
 
 use DateTimeInterface;
 use Intakt\Core\Ai\Contract\AccountLogin;
+use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\EgressHosts;
@@ -68,6 +69,7 @@ final readonly class ReviewJob
         private JobRunner $jobs,
         private Filesystem $filesystem,
         private ClockInterface $clock,
+        private CodexAccountErrors $accountErrors,
         #[Autowire('%kernel.project_dir%/docker/job/review.sh')]
         private string $reviewScript,
         // Under the project folder like the jobs' output directories, because the engine mounts host paths.
@@ -214,11 +216,17 @@ final readonly class ReviewJob
             throw ReviewJobFailure::withoutResult();
         }
 
-        return match ($result->end->cause) {
-            JobCause::MemoryKilled => throw ReviewJobFailure::outOfMemory($this->usageIn($request, $result->output), $this->stageOf($request, $result->output)),
-            JobCause::TimedOut => throw ReviewJobFailure::outOfTime($this->usageIn($request, $result->output), $this->stageOf($request, $result->output)),
-            JobCause::Exited => 0 === $result->end->exitCode ? $this->answered($request, $result->output) : throw $this->endedWith($request, $result->output, $result->end->exitCode),
-        };
+        try {
+            return match ($result->end->cause) {
+                JobCause::MemoryKilled => throw ReviewJobFailure::outOfMemory($this->usageIn($request, $result->output), $this->stageOf($request, $result->output)),
+                JobCause::TimedOut => throw ReviewJobFailure::outOfTime($this->usageIn($request, $result->output), $this->stageOf($request, $result->output)),
+                JobCause::Exited => 0 === $result->end->exitCode ? $this->answered($request, $result->output) : throw $this->endedWith($request, $result->output, $result->end->exitCode),
+            };
+        } catch (ReviewJobFailure|UnreadableJobAnswer $failure) {
+            $this->coolDownAfterAnAccountError($request, $result->output);
+
+            throw $failure;
+        }
     }
 
     /**
@@ -289,6 +297,21 @@ final readonly class ReviewJob
         preg_match_all('/^'.$pattern.'\n/m', $log, $lines);
 
         return $lines[1];
+    }
+
+    // Only once the job gave no answer, as CompletedCodexTurn asks only of a turn that never completed, and only for the account whose login the job had.
+    private function coolDownAfterAnAccountError(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): void
+    {
+        $account = $request->login?->account;
+        if (Provider::Codex !== $request->model->provider || null === $account) {
+            return;
+        }
+
+        foreach (ReviewJobAnswer::codexErrorsIn($output->contents(self::ANSWER) ?? '', $request->withoutLogin(...)) as $error) {
+            if ($this->accountErrors->coolDownAfter($account, $error)) {
+                return;
+            }
+        }
     }
 
     // A failed removal is ignored, because an exception thrown here would replace the job's answer or its failure, and with it the usage the job reported; the next review's sweep removes what stays.

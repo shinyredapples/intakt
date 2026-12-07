@@ -9,6 +9,7 @@ use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
+use Intakt\Core\Ai\Contract\EnabledAccounts;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
 use Intakt\Core\Ai\Contract\NoAccountEnabled;
@@ -16,6 +17,7 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Infrastructure\AccountWaits;
 use Intakt\Core\Ai\Infrastructure\CoolingAccounts;
 use Intakt\Core\Ai\Infrastructure\EnvironmentAccountLogins;
+use Intakt\Core\Ai\Infrastructure\LoginPick;
 use Intakt\Core\Ai\Infrastructure\LoginReading;
 use Intakt\Core\Budget\Contract\AccountPick;
 use Intakt\Core\Budget\Contract\AccountRanking;
@@ -41,6 +43,7 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(EnvironmentAccountLogins::class)]
 #[CoversClass(AccountLogin::class)]
 #[CoversClass(LoginReading::class)]
+#[CoversClass(LoginPick::class)]
 #[UsesClass(Account::class)]
 #[UsesClass(EveryAccountCoolingDown::class)]
 #[UsesClass(EveryKeyRejected::class)]
@@ -542,7 +545,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
      */
     private function logins(?AccountCooldowns $cooldowns = null, array $tokens = self::TOKENS, ?AccountRanking $ranking = null): EnvironmentAccountLogins
     {
-        return new EnvironmentAccountLogins($tokens, $cooldowns ?? $this->cooldowns, $ranking ?? $this->measuredRanking(), $this->clock);
+        return new EnvironmentAccountLogins($tokens, $cooldowns ?? $this->cooldowns, $ranking ?? $this->measuredRanking(), $this->clock, self::createStub(EnabledAccounts::class), EnvironmentAccountLoginsOfCodexTest::withoutCodexLogins($this->clock));
     }
 
     private function inSeconds(int $seconds): ?DateTimeImmutable
