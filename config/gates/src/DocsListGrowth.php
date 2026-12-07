@@ -51,21 +51,31 @@ final readonly class DocsListGrowth
     {
         $findings = [];
 
-        foreach ($head->paragraphs as $path => $keys) {
+        foreach (array_keys($head->paragraphs) as $path) {
             // Because a new file is already refused as a whole, its keys add no second finding.
-            if (!$base->listsPage($path)) {
-                continue;
+            if ($base->listsPage($path)) {
+                array_push($findings, ...$this->keyGrowth($base, $head, $path));
             }
+        }
 
-            foreach ($keys as $key => $words) {
-                $entry = $head->fileOf($path).': paragraph '.$key.' of '.$path;
-                $before = $base->paragraphCeiling($path, (string) $key);
+        return $findings;
+    }
 
-                if (null === $before) {
-                    $findings[] = $entry.' is not on the target branch\'s list; the list may only shrink, so bring the paragraph within '.DocsLimits::PARAGRAPH_WORDS.' words instead';
-                } elseif ($words > $before) {
-                    $findings[] = $entry.' rose from '.$before.' to '.$words.' words; the list may only shrink, so cut the paragraph to at most '.$before.' words instead';
-                }
+    /**
+     * @return list<string>
+     */
+    private function keyGrowth(DocsRatchetList $base, DocsRatchetList $head, string $path): array
+    {
+        $findings = [];
+
+        foreach ($head->paragraphs[$path] as $key => $words) {
+            $entry = $head->fileOf($path).': paragraph '.$key.' of '.$path;
+            $before = $base->paragraphCeiling($path, (string) $key);
+
+            if (null === $before) {
+                $findings[] = $entry.' is not on the target branch\'s list; the list may only shrink, so bring the paragraph within '.DocsLimits::PARAGRAPH_WORDS.' words instead';
+            } elseif ($words > $before) {
+                $findings[] = $entry.' rose from '.$before.' to '.$words.' words; the list may only shrink, so cut the paragraph to at most '.$before.' words instead';
             }
         }
 

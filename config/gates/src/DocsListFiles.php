@@ -1,0 +1,74 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Gates;
+
+use FilesystemIterator;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use SplFileInfo;
+
+final readonly class DocsListFiles
+{
+    // Because the list files are keyed by repository path, a tree without a list gives an empty array.
+    /**
+     * @return array<string, string>
+     */
+    public function inWorkingTree(Workspace $workspace): array
+    {
+        $files = [];
+        $folder = $workspace->root.'/'.DocsRatchetList::DIRECTORY;
+
+        if (is_dir($folder) && !is_link($folder)) {
+            foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $entry) {
+                if ($entry instanceof SplFileInfo) {
+                    $files[DocsRatchetList::DIRECTORY.substr($entry->getPathname(), strlen($folder))] = $this->contentsOf($entry);
+                }
+            }
+        }
+
+        $legacy = new SplFileInfo($workspace->root.'/'.DocsRatchetList::PATH);
+
+        if ($legacy->isFile()) {
+            $files[DocsRatchetList::PATH] = $this->contentsOf($legacy);
+        }
+
+        ksort($files);
+
+        return $files;
+    }
+
+    // Because a failed read must not pass as a missing list, the tree is listed first and only files it lacks count as absent.
+    /**
+     * @return array<string, string>
+     */
+    public function atBase(Workspace $workspace, string $mergeBase): array
+    {
+        $listed = $workspace->git(['ls-tree', '-r', '-z', '--name-only', $mergeBase, '--', DocsRatchetList::DIRECTORY, DocsRatchetList::PATH]);
+
+        if (!$listed->succeeded()) {
+            throw new ScopeFailure($listed->firstErrorLine());
+        }
+
+        $files = [];
+
+        foreach (array_filter(explode("\0", $listed->output), static fn (string $path): bool => '' !== $path) as $path) {
+            $shown = $workspace->git(['show', $mergeBase.':'.$path]);
+
+            if (!$shown->succeeded()) {
+                throw new ScopeFailure($shown->firstErrorLine());
+            }
+
+            $files[$path] = $shown->output;
+        }
+
+        return $files;
+    }
+
+    // A link is never followed, so it reads as an empty file and makes the list malformed.
+    private function contentsOf(SplFileInfo $file): string
+    {
+        return $file->isLink() ? '' : (string) file_get_contents($file->getPathname());
+    }
+}

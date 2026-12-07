@@ -540,7 +540,8 @@ final class DocsGateTest extends SandboxTestCase
     public function testAnotherCleanupIssueAgainstTheTargetBranchFails(): void
     {
         $sandbox = $this->changeOnAMainWithTheGate();
-        $this->writeList($sandbox, $this->listedParagraph(), [], '#2');
+        $this->writeList($sandbox, $this->listedParagraph());
+        $sandbox->write('ratchet/docs/cleanup.json', '{"cleanup": "#2"}');
         $sandbox->commitAll('chore: swap the cleanup issue');
 
         self::assertSame(['ratchet/docs/cleanup.json: the cleanup issue changed from #1 to #2; the list may only shrink, so keep #1'], $sandbox->gateResult($this->gate(), 'main')->findings);
@@ -642,10 +643,10 @@ final class DocsGateTest extends SandboxTestCase
      * @param array<string, array<string, int>> $paragraphs
      * @param array<string, int>                $pages
      */
-    private function writeList(Sandbox $sandbox, array $paragraphs, array $pages = [], string $cleanup = '#1'): void
+    private function writeList(Sandbox $sandbox, array $paragraphs, array $pages = []): void
     {
         new Filesystem()->remove([$sandbox->root.'/ratchet/docs', $sandbox->root.'/ratchet/docs.json']);
-        $sandbox->write('ratchet/docs/cleanup.json', json_encode(['cleanup' => $cleanup], JSON_THROW_ON_ERROR));
+        $sandbox->write('ratchet/docs/cleanup.json', '{"cleanup": "#1"}');
 
         foreach (array_unique([...array_keys($paragraphs), ...array_keys($pages)]) as $page) {
             $entries = [];
