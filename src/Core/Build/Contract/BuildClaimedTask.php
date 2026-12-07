@@ -26,7 +26,7 @@ final readonly class BuildClaimedTask implements CommandMessage
         return self::FRESH_BRANCH_PREFIX.$issue;
     }
 
-    // The git branch the build pushes: the pull request's for a rework, else the one a fresh build of the issue opens.
+    // One name for the git branch a build pushes, because the lane derives its claim key from it too.
     public function branch(): string
     {
         return $this->pullRequestBranch ?? self::freshBranchOf($this->issue);
