@@ -18,6 +18,8 @@ use Intakt\Core\Review\Contract\BootHarnessAtMain;
 use Intakt\Core\Review\Contract\BootOutcome;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\MainCommit;
+use Intakt\Core\Review\Contract\ProbeBudget;
+use Intakt\Core\Review\Contract\ProbeCanary;
 use Intakt\Core\Review\Contract\ProbeFile;
 use Intakt\Core\Review\Contract\ProbeOutcome;
 use Intakt\Core\Review\Contract\RunProbe;
@@ -57,6 +59,8 @@ use Symfony\Component\Messenger\Stamp\HandledStamp;
 #[CoversClass(BootGate::class)]
 #[CoversClass(BootResults::class)]
 #[CoversClass(ProbeCanaries::class)]
+#[UsesClass(ProbeBudget::class)]
+#[UsesClass(ProbeCanary::class)]
 #[UsesClass(ProbeFile::class)]
 #[UsesClass(ProbeOutcome::class)]
 #[UsesClass(RunProbe::class)]
@@ -309,6 +313,38 @@ final class BootGateTest extends KernelTestCase
         self::assertContains(['project' => 'alpha', 'main' => str_repeat('f', 40), 'reason' => 'bin/probe passed its time limit of 240 seconds.'], $this->linesOf(LedgerEventKind::ProbePathBroken));
     }
 
+    public function testTheHeadsCanaryRunsWithinAFreshBudgetForItsReview(): void
+    {
+        $this->gate()->admit($this->project(), $this->green());
+
+        self::assertEquals(ProbeBudget::forOneReview(), $this->canariesAt(str_repeat('b', 40))[0]->budget);
+    }
+
+    public function testMainsCanaryComparedForAHeadGetsOnlyTheBudgetTheHeadsCanaryLeft(): void
+    {
+        $gate = $this->gate();
+        $gate->admit($this->project(), $this->green());
+        $this->asked = [];
+        $this->headCanary = ProbeOutcome::ran(1, "the instance did not answer\nexit code: 1\n", 119.2);
+
+        $gate->admit($this->project(), $this->green());
+
+        self::assertEquals(new ProbeBudget(9, 180), $this->canariesAt(str_repeat('f', 40))[0]->budget);
+    }
+
+    public function testAMainCanaryTheReviewHadNoBudgetLeftForRaisesNoAlert(): void
+    {
+        $gate = $this->gate();
+        $gate->admit($this->project(), $this->green());
+        $this->headCanary = ProbeOutcome::timedOut('bin/probe passed its time limit of 300 seconds.', 300.4);
+        $this->mainCanary = ProbeOutcome::outOfBudget('The review\'s probe budget is spent (9 runs and 0 seconds left).');
+
+        $gate->admit($this->project(), $this->green());
+
+        self::assertSame('bin/probe passed its time limit of 300 seconds.', $this->linesOf(LedgerEventKind::ProbesUnavailable)[0]['reason'] ?? null);
+        self::assertSame([], $this->linesOf(LedgerEventKind::ProbePathBroken));
+    }
+
     public function testAHeadThatFailsOrCrashesItsBootRunsNoCanary(): void
     {
         $this->head = BootOutcome::crashed('composer could not run');
@@ -379,7 +415,7 @@ final class BootGateTest extends KernelTestCase
         $this->main = BootOutcome::booted();
         $this->head = BootOutcome::booted();
         $this->mainCommit = new CommitId(str_repeat('f', 40));
-        $this->mainCanary = ProbeOutcome::ran(0, ProbeCanaries::KNOWN_LINE."\nexit code: 0\n");
+        $this->mainCanary = ProbeOutcome::ran(0, ProbeCanary::KNOWN_LINE."\nexit code: 0\n");
         $this->headCanary = $this->mainCanary;
     }
 

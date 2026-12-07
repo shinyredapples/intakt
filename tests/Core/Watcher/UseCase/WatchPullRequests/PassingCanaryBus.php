@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
+use Intakt\Core\Review\Contract\ProbeCanary;
 use Intakt\Core\Review\Contract\ProbeOutcome;
-use Intakt\Core\Watcher\UseCase\WatchPullRequests\ProbeCanaries;
 use Override;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -17,6 +17,6 @@ final class PassingCanaryBus implements MessageBusInterface
     #[Override]
     public function dispatch(object $message, array $stamps = []): Envelope
     {
-        return new Envelope($message, [new HandledStamp(ProbeOutcome::ran(0, ProbeCanaries::KNOWN_LINE."\nexit code: 0\n"), 'handler')]);
+        return new Envelope($message, [new HandledStamp(ProbeOutcome::ran(0, ProbeCanary::KNOWN_LINE."\nexit code: 0\n"), 'handler')]);
     }
 }

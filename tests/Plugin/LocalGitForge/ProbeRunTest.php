@@ -8,6 +8,7 @@ use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Review\Contract\BootAt;
 use Intakt\Core\Review\Contract\ChangeSource;
+use Intakt\Core\Review\Contract\ProbeBudget;
 use Intakt\Core\Review\Contract\ProbeFile;
 use Intakt\Core\Review\Contract\ProbeOutcome;
 use Intakt\Core\Review\Contract\ProbeState;
@@ -25,6 +26,7 @@ use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\ProbeRun;
 use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\RunProbeHandler;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
@@ -44,6 +46,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(LocalGitForge::class)]
 #[UsesClass(LocalRepository::class)]
 #[UsesClass(NameStatusParser::class)]
+#[UsesClass(ProbeBudget::class)]
 #[UsesClass(ProbeFile::class)]
 #[UsesClass(ProbeOutcome::class)]
 #[UsesClass(RunProbe::class)]
@@ -117,7 +120,7 @@ final class ProbeRunTest extends TestCase
         $this->repository->checkout('main');
         $main = new CommitId($this->repository->removeFile('bin/probe'));
 
-        $outcome = new ProbeRun()->of(new RunProbe($this->at($main->hash), $main, new ProbeFile('Canary.php', "<?php\n")));
+        $outcome = new ProbeRun()->of(new RunProbe($this->at($main->hash), $main, new ProbeFile('Canary.php', "<?php\n"), ProbeBudget::forOneReview()));
 
         self::assertSame(ProbeState::PathBroken, $outcome->state);
         self::assertNull($outcome->exitCode);
@@ -133,14 +136,50 @@ final class ProbeRunTest extends TestCase
         self::assertSame('The commit has a tests/Probe that is not a plain folder, so the probe cannot be placed in it.', $outcome->output);
     }
 
-    public function testAProbeThatHangsPastTheLimitIsABrokenProbePath(): void
+    public function testAProbeThatHangsPastItsOwnLimitEndsAsTimedOut(): void
     {
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
 
-        $outcome = new ProbeRun(probeSeconds: 1)->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Hangs.php', "<?php\nsleep(30);\n")));
+        $outcome = new ProbeRun(probeSeconds: 1)->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Hangs.php', "<?php\nsleep(30);\n"), ProbeBudget::forOneReview()));
 
-        self::assertSame(ProbeState::PathBroken, $outcome->state);
+        self::assertSame(ProbeState::TimedOut, $outcome->state);
         self::assertSame('bin/probe passed its time limit of 1 seconds.', $outcome->output);
+    }
+
+    public function testAProbeGetsOnlyTheSecondsItsReviewHasLeft(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Hangs.php', "<?php\nsleep(30);\n"), new ProbeBudget(5, 1)));
+
+        self::assertSame(ProbeState::TimedOut, $outcome->state);
+        self::assertSame('bin/probe passed its time limit of 1 seconds.', $outcome->output);
+        self::assertGreaterThanOrEqual(1.0, $outcome->seconds);
+        self::assertLessThan(30.0, $outcome->seconds);
+    }
+
+    public function testAProbeThatRanIsChargedItsOwnRunTime(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->probeAt($head, "<?php\nusleep(300000);\n");
+
+        self::assertSame(ProbeState::Ran, $outcome->state);
+        self::assertGreaterThanOrEqual(0.3, $outcome->seconds);
+    }
+
+    #[TestWith([0, 300])]
+    #[TestWith([10, 0])]
+    public function testAReviewWithoutBudgetLeftRunsNoProbeAndTakesNoSnapshot(int $runs, int $seconds): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Probe.php', "<?php\nfile_put_contents('/dev/stderr', 'ran');\n"), new ProbeBudget($runs, $seconds)));
+
+        self::assertSame(ProbeState::OutOfBudget, $outcome->state);
+        self::assertSame(sprintf('The review\'s probe budget is spent (%d runs and %d seconds left).', $runs, $seconds), $outcome->output);
+        self::assertSame(0.0, $outcome->seconds);
+        self::assertDirectoryDoesNotExist($this->repository->path.'-home');
     }
 
     public function testOnlyTheTailOfALongOutputIsKept(): void
@@ -158,7 +197,7 @@ final class ProbeRunTest extends TestCase
     {
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
 
-        $outcome = new RunProbeHandler(new ProbeRun())(new RunProbe($this->at($head), $this->main, new ProbeFile('Canary.php', "<?php\necho 'ok';\n")));
+        $outcome = new RunProbeHandler(new ProbeRun())(new RunProbe($this->at($head), $this->main, new ProbeFile('Canary.php', "<?php\necho 'ok';\n"), ProbeBudget::forOneReview()));
 
         self::assertSame("okexit code: 0\n", $outcome->output);
     }
@@ -180,7 +219,7 @@ final class ProbeRunTest extends TestCase
 
     private function probeAt(string $head, string $probe): ProbeOutcome
     {
-        return new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Probe.php', $probe)));
+        return new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Probe.php', $probe), ProbeBudget::forOneReview()));
     }
 
     private function at(string $commit): BootAt

@@ -41,6 +41,11 @@ final readonly class ProbeRun
     // Every failure of the step itself is a broken path, because a probe step that throws would stop the review it only serves.
     public function of(RunProbe $run): ProbeOutcome
     {
+        // Before any snapshot, so a review that spent its budget pays no install either.
+        if (!$run->budget->allowsARun()) {
+            return ProbeOutcome::outOfBudget(sprintf('The review\'s probe budget is spent (%d runs and %d seconds left).', $run->budget->runs, $run->budget->seconds));
+        }
+
         try {
             $forge = $this->snapshots->forgeFor($run->at->source);
             $harness = $this->harnessAt($forge, $run->harness);
@@ -54,7 +59,7 @@ final readonly class ProbeRun
             return $this->snapshots->withSnapshotOf(
                 $forge,
                 $run->at->commit,
-                fn (string $snapshot): ProbeOutcome => $this->installFailureIn($snapshot, $lockFailure) ?? $this->placedAndRunIn($snapshot, $harness, $run->probe),
+                fn (string $snapshot): ProbeOutcome => $this->installFailureIn($snapshot, $lockFailure) ?? $this->placedAndRunIn($snapshot, $harness, $run),
             );
             // Boundary: turns any failure of the probe step into a broken path, so the caller records it instead of failing with it.
         } catch (Throwable $crash) {
@@ -115,8 +120,10 @@ final readonly class ProbeRun
     /**
      * @param array<string, string> $harness
      */
-    private function placedAndRunIn(string $snapshot, array $harness, ProbeFile $probe): ProbeOutcome
+    private function placedAndRunIn(string $snapshot, array $harness, RunProbe $run): ProbeOutcome
     {
+        $probe = $run->probe;
+
         foreach ([dirname(self::HARNESS[0]), ProbeFile::FOLDER] as $folder) {
             if (!$this->snapshots->hasPlainFolder($snapshot, $folder)) {
                 return ProbeOutcome::pathBroken(sprintf('The commit has a %s that is not a plain folder, so the probe cannot be placed in it.', $folder));
@@ -129,18 +136,22 @@ final readonly class ProbeRun
 
         $this->snapshots->place($snapshot, $probe->path(), $probe->content);
 
-        return $this->ranIn($snapshot, $probe);
+        return $this->ranIn($snapshot, $run);
     }
 
-    private function ranIn(string $snapshot, ProbeFile $probe): ProbeOutcome
+    // A probe stopped at its limit is the probe's outcome, not a crash, so its review learns it ran out of time and is charged the time it took.
+    private function ranIn(string $snapshot, RunProbe $run): ProbeOutcome
     {
-        $run = $this->snapshots->run([...self::OUTPUT_AND_ERRORS, PHP_BINARY, self::HARNESS[1], $probe->path()], $snapshot, $this->probeSeconds);
+        $limit = $run->budget->limitFor($this->probeSeconds);
+        $started = hrtime(true);
+        $process = $this->snapshots->run([...self::OUTPUT_AND_ERRORS, PHP_BINARY, self::HARNESS[1], $run->probe->path()], $snapshot, $limit);
+        $seconds = (hrtime(true) - $started) / 1e9;
 
-        if (!$run instanceof Process) {
-            return ProbeOutcome::pathBroken(sprintf('%s passed its time limit of %d seconds.', self::HARNESS[1], $this->probeSeconds));
+        if (!$process instanceof Process) {
+            return ProbeOutcome::timedOut(sprintf('%s passed its time limit of %d seconds.', self::HARNESS[1], $limit), $seconds);
         }
 
-        return ProbeOutcome::ran((int) $run->getExitCode(), $this->tailOf($run->getOutput()));
+        return ProbeOutcome::ran((int) $process->getExitCode(), $this->tailOf($process->getOutput()), $seconds);
     }
 
     private function tailOf(string $output): string

@@ -6,7 +6,6 @@ namespace Intakt\Tests\Plugin\LocalGitForge;
 
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Contract\Cost;
-use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Platform\Contract\FigureKind;
 use Intakt\Core\Platform\Contract\Figures;
 use Intakt\Core\Review\Contract\BlockReasons;
@@ -45,7 +44,6 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(FigureKind::class)]
 #[UsesClass(TokenFigures::class)]
 #[UsesClass(FindingIds::class)]
-#[UsesClass(ContainerEngine::class)]
 #[UsesClass(ProbeAvailability::class)]
 final class ReviewReportTest extends TestCase
 {
@@ -289,7 +287,7 @@ final class ReviewReportTest extends TestCase
 
     private function report(): ReviewReport
     {
-        return new ReviewReport(StoredSerializerFactory::create(), new ContainerEngine(null));
+        return new ReviewReport(StoredSerializerFactory::create());
     }
 
     private function review(Decision $decision, ?RoundTokens $tokens = null, ?Cost $cost = null): ChangeReview

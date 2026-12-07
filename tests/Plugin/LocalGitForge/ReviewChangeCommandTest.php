@@ -9,6 +9,9 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Contract\Cost;
 use Intakt\Core\Job\Contract\ContainerEngine;
+use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\HeadProbes;
+use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\ProbeRun;
+use Psr\Log\NullLogger;
 use Intakt\Core\Review\Contract\BlockReasons;
 use Intakt\Core\Review\Contract\ChangeReview;
 use Intakt\Core\Review\Contract\ChangeReviewRequest;
@@ -117,7 +120,7 @@ final class ReviewChangeCommandTest extends TestCase
     public function testTheFormatOptionNamesItsValuesOnceInTheHelp(): void
     {
         $application = new Application();
-        $application->addCommand(new ReviewChangeCommand(new LocalChangeReview($this->onePanel(), $this->reviewing(Decision::Blocked)), $this->report()));
+        $application->addCommand(new ReviewChangeCommand(new LocalChangeReview($this->onePanel(), $this->reviewing(Decision::Blocked)), $this->report(), $this->probes()));
         $tester = new CommandTester($application->find('help'));
         $tester->execute(['command_name' => 'intakt:review']);
 
@@ -210,7 +213,7 @@ final class ReviewChangeCommandTest extends TestCase
         $snapshot = '';
         $exit = null;
         $reviews = self::createStub(ChangeReviews::class);
-        $command = new ReviewChangeCommand(new LocalChangeReview($this->onePanel(), $reviews), $this->report());
+        $command = new ReviewChangeCommand(new LocalChangeReview($this->onePanel(), $reviews), $this->report(), $this->probes());
         $reviews->method('review')->willReturnCallback(function (ChangeReviewRequest $request) use ($command, $signal, &$snapshot, &$exit): ChangeReview {
             $snapshot = $request->checkoutRoot;
             $exit = $command->handleSignal($signal);
@@ -228,7 +231,7 @@ final class ReviewChangeCommandTest extends TestCase
     // One test for a PHP with and without signal support rather than a skipped one, because the tests gate fails on a skip and the CI image has no pcntl.
     public function testItListensForTheStopSignalsOnlyWherePhpCanHandleThem(): void
     {
-        $command = new ReviewChangeCommand(new LocalChangeReview($this->onePanel(), $this->reviewing(Decision::Approve)), $this->report());
+        $command = new ReviewChangeCommand(new LocalChangeReview($this->onePanel(), $this->reviewing(Decision::Approve)), $this->report(), $this->probes());
 
         $expected = SignalRegistry::isSupported() ? [constant('SIGINT'), constant('SIGTERM')] : [];
 
@@ -351,7 +354,7 @@ final class ReviewChangeCommandTest extends TestCase
      */
     private function whenTheCommandRuns(ChangeReviews $reviews, array $input = [], ?Panels $panels = null): CommandTester
     {
-        return $this->whenTheCommandIsRun(new ReviewChangeCommand(new LocalChangeReview($panels ?? $this->onePanel(), $reviews), $this->report()), $input);
+        return $this->whenTheCommandIsRun(new ReviewChangeCommand(new LocalChangeReview($panels ?? $this->onePanel(), $reviews), $this->report(), $this->probes()), $input);
     }
 
     /**
@@ -369,7 +372,12 @@ final class ReviewChangeCommandTest extends TestCase
 
     private function report(): ReviewReport
     {
-        return new ReviewReport(StoredSerializerFactory::create(), new ContainerEngine(null));
+        return new ReviewReport(StoredSerializerFactory::create());
+    }
+
+    private function probes(): HeadProbes
+    {
+        return new HeadProbes(new ContainerEngine(null), new ProbeRun(), new NullLogger());
     }
 
     private function outcome(Decision $decision): ChangeReview

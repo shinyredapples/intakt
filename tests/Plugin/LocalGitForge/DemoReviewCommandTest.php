@@ -9,6 +9,9 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Contract\Cost;
 use Intakt\Core\Dashboard\Contract\DashboardRoutes;
 use Intakt\Core\Job\Contract\ContainerEngine;
+use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\HeadProbes;
+use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\ProbeRun;
+use Psr\Log\NullLogger;
 use Intakt\Core\Mcp\Contract\OwnerClientLine;
 use Intakt\Core\Mcp\Contract\OwnerToken;
 use Intakt\Core\Review\Contract\ChangeReview;
@@ -218,7 +221,7 @@ final class DemoReviewCommandTest extends TestCase
 
     private function report(): ReviewReport
     {
-        return new ReviewReport(StoredSerializerFactory::create(), new ContainerEngine(null));
+        return new ReviewReport(StoredSerializerFactory::create());
     }
 
     /**
@@ -244,7 +247,7 @@ final class DemoReviewCommandTest extends TestCase
         $routes->add(DashboardRoutes::SHOW_REVIEW, new Route('/reviews/{round}'));
 
         // The base URL with a trailing slash, as an owner may set it, so the line proves it is trimmed.
-        return new DemoReviewCommand($review, $this->report(), new UrlGenerator($routes, new RequestContext()), $repository, 7781, 'http://localhost:7781/', new OwnerToken($ownerToken, null));
+        return new DemoReviewCommand($review, $this->report(), new UrlGenerator($routes, new RequestContext()), $repository, 7781, 'http://localhost:7781/', new OwnerToken($ownerToken, null), new HeadProbes(new ContainerEngine(null), new ProbeRun(), new NullLogger()));
     }
 
     private function whenTheDemoIsRun(DemoReviewCommand $command): CommandTester

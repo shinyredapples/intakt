@@ -26,6 +26,7 @@ final readonly class ReviewChangeCommand implements SignalableCommandInterface
     public function __construct(
         private LocalChangeReview $review,
         private ReviewReport $report,
+        private HeadProbes $probes,
     ) {
     }
 
@@ -73,13 +74,15 @@ final readonly class ReviewChangeCommand implements SignalableCommandInterface
 
     private function print(SymfonyStyle $io, ReviewChangeInput $input, ChangeReview $review): void
     {
+        $probes = $this->probes->at($input);
+
         if (OutputFormat::Json === $input->format) {
-            $io->writeln($this->report->asJson($review), SymfonyStyle::OUTPUT_RAW);
+            $io->writeln($this->report->asJson($review, $probes), SymfonyStyle::OUTPUT_RAW);
 
             return;
         }
 
-        foreach ($this->report->asLines($review) as $line) {
+        foreach ($this->report->asLines($review, $probes) as $line) {
             $io->writeln($line);
         }
     }

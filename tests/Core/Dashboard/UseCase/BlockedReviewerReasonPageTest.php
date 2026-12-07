@@ -10,6 +10,9 @@ use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Dashboard\UseCase\ShowReview\ShowReviewController;
 use Intakt\Core\Job\Contract\ContainerEngine;
+use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\HeadProbes;
+use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\ProbeRun;
+use Psr\Log\NullLogger;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\FailureInWords;
 use Intakt\Core\Review\Contract\Panel;
@@ -112,7 +115,7 @@ final class BlockedReviewerReasonPageTest extends WebTestCase
         $panels = self::createStub(Panels::class);
         $panels->method('panelForChange')->willReturn($this->panel());
         $application = new Application();
-        $application->addCommand(new ReviewChangeCommand(new LocalChangeReview($panels, $this->reviewChange()), new ReviewReport(StoredSerializerFactory::create(), new ContainerEngine(null))));
+        $application->addCommand(new ReviewChangeCommand(new LocalChangeReview($panels, $this->reviewChange()), new ReviewReport(StoredSerializerFactory::create()), new HeadProbes(new ContainerEngine(null), new ProbeRun(), new NullLogger())));
         $tester = new CommandTester($application->find('intakt:review'));
 
         try {
