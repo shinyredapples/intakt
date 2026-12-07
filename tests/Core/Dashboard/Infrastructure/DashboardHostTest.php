@@ -81,6 +81,9 @@ final class DashboardHostTest extends TestCase
         yield 'the second of two names' => [['intakt.lan', 'intakt.home.example'], 'intakt.home.example'];
     }
 
+    /**
+     * @param list<string> $listed
+     */
     #[DataProvider('listedHosts')]
     public function testAListedHostNameNamesTheDashboard(array $listed, string $host): void
     {
