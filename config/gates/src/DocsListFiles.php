@@ -109,7 +109,7 @@ final readonly class DocsListFiles
             $modes[$path] = explode(' ', $meta, 2)[0];
         }
 
-        // The parent folder's pathspec also lists the other gates' ratchet files, which are not this list's.
+        // Because the parent folder's pathspec also lists the other gates' ratchet files, only this list's paths are kept.
         return array_filter(
             $modes,
             static fn (string $path): bool => in_array($path, [dirname($folder), $folder, DocsRatchetList::PATH], true) || str_starts_with($path, DocsRatchetList::DIRECTORY),
