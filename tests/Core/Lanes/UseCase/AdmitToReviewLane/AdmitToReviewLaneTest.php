@@ -145,13 +145,6 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame([[], ['finished'], '10:00:00'], [$taken, $this->stillQueued(), $this->queued('finished')->lookAgainAt->format('H:i:s')]);
     }
 
-    protected function setUp(): void
-    {
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
-        $this->clock = new MockClock('2026-12-06 10:00:00 UTC');
-    }
-
     public function testAFailedTakeAmongSeveralPutsBackTheHeadsTakenBeforeIt(): void
     {
         $this->queue('first');
@@ -207,6 +200,13 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
         self::assertSame([], $this->admitWith($forge, 1));
         self::assertSame(['first'], $this->projectsOf($this->heads()->due($this->clock->now())));
+    }
+
+    protected function setUp(): void
+    {
+        EmptyDatabase::in(self::getContainer());
+        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+        $this->clock = new MockClock('2026-12-06 10:00:00 UTC');
     }
 
     private function ciOf(string $fixture): CiState
