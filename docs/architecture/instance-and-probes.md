@@ -38,4 +38,11 @@ How `bin/probe` works:
 
 **The budget.** `ProbeBudget::forOneReview()` holds 10 runs and 300 seconds of probe time; the install is not counted, because it has its own limit. `after()` takes one run and the outcome's seconds, rounded up, so the next probe of the same review gets only what is left. The watcher's head canary and main's canary compared with it share one budget ([Boot step](boot-step.md#the-probe-canary)).
 
-The watcher's probe canary and the `probes:` line of `intakt:review` and `intakt:demo` (`HeadProbes`, see [Review flow](review-flow.md#where-a-reviewer-runs)) are its only callers so far; no reviewer has a probe tool yet (#4555). Tests: `tests/Plugin/LocalGitForge/ProbeRunTest.php` (with a stub `bin/probe`: output and exit code, main's `bin/probe` over the head's, nothing written reaching the branch or the repository, the two lock cases, a main without `bin/probe`, a `tests/Probe` that is a file, the own time limit and the budget's smaller one ending as `timed_out`, the seconds charged, a spent budget running nothing, the kept tail, and the query handler), `tests/Core/Review/Contract/ProbeBudgetTest.php` and `tests/Core/Review/Contract/ProbeFileTest.php` (names on both sides of the rule).
+The watcher's probe canary and the `probes:` line of `intakt:review` and `intakt:demo` (`HeadProbes`, see [Review flow](review-flow.md#where-a-reviewer-runs)) are its only callers so far; no reviewer has a probe tool yet (#4555).
+
+Tests: `tests/Core/Review/Contract/ProbeBudgetTest.php`, `tests/Core/Review/Contract/ProbeFileTest.php` (names on both sides of the rule) and `tests/Plugin/LocalGitForge/ProbeRunTest.php`, with a stub `bin/probe`:
+
+- output and exit code, main's `bin/probe` over the head's, and nothing written reaching the branch or the repository;
+- the two lock cases, a main without `bin/probe`, and a `tests/Probe` that is a file;
+- the own time limit and the budget's smaller one ending as `timed_out`, the seconds charged, and a spent budget running nothing;
+- the kept tail and the query handler.

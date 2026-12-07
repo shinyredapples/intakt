@@ -2,7 +2,9 @@
 
 ## In short
 
-The boot step boots one commit and answers `booted`, `failed` or `crashed`, never an exception. A pull request head boots with main's `bin/instance`, so a head that changes the harness does not certify itself. `BootResults` caches main's result per project, main commit and tool fingerprint, records `boot_result_computed` and raises `main_boot_failed` once per failing pair. `BootGate` runs before a green head's round: it boots nothing for an untrusted author (`head_boot_skipped`) and sends a head back like red CI (`head_red`) only when main boots and the head fails; anything else lets the round start. After a fresh pass of main and after a head's pass, Intakt's probe canary runs through `bin/probe`; a failure records `probes_unavailable`, and a broken probe path the alert `probe_path_broken`.
+The boot step boots one commit and answers `booted`, `failed` or `crashed`, never an exception. A pull request head boots with main's `bin/instance`, so a head that changes the harness does not certify itself. `BootResults` caches main's result per project, main commit and tool fingerprint, records `boot_result_computed` and raises `main_boot_failed` once per failing pair.
+
+`BootGate` runs before a green head's round: it boots nothing for an untrusted author (`head_boot_skipped`) and sends a head back like red CI (`head_red`) only when main boots and the head fails; anything else lets the round start. After a fresh pass of main and after a head's pass, Intakt's probe canary runs through `bin/probe`; a failure records `probes_unavailable`, and a broken probe path the alert `probe_path_broken`.
 
 ## Details
 
@@ -50,14 +52,25 @@ Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/BootGateTest.php` (`persist
 
 ## The probe canary
 
-The canary checks the probe path after a boot that passed (plan task T58, part 3; [Reviews](../design/05-architecture/07-reviews.md)). `ProbeCanaries` in `src/Core/Watcher/UseCase/WatchPullRequests/` sends Review's `RunProbe` query with Intakt's own fixed probe, `ProbeCanary::SCRIPT` (in `src/Core/Review/Contract/`) as `tests/Probe/IntaktProbeCanary.php`, at the booted commit with main's commit as the harness. A head's canary runs within a fresh `ProbeBudget::forOneReview()`, and main's canary compared with it gets only what the head's canary left; main's canary after main's fresh pass gets a budget of its own. The local git forge runs it through `bin/probe` ([Instance and probes](instance-and-probes.md#how-a-probe-runs-at-a-commit)). The probe requests `/` of the instance `bin/probe` booted and prints `intakt probe canary: the instance answered`. It passes only when it ran, exited with 0 and printed that line as a line of its own.
+The canary checks the probe path after a boot that passed (plan task T58, part 3; [Reviews](../design/05-architecture/07-reviews.md)). `ProbeCanaries` in `src/Core/Watcher/UseCase/WatchPullRequests/` sends Review's `RunProbe` query with Intakt's own fixed probe, `ProbeCanary::SCRIPT` (in `src/Core/Review/Contract/`) as `tests/Probe/IntaktProbeCanary.php`, at the booted commit with main's commit as the harness. The local git forge runs it through `bin/probe` ([Instance and probes](instance-and-probes.md#how-a-probe-runs-at-a-commit)).
+
+The probe requests `/` of the instance `bin/probe` booted and prints `intakt probe canary: the instance answered`. It passes only when it ran, exited with 0 and printed that line as a line of its own. A head's canary runs within a fresh `ProbeBudget::forOneReview()`, and main's canary compared with it gets only what the head's canary left; main's canary after main's fresh pass gets a budget of its own.
 
 - **After main's fresh pass:** `BootResults::ofMain` runs it when main booted now. A pass read from the store runs no canary. A failure appends the alert `probe_path_broken` (project, `main`, `reason`).
-- **After a head's pass:** a failure appends `probes_unavailable` (project, change, head, `reason`): the head's reviewers run with probes marked unavailable. It appends `probe_path_broken` (project, change, head, `reason`) too when the path is broken: the install failed on a `composer.lock` the head shares with main (`main_lock_failed`), or the head's canary ran, timed out or broke and main's canary, asked again, does not pass either (a main canary the budget had no room for, `out_of_budget`, proves nothing and raises no alert). An install that failed on the head's own lock file (`head_lock_failed`), and a canary that fails only at the head, raise no alert, because the head may have broken its own path.
+- **After a head's pass:** a failure appends `probes_unavailable` (project, change, head, `reason`): the head's reviewers run with probes marked unavailable.
+- **The alert for a head:** `probe_path_broken` (project, change, head, `reason`) is appended too when the path is broken: the install failed on a `composer.lock` the head shares with main (`main_lock_failed`), or main's canary, asked again, does not pass either (one the budget had no room for, `out_of_budget`, raises none). A failure on the head's own lock file (`head_lock_failed`), or one only the head shows, raises no alert, because the head may have broken its own path.
 
-The reason is the probe step's reason, or `the canary probe ended with exit code <n> without its line: <output>`, scrubbed to UTF-8 and redacted as a log line is. A query that throws is a broken path named by the exception's class and message. A ledger line that cannot be written is logged as the error `The probe canary could not be recorded, so the review goes on without it.`; nothing the canary does stops the review or sends a head back. No reviewer has a probe tool yet, so `probes_unavailable` is a record for the owner, not yet a note in a reviewer's prompt.
+The reason is the probe step's reason, or `the canary probe ended with exit code <n> without its line: <output>`, scrubbed to UTF-8 and redacted as a log line is. A query that throws is a broken path named by the exception's class and message.
 
-Tests: `tests/Core/Review/Contract/ProbeCanaryTest.php` (the pass rule on both sides) and `tests/Core/Watcher/UseCase/WatchPullRequests/BootGateTest.php` (the canary at main after a fresh pass, the head's canary in a fresh budget and main's compared canary in what it left, no alert from a main canary out of budget, none after a pass read from the store, a passing canary at the head recording nothing, a canary failing at the head and at main with one `probes_unavailable` line and one alert, one failing only at the head with no alert, a Composer failure on main's lock file alerting without asking main again and one on the head's own lock file not alerting, a failing canary at main's fresh pass alerting, no canary after a crashed head boot, a query that throws, a redacted credential, and a ledger that refuses the line).
+A ledger line that cannot be written is logged as the error `The probe canary could not be recorded, so the review goes on without it.`; nothing the canary does stops the review or sends a head back. No reviewer has a probe tool yet, so `probes_unavailable` is a record for the owner, not yet a note in a reviewer's prompt.
+
+Tests: `tests/Core/Review/Contract/ProbeCanaryTest.php` (the pass rule on both sides) and `tests/Core/Watcher/UseCase/WatchPullRequests/BootGateTest.php`:
+
+- the canary at main after a fresh pass, none after a pass read from the store, and none after a crashed head boot;
+- the head's canary in a fresh budget, main's compared canary in what it left, and no alert from a main canary out of budget;
+- a passing canary at the head recording nothing, one failing at the head and at main with one `probes_unavailable` line and one alert, and one failing only at the head with no alert;
+- a Composer failure on main's lock file alerting without asking main again, and one on the head's own lock file not alerting;
+- a failing canary at main's fresh pass alerting, a query that throws, a redacted credential, and a ledger that refuses the line.
 
 ## In the watcher
 
