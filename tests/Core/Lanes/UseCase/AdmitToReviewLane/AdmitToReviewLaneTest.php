@@ -16,8 +16,11 @@ use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\AdmitToReviewLane;
+use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
@@ -47,6 +50,7 @@ use Symfony\Component\Lock\LockFactory;
 #[UsesClass(GitHubCiRuns::class)]
 #[UsesClass(GitHubMoments::class)]
 #[UsesClass(RepositoryAddress::class)]
+#[UsesClass(HandleMissedCiStart::class)]
 final class AdmitToReviewLaneTest extends KernelTestCase
 {
     // The recorded GitHub answers' head, because the mapping keeps only the runs of the head it was asked about; the projects tell the heads apart.
@@ -193,7 +197,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->clock->sleep(1);
         $this->queue('aged');
         $aged = $this->queued('aged');
-        $this->heads()->recordPending($aged, $this->clock->now());
+        $this->heads()->recordPending($aged, $this->clock->now(), 1);
         $this->clock->sleep(1800);
         $forge = self::createStub(HeadChecks::class);
         $forge->method('ciStateOf')->willReturnCallback(function (string $project): CiState {
@@ -220,7 +224,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->queue('backup');
         $this->clock->sleep(1);
         $this->queue('aged');
-        $this->heads()->recordPending($this->queued('aged'), $this->clock->now());
+        $this->heads()->recordPending($this->queued('aged'), $this->clock->now(), 1);
         $this->clock->sleep(1800);
         $forge = self::createStub(HeadChecks::class);
         $forge->method('ciStateOf')->willReturnCallback(function (string $project): CiState {
@@ -254,7 +258,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->queue('backup');
         $this->clock->sleep(1);
         $this->queue('aged');
-        $this->heads()->recordPending($this->queued('aged'), $this->clock->now());
+        $this->heads()->recordPending($this->queued('aged'), $this->clock->now(), 1);
         $this->clock->sleep(1800);
         $forge = self::createStub(HeadChecks::class);
         $forge->method('ciStateOf')->willReturnCallback(function (string $project): CiState {
@@ -278,7 +282,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->queue('finished');
         $this->clock->sleep(1);
         $this->queue('aged');
-        $this->heads()->recordPending($this->queued('aged'), $this->clock->now());
+        $this->heads()->recordPending($this->queued('aged'), $this->clock->now(), 1);
         $this->clock->sleep(1800);
 
         $taken = $this->admit(['finished' => self::GREEN, 'aged' => self::PENDING], 1);
@@ -292,7 +296,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->queue('stale');
         $this->clock->sleep(1);
         $this->queue('aged');
-        $this->heads()->recordPending($this->queued('aged'), $this->clock->now());
+        $this->heads()->recordPending($this->queued('aged'), $this->clock->now(), 1);
         $this->clock->sleep(1800);
         $forge = self::createStub(HeadChecks::class);
         $forge->method('ciStateOf')->willReturnCallback(function (string $project): CiState {
@@ -386,9 +390,12 @@ final class AdmitToReviewLaneTest extends KernelTestCase
      */
     private function admitWith(HeadChecks $forge, int $freeSlots): array
     {
-        $look = new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger());
+        return new AdmitToReviewLane($this->lookingThrough($forge), $this->heads(), new ReviewAdmission(), self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
+    }
 
-        return new AdmitToReviewLane($look, $this->heads(), new ReviewAdmission(), self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
+    private function lookingThrough(HeadChecks $forge): LookAtQueuedHead
+    {
+        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), self::createStub(Ledger::class), new NullLogger()));
     }
 
     private function queue(string $project): void
@@ -403,9 +410,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
      */
     private function admit(array $answers, int $freeSlots): array
     {
-        $look = new LookAtQueuedHead($this->recorded($answers), $this->heads(), $this->clock, new NullLogger());
-
-        return new AdmitToReviewLane($look, $this->heads(), new ReviewAdmission(), self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
+        return new AdmitToReviewLane($this->lookingThrough($this->recorded($answers)), $this->heads(), new ReviewAdmission(), self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
     }
 
     /**

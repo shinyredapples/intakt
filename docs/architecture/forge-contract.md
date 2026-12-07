@@ -53,6 +53,14 @@ It files each part once, holding a lock per part (`CreatedParts::whileHeld()`, n
 
 Tests: `GitHubTaskPartsTest` (a filed part is known by its number in its project alone, and in the repository it was filed in alone after a remap, and a part whose create answer was lost only once a retry found it; two calls whose first create answer lacks the marker file exactly one issue; a create refused with 400, 401, 403, 422, 499 or a rate limit is filed once by the next call; a create answered 399, 500 or 502 with nothing stored stops the next call; a number kept for another repository, a lock held by another run, a number or a refusal the ledger refused and a later page announced by the `Link` header).
 
+### Nudging a missed CI start
+
+`Plugin/Forge/Contract/CiStartNudges` is apart from `HeadChecks`, because only a forge that starts CI from pull request events can miss a start. `stateOf(project, ChangeId)` returns the pull request's `BranchChangeState` (`open`, `merged` or `closed-unmerged`); `nudge(project, ChangeId)` starts its pull request events again. Both throw `ChangeNotFound` and `ForgeRateLimited`; a failed read is `ForgeReadFailed`, a failed nudge `ForgeWriteFailed`. The review lane calls them ([A missed CI start](lanes.md#a-missed-ci-start)).
+
+`GitHubCiStartNudges` implements it through `PartIssueCalls`, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing sent). The read is `GET /repos/{owner}/{name}/pulls/{number}` without redirects; an answer about another number, or without `state` `open` and `merged` false, or `closed` and a `merged` flag, is `ForgeReadFailed`.
+
+The nudge is `PATCH` with `state` `closed`, then `open`, each answer checked to show that number in that state, else `ForgeWriteFailed`. The reopen is sent also when the close failed, because GitHub may have closed it anyway. Tests: `tests/Plugin/GitHubForge/GitHubCiStartNudgesTest.php`.
+
 ### Forge budget
 
 `Plugin/Forge/Contract/ForgeBudgets::thisHour()` (#677, decision D4 of #668) returns one `ForgeBudget` per forge installation the install calls as: its `installation` id, the calls `used` and `remaining` this hour and `reserveInForce`, whether routine reads wait for the reserve. `used` and `remaining` are both null when no answer of this hour reported the budget (`isRead()` is false). It is built from what earlier answers reported and makes no call. `GitHubForge`'s `Infrastructure/GitHubForgeBudgets` implements it (see [GitHub App identity](github-app-identity.md)); `LocalGitForge` has no budget and does not. The dashboard shows it on `/reviews` ([Dashboard](dashboard.md)).
