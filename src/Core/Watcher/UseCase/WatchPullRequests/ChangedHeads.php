@@ -73,6 +73,7 @@ final readonly class ChangedHeads
                 continue;
             }
 
+            // A refused acknowledgement is logged there and does not stop the heads after this one; the head is queued again by a later tick.
             $this->find->markQueued($project, $open);
         }
     }

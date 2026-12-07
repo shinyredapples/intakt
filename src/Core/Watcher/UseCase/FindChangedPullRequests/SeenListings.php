@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\FindChangedPullRequests;
 
 use Closure;
+use Doctrine\DBAL\Exception;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
 use Intakt\Core\Watcher\Domain\ListingValidator;
@@ -113,15 +114,16 @@ final readonly class SeenListings
         return $open;
     }
 
-    // Only while the head is still the one queued, because a newer listing may have replaced it.
+    // Only while the head is still the one queued, because a newer listing may have replaced it. One plain statement rather than a flush, because a refused flush closes the entity manager and every later head of the tick would fail with it; the row is reloaded at the next listing.
+    /**
+     * @throws Exception
+     */
     public function markQueued(string $project, OpenChange $queued): void
     {
-        $seen = $this->entities->find(SeenChange::class, ['project' => $project, 'change' => $queued->id->value]);
-
-        if ($seen?->asOpenChange()->head->hash === $queued->head->hash) {
-            $seen->markQueued($queued->head->hash);
-            $this->entities->flush();
-        }
+        $this->entities->getConnection()->executeStatement(
+            'UPDATE watcher_seen_change SET queued_head = ? WHERE project = ? AND change_ref = ? AND head = ?',
+            [$queued->head->hash, $project, $queued->id->value, $queued->head->hash],
+        );
     }
 
     // Detached one by one, never cleared, because a worker keeps its entity manager between listings and what another listing stored since is the truth, while the caller's own pending work must survive.

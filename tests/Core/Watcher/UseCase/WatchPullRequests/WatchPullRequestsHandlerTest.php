@@ -362,6 +362,26 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame(['status:waiting-on-you'], $this->statusLabels->on('7'));
     }
 
+    public function testARefusedAcknowledgementOfOneHeadIsLoggedAndTheHeadsAfterItAreStillQueued(): void
+    {
+        $connection = $this->entities->getConnection();
+
+        if (!$connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('The trigger that refuses the acknowledgement is written in SQLite.');
+        }
+
+        $connection->executeStatement("CREATE TRIGGER reject_ack BEFORE UPDATE OF queued_head ON watcher_seen_change WHEN NEW.queued_head IS NOT NULL AND NEW.change_ref = '1' BEGIN SELECT RAISE(ABORT, 'acknowledgement refused'); END");
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'), RecordedForge::change('2', self::PENDING, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'), RecordedForge::change('2', self::RED, '2026-11-02T10:00:30Z'));
+        $this->tick();
+
+        self::assertSame(['1', '2'], $connection->fetchFirstColumn("SELECT change_id FROM review_lane_head WHERE project = 'alpha' ORDER BY change_id"));
+        self::assertSame(str_repeat(self::RED, 40), $connection->fetchOne("SELECT head FROM review_lane_head WHERE project = 'alpha' AND change_id = '2'"));
+        self::assertIsArray(array_find($this->logger->logged, static fn (array $line): bool => 'Could not record the head the review lane took; a later tick queues it again.' === $line[0] && '1' === ($line[1]['change'] ?? null)));
+    }
+
     public function testAPullRequestWhoseListingMovedWithoutANewHeadIsNotQueuedInTheReviewLaneAgain(): void
     {
         $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
