@@ -262,18 +262,6 @@ final readonly class FillBuildSlotHandler
         return $this->takenMarkingTheRoomItSpends($fill, $task, $walk);
     }
 
-    // The mark is written in the claim's transaction, so the next claim under the lock counts this build against the room, and a rollback leaves none.
-    private function takenMarkingTheRoomItSpends(FillBuildSlot $fill, Task $task, Walk $walk): Claim
-    {
-        if (!$this->headsInFlight->startsPastTheLimit($fill->project, $task, $walk)) {
-            return Claim::Taken;
-        }
-
-        $this->slots->markStartedOnExpiringRoom($fill->slot);
-
-        return Claim::TakenOnExpiringRoom;
-    }
-
     // The clock is read once, so the start is charged to the week whose standing admitted it, also when the clock crosses into the next week between the check and the record.
     /**
      * @param list<string> $contenders
@@ -289,5 +277,17 @@ final readonly class FillBuildSlotHandler
         $this->starts->record($project, $at);
 
         return true;
+    }
+
+    // The mark is written in the claim's transaction, so the next claim under the lock counts this build against the room, and a rollback leaves none.
+    private function takenMarkingTheRoomItSpends(FillBuildSlot $fill, Task $task, Walk $walk): Claim
+    {
+        if (!$this->headsInFlight->startsPastTheLimit($fill->project, $task, $walk)) {
+            return Claim::Taken;
+        }
+
+        $this->slots->markStartedOnExpiringRoom($fill->slot);
+
+        return Claim::TakenOnExpiringRoom;
     }
 }
