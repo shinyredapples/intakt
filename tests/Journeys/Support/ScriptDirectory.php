@@ -26,7 +26,7 @@ final readonly class ScriptDirectory
     }
 
     /**
-     * @param non-empty-list<array{content_type: string, body: string}> $answers
+     * @param non-empty-list<array{content_type: string, body: string, status?: int, retry_after?: string}> $answers
      */
     public function arm(float $weight, array $answers): void
     {
@@ -53,7 +53,7 @@ final readonly class ScriptDirectory
     }
 
     /**
-     * @return array{weight: float, answers: non-empty-list<array{content_type: string, body: string}>}
+     * @return array{weight: float, answers: non-empty-list<array{content_type: string, body: string, status?: int, retry_after?: string}>}
      *
      * @throws ScriptNotArmed
      */
@@ -216,7 +216,7 @@ final readonly class ScriptDirectory
     }
 
     /**
-     * @return non-empty-list<array{content_type: string, body: string}>|null
+     * @return non-empty-list<array{content_type: string, body: string, status?: int, retry_after?: string}>|null
      */
     private function answersIn(mixed $answers): ?array
     {
@@ -227,13 +227,38 @@ final readonly class ScriptDirectory
         $read = [];
 
         foreach ($answers as $answer) {
-            if (!is_array($answer) || !is_string($answer['content_type'] ?? null) || !is_string($answer['body'] ?? null)) {
+            $one = is_array($answer) ? $this->answerIn($answer) : null;
+
+            if (null === $one) {
                 return null;
             }
 
-            $read[] = ['content_type' => $answer['content_type'], 'body' => $answer['body']];
+            $read[] = $one;
         }
 
         return $read;
+    }
+
+    // Status and Retry-After only when armed, so a script without them reads back as it was written and answers 200.
+    /**
+     * @param array<mixed> $answer
+     *
+     * @return array{content_type: string, body: string, status?: int, retry_after?: string}|null
+     */
+    private function answerIn(array $answer): ?array
+    {
+        $status = $answer['status'] ?? 200;
+        $retryAfter = $answer['retry_after'] ?? '';
+
+        if (!is_string($answer['content_type'] ?? null) || !is_string($answer['body'] ?? null) || !is_int($status) || $status < 200 || $status > 599 || !is_string($retryAfter)) {
+            return null;
+        }
+
+        return [
+            'content_type' => $answer['content_type'],
+            'body' => $answer['body'],
+            ...(array_key_exists('status', $answer) ? ['status' => $status] : []),
+            ...(array_key_exists('retry_after', $answer) ? ['retry_after' => $retryAfter] : []),
+        ];
     }
 }

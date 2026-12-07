@@ -231,6 +231,42 @@ final class ScriptDirectoryTest extends TestCase
         self::assertSame(['weight' => 1.5, 'answers' => [['content_type' => 'application/json', 'body' => '{}']]], $scripts->script());
     }
 
+    public function testAnArmedStatusAndRetryAfterAreReadBack(): void
+    {
+        $scripts = $this->scripts();
+
+        $scripts->arm(0.0, [['content_type' => 'application/json', 'body' => '{}', 'status' => 429, 'retry_after' => '300']]);
+
+        self::assertSame([['content_type' => 'application/json', 'body' => '{}', 'status' => 429, 'retry_after' => '300']], $scripts->script()['answers']);
+    }
+
+    public function testAScriptWithAStatusOutsideTheHttpRangeIsRefused(): void
+    {
+        file_put_contents($this->path.'/script.json', '{"weight":0,"answers":[{"content_type":"text/plain","body":"","status":600}]}');
+
+        $this->expectException(ScriptNotArmed::class);
+
+        $this->scripts()->script();
+    }
+
+    public function testAScriptWithAStatusThatIsNoNumberIsRefused(): void
+    {
+        file_put_contents($this->path.'/script.json', '{"weight":0,"answers":[{"content_type":"text/plain","body":"","status":"429"}]}');
+
+        $this->expectException(ScriptNotArmed::class);
+
+        $this->scripts()->script();
+    }
+
+    public function testAScriptWithARetryAfterThatIsNoStringIsRefused(): void
+    {
+        file_put_contents($this->path.'/script.json', '{"weight":0,"answers":[{"content_type":"text/plain","body":"","retry_after":300}]}');
+
+        $this->expectException(ScriptNotArmed::class);
+
+        $this->scripts()->script();
+    }
+
     public function testAScriptWithoutAnswersIsRefused(): void
     {
         file_put_contents($this->path.'/script.json', '{"weight":1,"answers":[]}');
