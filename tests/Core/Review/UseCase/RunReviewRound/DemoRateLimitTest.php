@@ -10,6 +10,7 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ProviderOutage;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\UseCase\RunReviewRound\DemoProviderBusy;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerEnd;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLimits;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerRateLimited;
@@ -27,6 +28,7 @@ use Throwable;
 #[CoversClass(ReviewWithReviewerHandler::class)]
 #[CoversClass(ReviewerLimits::class)]
 #[CoversClass(DemoProviderBusy::class)]
+#[CoversClass(ReviewerEnd::class)]
 #[UsesClass(ReviewerLeases::class)]
 #[UsesClass(ReviewerRateLimited::class)]
 final class DemoRateLimitTest extends KernelTestCase
@@ -111,9 +113,14 @@ final class DemoRateLimitTest extends KernelTestCase
         self::assertSame(ReviewerState::Queued, $this->fixture->reviewer($message->reviewerId)->state());
     }
 
-    private function outageOf(ProviderOutage ...$outages): Throwable
+    protected function setUp(): void
     {
-        $out = new EveryProviderOut($outages);
+        $this->fixture = new RoundFixture(self::getContainer());
+    }
+
+    private function outageOf(ProviderOutage $first, ProviderOutage ...$others): Throwable
+    {
+        $out = new EveryProviderOut([$first, ...array_values($others)]);
 
         return new NoProviderLeft($out->getMessage(), $out);
     }
@@ -138,10 +145,5 @@ final class DemoRateLimitTest extends KernelTestCase
         $this->fixture->deliver($message, new VerdictPerRole(failure: $failure));
 
         self::assertSame(ReviewerState::Blocked, $this->fixture->reviewer($message->reviewerId)->state());
-    }
-
-    protected function setUp(): void
-    {
-        $this->fixture = new RoundFixture(self::getContainer());
     }
 }

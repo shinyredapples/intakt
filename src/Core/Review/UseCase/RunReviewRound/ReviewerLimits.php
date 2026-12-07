@@ -8,19 +8,36 @@ use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryProviderOut;
 use Intakt\Core\Ai\Contract\ProviderOutage;
 use Intakt\Core\Review\Contract\SampleChange;
+use Intakt\Core\Review\Domain\RoundReviewer;
+use Intakt\Plugin\Vendor\Contract\NoProviderLeft;
+use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
 use Throwable;
 
 // Reads the cause only through the positive limit marks, never through message text, because a limit and a transient failure read the same.
 final readonly class ReviewerLimits
 {
-    // A real project keeps its queued retry, because only the demo has a visitor waiting on a screen.
-    public function failsFastFor(string $project): bool
+    // A demo reviewer ends at once, because a visitor must not wait minutes for a retry; a real project is handed back and retried after the provider's reset.
+    public function end(ReviewerLeases $leases, RoundReviewer $reviewer, ProviderRateLimited|NoProviderLeft $ended): void
     {
-        return SampleChange::PROJECT === $project;
+        match ($this->endOf($reviewer->round()->project(), $ended)) {
+            ReviewerEnd::Failed => $leases->recordFailure($reviewer, DemoProviderBusy::REASON),
+            ReviewerEnd::Blocked => $leases->recordOutage($reviewer, $ended->getMessage()),
+            ReviewerEnd::Retry => $this->handBackToRetry($leases, $reviewer, $ended),
+        };
+    }
+
+    // A real project keeps its queued retry, because only the demo has a visitor waiting on a screen.
+    public function endOf(string $project, ProviderRateLimited|NoProviderLeft $ended): ReviewerEnd
+    {
+        if (SampleChange::PROJECT !== $project) {
+            return $ended instanceof ProviderRateLimited ? ReviewerEnd::Retry : ReviewerEnd::Blocked;
+        }
+
+        return $this->isEveryProviderLimited($ended) ? ReviewerEnd::Failed : ReviewerEnd::Blocked;
     }
 
     // False when no mark is found, so a residual edge case errs toward the outage block and never toward a failure.
-    public function isEveryProviderLimited(Throwable $limited): bool
+    private function isEveryProviderLimited(Throwable $limited): bool
     {
         for ($cause = $limited; $cause instanceof Throwable; $cause = $cause->getPrevious()) {
             if ($cause instanceof EveryAccountCoolingDown) {
@@ -35,7 +52,7 @@ final readonly class ReviewerLimits
         return false;
     }
 
-    // A disabled provider or a rejected key has no wait, and it adds no outage of its own beside a limited one.
+    // A disabled provider or a rejected key has no wait, so it is no outage of its own beside a limited one.
     /**
      * @param non-empty-list<ProviderOutage> $outages
      */
@@ -45,5 +62,12 @@ final readonly class ReviewerLimits
         $unusable = array_filter($outages, static fn (ProviderOutage $outage): bool => null === $outage->secondsUntilFree);
 
         return [] !== $limited && count($limited) + count($unusable) === count($outages);
+    }
+
+    private function handBackToRetry(ReviewerLeases $leases, RoundReviewer $reviewer, ProviderRateLimited|NoProviderLeft $ended): never
+    {
+        $leases->handBack($reviewer);
+
+        throw ReviewerRateLimited::after($ended instanceof ProviderRateLimited ? $ended->retryAfterSeconds : null);
     }
 }

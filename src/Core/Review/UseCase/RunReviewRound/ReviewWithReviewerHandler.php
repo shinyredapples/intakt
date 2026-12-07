@@ -106,21 +106,15 @@ final readonly class ReviewWithReviewerHandler
             $review = $this->vendor->review($round->project(), $reviewer->tier(), $request);
             $this->refuseWhatTheWriterMayNotSay($lane, $brief, $review->verdict);
         } catch (ProviderRateLimited $limited) {
-            if ($this->limits->failsFastFor($round->project())) {
-                $this->endWithoutRetry($reviewer, $limited);
+            $this->limits->end($this->leases, $reviewer, $limited);
 
-                return;
-            }
-
-            $this->leases->handBack($reviewer);
-
-            throw ReviewerRateLimited::after($limited->retryAfterSeconds);
+            return;
         } catch (VendorAccountBusy) {
             $this->leases->handBack($reviewer);
 
             throw ReviewerRateLimited::after(null);
         } catch (NoProviderLeft $outage) {
-            $this->endWithoutRetry($reviewer, $outage);
+            $this->limits->end($this->leases, $reviewer, $outage);
 
             return;
         } catch (VendorAccountOut) {
@@ -144,18 +138,6 @@ final readonly class ReviewWithReviewerHandler
         }
 
         $this->recordAnswer($reviewer, $brief, $review);
-    }
-
-    // A demo reviewer ends at once, because a visitor must not wait minutes for a retry: failed when every provider is limited, blocked with the outage otherwise. A real project reaches this only through NoProviderLeft and keeps the outage.
-    private function endWithoutRetry(RoundReviewer $reviewer, ProviderRateLimited|NoProviderLeft $ended): void
-    {
-        if ($this->limits->failsFastFor($reviewer->round()->project()) && $this->limits->isEveryProviderLimited($ended)) {
-            $this->leases->recordFailure($reviewer, DemoProviderBusy::REASON);
-
-            return;
-        }
-
-        $this->leases->recordOutage($reviewer, $ended->getMessage());
     }
 
     // Failed without asking the network, because no agent ran yet, so nothing can have ended during an outage.
