@@ -63,7 +63,7 @@ final readonly class DashboardHost
         $uri = Uri::parse($origin);
         $scheme = $uri?->getScheme();
 
-        if (null === $uri || null === $scheme || !isset(self::DEFAULT_PORTS[$scheme]) || !$this->isBareOrigin($uri)) {
+        if (!$uri instanceof Uri || null === $scheme || !isset(self::DEFAULT_PORTS[$scheme]) || !$this->isBareOrigin($uri)) {
             return null;
         }
 
