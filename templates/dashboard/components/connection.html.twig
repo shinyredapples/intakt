@@ -1,8 +1,14 @@
-{#- The reconnecting line. `live` is the shell's copy: hidden until the connection controller shows it and fills in the time and the countdown. Otherwise it shows `since`, `next` and `unreachable` as given. The countdown is not announced, because a screen reader would read it out every second. -#}
+{#- The reconnecting line. `live` is the shell's copy: hidden until the connection controller shows it and fills in the time and the countdown, or the mismatch words instead. Otherwise it shows `since`, `next` and `unreachable` as given, or with `mismatch` the words for a hub on another host than the page (`page`, `hub` and `setting`). The countdown is not announced, because a screen reader would read it out every second. -#}
 {%- set live = live|default(false) -%}
-{%- set unreachable = unreachable|default(false) -%}
+{%- set mismatch = mismatch|default(false) -%}
+{%- set unreachable = unreachable|default(false) or mismatch -%}
 <div class="conn{% if unreachable %} unreachable{% endif %}" role="status"{% if live %} data-connection-target="line" hidden{% endif %}>
     <span class="conn-dot" aria-hidden="true"></span>
-    <p><strong{% if live %} data-connection-target="title"{% endif %}>{{ unreachable ? "Can't reach Intakt." : 'Reconnecting.' }}</strong> The dashboard lost its connection to Intakt at <span{% if live %} data-connection-target="since"{% endif %}>{{ since|default('') }}</span>. You are seeing what it knew then; actions wait until it is back. <span aria-live="off">Next try in <span{% if live %} data-connection-target="countdown"{% endif %}>{{ next|default('5 s') }}</span>.</span></p>
-    <button class="btn secondary sm" type="button"{% if live %} data-action="connection#tryNow"{% endif %}>Try now</button>
+    {% if live or not mismatch -%}
+    <p{% if live %} data-connection-target="lost"{% endif %}><strong{% if live %} data-connection-target="title"{% endif %}>{{ unreachable ? "Can't reach Intakt." : 'Reconnecting.' }}</strong> The dashboard lost its connection to Intakt at <span{% if live %} data-connection-target="since"{% endif %}>{{ since|default('') }}</span>. You are seeing what it knew then; actions wait until it is back. <span aria-live="off">Next try in <span{% if live %} data-connection-target="countdown"{% endif %}>{{ next|default('5 s') }}</span>.</span></p>
+    <button class="btn secondary sm" type="button"{% if live %} data-connection-target="tryNow" data-action="connection#tryNow"{% endif %}>Try now</button>
+    {%- endif %}
+    {% if live or mismatch -%}
+    <p{% if live %} data-connection-target="mismatch" hidden{% endif %}><strong>Live updates can't connect.</strong> This page is open at <code{% if live %} data-connection-target="page"{% endif %}>{{ page|default('') }}</code>, but MERCURE_PUBLIC_URL sends it to a hub at <code{% if live %} data-connection-target="hub"{% endif %}>{{ hub|default('') }}</code>, which this browser could not reach. Set MERCURE_PUBLIC_URL to <code{% if live %} data-connection-target="setting"{% endif %}>{{ setting|default('') }}</code>, restart Intakt and reload this page. Until then, actions wait.</p>
+    {%- endif %}
 </div>
