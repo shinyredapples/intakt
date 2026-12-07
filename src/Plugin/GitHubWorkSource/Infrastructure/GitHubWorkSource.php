@@ -71,19 +71,16 @@ final readonly class GitHubWorkSource implements WorkSource
             return WorkPick::nothing(NothingPicked::NoTaskReady);
         }
 
-        // A pull request that could not be read (a held task's, say) leaves the order of normal work unknown, so no normal task is offered; it must not hide urgent work, which goes before normal work in any order. Only the urgent ready tasks' pull requests are read again, so one that belongs to no urgent task stays out of the read; their order counts only the waits those reads show.
+        // A pull request that could not be read or ranked (a held task's, say) leaves the order of normal work unknown, so no normal task is offered; it must not hide urgent work, which goes before normal work in any order. After a failed read only the urgent ready tasks' pull requests are read again, so one that belongs to no urgent task stays out of the read; their order counts only the waits those reads show. After a failed ranking only the urgent tasks' pull requests are ranked again.
         $pullRequests = $this->pullRequestsOrNone($project, $plan, $plan->openTasks());
-        if (null === $pullRequests) {
-            $ready = $this->urgentOf($ready);
-            $pullRequests = [] === $ready ? null : $this->pullRequestsOrNone($project, $plan, $ready);
-        }
-
-        if (null === $pullRequests) {
-            return WorkPick::nothing(NothingPicked::ListingIncomplete);
-        }
-
-        $kinds = $this->kindsOrNone($project, $this->ofTasks($pullRequests['reworks'], $ready));
+        $kinds = null === $pullRequests ? null : $this->kindsOrNone($project, $this->ofTasks($pullRequests['reworks'], $ready));
         if (null === $kinds) {
+            $ready = $this->urgentOf($ready);
+            $pullRequests = [] === $ready ? null : ($pullRequests ?? $this->urgentPullRequestsOrNone($project, $plan, $ready));
+            $kinds = null === $pullRequests ? null : $this->kindsOrNone($project, $this->ofTasks($pullRequests['reworks'], $ready));
+        }
+
+        if (null === $pullRequests || null === $kinds) {
             return WorkPick::nothing(NothingPicked::ListingIncomplete);
         }
 
@@ -183,16 +180,6 @@ final readonly class GitHubWorkSource implements WorkSource
     }
 
     /**
-     * @param list<QueuedIssue> $ready
-     *
-     * @return list<QueuedIssue>
-     */
-    private function urgentOf(array $ready): array
-    {
-        return array_values(array_filter($ready, static fn (QueuedIssue $issue): bool => TaskPriority::Urgent === $issue->priority()->asTaskPriority()));
-    }
-
-    /**
      * @param array<int, BranchPullRequest> $reworks
      * @param list<QueuedIssue>             $tasks
      *
@@ -214,7 +201,33 @@ final readonly class GitHubWorkSource implements WorkSource
         try {
             return $this->kinds->of($project, $reworks);
         } catch (ForgeReadFailed|ForgeRateLimited $failure) {
-            $this->logger->warning('The work on the open pull requests of project {project} could not be ranked, so nothing is picked or shown: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+            $this->logger->warning('The work on the open pull requests of project {project} could not be ranked, so nothing is shown and only urgent work may be picked: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return null;
+        }
+    }
+
+    /**
+     * @param list<QueuedIssue> $ready
+     *
+     * @return list<QueuedIssue>
+     */
+    private function urgentOf(array $ready): array
+    {
+        return array_values(array_filter($ready, static fn (QueuedIssue $issue): bool => TaskPriority::Urgent === $issue->priority()->asTaskPriority()));
+    }
+
+    /**
+     * @param list<QueuedIssue> $urgent
+     *
+     * @return array{reworks: array<int, BranchPullRequest>, all: array{of: array<int, list<int>>, closedBy: array<int, list<int>>}}|null
+     */
+    private function urgentPullRequestsOrNone(string $project, IntakePlan $plan, array $urgent): ?array
+    {
+        try {
+            return $this->pullRequests->urgentReworksAndAllOf($project, $plan, $urgent);
+        } catch (ForgeReadFailed|ForgeRateLimited|TrustNotChecked $failure) {
+            $this->logger->warning('The open pull requests of the urgent tasks of project {project} could not be read, so nothing is picked: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
             return null;
         }

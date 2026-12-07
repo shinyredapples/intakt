@@ -82,24 +82,29 @@ final readonly class PullRequestsOfTasks
      */
     public function reworksAndAllOf(string $project, IntakePlan $plan, array $tasks): array
     {
+        return $this->readOf($plan, $tasks, $this->allOpenOf($project, $plan), $this->trustedHistoryReadOncePerPullRequest($project));
+    }
+
+    // For the urgent tasks alone, after the read for every open task failed. Every other open pull request by an account with write access has its history read too, because one whose body changed since the branch listing may close an urgent task now, so it fails this read as well.
+    /**
+     * @param list<QueuedIssue> $urgent
+     *
+     * @return array{reworks: array<int, BranchPullRequest>, all: array{of: array<int, list<int>>, closedBy: array<int, list<int>>}}
+     *
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     * @throws TrustNotChecked
+     */
+    public function urgentReworksAndAllOf(string $project, IntakePlan $plan, array $urgent): array
+    {
         $open = $this->allOpenOf($project, $plan);
         $historyOf = $this->trustedHistoryReadOncePerPullRequest($project);
-        $reworks = [];
-        $pullRequests = [];
-        $closedBy = [];
-        foreach ($tasks as $task) {
-            $found = array_values(array_filter($this->candidatesOf($task->number(), $plan, $open), $this->countsFor($task->number(), $plan, $historyOf)));
-            if ([] !== $found) {
-                $reworks[$task->number()] = $found[0];
-            }
-
-            foreach ($found as $pull) {
-                $pullRequests[$task->number()][] = $pull->number;
-                $closedBy[$pull->number] ??= $this->references->closedBy($historyOf($pull)->body ?? '');
-            }
+        $read = $this->readOf($plan, $urgent, $open, $historyOf);
+        foreach ($open as $pull) {
+            $this->unchangedSinceListed($pull, $historyOf);
         }
 
-        return ['reworks' => $reworks, 'all' => ['of' => $pullRequests, 'closedBy' => $closedBy]];
+        return $read;
     }
 
     /**
@@ -128,7 +133,7 @@ final readonly class PullRequestsOfTasks
         return $open;
     }
 
-    // Remembered for one call only, because a pull request is a candidate of every task it may close, the author of a pull request is often its last editor, and each read or ask is a forge call.
+    // Remembered for one call only, because a pull request is a candidate of every task it may close, the author of a pull request is often its last editor, and each read or ask is a forge call. The body is not yet checked against the listed one, so a read that tolerates a failed history can still see a changed body.
     /**
      * @return Closure(BranchPullRequest): ?IssueHistory
      */
@@ -147,6 +152,48 @@ final readonly class PullRequestsOfTasks
 
             return $histories[$pull->number];
         };
+    }
+
+    // The author is asked first, because the history of one whose author has no write access need not be read; its history is the one the branch listing showed, so an edit since fails the read instead of passing unchecked.
+    /**
+     * @param Closure(string): bool $steers
+     */
+    private function trustedHistoryOf(string $project, BranchPullRequest $pull, Closure $steers): ?IssueHistory
+    {
+        if (!$steers($pull->author)) {
+            return null;
+        }
+
+        $history = $this->histories->of($project, $pull->number, $pull->updatedAt);
+
+        return Vouching::of($pull->author, $history, $steers)->trusted ? $history : null;
+    }
+
+    /**
+     * @param list<QueuedIssue>                         $tasks
+     * @param list<BranchPullRequest>                   $open
+     * @param Closure(BranchPullRequest): ?IssueHistory $historyOf
+     *
+     * @return array{reworks: array<int, BranchPullRequest>, all: array{of: array<int, list<int>>, closedBy: array<int, list<int>>}}
+     */
+    private function readOf(IntakePlan $plan, array $tasks, array $open, Closure $historyOf): array
+    {
+        $reworks = [];
+        $pullRequests = [];
+        $closedBy = [];
+        foreach ($tasks as $task) {
+            $found = array_values(array_filter($this->candidatesOf($task->number(), $plan, $open), $this->countsFor($task->number(), $plan, $historyOf)));
+            if ([] !== $found) {
+                $reworks[$task->number()] = $found[0];
+            }
+
+            foreach ($found as $pull) {
+                $pullRequests[$task->number()][] = $pull->number;
+                $closedBy[$pull->number] ??= $this->references->closedBy($historyOf($pull)->body ?? '');
+            }
+        }
+
+        return ['reworks' => $reworks, 'all' => ['of' => $pullRequests, 'closedBy' => $closedBy]];
     }
 
     // Every pull request the plan holds as closing the task, every one on its branch and every one whose body in the branch listing closes it, lowest number first, so the first that counts is the task's pull request, and a higher one stands in when a lower one lost its trust. The body decides and not the update time, because the branch listing is read after the tick's listing and an edit in the second of that listing keeps the update time. The closing ones are always among the open ones, because the listing's open pull requests were checked against them.
@@ -174,26 +221,8 @@ final readonly class PullRequestsOfTasks
         return function (BranchPullRequest $pull) use ($historyOf, $plan, $task): bool {
             $history = $historyOf($pull);
 
-            return $history instanceof IssueHistory && ($this->closesNow($task, $pull, $history) || $this->notTheTasks($task, $pull, $plan));
+            return $history instanceof IssueHistory && ($this->closesNow($task, $pull, $this->sameBodyAsListed($pull, $history)) || $this->notTheTasks($task, $pull, $plan));
         };
-    }
-
-    // The author is asked first, because the history of one whose author has no write access need not be read; its history is the one the branch listing showed, so an edit since fails the read instead of passing unchecked.
-    /**
-     * @param Closure(string): bool $steers
-     */
-    private function trustedHistoryOf(string $project, BranchPullRequest $pull, Closure $steers): ?IssueHistory
-    {
-        if (!$steers($pull->author)) {
-            return null;
-        }
-
-        $history = $this->histories->of($project, $pull->number, $pull->updatedAt);
-        if (!Vouching::of($pull->author, $history, $steers)->trusted) {
-            return null;
-        }
-
-        return $this->sameBodyAsListed($pull, $history);
     }
 
     // The update times compare whole seconds, so an edit in the second of the branch listing passes the history read; its body may close a task the listed body did not make a candidate, so that edit fails the read like any other since the listing.
@@ -220,5 +249,22 @@ final readonly class PullRequestsOfTasks
         }
 
         return false;
+    }
+
+    // Only the body is compared, because the urgent tasks' candidates come from the body the branch listing showed, so one that still holds tells the tasks it closes now. A failed history read is let pass, because no body was read to compare, so the pull request keeps the body the branch listing showed, as on every read; a rate limit is not, because every read after it fails too.
+    /**
+     * @param Closure(BranchPullRequest): ?IssueHistory $historyOf
+     */
+    private function unchangedSinceListed(BranchPullRequest $pull, Closure $historyOf): void
+    {
+        try {
+            $history = $historyOf($pull);
+        } catch (ForgeReadFailed|TrustNotChecked) {
+            return;
+        }
+
+        if ($history instanceof IssueHistory) {
+            $this->sameBodyAsListed($pull, $history);
+        }
     }
 }
