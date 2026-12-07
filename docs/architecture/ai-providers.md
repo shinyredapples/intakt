@@ -104,7 +104,9 @@ When an account the call sent to failed otherwise, the failover's error stays. W
 
 `Infrastructure\AccountCooldownWindows` implements `AccountCooldowns` with Symfony RateLimiter and the application's `LockFactory`: a `fixed_window` limiter of one call per account key, anchored (`anchor_at`) at the end of the cooldown with a one-month interval (the shortest the RateLimiter anchors). Its cache pool is `intakt.ai.account_cooldowns` (`config/packages/cache.yaml`: `cache.app` on this host's filesystem, so every worker shares it; an array pool in tests).
 
-A cooldown lasts the reset the provider sent; without one (`coolDown()` given `null`) it lasts 60 seconds. At most 86400 seconds in every case. A rejected key (`coolDownRejected()`) always cools for 60 seconds.
+A cooldown lasts the reset the provider sent; without one (`coolDownLimited()` or `coolDown()` given `null`) it lasts 60 seconds. At most 86400 seconds in every case. A rejected key (`coolDownRejected()`) always cools for 60 seconds.
+
+**Limit marks (issue #4437).** A provider's 429 cools the account through `coolDownLimited()` (or `coolDownUntilPlanResets()`); a retryable failure such as a 503 goes through `coolDown()`. Only the 429 path saves a limit mark (`account-cooldown-limited-<account>`, beside the rejection mark), once the window itself was saved, expiring with the window and holding the instant read once the window's save returned. `isLimited(Account, readAt)` and `isEveryAccountLimited(Provider, readAt)` read it; the rule and its cases are in [Provider failure cases](provider-failure-cases.md#telling-a-rate-limit-from-an-outage).
 
 `AccountPlatform::coolDownLimited()` calls `coolDownUntilPlanResets()` instead for a `RateLimitExceededException` without a reset on an account whose provider `spendsAPlan()` (`claude_code`, `codex`; issue #1749: a spent Codex plan, `CodexAccountFailure::UsageLimitReached`, names no reset). That cooldown lasts until the latest `resetsAt` still ahead among the account's windows whose last reading through `Budget\Contract\MeasuredUse::of()` is at or above 100 percent, else 60 seconds.
 
@@ -164,15 +166,21 @@ Review tests: `tests/Core/Review/UseCase/RunReviewRound/SameVendorAccountFailove
 
 `freeAt(PinnedProvider)` gives the end of the hold, or null when there is none, like `AccountCooldowns::freeAt()`, so one read says both whether the provider is held and until when.
 
+`isCoolingDownSince(PinnedProvider, readAt)` is `isCoolingDown()` for a window whose end was saved no later than `readAt`. The cache item holds an `Infrastructure\PinnedWindow` (the end and the instant it was saved), written first without the instant and then with the instant read once that first save returned; an end without an instant, or stored as a bare instant, still holds the provider but never counts (see [Provider failure cases](provider-failure-cases.md#telling-a-rate-limit-from-an-outage)).
+
+A second save the cache refuses or fails is logged as `The save instant of pinned provider {provider} could not be saved.` and the pin still counts as saved, so the account is not cooled.
+
+Rollback limit (the "Add, don't move, on upgrade" principle): a release this one may roll back to cannot load a stored `PinnedWindow`, reads it as a miss, and the provider reads free until its next 429 (at most one extra 429). That is that release's existing fallback, so no drain is needed.
+
 An account window ends at the first whole second from the limit's end (a limit of `AccountCooldowns::LONGEST_SECONDS` or more, in the window and in the call itself, at the read's whole second plus that day), because the rate limiter closes it at a whole one, so a limit saved there never reads as longer than its window.
 
-It saves the window's end (`ClockInterface::now()` plus the seconds) as a `DateTimeImmutable` in the same pool `intakt.ai.account_cooldowns`, under `pinned-provider-cooldown-<xxh128 of the key>` (hashed, because a router provider name may hold characters PSR-6 reserves), so every worker shares it. The item has no expiry: `isCoolingDown()` is true only while the clock is before the saved end, so the clock alone decides, and a test clock forced past the end makes the provider usable again.
+It saves the window's end (`ClockInterface::now()` plus the seconds) in a `PinnedWindow` in the same pool `intakt.ai.account_cooldowns`, under `pinned-provider-cooldown-<xxh128 of the key>` (hashed, because a router provider name may hold characters PSR-6 reserves), so every worker shares it. The item has no expiry: `isCoolingDown()` is true only while the clock is before the saved end, so the clock alone decides, and a test clock forced past the end makes the provider usable again.
 
 A window of zero or fewer seconds saves nothing, and a longer one than `AccountCooldowns::LONGEST_SECONDS` (86400, the account windows' cap) is cut to it, so a pin never reads back more than a day.
 
 A window ending later than the running one extends it, and one ending earlier leaves the running one, because answers in flight arrive in any order and the provider is not usable before every window it named has ended; `coolDown()` reads the running end and writes the new one while holding a Symfony Lock on the item's key (the autowired `LockFactory` over file locks in `var/locks`, so every worker on the host takes the same lock).
 
-When the cache refuses the write, or the lock or the cache fails with an exception, `coolDown()` throws `Contract\PinnedProviderCooldownNotSaved` (with that exception as its cause) instead of returning, so the caller learns the window was not saved: `isCoolingDown()` still reports what the pool held before (usable when no earlier window runs), and the caller must not count on a cooldown it was told failed.
+When the cache refuses the first write of the end, or the lock or that write fails with an exception, `coolDown()` throws `Contract\PinnedProviderCooldownNotSaved` (with that exception as its cause) instead of returning, so the caller learns the window was not saved: `isCoolingDown()` still reports what the pool held before (usable when no earlier window runs), and the caller must not count on a cooldown it was told failed.
 
 Only a model id of exactly the router shape `owner/model:provider` pins: one slash, then one colon, each of the three parts only visible ASCII other than the slash and the colon (`\x21` to `\x7E`), matched up to the very end of the name (options after a `?` left out).
 
@@ -222,7 +230,7 @@ A 429 before a stream's first chunk continues on another account or ends with th
 
 Such a wait also ends a pinned call whose accounts were each limited or rejected (`SendFailures::endedByLimits()`), and one whose key is rejected as the answer is read, when a limited account is startable again, because the next selection could rank that account first. A limit and a stored window are compared by their ends, because the reads take time; a later limit is such a wait.
 
-Contract and store tests: `tests/Core/Ai/Contract/PinnedProviderTest.php`, `tests/Core/Ai/Infrastructure/PinnedProviderCooldownWindowsTest.php` (`MockClock`, `ArrayAdapter`, two `FilesystemAdapter`s on one folder for two workers, `InMemoryStore` locks, a forced late write of an earlier end) and `PinnedProviderCooldownWindowsWiringTest.php` (the container's store, reached through the public test alias `test.intakt.pinned_provider_cooldowns` of `tests/Core/Ai/services.yaml`, on its own pool and pinned clock).
+Contract and store tests: `tests/Core/Ai/Contract/PinnedProviderTest.php`, `tests/Core/Ai/Infrastructure/PinnedProviderCooldownWindowsTest.php` (`MockClock`, `ArrayAdapter`, two `FilesystemAdapter`s on one folder for two workers, `InMemoryStore` locks, a forced late write of an earlier end, a stamping save that throws) and `PinnedProviderCooldownWindowsWiringTest.php` (the container's store, reached through the public test alias `test.intakt.pinned_provider_cooldowns` of `tests/Core/Ai/services.yaml`, on its own pool and pinned clock).
 
 Call tests: `PinnedProviderRetryAfterHeaderTest.php` (a real 429 through the generic bridge over `MockHttpClient`, with `retry-after` as delta-seconds, as an HTTP date, missing or unreadable), `TierPlatformPinnedProviderTest.php` (tier selection with a cooling pin and a free account window, a pin that outlasts a running 10-second account window in a forced order, and a tier without substitutes reporting the pin's wait) and `tests/Plugin/SymfonyAiVendor/Infrastructure/AccountLimitedVendorTest.php` (the carried wait).
 
