@@ -70,6 +70,8 @@ Only work waiting for a reviewer, or being read by one, counts (work being read 
 
 By default the limit is the number of build slots, and 0 turns it off. The project page shows the open pull requests against it. The review cap keeps Developers from outrunning the reviewers; the in-flight limit keeps the pile of unmerged work small, because every piece may clash with the others when merged and needs its checks run. (Planned: one urgent build may pass a full review cap, never this limit.)
 
+There is one way past the limit: spare model time that would otherwise expire unused at the end of the week. While there is more of it than one typical build for every new task already let past the limit, plus one, a new task may still start. Intakt does not measure that spare time yet (#4539), so for now the limit always holds.
+
 ## Ticks, events and deadlines: what makes things move
 
 Some loops run on a **tick**: a clock that wakes every lane every few minutes ("anything to do?"). Intakt mostly doesn't need one. It reacts to **events** the moment they happen:
