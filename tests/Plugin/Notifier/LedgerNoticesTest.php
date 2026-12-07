@@ -93,7 +93,7 @@ final class LedgerNoticesTest extends TestCase
         $delivery = $this->notices($notifier)->send($this->notice('state-1'));
 
         self::assertFalse($delivery?->confirmed());
-        self::assertSame('the phone is off', $delivery?->failure);
+        self::assertSame('the phone is off', $delivery->failure);
         self::assertSame([LedgerEventKind::NoticeDeliveryFailed], $this->kinds());
         self::assertSame('{"project":"alpha","item":"#7","kind":"owner","notifier":"scripted","reason":"the phone is off"}', $this->rows()[0]->event->payload);
     }
@@ -166,18 +166,18 @@ final class LedgerNoticesTest extends TestCase
     }
 
     /**
-     * @return list<RecordedEvent>
-     */
-    private function rows(): array
-    {
-        return [...$this->ledger->readInOrder()];
-    }
-
-    /**
      * @return list<LedgerEventKind>
      */
     private function kinds(): array
     {
         return array_map(static fn (RecordedEvent $recorded): LedgerEventKind => $recorded->event->kind, $this->rows());
+    }
+
+    /**
+     * @return list<RecordedEvent>
+     */
+    private function rows(): array
+    {
+        return [...$this->ledger->readInOrder()];
     }
 }

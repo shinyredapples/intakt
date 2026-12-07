@@ -35,7 +35,9 @@ final class HomeAssistantNotifierTest extends TestCase
         self::assertSame('home_assistant', $delivery->notifier);
         self::assertSame('POST', $response->getRequestMethod());
         self::assertSame('http://localhost:8123/api/services/notify/mobile_app_phone', $response->getRequestUrl());
-        self::assertContains('Authorization: Bearer test-token', $response->getRequestOptions()['headers']);
+        $headers = $response->getRequestOptions()['headers'];
+        self::assertIsArray($headers);
+        self::assertContains('Authorization: Bearer test-token', $headers);
         self::assertSame('{"title":"Intakt: alpha","message":"Task #7 of alpha needs you."}', $response->getRequestOptions()['body']);
     }
 
@@ -68,30 +70,33 @@ final class HomeAssistantNotifierTest extends TestCase
         self::assertStringStartsWith('Home Assistant was not reached: Connection refused', (string) $delivery->failure);
     }
 
+    /**
+     * @param array{?string, ?string, ?string} $settings the address, the token and the notify service
+     */
     #[DataProvider('incompleteSettings')]
-    public function testIncompleteSettingsGiveAFailedDeliveryWithoutARequest(?string $url, ?string $token, ?string $service, string $reason): void
+    public function testIncompleteSettingsGiveAFailedDeliveryWithoutARequest(array $settings, string $reason): void
     {
         $client = new MockHttpClient(static fn (): never => self::fail('No request was expected.'));
 
-        $delivery = new HomeAssistantNotifier($client, $url, $token, $service)->deliver($this->notice());
+        $delivery = new HomeAssistantNotifier($client, ...$settings)->deliver($this->notice());
 
         self::assertSame($reason, $delivery->failure);
     }
 
     /**
-     * @return iterable<string, array{?string, ?string, ?string, string}>
+     * @return iterable<string, array{array{?string, ?string, ?string}, string}>
      */
     public static function incompleteSettings(): iterable
     {
-        yield 'no url' => [null, self::TOKEN, self::SERVICE, 'Home Assistant is not configured: HOME_ASSISTANT_URL is empty.'];
-        yield 'empty url' => ['', self::TOKEN, self::SERVICE, 'Home Assistant is not configured: HOME_ASSISTANT_URL is empty.'];
-        yield 'not a url' => ['localhost:8123', self::TOKEN, self::SERVICE, 'HOME_ASSISTANT_URL is not an http or https address.'];
-        yield 'another scheme' => ['ftp://localhost', self::TOKEN, self::SERVICE, 'HOME_ASSISTANT_URL is not an http or https address.'];
-        yield 'a query' => ['http://localhost:8123/?a=b', self::TOKEN, self::SERVICE, 'HOME_ASSISTANT_URL is not an http or https address.'];
-        yield 'no token' => [self::URL, '', self::SERVICE, 'Home Assistant is not configured: HOME_ASSISTANT_TOKEN is empty.'];
-        yield 'no service' => [self::URL, self::TOKEN, null, 'Home Assistant is not configured: HOME_ASSISTANT_NOTIFY_SERVICE is empty.'];
-        yield 'a service with a path' => [self::URL, self::TOKEN, '../config', 'HOME_ASSISTANT_NOTIFY_SERVICE is not a service name (lowercase letters, digits and underscores).'];
-        yield 'a service with a domain' => [self::URL, self::TOKEN, 'notify.phone', 'HOME_ASSISTANT_NOTIFY_SERVICE is not a service name (lowercase letters, digits and underscores).'];
+        yield 'no url' => [[null, self::TOKEN, self::SERVICE], 'Home Assistant is not configured: HOME_ASSISTANT_URL is empty.'];
+        yield 'empty url' => [['', self::TOKEN, self::SERVICE], 'Home Assistant is not configured: HOME_ASSISTANT_URL is empty.'];
+        yield 'not a url' => [['localhost:8123', self::TOKEN, self::SERVICE], 'HOME_ASSISTANT_URL is not an http or https address.'];
+        yield 'another scheme' => [['ftp://localhost', self::TOKEN, self::SERVICE], 'HOME_ASSISTANT_URL is not an http or https address.'];
+        yield 'a query' => [['http://localhost:8123/?a=b', self::TOKEN, self::SERVICE], 'HOME_ASSISTANT_URL is not an http or https address.'];
+        yield 'no token' => [[self::URL, '', self::SERVICE], 'Home Assistant is not configured: HOME_ASSISTANT_TOKEN is empty.'];
+        yield 'no service' => [[self::URL, self::TOKEN, null], 'Home Assistant is not configured: HOME_ASSISTANT_NOTIFY_SERVICE is empty.'];
+        yield 'a service with a path' => [[self::URL, self::TOKEN, '../config'], 'HOME_ASSISTANT_NOTIFY_SERVICE is not a service name (lowercase letters, digits and underscores).'];
+        yield 'a service with a domain' => [[self::URL, self::TOKEN, 'notify.phone'], 'HOME_ASSISTANT_NOTIFY_SERVICE is not a service name (lowercase letters, digits and underscores).'];
     }
 
     private function notice(): Notice

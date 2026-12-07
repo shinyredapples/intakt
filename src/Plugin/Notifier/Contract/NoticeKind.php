@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\Notifier\Contract;
 
-// Set where the event is raised, never inferred from its text; only an owner notice is pushed (docs/design/05-architecture/13-dashboard.md#notices-and-waiting-on-you).
+// Set where the event is raised, never inferred from its text, because only an owner notice is pushed and a guessed kind would wake the owner for nothing.
 enum NoticeKind: string
 {
     case Owner = 'owner';
