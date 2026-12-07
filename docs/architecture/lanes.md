@@ -8,7 +8,7 @@ A queue worker asks those projects for their next task and gives a free slot to 
 
 Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. A fill leaves its slot free while the heads with finished, green CI in the review lane fill the review cap (`intakt.lanes.review_cap`, 2 by default).
 
-A project's new tasks wait while its open pull requests reach its in-flight limit (`heads_in_flight`, its build slots when unset, 0 for off); reworks and merges of main still start.
+A project's new tasks wait while its open pull requests reach its in-flight limit (`heads_in_flight`, its build slots when unset, 0 for off); reworks and merges of main still start. Expiring room may lift the limit for a fresh build, but the room is not measured yet (#4539), so today the limit always holds.
 
 The review lane keeps pushed heads in a queue, one per change; a head whose CI is pending stays there and holds nothing. The choice of heads to take (finished CI first, a head pending for 30 minutes by age) exists as a rule; nothing queues heads or admits them to review yet ([The review lane's queue](#the-review-lanes-queue)).
 
@@ -16,7 +16,7 @@ The `Core/Lanes` module holds the state machine of a task in the build lane (pla
 
 The build slots on Messenger are built (plan T56, issue #4167, part 2 of #1568), and so are the release of a slot whose task cannot start and the recovery of a killed consumer (issue #4168, part 3 of #1568), urgent work first in the fill (issue #4297), and the fill waiting while the review cap is full (issue #4497, part 1 of #1570).
 
-The fill holds new tasks at the in-flight limit (issue #4460, part 2 of #4417, [In-flight limit](#in-flight-limit)). The `urgent` exception to the review cap, pause and drain are not built yet: today a full cap refuses an urgent pick too. The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
+The fill holds new tasks at the in-flight limit (issue #4460, part 2 of #4417, [In-flight limit](#in-flight-limit)), and lets expiring room lift it (issue #4544, part 3 of #4417). The `urgent` exception to the review cap, pause and drain are not built yet: today a full cap refuses an urgent pick too. The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
 
 ## The task's state machine
 
@@ -35,7 +35,9 @@ A new task is `waiting`. A pushed task that is sent back for a rework takes `sen
 
 ## Build slots
 
-The number of slots is the existing parameter `intakt.build.slots` (`BuildServices::SLOTS`, 1 by default). `Domain\BuildSlot` is one row of `build_slot` (migration `Version20261128110000`): the slot's number and, while it holds a task, the id of that `lane_task`, the project and the branch, or none. The rows appear on a slot's first use, so a changed count needs no migration: a slot that is filled with an empty order, an incomplete queue or no task the work source picks still gets its free row.
+The number of slots is the existing parameter `intakt.build.slots` (`BuildServices::SLOTS`, 1 by default). `Domain\BuildSlot` is one row of `build_slot` (migration `Version20261128110000`): the slot's number and, while it holds a task, the id of that `lane_task`, the project and the branch, or none, and `on_expiring_room` ([The lift](#in-flight-limit)).
+
+The rows appear on a slot's first use, so a changed count needs no migration: a slot that is filled with an empty order, an incomplete queue or no task the work source picks still gets its free row.
 
 `intakt:lanes:fill <project>` (`UseCase\FillBuildSlot\FillBuildSlotsCommand`) only queues fills: for each configured slot it dispatches one `UseCase\FillBuildSlot\FillBuildSlot` (a project and the slot number) per project with a weekly share above 0 (`Domain\ProjectsWithAShare`).
 
@@ -53,7 +55,9 @@ Each pick goes through T47's order and its checks before a pick (write access, a
 
 A pick of `nothing`, or a source that offers a passed-over task again, means the project offers nothing: it leaves the order, its share goes to the others, and the next project is tried. With no project left, the slot stays free.
 
-For the task picked, the handler records a `waiting` row if the lane lacks one, then in one transaction (`Infrastructure\BuildSlots::inOneTransaction()`) takes the admission lock, claims the slot, checks the review cap again, reads the task's row again under a row lock and, when it is still `waiting`, runs `confirmStillFurthestBehind()`, applies `start` and commits. Otherwise the transaction, with the claim, is rolled back.
+For the task picked, the handler records a `waiting` row if the lane lacks one, then in one transaction (`Infrastructure\BuildSlots::inOneTransaction()`) takes the admission lock, claims the slot, checks the review cap again, reads the task's row again under a row lock and, when it is still `waiting`, checks the expiring room again for a task past the in-flight limit, runs `confirmStillFurthestBehind()`, records a start on expiring room, applies `start` and commits.
+
+Otherwise the transaction, with the claim, is rolled back.
 
 A task that is not `waiting`, or that another slot already holds, is added to `passedOver` and the next pick is asked for.
 
@@ -133,7 +137,7 @@ Tests: `tests/Core/Lanes/Domain/ShareStandingTest.php` (the order, a forced orde
 
 **A task that cannot start never idles its slot** (`docs/design/05-architecture/06-budget-and-model-planner.md`). `intakt:lanes:release <project> <task> <reason>` (`UseCase\ReleaseBuildSlot\ReleaseBuildSlotCommand`) refuses a project that is not configured, a reason that is empty after trimming, and a task no slot holds (`BuildSlots::holding()`), dispatching nothing. Otherwise it dispatches `ReleaseBuildSlot` (project, the slot that holds the task, task, trimmed reason) to the `async` transport. Nothing else calls it yet, because no job starter exists in the lane.
 
-`ReleaseBuildSlotHandler` runs in one `BuildSlots::inOneTransaction()`: first `BuildSlots::release()` empties the slot's task, project and branch, only where the slot still holds that task (its id read by the statement itself, so the write is the transaction's first statement, as the claim is).
+`ReleaseBuildSlotHandler` runs in one `BuildSlots::inOneTransaction()`: first `BuildSlots::release()` empties the slot's task, project and branch and clears its `on_expiring_room` mark, only where the slot still holds that task (its id read by the statement itself, so the write is the transaction's first statement, as the claim is).
 
 Then the task's row is read again under the row lock, and when `park` is enabled it is applied, the reason recorded and the entity manager flushed. The handler then reads the stored place back (`LaneTasks::storedPlaceOf()`), because a flush that matched no row raises nothing.
 
@@ -173,23 +177,49 @@ GitHub's work source reads it from the branch listing checked against the tick's
 
 **The hold.** `UseCase\FillBuildSlot\HeadsInFlightCheck` holds fresh builds only (`Task::$reworkOf` null): a rework or a merge of main replaces a head already counted, so it starts at the limit.
 
-`FillBuildSlotHandler` asks it once per configured project in each walk of a free slot, after every contender's first pick and whatever the project offers (`Walk::holdsNewTasksOf()`), so a pull request opened while a later contender was asked still counts, and a project with no task ready or a weekly share of 0 still records its count; the answer is applied only to a new task.
+`FillBuildSlotHandler` asks it once per configured project in each walk of a free slot, after every contender's first pick and whatever the project offers (`Walk::holdOf()`), so a pull request opened while a later contender was asked still counts, and a project with no task ready or a weekly share of 0 still records its count; the answer is applied only to a new task.
 
 With every share at 0 there are no contenders, so no walk runs and nothing is counted.
 
-A project counted before another in the walk is counted again (`HeadsInFlightCheck::stillHoldsNewTasksOf()`) only when its first count admitted new tasks and its limit is above 0, just before each attempt to claim a new task of it.
+A project counted before another in the walk is counted again (`HeadsInFlightCheck::recountedBefore()`, kept in the walk by `Walk::recounted()`) only when its first count admitted new tasks and its limit is above 0, just before each attempt to claim a new task of it.
 
-A recount that reaches the limit, or cannot be read, holds the task and no claim is tried, so a pull request opened while a later project was counted still holds it. The last project counted (`Walk::countedLast()`), a project its first count already held and a project with the limit off are not counted twice.
+A recount that reaches the limit (unless expiring room lifts it, below), or cannot be read, holds the task and no claim is tried, so a pull request opened while a later project was counted still holds it. The last project counted (`Walk::countedLast()`), a project its first count already held and a project with the limit off are not counted twice.
 
-The forge count cannot be locked, so a pull request opened during a walk can let one fresh build start past the limit, and the next fill holds the project.
+The forge count cannot be locked, so a pull request opened during a walk can let one fresh build start past the limit, and the next fill holds the project unless expiring room lifts the limit for its fresh build (**The lift**, below).
 
 With the limit off it still counts and records, so the project page has a current total, but it never holds, also when the count is null.
 
-At the limit, or with a count of null, a project whose limit is above 0 offers no new task and the next project is tried. The work source orders work on open pull requests before new tasks, so behind a held new task only new tasks wait.
+At the limit (unless lifted), or with a count of null, a project whose limit is above 0 offers no new task and the next project is tried. The work source orders work on open pull requests before new tasks, so behind a held new task only new tasks wait.
 
 The count is read before the admission lock, not under it: a start does not open a pull request, so no claim changes the count, and a forge read would hold every other slot's admission.
 
-**The reason.** Each count read is appended to the ledger as `heads_in_flight_counted` (project, open, limit, `held`), and a hold is logged at `info` ("No new task of project {project} starts: ..."); a count of null is not recorded. GitHub's work source logs a failed forge read as a warning at any limit, 0 included; the hold on a null count is logged as a warning only when the limit is above 0. A refused append is only logged.
+**The reason.** Each count read is appended to the ledger as `heads_in_flight_counted` (project, open, limit, `held`), and a hold at the limit is logged at `info` ("No new task of project {project} starts: ...") once a task is held, not when the count is read, because expiring room may still let it start; a count of null is not recorded.
+
+The hold line names the count and the limit its walk decided on (`Walk::countOf()`), not the ledger's newest count, which another slot's fill may have recorded since.
+
+GitHub's work source logs a failed forge read as a warning at any limit, 0 included; the hold on a null count is logged as a warning only when the limit is above 0.
+
+A refused append is logged. With the limit above 0 it holds new tasks, logged as a warning, when no older count is on record or the count is at the limit, so it keeps the lift off (below); below the limit an older count lets them start.
+
+**The lift.** At the limit a fresh build may still start on the pool's expiring room (issue #4544, decision 3 of the [budget design](../design/05-architecture/06-budget-and-model-planner.md)). `Contract\ExpiringRoom::typicalBuilds()` answers the room in typical builds, or null when unknown.
+
+The wired `Infrastructure\UnmeasuredExpiringRoom` always answers null, because the room is not measured yet (#4539 replaces it), so today the limit always holds.
+
+`Domain\ExpiringRoomLift` admits a fresh build while the room is above one typical build for each fresh build started past the limit and still running, plus one; null never admits. Builds started below the limit, reworks, merges of main and open pull requests above the limit spend no room.
+
+Those builds are counted over every slot, whatever project it builds for, because the room is the pool's: the claim marks its slot (`build_slot.on_expiring_room`, migration `Version20261207100000`) in its transaction, and a release clears the mark.
+
+`HeadsInFlightCheck::holdOf()` answers a `CountedHold`, a `HeadsInFlightHold` with the count that decided it: `AtTheLimit` only for a count read and recorded. An unreadable count, a count at the limit whose record the ledger refused, and a refused one with no older count on record are `Unknown` and are never lifted.
+
+The walk asks the room once for a held fresh task; under the admission lock the claim reads the room and the marks again before it confirms its standing, so a slot that started on the same room meanwhile holds it (`Claim::Held`, the project's turn ends). The lift lifts only this limit: the review cap, and a task the owner holds, still hold.
+
+After the standing is confirmed, the last check that can roll the claim back, the fill appends `started_on_expiring_room` (project, task, slot) in the claim's transaction (`HeadsInFlightCheck::recordsAnyLift()`), so the record and the start commit together or not at all.
+
+A refused append holds the task (`Claim::Held`, logged as a warning), and a later fill starts it once the ledger takes the record. After the commit the fill logs at `info` "Task {task} of project {project} starts in build slot {slot} on expiring room, ..."; a claim rolled back logs nothing.
+
+A claim whose write fails after the append (the task transition's flush, the slot mark, a duplicate key or the commit) is rolled back, and the fill forgets the lift's record before it passes the failure on or, for a duplicate key, loses the claim.
+
+`RolledBackClaim` clears an open entity manager and resets a closed one through the manager registry, as `DoctrineLedger` does. Otherwise the lift's record would stay in Doctrine's identity map and collide with the next ledger record, to which SQLite gives the same position.
 
 `LedgerOpenPullRequestCounts::of()` (behind `Contract\OpenPullRequestCounts`) returns `Contract\OpenPullRequests`: the limit configured now with the newest recorded count, so the project page shows "N of M open pull requests" (": new tasks wait" when held) without a forge read, "not counted yet" before a fill counted, and "no limit" at 0.
 
@@ -203,7 +233,13 @@ The count is read before the admission lock, not under it: a start does not open
 
 The in-flight limit, in forced order on SQLite (`tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotAtTheHeadsInFlightLimitTest.php`): at the limit a free slot with only new tasks starts nothing and records the limit as the reason; a rework and a merge of main still start; 0 starts new tasks at any count, an unreadable one included, and records each count read; unset equals the build slots; an unreadable count holds new tasks; a held project leaves the slot to another.
 
+The expiring room tests are listed under T56 in `docs/plan.md`.
+
 The same file shows that a pull request opened while a later project is counted holds the earlier project's new task.
+
+The lift, in the same file: room 1.5 at the limit starts a new task and records it, room 1.0 or none known does not; with three open pull requests, a limit of 2 and no build past it, 1.5 admits one fresh build and a second needs room above 2; builds below the limit, reworks and released slots spend no room.
+
+Also there: two projects at their limits with room 1.5 start one, the second held under the lock in forced order; a refused count record holds whatever the room; a full review cap holds; and an outranked claim on the container's ledger leaves no lift and the next append succeeds. `tests/Core/Lanes/Domain/ExpiringRoomLiftTest.php` and `tests/Core/Lanes/Infrastructure/UnmeasuredExpiringRoomTest.php` cover the rule and the wiring.
 
 A negative or non-whole limit stops the boot (`tests/Core/Lanes/Infrastructure/HeadsInFlightConfigurationTest.php`, `tests/Application/ProjectTiersTest.php`).
 

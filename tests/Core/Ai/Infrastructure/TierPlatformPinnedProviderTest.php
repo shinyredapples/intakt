@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Ai\Infrastructure;
 
 use Closure;
+use DateTimeImmutable;
+use Fiber;
 use Generator;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryProviderOut;
 use Intakt\Core\Ai\Contract\PinnedProvider;
@@ -29,6 +32,7 @@ use Intakt\Core\Budget\Contract\RankedAccounts;
 use Intakt\Tests\Core\Budget\PicksInMemory;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
@@ -121,6 +125,126 @@ final class TierPlatformPinnedProviderTest extends TestCase
 
         self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
         self::assertSame(120, $out->secondsUntilAnAccountIsFree);
+    }
+
+    public function testACoolingPinCountsAsARateLimitForTheModelItPins(): void
+    {
+        $this->pins->coolDown($this->pin(), 120);
+
+        $out = $this->failureOf(fn (): object => $this->tiers($this->router(MockPlatformFactory::createPlatform('first')), [])->answering('demo', Tier::Strong));
+
+        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
+        self::assertTrue($out->isRateLimited);
+    }
+
+    public function testACoolingPinBesideAnAccountOutageIsNoRateLimit(): void
+    {
+        $this->pins->coolDown($this->pin(), 120);
+        $this->accounts->coolDown(new Account(self::ROUTER, Account::DEFAULT), null);
+
+        $out = $this->failureOf(fn (): object => $this->tiers($this->router(MockPlatformFactory::createPlatform('first')), [])->answering('demo', Tier::Strong));
+
+        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
+        self::assertSame([120, false], [$out->secondsUntilAnAccountIsFree, $out->isRateLimited]);
+    }
+
+    // Forced order: a pin of 30 s beside an outage window of 60 s, and the clock moves past both while the limit is asked, so a pin read before the account would claim a limit for the outage's wait.
+    public function testAPinThatEndsBeforeAnAccountOutageIsNoRateLimitWhenTheOutageEndsWhileTheLimitIsAsked(): void
+    {
+        $this->pins->coolDown($this->pin(), 30);
+        $this->accounts->coolDown(new Account(self::ROUTER, Account::DEFAULT), 60);
+        $windows = $this->accounts;
+        $clock = $this->clock;
+        $reads = self::createStub(AccountCooldowns::class);
+        $reads->method('freeAt')->willReturnCallback($windows->freeAt(...));
+        $reads->method('isCoolingDown')->willReturnCallback($windows->isCoolingDown(...));
+        $reads->method('isLimited')->willReturnCallback(static function (Account $account, DateTimeImmutable $readAt) use ($windows, $clock): bool {
+            $limited = $windows->isLimited($account, $readAt);
+            $clock->sleep(60);
+
+            return $limited;
+        });
+        $router = new AccountFailoverPlatform(self::ROUTER, [Account::DEFAULT => MockPlatformFactory::createPlatform('first')], $reads, $this->clock, new NullLogger(), $this->pins, new OwnersOrderRanking(), new PicksInMemory());
+        $platforms = new ServiceLocator([self::ROUTER->value => static fn (): PlatformInterface => $router]);
+        $tiers = new TierPlatform(new ConfiguredTierResolver(['demo' => ['tiers' => ['strong' => ['provider' => self::ROUTER->value, 'model' => self::PINNED]]]], []), $platforms, $reads, new NullLogger(), $this->clock);
+
+        $out = $this->failureOf(static fn (): object => $tiers->answering('demo', Tier::Strong));
+
+        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
+        self::assertSame([60, false], [$out->secondsUntilAnAccountIsFree, $out->isRateLimited]);
+    }
+
+    // Forced order: the outage window of 60 s ends and the pin is cooled again while the limit is asked, so a pin that did not explain the wait first read would claim a limit for the outage's wait; a pin of 60 s waits as long as the outage did, so only when the pin was saved can tell the two apart.
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function renewedPins(): iterable
+    {
+        yield 'a longer pin' => [90];
+        yield 'a pin as long as the outage' => [60];
+    }
+
+    #[DataProvider('renewedPins')]
+    public function testAPinRenewedAfterAnAccountOutageEndsIsNoRateLimitForTheWaitTheOutageCaused(int $renewedFor): void
+    {
+        $this->pins->coolDown($this->pin(), 30);
+        $this->accounts->coolDown(new Account(self::ROUTER, Account::DEFAULT), 60);
+        $windows = $this->accounts;
+        $clock = $this->clock;
+        $pins = $this->pins;
+        $pin = $this->pin();
+        $reads = self::createStub(AccountCooldowns::class);
+        $reads->method('freeAt')->willReturnCallback($windows->freeAt(...));
+        $reads->method('isCoolingDown')->willReturnCallback($windows->isCoolingDown(...));
+        $reads->method('isLimited')->willReturnCallback(static function (Account $account, DateTimeImmutable $readAt) use ($windows, $clock, $pins, $pin, $renewedFor): bool {
+            $limited = $windows->isLimited($account, $readAt);
+            $clock->sleep(60);
+            $pins->coolDown($pin, $renewedFor);
+
+            return $limited;
+        });
+        $router = new AccountFailoverPlatform(self::ROUTER, [Account::DEFAULT => MockPlatformFactory::createPlatform('first')], $reads, $this->clock, new NullLogger(), $this->pins, new OwnersOrderRanking(), new PicksInMemory());
+        $platforms = new ServiceLocator([self::ROUTER->value => static fn (): PlatformInterface => $router]);
+        $tiers = new TierPlatform(new ConfiguredTierResolver(['demo' => ['tiers' => ['strong' => ['provider' => self::ROUTER->value, 'model' => self::PINNED]]]], []), $platforms, $reads, new NullLogger(), $this->clock);
+
+        $out = $this->failureOf(static fn (): object => $tiers->answering('demo', Tier::Strong));
+
+        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
+        self::assertSame([60, false], [$out->secondsUntilAnAccountIsFree, $out->isRateLimited]);
+    }
+
+    // Forced order: the pin's save is under way before the wait read and returns only once the outage window of 60 s ended, while the limit is asked, so a pin stamped before its save would claim a limit for the outage's wait.
+    public function testAPinWhoseSaveReturnsAfterTheWaitReadIsNoRateLimitForTheWaitTheOutageCaused(): void
+    {
+        $this->accounts->coolDown(new Account(self::ROUTER, Account::DEFAULT), 60);
+        $pins = new PinnedProviderCooldownWindows(new PoolPausingEachSave(), $this->clock, new LockFactory(new InMemoryStore()), new NullLogger());
+        $pin = $this->pin();
+        $writer = new Fiber(static fn () => $pins->coolDown($pin, 120));
+        $writer->start();
+        $this->clock->sleep(1);
+        $windows = $this->accounts;
+        $clock = $this->clock;
+        $reads = self::createStub(AccountCooldowns::class);
+        $reads->method('freeAt')->willReturnCallback($windows->freeAt(...));
+        $reads->method('isCoolingDown')->willReturnCallback($windows->isCoolingDown(...));
+        $reads->method('isLimited')->willReturnCallback(static function (Account $account, DateTimeImmutable $readAt) use ($windows, $clock, $writer): bool {
+            $limited = $windows->isLimited($account, $readAt);
+            $clock->sleep(59);
+            $writer->resume();
+
+            return $limited;
+        });
+        $router = new AccountFailoverPlatform(self::ROUTER, [Account::DEFAULT => MockPlatformFactory::createPlatform('first')], $reads, $this->clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
+        $platforms = new ServiceLocator([self::ROUTER->value => static fn (): PlatformInterface => $router]);
+        $tiers = new TierPlatform(new ConfiguredTierResolver(['demo' => ['tiers' => ['strong' => ['provider' => self::ROUTER->value, 'model' => self::PINNED]]]], []), $platforms, $reads, new NullLogger(), $this->clock);
+
+        $out = $this->failureOf(static fn (): object => $tiers->answering('demo', Tier::Strong));
+        while (!$writer->isTerminated()) {
+            $writer->resume();
+        }
+
+        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
+        self::assertSame([59, false], [$out->secondsUntilAnAccountIsFree, $out->isRateLimited]);
     }
 
     public function testAPinnedLimitReadFromAStreamIsReportedAsTheModelsWaitWhileTheAccountReadsFree(): void
@@ -314,7 +438,7 @@ final class TierPlatformPinnedProviderTest extends TestCase
     protected function setUp(): void
     {
         $this->clock = new MockClock('2026-11-19T12:00:00+00:00');
-        $this->pins = new PinnedProviderCooldownWindows(new ArrayAdapter(), $this->clock, new LockFactory(new InMemoryStore()));
+        $this->pins = new PinnedProviderCooldownWindows(new ArrayAdapter(), $this->clock, new LockFactory(new InMemoryStore()), new NullLogger());
         $this->accounts = new AccountWindowsOnAClock($this->clock, [self::ROUTER->value => [Account::DEFAULT]]);
     }
 
@@ -345,7 +469,7 @@ final class TierPlatformPinnedProviderTest extends TestCase
             Provider::Anthropic->value => static fn (): PlatformInterface => $substitute,
         ]);
 
-        return new TierPlatform(new ConfiguredTierResolver(['demo' => ['tiers' => ['strong' => $strong]]], []), $platforms, $this->accounts, $this->logger ?? new NullLogger());
+        return new TierPlatform(new ConfiguredTierResolver(['demo' => ['tiers' => ['strong' => $strong]]], []), $platforms, $this->accounts, $this->logger ?? new NullLogger(), $this->clock);
     }
 
     private function failureOf(callable $call): Throwable
