@@ -347,7 +347,9 @@ The step first records `no_runs_since` (`recordNoRuns()`, only while empty). The
 
 A failed read (`ForgeReadFailed`, `ForgeRateLimited`, `ChangeNotFound`) is logged as a warning and `releaseNudge()` empties the claim again, only while it is this turn's, so it neither nudges nor hands over and the next look reads again.
 
-Failed reads are bounded by `MissedCiStart::READS_GIVE_UP_AFTER_SECONDS` (1800, 30 minutes since `no_runs_since`): a failed read from then on hands the head over with cause `unread`. A merged or closed pull request is handed over at once, without a nudge. A hand-over after a read that does not happen (refused by the ledger, or a later look started) also gives the claim back, so the next look reads again and hands over with the cause it reads.
+Failed reads are bounded by `MissedCiStart::READS_GIVE_UP_AFTER_SECONDS` (1800, 30 minutes since `no_runs_since`): a failed read from then on hands the head over with cause `unread`. A merged or closed pull request is handed over at once, without a nudge. A hand-over after a read that does not happen (refused by the ledger, cut off by an exception, or a later look started) also gives the claim back, so the next look reads again and hands over with the cause it reads.
+
+The claim is given back in a `finally`, so an exception never leaves it set. After reading an open pull request, `isLatestLook(entry, look)` asks whether `looks` still equals the look's number. If a newer look started during the read, the claim is given back and nothing is nudged, because that look may have seen the run start. A look that starts during the nudge call itself is not seen.
 
 **Nudge once.** An open pull request gets `CiStartNudges::nudge()` (on GitHub a close and a reopen). A failed nudge is logged and still counts as the one nudge. It is no CI retry: no run failed. A look that later finds a run is `Pending` or `Finished` and never reaches this step.
 
@@ -355,7 +357,11 @@ Failed reads are bounded by `MissedCiStart::READS_GIVE_UP_AFTER_SECONDS` (1800, 
 
 A record the ledger refuses is logged and rolls the write back, and so does an exception, so the head is never out of the queue without its record and the next look hands it over. A handed-over head leaves `due()` and `waits()`, and `takeForReview()` and `takeAllForReview()` no longer remove it, also for a turn that read it before. A new head for the change replaces it with empty times.
 
-Nothing calls the step outside its tests yet, as for the admission step (#4475). Nothing tells the Maintainer either: the ledger row is the only trace, and the hand-over's notice and Needs-you item come with the other hand-overs (T67).
+Nothing calls the step outside its tests yet, as for the admission step (#4475).
+
+**Picking up a handed-over head.** `intakt:lanes:handed-over` (`UseCase\ReturnHandedOverHead\HandedOverHeadsCommand`) lists the rows `handedOver()` gives: every head with `handed_over_at` set, oldest hand-over first, with project, change, head and hand-over time. With `<project> <change>` it calls `returnHandedOver(project, change, now)`, which empties `handed_over_at`, `no_runs_since` and `ci_nudged_at` and sets `look_again_at` to now, only while the head is handed over. The head is then due at once and gets a fresh ten minutes, one read and one nudge. A head not handed over, or a project without a change, fails with an error and changes nothing.
+
+Nothing notifies the Maintainer: the notice and Needs-you item come with the other hand-overs (T67).
 
 Tests, on SQLite, with recorded GitHub CI answers, a recording `CiStartNudges` double and a controlled clock: `tests/Core/Lanes/UseCase/HandleMissedCiStart/HandleMissedCiStartTest.php`. No run for 599 seconds reads nothing; at 600 seconds the pull request is read once and nudged once; a later look does not nudge again.
 
@@ -365,7 +371,9 @@ A failed read is read again next look, at 29:59 too, and handed over as `unread`
 
 Also there: a refused record is handed over next look; an exception before the record leaves the head due; the install's Doctrine ledger commits with the hand-over; a handed-over head is not taken for review from an earlier read.
 
-Also there, by forced order: two turns that read the head before either wrote read and nudge once; an older look whose read a newer `Pending` look overtook neither hands over nor reads and nudges; a new head after a hand-over is queued with empty times.
+Also there, by forced order: two turns that read the head before either wrote read and nudge once; an older look whose read a newer `Pending` look overtook neither hands over nor reads and nudges; a newer `Pending` look during the pull request's read stops the older look's nudge; a merged hand-over cut off by an exception is handed over as merged next look; a new head after a hand-over is queued with empty times.
+
+The command's tests, on SQLite: `tests/Core/Lanes/UseCase/ReturnHandedOverHead/HandedOverHeadsCommandTest.php`. Only handed-over heads are listed, an empty list says so, a head put back is due at once with empty missed-start times, and a queued head, another project's change, an unknown change or a missing change is refused.
 
 Tests, on SQLite:
 
