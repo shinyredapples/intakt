@@ -321,15 +321,6 @@ final class BootGateTest extends KernelTestCase
         return new BootGate($bus, $this->authors(), $results, new WatcherLedger($this->ledger), $logger, $this->jobImages(), $this->images);
     }
 
-    // Read at each call, because a test rebuilds a tag between two admissions; a tag missing from the map stands for an image the engine does not know.
-    private function jobImages(): JobImages
-    {
-        $images = self::createStub(JobImages::class);
-        $images->method('idOf')->willReturnCallback(fn (string $image): string => $this->imageIds[$image] ?? throw DockerEngineFailed::refused('images/json', 404, 'No such image: '.$image));
-
-        return $images;
-    }
-
     /**
      * @param class-string<BootHarness|BootHarnessAtMain> $kind
      *
@@ -339,11 +330,7 @@ final class BootGateTest extends KernelTestCase
     {
         $boots = array_values(array_filter($this->asked, static fn (object $query): bool => $query instanceof $kind));
 
-        return array_map(static fn (object $boot): ?string => match (true) {
-            $boot instanceof BootHarness => $boot->at->image,
-            $boot instanceof BootHarnessAtMain => $boot->head->image,
-            default => self::fail('Not a boot.'),
-        }, $boots);
+        return array_map(static fn (BootHarness|BootHarnessAtMain $boot): ?string => $boot instanceof BootHarness ? $boot->at->image : $boot->head->image, $boots);
     }
 
     private function answer(object $query): CommitId|BootOutcome|string
@@ -367,6 +354,15 @@ final class BootGateTest extends KernelTestCase
         $authors->method('isAuthorTrusted')->willReturnCallback(fn (): bool => $this->trustCheckDown ? throw new RuntimeException('The permission API is down.') : $this->authorTrusted);
 
         return $authors;
+    }
+
+    // Read at each call, because a test rebuilds a tag between two admissions; a tag missing from the map stands for an image the engine does not know.
+    private function jobImages(): JobImages
+    {
+        $images = self::createStub(JobImages::class);
+        $images->method('idOf')->willReturnCallback(fn (string $image): string => $this->imageIds[$image] ?? throw DockerEngineFailed::refused('images/json', 404, 'No such image: '.$image));
+
+        return $images;
     }
 
     private function project(): WatchedProject

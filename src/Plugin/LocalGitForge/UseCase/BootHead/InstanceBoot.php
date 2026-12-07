@@ -44,7 +44,7 @@ final readonly class InstanceBoot
     private const array READY_LINES = ['{"status":"ready"}', '{"status":"ready","mode":"worker"}'];
 
     public function __construct(
-        // Not gated on INTAKT_CONTAINER_ENGINE, which only moves reviews into jobs: a project that names a review job image has chosen jobs for its heads, and a boot has nowhere else to run.
+        // Not gated on INTAKT_CONTAINER_ENGINE, because that only moves reviews into jobs, while a project that names a review job image has chosen jobs for its heads and a boot has nowhere else to run.
         private JobRunner $jobs,
         private Filesystem $filesystem,
         #[Autowire('%kernel.project_dir%/docker/job/boot.sh')]
