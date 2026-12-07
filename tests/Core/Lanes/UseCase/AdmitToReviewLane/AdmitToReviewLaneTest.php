@@ -151,6 +151,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
     public function testAFailedTakeAmongSeveralPutsBackTheHeadsTakenBeforeIt(): void
     {
+        $this->skipUnlessSqlite();
         $this->queue('first');
         $this->clock->sleep(1);
         $this->queue('second');
@@ -168,6 +169,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
     public function testAFailedDeferralKeepsTheChosenHeadQueued(): void
     {
+        $this->skipUnlessSqlite();
         $this->queue('finished');
         $this->clock->sleep(1);
         $this->queue('pending');
@@ -210,6 +212,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
     public function testAFailingBackupTakeDoesNotLoseTheHeadsTakenBeforeIt(): void
     {
+        $this->skipUnlessSqlite();
         $this->queue('stale');
         $this->clock->sleep(1);
         $this->queue('taken');
@@ -285,6 +288,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
     public function testAPendingBackupThatFillsAStaleChoicesSlotIsNeverPostponed(): void
     {
+        $this->skipUnlessSqlite();
         $this->queue('stale');
         $this->clock->sleep(1);
         $this->queue('aged');
@@ -472,15 +476,17 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         return new ReviewLaneHeads($this->manager());
     }
 
+    // Skipped before the test writes anything, so a skip on another engine leaves no queued head behind for the next test.
+    private function skipUnlessSqlite(): void
+    {
+        if (!$this->manager()->getConnection()->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('The trigger that forces the failure is written in SQLite.');
+        }
+    }
+
     private function createSqliteTrigger(string $statement): void
     {
-        $connection = $this->manager()->getConnection();
-
-        if (!$connection->getDatabasePlatform() instanceof SQLitePlatform) {
-            self::markTestSkipped('The trigger that forces a write to fail is written for SQLite.');
-        }
-
-        $connection->executeStatement($statement);
+        $this->manager()->getConnection()->executeStatement($statement);
     }
 
     private function manager(): EntityManagerInterface
