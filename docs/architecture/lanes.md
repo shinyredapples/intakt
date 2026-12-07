@@ -47,7 +47,9 @@ It refuses a project that is not configured (`intakt.watcher.projects`) without 
 
 A fill that finds its slot taken asks no project, so the extra fills ask nothing once the slot is taken; while the slot stays empty, each of them repeats every project's lookup, up to N squared work-source calls for N projects with a share.
 
-`FillBuildSlotHandler` ignores a slot number below 1 or above the count and opens slot 1's row (the admission lock, below) and the slot's own. Each walk over the projects starts only while the slot is free and the review cap does not refuse every build ([below](#the-review-cap-in-the-fill)). It orders the projects with a share above 0 by `ShareStanding` over `BuildStarts::thisWeek()` ([Weekly shares](#weekly-shares-and-the-build-start-ledger)) and asks each once for its first pick, `WorkSource::nextWork(project, free, passedOver)` (`UseCase\FillBuildSlot\Walk`).
+`FillBuildSlotHandler` ignores a slot number below 1 or above the count and opens slot 1's row (the admission lock, below) and the slot's own. Each walk over the projects starts only while the slot is free and the review cap does not refuse every build ([below](#the-review-cap-in-the-fill)). It orders the projects with a share above 0 by `ShareStanding` over `BuildStarts::thisWeek()` ([Weekly shares](#weekly-shares-and-the-build-start-ledger)) and asks each for its first pick, `WorkSource::nextWork(project, free, passedOver)` (`UseCase\FillBuildSlot\Walk`).
+
+Past a full review cap it asks each for its first urgent pick ([below](#the-review-cap-in-the-fill)).
 
 **Urgent work first.** Projects whose current pick is `TaskPriority::Urgent` (the `priority:urgent` label, carried on `Task::$priority`) are tried first, in standing order among themselves, then the others in standing order. The first project with an eligible task takes the slot, and the walk claims its first pick without asking again. A project that steps aside (below) gets a new pick, so its standing follows that pick. A slot is given out only when a project has eligible work.
 
