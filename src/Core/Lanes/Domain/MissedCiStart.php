@@ -16,6 +16,8 @@ enum MissedCiStart: string
     public const int AFTER_SECONDS = 600;
     // Thirty minutes without runs, so a pull request the forge cannot answer for (removed, renamed, a long rate limit) still reaches the Maintainer instead of being read every turn for good.
     public const int READS_GIVE_UP_AFTER_SECONDS = 1800;
+    // As long as the wait before the read, far beyond any forge answer, so only a turn that died while reading loses its claim to the next look.
+    public const int READ_CLAIM_LAPSES_AFTER_SECONDS = 600;
 
     // A look that found no run for the first time counts from now, because its time is not stored before the look.
     public static function of(ReviewLaneHead $head, DateTimeImmutable $now): self

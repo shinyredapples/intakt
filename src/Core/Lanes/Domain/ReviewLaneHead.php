@@ -42,7 +42,10 @@ final readonly class ReviewLaneHead
         // Empty until a look finds no CI run at all, so the missed-start time counts from the first such look.
         #[ORM\Column(name: 'no_runs_since', type: 'utc_datetime_immutable', nullable: true)]
         public ?DateTimeImmutable $noRunsSince = null,
-        // Set when a turn takes the one pull request read of a missed CI start, before it reads, so two turns never both read and nudge.
+        // Set when a turn claims the pull request read of a missed CI start, before it reads, so two turns never read at once; emptied when the read fails.
+        #[ORM\Column(name: 'ci_read_at', type: 'utc_datetime_immutable', nullable: true)]
+        public ?DateTimeImmutable $ciReadAt = null,
+        // Set by the turn that read an open pull request, right before it nudges, so no turn nudges twice and the hand-over counts from the nudge.
         #[ORM\Column(name: 'ci_nudged_at', type: 'utc_datetime_immutable', nullable: true)]
         public ?DateTimeImmutable $ciNudgedAt = null,
         // Set once the head went to the Maintainer, so no turn looks at it again until a new head replaces it.

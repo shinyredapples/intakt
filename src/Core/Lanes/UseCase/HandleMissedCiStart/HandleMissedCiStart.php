@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\HandleMissedCiStart;
 
+use Closure;
 use Intakt\Core\Lanes\Domain\MissedCiStart;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
@@ -42,14 +43,14 @@ final readonly class HandleMissedCiStart
         match (MissedCiStart::of($look->head, $look->at)) {
             MissedCiStart::Wait => null,
             MissedCiStart::ReadOnce => $this->readOnce($look),
-            MissedCiStart::HandOver => $this->handOver($look, self::NOTHING_STARTED),
+            MissedCiStart::HandOver => $this->handOver($look, self::NOTHING_STARTED, fn (): bool => $this->heads->handOver($look->head, $look->number, $look->at)),
         };
     }
 
-    // The read is claimed before it is made, so a crash after the nudge never lets a later turn nudge again. A read that failed, a look overtaken during the read, or a hand-over that did not happen or threw gives the claim back (in finally), so the next look reads again and hands over with the cause it reads, not as nothing_started after a nudge that never came.
+    // The read is claimed before it is made, and the nudge only after it, right before the forge call, so a turn that dies while reading never makes the hand-over count a nudge that never came. A read that failed, a look that found a run during the read, or a hand-over that did not happen or threw gives the read back (in finally), so the next look reads again and hands over with the cause it reads.
     private function readOnce(NoRunsLook $look): void
     {
-        if (!$this->heads->claimNudge($look->head, $look->number, $look->at)) {
+        if (!$this->heads->claimRead($look->head, $look->number, $look->at)) {
             return;
         }
 
@@ -58,10 +59,10 @@ final readonly class HandleMissedCiStart
 
         try {
             $state = $this->stateOf($look->head);
-            $kept = BranchChangeState::Open === $state ? $this->heads->isLatestLook($look->head, $look->number) : $this->handedOverAfterRead($look, $state);
+            $kept = BranchChangeState::Open === $state ? $this->heads->claimNudge($look->head, $look->at, $look->at) : $this->handedOverAfterRead($look, $state);
         } finally {
             if (!$kept) {
-                $this->heads->releaseNudge($look->head, $look->at);
+                $this->heads->releaseRead($look->head, $look->at);
             }
         }
 
@@ -85,12 +86,15 @@ final readonly class HandleMissedCiStart
     {
         $cause = $state->value ?? (MissedCiStart::givesUpReading($look->head, $look->at) ? self::UNREAD : null);
 
-        return null !== $cause && $this->handOver($look, $cause);
+        return null !== $cause && $this->handOver($look, $cause, fn (): bool => $this->heads->handOverAfterRead($look->head, $look->at, $look->at));
     }
 
-    private function handOver(NoRunsLook $look, string $cause): bool
+    /**
+     * @param Closure(): bool $guardedWrite
+     */
+    private function handOver(NoRunsLook $look, string $cause, Closure $guardedWrite): bool
     {
-        return $this->heads->atomically(fn (): bool => $this->heads->handOver($look->head, $look->number, $look->at) && $this->recorded($look->head, $cause));
+        return $this->heads->atomically(fn (): bool => $guardedWrite() && $this->recorded($look->head, $cause));
     }
 
     private function recorded(ReviewLaneHead $queued, string $cause): bool

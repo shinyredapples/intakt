@@ -372,6 +372,60 @@ final class HandleMissedCiStartTest extends KernelTestCase
         self::assertSame([HeadLook::NoRuns, 0, null], [$look, $this->ledger->count(), $this->queued()->handedOverAt]);
     }
 
+    // The turn claimed the read and died before the forge answered, because that is the claim no finally gives back.
+    public function testATurnThatDiedWhileReadingIsNotTakenForANudgeAndTheReadIsTakenAgainOnceItsClaimLapsed(): void
+    {
+        $this->queue();
+        $this->lookAt('runs_none.json');
+        $this->clock->sleep(600);
+        $died = $this->queued();
+        $number = $this->heads()->startLook($died);
+        self::assertIsInt($number);
+        self::assertTrue($this->heads()->claimRead($died, $number, $this->clock->now()));
+        $this->clock->sleep(599);
+        $this->lookAt('runs_none.json');
+        $held = $this->pull->calls;
+        $this->clock->sleep(1);
+
+        $this->lookAt('runs_none.json');
+        $this->clock->sleep(599);
+        $this->lookAt('runs_none.json');
+
+        self::assertSame([[], self::READ_AND_NUDGED, '10:20:00', 0], [$held, $this->pull->calls, $this->queued()->ciNudgedAt?->format('H:i:s'), $this->ledger->count()]);
+    }
+
+    // The newer look runs whole inside the older look's read, after the older look claimed it, because that is the order in which the newer look could take the older look's read away.
+    public function testAnOlderLookStillNudgesWhenALaterLookAlsoFoundNoRunsWhileItReadThePullRequest(): void
+    {
+        $this->queue();
+        $this->lookAt('runs_none.json');
+        $this->clock->sleep(600);
+        $read = $this->queued();
+        $this->pull->duringRead = function () use ($read): void {
+            $this->lookAtThe($read, 'runs_none.json');
+        };
+
+        $this->lookAtThe($read, 'runs_none.json');
+        $this->clock->sleep(60);
+        $this->lookAt('runs_none.json');
+
+        self::assertSame([self::READ_AND_NUDGED, '10:10:00'], [$this->pull->calls, $this->queued()->ciNudgedAt?->format('H:i:s')]);
+    }
+
+    // The stale entry was read before the hand-over, because a turn holding it could otherwise hand the returned head over again from its old nudge time.
+    public function testAnEntryReadBeforeTheHandOverDoesNotHandTheReturnedHeadOverAgain(): void
+    {
+        $this->nudgedTenMinutesIn();
+        $this->clock->sleep(600);
+        $stale = $this->queued();
+        $this->lookAt('runs_none.json');
+        $this->heads()->returnHandedOver('alpha', new ChangeId(self::CHANGE), $this->clock->now());
+
+        $look = $this->lookAtThe($stale, 'runs_none.json');
+
+        self::assertSame([HeadLook::NoRuns, null, 1], [$look, $this->queued()->handedOverAt, $this->ledger->count()]);
+    }
+
     public function testANewHeadForAHandedOverChangeIsQueuedAfreshWithoutItsMissedStartTimes(): void
     {
         $this->nudgedTenMinutesIn();

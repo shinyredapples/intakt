@@ -66,7 +66,7 @@ final class HandedOverHeadsCommandTest extends KernelTestCase
 
         $head = $this->heads()->queued('alpha', new ChangeId(self::HANDED_OVER));
         self::assertSame(Command::SUCCESS, $exit);
-        self::assertSame([null, null, null, '11:00:00'], [$head?->handedOverAt, $head?->noRunsSince, $head?->ciNudgedAt, $head?->lookAgainAt->format('H:i:s')]);
+        self::assertSame([null, null, null, null, '11:00:00'], [$head?->handedOverAt, $head?->noRunsSince, $head?->ciReadAt, $head?->ciNudgedAt, $head?->lookAgainAt->format('H:i:s')]);
         self::assertCount(2, $this->heads()->due($this->clock->now()));
     }
 
@@ -107,7 +107,8 @@ final class HandedOverHeadsCommandTest extends KernelTestCase
         $heads->recordNoRuns($queued, $this->clock->now());
         $look = $heads->startLook($queued);
         self::assertIsInt($look);
-        self::assertTrue($heads->claimNudge($queued, $look, $this->clock->now()->modify('+10 minutes')));
+        self::assertTrue($heads->claimRead($queued, $look, $this->clock->now()->modify('+10 minutes')));
+        self::assertTrue($heads->claimNudge($queued, $this->clock->now()->modify('+10 minutes'), $this->clock->now()->modify('+10 minutes')));
         self::assertTrue($heads->handOver($queued, $look, $this->clock->now()->modify('+20 minutes')));
     }
 

@@ -14,7 +14,7 @@ final class Version20261207120000 extends AbstractMigration
 {
     public function getDescription(): string
     {
-        return 'Keep on review_lane_head when a head was first seen without CI runs, nudged and handed over';
+        return 'Keep on review_lane_head when a head was first seen without CI runs, read, nudged and handed over';
     }
 
     // Nullable for good, because a head whose CI started has none of them, and a rollback keeps the database for the release before, which writes none of them (docs/design/02-principles.md, add, don't move, on upgrade).
@@ -23,7 +23,7 @@ final class Version20261207120000 extends AbstractMigration
         $table = $schema->getTable('review_lane_head');
         $added = array_map(
             static fn (string $name): Column => Column::editor()->setUnquotedName($name)->setTypeName(Types::DATETIME_IMMUTABLE)->setNotNull(false)->create(),
-            ['no_runs_since', 'ci_nudged_at', 'handed_over_at'],
+            ['no_runs_since', 'ci_read_at', 'ci_nudged_at', 'handed_over_at'],
         );
 
         foreach ($this->platform->getAlterTableSQL(new TableDiff($table, addedColumns: $added)) as $sql) {
@@ -35,7 +35,7 @@ final class Version20261207120000 extends AbstractMigration
     {
         $table = $schema->getTable('review_lane_head');
 
-        foreach ($this->platform->getAlterTableSQL(new TableDiff($table, droppedColumns: [$table->getColumn('no_runs_since'), $table->getColumn('ci_nudged_at'), $table->getColumn('handed_over_at')])) as $sql) {
+        foreach ($this->platform->getAlterTableSQL(new TableDiff($table, droppedColumns: [$table->getColumn('no_runs_since'), $table->getColumn('ci_read_at'), $table->getColumn('ci_nudged_at'), $table->getColumn('handed_over_at')])) as $sql) {
             $this->addSql($sql);
         }
     }
