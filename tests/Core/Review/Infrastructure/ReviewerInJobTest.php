@@ -301,7 +301,7 @@ final class ReviewerInJobTest extends TestCase
         self::assertStringNotContainsString('You have no tool that reads a file', $this->seen['prompt']);
     }
 
-    // The three cases of #3401 from the CLI's own answer to the approval the vendor counts, without a stubbed job verdict.
+    // From the CLI's own answer, because a stubbed job verdict cannot show that the job's parsing and diff check reach the count the vendor makes (#3401).
     public function testACodexJobsAnsweredApprovalThatCitesAnAddedLineCountsAsApproval(): void
     {
         $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexApproveCiting('src/Cart.php', 2)."\n```"));

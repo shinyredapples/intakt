@@ -89,12 +89,15 @@ final readonly class DiffAddedLines
                 $changed[] = [$path, $number];
             }
 
-            // A line of the other side and a "\ No newline" note hold no line of this side's file; an empty line counts, because it is a blank context line whose space a tool trimmed, with or without its carriage return.
-            if (str_starts_with($line, $sign) || str_starts_with($line, ' ') || '' === $line || "\r" === $line) {
-                ++$number;
-            }
+            $number += $this->holdsALineOfThisSide($line, $sign) ? 1 : 0;
         }
 
         return $changed;
+    }
+
+    // A line of the other side and a "\ No newline" note hold no line of this side's file; an empty line counts, because it is a blank context line whose space a tool trimmed, with or without its carriage return.
+    private function holdsALineOfThisSide(string $line, string $sign): bool
+    {
+        return str_starts_with($line, $sign) || str_starts_with($line, ' ') || '' === $line || "\r" === $line;
     }
 }
