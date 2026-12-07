@@ -6,7 +6,7 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Closure;
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\Exception as DbalException;
+use Doctrine\DBAL\Exception;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
@@ -95,7 +95,7 @@ final readonly class ChangedHeads
         foreach ($pushed as $open) {
             try {
                 $this->reviewLane->queue($project, $open->id, $open->head);
-            } catch (DbalException) {
+            } catch (Exception) {
                 $unqueued[] = $open;
             }
         }
