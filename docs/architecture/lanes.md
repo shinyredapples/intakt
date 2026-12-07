@@ -97,7 +97,9 @@ PostgreSQL waits for the admission lock without limit by default. With a `lock_t
 
 Built in issue #4497 (part 1 of #1570). `UseCase\FillBuildSlot\ReviewCapAdmission` reads `ReviewLaneHeads::waits()` and asks `Domain\ReviewCap` whether it admits a build. The cap is the container parameter `intakt.lanes.review_cap` (`LanesServices::REVIEW_CAP`, set in `config/services.yaml`); a value below 1 stops the fill with `ReviewCapMustBePositive`.
 
-The count is install-wide, because the reviewers review every project's heads. A queued head whose CI a look found finished and green (`ci_finished_at` set, emptied when a later look finds it red) is `ForReviewer` and holds the cap; any other queued head is `ForCi` and does not. Heads in review are not counted yet: the lane's admission step (`AdmitToReviewLane`, below) removes the rows of the heads it takes through `takeAllForReview()`, nothing calls that step yet (#4475), and a head it takes no longer counts toward the cap (part 2 of #4454).
+The count is install-wide, because the reviewers review every project's heads. A queued head whose CI a look found finished and green (`ci_finished_at` set, emptied when a later look finds it red) is `ForReviewer` and holds the cap; any other queued head is `ForCi` and does not.
+
+Heads in review are not counted yet: the lane's admission step (`AdmitToReviewLane`, below) removes the rows of the heads it takes through `takeAllForReview()`, nothing calls that step yet (#4475), and a head it takes no longer counts toward the cap (part 2 of #4454).
 
 The default of 2 is a builder's choice, since the design sets no number: one head in review beside one queued keeps a reviewer busy without letting built work go stale. Today, with heads in review not counted, two queued heads with finished, green CI fill it, while any number of queued heads still waiting for CI do not.
 
