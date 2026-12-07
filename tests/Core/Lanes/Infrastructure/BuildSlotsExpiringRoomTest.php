@@ -27,7 +27,19 @@ final class BuildSlotsExpiringRoomTest extends TestCase
         $this->occupy(3, 'beta', 9);
         $this->slots->markStartedOnExpiringRoom(3);
 
-        self::assertSame([1, 1, 2], [$this->slots->startedOnExpiringRoomFor('alpha'), $this->slots->startedOnExpiringRoomFor('beta'), $this->slots->startedOnExpiringRoom()]);
+        self::assertSame([['1:10'], ['3:30'], 2], [$this->slots->startedOnExpiringRoomFor('alpha'), $this->slots->startedOnExpiringRoomFor('beta'), $this->slots->startedOnExpiringRoom()]);
+    }
+
+    public function testTheSlotsNextBuildIsToldFromTheMarkedOne(): void
+    {
+        $this->occupy(1, 'alpha', 7);
+        $this->slots->markStartedOnExpiringRoom(1);
+        $this->slots->release(1, 'alpha', 7);
+        $this->connection->insert('lane_task', ['id' => 11, 'project' => 'alpha', 'task' => 8]);
+        $this->connection->executeStatement("UPDATE build_slot SET task = 11, project = 'alpha', branch = 'b8' WHERE number = 1");
+        $this->slots->markStartedOnExpiringRoom(1);
+
+        self::assertSame(['1:11'], $this->slots->startedOnExpiringRoomFor('alpha'));
     }
 
     public function testTheCountDropsWhenTheBuildIsReleased(): void
@@ -37,7 +49,7 @@ final class BuildSlotsExpiringRoomTest extends TestCase
 
         $this->slots->release(1, 'alpha', 7);
 
-        self::assertSame(0, $this->slots->startedOnExpiringRoomFor('alpha'));
+        self::assertSame([], $this->slots->startedOnExpiringRoomFor('alpha'));
     }
 
     protected function setUp(): void

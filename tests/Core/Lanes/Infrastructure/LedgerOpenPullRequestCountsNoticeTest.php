@@ -41,7 +41,7 @@ final class LedgerOpenPullRequestCountsNoticeTest extends TestCase
         self::assertFalse($this->counts($ledger)->of('alpha')->expiringRoomLiftedTheLimit());
     }
 
-    public function testTheNoticeShowsWhenAnotherCountAtTheLimitIsRecordedDuringTheSlotRead(): void
+    public function testTheNoticeShowsWhenTheSecondCountReadFindsAnotherCountAtTheLimit(): void
     {
         $ledger = self::createStub(Ledger::class);
         $ledger->method('newestOfKindAbout')->willReturnOnConsecutiveCalls($this->recorded('{"open":1}'), $this->recorded('{"open":1}'));
@@ -49,7 +49,24 @@ final class LedgerOpenPullRequestCountsNoticeTest extends TestCase
         self::assertTrue($this->counts($ledger)->of('alpha')->expiringRoomLiftedTheLimit());
     }
 
-    public function testNoNoticeShowsWhenACountBelowTheLimitIsRecordedDuringTheSlotRead(): void
+    public function testNoNoticeShowsWhenAnAdmittedBuildMarksItsSlotOnlyAfterTheShownCountIsRead(): void
+    {
+        $slots = $this->markedSlots(marked: false);
+        $reads = 0;
+        $ledger = self::createStub(Ledger::class);
+        $ledger->method('newestOfKindAbout')->willReturnCallback(function () use (&$reads, $slots): RecordedEvent {
+            ++$reads;
+            if (2 === $reads) {
+                $slots->markStartedOnExpiringRoom(1);
+            }
+
+            return $this->recorded(3 > $reads ? '{"open":1}' : '{"open":0}');
+        });
+
+        self::assertFalse(new LedgerOpenPullRequestCounts($ledger, $slots, new NullLogger(), ['alpha' => 1], 1)->of('alpha')->expiringRoomLiftedTheLimit());
+    }
+
+    public function testNoNoticeShowsWhenTheSecondCountReadFindsACountBelowTheLimit(): void
     {
         $ledger = self::createStub(Ledger::class);
         $ledger->method('newestOfKindAbout')->willReturnOnConsecutiveCalls($this->recorded('{"open":1}'), $this->recorded('{"open":0}'));
@@ -85,7 +102,7 @@ final class LedgerOpenPullRequestCountsNoticeTest extends TestCase
         return new LedgerOpenPullRequestCounts($ledger, $this->markedSlots(), new NullLogger(), ['alpha' => 1], 1);
     }
 
-    private function markedSlots(): BuildSlots
+    private function markedSlots(bool $marked = true): BuildSlots
     {
         $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
         $connection->executeStatement('CREATE TABLE build_slot (number INTEGER PRIMARY KEY, task INTEGER, project TEXT, branch TEXT, on_expiring_room BOOLEAN NOT NULL DEFAULT 0)');
@@ -94,7 +111,9 @@ final class LedgerOpenPullRequestCountsNoticeTest extends TestCase
         $slots->open(1);
         $connection->insert('lane_task', ['id' => 10, 'project' => 'alpha', 'task' => 7]);
         $connection->executeStatement("UPDATE build_slot SET task = 10, project = 'alpha', branch = 'b7' WHERE number = 1");
-        $slots->markStartedOnExpiringRoom(1);
+        if ($marked) {
+            $slots->markStartedOnExpiringRoom(1);
+        }
 
         return $slots;
     }

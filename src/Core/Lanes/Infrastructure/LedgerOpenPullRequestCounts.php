@@ -38,18 +38,20 @@ final readonly class LedgerOpenPullRequestCounts implements OpenPullRequestCount
     public function of(string $project): OpenPullRequests
     {
         $limit = $this->limitOf($project)->heads;
-        if (null === $this->openOf($project)) {
+        if (!$this->ledger->newestOfKindAbout(LedgerEventKind::HeadsInFlightCounted, $project) instanceof RecordedEvent) {
             return new OpenPullRequests($limit);
         }
 
-        // The newest count is read again and the marks only after it, so a build released before that count took effect never lifts it.
+        // The marks are read before and after the shown count, and only a build marked in both lifts it: that build ran while the count was read, so a build marked after that read or ended before it never pairs with it.
+        $before = $this->slots->startedOnExpiringRoomFor($project);
         $newest = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadsInFlightCounted, $project);
         $open = $newest instanceof RecordedEvent ? PayloadFields::of($newest)->number('open') : null;
         if (!$newest instanceof RecordedEvent || null === $open) {
             return new OpenPullRequests($limit);
         }
+        $after = $this->slots->startedOnExpiringRoomFor($project);
 
-        return new OpenPullRequests($limit, $open, $newest->recordedAt, $this->slots->startedOnExpiringRoomFor($project));
+        return new OpenPullRequests($limit, $open, $newest->recordedAt, count(array_intersect($before, $after)));
     }
 
     // The build slots where the project sets no limit, because every slot may build for one project and a limit below them would leave builders idle.
@@ -68,12 +70,5 @@ final readonly class LedgerOpenPullRequestCounts implements OpenPullRequestCount
         }
 
         return $appended->succeeded();
-    }
-
-    private function openOf(string $project): ?int
-    {
-        $newest = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadsInFlightCounted, $project);
-
-        return $newest instanceof RecordedEvent ? PayloadFields::of($newest)->number('open') : null;
     }
 }

@@ -71,12 +71,16 @@ final readonly class BuildSlots
         return is_numeric($started) ? (int) $started : 0;
     }
 
-    // Counted for one project, because the project page tells of the lift its own builds took and a build that has ended leaves no mark.
-    public function startedOnExpiringRoomFor(string $project): int
+    /**
+     * Each marked build of one project as its slot and task, because the project page tells of the lift its own builds took, a build that has ended leaves no mark, and two reads must tell the same build from a slot's next one.
+     *
+     * @return list<string>
+     */
+    public function startedOnExpiringRoomFor(string $project): array
     {
-        $started = $this->connection->fetchOne('SELECT COUNT(*) FROM build_slot WHERE on_expiring_room = ? AND task IS NOT NULL AND project = ?', [true, $project], [Types::BOOLEAN, Types::STRING]);
+        $marked = $this->connection->fetchAllAssociative('SELECT number, task FROM build_slot WHERE on_expiring_room = ? AND task IS NOT NULL AND project = ? ORDER BY number', [true, $project], [Types::BOOLEAN, Types::STRING]);
 
-        return is_numeric($started) ? (int) $started : 0;
+        return array_map(static fn (array $row): string => sprintf('%d:%d', is_numeric($row['number']) ? (int) $row['number'] : 0, is_numeric($row['task']) ? (int) $row['task'] : 0), $marked);
     }
 
     // Frees the slot only while it holds this task, so a release delivered again after the slot took its next task leaves that task in place. The task's id is read by the statement itself, so this write can be the first statement of its transaction, as the claim is.
