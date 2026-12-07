@@ -10,7 +10,6 @@ use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
-use Symfony\Component\Uid\Uuid;
 
 // Every refusal is logged, because a free slot beside waiting work is otherwise indistinguishable from a lane with nothing to build.
 final readonly class ReviewCapAdmission
@@ -39,16 +38,6 @@ final readonly class ReviewCapAdmission
             $slots->holdsABuildPastTheReviewCap() => CapAdmission::Full,
             default => CapAdmission::UrgentOnly,
         };
-    }
-
-    // Called inside the claim's transaction, so a claim rolled back leaves no mark.
-    public function markWhenPastTheCap(CapAdmission $admission, BuildSlots $slots, int $slot, Uuid $start): void
-    {
-        if (CapAdmission::UrgentOnly !== $admission) {
-            return;
-        }
-
-        $slots->holdABuildPastTheReviewCap($slot, $start);
     }
 
     // A walk that ended without a claim leaves no project, unless it asked for urgent work only: then no claim read the cap again, and a head that left the review lane during the walk would leave the normal work it passed over beside a free slot, so the cap is read once more and, open, hands the contenders to a normal walk.

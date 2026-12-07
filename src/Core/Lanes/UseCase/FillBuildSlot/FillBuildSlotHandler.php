@@ -282,7 +282,7 @@ final readonly class FillBuildSlotHandler
             return Claim::Held;
         }
 
-        $this->reviewCap->markWhenPastTheCap($admission, $this->slots, $fill->slot, $start);
+        $admission->markWhenPastTheCap($this->slots, $fill->slot, $start);
 
         $this->laneTask->apply($laneTask, LaneTaskTransition::Start->value);
         $this->manager->flush();

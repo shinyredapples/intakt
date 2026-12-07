@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 
+use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Plugin\WorkSource\Contract\Task;
+use Symfony\Component\Uid\Uuid;
 
 enum CapAdmission: string
 {
@@ -21,5 +23,15 @@ enum CapAdmission: string
             self::WithinTheCap === $this && $walk->isUrgentOnly() => Claim::CapOpened,
             default => null,
         };
+    }
+
+    // Called inside the claim's transaction, so a claim rolled back leaves no mark.
+    public function markWhenPastTheCap(BuildSlots $slots, int $slot, Uuid $start): void
+    {
+        if (self::UrgentOnly !== $this) {
+            return;
+        }
+
+        $slots->holdABuildPastTheReviewCap($slot, $start);
     }
 }
