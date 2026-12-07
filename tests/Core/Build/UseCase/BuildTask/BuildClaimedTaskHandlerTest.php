@@ -252,6 +252,23 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertCount(2, array_unique(array_column($this->clonedInto, 1)));
     }
 
+    public function testTheCloneFolderIsRemovedOnceTheRunEnds(): void
+    {
+        $this->handler(new InMemoryLedger())(new BuildClaimedTask('alpha', 7, 1, null));
+
+        self::assertCount(1, $this->clonedInto);
+        self::assertDirectoryDoesNotExist($this->clonedInto[0][1]);
+    }
+
+    public function testTheCloneFolderIsRemovedWhenAStepStopsTheRun(): void
+    {
+        // Three steps recorded (task, mirror, clone), so the clone exists when the fourth is refused.
+        $this->failureOf($this->handler(new InMemoryLedger(3)), new BuildClaimedTask('alpha', 7, 1, null));
+
+        self::assertCount(1, $this->clonedInto);
+        self::assertDirectoryDoesNotExist($this->clonedInto[0][1]);
+    }
+
     public function testACopyHandedOutAgainWhileTheBuildStillRunsEndsWithoutAStep(): void
     {
         $claimed = new BuildClaimedTask('alpha', 7, 1, null);

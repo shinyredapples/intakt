@@ -602,6 +602,17 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertEquals([new BuildClaimedTask('demo', 7, 1, 'feat/7-first-issue'), new BuildClaimedTask('demo', 9, 2, null)], $this->builds->messages);
     }
 
+    // Task 7 has no pull request yet, so its build pushes intakt/issue-7; task 8 reworks a pull request whose head is that same git branch, so the two claims collide on one branch and slot 2 takes task 9 instead.
+    public function testAFreshBuildAndAReworkOfItsBranchCannotHoldTwoSlots(): void
+    {
+        $tasks = [new Task(7, 'First issue', null, null), new Task(8, 'Second issue', 42, BuildClaimedTask::freshBranchOf(7)), new Task(9, 'Independent issue', null, null)];
+
+        $this->fillFrom(1, $this->source($tasks));
+        $this->fillFrom(2, $this->source($tasks));
+
+        self::assertEquals([new BuildClaimedTask('demo', 7, 1, null), new BuildClaimedTask('demo', 9, 2, null)], $this->builds->messages);
+    }
+
     // Forced order as in the outranked claim above: slot 1's claim of alpha's task 7 is outranked by slot 2's start, so only slot 2's start of 7 and slot 1's start of beta's 8 queue a build.
     public function testAnOutrankedClaimQueuesNoBuild(): void
     {

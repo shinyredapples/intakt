@@ -236,7 +236,7 @@ final readonly class FillBuildSlotHandler
     private function startHoldingTheSlot(FillBuildSlot $fill, Task $task, Walk $walk): Claim
     {
         $this->slots->lockAdmission();
-        if (!$this->slots->claim($fill->slot, Branch::of($fill->project, $task->number, $task->reworkBranch), $task->number)) {
+        if (!$this->slots->claim($fill->slot, Branch::of($fill->project, $task->number, $task->reworkBranch ?? BuildClaimedTask::freshBranchOf($task->number)), $task->number)) {
             return Claim::Lost;
         }
 

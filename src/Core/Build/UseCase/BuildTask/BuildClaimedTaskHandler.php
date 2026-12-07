@@ -11,15 +11,13 @@ use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 
 // The same use case intakt:build:task runs, so a build the lane starts records its steps in the ledger exactly as one started by hand.
 #[AsCommandHandler(handles: BuildClaimedTask::class)]
 final readonly class BuildClaimedTaskHandler
 {
-    // Under the prefix branch cleanup treats as Intakt's own (CleanupPolicy::INTAKT_PREFIX), so a merged build branch may be cleaned up.
-    public const string BRANCH_PREFIX = 'intakt/issue-';
-
     /**
      * @param array<string, string> $images
      */
@@ -57,6 +55,8 @@ final readonly class BuildClaimedTaskHandler
         } catch (BuildStepNotRecorded|PushRemoteRefused $failure) {
             throw ClaimedTaskNotBuilt::stopped($claimed, $failure);
         } finally {
+            // The clone is the build's scratch copy: the pushed branch and the ledger keep what the build made, so nothing reads the folder after the run.
+            new Filesystem()->remove($request->directory);
             $lock->release();
         }
     }
@@ -76,7 +76,7 @@ final readonly class BuildClaimedTaskHandler
             $claimed->project,
             $claimed->issue,
             'https://github.com/'.$repository,
-            $claimed->pullRequestBranch ?? self::BRANCH_PREFIX.$claimed->issue,
+            $claimed->branch(),
             $this->cloneFolderFor($claimed),
             $image,
         );
