@@ -234,7 +234,6 @@
       "aa4b67a71be6fee2": 1672,
       "acf6196b6bdbc160": 387,
       "ae8547c2fa3c9ab7": 401,
-      "b2ea3ede81739827": 183,
       "b30a57ba3acab575": 614,
       "b9e785d8734d7644": 341,
       "bcae03e028d6cce8": 499,
@@ -756,7 +755,6 @@
       "4a010eb3f2c5e457": 177,
       "7560c16d7ea659dc": 165,
       "774d720c74accae5": 91,
-      "a790d45a88dac48c": 115,
       "bc03644dfc44e5eb": 90,
       "d625d5602699b893": 383,
       "dac5e5abb071e1f8": 99
@@ -1165,7 +1163,6 @@
       "1bf094f09b495e6d": 153,
       "20827881fc346889": 173,
       "3099ad889e7d58d2": 131,
-      "31b247bfd42ca355": 155,
       "3b488cb4a14e1b06": 95,
       "49e0de5f5f462968": 188,
       "6b6b4036909a4b3e": 237,
@@ -1190,7 +1187,6 @@
       "f5fca88bfbc7c0b2": 166
     },
     "docs/design/05-architecture/13-dashboard.md": {
-      "050fe938a8682f59": 104,
       "058dccb65af787ff": 175,
       "06f6dc31b002077a": 191,
       "07adac8df7f918cc": 305,
@@ -1212,7 +1208,6 @@
       "53737d3df4626d79": 92,
       "6270dbdf36b47b7c": 104,
       "7c94b79373d70334": 140,
-      "81ec09138cbcaf8d": 119,
       "88e6ef74016756ea": 121,
       "891dd1478829d837": 107,
       "8b8a704fd3aa2061": 109,
@@ -1224,7 +1219,6 @@
       "c3d582b2629532eb": 152,
       "c7d16af7b22e0a5e": 207,
       "d098d7424937e29f": 211,
-      "d43bb49baa807ef0": 156,
       "d4824aaf085c15a5": 161,
       "d613c00d58cdc137": 92,
       "dd8f9abb53d6e1db": 107,
@@ -1772,7 +1766,6 @@
       "1c0af5398c4f46e4": 292,
       "1d409a73098bd20b": 551,
       "1e5af9ed94a783f2": 475,
-      "1f99fe456ad81138": 182,
       "2009ee4203a6fc75": 105,
       "21911a6e338af7e1": 351,
       "219f8c616b1aa2e8": 103,
@@ -1862,7 +1855,6 @@
       "6940281b280e2a49": 244,
       "6acea4ad4ed791dd": 106,
       "6ba46be73f93821f": 445,
-      "6c4f2563eb7c8322": 107,
       "6c8fa30a719813df": 81,
       "6d4e12a95d5300a8": 133,
       "6d756b1f58b25c3a": 704,
@@ -1976,7 +1968,6 @@
       "dc5994e349a50c96": 137,
       "dca7592588a05d12": 88,
       "ddf8a1beab092fa6": 154,
-      "dff0b0dc276088e6": 87,
       "e1bc9ef9c0eeab03": 99,
       "e3802d1fad0d9a5a": 379,
       "e49e0dfe317b459a": 102,
@@ -2075,8 +2066,7 @@
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1516,
     "docs/user/06-trends-and-status.md": 1664,
-    "docs/user/08-when-something-goes-wrong.md": 2674,
-    "docs/user/09-running-it-for-a-team.md": 1503,
+    "docs/user/08-when-something-goes-wrong.md": 2672,
     "docs/user/README.md": 2462
   }
 }
