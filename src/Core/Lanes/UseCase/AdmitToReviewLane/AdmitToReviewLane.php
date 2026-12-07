@@ -57,7 +57,7 @@ final readonly class AdmitToReviewLane
     {
         return array_values(array_filter(
             $looked,
-            static fn (LookedHead $candidate): bool => null === array_find($excluded, static fn (LookedHead $other): bool => $other->head === $candidate->head),
+            static fn (LookedHead $candidate): bool => !array_find($excluded, static fn (LookedHead $other): bool => $other->head === $candidate->head) instanceof LookedHead,
         ));
     }
 
@@ -119,7 +119,7 @@ final readonly class AdmitToReviewLane
         }
     }
 
-        /**
+    /**
      * @param list<LookedHead>     $looked
      * @param list<ReviewLaneHead> $chosen
      */
