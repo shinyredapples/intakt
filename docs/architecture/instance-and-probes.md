@@ -57,7 +57,7 @@ Nothing in the product calls it yet: the watcher's probe canary after a boot and
 Tests: `tests/Core/Review/Contract/ProbeBudgetTest.php`, `tests/Core/Review/Contract/ProbeFileTest.php` (names on both sides of the rule) and `tests/Plugin/LocalGitForge/ProbeRunTest.php`, with a stub `bin/probe`:
 
 - output and exit code, main's `bin/probe` over the head's, nothing written reaching the branch or the repository, and a probe that finds no `.git` and whose `git` commands leave the repository's refs, hooks and config unchanged;
-- the sandbox: a probe that sees neither the live repository nor its Git folder and cannot write there, cannot read the install's home, and a sandbox that cannot start being `path_broken` (the tests that need the namespaces are skipped on a host that refuses them);
+- the sandbox: a probe that reaches no network and ends within its budget, one that cannot unmount the cover over the repository, one that sees neither the live repository nor its Git folder and cannot write there, cannot read the install's home, and a sandbox that cannot start being `path_broken` (the tests that need the namespaces are skipped on a host that refuses them);
 - the lock cases (main's manifest and lock file, main's manifest without a lock file, the head's own lock file, a head's manifest without a lock file), a main without `bin/probe`, a `tests/Probe` that is a file, and a `tests` or `bin` that is a link;
 - the own time limit and the budget's smaller one ending as `timed_out`, no process of a timed-out run left behind, the seconds charged, and a spent budget running nothing;
 - the kept tail and the query handler.
