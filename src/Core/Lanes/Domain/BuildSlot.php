@@ -25,6 +25,8 @@ final readonly class BuildSlot
         private ?string $project = null,
         #[ORM\Column(length: 255, nullable: true)]
         private ?string $branch = null,
+        #[ORM\Column(name: 'on_expiring_room', options: ['default' => false])]
+        private bool $onExpiringRoom = false,
     ) {
     }
 
@@ -46,5 +48,4 @@ final readonly class BuildSlot
     public function branch(): ?string
     {
         return $this->branch;
-    }
-}
+    }}

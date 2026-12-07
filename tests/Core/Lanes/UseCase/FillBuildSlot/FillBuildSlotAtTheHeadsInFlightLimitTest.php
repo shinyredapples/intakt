@@ -4,14 +4,21 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot;
 
+use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Lanes\Contract\ExpiringRoom;
+use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Contract\OpenPullRequests;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\BuildStart;
+use Intakt\Core\Lanes\Domain\ExpiringRoomLift;
 use Intakt\Core\Lanes\Domain\HeadsInFlightLimit;
+use Intakt\Core\Lanes\Domain\PushedHead;
+use Intakt\Core\Lanes\Domain\ReviewCap;
+use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
@@ -29,10 +36,15 @@ use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\HeadsInFlightCheck;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\HeadsInFlightHold;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Walk;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
@@ -40,6 +52,7 @@ use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Build\UseCase\SizeTask\KindRefusingLedger;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -54,12 +67,20 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[CoversClass(HeadsInFlightCheck::class)]
 #[CoversClass(LedgerOpenPullRequestCounts::class)]
 #[CoversClass(OpenPullRequests::class)]
+#[CoversClass(ExpiringRoomLift::class)]
+#[CoversClass(HeadsInFlightHold::class)]
+#[CoversClass(Claim::class)]
+#[CoversClass(BuildSlots::class)]
 #[UsesClass(HeadsInFlightLimit::class)]
-#[UsesClass(Claim::class)]
+#[UsesClass(ReviewLaneHeads::class)]
+#[UsesClass(ReviewLaneHead::class)]
+#[UsesClass(PushedHead::class)]
+#[UsesClass(ReviewCap::class)]
+#[UsesClass(HeadWait::class)]
+#[UsesClass(ReviewCapAdmission::class)]
 #[UsesClass(Walk::class)]
 #[UsesClass(ProjectsWithAShare::class)]
 #[UsesClass(Task::class)]
-#[UsesClass(BuildSlots::class)]
 #[UsesClass(LaneTasks::class)]
 #[UsesClass(BuildSlot::class)]
 #[UsesClass(Branch::class)]
@@ -78,8 +99,10 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
 {
     private const string WEDNESDAY = '2026-12-02 10:00:00';
 
-    private InMemoryLedger $ledger;
+    private Ledger $ledger;
     private BufferingLogger $logger;
+    private ?float $room = null;
+    private ?Closure $whenTheRoomIsRead = null;
     /** @var list<string> */
     private array $counted = [];
     private int $slots = 2;
@@ -291,6 +314,176 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         self::assertSame(['alpha', 'beta', 'alpha'], $this->counted);
     }
 
+    public function testAtTheLimitExpiringRoomAboveOneTypicalBuildStartsANewTaskAndRecordsTheLift(): void
+    {
+        $this->room = 1.5;
+
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 2]), ['demo' => 2]);
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame(['{"project":"demo","task":7,"slot":1}'], $this->startsOnExpiringRoom());
+        self::assertSame(1, new BuildSlots($this->connection())->startedOnExpiringRoom());
+        self::assertSame([
+            ['info', 'No new task of project {project} starts: {open} open pull requests reach its limit of {limit}.', ['project' => 'demo', 'open' => 2, 'limit' => 2]],
+            ['info', 'Task {task} of project {project} starts in build slot {slot} on expiring room, past its limit on heads in flight.', ['project' => 'demo', 'task' => 7, 'slot' => 1]],
+        ], $this->logger->cleanLogs());
+    }
+
+    public function testAtTheLimitExpiringRoomOfExactlyOneTypicalBuildStartsNoNewTask(): void
+    {
+        $this->room = 1.0;
+
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 2]), ['demo' => 2]);
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame([], $this->startsOnExpiringRoom());
+    }
+
+    public function testAtTheLimitAnUnknownExpiringRoomStartsNoNewTask(): void
+    {
+        $this->room = null;
+
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 2]), ['demo' => 2]);
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame(['unseen'], $this->placesOf(7));
+        self::assertSame([], $this->startsOnExpiringRoom());
+    }
+
+    public function testWithNoBuildRunningPastTheLimitRoomOfOneAndAHalfAdmitsOneFreshBuildButNotASecond(): void
+    {
+        $source = $this->source(['demo' => [$this->fresh(7), $this->fresh(8)]], ['demo' => 3]);
+        $this->slots = 3;
+        $this->room = 1.5;
+
+        $this->fill(1, $source, ['demo' => 2]);
+        $this->fill(2, $source, ['demo' => 2]);
+
+        self::assertEquals([7], $this->heldBySlots());
+    }
+
+    public function testASecondFreshBuildPastTheLimitStartsOnlyOnRoomAboveTwo(): void
+    {
+        $source = $this->source(['demo' => [$this->fresh(7), $this->fresh(8)]], ['demo' => 3]);
+        $this->slots = 3;
+        $this->room = 1.5;
+        $this->fill(1, $source, ['demo' => 2]);
+
+        $this->room = 2.0;
+        $this->fill(2, $source, ['demo' => 2]);
+        $heldAtTwo = $this->heldBySlots();
+        $this->room = 2.01;
+        $this->fill(2, $source, ['demo' => 2]);
+
+        self::assertEquals([7], $heldAtTwo);
+        self::assertEquals([7, 8], $this->heldBySlots());
+        self::assertSame(2, new BuildSlots($this->connection())->startedOnExpiringRoom());
+    }
+
+    public function testABuildStartedBelowTheLimitSpendsNoExpiringRoom(): void
+    {
+        $this->room = 1.5;
+
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 1]), ['demo' => 2]);
+        $this->fill(2, $this->source(['demo' => [$this->fresh(7), $this->fresh(8)]], ['demo' => 2]), ['demo' => 2]);
+
+        self::assertEquals([7, 8], $this->heldBySlots());
+        self::assertSame(['{"project":"demo","task":8,"slot":2}'], $this->startsOnExpiringRoom());
+    }
+
+    public function testAReworkStartedAtTheLimitSpendsNoExpiringRoom(): void
+    {
+        $this->room = 1.5;
+
+        $this->fill(1, $this->source(['demo' => [$this->onPullRequest(7, 12), $this->fresh(8)]], ['demo' => 2]), ['demo' => 2]);
+        $this->fill(2, $this->source(['demo' => [$this->onPullRequest(7, 12), $this->fresh(8)]], ['demo' => 2]), ['demo' => 2]);
+
+        self::assertEquals([7, 8], $this->heldBySlots());
+        self::assertSame(['{"project":"demo","task":8,"slot":2}'], $this->startsOnExpiringRoom());
+    }
+
+    public function testAFreshBuildPastTheLimitStopsSpendingTheRoomOnceItsSlotIsReleased(): void
+    {
+        $source = $this->source(['demo' => [$this->fresh(7), $this->fresh(8)]], ['demo' => 2]);
+        $this->room = 1.5;
+        $this->fill(1, $source, ['demo' => 2]);
+
+        new BuildSlots($this->connection())->release(1, 'demo', 7);
+        $this->fill(2, $source, ['demo' => 2]);
+
+        self::assertEquals([8], $this->heldBySlots());
+        self::assertSame(1, new BuildSlots($this->connection())->startedOnExpiringRoom());
+    }
+
+    public function testTwoProjectsAtTheirLimitsShareThePoolsRoomSoOnOneAndAHalfOnlyOneStarts(): void
+    {
+        $this->shares = ['alpha' => 50, 'beta' => 50];
+        $this->room = 1.5;
+        $open = ['alpha' => 2, 'beta' => 2];
+        $limits = ['alpha' => 2, 'beta' => 2];
+        // Slot 2's walk lets beta's task past the limit on the room it reads; slot 1 starts alpha's task on the same room before slot 2 claims, so only the check under the admission lock can hold beta's.
+        $this->whenTheRoomIsRead = fn () => $this->fill(1, $this->source(['alpha' => [$this->fresh(7)]], $open), $limits);
+
+        $this->fill(2, $this->source(['beta' => [$this->fresh(8)]], $open), $limits);
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame(['waiting'], $this->placesOf(8));
+        self::assertSame(['{"project":"alpha","task":7,"slot":1}'], $this->startsOnExpiringRoom());
+        self::assertCount(1, array_filter($this->logger->cleanLogs(), static fn (array $log): bool => str_contains($log[1], 'on expiring room')));
+    }
+
+    public function testACountWhoseRecordIsRefusedWithNoOlderCountHoldsTheNewTaskWhateverTheRoom(): void
+    {
+        $ledger = new KindRefusingLedger(new InMemoryLedger());
+        $ledger->refused = LedgerEventKind::HeadsInFlightCounted;
+        $this->ledger = $ledger;
+        $this->room = 5.0;
+
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 2]), ['demo' => 2]);
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame([], $this->startsOnExpiringRoom());
+    }
+
+    public function testAFullReviewCapHoldsANewTaskThatExpiringRoomWouldLetPastTheLimit(): void
+    {
+        $this->room = 5.0;
+        foreach (['a', 'b'] as $change) {
+            $heads = new ReviewLaneHeads($this->manager());
+            $heads->queue(new PushedHead('demo', new ChangeId($change), new CommitId(str_repeat($change, 40))), new MockClock(self::WEDNESDAY.' UTC')->now());
+            $queued = $heads->queued('demo', new ChangeId($change));
+            self::assertInstanceOf(ReviewLaneHead::class, $queued);
+            $heads->recordFinished($queued, new MockClock(self::WEDNESDAY.' UTC')->now(), 1);
+        }
+
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 2]), ['demo' => 2]);
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame([], $this->startsOnExpiringRoom());
+    }
+
+    public function testAnOutrankedClaimOnExpiringRoomLeavesNoLiftOnTheLedgerAndTheNextAppendSucceeds(): void
+    {
+        $this->ledger = self::getContainer()->get(Ledger::class);
+        $this->shares = ['alpha' => 50, 'beta' => 50];
+        $this->room = 1.5;
+        $starts = new BuildStarts($this->manager());
+        $starts->record('beta', new MockClock(self::WEDNESDAY.' UTC')->now());
+        // Alpha, furthest behind when the walk orders it, is pushed ahead of beta before its claim on the room confirms its standing.
+        $this->whenTheRoomIsRead = static function () use ($starts): void {
+            $starts->record('alpha', new MockClock(self::WEDNESDAY.' UTC')->now());
+            $starts->record('alpha', new MockClock(self::WEDNESDAY.' UTC')->now());
+        };
+
+        $this->fill(1, $this->source(['alpha' => [$this->fresh(7)], 'beta' => [$this->fresh(8)]], ['alpha' => 2, 'beta' => 0]), ['alpha' => 2, 'beta' => 2]);
+
+        self::assertEquals([8], $this->heldBySlots());
+        self::assertSame([], $this->startsOnExpiringRoom());
+        self::assertSame(0, new BuildSlots($this->connection())->startedOnExpiringRoom());
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, '{}', 'alpha'))->succeeded());
+        self::assertSame([], array_filter($this->logger->cleanLogs(), static fn (array $log): bool => str_contains($log[1], 'on expiring room')));
+    }
+
     public function testTheProjectPageReadsTheNewestCountAgainstTheLimitConfiguredNow(): void
     {
         $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 1]), ['demo' => 2]);
@@ -365,8 +558,40 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
             $this->shares,
             new MockClock(self::WEDNESDAY.' UTC'),
             new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger()),
-            new HeadsInFlightCheck($source, $this->counts($limits, $this->slots), $this->logger),
+            new HeadsInFlightCheck($source, $this->counts($limits, $this->slots), $this->logger, $this->expiringRoom(), $this->ledger),
         )(new FillBuildSlot('demo', $slot));
+    }
+
+    // Read at each call, so a test can change the room between fills; the hook runs once, at the first read, so a fill it starts reads the room without running it again.
+    private function expiringRoom(): ExpiringRoom
+    {
+        $room = self::createStub(ExpiringRoom::class);
+        $room->method('typicalBuilds')->willReturnCallback(function (): ?float {
+            $hook = $this->whenTheRoomIsRead;
+            if ($hook instanceof Closure) {
+                $this->whenTheRoomIsRead = null;
+                $hook();
+            }
+
+            return $this->room;
+        });
+
+        return $room;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function startsOnExpiringRoom(): array
+    {
+        $payloads = [];
+        foreach (array_map(strval(...), array_keys($this->shares)) as $project) {
+            foreach ($this->ledger->readOfKindAbout(LedgerEventKind::StartedOnExpiringRoom, $project) as $recorded) {
+                $payloads[] = $recorded->event->payload;
+            }
+        }
+
+        return $payloads;
     }
 
     /**

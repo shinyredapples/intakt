@@ -14,7 +14,7 @@ final readonly class Walk
      * @param list<string>                       $contenders
      * @param array<int|string, ?Task>           $firstPicks
      * @param array<int|string, PassedOverTasks> $passedOver
-     * @param array<int|string, bool>            $heldAtTheLimit
+     * @param array<int|string, HeadsInFlightHold> $heldAtTheLimit
      */
     public function __construct(
         public int $slot,
@@ -25,9 +25,18 @@ final readonly class Walk
     ) {
     }
 
-    public function holdsNewTasksOf(string $project): bool
+    public function holdOf(string $project): HeadsInFlightHold
     {
-        return $this->heldAtTheLimit[$project] ?? false;
+        return $this->heldAtTheLimit[$project] ?? HeadsInFlightHold::Admits;
+    }
+
+    // Assigned by key, so the order of the counts, which countedLast() reads, stays as the walk counted them.
+    public function recounted(string $project, HeadsInFlightHold $hold): self
+    {
+        $held = $this->heldAtTheLimit;
+        $held[$project] = $hold;
+
+        return new self($this->slot, $this->contenders, $this->firstPicks, $this->passedOver, $held);
     }
 
     public function countedLast(string $project): bool

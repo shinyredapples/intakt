@@ -139,19 +139,19 @@ final readonly class FillBuildSlotHandler
 
     // Counted after every pick, so a pull request opened while a later contender was asked still holds the new task it brings to the limit. Every configured project is counted, a weekly share of 0 or a limit of 0 too, whatever it offers, because the project page shows the newest count and would otherwise keep showing none or an old total.
     /**
-     * @return array<int|string, bool>
+     * @return array<int|string, HeadsInFlightHold>
      */
     private function openPullRequestsCounted(): array
     {
         $heldAtTheLimit = [];
         foreach (array_map(strval(...), array_keys($this->shares)) as $project) {
-            $heldAtTheLimit[$project] = $this->headsInFlight->holdsNewTasksOf($project);
+            $heldAtTheLimit[$project] = $this->headsInFlight->holdOf($project);
         }
 
         return $heldAtTheLimit;
     }
 
-    // An outranked claim hands every contender still in the walk to the next walk, because each of them still has work that the newer standing must order again.
+    // An outranked claim hands every contender still in the walk to the next walk, because each of them still has work that the newer standing must order again. A claim held under the lock by the room another slot took meanwhile ends the project's turn, because behind its held new task only new tasks wait.
     /**
      * @return Walk|list<string>
      */
@@ -161,8 +161,8 @@ final readonly class FillBuildSlotHandler
 
         return match (true) {
             $claim instanceof Walk => $claim,
-            Claim::Lost === $claim => $walk->without($project),
-            Claim::Taken === $claim => [],
+            Claim::Lost === $claim, Claim::Held === $claim => $walk->without($project),
+            Claim::Taken === $claim, Claim::TakenOnExpiringRoom === $claim => [],
             Claim::Outranked === $claim => $walk->contenders,
             Claim::CapFull === $claim => [],
         };
@@ -176,7 +176,12 @@ final readonly class FillBuildSlotHandler
 
         while ($this->slots->isFree($walk->slot)) {
             // A source that offers a passed-over task again would loop for ever, so the project offers nothing instead.
-            if (!$task instanceof Task || $passedOver->contains($task->number) || $this->isHeldAtTheLimit($project, $task, $walk)) {
+            if (!$task instanceof Task || $passedOver->contains($task->number)) {
+                return Claim::Lost;
+            }
+
+            $walk = $this->recountedBeforeANewTask($project, $task, $walk);
+            if ($this->isHeldAtTheLimit($project, $task, $walk)) {
                 return Claim::Lost;
             }
 
@@ -196,17 +201,31 @@ final readonly class FillBuildSlotHandler
         return Claim::Taken;
     }
 
-    // The order puts work on open pull requests first, so behind a held new task only new tasks wait and the project offers nothing. The walk counted the projects in turn, so a pull request opened while a later project was counted is missing from this project's count: such a project is counted again just before the claim, after every other read of the walk.
+    // The walk counted the projects in turn, so a pull request opened while a later project was counted is missing from this project's count: such a project is counted again just before the claim, after every other read of the walk. The recount stays in the walk, so the claim knows whether it starts past the limit.
+    private function recountedBeforeANewTask(string $project, Task $task, Walk $walk): Walk
+    {
+        if (!HeadsInFlightCheck::startsANewTask($task) || HeadsInFlightHold::Admits !== $walk->holdOf($project) || $walk->countedLast($project)) {
+            return $walk;
+        }
+
+        return $walk->recounted($project, $this->headsInFlight->stillHoldOf($project));
+    }
+
+    // The order puts work on open pull requests first, so behind a held new task only new tasks wait and the project offers nothing. A task the room lets past the limit is checked again under the admission lock, because another slot may start one on the same room meanwhile.
     private function isHeldAtTheLimit(string $project, Task $task, Walk $walk): bool
     {
         if (!HeadsInFlightCheck::startsANewTask($task)) {
             return false;
         }
 
-        return $walk->holdsNewTasksOf($project) || (!$walk->countedLast($project) && $this->headsInFlight->stillHoldsNewTasksOf($project));
+        return match ($walk->holdOf($project)) {
+            HeadsInFlightHold::Admits => false,
+            HeadsInFlightHold::Unknown => true,
+            HeadsInFlightHold::AtTheLimit => !$this->headsInFlight->liftedByExpiringRoom($this->slots->startedOnExpiringRoom()),
+        };
     }
 
-    // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal.
+    // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal. A start on expiring room is recorded only after the commit, so a claim rolled back or refused at the commit leaves no record of it.
     private function claimed(FillBuildSlot $fill, Task $task, Walk $walk): Claim
     {
         $this->tasks->record($fill->project, $task->number);
@@ -216,16 +235,20 @@ final readonly class FillBuildSlotHandler
             $this->slots->inOneTransaction(function () use ($fill, $task, $walk, &$claim): bool {
                 $claim = $this->startHoldingTheSlot($fill, $task, $walk);
 
-                return Claim::Taken === $claim;
+                return Claim::Taken === $claim || Claim::TakenOnExpiringRoom === $claim;
             });
         } catch (UniqueConstraintViolationException) {
             return Claim::Lost;
         }
 
+        if (Claim::TakenOnExpiringRoom === $claim) {
+            $this->headsInFlight->recordStartOnExpiringRoom($fill, $task->number);
+        }
+
         return $claim;
     }
 
-    // The admission lock comes first, so a claim never holds a branch's unique index entry while it waits for the admission row: otherwise slot 1, whose own row is the admission row, could wait on that entry while its holder waits on slot 1, a deadlock. On SQLite the lock writes nothing, so the claim is still the first statement and takes the write lock that keeps another slot's commit from landing between the read of the task and the claim. Both come before any plain read, so the standing is read after the claim before it committed, and so is the review lane, whose head may have finished its CI since the walk. Anything but Taken rolls the slot's claim back.
+    // The admission lock comes first, so a claim never holds a branch's unique index entry while it waits for the admission row: otherwise slot 1, whose own row is the admission row, could wait on that entry while its holder waits on slot 1, a deadlock. On SQLite the lock writes nothing, so the claim is still the first statement and takes the write lock that keeps another slot's commit from landing between the read of the task and the claim. Both come before any plain read, so the standing is read after the claim before it committed, and so is the review lane, whose head may have finished its CI since the walk. Anything but a take rolls the slot's claim back.
     private function startHoldingTheSlot(FillBuildSlot $fill, Task $task, Walk $walk): Claim
     {
         $this->slots->lockAdmission();
@@ -243,14 +266,29 @@ final readonly class FillBuildSlotHandler
             return Claim::Lost;
         }
 
+        $pastTheLimit = $this->startsPastTheLimit($fill->project, $task, $walk);
+        if ($pastTheLimit && !$this->headsInFlight->liftedByExpiringRoom($this->slots->startedOnExpiringRoom())) {
+            return Claim::Held;
+        }
+
         if (!$this->confirmStillFurthestBehind($fill->project, $walk->admitting($task))) {
             return Claim::Outranked;
+        }
+
+        if ($pastTheLimit) {
+            $this->slots->markStartedOnExpiringRoom($fill->slot);
         }
 
         $this->laneTask->apply($laneTask, LaneTaskTransition::Start->value);
         $this->manager->flush();
 
-        return Claim::Taken;
+        return $pastTheLimit ? Claim::TakenOnExpiringRoom : Claim::Taken;
+    }
+
+    // Taken from the walk's count, its recount included, and not read again under the lock, because no claim opens a pull request; the room and the builds it carries are read again, because another slot may have started on the same room since the walk.
+    private function startsPastTheLimit(string $project, Task $task, Walk $walk): bool
+    {
+        return HeadsInFlightCheck::startsANewTask($task) && HeadsInFlightHold::AtTheLimit === $walk->holdOf($project);
     }
 
     // The clock is read once, so the start is charged to the week whose standing admitted it, also when the clock crosses into the next week between the check and the record.

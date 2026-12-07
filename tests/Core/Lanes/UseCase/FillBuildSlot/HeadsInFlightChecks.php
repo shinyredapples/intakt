@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot;
 
 use Intakt\Core\Lanes\Infrastructure\LedgerOpenPullRequestCounts;
+use Intakt\Core\Lanes\Infrastructure\UnmeasuredExpiringRoom;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\HeadsInFlightCheck;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
@@ -18,6 +19,8 @@ final class HeadsInFlightChecks
      */
     public static function off(WorkSource $source, array $shares): HeadsInFlightCheck
     {
-        return new HeadsInFlightCheck($source, new LedgerOpenPullRequestCounts(new InMemoryLedger(), new NullLogger(), array_map(static fn (): int => 0, $shares), 1), new NullLogger());
+        $ledger = new InMemoryLedger();
+
+        return new HeadsInFlightCheck($source, new LedgerOpenPullRequestCounts($ledger, new NullLogger(), array_map(static fn (): int => 0, $shares), 1), new NullLogger(), new UnmeasuredExpiringRoom(), $ledger);
     }
 }
