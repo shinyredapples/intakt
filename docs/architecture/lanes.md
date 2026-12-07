@@ -351,7 +351,7 @@ Failed reads are bounded by `MissedCiStart::READS_GIVE_UP_AFTER_SECONDS` (1800, 
 
 **Nudge once.** An open pull request gets `CiStartNudges::nudge()` (on GitHub a close and a reopen). A failed nudge is logged and still counts as the one nudge. It is no CI retry: no run failed. A look that later finds a run is `Pending` or `Finished` and never reaches this step.
 
-**Hand over once.** `handOver(entry, look, at)` sets `handed_over_at` only while it is empty and `looks` still equals the look's number, so a later look that may have seen the run start decides instead. In the same transaction it appends `ci_start_handed_over` (project, change, head, `cause`: `nothing_started`, `merged`, `closed-unmerged` or `unread`; [Ledger](ledger.md)).
+**Hand over once.** `handOver(entry, look, at)` sets `handed_over_at` only while it is empty and `looks` still equals the look's number, so a later look that may have seen the run start decides instead. In the same transaction (`atomically()`, which commits only when the hand-over and its record both succeed) it appends `ci_start_handed_over` (project, change, head, `cause`: `nothing_started`, `merged`, `closed-unmerged` or `unread`; [Ledger](ledger.md)).
 
 A record the ledger refuses is logged and rolls the write back, and so does an exception, so the head is never out of the queue without its record and the next look hands it over. A handed-over head leaves `due()` and `waits()`, and `takeForReview()` and `takeAllForReview()` no longer remove it, also for a turn that read it before. A new head for the change replaces it with empty times.
 

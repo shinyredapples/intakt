@@ -60,7 +60,7 @@ final readonly class HandleMissedCiStart
             return;
         }
 
-        $cause = $state?->value ?? (MissedCiStart::givesUpReading($look->head, $look->at) ? self::UNREAD : null);
+        $cause = $state->value ?? (MissedCiStart::givesUpReading($look->head, $look->at) ? self::UNREAD : null);
         if (null === $cause || !$this->handOver($look, $cause)) {
             $this->heads->releaseNudge($look->head, $look->at);
         }
@@ -68,7 +68,7 @@ final readonly class HandleMissedCiStart
 
     private function handOver(NoRunsLook $look, string $cause): bool
     {
-        return $this->heads->handOver($look->head, $look->number, $look->at, fn (): bool => $this->recorded($look->head, $cause));
+        return $this->heads->atomically(fn (): bool => $this->heads->handOver($look->head, $look->number, $look->at) && $this->recorded($look->head, $cause));
     }
 
     private function recorded(ReviewLaneHead $queued, string $cause): bool

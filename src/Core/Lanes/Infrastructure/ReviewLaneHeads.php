@@ -142,30 +142,37 @@ final readonly class ReviewLaneHeads
         );
     }
 
-    // Only while no later look started at the entry, because a later look may have found the run the nudge started, and that look decides. The write and its record share one transaction, so a record refused or cut off leaves the head due for the next look, never out of the queue without a record.
+    // Only while no later look started at the entry, because a later look may have found the run the nudge started, and that look decides.
+    public function handOver(ReviewLaneHead $queued, int $look, DateTimeImmutable $at): bool
+    {
+        return 1 === $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET handed_over_at = ? WHERE id = ? AND looks = ? AND handed_over_at IS NULL',
+            [$at, $queued->id, $look],
+            [self::UTC_INSTANT, UuidType::NAME, Types::INTEGER],
+        );
+    }
+
+    // Commits only when the work says it is done, so a hand-over whose record the ledger refused, or that an exception cut off, never leaves the head out of the queue without its record.
     /**
-     * @param Closure(): bool $recorded
+     * @param Closure(): bool $work
      */
-    public function handOver(ReviewLaneHead $queued, int $look, DateTimeImmutable $at, Closure $recorded): bool
+    public function atomically(Closure $work): bool
     {
         $connection = $this->connection();
         $connection->beginTransaction();
 
+        // Boundary: the transaction this method opened, which must not stay open after any failure.
         try {
-            $handedOver = 1 === $connection->executeStatement(
-                'UPDATE review_lane_head SET handed_over_at = ? WHERE id = ? AND looks = ? AND handed_over_at IS NULL',
-                [$at, $queued->id, $look],
-                [self::UTC_INSTANT, UuidType::NAME, Types::INTEGER],
-            ) && $recorded();
+            $done = $work();
         } catch (Throwable $failure) {
             $connection->rollBack();
 
             throw $failure;
         }
 
-        $handedOver ? $connection->commit() : $connection->rollBack();
+        $done ? $connection->commit() : $connection->rollBack();
 
-        return $handedOver;
+        return $done;
     }
 
     // Install-wide, because the reviewers the review cap protects review the heads of every project; a head handed over waits for the Maintainer, for neither CI nor a reviewer.
