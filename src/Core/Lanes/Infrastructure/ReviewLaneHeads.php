@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Infrastructure;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
@@ -18,6 +19,7 @@ use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
+use Throwable;
 
 // Every write is one plain conditional statement, so two turns that read the same row never overwrite each other's facts, on SQLite, PostgreSQL, MySQL and MariaDB alike.
 final readonly class ReviewLaneHeads
@@ -120,13 +122,13 @@ final readonly class ReviewLaneHeads
         );
     }
 
-    // Taken before the pull request is read, and only while no turn took it, so of two turns that both found the head without runs only one reads and nudges.
-    public function claimNudge(ReviewLaneHead $queued, DateTimeImmutable $at): bool
+    // Taken before the pull request is read, only while no turn took it and no later look started, so of two turns that both found the head without runs only one reads and nudges, and an older look never closes a pull request whose run a newer look saw.
+    public function claimNudge(ReviewLaneHead $queued, int $look, DateTimeImmutable $at): bool
     {
         return 1 === $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_nudged_at = ? WHERE id = ? AND ci_nudged_at IS NULL',
-            [$at, $queued->id],
-            [self::UTC_INSTANT, UuidType::NAME],
+            'UPDATE review_lane_head SET ci_nudged_at = ? WHERE id = ? AND looks = ? AND ci_nudged_at IS NULL',
+            [$at, $queued->id, $look],
+            [self::UTC_INSTANT, UuidType::NAME, Types::INTEGER],
         );
     }
 
@@ -140,24 +142,30 @@ final readonly class ReviewLaneHeads
         );
     }
 
-    // Only while no later look started at the entry, because a later look may have found the run the nudge started, and that look decides.
-    public function handOver(ReviewLaneHead $queued, int $look, DateTimeImmutable $at): bool
+    // Only while no later look started at the entry, because a later look may have found the run the nudge started, and that look decides. The write and its record share one transaction, so a record refused or cut off leaves the head due for the next look, never out of the queue without a record.
+    /**
+     * @param Closure(): bool $recorded
+     */
+    public function handOver(ReviewLaneHead $queued, int $look, DateTimeImmutable $at, Closure $recorded): bool
     {
-        return 1 === $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET handed_over_at = ? WHERE id = ? AND looks = ? AND handed_over_at IS NULL',
-            [$at, $queued->id, $look],
-            [self::UTC_INSTANT, UuidType::NAME, Types::INTEGER],
-        );
-    }
+        $connection = $this->connection();
+        $connection->beginTransaction();
 
-    // Undoes this turn's hand-over only, because a hand-over the ledger refused to record would reach no one, so the next turn hands it over again.
-    public function releaseHandOver(ReviewLaneHead $queued, DateTimeImmutable $handedOverAt): void
-    {
-        $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET handed_over_at = NULL WHERE id = ? AND handed_over_at = ?',
-            [$queued->id, $handedOverAt],
-            [UuidType::NAME, self::UTC_INSTANT],
-        );
+        try {
+            $handedOver = 1 === $connection->executeStatement(
+                'UPDATE review_lane_head SET handed_over_at = ? WHERE id = ? AND looks = ? AND handed_over_at IS NULL',
+                [$at, $queued->id, $look],
+                [self::UTC_INSTANT, UuidType::NAME, Types::INTEGER],
+            ) && $recorded();
+        } catch (Throwable $failure) {
+            $connection->rollBack();
+
+            throw $failure;
+        }
+
+        $handedOver ? $connection->commit() : $connection->rollBack();
+
+        return $handedOver;
     }
 
     // Install-wide, because the reviewers the review cap protects review the heads of every project; a head handed over waits for the Maintainer, for neither CI nor a reviewer.
@@ -182,11 +190,11 @@ final readonly class ReviewLaneHeads
         );
     }
 
-    // Removes the entry only while it is still the queued one, so a newer head queued meanwhile stays for the next turn.
+    // Removes the entry only while it is still the queued one and not handed over, so a newer head queued meanwhile stays for the next turn, and a head another turn handed over after this one read it waits for the Maintainer.
     public function takeForReview(ReviewLaneHead $queued): bool
     {
         return 1 === $this->connection()->executeStatement(
-            'DELETE FROM review_lane_head WHERE id = ?',
+            'DELETE FROM review_lane_head WHERE id = ? AND handed_over_at IS NULL',
             [$queued->id],
             [UuidType::NAME],
         );
@@ -244,7 +252,7 @@ final readonly class ReviewLaneHeads
         $types = HeadLook::Finished === $looked->look ? [] : $this->markTypes($head);
 
         return 1 === $this->connection()->executeStatement(
-            'DELETE FROM review_lane_head WHERE id = ? AND '.$holds,
+            'DELETE FROM review_lane_head WHERE id = ? AND handed_over_at IS NULL AND '.$holds,
             [$head->id, ...$parameters],
             [UuidType::NAME, ...$types],
         );

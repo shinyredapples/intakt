@@ -8,13 +8,16 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Domain\HeadLook;
+use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\MissedCiStart;
 use Intakt\Core\Lanes\Domain\PushedHead;
+use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\NoRunsLook;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -32,6 +35,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
+use RuntimeException;
 use Symfony\Component\Clock\MockClock;
 
 #[Group('persistence')]
@@ -48,6 +52,8 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(ReviewLaneHead::class)]
 #[UsesClass(PushedHead::class)]
 #[UsesClass(HeadWait::class)]
+#[UsesClass(LookedHead::class)]
+#[UsesClass(ReviewLaneChoice::class)]
 final class HandleMissedCiStartTest extends KernelTestCase
 {
     // The recorded GitHub answers' head, because the mapping keeps only the runs of the head it was asked about.
@@ -170,6 +176,126 @@ final class HandleMissedCiStartTest extends KernelTestCase
         $this->lookAt('runs_none.json');
 
         self::assertSame([null, [LedgerEventKind::CiStartHandedOver], '10:21:00'], [$refused, $this->ledger->kinds(), $this->queued()->handedOverAt?->format('H:i:s')]);
+    }
+
+    public function testAMergedPullRequestWhoseHandOverTheLedgerRefusedIsHandedOverAsMergedOnTheNextLook(): void
+    {
+        $this->pull->state = BranchChangeState::Merged;
+        $this->queue();
+        $this->lookAt('runs_none.json');
+        $this->clock->sleep(600);
+        $this->ledger = new InMemoryLedger(0);
+        $this->lookAt('runs_none.json');
+        $this->ledger = new InMemoryLedger();
+        $this->clock->sleep(60);
+
+        $this->lookAt('runs_none.json');
+
+        self::assertSame([['merged'], '10:11:00'], [array_column($this->ledger->payloads(), 'cause'), $this->queued()->handedOverAt?->format('H:i:s')]);
+    }
+
+    public function testAHandOverCutOffBeforeItsRecordLeavesTheHeadDue(): void
+    {
+        $this->nudgedTenMinutesIn();
+        $this->clock->sleep(600);
+        $head = $this->queued();
+        $number = $this->heads()->startLook($head);
+        self::assertIsInt($number);
+        $interrupted = new RuntimeException('Interrupted before the ledger insert.');
+        $ledger = self::createStub(Ledger::class);
+        $ledger->method('append')->willThrowException($interrupted);
+
+        try {
+            new HandleMissedCiStart($this->pull, $this->heads(), $ledger, new NullLogger())(new NoRunsLook($head, $number, $this->clock->now()));
+            self::fail('The interruption was swallowed.');
+        } catch (RuntimeException $failure) {
+            self::assertSame($interrupted, $failure);
+        }
+
+        self::assertSame([null, 1], [$this->queued()->handedOverAt, count($this->heads()->due($this->clock->now()))]);
+    }
+
+    public function testAPullRequestUnreadForThirtyMinutesWithoutRunsIsHandedOverAsUnread(): void
+    {
+        $this->queue();
+        $this->lookAt('runs_none.json');
+        $this->pull->readFails = true;
+        $this->clock->sleep(600);
+        $this->lookAt('runs_none.json');
+        $this->clock->sleep(1200);
+
+        $this->lookAt('runs_none.json');
+
+        self::assertSame([[HandleMissedCiStart::UNREAD], [], []], [array_column($this->ledger->payloads(), 'cause'), $this->heads()->due($this->clock->now()), array_filter($this->pull->calls, static fn (string $call): bool => str_starts_with($call, 'nudge'))]);
+    }
+
+    public function testAHandOverCommitsWithItsRecordInTheInstallsLedger(): void
+    {
+        $this->nudgedTenMinutesIn();
+        $this->clock->sleep(600);
+        $head = $this->queued();
+        $number = $this->heads()->startLook($head);
+        self::assertIsInt($number);
+        $ledger = self::getContainer()->get(Ledger::class);
+
+        new HandleMissedCiStart($this->pull, $this->heads(), $ledger, new NullLogger())(new NoRunsLook($head, $number, $this->clock->now()));
+
+        self::assertSame(['10:20:00', false], [$this->queued()->handedOverAt?->format('H:i:s'), $this->manager()->getConnection()->isTransactionActive()]);
+        self::assertNotNull($ledger->newestOfKind(LedgerEventKind::CiStartHandedOver));
+    }
+
+    public function testAPullRequestUnreadForJustUnderThirtyMinutesWithoutRunsIsReadAgainAndNotHandedOver(): void
+    {
+        $this->queue();
+        $this->lookAt('runs_none.json');
+        $this->pull->readFails = true;
+        $this->clock->sleep(1799);
+
+        $this->lookAt('runs_none.json');
+
+        self::assertSame([0, null, 1], [$this->ledger->count(), $this->queued()->ciNudgedAt, count($this->heads()->due($this->clock->now()))]);
+    }
+
+    // The newer look runs whole inside the older look's read, because that is the order in which the older look could close and reopen a pull request whose run the newer look saw.
+    public function testAnOlderLookThatFoundNoRunsNeitherReadsNorNudgesAfterALaterLookFoundPending(): void
+    {
+        $this->queue();
+        $this->lookAt('runs_none.json');
+        $this->clock->sleep(600);
+        $read = $this->queued();
+        $newer = $this->looking($this->recorded('runs_in_progress.json'));
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willReturnCallback(function () use ($newer, $read): CiState {
+            $newer($read);
+
+            return $this->recorded('runs_none.json')->ciStateOf('alpha', new CommitId(self::HEAD));
+        });
+
+        $look = $this->looking($forge)($read);
+
+        self::assertSame([HeadLook::NoRuns, [], null], [$look, $this->pull->calls, $this->queued()->ciNudgedAt]);
+    }
+
+    public function testAHeadHandedOverAfterTheAdmissionReadItIsNotTakenForReview(): void
+    {
+        $this->nudgedTenMinutesIn();
+        $read = $this->queued();
+        $this->clock->sleep(600);
+        $this->lookAt('runs_none.json');
+
+        $taken = $this->heads()->takeAllForReview(new ReviewLaneChoice([new LookedHead($read, HeadLook::Pending)], [], []), $this->clock->now());
+
+        self::assertSame([[], '10:20:00'], [$taken, $this->queued()->handedOverAt?->format('H:i:s')]);
+    }
+
+    public function testAHeadHandedOverAfterAReviewReadItIsNotTakenAlone(): void
+    {
+        $this->nudgedTenMinutesIn();
+        $read = $this->queued();
+        $this->clock->sleep(600);
+        $this->lookAt('runs_none.json');
+
+        self::assertFalse($this->heads()->takeForReview($read));
     }
 
     // Both turns read the entry before either wrote, because that is the order in which both would read and nudge.

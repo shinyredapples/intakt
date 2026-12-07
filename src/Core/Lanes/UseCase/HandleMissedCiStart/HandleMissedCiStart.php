@@ -24,6 +24,8 @@ final readonly class HandleMissedCiStart
 {
     // Named apart from the pull request states, because a head handed over after the nudge was open all along.
     public const string NOTHING_STARTED = 'nothing_started';
+    // For a pull request the forge did not answer for during the whole MissedCiStart::READS_GIVE_UP_AFTER_SECONDS, so no head is read every turn for good.
+    public const string UNREAD = 'unread';
 
     public function __construct(
         private CiStartNudges $forge,
@@ -44,44 +46,40 @@ final readonly class HandleMissedCiStart
         };
     }
 
-    // The read is claimed before it is made, so a crash after the nudge never lets a later turn nudge again.
+    // The read is claimed before it is made, so a crash after the nudge never lets a later turn nudge again. A read that failed, or a hand-over that did not happen, gives the claim back, so the next look reads again and hands over with the cause it reads, not as nothing_started after a nudge that never came.
     private function readOnce(NoRunsLook $look): void
     {
-        if (!$this->heads->claimNudge($look->head, $look->at)) {
+        if (!$this->heads->claimNudge($look->head, $look->number, $look->at)) {
             return;
         }
 
         $state = $this->stateOf($look->head);
-        if (!$state instanceof BranchChangeState) {
+        if (BranchChangeState::Open === $state) {
+            $this->nudge($look->head);
+
+            return;
+        }
+
+        $cause = $state?->value ?? (MissedCiStart::givesUpReading($look->head, $look->at) ? self::UNREAD : null);
+        if (null === $cause || !$this->handOver($look, $cause)) {
             $this->heads->releaseNudge($look->head, $look->at);
-
-            return;
         }
-
-        if (BranchChangeState::Open !== $state) {
-            $this->handOver($look, $state->value);
-
-            return;
-        }
-
-        $this->nudge($look->head);
     }
 
-    private function handOver(NoRunsLook $look, string $cause): void
+    private function handOver(NoRunsLook $look, string $cause): bool
     {
-        $queued = $look->head;
-        if (!$this->heads->handOver($queued, $look->number, $look->at)) {
-            return;
-        }
+        return $this->heads->handOver($look->head, $look->number, $look->at, fn (): bool => $this->recorded($look->head, $cause));
+    }
 
+    private function recorded(ReviewLaneHead $queued, string $cause): bool
+    {
         $payload = json_encode(['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head, 'cause' => $cause], JSON_THROW_ON_ERROR);
         $recorded = $this->ledger->append(new LedgerEvent(LedgerEventKind::CiStartHandedOver, $payload, $queued->project));
-        if ($recorded->succeeded()) {
-            return;
+        if (!$recorded->succeeded()) {
+            $this->logger->warning('The hand-over of a head whose CI never started was not recorded, so the head stays queued and the next look hands it over again.', ['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head, 'reason' => $recorded->failure]);
         }
 
-        $this->logger->warning('The hand-over of a head whose CI never started was not recorded, so the next look hands it over again.', ['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head, 'reason' => $recorded->failure]);
-        $this->heads->releaseHandOver($queued, $look->at);
+        return $recorded->succeeded();
     }
 
     private function stateOf(ReviewLaneHead $queued): ?BranchChangeState
