@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\AdmitToReviewLane;
 
+use DateTimeImmutable;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\ReviewAdmission;
@@ -42,10 +43,8 @@ final readonly class AdmitToReviewLane
         $chosen = $this->lookOf($this->admission->take($looked, $now, $freeSlots), $looked);
         $rest = $this->without($looked, $chosen);
         $backups = $this->lookOf($this->admission->take($rest, $now, count($rest)), $looked);
-        // Before the take commits, so a failing write cannot leave heads removed and unreported; chosen heads keep their time, and a backup that is taken is removed anyway.
-        $this->lookAgainLaterAtPending($looked, array_map(static fn (LookedHead $kept): ReviewLaneHead => $kept->head, $chosen));
 
-        return $this->takeUnderTheLaneLock($chosen, $backups);
+        return $this->takeUnderTheLaneLock($chosen, $backups, $this->pendingOf($rest), $now->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SECONDS)));
     }
 
     /**
@@ -87,30 +86,32 @@ final readonly class AdmitToReviewLane
         ));
     }
 
+    // Chosen heads are left out, because a chosen head keeps its time even when the lane lock is busy.
     /**
-     * @param list<LookedHead>     $looked
-     * @param list<ReviewLaneHead> $chosen
-     */
-    private function lookAgainLaterAtPending(array $looked, array $chosen): void
-    {
-        $later = $this->clock->now()->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SECONDS));
-
-        foreach ($looked as $head) {
-            if (HeadLook::Pending === $head->look && !in_array($head->head, $chosen, true)) {
-                $this->heads->lookAgainAtWhileUnmarked($head->head, $later);
-            }
-        }
-    }
-
-    /**
-     * @param list<LookedHead> $chosen
-     * @param list<LookedHead> $backups
+     * @param list<LookedHead> $rest
      *
      * @return list<ReviewLaneHead>
      */
-    private function takeUnderTheLaneLock(array $chosen, array $backups): array
+    private function pendingOf(array $rest): array
+    {
+        return array_values(array_map(
+            static fn (LookedHead $looked): ReviewLaneHead => $looked->head,
+            array_filter($rest, static fn (LookedHead $looked): bool => HeadLook::Pending === $looked->look),
+        ));
+    }
+
+    /**
+     * @param list<LookedHead>     $chosen
+     * @param list<LookedHead>     $backups
+     * @param list<ReviewLaneHead> $pending
+     *
+     * @return list<ReviewLaneHead>
+     */
+    private function takeUnderTheLaneLock(array $chosen, array $backups, array $pending, DateTimeImmutable $later): array
     {
         if ([] === $chosen) {
+            $this->heads->lookAgainAtAllWhileUnmarked($pending, $later);
+
             return [];
         }
 
@@ -118,12 +119,14 @@ final readonly class AdmitToReviewLane
 
         // Tried without waiting, because a turn has a time budget and a chosen head left alone stays due for the next turn.
         if (!$lock->acquire(false)) {
+            $this->heads->lookAgainAtAllWhileUnmarked($pending, $later);
+
             return [];
         }
 
         try {
-            // Taken by id and by the CI each was chosen on, because a turn that chose the same head, a push that replaced it, or a newer look may have come first; the backups fill the slots such a head leaves.
-            return $this->heads->takeAllForReview($chosen, $backups);
+            // Taken by id and by the CI each was chosen on, because a turn that chose the same head, a push that replaced it, or a newer look may have come first; the backups fill the slots such a head leaves, and the pending heads are postponed in the same transaction only once it is known which of them stay.
+            return $this->heads->takeAllForReview($chosen, $backups, $pending, $later);
         } finally {
             $lock->release();
         }

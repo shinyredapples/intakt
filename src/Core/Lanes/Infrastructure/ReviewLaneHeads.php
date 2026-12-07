@@ -150,16 +150,27 @@ final readonly class ReviewLaneHeads
         );
     }
 
-    // All or none: one removal failing puts back the heads removed before it. A head whose CI a newer look changed since it was looked at stays queued and is left out: a finished head must still be finished, a pending one must still be unmarked. Each such head leaves a slot that the next candidates fill, in order, in the same transaction.
     /**
-     * @param list<LookedHead> $chosen
-     * @param list<LookedHead> $candidates
+     * @param list<ReviewLaneHead> $read
+     */
+    public function lookAgainAtAllWhileUnmarked(array $read, DateTimeImmutable $at): void
+    {
+        foreach ($read as $head) {
+            $this->lookAgainAtWhileUnmarked($head, $at);
+        }
+    }
+
+    // All or none: one removal or postponement failing puts back the heads removed before it. A head whose CI a newer look changed since it was looked at stays queued and is left out: a finished head must still be finished, a pending one must still be unmarked. Each such head leaves a slot that the next candidates fill, in order, in the same transaction; only the pending heads still queued after that are postponed, so a candidate that fills a slot is never written to first.
+    /**
+     * @param list<LookedHead>     $chosen
+     * @param list<LookedHead>     $candidates
+     * @param list<ReviewLaneHead> $pending
      *
      * @return list<ReviewLaneHead>
      */
-    public function takeAllForReview(array $chosen, array $candidates = []): array
+    public function takeAllForReview(array $chosen, array $candidates, array $pending, DateTimeImmutable $lookAgainAt): array
     {
-        return $this->connection()->transactional(function () use ($chosen, $candidates): array {
+        return $this->connection()->transactional(function () use ($chosen, $candidates, $pending, $lookAgainAt): array {
             $taken = [];
             foreach ([...$chosen, ...$candidates] as $looked) {
                 if (count($taken) === count($chosen)) {
@@ -170,6 +181,8 @@ final readonly class ReviewLaneHeads
                     $taken[] = $looked->head;
                 }
             }
+
+            $this->lookAgainAtAllWhileUnmarked(array_values(array_filter($pending, static fn (ReviewLaneHead $head): bool => !in_array($head, $taken, true))), $lookAgainAt);
 
             return $taken;
         });
