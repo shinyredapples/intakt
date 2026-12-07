@@ -133,7 +133,7 @@ Plan task T21, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
   - Also: a return to an earlier board whose entry the pool could not delete is held back 59 seconds after that entry was written and pushed after 60, and an unchanged board is pushed again once its entry has expired.
   - `LiveBoardHeadlineOnSqliteTest` reads the board from a `DoctrineLedger` on SQLite and counts the posts to a `MockHttpClient` hub: one for two triggers over an unchanged ledger, two when a reviewer started between them. A board without live updates shows the current line and no stream source.
   - `JudgeRoundTest` (round state, a reviewer message delivered again after the judge).
-  - On a running instance, the step "read the judged content without a reload" of `tests/Journeys/LiveReviewProgressJourneyTest.php` applies the round's recorded updates to the review page opened before the judge (`tests/Journeys/Support/StreamedPage`) and reads there the judge's call, the findings, the round's tokens and the header totals a fresh load shows, with no text asking for a reload ([Journeys](journeys.md)).
+  - On a running instance, the step "read the judged content without a reload" of `tests/Journeys/LiveReviewProgressJourneyTest.php` applies the round's recorded updates to the review page opened before the judge (`tests/Journeys/Support/StreamedPage`) and reads there the judge's call, the findings, the round's tokens and the header totals a fresh load shows, with no shown text asking for a reload ([Journeys](journeys.md)).
 
 ### Behind a reverse proxy
 
