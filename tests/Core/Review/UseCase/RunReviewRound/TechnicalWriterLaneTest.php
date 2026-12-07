@@ -133,11 +133,11 @@ final class TechnicalWriterLaneTest extends KernelTestCase
      */
     public static function repeatsThatDropTheOwnerRouting(): iterable
     {
-        yield 'no proposal marker, builder' => ['SOLID', FixableBy::Builder];
+        yield 'no proposal marker, developer' => ['SOLID', FixableBy::Developer];
         yield 'no proposal marker, owner' => ['SOLID', FixableBy::Owner];
-        yield 'no requirement, builder' => [null, FixableBy::Builder];
+        yield 'no requirement, developer' => [null, FixableBy::Developer];
         yield 'proposal marker kept, owner' => ['Proposal: user guide structure', FixableBy::Owner];
-        yield 'proposal marker kept, builder' => ['Proposal: user guide structure', FixableBy::Builder];
+        yield 'proposal marker kept, developer' => ['Proposal: user guide structure', FixableBy::Developer];
     }
 
     #[DataProvider('repeatsThatDropTheOwnerRouting')]

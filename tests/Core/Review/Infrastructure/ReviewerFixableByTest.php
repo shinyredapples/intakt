@@ -33,7 +33,7 @@ final class ReviewerFixableByTest extends KernelTestCase
     public function testAReviewerAnswerNamingTheOldBuilderNameIsRefused(): void
     {
         $this->expectException(VerdictUnreadable::class);
-        $this->expectExceptionMessageMatches('/"builder" is no longer accepted in an answer/');
+        $this->expectExceptionMessageMatches('/must be one of the following values: "developer", "owner"/');
 
         $this->verdictOf('builder');
     }

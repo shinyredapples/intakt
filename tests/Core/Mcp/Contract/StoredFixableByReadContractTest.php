@@ -54,16 +54,16 @@ final class StoredFixableByReadContractTest extends KernelTestCase
             $fixture->deliver($message, new VerdictPerRole(['Look at part 1.' => $verdict, 'Look at part 2.' => $verdict]));
         }
 
-        $this->storeTheSecondRowWithTheNewName();
+        $this->storeTheFirstRowWithTheOldName();
         $this->client = new McpServerClient($kernel);
         $this->client->initialize('2025-11-25');
     }
 
-    // Written by hand because nothing in this release writes the new name yet, and a later release will.
-    private function storeTheSecondRowWithTheNewName(): void
+    // Written by hand because every write now says developer, so the row an earlier release wrote has to be made.
+    private function storeTheFirstRowWithTheOldName(): void
     {
         $this->connection()->executeStatement(
-            "UPDATE round_reviewer SET verdict = REPLACE(verdict, '\"fixable_by\":\"builder\"', '\"fixable_by\":\"developer\"') WHERE round_id = :round AND panel_position = 1",
+            "UPDATE round_reviewer SET verdict = REPLACE(verdict, '\"fixable_by\":\"developer\"', '\"fixable_by\":\"builder\"') WHERE round_id = :round AND panel_position = 0",
             ['round' => $this->roundId],
             ['round' => UuidType::NAME],
         );
