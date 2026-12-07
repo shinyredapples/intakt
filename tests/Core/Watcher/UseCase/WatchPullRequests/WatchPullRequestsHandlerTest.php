@@ -319,6 +319,36 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame([str_repeat(self::RED, 40)], $this->entities->getConnection()->fetchFirstColumn("SELECT head FROM review_lane_head WHERE project = 'alpha' AND change_id = '1'"));
     }
 
+    public function testAPushBackToTheLastAcknowledgedHeadIsQueuedAfterAnInterruptionLeftTheNewerHeadInTheReviewLane(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $lane = new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger);
+        $queue = self::createStub(ReviewLaneQueue::class);
+        $queue->method('queue')->willReturnCallback(static function (string $project, ChangeId $change, CommitId $head) use ($lane): void {
+            $lane->queue($project, $change, $head);
+
+            throw new Error('interrupted after the queue write');
+        });
+        $this->reviewLane = $queue;
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('1', self::RED, '2026-11-02T10:00:30Z'));
+
+        try {
+            $this->tick();
+            self::fail('The interruption must reach the caller.');
+        } catch (Error $failure) {
+            self::assertSame('interrupted after the queue write', $failure->getMessage());
+        }
+
+        $this->reviewLane = null;
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T10:01:00Z'));
+        $this->tick();
+
+        self::assertSame([str_repeat(self::PENDING, 40)], $this->entities->getConnection()->fetchFirstColumn("SELECT head FROM review_lane_head WHERE project = 'alpha' AND change_id = '1'"));
+    }
+
     public function testAFailedQueueWriteLeavesTheOpenPullRequestToTheStatusPass(): void
     {
         $this->startRoundOnGreenHead();

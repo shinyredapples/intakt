@@ -49,6 +49,11 @@ final class SeenChange
 
     public function see(OpenChange $open): void
     {
+        // A new head drops the acknowledgement, because the lane may hold a head between the acknowledged one and this one, and a push back to the acknowledged head must still replace it.
+        if ($this->head !== $open->head->hash) {
+            $this->queuedHead = null;
+        }
+
         $this->head = $open->head->hash;
         $this->updatedAt = $this->momentOf($open);
     }
