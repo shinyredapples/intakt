@@ -23,6 +23,10 @@ Plan task T40, part 2. `Contract/StartGuard::decide(Account, int $callsRunning):
 - The ceilings of the removed shadow mode are gone (issue #1477, part 2 of #1433): the tree has no `shadow_ceilings` key, so a file that still sets `budget.shadow_ceilings` is refused as an unknown key and stops the boot (see [Mode per project](capability-tiers.md#mode-per-project)).
 - Tests: `tests/Core/Budget/Domain/CeilingStartGuardTest.php` (one rule per test on a `MockClock`, with `tests/Core/Budget/ReadingsInMemory.php`), `tests/Core/Budget/ScriptedDayTest.php` (`persistence` group: a day of readings in `DoctrineMeasuredUse` and the decision at each step), `tests/Core/Budget/Infrastructure/BudgetConfigurationTest.php` (among others, a ceiling outside 1 to 100 is refused), and cases in `tests/Application/ProjectTiersTest.php` (the file's ceilings and prices reach their parameters; a `shadow_ceilings` section stops the boot).
 
+### Expiring room
+
+Issue #4461. `Contract/ExpiringRoom::inTypicalBuilds(): ?float` answers the pool's expiring room counted in typical builds, or null when it is unknown; the build lane asks it at a project's in-flight limit ([The build lane](lanes.md#in-flight-limit)). Its only implementation, `Infrastructure/UnmeasuredExpiringRoom`, answers null: no build's share of an account's week is recorded, and `DoctrineMeasuredUse` keeps only the latest reading of a window, so no rate of use is measured. Test: `tests/Core/Budget/Infrastructure/UnmeasuredExpiringRoomTest.php`.
+
 ### Cooldowns, shared holds and outage notices
 
 Plan task T40, part 3 (design: [Budget and model planner](../design/05-architecture/06-budget-and-model-planner.md), [Owner controls](../design/05-architecture/13-dashboard.md#controls)). `Contract/Holds` keeps what holds work back besides measured use; `Infrastructure/DoctrineHolds` is its alias.

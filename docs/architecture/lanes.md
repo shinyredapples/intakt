@@ -8,7 +8,7 @@ A queue worker asks those projects for their next task and gives a free slot to 
 
 Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. A fill leaves its slot free while the heads with finished, green CI in the review lane fill the review cap (`intakt.lanes.review_cap`, 2 by default).
 
-A project's new tasks wait while its open pull requests reach its in-flight limit (`heads_in_flight`, its build slots when unset, 0 for off); reworks and merges of main still start.
+A project's new tasks wait while its open pull requests reach its in-flight limit (`heads_in_flight`, its build slots when unset, 0 for off), unless the pool's expiring room lifts it, which it never does yet because that room is not measured; reworks and merges of main still start.
 
 The review lane keeps pushed heads in a queue, one per change; a head whose CI is pending stays there with a time to look again and holds nothing. Nothing queues heads or admits them to review yet ([The review lane's queue](#the-review-lanes-queue)).
 
@@ -189,9 +189,17 @@ At the limit, or with a count of null, a project whose limit is above 0 offers n
 
 The count is read before the admission lock, not under it: a start does not open a pull request, so no claim changes the count, and a forge read would hold every other slot's admission.
 
-**The reason.** Each count read is appended to the ledger as `heads_in_flight_counted` (project, open, limit, `held`), and a hold is logged at `info` ("No new task of project {project} starts: ..."); a count of null is not recorded. GitHub's work source logs a failed forge read as a warning at any limit, 0 included; the hold on a null count is logged as a warning only when the limit is above 0. A refused append is only logged.
+**Expiring room.** At the limit, the check asks the Budget contract `ExpiringRoom::inTypicalBuilds()` for the pool's expiring room (issue #4461, decision 3). `HeadsInFlightLimit::isLiftedBy(room, open, freshBuildsRunning)` lifts the limit while the room is above one typical build for each build already past the limit, plus one. A null room, or a count of null, lifts nothing. Only this limit is lifted: the review cap and the owner's holds are decided before a task reaches it.
 
-`LedgerOpenPullRequestCounts::of()` (behind `Contract\OpenPullRequestCounts`) returns `Contract\OpenPullRequests`: the limit configured now with the newest recorded count, so the project page shows "N of M open pull requests" (": new tasks wait" when held) without a forge read, "not counted yet" before a fill counted, and "no limit" at 0.
+The builds past the limit are the open pull requests above it plus the fresh builds the project runs in other slots (`BuildSlots::freshBuildsBeside()`, branches named `issue/`), because a running fresh build opens a pull request later.
+
+The walk's answer is asked again inside the claim's transaction, after the admission lock and the slot's own claim (`HeadsInFlightCheck::admitsUnderTheLock()`), against the newest recorded count: two walks that both saw room for one build cannot both start past the limit. A refusal there is `Claim::AtTheLimit`, which rolls the claim back and leaves the slot to the next project.
+
+Today the only implementation, `Budget\Infrastructure\UnmeasuredExpiringRoom`, answers null: Intakt records no build's share of an account's week and keeps only the latest reading of a window, so the room is unknown and the limit always holds.
+
+**The reason.** Each count read is appended to the ledger as `heads_in_flight_counted` (project, open, limit, `held`), and a hold is logged at `info` ("No new task of project {project} starts: ..."); a count of null is not recorded. A start on expiring room appends the count again inside the claim's transaction with `started_on_expiring_room` set, and the walk logs it at `info` ("Expiring room lets a new task of project {project} start: ..."). GitHub's work source logs a failed forge read as a warning at any limit, 0 included; the hold on a null count is logged as a warning only when the limit is above 0. A refused append is only logged.
+
+`LedgerOpenPullRequestCounts::of()` (behind `Contract\OpenPullRequestCounts`) returns `Contract\OpenPullRequests`: the limit configured now with the newest recorded count, so the project page shows "N of M open pull requests" (": new tasks wait" when held, ": expiring room started a new task past the limit" when the newest count carries `started_on_expiring_room`) without a forge read, "not counted yet" before a fill counted, and "no limit" at 0.
 
 ## Tests
 
@@ -204,6 +212,8 @@ The count is read before the admission lock, not under it: a start does not open
 The in-flight limit, in forced order on SQLite (`tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotAtTheHeadsInFlightLimitTest.php`): at the limit a free slot with only new tasks starts nothing and records the limit as the reason; a rework and a merge of main still start; 0 starts new tasks at any count, an unreadable one included, and records each count read; unset equals the build slots; an unreadable count holds new tasks; a held project leaves the slot to another.
 
 The same file shows that a pull request opened while a later project is counted holds the earlier project's new task.
+
+Expiring room, in the same file: at the limit a new task starts with room above one typical build (`testAtTheLimitWithExpiringRoomAboveOneTypicalBuildANewTaskStarts`) and not with one (`testAtTheLimitWithExpiringRoomOfOneTypicalBuildNoNewTaskStarts`), an unknown room or an unreadable count holds it, a second fresh build needs room above two, and a build started past the limit during another slot's walk holds that slot's new task at its claim (`testABuildStartedPastTheLimitDuringAnotherSlotsWalkHoldsThatSlotsNewTaskAtItsClaim`). A full review cap never asks for the room (`FillBuildSlotReviewCapTest`); the threshold's boundaries are in `tests/Core/Lanes/Domain/HeadsInFlightLimitTest.php`.
 
 A negative or non-whole limit stops the boot (`tests/Core/Lanes/Infrastructure/HeadsInFlightConfigurationTest.php`, `tests/Application/ProjectTiersTest.php`).
 
