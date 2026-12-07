@@ -442,4 +442,4 @@ Tests, on SQLite:
   `testAPushBackToTheLastAcknowledgedHeadIsQueuedAfterAnInterruptionLeftTheNewerHeadInTheReviewLane` (interruption after the write, then a push back),
   `testTheNextTickQueuesTheLatestHeadAgainAfterTheReviewLaneCouldNotTakeIt` (failed write), `testAFailedQueueWriteLeavesTheOpenPullRequestToTheStatusPass`,
   and `testARefusedAcknowledgementOfOneHeadIsLoggedAndTheHeadsAfterItAreStillQueued` (the next head is queued and its `queued_head` stored).
-- `tests/Core/Watcher/UseCase/FindChangedPullRequests/FindChangedPullRequestsTest.php::testAnAcknowledgementIsSeenAtOnceAndALaterFlushOfItsWorkerNeverAcknowledgesANewerListing`: after pushes A, B, A listed by two workers, a later flush of the worker that acknowledged A leaves the newest listing's A unqueued.
+- `tests/Core/Watcher/UseCase/FindChangedPullRequests/FindChangedPullRequestsTest.php::testAnAcknowledgementIsSeenAtOnceAndALaterFlushOfItsWorkerNeverAcknowledgesANewerListing`: after pushes A, B, A listed and queued by two workers, a later flush of the worker that acknowledged A leaves B in the lane and the newest listing's A unqueued.
