@@ -6,7 +6,7 @@ While the network is offline, the start gate answers `offline` to a new review r
 
 An outage is a wait: it counts no failure, grows no back-off and asks no one. The first passing check of a five-second poll resumes each interrupted step (#4451).
 
-Today only a reviewer's review is classified this way; the builder's steps come with later parts of #1284.
+Only a reviewer's review is classified this way; the builder's steps come later (#1284).
 
 ## Starts wait while offline
 
