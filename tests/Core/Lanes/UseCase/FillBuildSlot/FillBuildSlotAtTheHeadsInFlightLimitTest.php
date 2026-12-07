@@ -34,8 +34,12 @@ use Intakt\Core\Lanes\UseCase\FillBuildSlot\HeadsInFlightCheck;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\NewTasks;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Walk;
+use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
@@ -79,11 +83,12 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[UsesClass(LaneTaskTransition::class)]
 #[UsesClass(LaneTaskStateMachine::class)]
 #[UsesClass(LaneTaskMarkingStore::class)]
+#[UsesClass(DoctrineLedger::class)]
 final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
 {
     private const string WEDNESDAY = '2026-12-02 10:00:00';
 
-    private InMemoryLedger $ledger;
+    private Ledger $ledger;
     private BufferingLogger $logger;
     /** @var list<string> */
     private array $counted = [];
@@ -376,6 +381,34 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         self::assertSame([false], array_map(static fn (BuildSlot $slot): bool => $slot->startedOnExpiringRoom(), $this->manager()->getRepository(BuildSlot::class)->findBy([], ['number' => 'ASC'])));
     }
 
+    // On the install's own ledger, which shares the claim's entity manager, because a lift recorded inside a rolled-back claim would stay there and fail the ledger's next append.
+    public function testAClaimRolledBackAsOutrankedLeavesNoLiftOnTheInstallLedgerAndItsNextAppendSucceeds(): void
+    {
+        $registry = self::getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $registry);
+        $this->ledger = new DoctrineLedger($registry, new MockClock(self::WEDNESDAY.' UTC'));
+        $this->room = 1.5;
+        $this->shares = ['alpha' => 60, 'beta' => 40];
+        $plain = $this->source(['alpha' => [$this->fresh(7)], 'beta' => [$this->fresh(8)]], ['alpha' => 2, 'beta' => 0]);
+        $startedElsewhere = false;
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static fn (string $project, WorkerState $worker, PassedOverTasks $passedOver): WorkPick => $plain->nextWork($project, $worker, $passedOver));
+        $source->method('openPullRequestCount')->willReturnCallback(function (string $project) use ($plain, &$startedElsewhere): ?int {
+            if ('beta' === $project && !$startedElsewhere) {
+                $startedElsewhere = true;
+                new BuildStarts($this->manager())->record('alpha', new MockClock(self::WEDNESDAY.' UTC')->now());
+            }
+
+            return $plain->openPullRequestCount($project);
+        });
+
+        $this->fill(1, $source, ['alpha' => 2, 'beta' => 2]);
+
+        self::assertEquals([8], $this->heldBySlots());
+        self::assertSame([], array_filter($this->recordedCounts('alpha'), static fn (string $counted): bool => str_contains($counted, 'started_on_expiring_room')));
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, '{"project":"alpha","open":2,"limit":2,"held":true}'))->succeeded());
+    }
+
     // Slot 1 starts on the room while slot 2 counts, and the ledger keeps no count, so only the claim's own check under the lock can hold slot 2.
     public function testACountTheLedgerRefusedDoesNotLetASecondClaimSpendTheSameRoom(): void
     {
@@ -409,6 +442,17 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
 
         self::assertEquals([7], $this->heldBySlots());
         self::assertTrue($this->counts(['demo' => 2], 2)->of('demo')->startedOnExpiringRoom);
+    }
+
+    public function testTheNoticeOfTheBuildExpiringRoomStartedEndsWithTheNextCountAfterThatBuildEnds(): void
+    {
+        $this->room = 1.5;
+        $this->fill(1, $this->source(['demo' => [$this->fresh(7)]], ['demo' => 2]), ['demo' => 2]);
+        new BuildSlots($this->connection())->release(1, 'demo', 7);
+
+        $this->fill(1, $this->source(['demo' => []], ['demo' => 2]), ['demo' => 2]);
+
+        self::assertFalse($this->counts(['demo' => 2], 2)->of('demo')->startedOnExpiringRoom);
     }
 
     public function testAtTheLimitWithExpiringRoomOfOneTypicalBuildNoNewTaskStarts(): void
