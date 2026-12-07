@@ -1518,13 +1518,15 @@ projects:
 
 A `review_job` section without an `image` stops Intakt from starting. A review job runs one reviewer on Claude Code (it may reach `api.anthropic.com` only) or Codex (`chatgpt.com` only), with 4 GiB of memory, 2 CPUs and at most 30 minutes.
 
-A job gets less when the reviewer's hour has less left, minus 5 minutes to set the job up, and no second job starts once only those 5 minutes are left. Intakt starts review jobs only for Claude Code reviewers so far; a reviewer on another provider, Codex included, reviews inside Intakt.
+A job gets less when the reviewer's hour has less left, minus 5 minutes to set the job up, and no second job starts once only those 5 minutes are left. Intakt starts review jobs for Claude Code and Codex reviewers; a reviewer on an API key reviews inside Intakt.
 
-The job gets a read-only copy of the login of the Claude Code account it runs on (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable) and of no other account; Intakt removes that token from what the job hands back.
+A Codex reviewer in a review job reads no files: it is given the diff of the change in its prompt and answers with a `cited` list of the lines it read, each as a file and a line number. Its `approve` (or `changes` with only P3 findings) counts only when one cited line, or the file and line of one of its findings, is a line the diff adds. Otherwise its verdict becomes `blocked` with the reason that it cited no line the change adds.
 
-Reviews use review jobs only when you set `INTAKT_CONTAINER_ENGINE=docker` (in `.env.local`, for the Docker Engine at `/var/run/docker.sock`). Each Claude Code reviewer then gets a fresh clone of exactly the commit under review, holding no other commit, mounted read-only into its job. The job's answer is read and checked like any reviewer's answer, and the clone is deleted when the job ends.
+The job gets a read-only copy of the login of the account it runs on, and of no other account: for Claude Code its token (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable), for Codex its login file. Intakt removes that login from what the job hands back.
 
-With a container engine set, a Claude Code reviewer of a project without an image, or whose job fails, is recorded as failed.
+Reviews use review jobs only when you set `INTAKT_CONTAINER_ENGINE=docker` (in `.env.local`, for the Docker Engine at `/var/run/docker.sock`). Each Claude Code or Codex reviewer then gets a fresh clone of exactly the commit under review, holding no other commit, mounted read-only into its job. The job's answer is read and checked like any reviewer's answer, and the clone is deleted when the job ends.
+
+With a container engine set, a Claude Code or Codex reviewer of a project without an image, or whose job fails, is recorded as failed.
 
 A job that runs out of time or memory, or whose tool exits with an error, fails its reviewer at once with a short fixed reason, also while the network is out, and is not tried again. A rate limit or a quota that ends a job counts the same, because waiting for a cooled-down account applies only to reviewers inside Intakt for now.
 

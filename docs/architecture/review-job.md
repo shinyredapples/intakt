@@ -2,7 +2,7 @@
 
 Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (#1862, part 2 of #1840; design: [overview](../design/05-architecture/01-overview.md), [reviews](../design/05-architecture/07-reviews.md)). A review job runs one reviewer in a [job container](job-containers.md) built from [the review job image](job-images.md#the-review-job-image), against a read-only checkout of the exact head, reaching only its vendor through the job's proxy ([Egress](job-containers.md#egress)).
 
-`ReviewerInJob` runs `ReviewJob` on a clone of the head of its own (#2017, part A of #2012). The vendor sends it each `claude_code` reviewer on an install whose `INTAKT_CONTAINER_ENGINE` names an engine. The clone is removed after the job; a removal that fails leaves the clone in place and keeps the job's result and the usage it reported. Every other reviewer, and every reviewer of an install without an engine, reviews in the app's own process.
+`ReviewerInJob` runs `ReviewJob` on a clone of the head of its own (#2017, part A of #2012). The vendor sends it each `claude_code` and `codex` reviewer (#3401) on an install whose `INTAKT_CONTAINER_ENGINE` names an engine. The clone is removed after the job; a removal that fails leaves the clone in place and keeps the job's result and the usage it reported. Every other reviewer, and every reviewer of an install without an engine, reviews in the app's own process.
 
 [Where a reviewer runs](review-flow.md#where-a-reviewer-runs) compares the two paths.
 
@@ -12,7 +12,7 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 - **Stage:** a failure says whether it came before or after the CLI. Anything that shows the CLI (its start or exit line, or an answer) counts as after; so does an output that cannot be read.
 - **Usage:** a failure after the CLI carries what the events report, so the call can be settled.
 - **Reads:** `readFiles` comes from the CLI's own events, never from the model's text.
-- **Codex:** `ReviewerInJob` runs a `codex` reviewer when called directly, but no install routes one to it yet (#3401).
+- **Proof of reading:** a `claude_code` job's approval needs a confirmed read of a file of the head; a `codex` job, which has no file tool, needs a cited line that the diff in its prompt adds (#3401).
 
 ## The job
 
@@ -20,7 +20,9 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 
 The request (`Core/Review/Contract/ReviewJobRequest`) holds the project, the checkout's path, the head, the reviewer's role name, the resolved model (`ResolvedModel`: provider and model), the job's time limit (`ReviewJobRequest::$seconds`, step 5) and the prompt text, which is passed as it is, so its untrusted parts are fenced by whoever writes it.
 
-`ReviewerInJob` runs a `codex` reviewer when it is called directly (#4488), but no install routes one to it: `SymfonyAiVendor::ROUTED_TO_JOBS` holds `claude_code` alone until #3401 adds the rule that lets a Codex job approve. The job's Codex has its shell off, so it reads no file; it gets the diff of the change, fenced, in its prompt (`ReviewerPrompt::messagesFor()`). Its events show no read, so each of its approvals would stay `Verdict::unreadApproval()`.
+`ReviewerInJob` runs a `codex` reviewer (#4488), and `SymfonyAiVendor::ROUTED_TO_JOBS` routes one to it (#3401). The job's Codex has its shell off, so it reads no file; it gets the diff of the change, fenced, in its prompt (`ReviewerPrompt::messagesFor()`). Its events show no read, so its prompt ends with the schema of `ReviewerAnswer\CitingVerdict` instead of the plain verdict's: the same fields plus `cited`, a list of `{file, line}` places of the change it read.
+
+`ReviewerInJob` reads a `codex` answer in that form only (an answer without `cited`, or with a line below 1, is unreadable) and sets `JobVerdict::$citedAChangedLine` when a cited place or a finding's `file` and `line` is a line the diff in the prompt adds (`DiffAddedLines`); a context line does not count. `SymfonyAiVendor::jobReadOrRefused()` counts a `codex` job's approval only then, and otherwise turns it into `Verdict::uncitedApproval()`: an unread approval with the reason that it cited no added line. A `claude_code` job keeps the plain form and its proof, the confirmed read.
 
 The job holds one credential: the login token its request carries (`ReviewJobRequest::$login`), never another account's. `AccountLogins::claudeCode()` or `AccountLogins::codex()` gives `ReviewerInJob` the account the call runs on, which `LoginPick` chooses by the same ranking by measured room and cooldowns for both providers.
 
@@ -136,13 +138,17 @@ What the CLI itself writes to its errors stays in the raw log, of which `ReviewJ
 
 ## Open
 
-How a `codex` job's `approve` can count, though its events show no read, is #3401's, which then adds `codex` to `ROUTED_TO_JOBS`. These are decided by the runner's issue (part 2 of #1650), not here: whether `--setting-sources ''` keeps a `CLAUDE.md` or `.claude/` folder of the head out of Claude Code's prompt; how far Claude Code's `Read` tool reaches outside the checkout; and the statement that the review image is built from main's tree, not from the head under review.
+These are decided by the runner's issue (part 2 of #1650), not here: whether `--setting-sources ''` keeps a `CLAUDE.md` or `.claude/` folder of the head out of Claude Code's prompt; how far Claude Code's `Read` tool reaches outside the checkout; and the statement that the review image is built from main's tree, not from the head under review.
 
 ## Tests
 
 `tests/Core/Review/ReviewScriptTest.php` runs the real `docker/job/review.sh` with `sh -c` on a temporary clone made read-only by removing every write permission bit (skipped for the superuser, who ignores them), with scripted `claude` and `codex` on the path. It covers the CLI's arguments, folder, input and answer for each provider (the Codex features compared with `IsolatedCodexCli`'s list), each refusal above with the CLI not running, a stand-in `git` reporting 2.39.5, 1.50.0 or no version (refused) and 2.40.0 or 3.0.1 (allowed), a writable tracked file and a writable folder inside a read-only checkout, a link to a read-only checkout holding a writable tracked file, `* ident` in `info/attributes`, carriage returns under `* text eol=lf` in `$XDG_CONFIG_HOME/git/attributes` and a changed `$Id: ... $` under `* ident` in `$HOME/.config/git/attributes`, executable `post-index-change` and `post-checkout` hooks in `.git/hooks` that never run (the review allowed), a changed `$Id: ... $` under the head's own `* ident` and carriage returns under its own `eol=lf` (an unchanged checkout under `eol=lf` allowed, one under `* ident` refused), a replace ref for the head pointing at a commit whose tree matches a changed checkout, `*` in `info/exclude` with a planted untracked file, a planted self-ignoring `.gitignore`, a `skip-worktree` flag hiding a change, a head with a submodule (an unchanged clone allowed, also with a space and a non-ASCII letter in the submodule's path; refused: a repository planted in the submodule folder, whose fsmonitor command never runs, a planted file, a link in place of the folder, a missing folder, and a path git quotes), an fsmonitor whose command never runs, exported git variables that do not reach git, and the CLI's environment without `GIT_*` variables (but the three settings), `NODE_OPTIONS` or a proxy bypass.
 
-`tests/Core/Review/Infrastructure/ReviewerInJobTest.php` also runs a scripted `codex` through the real script for a `codex` reviewer called directly: its command, the account's login in its `CODEX_HOME` and not in its arguments, the account and usage handed on, an `approve` with no read, and the fenced diff in its prompt.
+`tests/Core/Review/Infrastructure/ReviewerInJobTest.php` also runs a scripted `codex` through the real script for a `codex` reviewer: its command, the account's login in its `CODEX_HOME` and not in its arguments, the account and usage handed on, an `approve` with no read, and the fenced diff and the citing schema in its prompt.
+
+For the citation it covers a cited added line (counted), a cited context line or none (not counted), and an answer without `cited` or with line 0 (unreadable). A `claude_code` job's prompt keeps the plain schema, and its answer with `cited` is unreadable. `CitingVerdictTest` covers the citation check itself.
+
+`tests/Plugin/SymfonyAiVendor/JobReviewVendorTest.php` covers each kind's proof: a `codex` approval with a cited line counts, one without is `Verdict::uncitedApproval()` also after a read, and a `claude_code` approval with only a citation stays `Verdict::unreadApproval()`. It also covers the routing: with a job a `codex` reviewer runs in it, without one in the app's own process.
 
 `EnvironmentAccountLoginsOfCodexTest` covers the pick and hand-over of a Codex login, `CodexLoginsTest` that the job gets the contents written under the lock though the call home changes afterwards. `CodexCliAccountErrorsTest` covers a spent plan, which waits for the plan's reset, and a lost login, which takes the account out.
 
