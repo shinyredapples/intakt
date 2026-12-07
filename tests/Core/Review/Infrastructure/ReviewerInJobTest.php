@@ -229,7 +229,7 @@ final class ReviewerInJobTest extends TestCase
         self::assertSame([300, 40], [$answer->usage[0]->getPromptTokens(), $answer->usage[0]->getCompletionTokens()]);
     }
 
-    // The job's Codex has no tool that reads a file, so its events show no read and only a cited added line can count its approval (#3401).
+    // The job's Codex has no tool that reads a file, so its events show no read and only a cited changed line can count its approval (#3401).
     public function testACodexJobsApprovalIsReadButShowsNoReadOfTheCheckout(): void
     {
         $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"));
@@ -272,6 +272,62 @@ final class ReviewerInJobTest extends TestCase
         $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"));
 
         self::assertFalse($answer->citedAChangedLine);
+    }
+
+    // A change that only deletes has no added line, so the removed line it cites counts at its place in the old file.
+    public function testACodexJobThatCitesTheLineADeletionOnlyDiffRemovesReportsTheCitation(): void
+    {
+        $diff = "diff --git a/src/Cart.php b/src/Cart.php\n--- a/src/Cart.php\n+++ b/src/Cart.php\n@@ -1,3 +1,2 @@\n <?php\n-echo 'obsolete';\n return 1;\n";
+        $request = $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', 'Drop the echo.', $diff), [], 1));
+
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexApproveCiting('src/Cart.php', 2)."\n```"), $request);
+
+        self::assertSame(Decision::Approve, $answer->counted($answer->verdict(), Provider::Codex)->verdict);
+    }
+
+    public function testACodexJobsPromptPromisesNoToolThatReadsAFileAndAsksForTheDiffsLines(): void
+    {
+        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"));
+
+        self::assertStringNotContainsString(ReviewerPrompt::READ_TOOLS, $this->seen['prompt']);
+        self::assertStringContainsString('You have no tool that reads a file: judge the change by the diff', $this->seen['prompt']);
+    }
+
+    public function testAClaudeCodeJobsPromptKeepsItsReadTools(): void
+    {
+        $this->jobVerdictOf($this->approving());
+
+        self::assertStringContainsString(ReviewerPrompt::READ_TOOLS.'. Paths are relative to the repository root', $this->seen['prompt']);
+        self::assertStringNotContainsString('You have no tool that reads a file', $this->seen['prompt']);
+    }
+
+    // The three cases of #3401 from the CLI's own answer to the approval the vendor counts, without a stubbed job verdict.
+    public function testACodexJobsAnsweredApprovalThatCitesAnAddedLineCountsAsApproval(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexApproveCiting('src/Cart.php', 2)."\n```"));
+
+        self::assertSame(Decision::Approve, $answer->counted($answer->verdict(), Provider::Codex)->verdict);
+    }
+
+    public function testACodexJobsAnsweredApprovalWithoutACitationStaysAnUncitedApproval(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"));
+
+        self::assertEquals(Verdict::uncitedApproval(), $answer->counted($answer->verdict(), Provider::Codex));
+    }
+
+    public function testAClaudeCodeJobsAnsweredApprovalAfterAConfirmedReadCountsAsApproval(): void
+    {
+        $answer = $this->jobVerdictOf($this->approving($this->readOf(ReviewJob::CHECKOUT.'/src/Cart.php')));
+
+        self::assertSame(Decision::Approve, $answer->counted($answer->verdict(), Provider::ClaudeCode)->verdict);
+    }
+
+    public function testAClaudeCodeJobsAnsweredApprovalWithoutAReadIsStillAnUnreadApproval(): void
+    {
+        $answer = $this->jobVerdictOf($this->approving());
+
+        self::assertEquals(Verdict::unreadApproval(), $answer->counted($answer->verdict(), Provider::ClaudeCode));
     }
 
     public function testACodexAnswerWithoutItsCitedListIsUnreadable(): void
@@ -372,7 +428,7 @@ final class ReviewerInJobTest extends TestCase
 
     public function testThePromptEndsWithTheSchemaItsAnswerIsReadBy(): void
     {
-        $prompt = new JobPrompt(new ResponseFormatFactory())->textOf(new MessageBag());
+        $prompt = new JobPrompt(new ResponseFormatFactory())->textOf(new MessageBag(), ReviewerAnswer::class);
 
         self::assertStringEndsWith($this->schemaOf(ReviewerAnswer::class), $prompt);
     }
@@ -686,9 +742,9 @@ final class ReviewerInJobTest extends TestCase
         return json_encode(new ResponseFormatFactory()->create($answer)['json_schema']['schema'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
     }
 
-    private function codexJobVerdictOf(JobRunner $runner): JobVerdict
+    private function codexJobVerdictOf(JobRunner $runner, ?ReviewRequest $request = null): JobVerdict
     {
-        return $this->reviewer($runner)->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::Codex, 'gpt-5.5'));
+        return $this->reviewer($runner)->review($request ?? $this->requestIn(ReviewLane::Code),new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::Codex, 'gpt-5.5'));
     }
 
     private function reviewInJob(JobRunner $runner): Verdict

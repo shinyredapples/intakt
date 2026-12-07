@@ -123,7 +123,7 @@ final class JobReviewVendorTest extends TestCase
 
         self::assertEquals(Verdict::uncitedApproval(), $verdict);
         self::assertSame(Verdict::UNREAD_APPROVAL, $verdict->findings[0]->id);
-        self::assertStringContainsString('cited no line the change adds', (string) $verdict->blockedReason());
+        self::assertStringContainsString('cited no line the change adds or removes', (string) $verdict->blockedReason());
     }
 
     // The read is the Claude Code proof; a Codex job is held to its own, so a reported read alone counts nothing.

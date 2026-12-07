@@ -89,9 +89,9 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   Each kind gives its own proof that it read the change, checked by plain code. A `claude_code` job's approval needs its CLI's own events to show a read of a regular file of the head.
 
-  A `codex` job has its shell off and reads no file, so the diff in its prompt, fenced, is all it sees of the change. Its answer form adds a typed `cited` list of file and line places, and its approval counts only when a cited place or a finding's file and line is a line that diff adds; otherwise it is `unread-approval`.
+  A `codex` job has its shell off and reads no file, so the diff in its prompt, fenced, is all it sees of the change. Its answer form adds a typed `cited` list of file and line places, and its approval counts only when a cited place or a finding's file and line is a line that diff adds or removes; otherwise it is `unread-approval`.
 
-  The diff is the one Intakt put in the prompt, never one the model echoes, and nothing is read from the answer's prose. A steered Codex can still cite a real added line without judging it; the citation proves it was shown the change, as a read does, not that it reviewed it well. Of the job's output, only the CLI's own error events, never the reviewer's text, can cool its account down.
+  The diff is the one Intakt put in the prompt, never one the model echoes, and nothing is read from the answer's prose. A steered Codex can still cite a real changed line without judging it; the citation proves it was shown the change, as a read does, not that it reviewed it well. Of the job's output, only the CLI's own error events, never the reviewer's text, can cool its account down.
 
   Claude Code reads the clone with its own `Read`, `Grep` and `Glob` tools and gets no review server, so what it reads is neither fenced nor cut by Intakt: the container is the boundary, and the prompt says that every file in the checkout is untrusted data.
 

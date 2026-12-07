@@ -32,6 +32,9 @@ final readonly class ReviewerPrompt
     // Both lanes, because a reviewer that runs in a job with a shell could run the whole check, which the head's own check already ran.
     public const string CHECKS = 'Never run the whole check or the whole test runner. When Intakt builds the head, its check job checks it before the push and CI runs the whole check on the pushed head; a local change is checked by its author. To prove a finding you may run a probe you wrote or a single test file, when your tools can run commands. When a check names a report file, read that file; never pipe a check through tail, head or grep, and never run a check again only because of a commit.';
 
+    // Public, because a review job without a file tool replaces the sentence it starts.
+    public const string READ_TOOLS = 'You have read-only tools at the exact head under review to read a file, list a directory and search the files';
+
     // The rule names are the headings of docs/design/02-principles.md#how-code-reads, so a finding can cite them as its requirement.
     public const string INSTRUCTIONS = <<<'TEXT'
         You review one change to a code base. You answer with a verdict: approve or changes. A problem that must stop the change is a finding with severity P1, never a verdict of its own.
@@ -42,8 +45,8 @@ final readonly class ReviewerPrompt
 
         A text that is too long is cut. A note from Intakt after the fence says how many bytes were left out; read what you need with your tools. Intakt refuses an approval of a review in which a text was cut, so report every finding you have.
 
-        Read the code before you judge it. You have read-only tools at the exact head under review to read a file, list a directory and search the files. Paths are relative to the repository root; a path outside it is refused. Cite only what you read.
-        TEXT."\n\n".self::CHECKS."\n\n".<<<'TEXT'
+        Read the code before you judge it.
+        TEXT.' '.self::READ_TOOLS.'. Paths are relative to the repository root; a path outside it is refused. Cite only what you read.'."\n\n".self::CHECKS."\n\n".<<<'TEXT'
         Check the change against the rules of how code reads. Report a finding for each rule it breaks, and put the name of the rule in the finding's requirement field:
         - Storytelling: an entry method reads as a short story of named steps in domain words, the public method first, then its helpers in the order they are called.
         - SOLID, pragmatically: one reason to change per class; depend on a module's Contract; an interface exists only at a module boundary or when a second implementation exists today, never for a single implementation inside a module; no factories, strategies, abstract base classes or generic frameworks before a second real case needs them.
@@ -65,9 +68,7 @@ final readonly class ReviewerPrompt
         You are given only the docs part of the diff: the changed pages of the user guide, the plain-words guides, the reference and architecture pages and the README. Judge those pages only. Do not judge the code, and do not judge whether the docs are true to the code: the Code reviewers do that.
 
         A text that is too long is cut. A note from Intakt after the fence says how many bytes were left out; read what you need with your tools. Intakt refuses an approval of a review in which a text was cut, so report every finding you have.
-
-        You have read-only tools at the exact head under review to read a file, list a directory and search the files, so you can read a whole page and see where it sits. Paths are relative to the repository root; a path outside it is refused. Cite only what you read. You change no file.
-        TEXT."\n\n".self::CHECKS."\n\n".<<<'TEXT'
+        TEXT."\n\n".self::READ_TOOLS.', so you can read a whole page and see where it sits. Paths are relative to the repository root; a path outside it is refused. Cite only what you read. You change no file.'."\n\n".self::CHECKS."\n\n".<<<'TEXT'
         Check whether a reader can follow each changed page, and report a finding for each rule it breaks, with the name of the rule in the finding's requirement field:
         - Story first: a chapter of the user guide (docs/user/) opens with a short scene, then numbered steps.
         - Plain words: no jargon a newcomer would need explained, in the user guide and the plain-words guides (docs/guide/) above all.

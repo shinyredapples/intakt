@@ -27,7 +27,7 @@ final readonly class CitingVerdict
         public array $resolved,
         public array $follow_ups,
         #[Valid]
-        #[Schema(description: 'Lines of the change you read to reach the verdict, each as the path the diff names and its line number in the changed file. An approval counts only when at least one of them, or a finding\'s file and line, is a line the diff adds.')]
+        #[Schema(description: 'Lines of the change you read to reach the verdict, each as the path the diff names and its line number: in the changed file for a line the diff adds, in the old file for a line it removes. An approval counts only when at least one of them, or a finding\'s file and line, is a line the diff adds or removes.')]
         public array $cited,
     ) {
     }
@@ -39,15 +39,15 @@ final readonly class CitingVerdict
 
     // A finding's place counts too, because it is the same typed file and line; a line only near the change does not, because the diff shows the reviewer its context lines without them being part of the change.
     /**
-     * @param list<array{string, int}> $added
+     * @param list<array{string, int}> $changed
      */
-    public function citesALineOf(array $added): bool
+    public function citesALineOf(array $changed): bool
     {
         $places = [
             ...array_map(static fn (CitedLine $cited): array => [$cited->file, $cited->line], $this->cited),
             ...array_map(static fn (Finding $finding): array => [$finding->file, $finding->line], $this->findings),
         ];
 
-        return array_any($places, static fn (array $place): bool => in_array($place, $added, true));
+        return array_any($places, static fn (array $place): bool => in_array($place, $changed, true));
     }
 }

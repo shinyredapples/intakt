@@ -84,7 +84,7 @@ Inside Intakt, both are connected to the same read-only server as the other revi
 In a review job neither has a review server, so each shows in its own way that it saw the change:
 
 - a Claude reviewer's approval counts only when its tool reports that it read a file of the version under review;
-- a Codex reviewer can read no files, so its approval counts only when it points to at least one line the change adds, by file and line number. Intakt checks that line against the change it showed the reviewer.
+- a Codex reviewer can read no files, so its approval counts only when it points to at least one line the change adds or removes, by file and line number. Intakt checks that line against the change it showed the reviewer.
 
 If one did not show it saw the change that way, it **cannot vouch for a change**:
 

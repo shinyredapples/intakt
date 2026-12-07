@@ -42,7 +42,7 @@ final readonly class ReviewerInJob implements JobReviewer
         private ValidatorInterface $validator,
         SerializerInterface $serializer,
         private OpenFindingIds $ids = new OpenFindingIds(),
-        private DiffAddedLines $added = new DiffAddedLines(new DiffPaths()),
+        private DiffAddedLines $changed = new DiffAddedLines(new DiffPaths()),
     ) {
         // The form the job prompt asks for, because the job's CLI cannot hold its answer to a schema.
         $this->text = new VerdictInText($serializer, AnswerForm::ProseAroundBlock);
@@ -135,10 +135,12 @@ final readonly class ReviewerInJob implements JobReviewer
         }
     }
 
-    // Checked against the diff the job's prompt carried, because the model could echo another, and only from the answer's typed places, because its prose decides nothing.
+    // Checked against the diff the job's prompt carried, because the model could echo another, and only from the answer's typed places, because its prose decides nothing; a removed line counts at its old place, because a change that only deletes has no added line to cite.
     private function citesTheChange(ReviewRequest $request, ReviewerAnswer|CitingVerdict|VerdictUnreadable $answer): bool
     {
-        return $answer instanceof CitingVerdict && $answer->citesALineOf($this->added->in($request->brief->change->diff));
+        $diff = $request->brief->change->diff;
+
+        return $answer instanceof CitingVerdict && $answer->citesALineOf([...$this->changed->in($diff), ...$this->changed->removedIn($diff)]);
     }
 
     private function answerIn(ReviewJobRequest $run, ReviewJobAnswer $answer): ReviewerAnswer|CitingVerdict

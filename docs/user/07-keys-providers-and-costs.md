@@ -109,7 +109,7 @@ The page changes nothing itself: each row says how to change it today, or that i
 
 A reviewer, or the owl, can run on a Claude subscription through the `claude` command-line tool. Create the token with `claude setup-token` and store it as `CLAUDE_CODE_OAUTH_TOKEN`. A Codex subscription works for reviewers too.
 
-A subscription reviewer's approval counts only when it shows that it read the change. With a container engine set, each runs in a review job of its own. There, a Claude reviewer reads a read-only copy, and its tool reports what it read. A Codex reviewer reads no files: it is shown the change and must name at least one line the change adds, by file and line number. An approval without that proof becomes blocked.
+A subscription reviewer's approval counts only when it shows that it read the change. With a container engine set, each runs in a review job of its own. There, a Claude reviewer reads a read-only copy, and its tool reports what it read. A Codex reviewer reads no files: it is shown the change and must name at least one line the change adds or removes, by file and line number. An approval without that proof becomes blocked.
 
 Which plans may be used this way is the vendor's decision, not Intakt's. Read the vendor's terms for your case, and use an API key when in doubt.
 

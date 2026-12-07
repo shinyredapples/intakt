@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
-// Gives each line a diff adds as its file and its number in the changed file, because a dropped quote's nearest lines are shown at their place and their text is read from the checked-out file; a line starting with "diff --git " or "@@" is always a header, since every hunk line starts with a space, "+", "-" or "\".
+// Gives each line a diff adds as its file and its number in the changed file, because a dropped quote's nearest lines are shown at their place and their text is read from the checked-out file; and each line it removes at its place in the old file, because a change that only deletes has no other line to cite. A line starting with "diff --git " or "@@" is always a header, since every hunk line starts with a space, "+", "-" or "\".
 final readonly class DiffAddedLines
 {
-    private const string HUNK = '~^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@~';
+    private const string HUNK = '~^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@~';
+
+    private const string ADDED = '+';
+
+    private const string REMOVED = '-';
 
     public function __construct(private DiffPaths $paths)
     {
@@ -18,20 +22,36 @@ final readonly class DiffAddedLines
      */
     public function in(string $diff): array
     {
-        $files = preg_split('~^(?=diff --git )~m', $diff);
-        $added = [];
-
-        foreach (false === $files ? [] : $files as $file) {
-            $added = [...$added, ...$this->addedIn($file)];
-        }
-
-        return $added;
+        return $this->linesIn($diff, self::ADDED);
     }
 
     /**
      * @return list<array{string, int}>
      */
-    private function addedIn(string $file): array
+    public function removedIn(string $diff): array
+    {
+        return $this->linesIn($diff, self::REMOVED);
+    }
+
+    /**
+     * @return list<array{string, int}>
+     */
+    private function linesIn(string $diff, string $sign): array
+    {
+        $files = preg_split('~^(?=diff --git )~m', $diff);
+        $lines = [];
+
+        foreach (false === $files ? [] : $files as $file) {
+            $lines = [...$lines, ...$this->linesInFile($file, $sign)];
+        }
+
+        return $lines;
+    }
+
+    /**
+     * @return list<array{string, int}>
+     */
+    private function linesInFile(string $file, string $sign): array
     {
         $paths = $this->paths->in($file);
         $hunks = preg_split('~^(?=@@)~m', $file);
@@ -39,19 +59,21 @@ final readonly class DiffAddedLines
             return [];
         }
 
-        $added = [];
-        // The first part is the file header, because its "+++" line is no added line; the last path is the changed file's own, because a rename or a copy names its source first.
+        // The last path is the changed file's own and the first the old one, because a rename or a copy names its source first.
+        $path = self::ADDED === $sign ? array_last($paths) : $paths[0];
+        $lines = [];
+        // The first part is the file header, because its "+++" and "---" lines are no changed lines.
         foreach (array_slice($hunks, 1) as $hunk) {
-            $added = [...$added, ...$this->addedInHunk(array_last($paths), $hunk)];
+            $lines = [...$lines, ...$this->linesInHunk($path, $hunk, $sign)];
         }
 
-        return $added;
+        return $lines;
     }
 
     /**
      * @return list<array{string, int}>
      */
-    private function addedInHunk(string $path, string $hunk): array
+    private function linesInHunk(string $path, string $hunk, string $sign): array
     {
         // Without the line break that ends the hunk, because the empty text after it is no line of the file.
         $lines = explode("\n", str_ends_with($hunk, "\n") ? substr($hunk, 0, -1) : $hunk);
@@ -59,20 +81,20 @@ final readonly class DiffAddedLines
             return [];
         }
 
-        $number = (int) $header[1];
-        $added = [];
+        $number = (int) $header[self::ADDED === $sign ? 2 : 1];
+        $changed = [];
 
         foreach ($lines as $line) {
-            if (str_starts_with($line, '+')) {
-                $added[] = [$path, $number];
+            if (str_starts_with($line, $sign)) {
+                $changed[] = [$path, $number];
             }
 
-            // A removed line and a "\ No newline" note hold no line of the changed file; an empty line counts, because it is a blank context line whose space a tool trimmed, with or without its carriage return.
-            if (str_starts_with($line, '+') || str_starts_with($line, ' ') || '' === $line || "\r" === $line) {
+            // A line of the other side and a "\ No newline" note hold no line of this side's file; an empty line counts, because it is a blank context line whose space a tool trimmed, with or without its carriage return.
+            if (str_starts_with($line, $sign) || str_starts_with($line, ' ') || '' === $line || "\r" === $line) {
                 ++$number;
             }
         }
 
-        return $added;
+        return $changed;
     }
 }

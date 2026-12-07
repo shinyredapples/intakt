@@ -25,7 +25,7 @@ final readonly class JobVerdict
         // Empty when the CLI reported none, so the vendor can leave the call unsettled instead of settling zero.
         public array $usage,
         public ?Account $account,
-        // Whether the answer's typed citations name a line the diff it was given adds, the proof of a job whose CLI has no tool that reads a file; false when nothing shows it, so a caller that leaves it out proves nothing.
+        // Whether the answer's typed citations name a line the diff it was given adds or removes, the proof of a job whose CLI has no tool that reads a file; false when nothing shows it, so a caller that leaves it out proves nothing.
         public bool $citedAChangedLine = false,
     ) {
     }
