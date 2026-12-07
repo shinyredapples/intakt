@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Bench\UseCase\RunBench;
 
-use InvalidArgumentException;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Bench\Contract\BenchProvenance;
 use Intakt\Core\Bench\Contract\BenchReview;
@@ -24,6 +23,7 @@ use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Infrastructure\HashedReviewPrompts;
 use Intakt\Core\Review\Infrastructure\JudgePrompt;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;

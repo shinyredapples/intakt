@@ -6,13 +6,13 @@ namespace Intakt\Core\Bench\UseCase\RunBench;
 
 use DateTimeImmutable;
 use DateTimeZone;
-use InvalidArgumentException;
 use Intakt\Core\Bench\Contract\BenchReview;
 use Intakt\Core\Bench\Contract\BenchReviewerResult;
 use Intakt\Core\Bench\Contract\RepeatedChange;
 use Intakt\Core\Bench\Domain\FailureCause;
 use Intakt\Core\Bench\UseCase\ReviewBenchChange\ReadBenchProvenance;
 use Intakt\Core\Review\Contract\Finding;
+use InvalidArgumentException;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Filesystem;
@@ -48,7 +48,7 @@ final readonly class BenchResultFile
     }
 
     /**
-     * @param array{reviewer: string, verdict?: string, judge?: string} $prompts the prompts of a stored result, new or written before the rename
+     * @param array{reviewer: string, verdict?: string, judge?: string} $prompts
      */
     public static function verdictPromptHashOf(array $prompts): string
     {
