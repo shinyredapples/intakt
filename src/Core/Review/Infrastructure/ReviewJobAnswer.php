@@ -70,6 +70,24 @@ final readonly class ReviewJobAnswer
         return self::usageOf($provider, self::redacted(self::events(self::withoutCutLastLine($output)) ?? [], $redacted));
     }
 
+    // Read the way CompletedCodexTurn reads them in the app's own process: only from the CLI's own error and turn.failed events, never from an agent message, so a reviewer's text cannot take an account out; a line that is no event is skipped, so a diagnostic hides no error; and none once a turn completed with its usage, because the CLI got over an error before that.
+    /**
+     * @param Closure(string): string $redacted
+     *
+     * @return list<string>
+     */
+    public static function codexErrorsIn(#[SensitiveParameter] string $output, #[SensitiveParameter] Closure $redacted): array
+    {
+        $lines = self::linesOf($output);
+        $events = self::redacted(array_values(array_filter(array_map(self::eventOf(...), $lines), is_array(...))), $redacted);
+
+        if ([] !== array_filter($events, static fn (array $event): bool => 'turn.completed' === ($event[self::TYPE] ?? null) && is_array($event['usage'] ?? null))) {
+            return [];
+        }
+
+        return array_values(array_filter(array_map(self::codexErrorOf(...), $events), is_string(...)));
+    }
+
     /**
      * @return list<array<mixed>>|null
      */
@@ -197,5 +215,19 @@ final readonly class ReviewJobAnswer
         }
 
         return is_string($item['text'] ?? null) ? $item['text'] : null;
+    }
+
+    /**
+     * @param array<mixed> $event
+     */
+    private static function codexErrorOf(array $event): ?string
+    {
+        $message = match ($event[self::TYPE] ?? null) {
+            'error' => $event['message'] ?? null,
+            'turn.failed' => is_array($event['error'] ?? null) ? $event['error']['message'] ?? null : null,
+            default => null,
+        };
+
+        return is_string($message) ? $message : null;
     }
 }

@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\Infrastructure;
 
 use Closure;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Infrastructure\ReviewerAnswer\CitingVerdict;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
 use JsonException;
 use SensitiveParameter;
@@ -44,13 +45,39 @@ final readonly class VerdictInText
      */
     public function verdictOf(#[SensitiveParameter] string $content, #[SensitiveParameter] ?Closure $redacted = null): ReviewerAnswer
     {
+        return $this->answerOf($content, $redacted, ReviewerAnswer::class);
+    }
+
+    // The same rules for the answer form that also cites lines, so a citing answer is read no more loosely than a plain one.
+    /**
+     * @param (Closure(string): string)|null $redacted
+     *
+     * @throws RuntimeException
+     */
+    public function citingVerdictOf(#[SensitiveParameter] string $content, #[SensitiveParameter] ?Closure $redacted = null): CitingVerdict
+    {
+        return $this->answerOf($content, $redacted, CitingVerdict::class);
+    }
+
+    /**
+     * @template T of ReviewerAnswer|CitingVerdict
+     *
+     * @param (Closure(string): string)|null $redacted
+     * @param class-string<T>                $form
+     *
+     * @return T
+     *
+     * @throws RuntimeException
+     */
+    private function answerOf(#[SensitiveParameter] string $content, #[SensitiveParameter] ?Closure $redacted, string $form): ReviewerAnswer|CitingVerdict
+    {
         try {
             $json = AnswerForm::ProseAroundBlock === $this->form ? $this->fencedBlockOf($content) : $content;
 
-            return $this->deserialized($redacted instanceof Closure ? $redacted($this->unescaped($json)) : $json);
+            return $this->deserialized($redacted instanceof Closure ? $redacted($this->unescaped($json)) : $json, $form);
         } catch (ExceptionInterface $exception) {
             // Named after the contract Verdict, the serializer's detail too, because both reach VerdictUnreadable and the reviewers' failure texts must not change.
-            $detail = new UnexpectedValueException(strtr($exception->getMessage(), [ReviewerAnswer::class => Verdict::class]), $exception->getCode(), $exception);
+            $detail = new UnexpectedValueException(strtr($exception->getMessage(), [$form => Verdict::class]), $exception->getCode(), $exception);
 
             throw new RuntimeException(sprintf('Cannot deserialize the content into the "%s" class.', Verdict::class), $exception->getCode(), previous: $detail);
         }
@@ -104,17 +131,24 @@ final readonly class VerdictInText
     }
 
     /**
+     * @template T of ReviewerAnswer|CitingVerdict
+     *
+     * @param class-string<T> $form
+     *
+     * @return T
+     *
      * @throws ExceptionInterface
      */
-    private function deserialized(string $content): ReviewerAnswer
+    private function deserialized(string $content, string $form): ReviewerAnswer|CitingVerdict
     {
         try {
-            $answer = $this->serializer->deserialize($content, ReviewerAnswer::class, JsonEncoder::FORMAT, self::STRICT);
+            $answer = $this->serializer->deserialize($content, $form, JsonEncoder::FORMAT, self::STRICT);
         } catch (TypeError $error) {
             // Kept so a constructor's type error still fails the mapping, because serializers before 8.2.0-BETA2 passed an object on as a list of findings: upstream/serializer-object-collection-accepts-any-object
             throw new UnexpectedValueException($error->getMessage(), $error->getCode(), $error);
         }
 
-        return $answer;
+        // Checked, because the serializer types its result only for a class it is given as a literal.
+        return $answer instanceof $form ? $answer : throw new UnexpectedValueException(sprintf('The content was not deserialized into the "%s" class.', $form));
     }
 }

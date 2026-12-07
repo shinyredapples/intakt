@@ -91,9 +91,9 @@ Every review page shows the tokens and the cost of each round. The cost is an es
 3. Optionally set `budget.price_date`, the day you read the prices, in quotes. If you read them on different days, use the earliest.
 4. Run `php bin/console cache:clear`.
 
-The tokens table splits the prompt's cache tokens. **Cache read** and **Cache write** are the ones the provider named as such; **Cached** is the rest it did not tell apart, so a round can show a cache read and a cached figure side by side. Optional `cache_read` and `cache_write` prices apply to the first two, and the cached figure costs the `input` price.
+The tokens table splits the prompt's cache tokens. **Cache read** and **Cache write** are the ones the provider named as such; **Cached** is the rest it did not tell apart. Optional `cache_read` and `cache_write` prices apply to the first two, and the cached figure costs the `input` price.
 
-The page then shows a figure, an **estimated** label and the price date. A model without a price makes the cost read "unknown, no price for" that model, never a partial sum. This holds for a call that has not recorded its end yet (still running, or cut off) too: if its model has no price, the round's cost is unknown; if the model has a price, such a call adds nothing. The demo brings its own list prices, dated 2026-11-13, the earliest day any of them was read.
+The page then shows a figure, an **estimated** label and the price date. A model without a price makes the cost read "unknown, no price for" that model, never a partial sum. A call still running or cut off counts the same way: with no price for its model the round's cost is unknown, otherwise it adds nothing. The demo brings its own list prices, dated 2026-11-13, the earliest day any of them was read.
 
 ## Checking what is in force
 
@@ -109,7 +109,9 @@ The page changes nothing itself: each row says how to change it today, or that i
 
 A reviewer, or the owl, can run on a Claude subscription through the `claude` command-line tool. Create the token with `claude setup-token` and store it as `CLAUDE_CODE_OAUTH_TOKEN`. A Codex subscription works for reviewers too.
 
-Which plans may be used this way is the vendor's decision, not Intakt's. Read the vendor's terms for your case, and use an API key when in doubt.
+A subscription reviewer's approval counts only when it shows it read the change (a Codex one names a changed line); otherwise it is blocked.
+
+Which plans may be used this way is the vendor's decision: read its terms, and use an API key when in doubt.
 
 The [complete reference](../reference/user-manual.md#configuring-providers-and-api-keys) has every variable, several accounts per provider, substitutes and subscription limits.
 

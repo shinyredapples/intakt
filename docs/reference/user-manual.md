@@ -32,7 +32,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
 - Taking tasks from GitHub issues: the code that chooses the next task exists, and running builds from it is planned; so far only `intakt:queue:show` ([Showing the queue of tasks](#showing-the-queue-of-tasks)) and `intakt:umbrellas:close` ([Closing finished umbrellas](#closing-finished-umbrellas)) read it. It considers an open issue with the project's eligibility label (`intakt`, unless the project's `watch` section names another `eligibility_label`), applied by an account with write access, and passes over one that also has the `idea` label. Before it picks a task it asks GitHub again whether the issue's author and its last editor still have write access, and it passes over a task when either has lost it. It picks nothing in a round where that check fails, where the stored state cannot be read, or where the issue changed since it was listed in a way that steers the queue; the reason goes to the log. A task marked failed for good, and every task that waits for it, is never picked, and neither is a task that was split into parts ([Sizing a new task](#sizing-a-new-task)). Today `Waits for #n` holds a task while the named issue is open. A wait on a trusted pull request (one whose author and last editor both have write access) holds the task while the tasks that pull request closes are open, or, when the pull request names no task it closes, while the pull request itself is open; a wait on any other pull request holds nothing. Holding a task until a waited-for pull request is merged into main is planned. Intakt will learn whether a waited-for issue is closed only from the one list of open issues and pull requests it reads each round (a list that comes back incomplete releases no wait), never by reading each waited-for issue on its own. The one exception is a waited-for pull request: once a complete list no longer shows it open, Intakt reads that pull request once by its number to learn whether it merged; only a merge releases the wait, a failed read is tried again the next round, and after three failures in a row at most once a day, a pull request found open again keeps the wait and is watched in the listing as before, and while a pull request closed without a merge still holds a wait it is read again at most once a day. A worker with no room for new work will ask GitHub nothing, so routine reads do not use up GitHub's hourly allowance (see the [design](../design/05-architecture/03-choosing-work.md)).
 - Running builds on their own (the build lane) is planned. Its review cap is in use: a build slot stays free while the finished work with green CI waiting for a reviewer, across all projects, reaches the cap (2 by default, the `intakt.lanes.review_cap` parameter in `config/services.yaml`).
 
-  Work that waits for CI, whose CI failed, that waits for a CI runner or to be merged does not count, so Developers will not wait while no review is due. Work being reviewed will count once reviews take work from the review lane, and until the planned urgent exception exists an urgent build waits too ([The build lane](../architecture/lanes.md)).
+  Work that waits for CI, whose CI failed, that waits for a CI runner or to be merged does not count, so Developers will not wait while no review is due. Work being reviewed will count once reviews take work from the review lane, and one urgent build at a time still starts past a full cap ([The build lane](../architecture/lanes.md)).
 - Holding a project's new tasks at its limit on open pull requests when a build slot is filled; reworks and merges of main still start (see [The in-flight limit](#the-in-flight-limit)).
 - A queue for the review lane is planned: its store exists as code, one pushed head per project and change, a step that looks at a head's CI and leaves a head whose CI is pending in the queue without taking a review slot, and a rule that picks heads with finished CI first and admits a head pending for 30 minutes. Nothing calls them yet, so the watcher still starts reviews as before (see [The review lane's queue](../architecture/lanes.md#the-review-lanes-queue)).
 - Looking at projects, reviews, the page of one review and the steps of one task in the browser (see [below](#the-dashboard)); the button that starts the next round of a change is described [below](#the-dashboard)
@@ -145,6 +145,8 @@ A hand-over item is a card with the Developer (a beaver, with its name "Develope
 - A line with the project's name and how long it has waited.
 - What happens meanwhile. Once the hand-over is done: Intakt stopped working on the task, labelled the issue and commented once why; a person decides what happens next. Before that: the hand-over is not finished, Intakt has not confirmed the label and the comment, so they may be missing, and Intakt tries again on the next rework request of its pull request.
 - One button, "See the task on the board", which opens the general board at `/?board=1`, where the task's cards are if it still has any.
+
+With Home Assistant set up, a hand-over also pushes one notice to your phone, "Task #7 of alpha needs you: review_cycles." (see [Notices on your phone](#notices-on-your-phone)).
 
 A hand-over item shows as soon as Intakt records the hand-over, also when writing the label or comment fails. It leaves the page when the task is built again. A task gets one item per hand-over: a commit a person pushes at the run limit, or a second pull request of the same issue, adds no second item, and only a new build of the task can lead to a new one.
 
@@ -546,6 +548,22 @@ NODE_PATH="$(npm root --global)" bin/journey-check http://localhost:7781
 
 `CHROME_PATH` names a Chrome or Chromium to use in place of Playwright's own browser.
 
+## Notices on your phone
+
+Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you. Set three variables (in `.env.local` for the container):
+
+- `HOME_ASSISTANT_URL`: the address of Home Assistant, `http` or `https`, for example `http://localhost:8123`.
+- `HOME_ASSISTANT_TOKEN`: a long-lived access token from your Home Assistant profile.
+- `HOME_ASSISTANT_NOTIFY_SERVICE`: the notify service of your phone's companion app, for example `mobile_app_my_phone` (lowercase letters, digits and underscores).
+
+Run `php bin/console intakt:notifier:test` to send a test notice. It prints `delivered through home_assistant`, or `not delivered through home_assistant:` and the reason (a missing or malformed setting, `Home Assistant was not reached (connection refused, timeout, TLS failure or an address the client refused).`, or the HTTP status it answered, a redirect included) and fails.
+
+The reason never shows the token or the address: it names a malformed setting, not its value. An address with a user name or password (`user@` or `user:password@`) is refused as malformed; Home Assistant takes only the token.
+
+Each notice is sent at most once per item and state: a hand-over run again sends none once one was tried, delivered or not. Every attempt is a `notice_sending` event, followed by `notice_delivered` or `notice_delivery_failed` (`php bin/console intakt:ledger:events`). When the ledger cannot record the attempt, nothing is sent. When it records the attempt but then refuses the result, the attempt counts as sent and the notice is not pushed again.
+
+The Needs-you item appears on the Waiting on you page before the push. A failed push never stops the hand-over and is not tried again; the Needs-you item still shows the task. With the variables empty, nothing is sent and each notice is recorded as not delivered.
+
 ## Running the container image
 
 The `Dockerfile` builds an image with Intakt on FrankenPHP in worker mode, with the live-update hub built in. To check an image you built, run `docker/smoke-test.sh <image>`: it starts the image with throwaway secrets and checks that the dashboard answers, that MCP requests go to their own worker, that the server runs as an unprivileged user and that the admin port stays inside the container, then removes what it started. CI builds the image and runs this check on main and on every pull request that changes more than `docs/`, `tests/` or `upstream/` (the `image` job in `.github/workflows/ci.yml`). Every release also publishes a checked image, `ghcr.io/shinyredapples/intakt:<version>` and `:latest` (see [Releasing](../releasing.md#the-container-image)); use it instead of `docker build` when you run a release. Between two requests the worker clears the signed-in user, the database entities it loaded and the other per-request state of Intakt's own services, so one browser never sees another's flash messages or data. Each request also starts with the file permission mask (`umask`), locale and environment variables the worker started with, whatever the request before changed. The same reset runs between two messages of a consumer, so a reviewer's model, tools and conversation stay with its own review: the next one connects to the review tools again and sends only its own model, tools and messages (checked by `tests/Application/SymfonyAiResetTest.php`). A test in the repository (`tests/Application/WorkerModeTest.php`) checks the rest, both as the image runs and with `FRANKENPHP_RESET_KERNEL=1` (a fresh copy of Intakt's kernel for each request). The image does not set it.
@@ -651,6 +669,8 @@ If its worker stops a second time, the reviewer is recorded as blocked (`reviewe
 A reviewer whose result could not be written to the ledger goes back to the queue and is reviewed again.
 
 A reviewer whose call the provider limits (a rate limit or quota) goes back to the queue and its message comes back after the time the provider named, or, when it named none, after a wait that starts at about one second and doubles each time up to at most one minute; a failed attempt does not use up the one restart of a stopped worker.
+
+The demo project (`sample`) is the exception: its reviewer does not wait. When every provider it could use rate-limited it, it fails at once with "The provider limited the demo reviewer's calls. Try the demo again in a few minutes."; when a provider failed for another reason (for example a 503), it is blocked with that outage.
 
 At most 3 calls run at the same time for one provider account (`intakt.vendor_account_parallel_calls` in `config/services.yaml`); a further reviewer waits in the queue the same way. While Messenger will still try a failed message again, its reviewer is left as it is and its next try can still give a verdict.
 
@@ -1524,13 +1544,17 @@ projects:
 
 A `review_job` section without an `image` stops Intakt from starting. A review job runs one reviewer on Claude Code (it may reach `api.anthropic.com` only) or Codex (`chatgpt.com` only), with 4 GiB of memory, 2 CPUs and at most 30 minutes.
 
-A job gets less when the reviewer's hour has less left, minus 5 minutes to set the job up, and no second job starts once only those 5 minutes are left. Intakt starts review jobs only for Claude Code reviewers so far; a reviewer on another provider, Codex included, reviews inside Intakt.
+A job gets less when the reviewer's hour has less left, minus 5 minutes to set the job up, and no second job starts once only those 5 minutes are left. Intakt starts review jobs for Claude Code and Codex reviewers; a reviewer on an API key reviews inside Intakt.
 
-The job gets a read-only copy of the login of the Claude Code account it runs on (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable) and of no other account; Intakt removes that token from what the job hands back.
+A Codex reviewer in a review job reads no files: it is given the diff of the change in its prompt and answers with a `cited` list of the lines it read, each as a file, a line number and a side: `added` (the number in the changed file) or `removed` (the number in the old file).
 
-Reviews use review jobs only when you set `INTAKT_CONTAINER_ENGINE=docker` (in `.env.local`, for the Docker Engine at `/var/run/docker.sock`). Each Claude Code reviewer then gets a fresh clone of exactly the commit under review, holding no other commit, mounted read-only into its job. The job's answer is read and checked like any reviewer's answer, and the clone is deleted when the job ends.
+Its `approve` (or `changes` with only P3 findings) counts only when one cited line is a line the diff adds or removes on the side it names, or the file and line of one of its findings is a line the diff adds. An unchanged line never counts. Otherwise its verdict becomes `blocked` with the reason that it cited no line the change adds or removes.
 
-With a container engine set, a Claude Code reviewer of a project without an image, or whose job fails, is recorded as failed.
+The job gets a read-only copy of the login of the account it runs on, and of no other account: for Claude Code its token (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable), for Codex its login file. Intakt removes that login from what the job hands back.
+
+Reviews use review jobs only when you set `INTAKT_CONTAINER_ENGINE=docker` (in `.env.local`, for the Docker Engine at `/var/run/docker.sock`). Each Claude Code or Codex reviewer then gets a fresh clone of exactly the commit under review, holding no other commit, mounted read-only into its job. The job's answer is read and checked like any reviewer's answer, and the clone is deleted when the job ends.
+
+With a container engine set, a Claude Code or Codex reviewer of a project without an image, or whose job fails, is recorded as failed.
 
 A job that runs out of time or memory, or whose tool exits with an error, fails its reviewer at once with a short fixed reason, also while the network is out, and is not tried again. A rate limit or a quota that ends a job counts the same, because waiting for a cooled-down account applies only to reviewers inside Intakt for now.
 
@@ -1597,7 +1621,9 @@ projects:
 
 A project without `heads_in_flight` has the number of build slots (`intakt.build.slots`) as its limit; 0 turns the limit off. While the project's open pull requests reach the limit, a free build slot starts no new task of it and goes to another project; a rework and a merge of main still start.
 
-The count takes every open pull request of the project, whoever opened it and whatever its branch is named. Drafts are not counted, so turn a pull request into a draft to park it. When the count cannot be read, no new task of the project starts, unless the limit is 0.
+At the limit, a new task may still start while the pool's expiring room is above one typical build for each new task started past the limit and still running, plus one. Such a start is recorded in the ledger as `started_on_expiring_room`, together with the start, and logged; when the ledger refuses the record, the task does not start until a later fill can record it. The room is not measured yet (#4539), so today the limit always holds.
+
+The count takes every open pull request of the project, whoever opened it and whatever its branch is named. Drafts are not counted, so turn a pull request into a draft to park it. When the count cannot be read, or cannot be recorded while no older count is on record, no new task of the project starts, unless the limit is 0.
 
 A free build slot takes a first count of every project after asking for work, also of one with no task ready or a weekly share of 0. A project that count let through may be counted again before one of its new tasks starts. Counts are read only while at least one project has a weekly share above 0, because otherwise no slot asks for work.
 
@@ -1667,7 +1693,11 @@ Besides the ceilings, Intakt can hold work back in these ways (the tables are cr
 
 When several are in effect, the strictest wins: a watchdog halt, then drain, then failure back-off, then pause, then budget back-off, then an account's cooldown, then the ceilings. Each one except the watchdog halt ends by itself at the time it was given.
 
-When no usage reading of an account has arrived for 3 hours, Intakt writes one warning to its log, for example `No usage of account claude_code.main has been read since 2026-11-02T08:00:00+00:00, so only one call at a time runs on it.` It writes it once for that outage, also with several workers; if writing the warning fails, Intakt tries again at the next decision; after a new reading, a later outage gets its own warning. Intakt also records the outage as a notice, and the dashboard's Waiting on you page lists it until a newer reading of the account arrives (see [The dashboard](#the-dashboard)). Intakt keeps the time of that reading as the end of the outage, so the outage stays off the page even if the reading is removed later. The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. Sending these notices to your phone comes with the notifier.
+When no usage reading of an account has arrived for 3 hours, Intakt writes one warning to its log, for example `No usage of account claude_code.main has been read since 2026-11-02T08:00:00+00:00, so only one call at a time runs on it.` It writes it once for that outage, also with several workers; if writing the warning fails, Intakt tries again at the next decision; after a new reading, a later outage gets its own warning.
+
+Intakt also records the outage as a notice, and the dashboard's Waiting on you page lists it until a newer reading of the account arrives (see [The dashboard](#the-dashboard)). Intakt keeps the time of that reading as the end of the outage, so the outage stays off the page even if the reading is removed later.
+
+The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs are ([Notices on your phone](#notices-on-your-phone)).
 
 Nothing places a cooldown, a budget back-off, a pause or a drain yet: the AI company answers and the admin controls that place them come in later changes. Nothing checks a hold before a call or a merge yet either, the failure back-off and a watchdog halt included: only `intakt:budget:replay` (below) reads them. The replay reads the cards that stand on your install now, not the ones the scripted day had, so while a card stands every start and merge of the replay answers `halted`.
 
