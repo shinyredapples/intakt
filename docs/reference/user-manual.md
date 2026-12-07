@@ -1915,7 +1915,11 @@ Intakt posts the outcome of a review round as one review comment on the pull req
 
 ## Releases
 
-Releases normally come from the [release train](../releasing.md#the-release-train): twice a day it cuts a release from a green `main`, but only when a `feat` or `fix` commit landed since the previous tag. The owner cuts milestone versions by hand. Every release is a signed tag and a GitHub release marked pre-release before `v1.0.0`. `v0.1.0` has hand-written notes; every later release uses generated notes. A pull request from this repository (not from a fork) is labeled `feat`, `fix` or `docs` from the type in its title when it is opened, reopened or its title changes (a new push leaves the label alone, because the label follows the title), so the notes list it under Features, Fixes or Docs; anything else lands under "Other changes". A pull request whose labeling run failed, or that was retitled before this rule reached `main`, can still carry the label of an old title; the person preparing the release then corrects or adds the label by hand. No CHANGELOG file is kept. See [Releasing](../releasing.md).
+Releases normally come from the [release train](../releasing.md#the-release-train): twice a day it cuts a release from a green `main`, but only when a `feat` or `fix` commit landed since the previous tag. The owner cuts milestone versions by hand. Every release is a signed tag and a GitHub release; from `v0.5.0` on it is a full release, not a pre-release. A milestone may get hand-written notes, as `v0.1.0` and `v0.5.0` did; every other release uses generated notes.
+
+A pull request from this repository (not from a fork) is labeled `feat`, `fix` or `docs` from the type in its title when it is opened, reopened or its title changes (a new push leaves the label alone, because the label follows the title), so the notes list it under Features, Fixes or Docs; anything else lands under "Other changes".
+
+A pull request whose labeling run failed, or that was retitled before this rule reached `main`, can still carry the label of an old title; the person preparing the release then corrects or adds the label by hand. No CHANGELOG file is kept. See [Releasing](../releasing.md).
 
 ## The weekly report: the loop's reviews and Intakt's
 
