@@ -46,7 +46,7 @@ final readonly class LedgerOpenPullRequestCounts implements OpenPullRequestCount
         $before = $this->slots->startedOnExpiringRoomFor($project);
         $newest = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadsInFlightCounted, $project);
         $open = $newest instanceof RecordedEvent ? PayloadFields::of($newest)->number('open') : null;
-        if (!$newest instanceof RecordedEvent || null === $open) {
+        if (null === $open) {
             return new OpenPullRequests($limit);
         }
         $after = $this->slots->startedOnExpiringRoomFor($project);
