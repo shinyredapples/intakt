@@ -15,7 +15,7 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 
 ## The job
 
-`Core/Review/Infrastructure/ReviewJob::run(ReviewJobRequest)` (marked `#[NoDiscard]`) returns a `ReviewJobAnswer` or throws `ReviewJobFailure` or `UnreadableJobAnswer` (both `ReportableFailure`s). Only `ReviewJobFailure` is a `ReviewJobFailed`, recorded as a reviewer failure in fixed words; an unreadable answer from a CLI that exited cleanly keeps the handling of any ended agent.
+`Core/Review/Infrastructure/ReviewJob::run(ReviewJobRequest)` (marked `#[NoDiscard]`) returns a `ReviewJobAnswer` or throws `ReviewJobFailure` or `UnreadableJobAnswer` (both `ReportableFailure`s). Only `ReviewJobFailure` is a `ReviewJobFailed`, recorded as a reviewer failure in fixed words; `ReviewerInJob` turns an unreadable answer from a CLI that exited cleanly into a key-safe `VerdictUnreadable`, which the vendor tries again in a new job (see [Review flow](review-flow.md)).
 
 The request (`Core/Review/Contract/ReviewJobRequest`) holds the project, the checkout's path, the head, the reviewer's role name, the resolved model (`ResolvedModel`: provider and model), the job's time limit (`ReviewJobRequest::$seconds`, step 5) and the prompt text, which is passed as it is, so its untrusted parts are fenced by whoever writes it.
 

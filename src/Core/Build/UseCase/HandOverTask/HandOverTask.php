@@ -29,24 +29,26 @@ final readonly class HandOverTask
         private TaskComments $comments,
         private LockFactory $locks,
         private ConfiguredRepositories $repositories,
+        private CurrentHandOver $current,
+        private NewestBuildStep $buildSteps,
     ) {
     }
 
-    // Under one lock per hand-over, taken without waiting, because the item check and its append, and the comment's read and post, must not interleave with a second hand-over of the same outcome.
+    // Under one lock per task, taken without waiting, because the choice of the hand-over, the item check and its append, and the comment's read and post, must not interleave with a second hand-over of the same task.
     /**
      * @throws TaskNotHandedOver
      */
     public function handOver(HandedOverTask $task): void
     {
         $this->confirmIssueNumber($task);
-        $lock = $this->locks->createLock($task->key());
+        $lock = $this->locks->createLock($task->lockName());
 
         if (!$lock->acquire()) {
             throw TaskNotHandedOver::busy($task->project, $task->task);
         }
 
         try {
-            $this->finished($task);
+            $this->finished($this->decided($task));
         } finally {
             $lock->release();
         }
@@ -63,6 +65,28 @@ final readonly class HandOverTask
         }
     }
 
+    // Read under the lock, because a request that read the build step before a newer build and hand-over must neither add a second item nor key a new one on the older step; a hand-over recorded since the newest build step is this one, also one written before items named their build step (#4504, D2).
+    /**
+     * @throws TaskNotHandedOver
+     */
+    private function decided(HandedOverTask $task): HandedOverTask
+    {
+        $current = $this->current->of($task->project, $task->task);
+
+        if ($current instanceof HandedOverTask) {
+            return $current;
+        }
+
+        // Refused, not keyed on the newer step, because a recorded hand-over a build step has overtaken is one recovery chose before that build, and the new build's outcome is not decided yet.
+        if ($this->ledger->newestOfKindAbout(LedgerEventKind::TaskHandedOver, $task->key()) instanceof RecordedEvent) {
+            throw TaskNotHandedOver::superseded($task->project, $task->task);
+        }
+
+        $newest = $this->buildSteps->of($task->project, $task->task);
+
+        return null === $newest ? $task : $task->keyedOn($newest);
+    }
+
     /**
      * @throws TaskNotHandedOver
      */
@@ -73,6 +97,7 @@ final readonly class HandOverTask
         }
 
         $this->itemRecorded($task);
+        $this->confirmStillCurrent($task);
         $this->confirmRepository($task);
         $this->labelled($task);
         $this->commented($task);
@@ -94,7 +119,21 @@ final readonly class HandOverTask
             return;
         }
 
-        $this->appended(LedgerEventKind::TaskHandedOver, $task, ['cause' => $task->cause->value, 'change' => $task->change, 'head' => $task->head]);
+        $this->appended(LedgerEventKind::TaskHandedOver, $task, ['cause' => $task->cause->value, 'change' => $task->change, 'head' => $task->head, 'build_step' => $task->buildStep]);
+    }
+
+    // Read again after the item and before any forge write, because build steps are recorded without this lock: one recorded while the decision read the ledger clears the card, and labelling or commenting on that obsolete hand-over would reach the owner after the new build.
+    /**
+     * @throws TaskNotHandedOver
+     */
+    private function confirmStillCurrent(HandedOverTask $task): void
+    {
+        $newest = null === $task->buildStep ? null : $this->buildSteps->of($task->project, $task->task);
+        $overtaken = null !== $newest && $newest !== $task->buildStep;
+
+        if ($overtaken || $this->current->of($task->project, $task->task)?->key() !== $task->key()) {
+            throw TaskNotHandedOver::superseded($task->project, $task->task);
+        }
     }
 
     // Before either write, because the forge writes to the repository the project names now, and a project pointed elsewhere since the item would get the old issue number labelled and commented on in an unrelated repository. A project naming no repository is left to the label write, which then has nowhere to go and fails.
@@ -146,7 +185,7 @@ final readonly class HandOverTask
     }
 
     /**
-     * @param array<string, string> $fields
+     * @param array<string, ?string> $fields
      *
      * @throws TaskNotHandedOver
      */
