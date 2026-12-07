@@ -376,7 +376,9 @@ The open pull request then gets `CiStartNudges::nudge()` (on GitHub a close and 
 
 A record the ledger refuses is logged and rolls the write back, and so does an exception, so the head is never out of the queue without its record and the next look hands it over. A handed-over head leaves `due()` and `waits()`, and `takeForReview()` and `takeAllForReview()` no longer remove it, also for a turn that read it before. A new head for the change replaces it with empty times.
 
-**Concurrent turns.** The step holds no lock; each write is one conditional statement, and its guard is what keeps two turns apart. A read needs `claimRead()` (the look still the newest, not handed over, not nudged, no live claim). A nudge or a hand-over after a read needs this turn's claim and `run_seen_look` unchanged since the entry was read. A hand-over without a read needs `handOver()` (the look still the newest). A turn whose guard fails writes nothing and leaves the decision to the turn that changed the row.
+**Concurrent turns.** The step holds no lock; each write is one conditional statement, and its guard is what keeps two turns apart.
+
+A read needs `claimRead()` (the look still the newest, not handed over, not nudged, no live claim). A nudge or a hand-over after a read needs this turn's claim and `run_seen_look` unchanged since the entry was read. A hand-over without a read needs `handOver()` (the look still the newest). A turn whose guard fails writes nothing and leaves the decision to the turn that changed the row.
 
 Nothing calls the step outside its tests yet, as for the admission step (#4475).
 
