@@ -102,12 +102,13 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     {
         $this->queue('slow');
         $this->queue('other');
-        $this->admitNothing(['slow' => self::PENDING, 'other' => self::PENDING]);
+        $this->queue('third');
+        $this->admitNothing(['slow' => self::PENDING, 'other' => self::PENDING, 'third' => self::PENDING]);
         $this->clock->sleep(30 * 60);
 
-        $taken = $this->admit(['slow' => self::PENDING, 'other' => self::PENDING], 1);
+        $taken = $this->admit(['slow' => self::PENDING, 'other' => self::PENDING, 'third' => self::PENDING], 1);
 
-        self::assertSame([['slow'], ['other'], '10:31:00'], [$this->projectsOf($taken), $this->stillQueued(), $this->queued('other')->lookAgainAt->format('H:i:s')]);
+        self::assertSame([['slow'], ['other', 'third'], '10:01:00', '10:31:00'], [$this->projectsOf($taken), $this->stillQueued(), $this->queued('other')->lookAgainAt->format('H:i:s'), $this->queued('third')->lookAgainAt->format('H:i:s')]);
     }
 
     public function testAHeadThatIsNotDueYetIsNotLookedAt(): void
