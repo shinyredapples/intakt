@@ -25,6 +25,16 @@ final class AccountWindowsOnAClock implements AccountCooldowns
     private array $rejectedUntil = [];
 
     /**
+     * @var array<string, DateTimeImmutable>
+     */
+    private array $limitedUntil = [];
+
+    /**
+     * @var array<string, DateTimeImmutable>
+     */
+    private array $limitedSince = [];
+
+    /**
      * @param array<string, list<string>> $accounts
      */
     public function __construct(private readonly ClockInterface $clock, private readonly array $accounts)
@@ -34,24 +44,31 @@ final class AccountWindowsOnAClock implements AccountCooldowns
     #[Override]
     public function coolDown(Account $account, ?int $resetInSeconds): void
     {
-        if ($this->isCoolingDown($account)) {
-            return;
-        }
+        $this->startWindow($account, $resetInSeconds);
+        unset($this->limitedUntil[$account->key()]);
+    }
 
-        $this->ends[$account->key()] = $this->clock->now()->modify(sprintf('+%d seconds', $resetInSeconds ?? self::SECONDS_WITHOUT_RESET));
+    #[Override]
+    public function coolDownLimited(Account $account, ?int $resetInSeconds): void
+    {
+        if ($this->startWindow($account, $resetInSeconds)) {
+            $this->limitedUntil[$account->key()] = $this->ends[$account->key()];
+            $this->limitedSince[$account->key()] = $this->clock->now();
+        }
     }
 
     #[Override]
     public function coolDownUntilPlanResets(Account $account): void
     {
-        $this->coolDown($account, null);
+        $this->coolDownLimited($account, null);
     }
 
     #[Override]
     public function coolDownRejected(Account $account): void
     {
-        $this->coolDown($account, null);
+        $this->startWindow($account, null);
         $this->rejectedUntil[$account->key()] = $this->ends[$account->key()];
+        unset($this->limitedUntil[$account->key()]);
     }
 
     #[Override]
@@ -71,6 +88,23 @@ final class AccountWindowsOnAClock implements AccountCooldowns
         $until = $this->rejectedUntil[$account->key()] ?? null;
 
         return null !== $until && $until > $this->clock->now();
+    }
+
+    #[Override]
+    public function isLimited(Account $account, DateTimeImmutable $readAt): bool
+    {
+        $until = $this->limitedUntil[$account->key()] ?? null;
+        $since = $this->limitedSince[$account->key()] ?? null;
+
+        return null !== $until && $until > $this->clock->now() && null !== $since && $since <= $readAt && !$this->isRejected($account);
+    }
+
+    #[Override]
+    public function isEveryAccountLimited(Provider $provider, DateTimeImmutable $readAt): bool
+    {
+        $names = $this->accounts[$provider->value] ?? [];
+
+        return [] !== $names && array_all($names, fn (string $name): bool => $this->isLimited(new Account($provider, $name), $readAt));
     }
 
     #[Override]
@@ -102,5 +136,17 @@ final class AccountWindowsOnAClock implements AccountCooldowns
         $waits = array_map(fn (string $name): int => $this->secondsUntilFree(new Account($provider, $name)), $this->accounts[$provider->value] ?? []);
 
         return [] === $waits ? 0 : min($waits);
+    }
+
+    // Like the real store, a window beside a running one is refused, so only the window this call started carries its limit mark.
+    private function startWindow(Account $account, ?int $resetInSeconds): bool
+    {
+        if ($this->isCoolingDown($account)) {
+            return false;
+        }
+
+        $this->ends[$account->key()] = $this->clock->now()->modify(sprintf('+%d seconds', $resetInSeconds ?? self::SECONDS_WITHOUT_RESET));
+
+        return true;
     }
 }

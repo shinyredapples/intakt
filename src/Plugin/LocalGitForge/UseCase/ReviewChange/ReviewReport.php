@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\LocalGitForge\UseCase\ReviewChange;
 
 use Intakt\Core\Budget\Contract\Cost;
+use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Platform\Contract\Figures;
 use Intakt\Core\Review\Contract\ChangeReview;
 use Intakt\Core\Review\Contract\Finding;
@@ -23,6 +24,7 @@ final readonly class ReviewReport
     public function __construct(
         #[Target('stored')]
         private SerializerInterface $serializer,
+        private ContainerEngine $engine,
         private VisiblePath $text = new VisiblePath(),
         private Figures $figures = new Figures(),
     ) {
@@ -30,7 +32,7 @@ final readonly class ReviewReport
 
     public function asJson(ChangeReview $review): string
     {
-        return $this->serializer->serialize(ReviewOutput::of($review), JsonEncoder::FORMAT, [
+        return $this->serializer->serialize(ReviewOutput::of($review, ProbeAvailability::on($this->engine)), JsonEncoder::FORMAT, [
             AbstractNormalizer::ATTRIBUTES => ReviewOutput::FIELDS,
             JsonEncode::OPTIONS => JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES,
         ]);
@@ -51,6 +53,7 @@ final readonly class ReviewReport
             $lines[] = 'reason: '.$this->text->of($reason);
         }
 
+        $lines[] = 'probes: '.ProbeAvailability::on($this->engine)->reading();
         $lines[] = 'act list: '.$this->findings(count($review->actList));
 
         foreach ($review->actList as $finding) {

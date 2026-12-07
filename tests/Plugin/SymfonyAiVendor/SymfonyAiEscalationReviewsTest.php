@@ -195,7 +195,7 @@ final class SymfonyAiEscalationReviewsTest extends KernelTestCase
         $platform = MockPlatformFactory::createPlatform($answer, eventDispatcher: ScriptedReviewer::in(self::getContainer())->dispatcher);
         $platforms = new ServiceLocator([Provider::Anthropic->value => static fn (): PlatformInterface => $platform]);
 
-        return $this->through(new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger()), $ledger, $log);
+        return $this->through(new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger(), new MockClock()), $ledger, $log);
     }
 
     private function messages(): MessageBag

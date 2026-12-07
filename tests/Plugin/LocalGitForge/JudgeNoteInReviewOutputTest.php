@@ -70,7 +70,7 @@ final class JudgeNoteInReviewOutputTest extends KernelTestCase
         $review = $this->reviewWith(new JudgeMarkingByText($this->reviewersReporting(Severity::P1), ['Text of A.' => [Mark::Reject, self::REJECTED]]));
 
         self::assertSame(self::REJECTED, $this->judgeNoteAfter($review, 'P1 src/A.php:7: Text of A.'));
-        self::assertSame(self::REJECTED, $this->jsonRow($review, 'Text of A.')['judge_note'] ?? null);
+        self::assertSame(self::REJECTED, $this->jsonRow($review, 'Text of A.')['verdict_note'] ?? null);
     }
 
     public function testAJudgeAnswerThatDefersAP2LeavesItOnTheActListWithTheJudgesNoteInTextAndJson(): void
@@ -78,7 +78,7 @@ final class JudgeNoteInReviewOutputTest extends KernelTestCase
         $review = $this->reviewWith(new JudgeMarkingByText($this->reviewersReporting(Severity::P2), ['Text of B.' => [Mark::Defer, self::DEFERRED]]));
 
         self::assertSame(self::DEFERRED, $this->judgeNoteAfter($review, 'P2 src/A.php:9: Text of B.'));
-        self::assertSame(self::DEFERRED, $this->jsonRow($review, 'Text of B.')['judge_note'] ?? null);
+        self::assertSame(self::DEFERRED, $this->jsonRow($review, 'Text of B.')['verdict_note'] ?? null);
     }
 
     public function testAP1WithoutAJudgeAnswerHasNoNoteInTextOrJson(): void
@@ -86,7 +86,7 @@ final class JudgeNoteInReviewOutputTest extends KernelTestCase
         $review = $this->reviewWith(new JudgeMarkingByText($this->reviewersReporting(Severity::P2), ['Text of B.' => [Mark::Defer, self::DEFERRED]]));
 
         self::assertNull($this->judgeNoteAfter($review, 'P1 src/A.php:7: Text of A.'));
-        self::assertArrayNotHasKey('judge_note', $this->jsonRow($review, 'Text of A.'));
+        self::assertArrayNotHasKey('verdict_note', $this->jsonRow($review, 'Text of A.'));
     }
 
     protected function setUp(): void

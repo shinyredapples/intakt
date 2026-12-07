@@ -19,6 +19,11 @@ final class TaskNotHandedOver extends RuntimeException implements ReportableFail
         return new self(sprintf('Another hand-over of issue %d of project "%s" is running; the next try finishes it if it stops.', $task, $project));
     }
 
+    public static function superseded(string $project, int $task): self
+    {
+        return new self(sprintf('The hand-over of issue %d of project "%s" was superseded: Intakt recorded a new build step since, so no label or comment was written.', $task, $project));
+    }
+
     public static function notRecorded(string $project, int $task, string $reason): self
     {
         return new self(sprintf('The ledger did not record the hand-over of issue %d of project "%s": %s', $task, $project, $reason));
