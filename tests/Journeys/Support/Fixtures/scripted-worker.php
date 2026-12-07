@@ -12,11 +12,11 @@ require dirname(__DIR__, 4).'/vendor/autoload.php';
 // A consumer worker's model call without a weight, recorded in the script directory as ScriptedHttpClient records it: "first" calls at once, "late" calls only once the first call ended or can no longer end because the journey holds the calls, the latest a second worker can take its message.
 [, $directory, $role] = $argv + [null, '', ''];
 $clock = new MonotonicClock();
-$scripts = new ScriptDirectory((string) $directory, $clock);
+$scripts = new ScriptDirectory($directory, $clock);
 // Thirty seconds, so a fixture whose journey never releases it still ends within the order test.
 $until = MonotonicSeconds::now() + 30.0;
 $first = static fn (): ?ScriptedCall => $scripts->calls()[0] ?? null;
-$canStillEnd = static fn (): bool => null === $first() || !$scripts->isHeld();
+$canStillEnd = static fn (): bool => !$first() instanceof ScriptedCall || !$scripts->isHeld();
 
 while ('late' === $role && MonotonicSeconds::now() < $until && null === $first()?->endedAt && $canStillEnd()) {
     $clock->sleep(0.05);

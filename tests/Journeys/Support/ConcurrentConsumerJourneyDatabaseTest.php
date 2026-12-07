@@ -24,9 +24,9 @@ final class ConcurrentConsumerJourneyDatabaseTest extends TestCase
     private const string ROOT = __DIR__.'/../../..';
     private const string VARIABLE = 'DATABASE_URL';
 
-    private string $earlier;
-
     private const string LOADED = 'SYMFONY_DOTENV_VARS';
+
+    private string $earlier;
 
     private string|false $before = false;
 

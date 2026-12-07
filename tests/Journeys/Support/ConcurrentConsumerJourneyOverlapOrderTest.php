@@ -46,7 +46,7 @@ final class ConcurrentConsumerJourneyOverlapOrderTest extends TestCase
             $this->reviewersOfOneRoundOverlap($app, $scripts);
         }, $this->journey(), ConcurrentConsumerJourneyTest::class));
 
-        self::assertSame([0, 0], array_map(static fn (Process $worker): ?int => $worker->wait(), $this->workers));
+        self::assertSame([0, 0], array_map(static fn (Process $worker): int => $worker->wait(), $this->workers));
     }
 
     protected function setUp(): void
