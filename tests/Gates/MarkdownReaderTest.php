@@ -10,6 +10,7 @@ use Intakt\Gates\MarkdownComments;
 use Intakt\Gates\MarkdownContainers;
 use Intakt\Gates\MarkdownDelimiterRow;
 use Intakt\Gates\MarkdownFencePosition;
+use Intakt\Gates\MarkdownHeadingReading;
 use Intakt\Gates\MarkdownLineKind;
 use Intakt\Gates\MarkdownLineKinds;
 use Intakt\Gates\MarkdownListIndents;
@@ -38,6 +39,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(MarkdownParagraph::class)]
 #[UsesClass(MarkdownLineKind::class)]
 #[UsesClass(MarkdownLineKinds::class)]
+#[UsesClass(MarkdownHeadingReading::class)]
 #[UsesClass(MarkdownComments::class)]
 #[UsesClass(MarkdownContainers::class)]
 #[UsesClass(MarkdownSummary::class)]

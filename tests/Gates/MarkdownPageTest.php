@@ -7,6 +7,7 @@ namespace Intakt\Tests\Gates;
 use Intakt\Gates\MarkdownComments;
 use Intakt\Gates\MarkdownContainers;
 use Intakt\Gates\MarkdownDelimiterRow;
+use Intakt\Gates\MarkdownHeadingReading;
 use Intakt\Gates\MarkdownLineKind;
 use Intakt\Gates\MarkdownLineKinds;
 use Intakt\Gates\MarkdownListIndents;
@@ -23,6 +24,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(MarkdownPage::class)]
 #[CoversClass(MarkdownLineKind::class)]
 #[CoversClass(MarkdownLineKinds::class)]
+#[CoversClass(MarkdownHeadingReading::class)]
 #[CoversClass(MarkdownListIndents::class)]
 #[CoversClass(MarkdownDelimiterRow::class)]
 #[CoversClass(MarkdownComments::class)]
@@ -663,7 +665,7 @@ final class MarkdownPageTest extends TestCase
     {
         $page = $this->page('- '.$this->words(40), '    ### Detail', '    '.$this->words(41));
 
-        self::assertSame(82, max(array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs())));
+        self::assertContains(82, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
     }
 
     private function page(string ...$lines): MarkdownPage

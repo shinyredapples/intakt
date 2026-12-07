@@ -14,6 +14,7 @@ use Intakt\Gates\MarkdownComments;
 use Intakt\Gates\MarkdownContainers;
 use Intakt\Gates\MarkdownDelimiterRow;
 use Intakt\Gates\MarkdownFencePosition;
+use Intakt\Gates\MarkdownHeadingReading;
 use Intakt\Gates\MarkdownLineKind;
 use Intakt\Gates\MarkdownLineKinds;
 use Intakt\Gates\MarkdownListIndents;
@@ -45,6 +46,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(MarkdownParagraph::class)]
 #[UsesClass(MarkdownLineKind::class)]
 #[UsesClass(MarkdownLineKinds::class)]
+#[UsesClass(MarkdownHeadingReading::class)]
 #[UsesClass(MarkdownListIndents::class)]
 #[UsesClass(MarkdownDelimiterRow::class)]
 #[UsesClass(MarkdownComments::class)]

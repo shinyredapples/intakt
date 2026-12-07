@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\MarkdownDelimiterRow;
+use Intakt\Gates\MarkdownHeadingReading;
 use Intakt\Gates\MarkdownLineKind;
 use Intakt\Gates\MarkdownLineKinds;
 use Intakt\Gates\MarkdownListIndents;
@@ -18,6 +19,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(MarkdownParagraph::class)]
 #[UsesClass(MarkdownLineKind::class)]
 #[UsesClass(MarkdownLineKinds::class)]
+#[UsesClass(MarkdownHeadingReading::class)]
 #[UsesClass(MarkdownListIndents::class)]
 #[UsesClass(MarkdownDelimiterRow::class)]
 final class MarkdownPageLinesTest extends TestCase

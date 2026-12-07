@@ -65,8 +65,7 @@ final readonly class MarkdownPage
         // Because a fence indented less than an item's content ends that item, its blanked lines keep their indentation for the list reading.
         $this->fenceIndents = array_map($indents->indent(...), array_filter($fencedLines, static fn (string $line): bool => '' !== trim($line)));
         $this->fencedItems = array_map(rtrim(...), array_filter($fencedLines, static fn (int $index): bool => '' !== trim($blankedLines[$index] ?? ''), ARRAY_FILTER_USE_KEY));
-        // Because the paragraph and page limits must never measure less than they did before the summary rule, they read headings as a line on its own, not from an item's content column.
-        $this->kinds = $this->kindsOf($contents, false);
+        $this->kinds = $this->kindsOf($contents, MarkdownHeadingReading::Line);
     }
 
     /**
@@ -140,17 +139,17 @@ final readonly class MarkdownPage
      *
      * @return array<int, MarkdownLineKind>
      */
-    private function kindsOf(array $contents, bool $itemHeadings = true): array
+    private function kindsOf(array $contents, MarkdownHeadingReading $headings = MarkdownHeadingReading::ItemContent): array
     {
-        $kinds = $this->lineKinds($itemHeadings)->of($this->depths, $contents, $this->tableRows($contents));
+        $kinds = $this->lineKinds($headings)->of($this->depths, $contents, $this->tableRows($contents));
 
         // A blanked fence still holds content, so a fenced block before "In short" means the summary does not open the page.
         return array_replace($kinds, array_intersect_key($this->fenced, $kinds));
     }
 
-    private function lineKinds(bool $itemHeadings = true): MarkdownLineKinds
+    private function lineKinds(MarkdownHeadingReading $headings = MarkdownHeadingReading::ItemContent): MarkdownLineKinds
     {
-        return new MarkdownLineKinds(new MarkdownListIndents(), $this->quoteIndents, $this->fenceIndents, $this->fencedItems, $itemHeadings);
+        return new MarkdownLineKinds(new MarkdownListIndents(), $this->quoteIndents, $this->fenceIndents, $this->fencedItems, $headings);
     }
 
     /**
