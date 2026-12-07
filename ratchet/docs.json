@@ -1357,7 +1357,6 @@
       "4909323edccfe91a": 632,
       "59a7c653350169d9": 125,
       "6181cab9ac429ae7": 214,
-      "654e508bc726b21b": 310,
       "696165872a142348": 116,
       "6d72207c86efb855": 130,
       "82bee7aa495fac6f": 226,
@@ -2021,7 +2020,7 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14727,
+    "docs/guide/a-tour-of-the-dashboard.md": 14721,
     "docs/guide/accounts-and-costs.md": 3006,
     "docs/guide/demo-walkthrough.md": 1984,
     "docs/guide/glossary.md": 2239,
@@ -2035,7 +2034,7 @@
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1516,
     "docs/user/06-trends-and-status.md": 1664,
-    "docs/user/08-when-something-goes-wrong.md": 2672,
+    "docs/user/08-when-something-goes-wrong.md": 2667,
     "docs/user/README.md": 2462
   }
 }

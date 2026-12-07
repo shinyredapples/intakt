@@ -189,8 +189,8 @@ final class LiveReviewProgressJourneyTest extends JourneyTestCase
             self::assertSame($judged->filter($part)->text(), $live->filter($part)->text(), $part.' on the page that stayed open differs from a fresh load');
         }
 
-        // Read from the shown text only, because a script's own comments are no text the reader sees.
-        $shown = implode(' ', $live->filterXPath('//body//text()[not(ancestor::script) and not(ancestor::style) and not(ancestor::template)]')->each(static fn (Crawler $text): string => $text->text('')));
+        // Read from the shown text only, because a script's own comments and the shell's hidden connection words (whose mismatch copy asks for a reload) are no text the reader sees.
+        $shown = implode(' ', $live->filterXPath('//body//text()[not(ancestor::script) and not(ancestor::style) and not(ancestor::template) and not(ancestor::*[@hidden])]')->each(static fn (Crawler $text): string => $text->text('')));
         self::assertStringNotContainsStringIgnoringCase('reload', $shown);
     }
 
