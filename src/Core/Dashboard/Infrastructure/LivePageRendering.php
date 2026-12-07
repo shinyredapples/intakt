@@ -70,7 +70,7 @@ final readonly class LivePageRendering
     private function hubMismatchOn(Request $request, Throwable $failure): array
     {
         $hub = Url::parse($this->hub->getPublicUrl());
-        if (!$hub instanceof Url || !self::refusedTheCookie($failure) || self::sharesACookieDomain(strtolower($request->getHost()), $hub->getAsciiHost())) {
+        if (!$hub instanceof Url || !$this->refusedTheCookie($failure) || $this->sharesACookieDomain(strtolower($request->getHost()), $hub->getAsciiHost())) {
             return [];
         }
 
@@ -80,9 +80,9 @@ final readonly class LivePageRendering
     }
 
     // Twig wraps what the mercure() function threw, so the bundle's own exception is somewhere in the chain.
-    private static function refusedTheCookie(Throwable $failure): bool
+    private function refusedTheCookie(Throwable $failure): bool
     {
-        for ($cause = $failure; null !== $cause; $cause = $cause->getPrevious()) {
+        for ($cause = $failure; $cause instanceof Throwable; $cause = $cause->getPrevious()) {
             if ($cause instanceof MercureRuntimeException) {
                 return true;
             }
@@ -92,7 +92,7 @@ final readonly class LivePageRendering
     }
 
     // The bundle's own rule for a cookie domain: the hub is the page's host, under it, or under one of its parent domains short of the top-level one.
-    private static function sharesACookieDomain(string $page, string $hub): bool
+    private function sharesACookieDomain(string $page, string $hub): bool
     {
         if ($hub === $page || str_ends_with($hub, '.'.$page)) {
             return true;
