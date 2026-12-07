@@ -16,11 +16,15 @@ const EXPLAINED_AFTER_MS = RETRY_EVERY_S * 1000;
 const CONNECTING = 'Connecting to live updates…';
 
 export default class extends Controller {
-    static targets = ['line', 'title', 'since', 'countdown', 'marker', 'frozen'];
+    static targets = ['line', 'lost', 'title', 'since', 'countdown', 'tryNow', 'mismatch', 'page', 'hub', 'setting', 'marker', 'frozen'];
 
     // Waits for Turbo's element, because its EventSource exists only once the element is defined.
     async connect() {
         this.dropped = new Set();
+        this.opened = new Set();
+        this.failedOnAnotherHost = new Set();
+        this.mismatched = false;
+        this.note = CONNECTING;
         this.lastEventIds = new Map();
         this.triedAt = new Map();
         this.secondsCounted = 0;
@@ -60,6 +64,10 @@ export default class extends Controller {
         events.addEventListener('open', () => this.reconnected(source));
         events.addEventListener('error', () => this.lost(source));
         events.addEventListener('message', (event) => this.received(source, event));
+        // Turbo may open the stream before the controller watches it, and its open event is then already past.
+        if (events.readyState === EventSource.OPEN) {
+            this.opened.add(source);
+        }
         if (events.readyState === EventSource.CLOSED) {
             this.lost(source);
         }
@@ -68,6 +76,19 @@ export default class extends Controller {
     // The controller retries instead of the browser, so the line can say when the next try is and Try now can make it.
     lost(source) {
         source.es.close();
+        // Every source subscribes at the same public hub address, so once one is found on an unreachable host, trying the others again would only fail the same way.
+        if (this.mismatched) {
+            return;
+        }
+        // A hub on another host gets one countdown and one more try first, because a hub that is restarting or slow to answer fails the same way as one the browser cannot reach.
+        if (this.isOnAnotherHost(source)) {
+            if (this.failedOnAnotherHost.has(source)) {
+                this.showMismatch(source);
+
+                return;
+            }
+            this.failedOnAnotherHost.add(source);
+        }
         if (this.dropped.size === 0) {
             this.since = Date.now();
             this.countdown = RETRY_EVERY_S;
@@ -80,7 +101,38 @@ export default class extends Controller {
         this.show();
     }
 
+    // A hub that opened once on another host is a working proxy setup (#4489), so only a source that never opened during this visit counts as a configuration mismatch; host includes the port, because a hub on the page's name but another port is just as unreachable through a proxy.
+    isOnAnotherHost(source) {
+        return !this.opened.has(source) && hubOf(source, this.element).host !== new URL(this.element.baseURI).host;
+    }
+
+    // Shown once and never retried, because no number of tries reaches a hub the setting points away from; the words name the setting that fixes it.
+    showMismatch(source) {
+        const page = new URL(this.element.baseURI);
+        const setting = `${page.origin}${hubOf(source, this.element).pathname}`;
+        this.mismatched = true;
+        clearInterval(this.ticker);
+        this.dropped.clear();
+        this.note = mismatchNote(setting);
+        this.holdActions();
+        // A drop of another source may already watch for new actions, and a second observer would never be disconnected.
+        if (!this.newActions) {
+            this.holdNewActions();
+        }
+        this.element.querySelectorAll(`[${NOTE}]`).forEach((note) => (note.textContent = this.note));
+        this.pageTarget.textContent = page.host;
+        this.hubTarget.textContent = hubOf(source, this.element).host;
+        this.settingTarget.textContent = setting;
+        this.lostTarget.hidden = true;
+        this.tryNowTarget.hidden = true;
+        this.mismatchTarget.hidden = false;
+        this.lineTarget.classList.toggle('unreachable', true);
+        this.lineTarget.hidden = false;
+        this.markerTarget.hidden = false;
+    }
+
     reconnected(source) {
+        this.opened.add(source);
         this.dropped.delete(source);
         if (this.dropped.size > 0) {
             return;
@@ -108,7 +160,7 @@ export default class extends Controller {
         note.className = 'held-note';
         note.setAttribute(NOTE, '');
         note.setAttribute('role', 'status');
-        note.textContent = CONNECTING;
+        note.textContent = this.note;
 
         return note;
     }
@@ -167,9 +219,17 @@ export default class extends Controller {
     retryDropped() {
         this.countdown = RETRY_EVERY_S;
         this.dropped.forEach((source) => {
-            if (this.isWorthReplacing(source)) {
-                this.reconnect(source);
+            if (!this.isWorthReplacing(source)) {
+                return;
             }
+            // A try that never answers fails as surely as one that errors, so the one more try on another host ends in the mismatch words either way.
+            if (source.es.readyState !== EventSource.CLOSED && this.failedOnAnotherHost.has(source) && this.isOnAnotherHost(source)) {
+                source.es.close();
+                this.showMismatch(source);
+
+                return;
+            }
+            this.reconnect(source);
         });
     }
 
@@ -184,7 +244,7 @@ export default class extends Controller {
 
     // A new EventSource sends no Last-Event-ID header, so the hub is asked in the address for what the page missed.
     reconnect(source) {
-        const address = new URL(source.getAttribute('src'), this.element.baseURI);
+        const address = hubOf(source, this.element);
         if (this.lastEventIds.has(source)) {
             address.searchParams.set('last_event_id', this.lastEventIds.get(source));
         }
@@ -193,12 +253,19 @@ export default class extends Controller {
         this.watch(source);
     }
 
+    // The mismatch words replace the reconnecting line for good, so a countdown or Try now that ended in them must not draw it back.
     show() {
+        if (this.mismatched) {
+            return;
+        }
         const unreachable = Date.now() - this.since >= UNREACHABLE_AFTER_MS;
         this.lineTarget.classList.toggle('unreachable', unreachable);
         this.titleTarget.textContent = unreachable ? "Can't reach Intakt." : 'Reconnecting.';
         this.sinceTarget.textContent = clockTime(this.since);
         this.countdownTarget.textContent = `${this.countdown} s`;
+        this.lostTarget.hidden = false;
+        this.tryNowTarget.hidden = false;
+        this.mismatchTarget.hidden = true;
         this.lineTarget.hidden = false;
         this.markerTarget.hidden = false;
         if (Date.now() - this.since >= EXPLAINED_AFTER_MS) {
@@ -209,6 +276,14 @@ export default class extends Controller {
 
 function explained(host) {
     return `No live connection, so this waits. Open http://${host} on the machine running Intakt, or reach it from another device through an SSH tunnel.`;
+}
+
+function mismatchNote(setting) {
+    return `No live connection, so this waits. Set MERCURE_PUBLIC_URL to ${setting}, restart Intakt and reload this page.`;
+}
+
+function hubOf(source, page) {
+    return new URL(source.getAttribute('src'), page.baseURI);
 }
 
 function clockTime(moment) {

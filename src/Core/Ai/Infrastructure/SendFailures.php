@@ -42,7 +42,7 @@ final class SendFailures
      */
     private WeakMap $seen;
 
-    public function __construct(private readonly ?string $routerProvider = null)
+    public function __construct(public readonly ?string $routerProvider = null)
     {
         $this->seen = new WeakMap();
     }
