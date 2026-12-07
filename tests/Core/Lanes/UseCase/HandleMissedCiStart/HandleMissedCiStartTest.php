@@ -426,6 +426,24 @@ final class HandleMissedCiStartTest extends KernelTestCase
         self::assertSame([HeadLook::NoRuns, null, 1], [$look, $this->queued()->handedOverAt, $this->ledger->count()]);
     }
 
+    // The stale entry was read before the hand-over and its read claim lapsed, because a turn holding it could otherwise read and nudge a pull request reopened after it was handed over.
+    public function testAnEntryReadBeforeTheHandOverNeitherReadsNorNudgesThePullRequestOnceItReopens(): void
+    {
+        $this->queue();
+        $this->lookAt('runs_none.json');
+        $this->clock->sleep(600);
+        $stale = $this->queued();
+        $this->pull->state = BranchChangeState::ClosedUnmerged;
+        $this->lookAt('runs_none.json');
+        $this->clock->sleep(MissedCiStart::READ_CLAIM_LAPSES_AFTER_SECONDS + 1);
+        $this->pull->state = BranchChangeState::Open;
+
+        $this->lookAtThe($stale, 'runs_none.json');
+
+        self::assertSame([['read alpha '.self::CHANGE], ['closed-unmerged']], [$this->pull->calls, array_column($this->ledger->payloads(), 'cause')]);
+        self::assertNotNull($this->queued()->handedOverAt);
+    }
+
     public function testANewHeadForAHandedOverChangeIsQueuedAfreshWithoutItsMissedStartTimes(): void
     {
         $this->nudgedTenMinutesIn();

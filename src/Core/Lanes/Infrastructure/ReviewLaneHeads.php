@@ -123,11 +123,11 @@ final readonly class ReviewLaneHeads
         );
     }
 
-    // Taken before the pull request is read, only while no later look started and no turn nudged or holds a claim younger than MissedCiStart::READ_CLAIM_LAPSES_AFTER_SECONDS, so of two turns that found the head without runs only one reads, an older look never reads after a newer one, and a turn that died while reading holds the read up only until its claim lapses.
+    // Taken before the pull request is read, only while the head is not handed over, no later look started and no turn nudged or holds a claim younger than MissedCiStart::READ_CLAIM_LAPSES_AFTER_SECONDS, so of two turns that found the head without runs only one reads, an older look never reads after a newer one, and a turn that died while reading holds the read up only until its claim lapses.
     public function claimRead(ReviewLaneHead $queued, int $look, DateTimeImmutable $at): bool
     {
         return 1 === $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_read_at = ? WHERE id = ? AND looks = ? AND ci_nudged_at IS NULL AND (ci_read_at IS NULL OR ci_read_at <= ?)',
+            'UPDATE review_lane_head SET ci_read_at = ? WHERE id = ? AND looks = ? AND handed_over_at IS NULL AND ci_nudged_at IS NULL AND (ci_read_at IS NULL OR ci_read_at <= ?)',
             [$at, $queued->id, $look, $at->modify(sprintf('-%d seconds', MissedCiStart::READ_CLAIM_LAPSES_AFTER_SECONDS))],
             [self::UTC_INSTANT, UuidType::NAME, Types::INTEGER, self::UTC_INSTANT],
         );
