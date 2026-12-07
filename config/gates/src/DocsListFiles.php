@@ -17,7 +17,6 @@ final readonly class DocsListFiles
      */
     public function inWorkingTree(Workspace $workspace): array
     {
-        $files = [];
         // Without the trailing slash, since is_link() follows a link named with one.
         $folder = $workspace->root.'/'.rtrim(DocsRatchetList::DIRECTORY, '/');
 
@@ -30,14 +29,7 @@ final readonly class DocsListFiles
             return [DocsRatchetList::CLEANUP_PATH => ''];
         }
 
-        if (is_dir($folder)) {
-            foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $entry) {
-                if ($entry instanceof SplFileInfo) {
-                    $files[DocsRatchetList::DIRECTORY.substr($entry->getPathname(), strlen($folder) + 1)] = $this->contentsOf($entry);
-                }
-            }
-        }
-
+        $files = $this->underFolder($folder);
         $legacy = new SplFileInfo($workspace->root.'/'.DocsRatchetList::PATH);
 
         if ($legacy->isFile()) {
@@ -71,6 +63,24 @@ final readonly class DocsListFiles
             }
 
             $files[$path] = $shown->output;
+        }
+
+        return $files;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function underFolder(string $folder): array
+    {
+        $files = [];
+
+        if (is_dir($folder)) {
+            foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $entry) {
+                if ($entry instanceof SplFileInfo) {
+                    $files[DocsRatchetList::DIRECTORY.substr($entry->getPathname(), strlen($folder) + 1)] = $this->contentsOf($entry);
+                }
+            }
         }
 
         return $files;
