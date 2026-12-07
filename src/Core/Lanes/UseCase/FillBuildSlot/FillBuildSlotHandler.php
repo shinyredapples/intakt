@@ -162,11 +162,9 @@ final readonly class FillBuildSlotHandler
 
         return match (true) {
             $claim instanceof Walk => $claim,
-            Claim::Lost === $claim => $walk->without($project),
-            Claim::Taken === $claim, Claim::TakenOnExpiringRoom === $claim => [],
+            Claim::Lost === $claim,Claim::AtTheLimit === $claim => $walk->without($project),
             Claim::Outranked === $claim => $walk->contenders,
-            Claim::CapFull === $claim => [],
-            Claim::AtTheLimit === $claim => $walk->without($project),
+            default => [],
         };
     }
 
@@ -177,13 +175,9 @@ final readonly class FillBuildSlotHandler
         $task = $walk->firstPickOf($project);
 
         while ($this->slots->isFree($walk->slot)) {
+            $walk = $this->countedAgainBeforeTheClaim($project, $task, $walk);
             // A source that offers a passed-over task again would loop for ever, so the project offers nothing instead.
-            if (!$task instanceof Task || $passedOver->contains($task->number)) {
-                return Claim::Lost;
-            }
-
-            $newTasks = $this->newTasksAtTheLimit($project, $task, $walk);
-            if (NewTasks::Wait === $newTasks) {
+            if (!$task instanceof Task || $passedOver->contains($task->number) || $walk->holdsTheNewTask($project, $task)) {
                 return Claim::Lost;
             }
 
@@ -191,7 +185,7 @@ final readonly class FillBuildSlotHandler
                 return $walk->steppingAside($project, $task, $passedOver);
             }
 
-            $claim = $this->claimed(new FillBuildSlot($project, $walk->slot), $task, $walk, NewTasks::StartOnExpiringRoom === $newTasks);
+            $claim = $this->claimed(new FillBuildSlot($project, $walk->slot), $task, $walk);
             if (Claim::Lost !== $claim) {
                 return $claim;
             }
@@ -204,31 +198,26 @@ final readonly class FillBuildSlotHandler
     }
 
     // The order puts work on open pull requests first, so behind a held new task only new tasks wait and the project offers nothing. The walk counted the projects in turn, so a pull request opened while a later project was counted is missing from this project's count: such a project is counted again just before the claim, after every other read of the walk.
-    private function newTasksAtTheLimit(string $project, Task $task, Walk $walk): NewTasks
+    private function countedAgainBeforeTheClaim(string $project, ?Task $task, Walk $walk): Walk
     {
-        if (!HeadsInFlightCheck::startsANewTask($task)) {
-            return NewTasks::Start;
+        if (!$task instanceof Task || !HeadsInFlightCheck::startsANewTask($task) || NewTasks::Wait === $walk->newTasksOf($project) || $walk->countedLast($project)) {
+            return $walk;
         }
 
-        $counted = $walk->newTasksOf($project);
-        if (NewTasks::Wait === $counted || $walk->countedLast($project)) {
-            return $counted;
-        }
-
-        return $this->headsInFlight->newTasksStillOf($project, $this->slots->onExpiringRoom());
+        return $walk->countedAgain($project, $this->headsInFlight->newTasksStillOf($project, $this->slots->onExpiringRoom()));
     }
 
     // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal. A start on expiring room is told only after the commit, so a claim rolled back says nothing.
-    private function claimed(FillBuildSlot $fill, Task $task, Walk $walk, bool $onExpiringRoom): Claim
+    private function claimed(FillBuildSlot $fill, Task $task, Walk $walk): Claim
     {
         $this->tasks->record($fill->project, $task->number);
         $claim = Claim::Lost;
 
         try {
-            $this->slots->inOneTransaction(function () use ($fill, $task, $walk, $onExpiringRoom, &$claim): bool {
-                $claim = $this->startHoldingTheSlot($fill, $task, $walk, $onExpiringRoom);
+            $this->slots->inOneTransaction(function () use ($fill, $task, $walk, &$claim): bool {
+                $claim = $this->startHoldingTheSlot($fill, $task, $walk);
 
-                return Claim::Taken === $claim || Claim::TakenOnExpiringRoom === $claim;
+                return $claim->isTaken();
             });
         } catch (UniqueConstraintViolationException) {
             return Claim::Lost;
@@ -242,7 +231,7 @@ final readonly class FillBuildSlotHandler
     }
 
     // The admission lock comes first, so a claim never holds a branch's unique index entry while it waits for the admission row: otherwise slot 1, whose own row is the admission row, could wait on that entry while its holder waits on slot 1, a deadlock. On SQLite the lock writes nothing, so the claim is still the first statement and takes the write lock that keeps another slot's commit from landing between the read of the task and the claim. Both come before any plain read, so the standing is read after the claim before it committed, and so is the review lane, whose head may have finished its CI since the walk. Anything but Taken rolls the slot's claim back.
-    private function startHoldingTheSlot(FillBuildSlot $fill, Task $task, Walk $walk, bool $onExpiringRoom): Claim
+    private function startHoldingTheSlot(FillBuildSlot $fill, Task $task, Walk $walk): Claim
     {
         $this->slots->lockAdmission();
         if (!$this->slots->claim($fill->slot, Branch::of($fill->project, $task->number, $task->reworkBranch), $task->number)) {
@@ -259,12 +248,9 @@ final readonly class FillBuildSlotHandler
             return Claim::Lost;
         }
 
-        if ($onExpiringRoom && !$this->headsInFlight->roomLiftsTheLimitUnderTheLock($this->slots->onExpiringRoom())) {
-            return Claim::AtTheLimit;
-        }
-
-        if ($onExpiringRoom) {
-            $this->slots->markStartedOnExpiringRoom($fill->slot);
+        $taken = $walk->startsOnExpiringRoom($fill->project, $task) ? $this->headsInFlight->claimOnExpiringRoom($this->slots, $fill->slot) : Claim::Taken;
+        if (!$taken->isTaken()) {
+            return $taken;
         }
 
         if (!$this->confirmStillFurthestBehind($fill->project, $walk->admitting($task))) {
@@ -274,7 +260,7 @@ final readonly class FillBuildSlotHandler
         $this->laneTask->apply($laneTask, LaneTaskTransition::Start->value);
         $this->manager->flush();
 
-        return $onExpiringRoom ? Claim::TakenOnExpiringRoom : Claim::Taken;
+        return $taken;
     }
 
     // The clock is read once, so the start is charged to the week whose standing admitted it, also when the clock crosses into the next week between the check and the record.

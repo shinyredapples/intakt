@@ -8,6 +8,7 @@ use Intakt\Core\Budget\Contract\ExpiringRoom;
 use Intakt\Core\Lanes\Contract\OpenPullRequests;
 use Intakt\Core\Lanes\Domain\BuildsOnExpiringRoom;
 use Intakt\Core\Lanes\Domain\HeadsInFlightLimit;
+use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\LedgerOpenPullRequestCounts;
 use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
@@ -60,10 +61,16 @@ final readonly class HeadsInFlightCheck
         return $this->counts->limitOf($project)->isOff() ? NewTasks::Start : $this->newTasksOf($project, $running);
     }
 
-    // Asked again inside the claim's transaction, after the admission lock, with the builds every committed claim started on the room, because two slots, of one project or of two, whose walks both saw room for one more build would otherwise both start past their limits. The walk already found the project at its limit, so its count is not read again.
-    public function roomLiftsTheLimitUnderTheLock(BuildsOnExpiringRoom $running): bool
+    // Asked again inside the claim's transaction, after the admission lock, with the builds every committed claim started on the room, because two slots, of one project or of two, whose walks both saw room for one more build would otherwise both start past their limits. The walk already found the project at its limit, so its count is not read again. The slot is marked in the same transaction, so a claim rolled back charges nothing.
+    public function claimOnExpiringRoom(BuildSlots $slots, int $slot): Claim
     {
-        return $this->roomLifts($running);
+        if (!$this->roomLifts($slots->onExpiringRoom())) {
+            return Claim::AtTheLimit;
+        }
+
+        $slots->markStartedOnExpiringRoom($slot);
+
+        return Claim::TakenOnExpiringRoom;
     }
 
     // Recorded only once the claim committed, because a rolled-back claim must leave no lift on the project page, and the ledger's write must not share the claim's transaction.

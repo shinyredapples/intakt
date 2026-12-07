@@ -50,4 +50,9 @@ final readonly class BuildSlot
     {
         return $this->branch;
     }
+
+    public function startedOnExpiringRoom(): bool
+    {
+        return $this->onExpiringRoom;
+    }
 }

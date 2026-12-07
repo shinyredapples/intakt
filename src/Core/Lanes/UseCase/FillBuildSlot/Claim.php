@@ -12,4 +12,9 @@ enum Claim: string
     case Outranked = 'outranked';
     case CapFull = 'cap_full';
     case AtTheLimit = 'at_the_limit';
+
+    public function isTaken(): bool
+    {
+        return self::Taken === $this || self::TakenOnExpiringRoom === $this;
+    }
 }

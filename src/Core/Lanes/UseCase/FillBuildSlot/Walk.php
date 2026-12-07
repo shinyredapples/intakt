@@ -30,6 +30,25 @@ final readonly class Walk
         return $this->atTheLimit[$project] ?? NewTasks::Start;
     }
 
+    public function holdsTheNewTask(string $project, Task $task): bool
+    {
+        return HeadsInFlightCheck::startsANewTask($task) && NewTasks::Wait === $this->newTasksOf($project);
+    }
+
+    public function startsOnExpiringRoom(string $project, Task $task): bool
+    {
+        return HeadsInFlightCheck::startsANewTask($task) && NewTasks::StartOnExpiringRoom === $this->newTasksOf($project);
+    }
+
+    // Assigned by key, never spread, because PHP turns a numeric project name into an integer key and a spread renumbers it.
+    public function countedAgain(string $project, NewTasks $newTasks): self
+    {
+        $atTheLimit = $this->atTheLimit;
+        $atTheLimit[$project] = $newTasks;
+
+        return new self($this->slot, $this->contenders, $this->firstPicks, $this->passedOver, $atTheLimit);
+    }
+
     public function countedLast(string $project): bool
     {
         return (string) array_key_last($this->atTheLimit) === $project;

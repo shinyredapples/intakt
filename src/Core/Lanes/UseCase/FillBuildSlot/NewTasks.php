@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 
-// What a project's limit on heads in flight says about its new tasks: lifted ones start only once the claim checks the room again under the admission lock.
-enum NewTasks
+// Three answers, not a held flag, because a start on expiring room must be checked again under the admission lock, where two slots could otherwise spend the same room.
+enum NewTasks: string
 {
-    case Start;
-    case Wait;
-    case StartOnExpiringRoom;
+    case Start = 'start';
+    case Wait = 'wait';
+    case StartOnExpiringRoom = 'start_on_expiring_room';
 }

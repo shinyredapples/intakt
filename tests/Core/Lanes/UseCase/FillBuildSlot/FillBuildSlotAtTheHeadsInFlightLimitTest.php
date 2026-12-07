@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot;
 
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Budget\Contract\ExpiringRoom;
@@ -373,7 +372,8 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
 
         self::assertEquals([8], $this->heldBySlots());
         self::assertSame([], array_filter($this->recordedCounts('alpha'), static fn (string $counted): bool => str_contains($counted, 'started_on_expiring_room')));
-        self::assertSame(['0'], array_map(strval(...), $this->connection()->fetchFirstColumn('SELECT COUNT(*) FROM build_slot WHERE on_expiring_room = ?', [true], [Types::BOOLEAN])));
+        $this->manager()->clear();
+        self::assertSame([false], array_map(static fn (BuildSlot $slot): bool => $slot->startedOnExpiringRoom(), $this->manager()->getRepository(BuildSlot::class)->findBy([], ['number' => 'ASC'])));
     }
 
     // Slot 1 starts on the room while slot 2 counts, and the ledger keeps no count, so only the claim's own check under the lock can hold slot 2.
