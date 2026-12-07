@@ -8,6 +8,9 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Lanes\Domain\PushedHead;
+use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
 use Intakt\Core\Watcher\Domain\ListingValidator;
 use Intakt\Core\Watcher\Domain\SeenChange;
@@ -24,6 +27,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
@@ -33,6 +37,9 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(SeenChange::class)]
 #[CoversClass(ListingValidator::class)]
 #[CoversClass(ListingInProgress::class)]
+#[UsesClass(QueuePushedHead::class)]
+#[UsesClass(ReviewLaneHeads::class)]
+#[UsesClass(PushedHead::class)]
 #[UsesClass(OpenChangeListing::class)]
 #[UsesClass(OpenChange::class)]
 #[UsesClass(ChangeId::class)]
@@ -234,6 +241,34 @@ final class FindChangedPullRequestsTest extends KernelTestCase
         self::assertSame('new', $this->entities->find(ListingValidator::class, 'beta')?->value());
     }
 
+    public function testAnAcknowledgementIsSeenAtOnceAndALaterFlushOfItsWorkerNeverAcknowledgesANewerListing(): void
+    {
+        $newerEntities = new EntityManager($this->entities->getConnection(), $this->entities->getConfiguration());
+        $older = new SeenListings($this->entities, $this->locks);
+        $newer = new SeenListings($newerEntities, $this->locks);
+        $clock = new MockClock('2026-11-01 10:00:00');
+        $olderLane = new QueuePushedHead(new ReviewLaneHeads($this->entities), $clock, $this->log);
+        $newerLane = new QueuePushedHead(new ReviewLaneHeads($newerEntities), $clock, $this->log);
+        $a = RecordedForge::change('7', 'a', '2026-11-01T10:00:00Z');
+        $b = RecordedForge::change('7', 'b', '2026-11-01T10:00:00Z');
+        $this->recordWith($older, $a);
+        $olderLane->queue('alpha', $a->id, $a->head);
+        $older->markQueued('alpha', $a);
+        self::assertSame([], $older->unqueued('alpha'), 'The worker that acknowledged the head sees it as queued in the same tick.');
+        $this->recordWith($newer, $b);
+        $newerLane->queue('alpha', $b->id, $b->head);
+        $newer->markQueued('alpha', $b);
+        $this->recordWith($newer, $a);
+
+        $this->entities->flush();
+
+        $connection = $this->entities->getConnection();
+        self::assertSame([$b->head->hash], $connection->fetchFirstColumn("SELECT head FROM review_lane_head WHERE project = 'alpha' AND change_id = '7'"), 'The lane still holds the newer head B.');
+        self::assertSame(['7'], $this->ids($newer->whileListing('alpha', static fn (): array => $newer->unqueued('alpha'))));
+        self::assertSame($a->head->hash, $newer->unqueued('alpha')[0]->head->hash, 'The push back to A is still to be queued.');
+        self::assertNull($connection->fetchOne("SELECT queued_head FROM watcher_seen_change WHERE project = 'alpha' AND change_ref = '7'"));
+    }
+
     protected function setUp(): void
     {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
@@ -251,6 +286,13 @@ final class FindChangedPullRequestsTest extends KernelTestCase
         self::assertInstanceOf(DateTimeImmutable::class, $moment);
 
         return new OpenChange(new ChangeId($id), new CommitId(str_repeat('a', 40)), $moment);
+    }
+
+    private function recordWith(SeenListings $seen, OpenChange $change): void
+    {
+        $seen->whileListing('alpha', static function () use ($seen, $change): void {
+            $seen->record('alpha', [$change], null);
+        });
     }
 
     /**
