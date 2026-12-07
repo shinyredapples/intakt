@@ -11,4 +11,5 @@ enum Claim: string
     case Outranked = 'outranked';
     case CapFull = 'cap_full';
     case CapOpened = 'cap_opened';
+    case CapClosed = 'cap_closed';
 }

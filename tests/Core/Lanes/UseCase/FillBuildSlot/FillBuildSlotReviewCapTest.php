@@ -27,6 +27,7 @@ use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\CapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
@@ -46,11 +47,14 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\ErrorHandler\BufferingLogger;
+use Symfony\Component\Uid\Uuid;
 
 #[Group('persistence')]
 #[CoversClass(ReviewCapAdmission::class)]
+#[CoversClass(CapAdmission::class)]
 #[CoversClass(FillBuildSlotHandler::class)]
 #[CoversClass(Claim::class)]
 #[CoversClass(ReviewLaneHeads::class)]
@@ -219,6 +223,66 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
 
         self::assertSame([[], 0, 'waiting'], [$this->heldBySlots(), $this->buildStarts(), $this->placeOf(7)]);
         self::assertSame([['info', 'A build slot stays free while the review cap is full.', ['slot' => 1, 'review_cap' => 1, 'heads_in_flight' => 1]]], $this->log->cleanLogs());
+    }
+
+    // CI finishes inside the walk's pick, so the normal claim finds the cap full with no build past it, and the same fill must still look for urgent work.
+    public function testANormalClaimRefusedBecauseCiFilledTheCapDuringThePickLetsTheSameFillStartUrgentWork(): void
+    {
+        $this->queue('alpha', '1');
+        $picks = 0;
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(function () use (&$picks): WorkPick {
+            if (1 === ++$picks) {
+                $this->heads()->recordFinished($this->queued('alpha', '1'), new MockClock(self::WEDNESDAY)->now(), 1);
+
+                return WorkPick::picked(new Task(7, 'Task 7', null, null, TaskPriority::Normal));
+            }
+
+            return WorkPick::picked(new Task(8, 'Task 8', null, null, TaskPriority::Urgent));
+        });
+
+        $this->fill(1, $source, 1);
+
+        self::assertSame([[8], 1, true, []], [$this->heldBySlots(), $this->buildStarts(), $this->marked(), $this->log->cleanLogs()]);
+    }
+
+    // The head leaves the review lane inside the urgent-only walk's pick, so no claim reads the cap again, and the same fill must still start the normal work it passed over.
+    public function testAnUrgentOnlyWalkThatFindsTheCapOpenAfterItStartsTheNormalWorkItPassedOver(): void
+    {
+        $this->queueFinished('alpha', '1');
+        $takeTheHead = fn () => $this->heads()->takeForReview($this->queued('alpha', '1'));
+
+        $this->fill(1, $this->source(7, $takeTheHead), 1);
+
+        self::assertSame([[7], 1, false, []], [$this->heldBySlots(), $this->buildStarts(), $this->marked(), $this->log->cleanLogs()]);
+    }
+
+    // The second fill's walk reads the cap with no mark, and the first fill commits its mark inside the second fill's pick, before the second claim.
+    public function testAnUrgentClaimWhoseWalkSawNoMarkHonorsTheMarkAnotherClaimCommittedMeanwhile(): void
+    {
+        $this->queueFinished('gamma', '1');
+        $firstFill = fn () => $this->fill(1, $this->source(7, priority: TaskPriority::Urgent), 1);
+
+        $this->fill(2, $this->source(8, $firstFill, TaskPriority::Urgent), 1);
+
+        self::assertSame([[7], 1, true], [$this->heldBySlots(), $this->buildStarts(), $this->marked()]);
+        self::assertSame([['info', 'A build slot stays free while the review cap is full.', ['slot' => 2, 'review_cap' => 1, 'heads_in_flight' => 1]]], $this->log->cleanLogs());
+    }
+
+    // The older release's start row gets a lower id than the mark's start, as after the clock was set back, and must still end the mark.
+    public function testAClaimByTheOlderReleaseEndsALiveMarkAlsoWhenItsStartIdIsLower(): void
+    {
+        $this->queueFinished('gamma', '1');
+        $this->fill(1, $this->sourceOf(['alpha' => [7, TaskPriority::Urgent]]), 1);
+        self::assertTrue($this->marked());
+
+        $this->connection()->insert(
+            'build_start',
+            ['id' => Uuid::fromString('00000000-0000-7000-8000-000000000000'), 'project' => 'alpha', 'started_at' => '2026-12-02 09:00:00'],
+            ['id' => UuidType::NAME],
+        );
+
+        self::assertFalse($this->marked());
     }
 
     protected function setUp(): void

@@ -51,7 +51,7 @@ final readonly class BuildSlots
     public function claim(int $number, Branch $branch, int $task): bool
     {
         $changed = $this->connection->executeStatement(
-            'UPDATE build_slot SET task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?), project = ?, branch = ?, past_review_cap_start = NULL WHERE number = ? AND task IS NULL',
+            'UPDATE build_slot SET task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?), project = ?, branch = ?, past_review_cap_start = NULL, past_review_cap_older_starts = NULL WHERE number = ? AND task IS NULL',
             [$branch->project, $task, $branch->project, $branch->name, $number],
             [Types::STRING, Types::INTEGER, Types::STRING, Types::STRING, Types::BIGINT],
         );
@@ -63,7 +63,7 @@ final readonly class BuildSlots
     public function release(int $number, string $project, int $task): bool
     {
         $changed = $this->connection->executeStatement(
-            'UPDATE build_slot SET task = NULL, project = NULL, branch = NULL, past_review_cap_start = NULL WHERE number = ? AND task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?)',
+            'UPDATE build_slot SET task = NULL, project = NULL, branch = NULL, past_review_cap_start = NULL, past_review_cap_older_starts = NULL WHERE number = ? AND task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?)',
             [$number, $project, $task],
             [Types::BIGINT, Types::STRING, Types::INTEGER],
         );
@@ -71,21 +71,21 @@ final readonly class BuildSlots
         return 1 === $changed;
     }
 
-    // Names the build_start row of the claim that started the build, so the mark belongs to one claim and not to the task: the release before this one writes no mark and no slot on its start rows, and claiming the same task again on the slot cannot reproduce it. The caller holds the claim's transaction.
+    // Names the build_start row of the claim that started the build, so the mark belongs to one claim and not to the task: the release before this one writes no mark and no slot on its start rows, and claiming the same task again on the slot cannot reproduce it. The start rows without a slot are counted beside the mark, because their number only grows (no start row is ever deleted) while their ids follow a clock that may be set back. The caller holds the claim's transaction and the admission lock that every claim of either release takes.
     public function holdABuildPastTheReviewCap(int $number, Uuid $start): void
     {
         $this->connection->executeStatement(
-            'UPDATE build_slot SET past_review_cap_start = ? WHERE number = ? AND task IS NOT NULL',
+            'UPDATE build_slot SET past_review_cap_start = ?, past_review_cap_older_starts = (SELECT COUNT(*) FROM build_start s WHERE s.slot IS NULL) WHERE number = ? AND task IS NOT NULL',
             [$start, $number],
             [UuidType::NAME, Types::BIGINT],
         );
     }
 
-    // A mark is live while its slot holds a task and no start row of the project is newer without a slot: only the release before this one writes such a row (any claim of its own, in this slot or another), so its claim ends the mark instead of letting it reproduce one. Start ids are version 7, so a larger id is a later start.
+    // A mark is live while its slot holds a task and no start row without a slot was written since: only the release before this one writes such a row (any claim of its own, of any project and in any slot), so its claim ends the mark instead of letting it reproduce one.
     public function holdsABuildPastTheReviewCap(): bool
     {
         return false !== $this->connection->fetchOne(
-            'SELECT 1 FROM build_slot b WHERE b.task IS NOT NULL AND b.past_review_cap_start IS NOT NULL AND NOT EXISTS (SELECT 1 FROM build_start s WHERE s.project = b.project AND s.slot IS NULL AND s.id > b.past_review_cap_start)',
+            'SELECT 1 FROM build_slot b WHERE b.task IS NOT NULL AND b.past_review_cap_start IS NOT NULL AND b.past_review_cap_older_starts = (SELECT COUNT(*) FROM build_start s WHERE s.slot IS NULL)',
         );
     }
 

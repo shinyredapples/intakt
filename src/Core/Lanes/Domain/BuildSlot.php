@@ -27,6 +27,8 @@ final readonly class BuildSlot
         private ?string $branch = null,
         #[ORM\Column(name: 'past_review_cap_start', type: 'uuid', nullable: true)]
         private ?Uuid $pastReviewCapStart = null,
+        #[ORM\Column(name: 'past_review_cap_older_starts', type: Types::BIGINT, nullable: true)]
+        private ?int $pastReviewCapOlderStarts = null,
     ) {
     }
 
@@ -48,10 +50,5 @@ final readonly class BuildSlot
     public function branch(): ?string
     {
         return $this->branch;
-    }
-
-    public function pastReviewCapStart(): ?Uuid
-    {
-        return $this->pastReviewCapStart;
     }
 }

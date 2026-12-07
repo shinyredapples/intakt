@@ -23,11 +23,12 @@ final class Version20261207100000 extends AbstractMigration
     {
         $slot = Column::editor()->setUnquotedName('slot')->setTypeName(Types::BIGINT)->setNotNull(false)->create();
         $mark = Column::editor()->setUnquotedName('past_review_cap_start')->setTypeName(UuidType::NAME)->setNotNull(false)->create();
+        $olderStarts = Column::editor()->setUnquotedName('past_review_cap_older_starts')->setTypeName(Types::BIGINT)->setNotNull(false)->create();
 
         foreach ($this->platform->getAlterTableSQL(new TableDiff($schema->getTable('build_start'), addedColumns: [$slot])) as $sql) {
             $this->addSql($sql);
         }
-        foreach ($this->platform->getAlterTableSQL(new TableDiff($schema->getTable('build_slot'), addedColumns: [$mark])) as $sql) {
+        foreach ($this->platform->getAlterTableSQL(new TableDiff($schema->getTable('build_slot'), addedColumns: [$mark, $olderStarts])) as $sql) {
             $this->addSql($sql);
         }
     }
@@ -40,7 +41,7 @@ final class Version20261207100000 extends AbstractMigration
         foreach ($this->platform->getAlterTableSQL(new TableDiff($start, droppedColumns: [$start->getColumn('slot')])) as $sql) {
             $this->addSql($sql);
         }
-        foreach ($this->platform->getAlterTableSQL(new TableDiff($slot, droppedColumns: [$slot->getColumn('past_review_cap_start')])) as $sql) {
+        foreach ($this->platform->getAlterTableSQL(new TableDiff($slot, droppedColumns: [$slot->getColumn('past_review_cap_start'), $slot->getColumn('past_review_cap_older_starts')])) as $sql) {
             $this->addSql($sql);
         }
     }

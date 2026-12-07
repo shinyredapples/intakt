@@ -24,17 +24,6 @@ final readonly class ReviewCapAdmission
         $this->cap = new ReviewCap($cap);
     }
 
-    public function admitsABuildInto(int $slot): bool
-    {
-        if ($this->isWithinTheCap()) {
-            return true;
-        }
-
-        $this->staysFree($slot);
-
-        return false;
-    }
-
     public function isWithinTheCap(): bool
     {
         return $this->cap->admitsABuildBeside($this->reviewLane->waits());

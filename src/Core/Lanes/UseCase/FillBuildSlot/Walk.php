@@ -52,11 +52,6 @@ final readonly class Walk
         return $this->isUrgentOnly() && !$task->isUrgent();
     }
 
-    public function offersUrgentWork(): bool
-    {
-        return [] !== $this->urgentContenders();
-    }
-
     public function nextContender(): ?string
     {
         return ($this->isUrgentOnly() ? $this->urgentContenders() : $this->urgentFirst())[0] ?? null;
