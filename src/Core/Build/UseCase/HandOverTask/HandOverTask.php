@@ -96,25 +96,35 @@ final readonly class HandOverTask
      */
     private function finished(HandedOverTask $task): void
     {
-        // The notice again on a completed hand-over, because Notices pushes nothing once one is confirmed, and a push that failed for a moment must get its retry when the hand-over runs again.
-        if ($this->isCompleted($task)) {
-            $this->ownerNotified($task);
+        $completed = $this->isCompleted($task);
 
-            return;
+        if (!$completed) {
+            $this->recordedAndWritten($task);
         }
 
-        $this->itemRecorded($task);
-        $this->confirmStillCurrent($task);
-        $this->confirmRepository($task);
-        $this->labelled($task);
-        $this->commented($task);
+        // Also on a completed hand-over, because Notices pushes nothing once a push is confirmed, and a push that failed for a moment must get its retry when the hand-over runs again.
         $this->ownerNotified($task);
-        $this->completed($task);
+
+        if (!$completed) {
+            $this->completed($task);
+        }
     }
 
     private function isCompleted(HandedOverTask $task): bool
     {
         return $this->ledger->newestOfKindAbout(LedgerEventKind::HandOverCompleted, $task->key()) instanceof RecordedEvent;
+    }
+
+    /**
+     * @throws TaskNotHandedOver
+     */
+    private function recordedAndWritten(HandedOverTask $task): void
+    {
+        $this->itemRecorded($task);
+        $this->confirmStillCurrent($task);
+        $this->confirmRepository($task);
+        $this->labelled($task);
+        $this->commented($task);
     }
 
     // Not again when a row of the hand-over exists, because a second row would show the owner a second item for one outcome.

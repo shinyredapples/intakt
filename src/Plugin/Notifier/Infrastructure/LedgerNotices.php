@@ -82,6 +82,17 @@ final readonly class LedgerNotices implements Notices
         return $failed >= $started;
     }
 
+    /**
+     * @param array<string, ?string> $fields
+     */
+    private function append(LedgerEventKind $kind, Notice $notice, array $fields): ?string
+    {
+        $payload = json_encode(['project' => $notice->project, 'item' => $notice->item, 'kind' => $notice->kind->value, ...$fields], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+        $appended = $this->ledger->append(new LedgerEvent($kind, $payload, $notice->key()));
+
+        return $appended->succeeded() ? null : (string) $appended->failure;
+    }
+
     // Logged, not raised, because the push already happened and the step that raised the notice must go on; the attempt row already keeps the notice from being pushed again.
     private function recorded(Notice $notice, Delivery $delivery): void
     {
@@ -97,16 +108,5 @@ final readonly class LedgerNotices implements Notices
         if (null !== $failure) {
             $this->logger->warning(sprintf('The delivery of notice %s of %s through %s was not recorded: %s', $notice->item, $notice->project, $delivery->notifier, $failure));
         }
-    }
-
-    /**
-     * @param array<string, ?string> $fields
-     */
-    private function append(LedgerEventKind $kind, Notice $notice, array $fields): ?string
-    {
-        $payload = json_encode(['project' => $notice->project, 'item' => $notice->item, 'kind' => $notice->kind->value, ...$fields], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
-        $appended = $this->ledger->append(new LedgerEvent($kind, $payload, $notice->key()));
-
-        return $appended->succeeded() ? null : (string) $appended->failure;
     }
 }
