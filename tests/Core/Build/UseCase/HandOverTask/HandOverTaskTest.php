@@ -419,6 +419,41 @@ final class HandOverTaskTest extends TestCase
         self::assertCount(1, $this->comments->posted);
     }
 
+    // The reviewers' probe, forced from inside the first read of the hand-over rows, because that order commented on a hand-over whose card a new build step had already cleared.
+    public function testAHandOverOvertakenByABuildStepRecordedDuringItsDecisionIsRefusedWithoutAForgeWrite(): void
+    {
+        $this->ledger->append(new LedgerEvent(LedgerEventKind::TaskHandedOver, '{"project":"alpha","task":"7","cause":"review_cycles","change":"'.self::PULL.'","head":"a1","build_step":"'.self::STEP.'"}', $this->task()->key()));
+
+        $this->assertRefusedWithoutAForgeWrite($this->ledgerBuildingDuringRead(1), $this->task());
+    }
+
+    // Forced from inside the read of the newest build step, because the new row is then keyed on the older step yet appended after the newer one.
+    public function testAHandOverKeyedOnABuildStepOvertakenWhileItWasReadIsRefusedWithoutAForgeWrite(): void
+    {
+        $older = new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1', $this->buildStepRecorded());
+
+        $this->assertRefusedWithoutAForgeWrite($this->ledgerBuildingDuringRead(2), $older);
+    }
+
+    // The row of the overtaken build stays in the ledger, so it must not be taken for the hand-over of the newer build.
+    public function testAHandOverOfTheNewerBuildIsFinishedAfterAnOvertakenRowWasLeftBehind(): void
+    {
+        $older = new HandedOverTask('alpha', 7, OutcomeCause::ReviewCycles, self::PULL, 'a1', $this->buildStepRecorded());
+
+        try {
+            $this->handOverOn($this->ledgerBuildingDuringRead(2))->handOver($older);
+        } catch (TaskNotHandedOver) {
+        }
+
+        $this->handOver->handOver($older->keyedOn((string) new NewestBuildStep($this->ledger)->of('alpha', 7)));
+
+        $waiting = new LedgerHandedOverTasks($this->ledger)->stillWaiting();
+        self::assertCount(1, $this->comments->posted);
+        self::assertCount(1, $this->labels->added);
+        self::assertCount(1, $waiting);
+        self::assertNotNull($waiting[0]->completedAt);
+    }
+
     public function testTheKeyOfAHandOverDoesNotCollideWithAShiftedSplit(): void
     {
         self::assertNotSame(
@@ -439,6 +474,40 @@ final class HandOverTaskTest extends TestCase
     private function handOverOn(Ledger $ledger): HandOverTask
     {
         return new HandOverTask($ledger, $this->labels, $this->comments, $this->locks, $this->repositories(), new CurrentHandOver($ledger), new NewestBuildStep($ledger));
+    }
+
+    // A build step appended right after the given read of the ledger's rows returns its snapshot, as a build recorded without the hand-over lock can be.
+    private function ledgerBuildingDuringRead(int $read): Ledger
+    {
+        $reads = 0;
+        $interleaving = self::createStub(Ledger::class);
+        $interleaving->method('append')->willReturnCallback($this->ledger->append(...));
+        $interleaving->method('newestOfKindAbout')->willReturnCallback($this->ledger->newestOfKindAbout(...));
+        $interleaving->method('readOfKindsMentioning')->willReturnCallback(function (Mentions $mentions, LedgerEventKind ...$kinds) use ($read, &$reads): RecordedEvents {
+            $snapshot = $this->ledger->readOfKindsMentioning($mentions, ...$kinds);
+
+            if (++$reads === $read) {
+                $this->buildStepRecorded();
+            }
+
+            return $snapshot;
+        });
+
+        return $interleaving;
+    }
+
+    private function assertRefusedWithoutAForgeWrite(Ledger $ledger, HandedOverTask $task): void
+    {
+        try {
+            $this->handOverOn($ledger)->handOver($task);
+            self::fail('A build step was recorded during the decision, so the hand-over must stop.');
+        } catch (TaskNotHandedOver $refusal) {
+            self::assertStringContainsString('superseded', $refusal->getMessage());
+        }
+
+        self::assertSame([], $this->comments->posted);
+        self::assertSame([], $this->labels->added);
+        self::assertSame([], new LedgerHandedOverTasks($this->ledger)->stillWaiting());
     }
 
     private function buildStepRecorded(): string

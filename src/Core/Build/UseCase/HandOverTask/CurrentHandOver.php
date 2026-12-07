@@ -32,6 +32,7 @@ final readonly class CurrentHandOver
     private function sinceNewestBuildStep(string $project, int $task): array
     {
         $since = [];
+        $newestStep = null;
 
         foreach ($this->ledger->readOfKindsMentioning(new Mentions(sprintf('"task":"%d"', $task)), LedgerEventKind::TaskHandedOver, LedgerEventKind::BuildStepEnded) as $recorded) {
             $payload = PayloadFields::of($recorded);
@@ -43,13 +44,15 @@ final readonly class CurrentHandOver
 
             if (LedgerEventKind::BuildStepEnded === $recorded->event->kind) {
                 $since = [];
+                $newestStep = $recorded->id->toRfc4122();
 
                 continue;
             }
 
             $handOver = HandedOverTask::recordedIn($recorded);
 
-            if ($handOver instanceof HandedOverTask) {
+            // Skipped when keyed on an older build step than the one before it, because a build recorded without the hand-over lock can land between the step's read and the row's append, and that row belongs to a build already overtaken.
+            if ($handOver instanceof HandedOverTask && (null === $handOver->buildStep || null === $newestStep || $newestStep === $handOver->buildStep)) {
                 $since[$handOver->key()] = $handOver;
             }
         }

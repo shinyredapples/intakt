@@ -12,7 +12,7 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 
-// One item per hand-over key, from its first row, until a build step of the same task is recorded after it, because a new build means a person let the task go on; read in append order, so the rule needs no clock. Shown before the hand-over's completion row too, so the owner sees it when the forge writes fail, and marked completed only by that row (#4504, D3).
+// One item per task's hand-over, from its first row (rows written before #4504 under two head-based keys for the same build share one item), until a build step of the same task is recorded after it, because a new build means a person let the task go on; read in append order, so the rule needs no clock. Shown before the hand-over's completion row too, so the owner sees it when the forge writes fail, and marked completed only by that row (#4504, D3).
 final readonly class LedgerHandedOverTasks
 {
     public function __construct(
@@ -48,12 +48,13 @@ final readonly class LedgerHandedOverTasks
     {
         $items = [];
         $keys = [];
+        $steps = [];
 
         foreach ($events as $recorded) {
             match ($recorded->event->kind) {
-                LedgerEventKind::TaskHandedOver => $this->withHandOver($items, $keys, $recorded),
+                LedgerEventKind::TaskHandedOver => $this->withHandOver($items, $keys, $steps, $recorded),
                 LedgerEventKind::HandOverCompleted => $this->completed($items, $keys, $recorded),
-                LedgerEventKind::BuildStepEnded => $this->builtAgain($items, $keys, PayloadFields::of($recorded)),
+                LedgerEventKind::BuildStepEnded => $this->builtAgain($items, $keys, $steps, $recorded),
                 default => null,
             };
         }
@@ -61,12 +62,13 @@ final readonly class LedgerHandedOverTasks
         return array_values($items);
     }
 
-    // One item per task until its next build step, because rows written before hand-overs were keyed on the build step can name one build under two keys (#4504, D2). A key seen once stays taken, also after its item left, so a second row of one hand-over never brings it back.
+    // One item per task until its next build step, because rows written before hand-overs were keyed on the build step can name one build under two keys (#4504, D2). A key seen once stays taken, also after its item left, so a second row of one hand-over never brings it back. A row keyed on an older build step than the task's newest one before it is no item, because that build was overtaken between the step's read and the row's append.
     /**
      * @param array<string, HandOverItem> $items
      * @param array<string, ?string>      $keys
+     * @param array<string, string>       $steps
      */
-    private function withHandOver(array &$items, array &$keys, RecordedEvent $recorded): void
+    private function withHandOver(array &$items, array &$keys, array $steps, RecordedEvent $recorded): void
     {
         $key = $recorded->event->subject;
         $fields = PayloadFields::of($recorded);
@@ -79,6 +81,12 @@ final readonly class LedgerHandedOverTasks
         }
 
         $of = $this->taskOf($project, $task);
+        $step = $fields->text('build_step');
+
+        if (null !== $step && isset($steps[$of]) && $steps[$of] !== $step) {
+            return;
+        }
+
         $keys[$key] = $of;
         $items[$of] ??= new HandOverItem($project, (int) $task, $cause, $recorded->recordedAt);
     }
@@ -100,9 +108,11 @@ final readonly class LedgerHandedOverTasks
     /**
      * @param array<string, HandOverItem> $items
      * @param array<string, ?string>      $keys
+     * @param array<string, string>       $steps
      */
-    private function builtAgain(array &$items, array &$keys, PayloadFields $step): void
+    private function builtAgain(array &$items, array &$keys, array &$steps, RecordedEvent $recorded): void
     {
+        $step = PayloadFields::of($recorded);
         $project = $step->text('project');
         $task = $step->text('task');
 
@@ -111,6 +121,7 @@ final readonly class LedgerHandedOverTasks
         }
 
         $of = $this->taskOf($project, $task);
+        $steps[$of] = $recorded->id->toRfc4122();
         unset($items[$of]);
         $keys = array_map(static fn (?string $taskOf): ?string => $of === $taskOf ? null : $taskOf, $keys);
     }
