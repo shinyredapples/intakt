@@ -21,8 +21,8 @@ enum ProbeAvailability: string
     public function reading(): string
     {
         return match ($this) {
-            self::Unavailable => 'unavailable, no container engine is set, so the reviewers ran inside Intakt with the read-only review tools',
-            self::NotYetBuilt => 'not available yet, a container engine is set but probes are not built yet',
+            self::Unavailable => 'unavailable, no container engine is set, so reviews run inside Intakt with the read-only review tools',
+            self::NotYetBuilt => 'not available yet, an engine value is set but probes are not built yet',
         };
     }
 }

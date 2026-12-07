@@ -50,7 +50,17 @@ final class ProbesInReviewOutputTest extends TestCase
     {
         $lines = $this->reportOn(null)->asLines($this->review());
 
-        self::assertContains('probes: unavailable, no container engine is set, so the reviewers ran inside Intakt with the read-only review tools', $lines);
+        self::assertContains('probes: unavailable, no container engine is set, so reviews run inside Intakt with the read-only review tools', $lines);
+    }
+
+    public function testARoundBlockedBeforeAnyReviewerStartedDoesNotClaimReviewersRan(): void
+    {
+        $review = new ChangeReview('0192a000-0000-7000-8000-000000000001', 1, Decision::Blocked, [], [], RoundTokens::of(0, new TokenFigures(0, 0, 0, 0, 0)), Cost::none(), new BlockReasons('No reviewer started.'));
+
+        $probes = array_values(array_filter($this->reportOn(null)->asLines($review), static fn (string $line): bool => str_starts_with($line, 'probes:')));
+
+        self::assertCount(1, $probes);
+        self::assertStringNotContainsString('reviewers ran', $probes[0]);
     }
 
     public function testAReviewOnAnInstallWithoutAContainerEngineSaysProbesAreUnavailableInTheJson(): void
@@ -62,14 +72,14 @@ final class ProbesInReviewOutputTest extends TestCase
     {
         $report = $this->reportOn('docker');
 
-        self::assertContains('probes: not available yet, a container engine is set but probes are not built yet', $report->asLines($this->review()));
+        self::assertContains('probes: not available yet, an engine value is set but probes are not built yet', $report->asLines($this->review()));
         self::assertSame('not_yet_built', $this->documentOf($report->asJson($this->review()))['probes']);
     }
 
     // The review already recorded its reviewers as failed for this value, so the output must still print instead of throwing.
     public function testAReviewOnAnInstallWithARefusedEngineValueStillPrintsItsOutput(): void
     {
-        self::assertContains('probes: not available yet, a container engine is set but probes are not built yet', $this->reportOn('podman')->asLines($this->review()));
+        self::assertContains('probes: not available yet, an engine value is set but probes are not built yet', $this->reportOn('podman')->asLines($this->review()));
     }
 
     #[TestWith([null])]

@@ -59,7 +59,7 @@ final class ReviewReportTest extends TestCase
             'changes (round 1 counted)',
             'strong reviewer: changes, 1 findings counted',
             'standard reviewer: approve, 0 findings counted',
-            'probes: unavailable, no container engine is set, so the reviewers ran inside Intakt with the read-only review tools',
+            'probes: unavailable, no container engine is set, so reviews run inside Intakt with the read-only review tools',
             'act list: 1 findings counted',
             'F1 P1 src/Feature.php:3: Missing check.',
             'tokens: 2 calls counted, 100 prompt, 20 completion, 120 total measured',
