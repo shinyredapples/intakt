@@ -53,7 +53,7 @@ Each pick goes through T47's order and its checks before a pick (write access, a
 
 A pick of `nothing`, or a source that offers a passed-over task again, means the project offers nothing: it leaves the order, its share goes to the others, and the next project is tried. With no project left, the slot stays free.
 
-For the task picked, the handler records a `waiting` row if the lane lacks one, then in one transaction (`Infrastructure\BuildSlots::inOneTransaction()`) takes the admission lock, claims the slot, checks the review cap again, reads the task's row again under a row lock and, when it is still `waiting`, runs `confirmStillFurthestBehind()`, applies `start` and commits. Otherwise the transaction, with the claim, is rolled back.
+For the task picked, the handler records a `waiting` row if the lane lacks one, then in one transaction (`Infrastructure\BuildSlots::inOneTransaction()`) takes the admission lock, claims the slot, checks the review cap again, reads the task's row again under a row lock and, when it is still `waiting`, checks a new task against the in-flight limit again ([Expiring room](#in-flight-limit)), runs `confirmStillFurthestBehind()`, applies `start` and commits. Otherwise the transaction, with the claim, is rolled back.
 
 A task that is not `waiting`, or that another slot already holds, is added to `passedOver` and the next pick is asked for.
 
@@ -107,7 +107,7 @@ A refusal there is `Claim::CapFull`: the transaction rolls back, so the slot sta
 
 A refused slot is filled again only by a later `intakt:lanes:fill` (or a release's fills) once a head left the review lane; nothing queues a fill when a head leaves. The fill attempts' log lines and the `build_start` rows are the ledger of what was refused and what started.
 
-Tests, on SQLite: `tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotReviewCapTest.php` covers a fill refused with no work-source call while two finished heads of other projects fill the cap, heads waiting for CI that do not hold it, an urgent pick refused too, a refused slot filled once a head leaves, and the forced order where a head's CI finishes inside the pick, so the claim rolls back with no start.
+Tests, on SQLite: `tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotReviewCapTest.php` covers a fill refused with no work-source call while two finished heads of other projects fill the cap, heads waiting for CI that do not hold it, an urgent pick refused too, a refused slot filled once a head leaves, a full cap that never asks for expiring room, and the forced order where a head's CI finishes inside the pick, so the claim rolls back with no start.
 
 ## Weekly shares and the build-start ledger
 
@@ -185,7 +185,7 @@ The forge count cannot be locked, so a pull request opened during a walk can let
 
 With the limit off it still counts and records, so the project page has a current total, but it never holds, also when the count is null.
 
-At the limit, or with a count of null, a project whose limit is above 0 offers no new task and the next project is tried. The work source orders work on open pull requests before new tasks, so behind a held new task only new tasks wait.
+At the limit (unless expiring room lifts it, below), or with a count of null, a project whose limit is above 0 offers no new task and the next project is tried. The work source orders work on open pull requests before new tasks, so behind a held new task only new tasks wait.
 
 The count is read before the admission lock, not under it: a start does not open a pull request, so no claim changes the count, and a forge read would hold every other slot's admission.
 
@@ -197,7 +197,9 @@ The walk's answer is asked again inside the claim's transaction, after the admis
 
 Today the only implementation, `Budget\Infrastructure\UnmeasuredExpiringRoom`, answers null: Intakt records no build's share of an account's week and keeps only the latest reading of a window, so the room is unknown and the limit always holds.
 
-**The reason.** Each count read is appended to the ledger as `heads_in_flight_counted` (project, open, limit, `held`), and a hold is logged at `info` ("No new task of project {project} starts: ..."); a count of null is not recorded. A start on expiring room appends the count again inside the claim's transaction with `started_on_expiring_room` set, and the walk logs it at `info` ("Expiring room lets a new task of project {project} start: ..."). GitHub's work source logs a failed forge read as a warning at any limit, 0 included; the hold on a null count is logged as a warning only when the limit is above 0. A refused append is only logged.
+**The reason.** Each count read is appended to the ledger as `heads_in_flight_counted` (project, open, limit, `held`), and a hold is logged at `info` ("No new task of project {project} starts: ..."); a count of null is not recorded. GitHub's work source logs a failed forge read as a warning at any limit, 0 included; the hold on a null count is logged as a warning only when the limit is above 0. A refused append is only logged.
+
+A start on expiring room appends the count again inside the claim's transaction with `started_on_expiring_room` set, and the walk logs it at `info` ("Expiring room lets a new task of project {project} start: ...").
 
 `LedgerOpenPullRequestCounts::of()` (behind `Contract\OpenPullRequestCounts`) returns `Contract\OpenPullRequests`: the limit configured now with the newest recorded count, so the project page shows "N of M open pull requests" (": new tasks wait" when held, ": expiring room started a new task past the limit" when the newest count carries `started_on_expiring_room`) without a forge read, "not counted yet" before a fill counted, and "no limit" at 0.
 

@@ -66,7 +66,7 @@ An `urgent` task is planned to still start, one at a time; today a full cap hold
 
 Only work waiting for a reviewer, or being read by one, counts (work being read is not counted yet). Work waiting for its checks, with failed checks, waiting to be merged, waiting for *you* or on hold doesn't count, because no reviewer can move it.
 
-**The in-flight limit** is a second bound beside the review cap, set per project. It counts the project's open pull requests, whatever they wait for, also ones a person opened, but not drafts, which is how you park one. When that count reaches the limit, no new task of the project starts. A rework or an update from main still starts, because it finishes work already counted. (Planned: when the accounts have weekly room that would otherwise go unused, a new task may start past the limit; Intakt does not measure that room yet.)
+**The in-flight limit** is a second bound beside the review cap, set per project. It counts the project's open pull requests, whatever they wait for, also ones a person opened, but not drafts, which is how you park one. When that count reaches the limit, no new task of the project starts. A rework or an update from main still starts, because it finishes work already counted.
 
 By default the limit is the number of build slots, and 0 turns it off. The project page shows the open pull requests against it. The review cap keeps Developers from outrunning the reviewers; the in-flight limit keeps the pile of unmerged work small, because every piece may clash with the others when merged and needs its checks run. (Planned: one urgent build may pass a full review cap, never this limit.)
 
