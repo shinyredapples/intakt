@@ -92,6 +92,13 @@ final readonly class ProbeSandbox
         return trim(self::started($process) ? substr($errors, strlen(self::READY) + 1) : $errors);
     }
 
+    private function cache(): string
+    {
+        $cache = getenv('COMPOSER_CACHE_DIR');
+
+        return false === $cache ? '' : $cache;
+    }
+
     /**
      * @param list<string> $command
      * @param list<string> $hidden
@@ -101,12 +108,5 @@ final readonly class ProbeSandbox
     private function setUpThen(array $command, string $cache, array $hidden): array
     {
         return ['sh', '-c', self::SETUP, 'sh', $this->snapshot, $this->home, $cache, ...$hidden, '--', ...$command];
-    }
-
-    private function cache(): string
-    {
-        $cache = getenv('COMPOSER_CACHE_DIR');
-
-        return false === $cache ? '' : $cache;
     }
 }
