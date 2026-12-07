@@ -46,3 +46,5 @@ Tests: `tests/Core/Review/Contract/ProbeBudgetTest.php`, `tests/Core/Review/Cont
 - the two lock cases, a main without `bin/probe`, and a `tests/Probe` that is a file;
 - the own time limit and the budget's smaller one ending as `timed_out`, the seconds charged, and a spent budget running nothing;
 - the kept tail and the query handler.
+
+`RunProbe` is a `QueryMessage`, so the watcher's canary goes through `query.bus`; `tests/Plugin/LocalGitForge/ProbeQueryOnTheBusTest.php` sends one through the container's bus and gets its outcome back.
