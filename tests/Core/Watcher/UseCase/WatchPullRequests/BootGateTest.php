@@ -339,7 +339,7 @@ final class BootGateTest extends KernelTestCase
     {
         $boots = array_values(array_filter($this->asked, static fn (object $query): bool => $query instanceof $kind));
 
-        return array_map(static fn (BootHarness|BootHarnessAtMain $boot): ?string => $boot instanceof BootHarness ? $boot->at->image : $boot->head->image, $boots);
+        return array_map(static fn (BootHarness|BootHarnessAtMain $boot): string => $boot instanceof BootHarness ? $boot->at->image : $boot->head->image, $boots);
     }
 
     private function answer(object $query): CommitId|BootOutcome|string
