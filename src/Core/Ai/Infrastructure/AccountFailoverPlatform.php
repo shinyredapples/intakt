@@ -167,6 +167,27 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return null === $routerProvider ? null : new PinnedProvider($account, $routerProvider);
     }
 
+    // When each account can start: the later of its end and its left-out end, never before now and at most the longest window, which also stands for a left-out end the ranking cannot name.
+    /**
+     * @param list<LeftOutAccount> $leftOut
+     */
+    private function startsOf(AccountWaits $read, array $leftOut, SendFailures $failures): LimitedStarts
+    {
+        $now = $this->clock->now();
+        $longest = $now->modify(sprintf('+%d seconds', AccountCooldowns::LONGEST_SECONDS));
+        $leftOutEnds = [];
+        foreach ($leftOut as $left) {
+            $leftOutEnds[$left->account->name] = $left->resetsAt ?? $longest;
+        }
+
+        $starts = [];
+        foreach (array_keys($this->platforms) as $name) {
+            $starts[$name] = min($longest, max($now, $read->ends[$name] ?? $now, $leftOutEnds[$name] ?? $now));
+        }
+
+        return new LimitedStarts($this->provider, $starts, $read->ends, $failures, $now);
+    }
+
     // When every account of the provider rejected its key, in this call or in an earlier one it still cools down from, there is nothing to wait for, so a rejection is thrown; never the provider's own, because its message can echo a key and the judging's failure listener logs what it gets. The limit mark is read as TierPlatform reads it, at the instant before the wait read, so a limit met during the call reaches the catcher marked (issue #4438).
     private function outOfAccounts(LimitedStarts $starts, SendFailures $failures, DateTimeImmutable $readAt): Throwable
     {
@@ -187,27 +208,6 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
 
             return $failures->wasRejected($account) || $this->cooldowns->isRejected($account);
         });
-    }
-
-    // When each account can start: the later of its end and its left-out end, never before now and at most the longest window, which also stands for a left-out end the ranking cannot name.
-    /**
-     * @param list<LeftOutAccount> $leftOut
-     */
-    private function startsOf(AccountWaits $read, array $leftOut, SendFailures $failures): LimitedStarts
-    {
-        $now = $this->clock->now();
-        $longest = $now->modify(sprintf('+%d seconds', AccountCooldowns::LONGEST_SECONDS));
-        $leftOutEnds = [];
-        foreach ($leftOut as $left) {
-            $leftOutEnds[$left->account->name] = $left->resetsAt ?? $longest;
-        }
-
-        $starts = [];
-        foreach (array_keys($this->platforms) as $name) {
-            $starts[$name] = min($longest, max($now, $read->ends[$name] ?? $now, $leftOutEnds[$name] ?? $now));
-        }
-
-        return new LimitedStarts($this->provider, $starts, $read->ends, $failures, $now);
     }
 
     // By the rejections the refusal itself was judged by, because a second read could record a pick beside a thrown rejection.
