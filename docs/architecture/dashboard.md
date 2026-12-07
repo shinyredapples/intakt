@@ -685,7 +685,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   One action is offered at a time (#2369, D4). While `Review::activeRound()` is not null (the latest round is neither judged nor ended), `.page-head .task-actions` also holds `span#round-<id>-now-runs.now-runs[hidden]`. `components.css` (`.task-actions:has(.now-runs) > .start-review`) then hides the start form.
 
-  It stays hidden before the first reviewer starts, and after every reviewer finished while the Code reviewers' verdict step has not called. The form is rendered anyway, because a stream cannot carry this session's token. For that whole time the round's Stop is the one action shown (Stop of the running round, below).
+  It stays hidden before the first reviewer starts, and after every reviewer finished while the Code reviewers' verdict step has not finished. The form is rendered anyway, because a stream cannot carry this session's token. For that whole time the round's Stop is the one action shown (Stop of the running round, below).
 
   `round_changed.stream.html.twig` (included by `round_judged`) removes the marker and empties the Stop once the round is judged, so "Start round N" shows alone without a reload. **Limit:** a round that ends without the verdict step's call keeps Stop and hides the start until the page is reloaded, because no stream marks that end.
 
@@ -693,7 +693,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   It dispatches `Review\Contract\StartReview` on `Bus::Command`: project, task and a `RequestedRound`. The round's `number` is the form's hidden `number`, which the page fills with `Review::nextNumber()`. The controller accepts it only as a positive integer, else it answers `400` and dispatches nothing.
 
-  The number is only compared with the number the round gets, so a double submit or a stale page gets `RoundNotNext` from `ReviewRounds`. The `StartReview` constructor refuses a round without a `ChangeSource` with `RoundSourceMissing`.
+  The number is only compared with the number the round gets. A stale page, or a later submit of a number already used, gets `RoundNotNext` from `ReviewRounds`. A second submit that overlaps the first gets the press-lock error from `ReviewStarts` before that (Press lock, below). The `StartReview` constructor refuses a round without a `ChangeSource` with `RoundSourceMissing`.
 
   The controller answers `303` back to the page with a flash. A `toast` says `Started round N.`, N being the number the command asked for, never the round id (#2370, D4), so the notice floats over the page instead of pushing it down.
 
@@ -701,7 +701,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   `ReviewStarts` catches the `ReportableFailure` itself, because `command.bus` unwraps a handler's exception (`unwrap_exceptions`, issue #2696, see [Conventions](conventions.md)). Any other failure is not caught, so it is the dashboard's server error page (`500`). The route answers `404` when the round has no recorded source.
 
-  The dashboard has no login, by design: whoever reaches the port can act ([Who can act](../design/05-architecture/13-dashboard.md#who-can-act)). So the loopback Host check and the CSRF token guard this route.
+  The dashboard has no login, by design: whoever reaches the port can act ([Who can act](../design/05-architecture/13-dashboard.md#who-can-act)). So the Host check (the loopback names and the names listed in `DASHBOARD_HOSTS`) and the CSRF token guard this route.
 
   `FormPress` checks the token through Symfony's CSRF token manager, which keeps it in the framework's server-side session (`SessionTokenStorage`, as the flash messages). The browser's session cookie carries only the session id. That session belongs to no login and proves no owner.
 - **Stop button (#585, part 1):** `LedgerEventKind::ReviewerStopRequested` (`reviewer_stop_requested`, JSON `{round, reviewer}`; `reviewer` is `RoundReviewer::id()`, the id `RoundLedger::identify()` writes, never the conversation id). `review.html.twig` shows a `POST` form (`form.stop-reviewer`, `csrf_token('dashboard_stop_review')`) in the row of a reviewer whose progress is running in a round that is neither judged nor ended. The route `dashboard_stop_review` (`POST /reviews/{round}/reviewers/{reviewer}/stop`, `UseCase/StopReview/StopReviewController`, under `DashboardRoutes::PREFIX` so `RefuseForeignHost` covers it) checks the token (`400` when missing or wrong), then `ReviewerStops` reads the round through `LedgerReviewPages` and appends the row through Ledger's `Contract\Ledger` only when the round is neither judged nor ended (`ReviewedRound::isJudged()`, `hasEnded()`, the rounds whose page shows no stop form) and that reviewer's latest progress is running (otherwise `404` and nothing recorded, except that a round still in review with no running reviewer at all answers `303` with the `error` flash `No reviewer runs in this round right now, so nothing was stopped.`, the line the round's Stop gives, D1 of #1784) and the review's press lock is free (next bullet). It answers `303` back to the review page with a flash (`success`, or `error` when the append fails). `LedgerRounds` ignores the new kind; the worker acts on it as the next bullet says, and the `stopped` page state is the third bullet below. A second press while the page still shows the reviewer as running records another row (the ledger is append-only; only a press that arrives while another press of the review is handled is refused, next bullet): repeated `reviewer_stop_requested` rows for the same round and reviewer are one request, and one `reviewer_stopped` row after them answers them all. As for the start route, the loopback Host check, the CSRF token and the ledger check guard it; there is no login.
@@ -761,9 +761,9 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   It answers `404` unless `reviewOf()` gives a review, `Review::judgedRound()` the named judged pass and `ReviewedRound::finding()` one of its judged findings. A merged id and a finding the quote check dropped are none.
 
-  The page shows `RoundFinding::urgency()` and the reporter count, the short line and kind symbol (below), the place, and the whole text when `goesOnAfterItsShortLine()`. Then come the file map, the reporters and the call of the Code reviewers' verdict step.
+  The page shows `RoundFinding::urgency()` and the reporter count, the short line and kind symbol (below) and the place. Then come the file map, the whole text when `goesOnAfterItsShortLine()`, the reporters and the call of the Code reviewers' verdict step.
 
-  The file map (#3516) is `section#finding-where`, left out when the finding has neither a file nor a quote. `figure.file-map-file` draws the file name and placeholder rows with the line number under them.
+  The file map (#3516) is a section named through `aria-labelledby` by its heading `h2#finding-where` ("Where it sits"), left out when the finding has neither a file nor a quote. `figure.file-map-file` draws the file name and placeholder rows with the line number under them.
 
   For a recorded line it draws up to two rows before the marked one (fewer at lines 1 and 2) and two after it. For no recorded line it draws five rows with none marked and `Line not recorded`.
 
