@@ -27,6 +27,7 @@ use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use NoDiscard;
+use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Exception\ExceptionInterface;
 use Symfony\Component\Process\Process;
 
@@ -36,6 +37,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     public const string KEPT_SNAPSHOT_PREFIX = 'intakt-kept-review-';
 
     private const string SNAPSHOT_PREFIX = 'intakt-review-';
+    private const string EXPORT_PREFIX = 'intakt-export-';
     private const int TIMEOUT_SECONDS = 60;
     private const int REFERENCE_MISSING = 2;
     private const int REFERENCE_INVALID = 1;
@@ -109,6 +111,36 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         } finally {
             $this->removeSnapshot($snapshot);
         }
+    }
+
+    /**
+     * @template T
+     *
+     * @param Closure(string): T $work
+     *
+     * @return T
+     */
+    // The commit's tree written out with no .git, unlike a worktree, whose .git file leads back to the repository's refs, hooks and config, so what runs in the export has no way into them.
+    #[NoDiscard]
+    public function withExportOf(CommitId $commit, Closure $work): mixed
+    {
+        $filesystem = new Filesystem();
+        $directory = sys_get_temp_dir().'/'.self::EXPORT_PREFIX.bin2hex(random_bytes(8));
+        $filesystem->mkdir($directory, 0o700);
+
+        try {
+            $this->extract($this->read([...self::SNAPSHOT_AS_COMMITTED, 'archive', '--format=tar', $commit->hash]), $directory);
+
+            return $work((string) realpath($directory));
+        } finally {
+            $filesystem->remove($directory);
+        }
+    }
+
+    // Absolute, because the repository may itself be a linked worktree whose Git folder lies elsewhere.
+    public function gitCommonDirectory(): string
+    {
+        return rtrim($this->read(['rev-parse', '--path-format=absolute', '--git-common-dir']), "\n");
     }
 
     // Kept for a round that runs after the caller returns, because withSnapshotOf() removes the directory when its work ends; the caller removes it with removeSnapshot().
@@ -347,5 +379,17 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         }
 
         return $arguments[$position] ?? '';
+    }
+
+    // Without the archive's owners, because they name the committer's machine rather than the install's user.
+    private function extract(string $archive, string $directory): void
+    {
+        $tar = new Process(['tar', '--extract', '--no-same-owner', '--file=-', '--directory='.$directory], timeout: self::TIMEOUT_SECONDS);
+        $tar->setInput($archive);
+        $tar->run();
+
+        if (!$tar->isSuccessful()) {
+            throw new ForgeReadFailed('tar could not extract the commit\'s archive: '.trim($tar->getErrorOutput()));
+        }
     }
 }

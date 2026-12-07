@@ -1,0 +1,374 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Plugin\LocalGitForge;
+
+use Intakt\Core\Git\Contract\GitCall;
+use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\Review\Contract\BootAt;
+use Intakt\Core\Review\Contract\ChangeSource;
+use Intakt\Core\Review\Contract\ProbeBudget;
+use Intakt\Core\Review\Contract\ProbeFile;
+use Intakt\Core\Review\Contract\ProbeOutcome;
+use Intakt\Core\Review\Contract\ProbeState;
+use Intakt\Core\Review\Contract\RunProbe;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\FileContent;
+use Intakt\Plugin\Forge\Contract\FileNotFoundAtHead;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
+use Intakt\Plugin\LocalGitForge\Infrastructure\CommitSnapshots;
+use Intakt\Plugin\LocalGitForge\Infrastructure\ComposerInstall;
+use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
+use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
+use Intakt\Plugin\LocalGitForge\Infrastructure\ProbeSandbox;
+use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\ProbeRun;
+use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\RunProbeHandler;
+use Intakt\Tests\Core\Git\TemporaryRepository;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Filesystem\Filesystem;
+
+#[CoversClass(ProbeRun::class)]
+#[CoversClass(RunProbeHandler::class)]
+#[CoversClass(CommitSnapshots::class)]
+#[UsesClass(BootAt::class)]
+#[UsesClass(ChangeSource::class)]
+#[UsesClass(CommitId::class)]
+#[UsesClass(ComposerInstall::class)]
+#[UsesClass(FileContent::class)]
+#[UsesClass(FileNotFoundAtHead::class)]
+#[UsesClass(ForgeReadFailed::class)]
+#[UsesClass(GitCall::class)]
+#[UsesClass(HardenedGit::class)]
+#[UsesClass(LocalGitForge::class)]
+#[UsesClass(LocalRepository::class)]
+#[UsesClass(NameStatusParser::class)]
+#[UsesClass(ProbeBudget::class)]
+#[UsesClass(ProbeFile::class)]
+#[UsesClass(ProbeOutcome::class)]
+#[UsesClass(RunProbe::class)]
+#[UsesClass(ProbeSandbox::class)]
+final class ProbeRunTest extends TestCase
+{
+    use SkipsWithoutProbeSandbox;
+
+    // A stand-in that keeps the contract of bin/probe (output, then the exit code line), so a test needs no namespaces and can tell main's bin/probe from the head's.
+    private const string PROBE_HARNESS = <<<'PHP_WRAP'
+    <?php
+    passthru(escapeshellarg(PHP_BINARY).' '.escapeshellarg($argv[1]), $code);
+    echo "exit code: {$code}\n";
+    exit($code);
+    PHP_WRAP;
+
+    private TemporaryRepository $repository;
+    private CommitId $main;
+
+    public function testAProbeRunsThroughBinProbeAndAnswersItsOutputAndExitCode(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->probeAt($head, "<?php\necho \"the cart keeps its discount\\n\";\nexit(3);\n");
+
+        self::assertSame(ProbeState::Ran, $outcome->state);
+        self::assertSame(3, $outcome->exitCode);
+        self::assertSame("the cart keeps its discount\nexit code: 3\n", $outcome->output);
+    }
+
+    public function testTheProbeRunsWithMainsBinProbeRatherThanTheHeadsOwn(): void
+    {
+        $head = $this->repository->commitFile('bin/probe', "<?php\necho \"the head's own probe path\\n\";\n");
+
+        $outcome = $this->probeAt($head, "<?php\necho \"probed\\n\";\n");
+
+        self::assertSame("probed\nexit code: 0\n", $outcome->output);
+    }
+
+    public function testNothingAProbeWritesReachesTheBranchOrTheRepository(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $this->probeAt($head, "<?php\nfile_put_contents('written-by-probe', 'x');\nfile_put_contents(__DIR__.'/Another.php', 'x');\n");
+
+        self::assertSame($head, trim($this->repository->log('-1', '--format=%H')));
+        self::assertFileDoesNotExist($this->repository->path.'/written-by-probe');
+        self::assertFileDoesNotExist($this->repository->path.'/tests/Probe/Another.php');
+        self::assertCount(1, $this->repository->worktrees());
+    }
+
+    public function testAProbeCannotWriteIntoTheLiveRepositoryOrItsGitMetadata(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $repository = var_export($this->repository->path, true);
+
+        $outcome = $this->probeAt($head, "<?php\n@file_put_contents({$repository}.'/written-by-probe', 'x');\n@file_put_contents({$repository}.'/.git/hooks/post-checkout', 'x');\necho is_dir({$repository}.'/.git') ? 'repository visible' : 'repository hidden', \"\\n\";\n");
+
+        self::assertSame("repository hidden\nexit code: 0\n", $outcome->output);
+        self::assertFileDoesNotExist($this->repository->path.'/written-by-probe');
+        self::assertFileDoesNotExist($this->repository->path.'/.git/hooks/post-checkout');
+    }
+
+    public function testAProbeRunsInACopyWithoutGitAndItsGitCommandsLeaveTheRepositoryUnchanged(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $before = $this->gitMetadata();
+
+        $outcome = $this->probeAt($head, "<?php\n\$root = dirname(__DIR__, 2);\necho file_exists(\$root.'/.git') ? 'has .git' : 'no .git', \"\\n\";\nexec('git update-ref refs/heads/written-by-probe HEAD 2>&1; git config probe.written yes 2>&1; git tag written-by-probe 2>&1');\n@mkdir(\$root.'/.git/hooks', 0777, true);\nfile_put_contents(\$root.'/.git/hooks/post-checkout', 'x');\nfile_put_contents(\$root.'/.git/config', '[core]');\n");
+
+        self::assertStringStartsWith("no .git\n", $outcome->output);
+        self::assertSame($before, $this->gitMetadata());
+    }
+
+    public function testAProbeCannotReadTheHomeOfTheBootingInstall(): void
+    {
+        $home = $this->repository->path.'-install-home';
+        new Filesystem()->dumpFile($home.'/.config/token', 'synthetic-install-token');
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $previous = getenv('HOME');
+        putenv('HOME='.$home);
+
+        try {
+            $outcome = $this->probeAt($head, "<?php\necho @file_get_contents(".var_export($home.'/.config/token', true).") ?: 'no token', \"\\n\";\n");
+        } finally {
+            putenv(false === $previous ? 'HOME' : 'HOME='.$previous);
+            new Filesystem()->remove($home);
+        }
+
+        self::assertSame("no token\nexit code: 0\n", $outcome->output);
+    }
+
+    public function testAProbeThatPassesItsLimitLeavesNoProcessOfItsRunBehind(): void
+    {
+        $marker = $this->repository->path.'-marker';
+        $this->repository->checkout('main');
+        $this->main = new CommitId($this->repository->commitFile('bin/probe', "<?php\n\$child = proc_open([PHP_BINARY, \$argv[1]], [], \$pipes);\nexit(proc_close(\$child));\n"));
+        $this->repository->checkoutNewBranch('deadline');
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Deadline.php', '<?php usleep(3000000); file_put_contents('.var_export($marker, true).', "finished");'), new ProbeBudget(1, 1)));
+        sleep(4);
+
+        self::assertSame(ProbeState::TimedOut, $outcome->state);
+        self::assertFileDoesNotExist($marker);
+    }
+
+    public function testAHeadWhoseTestsFolderIsALinkCannotMakeTheProbeWriteOutsideItsSnapshot(): void
+    {
+        $outside = $this->repository->path.'-outside';
+        new Filesystem()->mkdir($outside.'/Probe');
+        symlink($outside, $this->repository->path.'/tests');
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->probeAt($head, "<?php\necho 'ran';\n");
+        new Filesystem()->remove($outside);
+
+        self::assertSame(ProbeState::PathBroken, $outcome->state);
+        self::assertSame('The commit has a tests/Probe that is not a plain folder, so the probe cannot be placed in it.', $outcome->output);
+    }
+
+    public function testAHeadWhoseBinFolderIsALinkCannotMakeTheHarnessWriteOutsideItsSnapshot(): void
+    {
+        $outside = $this->repository->path.'-outside';
+        new Filesystem()->mkdir($outside);
+        $this->repository->removeFile('bin/probe');
+        $this->repository->removeFile('bin/instance');
+        rmdir($this->repository->path.'/bin');
+        symlink($outside, $this->repository->path.'/bin');
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->probeAt($head, "<?php\necho 'ran';\n");
+        $written = file_exists($outside.'/probe');
+        new Filesystem()->remove($outside);
+
+        self::assertSame(ProbeState::PathBroken, $outcome->state);
+        self::assertFalse($written);
+    }
+
+    public function testASandboxThatCannotStartIsABrokenProbePathAndRunsNothing(): void
+    {
+        $tools = $this->repository->path.'-tools';
+        new Filesystem()->dumpFile($tools.'/unshare', "#!/bin/sh\necho 'unshare: write failed /proc/self/uid_map: Operation not permitted' >&2\nexit 1\n");
+        new Filesystem()->chmod($tools.'/unshare', 0o755);
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $previous = (string) getenv('PATH');
+        putenv('PATH='.$tools.':'.$previous);
+
+        try {
+            $outcome = $this->probeAt($head, "<?php\necho 'ran';\n");
+        } finally {
+            putenv('PATH='.$previous);
+            new Filesystem()->remove($tools);
+        }
+
+        self::assertSame(ProbeState::PathBroken, $outcome->state);
+        self::assertSame('composer could not run: the probe sandbox could not start: unshare: write failed /proc/self/uid_map: Operation not permitted', $outcome->output);
+    }
+
+    public function testAFailedInstallWithMainsLockFileAndManifestIsTheInstallsFault(): void
+    {
+        $this->repository->checkout('main');
+        $this->main = new CommitId($this->repository->commitFile('composer.lock', 'not a lock file'));
+        $this->repository->checkoutNewBranch('on-mains-lock');
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->probeAt($head, "<?php\n");
+
+        self::assertSame(ProbeState::MainLockFailed, $outcome->state);
+        self::assertStringStartsWith('composer install failed: ', $outcome->output);
+    }
+
+    public function testAHeadThatBreaksItsManifestWithoutALockFileIsNotMainsInstallFailing(): void
+    {
+        $head = $this->repository->commitFile('composer.json', '{"name": ');
+
+        $outcome = $this->probeAt($head, "<?php\n");
+
+        self::assertSame(ProbeState::HeadLockFailed, $outcome->state);
+    }
+
+    public function testAFailedInstallOfMainsOwnManifestWithoutALockFileIsTheInstallsFault(): void
+    {
+        $this->repository->checkout('main');
+        $this->main = new CommitId($this->repository->commitFile('composer.json', '{"name": '));
+        $this->repository->checkoutNewBranch('on-mains-manifest');
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->probeAt($head, "<?php\n");
+
+        self::assertSame(ProbeState::MainLockFailed, $outcome->state);
+    }
+
+    public function testAFailedInstallWithTheHeadsOwnLockFileIsToldApart(): void
+    {
+        $this->repository->commitFile('composer.lock', '{"packages": []}');
+        $head = $this->repository->commitFile('composer.json', '{"name": ');
+
+        $outcome = $this->probeAt($head, "<?php\n");
+
+        self::assertSame(ProbeState::HeadLockFailed, $outcome->state);
+    }
+
+    public function testAMainWithoutBinProbeIsABrokenProbePathRatherThanAnException(): void
+    {
+        $this->repository->checkout('main');
+        $main = new CommitId($this->repository->removeFile('bin/probe'));
+
+        $outcome = new ProbeRun()->of(new RunProbe($this->at($main->hash), $main, new ProbeFile('Canary.php', "<?php\n"), ProbeBudget::forOneReview()));
+
+        self::assertSame(ProbeState::PathBroken, $outcome->state);
+        self::assertNull($outcome->exitCode);
+    }
+
+    public function testAHeadWhoseProbeFolderIsAFileIsABrokenProbePath(): void
+    {
+        $head = $this->repository->commitFile('tests/Probe', 'not a folder');
+
+        $outcome = $this->probeAt($head, "<?php\n");
+
+        self::assertSame(ProbeState::PathBroken, $outcome->state);
+        self::assertSame('The commit has a tests/Probe that is not a plain folder, so the probe cannot be placed in it.', $outcome->output);
+    }
+
+    public function testAProbeThatHangsPastItsOwnLimitEndsAsTimedOut(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = new ProbeRun(probeSeconds: 1)->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Hangs.php', "<?php\nsleep(30);\n"), ProbeBudget::forOneReview()));
+
+        self::assertSame(ProbeState::TimedOut, $outcome->state);
+        self::assertSame('bin/probe passed its time limit of 1 seconds.', $outcome->output);
+    }
+
+    public function testAProbeGetsOnlyTheSecondsItsReviewHasLeft(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Hangs.php', "<?php\nsleep(30);\n"), new ProbeBudget(5, 1)));
+
+        self::assertSame(ProbeState::TimedOut, $outcome->state);
+        self::assertSame('bin/probe passed its time limit of 1 seconds.', $outcome->output);
+        self::assertGreaterThanOrEqual(1.0, $outcome->seconds);
+        self::assertLessThan(30.0, $outcome->seconds);
+    }
+
+    public function testAProbeThatRanIsChargedItsOwnRunTime(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->probeAt($head, "<?php\nusleep(300000);\n");
+
+        self::assertSame(ProbeState::Ran, $outcome->state);
+        self::assertGreaterThanOrEqual(0.3, $outcome->seconds);
+    }
+
+    #[TestWith([0, 300])]
+    #[TestWith([10, 0])]
+    public function testAReviewWithoutBudgetLeftRunsNoProbeAndTakesNoSnapshot(int $runs, int $seconds): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Probe.php', "<?php\nfile_put_contents('/dev/stderr', 'ran');\n"), new ProbeBudget($runs, $seconds)));
+
+        self::assertSame(ProbeState::OutOfBudget, $outcome->state);
+        self::assertSame(sprintf('The review\'s probe budget is spent (%d runs and %d seconds left).', $runs, $seconds), $outcome->output);
+        self::assertSame(0.0, $outcome->seconds);
+        self::assertDirectoryDoesNotExist($this->repository->path.'-home');
+    }
+
+    public function testOnlyTheTailOfALongOutputIsKept(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->probeAt($head, "<?php\necho str_repeat('a', 20000), \"the end\\n\";\n");
+
+        self::assertStringStartsWith('...', $outcome->output);
+        self::assertStringEndsWith("the end\nexit code: 0\n", $outcome->output);
+        self::assertSame(8192 + 3, strlen($outcome->output));
+    }
+
+    public function testTheQueryHandlerRunsTheProbe(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = new RunProbeHandler(new ProbeRun())(new RunProbe($this->at($head), $this->main, new ProbeFile('Canary.php', "<?php\necho 'ok';\n"), ProbeBudget::forOneReview()));
+
+        self::assertSame("okexit code: 0\n", $outcome->output);
+    }
+
+    // The repository is made before the skip, because tearDown runs after a skip too and removes it.
+    protected function setUp(): void
+    {
+        $this->repository = new TemporaryRepository();
+        self::skipWithoutProbeSandbox();
+        $this->repository->commitFile('composer.json', '{"name": "intakt-test/probe"}');
+        $this->repository->commitFile('bin/instance', "<?php\n");
+        $this->main = new CommitId($this->repository->commitFile('bin/probe', self::PROBE_HARNESS));
+        $this->repository->checkoutNewBranch('feature');
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->repository->path.'-home');
+        $this->repository->remove();
+    }
+
+    private function probeAt(string $head, string $probe): ProbeOutcome
+    {
+        return new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Probe.php', $probe), ProbeBudget::forOneReview()));
+    }
+
+    private function gitMetadata(): string
+    {
+        $git = $this->repository->path.'/.git';
+
+        return $this->repository->log('--all', '--format=%H %D').file_get_contents($git.'/config').implode(',', (array) scandir($git.'/hooks')).implode(',', (array) scandir($git.'/refs/heads'));
+    }
+
+    private function at(string $commit): BootAt
+    {
+        return new BootAt(new ChangeSource($this->repository->path, 'main'), new CommitId($commit));
+    }
+}
