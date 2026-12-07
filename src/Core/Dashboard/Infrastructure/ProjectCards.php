@@ -19,6 +19,7 @@ use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewOutcome;
 use Intakt\Core\Dashboard\Domain\TierLine;
 use Intakt\Core\Dashboard\Domain\WorkingCard;
+use Intakt\Core\Lanes\Contract\OpenPullRequestCounts;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
@@ -39,6 +40,7 @@ final readonly class ProjectCards
         private Redactor $redactor,
         private ConfiguredProjects $configured,
         private RoundPayloads $payloads,
+        private OpenPullRequestCounts $openPullRequests,
     ) {
     }
 
@@ -119,6 +121,7 @@ final readonly class ProjectCards
             array_map(WorkingCard::ofReview(...), $this->inBoardOrder(array_filter($running, static fn (Review $review): bool => BoardColumn::InReview === $review->column()))),
             $this->recentOutcomes($reviews),
             $this->tierLines($name),
+            $this->openPullRequests->of($name),
         );
     }
 

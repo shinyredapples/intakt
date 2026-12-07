@@ -78,4 +78,5 @@ enum LedgerEventKind: string
     case ReworkInputAssembled = 'rework_input_assembled';
     case TaskHandedOver = 'task_handed_over';
     case HandOverCompleted = 'hand_over_completed';
+    case HeadsInFlightCounted = 'heads_in_flight_counted';
 }

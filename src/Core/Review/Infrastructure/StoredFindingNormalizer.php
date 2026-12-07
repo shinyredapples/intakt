@@ -29,6 +29,8 @@ final class StoredFindingNormalizer implements NormalizerInterface, Denormalizer
     private const string JUDGE_NOTE = 'judge_note';
     private const string INNER = 'intakt_stored_finding_inner';
     private const string FIXABLE_BY = 'fixable_by';
+    // Not a case of FixableBy, so the reviewer schema built from its cases no longer offers it and only this reader still knows it.
+    private const string OLD_DEVELOPER = 'builder';
 
     /**
      * @param array<string, mixed> $context
@@ -44,11 +46,6 @@ final class StoredFindingNormalizer implements NormalizerInterface, Denormalizer
         $normalized = $this->normalizer->normalize($data, $format, [...$context, self::INNER => true]);
         if (!is_array($normalized)) {
             throw new LogicException(sprintf('A "%s" did not normalize to an array.', Finding::class));
-        }
-
-        // Written with the old name until every release a rollback can reach reads the new one, so a round written now still loads after a rollback.
-        if (FixableBy::Developer->value === ($normalized[self::FIXABLE_BY] ?? null)) {
-            $normalized[self::FIXABLE_BY] = FixableBy::Builder->value;
         }
 
         if ($this->writes(self::MERGED, $context)) {
@@ -161,7 +158,7 @@ final class StoredFindingNormalizer implements NormalizerInterface, Denormalizer
      */
     private function withCurrentFixableBy(array $data): array
     {
-        if (FixableBy::Builder->value === ($data[self::FIXABLE_BY] ?? null)) {
+        if (self::OLD_DEVELOPER === ($data[self::FIXABLE_BY] ?? null)) {
             $data[self::FIXABLE_BY] = FixableBy::Developer->value;
         }
 
