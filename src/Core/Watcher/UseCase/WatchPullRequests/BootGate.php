@@ -36,6 +36,7 @@ final readonly class BootGate implements HeadGate
         private BootResults $results,
         private WatcherLedger $ledger,
         private LoggerInterface $logger,
+        private ProbeCanaries $canaries,
     ) {
     }
 
@@ -68,7 +69,16 @@ final readonly class BootGate implements HeadGate
 
         $head = $this->results->ofHead(new BootAt($project->source, $green->change->head), $main);
 
-        return BootState::Failed === $head->state ? $green->sentBackFor(new FailedBoot($head->reason)) : $green;
+        if (BootState::Failed === $head->state) {
+            return $green->sentBackFor(new FailedBoot($head->reason));
+        }
+
+        // Only after a boot that passed, because the canary runs on the instance the boot proved.
+        if (BootState::Booted === $head->state) {
+            $this->canaries->afterHeadBoot($project, $green, $main);
+        }
+
+        return $green;
     }
 
     private function authorTrusted(HeadDecision $green): bool
@@ -92,6 +102,8 @@ final readonly class BootGate implements HeadGate
 
     private function mainBoots(WatchedProject $project, CommitId $main): bool
     {
-        return BootState::Booted === $this->results->ofMain(new BootKey($project->name, $main, self::TOOL_FINGERPRINT), $project->source)->state;
+        $key = new BootKey($project->name, $main, self::TOOL_FINGERPRINT);
+
+        return BootState::Booted === $this->results->ofMain($key, $project->source, fn () => $this->canaries->afterMainBoot($key, $project->source))->state;
     }
 }

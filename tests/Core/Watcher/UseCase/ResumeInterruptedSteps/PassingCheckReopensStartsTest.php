@@ -38,6 +38,8 @@ use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
 use Intakt\Core\Watcher\UseCase\ResumeInterruptedSteps\ResumeInterruptedStepsHandler;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootGate;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootResults;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\ProbeCanaries;
+use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\PassingCanaryBus;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ChangedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ChangesHandedToIntakt;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\DiscardedRounds;
@@ -178,7 +180,7 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         $queries = new StandingQueryBus($recorded, $entities);
         $authors = self::createStub(AuthorTrust::class);
         $authors->method('isAuthorTrusted')->willReturn(true);
-        $gate = new BootGate($queries, $authors, new BootResults($queries, $entities, $clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger);
+        $gate = new BootGate($queries, $authors, new BootResults($queries, $entities, $clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, new ProbeCanaries(new PassingCanaryBus(), $ledger, $redactor, $logger));
         $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($queries, $this->watcherStarts, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending), $starts), $starts, $backOff);
         $recognition = new ChangesHandedToIntakt(new InMemoryLedger(), new WatcherLedger(new InMemoryLedger()), self::createStub(ChangeAuthorship::class), $logger, $this->watcherStarts);
         $latest = self::createStub(LatestRoundStatus::class);

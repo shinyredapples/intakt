@@ -123,6 +123,24 @@ final readonly class WatcherLedger
         $this->append(LedgerEventKind::HeadBootSkipped, $this->headOf($project, $green) + ['cause' => BootGate::UNTRUSTED_AUTHOR]);
     }
 
+    // The head's canary did not pass, so its reviewers run with probes marked unavailable instead of reading a broken tool as findings against the head.
+    public function probesUnavailable(string $project, HeadDecision $green, string $reason): void
+    {
+        $this->append(LedgerEventKind::ProbesUnavailable, $this->headOf($project, $green) + ['reason' => $reason]);
+    }
+
+    // The infrastructure alert of a probe path that does not run main's own canary.
+    public function probePathBrokenAtMain(BootKey $key, string $reason): void
+    {
+        $this->append(LedgerEventKind::ProbePathBroken, ['project' => $key->project, 'main' => $key->main->hash, 'reason' => $reason]);
+    }
+
+    // The infrastructure alert raised from a head's canary: main's canary does not pass either, or the install failed on a lock file the head shares with main.
+    public function probePathBrokenAtHead(string $project, HeadDecision $green, string $reason): void
+    {
+        $this->append(LedgerEventKind::ProbePathBroken, $this->headOf($project, $green) + ['reason' => $reason]);
+    }
+
     // Only the newest row of each outage kind, because every interruption writes a began row and the resume poll asks every five seconds (maintainer decision 4 of #4362); open unless the newest ended row names the newest began row, so a began row committed after the poll's last read stays open whatever the order of the rows. The ended row is read first, so an end and a newer began committed between the two reads leave the newer outage open instead of pairing the old began with its end.
     public function openOutage(): ?Uuid
     {

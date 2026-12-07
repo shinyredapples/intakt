@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
@@ -44,7 +45,11 @@ final readonly class BootResults
     ) {
     }
 
-    public function ofMain(BootKey $key, ChangeSource $source): BootOutcome
+    // The step after a pass runs only when main booted now, so a pass read from the store runs no canary.
+    /**
+     * @param ?Closure(): void $afterFreshPass
+     */
+    public function ofMain(BootKey $key, ChangeSource $source, ?Closure $afterFreshPass = null): BootOutcome
     {
         $now = $this->clock->now();
         $stored = $this->storedFor($key);
@@ -75,6 +80,10 @@ final readonly class BootResults
 
         if ($kept && BootState::Failed === $outcome->state) {
             $this->alert($key, $outcome);
+        }
+
+        if (BootState::Booted === $outcome->state && $afterFreshPass instanceof Closure) {
+            $afterFreshPass();
         }
 
         return $outcome;

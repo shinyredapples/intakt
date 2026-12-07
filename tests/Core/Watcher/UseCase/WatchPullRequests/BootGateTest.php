@@ -17,6 +17,11 @@ use Intakt\Core\Review\Contract\BootHarnessAtMain;
 use Intakt\Core\Review\Contract\BootOutcome;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\MainCommit;
+use Intakt\Core\Review\Contract\ProbeFile;
+use Intakt\Core\Review\Contract\ProbeOutcome;
+use Intakt\Core\Review\Contract\RunProbe;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\ProbeCanaries;
 use Intakt\Core\Watcher\Domain\BootKey;
 use Intakt\Core\Watcher\Domain\BootRecord;
 use Intakt\Core\Watcher\Domain\FailedBoot;
@@ -51,6 +56,10 @@ use Symfony\Component\Messenger\Stamp\HandledStamp;
 #[Group('persistence')]
 #[CoversClass(BootGate::class)]
 #[CoversClass(BootResults::class)]
+#[CoversClass(ProbeCanaries::class)]
+#[UsesClass(ProbeFile::class)]
+#[UsesClass(ProbeOutcome::class)]
+#[UsesClass(RunProbe::class)]
 #[UsesClass(HeadDecision::class)]
 #[UsesClass(FailedBoot::class)]
 #[UsesClass(BootRecord::class)]
@@ -81,6 +90,9 @@ final class BootGateTest extends KernelTestCase
     private bool $authorTrusted = true;
     private bool $trustCheckDown = false;
     private Ledger $ledger;
+    private ProbeOutcome $mainCanary;
+    private ProbeOutcome $headCanary;
+    private bool $canaryThrows = false;
 
     public function testAHeadThatFailsToBootWhileMainBootsIsSentBackAsAFailedBoot(): void
     {
@@ -209,6 +221,133 @@ final class BootGateTest extends KernelTestCase
         self::assertLoggedError('error', 'The boot gate failed, so the review starts without it.');
     }
 
+    public function testAFreshBootPassOfMainRunsTheCanaryAtMainWithMainsHarness(): void
+    {
+        $this->gate()->admit($this->project(), $this->green());
+
+        $atMain = $this->canariesAt(str_repeat('f', 40));
+        self::assertCount(1, $atMain);
+        self::assertSame(str_repeat('f', 40), $atMain[0]->harness->hash);
+        self::assertSame('IntaktProbeCanary.php', $atMain[0]->probe->name);
+    }
+
+    public function testACachedBootPassOfMainRunsNoCanary(): void
+    {
+        $gate = $this->gate();
+        $gate->admit($this->project(), $this->green());
+        $this->asked = [];
+
+        $gate->admit($this->project(), $this->green());
+
+        self::assertSame([], $this->canariesAt(str_repeat('f', 40)));
+        self::assertCount(1, $this->canariesAt(str_repeat('b', 40)));
+    }
+
+    public function testAPassingCanaryAfterTheHeadBootsKeepsProbesAvailable(): void
+    {
+        $decision = $this->gate()->admit($this->project(), $this->green());
+
+        self::assertTrue($decision->startsRound());
+        self::assertSame(str_repeat('f', 40), $this->canariesAt(str_repeat('b', 40))[0]->harness->hash);
+        self::assertSame([], $this->linesOf(LedgerEventKind::ProbesUnavailable));
+        self::assertSame([], $this->linesOf(LedgerEventKind::ProbePathBroken));
+    }
+
+    public function testACanaryThatFailsAtTheHeadAndAtMainMarksProbesUnavailableAndRaisesOneAlert(): void
+    {
+        $gate = $this->gate();
+        $gate->admit($this->project(), $this->green());
+        $this->headCanary = ProbeOutcome::ran(1, "the instance did not answer\nexit code: 1\n");
+        $this->mainCanary = ProbeOutcome::ran(1, "the instance did not answer\nexit code: 1\n");
+
+        $decision = $gate->admit($this->project(), $this->green());
+
+        $reason = 'the canary probe ended with exit code 1 without its line: '."the instance did not answer\nexit code: 1";
+        self::assertTrue($decision->startsRound());
+        self::assertSame([['project' => 'alpha', 'change' => '7', 'head' => str_repeat('b', 40), 'reason' => $reason]], $this->linesOf(LedgerEventKind::ProbesUnavailable));
+        self::assertSame([['project' => 'alpha', 'change' => '7', 'head' => str_repeat('b', 40), 'reason' => $reason]], $this->linesOf(LedgerEventKind::ProbePathBroken));
+    }
+
+    public function testACanaryThatFailsOnlyAtTheHeadMarksProbesUnavailableWithoutAnAlert(): void
+    {
+        $this->headCanary = ProbeOutcome::ran(0, "a line of the head's own bootstrap\nexit code: 0\n");
+
+        $decision = $this->gate()->admit($this->project(), $this->green());
+
+        self::assertTrue($decision->startsRound());
+        self::assertCount(1, $this->linesOf(LedgerEventKind::ProbesUnavailable));
+        self::assertSame([], $this->linesOf(LedgerEventKind::ProbePathBroken));
+    }
+
+    public function testAComposerFailureOnMainsLockFileAlertsWithoutAskingMainsCanaryAgain(): void
+    {
+        $this->headCanary = ProbeOutcome::mainLockFailed('composer install failed: the registry did not answer');
+
+        $this->gate()->admit($this->project(), $this->green());
+
+        self::assertSame('composer install failed: the registry did not answer', $this->linesOf(LedgerEventKind::ProbePathBroken)[0]['reason'] ?? null);
+        self::assertCount(1, $this->linesOf(LedgerEventKind::ProbesUnavailable));
+        self::assertCount(1, $this->canariesAt(str_repeat('f', 40)));
+    }
+
+    public function testAComposerFailureOnTheHeadsOwnLockFileMarksProbesUnavailableWithoutAnAlert(): void
+    {
+        $this->headCanary = ProbeOutcome::headLockFailed('composer install failed: the lock file does not match');
+
+        $this->gate()->admit($this->project(), $this->green());
+
+        self::assertSame('composer install failed: the lock file does not match', $this->linesOf(LedgerEventKind::ProbesUnavailable)[0]['reason'] ?? null);
+        self::assertSame([], $this->linesOf(LedgerEventKind::ProbePathBroken));
+    }
+
+    public function testAFailingCanaryAfterMainsFreshBootRaisesTheAlertAtMain(): void
+    {
+        $this->mainCanary = ProbeOutcome::pathBroken('bin/probe passed its time limit of 240 seconds.');
+
+        $this->gate()->admit($this->project(), $this->green());
+
+        self::assertContains(['project' => 'alpha', 'main' => str_repeat('f', 40), 'reason' => 'bin/probe passed its time limit of 240 seconds.'], $this->linesOf(LedgerEventKind::ProbePathBroken));
+    }
+
+    public function testAHeadThatFailsOrCrashesItsBootRunsNoCanary(): void
+    {
+        $this->head = BootOutcome::crashed('composer could not run');
+
+        $this->gate()->admit($this->project(), $this->green());
+
+        self::assertSame([], $this->canariesAt(str_repeat('b', 40)));
+    }
+
+    public function testAProbeQueryThatThrowsMarksProbesUnavailableAndTheReviewStillStarts(): void
+    {
+        $this->canaryThrows = true;
+
+        $decision = $this->gate()->admit($this->project(), $this->green());
+
+        self::assertTrue($decision->startsRound());
+        self::assertSame('RuntimeException: The probe step is down.', $this->linesOf(LedgerEventKind::ProbesUnavailable)[0]['reason'] ?? null);
+    }
+
+    public function testACredentialInACanarysOutputIsNotRecorded(): void
+    {
+        $this->headCanary = ProbeOutcome::pathBroken('clone failed: https://user:synthetic-private-token@localhost/alpha.git');
+
+        $this->gate()->admit($this->project(), $this->green());
+
+        self::assertStringNotContainsString('synthetic-private-token', (string) json_encode($this->linesOf(LedgerEventKind::ProbesUnavailable)));
+    }
+
+    public function testACanaryTheLedgerRefusesLogsAnErrorAndTheHeadStillGoesToReview(): void
+    {
+        $this->headCanary = ProbeOutcome::pathBroken('bin/probe is a binary file of 12 bytes, not a harness.');
+        $refusing = self::createStub(Ledger::class);
+        $refusing->method('append')->willReturn(AppendResult::failed('The ledger is full.'));
+        $this->ledger = $refusing;
+
+        self::assertTrue($this->gate()->admit($this->project(), $this->green())->startsRound());
+        self::assertLoggedError('error', 'The probe canary could not be recorded, so the review goes on without it.');
+    }
+
     public function testTheWatchersGateInTheContainerIsTheBootGate(): void
     {
         self::assertInstanceOf(BootGate::class, self::getContainer()->get(HeadGate::class));
@@ -240,6 +379,8 @@ final class BootGateTest extends KernelTestCase
         $this->main = BootOutcome::booted();
         $this->head = BootOutcome::booted();
         $this->mainCommit = new CommitId(str_repeat('f', 40));
+        $this->mainCanary = ProbeOutcome::ran(0, ProbeCanaries::KNOWN_LINE."\nexit code: 0\n");
+        $this->headCanary = $this->mainCanary;
     }
 
     private function gate(): BootGate
@@ -253,10 +394,10 @@ final class BootGateTest extends KernelTestCase
         $logger = new RecordingLogger(LogRecords::ofThisRun() ?? self::fail('No log records.'));
         $results = new BootResults($bus, $this->entities, new MockClock('2026-11-13T10:00:00+00:00'), new WatcherLedger(new DashboardLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore()));
 
-        return new BootGate($bus, $this->authors(), $results, new WatcherLedger($this->ledger), $logger);
+        return new BootGate($bus, $this->authors(), $results, new WatcherLedger($this->ledger), $logger, new ProbeCanaries($bus, new WatcherLedger($this->ledger), $redactor, $logger));
     }
 
-    private function answer(object $query): CommitId|BootOutcome|string
+    private function answer(object $query): CommitId|BootOutcome|ProbeOutcome|string
     {
         $this->asked[] = $query;
 
@@ -267,8 +408,34 @@ final class BootGateTest extends KernelTestCase
         return match (true) {
             $query instanceof MainCommit => $this->mainCommit,
             $query instanceof BootHarness => $this->main,
+            $query instanceof RunProbe => $this->canaryAnswerTo($query),
             default => $this->head,
         };
+    }
+
+    private function canaryAnswerTo(RunProbe $query): ProbeOutcome
+    {
+        if ($this->canaryThrows) {
+            throw new RuntimeException('The probe step is down.');
+        }
+
+        return $query->at->commit->hash === $query->harness->hash ? $this->mainCanary : $this->headCanary;
+    }
+
+    /**
+     * @return list<RunProbe>
+     */
+    private function canariesAt(string $commit): array
+    {
+        return array_values(array_filter($this->asked, static fn (object $query): bool => $query instanceof RunProbe && $commit === $query->at->commit->hash));
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function linesOf(LedgerEventKind $kind): array
+    {
+        return array_map(static fn (RecordedEvent $line): array => (array) json_decode($line->event->payload, true), array_values(iterator_to_array($this->ledger->readOfKind($kind))));
     }
 
     private function authors(): AuthorTrust

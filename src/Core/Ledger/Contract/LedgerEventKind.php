@@ -36,6 +36,8 @@ enum LedgerEventKind: string
     case BootResultComputed = 'boot_result_computed';
     case MainBootFailed = 'main_boot_failed';
     case HeadBootSkipped = 'head_boot_skipped';
+    case ProbesUnavailable = 'probes_unavailable';
+    case ProbePathBroken = 'probe_path_broken';
     case HandBackAccepted = 'hand_back_accepted';
     case HandBackSentBack = 'hand_back_sent_back';
     case HandBackHandedOver = 'hand_back_handed_over';
