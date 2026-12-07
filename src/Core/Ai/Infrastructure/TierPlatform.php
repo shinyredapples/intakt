@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Ai\Infrastructure;
 
 use Closure;
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AiServices;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
@@ -22,6 +23,7 @@ use Psr\Log\LoggerInterface;
 use Symfony\AI\Platform\PlatformInterface;
 use Symfony\AI\Platform\PlatformOptions;
 use Symfony\AI\Platform\Result\DeferredResult;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Contracts\Service\ServiceProviderInterface;
 
@@ -36,6 +38,7 @@ final readonly class TierPlatform implements TierInvoker
         private ServiceProviderInterface $platforms,
         private AccountCooldowns $cooldowns,
         private LoggerInterface $logger,
+        private ClockInterface $clock,
     ) {
     }
 
@@ -107,9 +110,10 @@ final readonly class TierPlatform implements TierInvoker
             throw new EveryKeyRejected($own->provider);
         }
 
+        $readAt = $this->clock->now();
         $wait = $this->secondsUntilStart($own);
         if (0 < $wait) {
-            throw new EveryAccountCoolingDown($own->provider, $wait);
+            throw $this->isRateLimited($own, $readAt) ? EveryAccountCoolingDown::rateLimited($own->provider, $wait) : new EveryAccountCoolingDown($own->provider, $wait);
         }
 
         return $own;
@@ -161,9 +165,13 @@ final readonly class TierPlatform implements TierInvoker
             return ProviderOutage::keysRejected($provider);
         }
 
+        $readAt = $this->clock->now();
         $seconds = $wait($model);
+        if (0 >= $seconds) {
+            return null;
+        }
 
-        return 0 < $seconds ? ProviderOutage::coolingDown($provider, $seconds) : null;
+        return $this->isRateLimited($model, $readAt) ? ProviderOutage::rateLimited($provider, $seconds) : ProviderOutage::coolingDown($provider, $seconds);
     }
 
     // The provider's own platform reads each account's window together with the model's pinned router provider and ranks the free accounts by measured room (AccountFailoverPlatform) in one read, so a pin that outlasts its account window or a provider whose every account is at its ceiling still keeps the model out, and a window that ends while the platform is built is not kept by an earlier provider-wide read; the account windows alone decide for a platform that cannot tell.
@@ -172,6 +180,14 @@ final readonly class TierPlatform implements TierInvoker
         $platform = $this->platforms->has($model->provider->value) ? $this->platforms->get($model->provider->value) : null;
 
         return $platform instanceof AccountFailoverPlatform ? $platform->secondsUntilStart($model->model) : $this->cooldowns->secondsUntilAnAccountIsFree($model->provider);
+    }
+
+    // Asked after the wait read and only through positive limit marks, so a cause that was never marked reads as an outage, never as a limit (issue #4437); like the wait, through the provider's own platform when it can tell a model's pin. Only windows saved no later than the instant before the wait read count, because a window still running then was running throughout the read and so is what the read saw, while one that ended and was replaced since, even by a limit of the same length, is not.
+    private function isRateLimited(ResolvedModel $model, DateTimeImmutable $readAt): bool
+    {
+        $platform = $this->platforms->has($model->provider->value) ? $this->platforms->get($model->provider->value) : null;
+
+        return $platform instanceof AccountFailoverPlatform ? $platform->isEveryAccountLimited($model->model, $readAt) : $this->cooldowns->isEveryAccountLimited($model->provider, $readAt);
     }
 
     private function recordSwitch(ResolvedModel $own, ResolvedModel $answering): void

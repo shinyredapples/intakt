@@ -19,6 +19,11 @@ final readonly class NoCooldowns implements AccountCooldowns
     }
 
     #[Override]
+    public function coolDownLimited(Account $account, ?int $resetInSeconds): void
+    {
+    }
+
+    #[Override]
     public function coolDownUntilPlanResets(Account $account): void
     {
     }
@@ -41,6 +46,18 @@ final readonly class NoCooldowns implements AccountCooldowns
 
     #[Override]
     public function isRejected(Account $account): bool
+    {
+        return false;
+    }
+
+    #[Override]
+    public function isLimited(Account $account, DateTimeImmutable $readAt): bool
+    {
+        return false;
+    }
+
+    #[Override]
+    public function isEveryAccountLimited(Provider $provider, DateTimeImmutable $readAt): bool
     {
         return false;
     }

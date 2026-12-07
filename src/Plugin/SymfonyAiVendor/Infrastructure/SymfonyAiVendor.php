@@ -59,6 +59,9 @@ final readonly class SymfonyAiVendor implements Vendor
     // Kept free beside a job's own limit, because cloning the head and the work before and after the job take time too.
     private const int JOB_SETUP_SECONDS = 300;
 
+    // The one switch for where a subscription CLI reviews: ReviewerInJob runs codex too, but a Codex job reads no file its events show, so its every approval would stay unread until #3401 adds the rule that lets it approve and adds Codex here. An API-key provider has no CLI in the review image.
+    private const array ROUTED_TO_JOBS = [Provider::ClaudeCode];
+
     public function __construct(
         private TierInvoker $tiers,
         private TierResolver $resolver,
@@ -181,10 +184,9 @@ final readonly class SymfonyAiVendor implements Vendor
         return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $request->agentSession, $job->within($seconds));
     }
 
-    // Only Claude Code, because the job's Codex has no tool that reads a file, so every approval of it would be unread, and an API-key provider has no CLI in the review image.
     private function runsInAJob(ResolvedModel $answering, ReviewRequest $request): bool
     {
-        return $request->job instanceof JobReview && Provider::ClaudeCode === $answering->provider;
+        return $request->job instanceof JobReview && in_array($answering->provider, self::ROUTED_TO_JOBS, true);
     }
 
     // Null when a job would have no time of its own; a review outside a job is never short of time here.
