@@ -247,8 +247,7 @@ final readonly class ScriptDirectory
      */
     private function answerIn(array $answer): ?array
     {
-        $status = array_key_exists('status', $answer) ? $answer['status'] : 200;
-        $retryAfter = array_key_exists('retry_after', $answer) ? $answer['retry_after'] : '';
+        ['status' => $status, 'retry_after' => $retryAfter] = $answer + ['status' => 200, 'retry_after' => ''];
 
         if (!is_string($answer['content_type'] ?? null) || !is_string($answer['body'] ?? null) || !is_int($status) || $status < 200 || $status > 599 || !is_string($retryAfter)) {
             return null;

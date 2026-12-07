@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\LocalGitForge;
 
+use Closure;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ReviewServerAccess;
 use Intakt\Core\Ai\Contract\ReviewTools;
@@ -32,6 +33,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\DemoReviewCommand;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\LocalChangeReview;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewReport;
+use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Core\Ai\Infrastructure\FailingWhenRead;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Review\UseCase\ReviewChange\WorkerOnSleep;
@@ -110,29 +112,12 @@ final class DemoRateLimitedReviewTest extends KernelTestCase
         parent::tearDown();
     }
 
-    // Without judging, the judge stays queued as it does behind a busy worker, so only the reviewer's failure can end the wait in time.
     private function whenTheDemoRuns(RoundFixture $fixture, FailingWhenRead $provider, bool $judges = true): CommandTester
     {
         $servers = self::createStub(ReviewServerAccesses::class);
         $servers->method('forRound')->willReturn(new ReviewServerAccess('intakt-review', 'http://localhost:7780/mcp/review', 'round-credential', new ReviewTools('read_file')));
         $vendor = new ScriptedDemoVendor($fixture, $servers)->of($provider);
-        $delivered = 0;
-        $work = static function () use ($fixture, $vendor, $judges, &$delivered): void {
-            foreach (array_slice($fixture->bus->messages, $delivered) as $message) {
-                try {
-                    $fixture->deliver($message, $vendor);
-                } catch (ReviewerMovesToAnotherAccount) {
-                    // Messenger delivers it again, so the next sleep does.
-                    return;
-                }
-
-                ++$delivered;
-            }
-
-            foreach ($judges ? $fixture->judgings() : [] as $judging) {
-                $fixture->judge($vendor)($judging);
-            }
-        };
+        $work = $this->workersOn($fixture, $vendor, $judges);
         $serializer = self::getContainer()->get('serializer.stored');
         $reviews = new ReviewChange(
             new MessageBus([new HandleMessageMiddleware(new HandlersLocator([RunReviewRound::class => [$fixture->startHandlerOn($fixture->bus)]]))]),
@@ -148,6 +133,46 @@ final class DemoRateLimitedReviewTest extends KernelTestCase
         );
 
         return $this->demoOn(new LocalChangeReview($this->onePanel(), $reviews));
+    }
+
+    // Without judging, the judge stays queued as it does behind a busy worker, so only the reviewer's failure can end the wait in time.
+    private function workersOn(RoundFixture $fixture, Vendor $vendor, bool $judges): Closure
+    {
+        $delivers = $this->deliveryOn($fixture, $vendor);
+
+        return static function () use ($fixture, $vendor, $judges, $delivers): void {
+            if (!$delivers() || !$judges) {
+                return;
+            }
+
+            foreach ($fixture->judgings() as $judging) {
+                $fixture->judge($vendor)($judging);
+            }
+        };
+    }
+
+    // The closure answers true once every queued message was delivered, so judging waits for a reviewer handed to another account.
+    /**
+     * @return Closure(): bool
+     */
+    private function deliveryOn(RoundFixture $fixture, Vendor $vendor): Closure
+    {
+        $delivered = 0;
+
+        return static function () use ($fixture, $vendor, &$delivered): bool {
+            foreach (array_slice($fixture->bus->messages, $delivered) as $message) {
+                try {
+                    $fixture->deliver($message, $vendor);
+                } catch (ReviewerMovesToAnotherAccount) {
+                    // Messenger delivers it again, so the next sleep does.
+                    return false;
+                }
+
+                ++$delivered;
+            }
+
+            return true;
+        };
     }
 
     private function onePanel(): Panels

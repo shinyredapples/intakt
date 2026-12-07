@@ -122,16 +122,16 @@ final readonly class ReviewChange implements ChangeReviews
         return RoundState::Judged === $round->state() || $this->judgingFailed($round) || $this->demoProviderBusy($round);
     }
 
-    // Read on every poll rather than once the round is judged, because a visitor must not wait behind a queued judging for a verdict the busy reviewer can no longer help; only a demo reviewer ever fails with this reason.
-    private function demoProviderBusy(ReviewRound $round): bool
-    {
-        return array_any($round->reviewers(), static fn (RoundReviewer $reviewer): bool => DemoProviderBusy::REASON === $reviewer->failure());
-    }
-
     // Only a complete round is judged, so the failure transport is not read while reviewers still work.
     private function judgingFailed(ReviewRound $round): bool
     {
         return RoundState::Complete === $round->state() && $this->failedJudgings->hasFailed($round->id()->toRfc4122());
+    }
+
+    // Read on every poll rather than once the round is judged, because a visitor must not wait behind a queued judging for a verdict the busy reviewer can no longer help; only a demo reviewer ever fails with this reason.
+    private function demoProviderBusy(ReviewRound $round): bool
+    {
+        return array_any($round->reviewers(), static fn (RoundReviewer $reviewer): bool => DemoProviderBusy::REASON === $reviewer->failure());
     }
 
     private function conclude(ChangeReviewRequest $request, ReviewRound $round, int $seconds): ChangeReview
