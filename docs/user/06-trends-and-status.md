@@ -4,7 +4,7 @@
 
 ## A week later
 
-Intakt has reviewed a dozen of your changes. A colleague asks whether the second reviewer earns its keep, and how long a review really takes. Open **History** in the menu and its **Trends** sub-tab: Intakt has already counted.
+Intakt has reviewed a dozen of your changes. A colleague asks whether the second reviewer earns its keep, and how long a review takes. Open **History** in the menu and its **Trends** sub-tab: Intakt has already counted.
 
 ## What Trends shows
 
@@ -24,8 +24,7 @@ A tile appears only when there is a figure for it, never as a made-up 0. Point a
 
 ## The charts answer three questions
 
-1. **Which reviewer finds what?** *Catches by reviewer* has one small chart per reviewer role, with a bar per urgency. The number in brackets counts the findings only that reviewer reported. This is the answer to your colleague.
-2. **What does the owl keep?** *Checked findings* counts the findings kept to fix, merged as duplicates, deferred and rejected. Only the owl's own calls count: a pass where the owl's answer could not be read is left out. Passes from before Intakt wrote this down are left out too.
+1. **Which reviewer finds what?** *Catches by reviewer* has one small chart per reviewer role, with a bar per urgency. The number in brackets counts the findings only that reviewer reported.2. **What does the owl keep?** *Checked findings* counts the findings kept to fix, merged as duplicates, deferred and rejected. Only the owl's own calls count: a pass where the owl's answer could not be read is left out. Passes from before Intakt wrote this down are left out too.
 3. **How busy were you?** *Passes and cost per day* appears once reviews ran on 3 or more days.
 
 Each chart carries a chip that says whether its figures are counted or estimated.
@@ -61,7 +60,7 @@ A change made while the live updates are down, or one the page misses, shows whe
 
 ## Now: what is running right now
 
-For the present moment, open **Now** in the menu. The board's status line sums it up, such as "Running smoothly · 1 reviewer working" or "Quiet · nobody working".
+Open **Now** in the menu. The board's status line sums it up, such as "Running smoothly · 1 reviewer working" or "Quiet · nobody working".
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
@@ -71,7 +70,7 @@ When the board is wider than its window, a small map above the columns names tho
 2. The **Status** page lists every reviewer still at work, with its role, its change, its project and its round. One that started an hour ago or more is left out.
 3. Click a lane to open the review it is working on.
 
-When nobody works, the page says so: "No reviewer is working right now: reviewers appear here while they review a change".
+When nobody works, it says "No reviewer is working right now: reviewers appear here while they review a change".
 
 ## When the Status page says new work is paused
 
@@ -83,22 +82,24 @@ To clear it:
 2. Reload the Status page: the line is gone.
 3. Run again any mirror update or build step that was refused meanwhile, because it does not start by itself.
 
-When the free space cannot be read at all, the page shows a red "Free disk space unknown" line instead, and a mirror update or build clone fails until it can be read.
+When the free space cannot be read, the page shows a red "Free disk space unknown" line instead, and a mirror update or build clone fails until it can be read.
 
 ## Projects: every project at a glance
 
-Now shows what is moving. To see how each project is doing, open **Projects** in the menu. Every project you configured, and every project that has had a review, gets one card.
+To see how each project is doing, open **Projects** in the menu. Every project you configured or that has had a review gets one card.
 
 1. Read the word under the name: **Running** while one of its reviews runs, **Quiet** when none does, **Failing** when the watcher keeps failing to start a review of one of its pull requests, followed by the reason.
 2. Check the middle of the card: what the project has used so far (cost and tokens), how many of its reviews are running and checked, and, under Failing, how many of its pull requests keep failing and are still retried. A pull request can fail before any review of it starts.
 3. On the right, see which changes are being reviewed now and how the last three decided ones ended. Click one to open its review.
-4. An orange count means some of its reviews wait on you. Click it to open the board at its **Waiting on you** column, where those reviews are. A pull request handed over to the Maintainer waits on the Maintainer, so it is not counted there.
+4. An orange count means some of its reviews wait on you. Click it to open the board at its **Waiting on you** column. A pull request handed over to the Maintainer waits on the Maintainer, so it is not counted there.
 5. Click the project's name to see all of its reviews. A long name is cut short on the card; point at it to read it whole.
-6. Click **Open project page** to see the project on a page of its own, with its whole name, however long. It shows its state, its Running, Checked and Failing counts, its open pull requests against its limit (the same line says when expiring room let a new task start past the limit, for as long as that build runs and no newer count is below the limit; the room is not measured yet, so for now that never happens), its cost and tokens, each tier's model, the changes in review, how the last decided ones ended, and a link to all its reviews.
+6. Click **Open project page** to see the project on its own page, with its whole name. It shows its state, its Running, Checked and Failing counts, its open pull requests against its limit, its cost and tokens, each tier's model, the changes in review, how the last decided ones ended, and a link to all its reviews.
+
+   The limit line says when expiring room let a new task start past the limit, until that build ends or a newer count is below the limit. The room is not measured yet, so not today.
 
    The Waiting on you count is on the card only. Click **Projects** in the breadcrumb to go back. Nothing can be changed from this page. A project named `.` or `..` has no **Open project page** link, because a browser drops those names from every address; its card still links to its reviews.
 
-The cards and the project page update by themselves when a reviewer starts, when a round changes and when the watcher records a pull request's state. If the live connection is down, reload the page to see the latest.
+The cards and the project page update by themselves when a reviewer starts, when a round changes and when the watcher records a pull request's state. If the live connection is down, reload.
 
 ## Status for scripts
 
