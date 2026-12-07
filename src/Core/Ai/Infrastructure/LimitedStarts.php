@@ -75,10 +75,14 @@ final readonly class LimitedStarts
         return array_any($this->unsaved(), fn (DateTimeImmutable $limit, string $name): bool => $limit > $this->starts[$name]);
     }
 
-    // Never by the named wait, because a stored hold can name it beside an unsaved limit.
-    public function coolingDown(int $seconds): EveryAccountCoolingDown
+    // Never by the named wait, because a stored hold can name it beside an unsaved limit. An unsaved limit is never marked, because only a stored window carries a provider's limit mark (issue #4437).
+    public function coolingDown(int $seconds, bool $isEveryAccountLimited = false): EveryAccountCoolingDown
     {
-        return [] === $this->unsaved() ? new EveryAccountCoolingDown($this->provider, $seconds) : EveryAccountCoolingDown::inNoStore($this->provider, $seconds);
+        return match (true) {
+            [] !== $this->unsaved() => EveryAccountCoolingDown::inNoStore($this->provider, $seconds),
+            $isEveryAccountLimited => EveryAccountCoolingDown::rateLimited($this->provider, $seconds),
+            default => new EveryAccountCoolingDown($this->provider, $seconds),
+        };
     }
 
     // Also one whose stored hold ended while the accounts were ranked, because its limit still runs.

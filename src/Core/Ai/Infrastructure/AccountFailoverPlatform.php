@@ -67,12 +67,13 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     {
         $routerProvider = $this->modelWaits->routerProviderOf($model);
         $failures = new SendFailures($routerProvider);
+        $readAt = $this->clock->now();
         $read = $this->modelWaits->withEnds($routerProvider);
         $decision = $this->cooling->rankedWith(array_keys($this->platforms), $read);
         $session = $options[AgentSession::OPTION] ?? null;
         $free = $this->freeAccounts(AgentSession::holderFirst($session instanceof AgentSession ? $session : null, $decision->inOrder), $failures, $routerProvider);
         if ([] === $free) {
-            throw $this->recordedRefusal($this->outOfAccounts($decision, $read, $failures), $decision, $read);
+            throw $this->recordedRefusal($this->outOfAccounts($decision, $read, $failures, $routerProvider, $readAt), $decision, $read);
         }
 
         // Recorded as the ranking at the start of the call, not as the account that answers, because the check of each account's wait right before it sends, the failover after a refused send and a limit read from the answer can still move the call; a move after a limit on the picked account is recorded as a hand-off once the answer is read.
@@ -116,8 +117,11 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     // Asked after a wait read, so a tier can tell a rate limit from an outage; every account must be limited for the model, and an account that is free, rejected its key or cools for anything else reads as not limited, so an unsure read ends as an outage (issue #4437).
     public function isEveryAccountLimited(string|Model $model, DateTimeImmutable $readAt): bool
     {
-        $routerProvider = $this->modelWaits->routerProviderOf($model);
+        return $this->isEveryAccountLimitedFor($this->modelWaits->routerProviderOf($model), $readAt);
+    }
 
+    private function isEveryAccountLimitedFor(?string $routerProvider, DateTimeImmutable $readAt): bool
+    {
         return array_all(array_keys($this->platforms), fn (string $name): bool => $this->isLimitedFor(new Account($this->provider, $name), $routerProvider, $readAt));
     }
 
@@ -163,8 +167,8 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return null === $routerProvider ? null : new PinnedProvider($account, $routerProvider);
     }
 
-    // When every account of the provider rejected its key, in this call or in an earlier one it still cools down from, there is nothing to wait for, so a rejection is thrown; never the provider's own, because its message can echo a key and the judging's failure listener logs what it gets.
-    private function outOfAccounts(RankedAccounts $decision, AccountWaits $read, SendFailures $failures): Throwable
+    // When every account of the provider rejected its key, in this call or in an earlier one it still cools down from, there is nothing to wait for, so a rejection is thrown; never the provider's own, because its message can echo a key and the judging's failure listener logs what it gets. The limit mark is read as TierPlatform reads it, at the instant before the wait read, so a limit met during the call reaches the catcher marked (issue #4438).
+    private function outOfAccounts(RankedAccounts $decision, AccountWaits $read, SendFailures $failures, ?string $routerProvider, DateTimeImmutable $readAt): Throwable
     {
         if ($this->isEveryKeyRejected($failures)) {
             return new EveryKeyRejected($this->provider);
@@ -172,7 +176,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
 
         $starts = $this->startsOf($read, $decision->leftOut, $failures);
 
-        return $starts->coolingDown($starts->secondsUntil($starts->soonest()));
+        return $starts->coolingDown($starts->secondsUntil($starts->soonest()), $this->isEveryAccountLimitedFor($routerProvider, $readAt));
     }
 
     // Judged across calls through the shared cooldowns, because two accounts whose rejections land a moment apart would otherwise each be free in turn and the call would wait forever (one worker's rejection beside another's).
@@ -292,10 +296,11 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
             return new EveryEndpointUnreachable($this->provider);
         }
 
+        $readAt = $this->clock->now();
         $read = $this->modelWaits->withEnds($routerProvider);
         $ranked = $this->cooling->rankedWith(array_keys($this->platforms), $read);
         if ([] === $ranked->inOrder) {
-            return $this->outOfAccounts($ranked, $read, $failures);
+            return $this->outOfAccounts($ranked, $read, $failures, $routerProvider, $readAt);
         }
 
         $starts = $this->startsOf($read, $ranked->leftOut, $failures);
@@ -347,10 +352,11 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     // With a free account left the rejection is thrown as KeyRejected, never as the provider's own, because its message can echo a key and the judging's failure listener logs what it gets; FailoverPlatform already hides the provider's own when the key is rejected as the call is sent.
     private function rejectedWhenRead(DeferredResult $answer, SendFailures $failures, ?string $routerProvider): Throwable
     {
+        $readAt = $this->clock->now();
         $read = $this->modelWaits->withEnds($routerProvider);
         $ranked = $this->cooling->rankedWith(array_keys($this->platforms), $read);
         if ([] === $ranked->inOrder) {
-            return $this->outOfAccounts($ranked, $read, $failures);
+            return $this->outOfAccounts($ranked, $read, $failures, $routerProvider, $readAt);
         }
 
         // As in typed(), because KeyRejected starts the call again at once.

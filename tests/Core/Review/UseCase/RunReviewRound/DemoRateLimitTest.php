@@ -22,6 +22,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use RuntimeException;
 use Throwable;
 
 #[Group('persistence')]
@@ -81,7 +82,21 @@ final class DemoRateLimitTest extends KernelTestCase
 
         $this->fixture->deliver($message, new VerdictPerRole(failure: new ProviderRateLimited(60, new EveryAccountCoolingDown(Provider::Anthropic, 60))));
 
-        self::assertSame(ReviewerState::Blocked, $this->fixture->reviewer($message->reviewerId)->state());
+        $reviewer = $this->fixture->reviewer($message->reviewerId);
+        self::assertSame(ReviewerState::Blocked, $reviewer->state());
+        self::assertSame(new EveryAccountCoolingDown(Provider::Anthropic, 60)->getMessage(), $reviewer->failure());
+    }
+
+    public function testADemoReviewerLimitedWithoutAnyKnownCauseIsBlockedWithoutNamingALimit(): void
+    {
+        $this->fixture->startOnTheSampleProject(1);
+        $message = $this->fixture->bus->messages[0];
+
+        $this->fixture->deliver($message, new VerdictPerRole(failure: new ProviderRateLimited(60, new RuntimeException('429'))));
+
+        $reviewer = $this->fixture->reviewer($message->reviewerId);
+        self::assertSame(ReviewerState::Blocked, $reviewer->state());
+        self::assertSame(ReviewerLimits::UNMARKED_OUTAGE, $reviewer->failure());
     }
 
     public function testADemoReviewerWhoseLocalAccountSemaphoreIsFullIsStillRetried(): void
