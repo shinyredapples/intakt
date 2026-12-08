@@ -9,10 +9,12 @@ use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\MarkVerdictsStale;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\StoredChangeRequests;
+use Intakt\Core\Review\UseCase\MarkVerdictsStale\MarkVerdictsStaleHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
@@ -25,12 +27,15 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Messenger\MessageBusInterface;
 
 #[Group('persistence')]
 #[CoversClass(StoredChangeRequests::class)]
 #[UsesClass(ReviewRounds::class)]
 #[UsesClass(VerdictForTheLoop::class)]
 #[UsesClass(CommitId::class)]
+#[UsesClass(MarkVerdictsStaleHandler::class)]
+#[UsesClass(MarkVerdictsStale::class)]
 final class StoredChangeRequestsTest extends KernelTestCase
 {
     private RoundFixture $fixture;
@@ -91,6 +96,68 @@ final class StoredChangeRequestsTest extends KernelTestCase
         $this->judgedAt(SampleIdentity::HEAD, $this->changes());
 
         self::assertFalse($this->requests()->areAskedOn('beta', RoundFixture::CHANGE, new CommitId(SampleIdentity::HEAD)));
+    }
+
+    // The second head repeats the first's open finding, which the ledger numbers F1, because a round that names no open finding gives the builder nothing to act on and counts as blocked.
+    public function testPublishedSendBacksOnTwoHeadsCountAsTwoCycles(): void
+    {
+        $this->judgedAt(SampleIdentity::HEAD, $this->changes());
+        $this->judgedAt(SampleIdentity::NEW_HEAD, new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Builder, true, null, null)], [], []));
+
+        self::assertSame(2, $this->requests()->completedCycles('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testAnOpenRoundCompletesNoCycle(): void
+    {
+        $this->fixture->startAtHead(RoundFixture::CHANGE, SampleIdentity::HEAD);
+
+        self::assertSame(0, $this->requests()->completedCycles('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testASendBackCountsOnlyOncePublished(): void
+    {
+        $this->judgedUnpublishedAt(SampleIdentity::HEAD, $this->changes());
+        self::assertSame(0, $this->requests()->completedCycles('alpha', RoundFixture::CHANGE));
+
+        $round = $this->fixture->transactions()->latestJudgedAt('alpha', RoundFixture::CHANGE, SampleIdentity::HEAD);
+        self::assertInstanceOf(ReviewRound::class, $round);
+        $this->fixture->transactions()->recordPublication($round);
+
+        self::assertSame(1, $this->requests()->completedCycles('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testAPublishedApprovalKeepsTheEarlierCycleCount(): void
+    {
+        $this->judgedAt(SampleIdentity::HEAD, $this->changes());
+        $this->judgedAt(SampleIdentity::NEW_HEAD, new Verdict(Decision::Approve, [], [], []));
+
+        self::assertSame(1, $this->requests()->completedCycles('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testAPublishedWithdrawalWithoutACommentCompletesNoCycle(): void
+    {
+        $this->judgedAt(SampleIdentity::HEAD, new Verdict(Decision::Approve, [], [], []));
+        $round = $this->fixture->transactions()->latestJudgedAt('alpha', RoundFixture::CHANGE, SampleIdentity::HEAD);
+        self::assertInstanceOf(ReviewRound::class, $round);
+        $commands = self::getContainer()->get('command.bus');
+        self::assertInstanceOf(MessageBusInterface::class, $commands);
+        new MarkVerdictsStaleHandler($this->fixture->transactions(), $commands)(new MarkVerdictsStale($round->id()->toRfc4122()));
+
+        self::assertSame(0, $this->requests()->completedCycles('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testABlockedRoundCompletesNoCycle(): void
+    {
+        $this->judgedAt(SampleIdentity::HEAD, new Verdict(Decision::Blocked, [], [], []));
+
+        self::assertSame(0, $this->requests()->completedCycles('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testASendBackOfAnotherProjectCompletesNoCycleHere(): void
+    {
+        $this->judgedAt(SampleIdentity::HEAD, $this->changes());
+
+        self::assertSame(0, $this->requests()->completedCycles('beta', RoundFixture::CHANGE));
     }
 
     protected function setUp(): void

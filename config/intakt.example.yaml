@@ -77,6 +77,8 @@ projects:
             tier: standard
             sensitive_paths: [config/**, src/**/Security/**]
             escalate_on: [failed-attempt, blocking-finding, stall]
+            # A ready task estimated at this many changed lines or more is split before it is built (700 when left out; at most 400 with a single AI account).
+            split_lines: 700
         # An optional watch section makes the Scheduler tick read the project's open pull requests and start a round for each head whose CI is green;
         # the task text is given to every round until the pull request text is read from the forge.
         # `repository` is the local clone a round reads from; `github` is the same project on GitHub, where its open pull requests and their CI are read.

@@ -526,7 +526,6 @@
       "2ae9ddb06c75d9d0": 127,
       "2d3c1b11a2fba1f8": 222,
       "3e12879498940c63": 89,
-      "55d8a43d075465bc": 201,
       "65dd972700b4399f": 104,
       "6ccea84126258249": 251,
       "707262a55aef7fa2": 152,
@@ -738,13 +737,9 @@
       "4cf8d32b48f07be4": 167,
       "57262ab769a56f22": 154,
       "82206410d9fe36e4": 167,
-      "8302202c9b8e581b": 151,
       "85de4a422c4aabe4": 161,
-      "9dcad65677f34a56": 82,
       "cabeb53932073101": 203,
       "e2b167c2256d4ca6": 90,
-      "e8c902d1a578d029": 157,
-      "f0933b6579d2d689": 248,
       "f8972df6624a68aa": 127
     },
     "docs/architecture/technical-writer.md": {
@@ -1226,7 +1221,6 @@
       "4162d28b960acfe1": 1089,
       "481d37c389d8e584": 841,
       "484ab32e8baef780": 236,
-      "4f27a2dccd2d6e1f": 540,
       "5730fabfb271834c": 233,
       "5c6d28a2995a1964": 90,
       "5cc3a26fd7514602": 229,
@@ -1368,7 +1362,6 @@
     "docs/guide/accounts-and-costs.md": {
       "05c3fb0c381569c6": 148,
       "072902a11f8fb04e": 111,
-      "2ddf222497ac7652": 104,
       "6830e90b9da887ed": 89,
       "722ea631168345b6": 88,
       "9cb2be99ca74e78e": 95,
@@ -1425,8 +1418,7 @@
     },
     "docs/guide/running-one-task.md": {
       "1fcea9f54a4d0474": 148,
-      "268e4aeaae367087": 83,
-      "355924bb4400ba61": 112
+      "268e4aeaae367087": 83
     },
     "docs/guide/setting-up-intakt.md": {
       "56c77452647b529e": 205,
@@ -1781,7 +1773,6 @@
       "4a4382e5f6d65124": 89,
       "4bc84a081b5a027d": 83,
       "4db2f9d9525a56c9": 237,
-      "4f04afb9b258e7c8": 259,
       "4f079c710a5947b5": 3203,
       "4f448f416a6b4edc": 581,
       "5045b70156379110": 511,
@@ -1826,7 +1817,6 @@
       "6fa204b6bb45059d": 89,
       "6faf462483ed428e": 278,
       "70847d205490c091": 377,
-      "70ff5ee32b345241": 121,
       "710e0d4f1afd6924": 101,
       "71b2d42a6e3e286d": 111,
       "71d50d4e2f873246": 274,
@@ -2008,7 +1998,7 @@
   },
   "pages": {
     "docs/guide/a-tour-of-the-dashboard.md": 14721,
-    "docs/guide/accounts-and-costs.md": 3006,
+    "docs/guide/accounts-and-costs.md": 2995,
     "docs/guide/demo-walkthrough.md": 1980,
     "docs/guide/glossary.md": 2239,
     "docs/guide/how-intakt-works.md": 4438,

@@ -963,7 +963,7 @@ The controller's class counts in the letter case the class itself declares, whic
 
 When a service or class of that name exists too, the route must also fit that class, because the web front controller may not declare the function and then serves the route from the service or class.
 
-The gate drops at most one leading `\` from a name, because it requires the canonical spelling. Routes whose controller resolves to another vendor's class or function are skipped, unless the route names that class through a PHP class alias under `Intakt\` or has a numeric name such as `123` or `0`. There are five findings:
+The gate drops at most one leading `\` from a name, because it requires the canonical spelling. Routes whose controller resolves to another vendor's class or function are skipped by the controller checks (not by the replacement check below), unless the route names that class through a PHP class alias under `Intakt\` or has a numeric name such as `123` or `0`. There are five findings:
 
 - `Route "<name>" is served by <controller>, so it must be named "<expected>" (<module>_<use_case>)`: rename the route to the expected name, or move the controller into the `UseCase/<Name>/` folder the name says. A second action of one controller gets its own use case folder and invokable controller;
 - `Route "<name>" has a numeric name`: a route whose name PHP keeps as an integer array key, such as `123`, `0` or `-1` (`0123` stays a string and is judged like any other name), is refused whatever serves it (or no controller at all), unless one of the other findings already names it. Unlike the others, this finding names only the route, not its controller. Give it a name with letters, `<module>_<use_case>` for an Intakt controller;
@@ -975,11 +975,15 @@ The gate builds the kernel in a new temporary cache folder on each run, so a war
 
 ## When `bin/check` reports a registration finding
 
-The `registration` gate checks that application code is registered with Symfony's attributes, not in YAML or PHP config. It boots your tree's console in the `prod` environment, in a temporary cache, and reads what Symfony resolved, never the config files. Only classes in the `Intakt\` namespace are judged; a vendor class set up in config is never a finding.
+The `registration` gate checks that application code is registered with Symfony's attributes, not in YAML or PHP config. It boots your tree's console in the `prod` environment, in a temporary cache, and reads what Symfony resolved, never the config files. Command checks and controller verification judge only classes in the `Intakt\` namespace, so they never refuse a vendor class set up in config; the replacement check below still refuses a route it serves.
 
-A route finding names the route and its controller class. Remove the route from config and declare `#[Route(name: '<name>')]` on the controller method. A controller named by service ID counts as its class.
+A controller verification finding names the route and its controller class. Remove the route from config and declare `#[Route(name: '<name>')]` on the controller method. A controller named by service ID counts as its class.
 
-A route that repeats an attribute route's name, path and method exactly passes. An attribute import with `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own.
+A config route under an attribute route's name replaces it, and the finding says `replaces an attribute route of the same name`, whatever the route repeats or changes, a vendor controller or a function included. This finding names only the route and appears only when no other finding names it.
+
+A route a loader of your own (one outside Symfony) returns under an attribute route's name gets it too. Remove the route, or give it a name of its own. Where the kernel already loads its routes while it boots, an exact repeat still passes.
+
+A class whose attribute routes a loader of your own loaded (also your own `AttributeClassLoader` subclass) fails with `were loaded past the attribute loaders the gate watches`: import it with `type: attribute` through Symfony's own loaders. An attribute import with `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own.
 
 A command finding names the service and its class. Either the class has no `#[AsCommand]`, or config tags it `console.command` with a command that is neither the attribute's name nor one of its aliases. Remove the tag from config and declare `#[AsCommand(name: '<name>')]` on the class; Symfony tags it itself.
 
@@ -1364,7 +1368,10 @@ projects:
             tier: standard
             sensitive_paths: [config/**, src/**/Security/**]
             escalate_on: [failed-attempt, blocking-finding, stall]
+            split_lines: 700
 ```
+
+The same section holds `split_lines`, the split tier of [Sizing a new task](#sizing-a-new-task): a ready task estimated at that many changed lines or more is split before it is built. It is 700 by default, and must be a positive whole number: `0`, a negative number, a fraction or text such as `abc` or `'700'` stops Intakt from starting and names the key.
 
 A build that touches a sensitive path starts on the strong tier, whatever its label says. Otherwise, after an escalation review confirmed a recurring P1 on the change's latest head, the next build of that change runs on the strong tier; a rejected escalation changes nothing. Otherwise, after a listed setback (an earlier failed attempt, a blocking P1 finding or a stall) the build is raised to the strong tier; a rework after a round without a P1 stays on the cheaper tier. Otherwise a `model:<tier>` label (for example `model:strong`) sets the tier, and without either the build starts on `tier`. A `model:` value that names no tier, such as a model name, is ignored. The rules look only at the labels, the touched paths, the setback and the change's escalation outcome the loop passes, so a job can never choose its own model. A bad tier, an unknown setback, or sensitive paths or setbacks that are not a list, stop Intakt from starting and name the key.
 
@@ -1676,6 +1683,10 @@ The first file is the task's text, the second the `pull-request.md` the build wr
 ## Measured use of subscription windows
 
 Intakt can keep, for each AI account, the latest use of its five-hour and weekly windows as the AI company measured it, with the time the window resets and how old the reading is. A reading belongs to its account only: another account, of the same company or another one, never sees it. A reading whose reset time has already passed, or lies further ahead than the window is long, is not kept, and the previous reading stays. The table is created with `php bin/console doctrine:migrations:migrate`.
+
+For the weekly window Intakt also keeps the week's first reading, for a forecast of the week that is planned, not built yet. A reset more than an hour away from the earlier reading's starts a new week, and the earlier week's readings are dropped.
+
+The one-hour comparison is against the earlier reading that would become the week's first. A new reading without a reset time, or an earlier reading whose reset has already passed, also leaves no week's first reading.
 
 From these readings Intakt can decide whether one more call may start on an account:
 
@@ -2334,6 +2345,8 @@ A CI run counts when it names this pull request, or when it names none and is no
 
 The review is the latest one the loop published for that head: a newer verdict still waiting to be published changes nothing yet.
 
+Separately from that exact-head test, Intakt can count a change's completed review cycles from its stored review history: every published review of the loop that asked for changes with a comment, on any pushed head of the change. A review still open or waiting to be published, an approval and a withdrawal count none. The count does not yet decide whether a rework runs: the run limit above still does.
+
 It prints `rework accepted: run <n> of 3`, then the input line and the steps below, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `nothing_to_rework` or `run_limit_reached`, and exits with 1 for a refusal.
 
 After an accepted decision it assembles the builder's input and prints `rework input assembled: <n> findings in the act list, <n> other reviews, <n> failed checks`; add `-v` to print the prompt the builder receives, as plain text with control characters shown as escapes such as `\x07`.
@@ -2370,11 +2383,23 @@ When the forge cannot be read, the pull request closed or got another head while
 
 ## Sizing a new task
 
-`php bin/console intakt:build:size <project> <issue number>` reads one open issue and asks a model once (twice for the small-pool split below), with no tools, whether the task is ready (it states an observable result, an acceptance condition and a single outcome) and how big the change is: `small`, `medium`, `large`, or `split` for a task that is too big for one build. Only an issue intake would take is sized: it carries the project's eligibility label, applied by an account with write access, it does not carry the `idea` label, and its author and last editor have write access; any other issue fails the command before a call, and so does one whose labels or body changed while it was read.
+`php bin/console intakt:build:size <project> <issue number>` reads one open issue and asks a model once (twice for a split at the project's split tier, below), with no tools, whether the task is ready (it states an observable result, an acceptance condition and a single outcome) and how big the change is: `small`, `medium`, `large`, or `split` for a task that is too big for one build.
+
+Only an issue intake would take is sized: it carries the project's eligibility label, applied by an account with write access, it does not carry the `idea` label, and its author and last editor have write access; any other issue fails the command before a call, and so does one whose labels or body changed while it was read.
 
 The answer is checked by plain code and recorded as a `task_sized` event with the outcome, the missing items, the size and the estimated lines, except for a task that is split (below), which records `task_split_planned` and `task_split` instead. A task that is not ready is parked with one question that names what is missing, and the same question is posted once as a comment on the issue. Before posting, the command reads the issue's comments: when the comment for this title and body is already there (the forge stored it but answered an earlier run as failed), it posts no second one, and when the comments cannot be read it posts nothing and fails. A task that is ready is recorded, and the readiness question of its latest sizing, if there is one, is removed. An answer that is not a valid verdict parks nothing and records the outcome `invalid`. The call's tokens are recorded against the task. A task whose latest verdict (ready or parked) is on the same title and body is not sized again, and costs no call; when that verdict parked it, the run only makes sure the comment is on the issue, so a run that failed after parking (the comment was not stored, or stored but answered as failed) is finished by running the command again. An edited one is sized again, also when the edit restores a text that was sized before. Two cases differ: a task with a split plan is never sized again, edited or not, and a task recorded as ready with size `split` before splitting existed is sized once more on the same text (both below). A second run while one is running fails at once. The command prints `outcome ready`, `outcome parked`, `outcome invalid`, `outcome split` or `outcome already_sized`; see [Task sizing](../architecture/task-sizing.md).
 
-A ready task of size `split` is split into the two to four parts the answer lists, each one line with a title of at most 256 characters, `done-when`, `verify`, `files` and `depends on`; an answer whose parts are not in that form splits nothing and records `invalid`. With at most one enabled AI account, a ready task (not a part) estimated at 400 changed lines or more is split too, whatever its size: the command asks the model once more for its parts, and when that answer gives none, the task is recorded as ready and kept whole, never parked. A split records no `task_sized` event: the plan is recorded as a `task_split_planned` event before any part exists, and a `task_split` event records the part numbers at the end. Each part is filed as an issue with the original's labels, a hidden part marker and a `Waits for #n` line for each earlier part it depends on (filing needs the installation's `issues:write` permission, see [Forge contract](../architecture/forge-contract.md#filing-split-parts)). The original stays open as their umbrella, with one comment naming its parts, and closes once every part is closed ([Closing finished umbrellas](#closing-finished-umbrellas)). Once its plan is recorded, the queue never picks the umbrella for a build: `intakt:queue:show` lists it as held, `split into parts, which are built in its place`, and lists its parts like any other task. `intakt:build:task` refuses a named umbrella at its first step with `issue <n> of project "<project>" is split into parts, which are built in its place` and runs no other step ([Building one task](#building-one-task)).
+A ready task of size `split` is split into the two to four parts the answer lists, each one line with a title of at most 256 characters, `done-when`, `verify`, `files` and `depends on`; an answer whose parts are not in that form splits nothing and records `invalid`.
+
+A ready task (not a part) estimated at the project's split tier or more is split too, whatever its size: the command asks the model once more for its parts, and when that answer gives none, the task is recorded as ready and kept whole, never parked.
+
+The tier is 700 changed lines unless the project sets `build.split_lines` ([Which tier a build starts on](#which-tier-a-build-starts-on)); with at most one enabled AI account it is 400, or the project's own tier when that is lower.
+
+A split records no `task_sized` event: the plan is recorded as a `task_split_planned` event before any part exists, and a `task_split` event records the part numbers at the end. Each part is filed as an issue with the original's labels, a hidden part marker and a `Waits for #n` line for each earlier part it depends on (filing needs the installation's `issues:write` permission, see [Forge contract](../architecture/forge-contract.md#filing-split-parts)).
+
+The original stays open as their umbrella, with one comment naming its parts, and closes once every part is closed ([Closing finished umbrellas](#closing-finished-umbrellas)). Once its plan is recorded, the queue never picks the umbrella for a build: `intakt:queue:show` lists it as held, `split into parts, which are built in its place`, and lists its parts like any other task.
+
+`intakt:build:task` refuses a named umbrella at its first step with `issue <n> of project "<project>" is split into parts, which are built in its place` and runs no other step ([Building one task](#building-one-task)).
 
 When a run stops halfway, run the command again: it finishes from the plan without asking the model, and finds a part that GitHub created but answered as failed by its marker, so no part is filed twice. The original must still be an issue intake would take for that run. A plan on record that cannot be read, or that names another issue, fails the command and files nothing. A task is split only once: editing the umbrella does not size it again. A part is never split again: a part sized `split` is kept whole and recorded as ready, also after an edit removes its hidden marker, because the ledger keeps the number of each part as it is filed, also while the split is unfinished. A part's number counts only in the repository it was filed in: after the project is pointed at another repository, the issue with that number there is not a part. Whenever a part's number was not recorded (GitHub created the part but its answer was lost, or the ledger refused the number), the hidden marker is its only identifier, until a later run of the command finds the part by it and records its number. A task recorded as ready with size `split` before splitting existed is sized once more on its next run and split.
 

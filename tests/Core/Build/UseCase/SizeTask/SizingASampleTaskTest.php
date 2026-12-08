@@ -8,6 +8,7 @@ use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Ai\Infrastructure\ConfiguredAccounts;
 use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
 use Intakt\Core\Ai\Infrastructure\TierPlatform;
 use Intakt\Core\Build\Contract\ReadinessGap;
@@ -23,6 +24,7 @@ use Intakt\Core\Build\UseCase\SizeTask\EligibleTasks;
 use Intakt\Core\Build\UseCase\SizeTask\SizeTask;
 use Intakt\Core\Build\UseCase\SizeTask\SizingOutcome;
 use Intakt\Core\Build\UseCase\SizeTask\SizingRecords;
+use Intakt\Core\Build\UseCase\SizeTask\SplitThreshold;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -51,6 +53,7 @@ use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
@@ -65,6 +68,7 @@ use Symfony\Component\Semaphore\Store\LockStore;
 
 // The whole path of one sample task with the real vendor, agent and parking over a scripted platform, so the verdict and its record show together.
 #[CoversClass(SizeTask::class)]
+#[CoversClass(SplitThreshold::class)]
 #[UsesClass(SymfonyAiSizingVendor::class)]
 #[UsesClass(SizingAgent::class)]
 #[UsesClass(SizingPrompt::class)]
@@ -105,11 +109,16 @@ use Symfony\Component\Semaphore\Store\LockStore;
 #[UsesClass(LabelApplication::class)]
 final class SizingASampleTaskTest extends KernelTestCase
 {
+    private const array PARTS = [
+        'Read the cart | done-when: /cart lists the items | verify: bin/check --fast | files: src/Cart.php | depends on: none',
+        'Show the total | done-when: /cart shows the total | verify: bin/check --fast | files: src/Total.php | depends on: part 1',
+    ];
+
     public function testASampleTaskIsSizedAndItsVerdictAndTokensAreRecordedAgainstIt(): void
     {
         $ledger = new InMemoryLedger();
 
-        $outcome = $this->sizing('{"ready":true,"missing":[],"size":"medium","estimated_lines":180,"reason":"One change.","parts":[]}', new SizingFixture(self::createStub(ManagerRegistry::class), $ledger, 12))->run('sample', 12);
+        $outcome = $this->sizing(new SizingFixture(self::createStub(ManagerRegistry::class), $ledger, 12), '{"ready":true,"missing":[],"size":"medium","estimated_lines":180,"reason":"One change.","parts":[]}')->run('sample', 12);
 
         self::assertSame(SizingOutcome::Ready, $outcome);
         self::assertSame(
@@ -124,7 +133,7 @@ final class SizingASampleTaskTest extends KernelTestCase
         $ledger = new InMemoryLedger();
         $fixture = new SizingFixture(self::createStub(ManagerRegistry::class), $ledger, 12);
 
-        $outcome = $this->sizing('{"ready":false,"missing":["acceptance_condition"],"size":"small","estimated_lines":25,"reason":"No done condition.","parts":[]}', $fixture)->run('sample', 12);
+        $outcome = $this->sizing($fixture, '{"ready":false,"missing":["acceptance_condition"],"size":"small","estimated_lines":25,"reason":"No done condition.","parts":[]}')->run('sample', 12);
 
         self::assertSame(SizingOutcome::Parked, $outcome);
         self::assertSame(['sample:12'], $fixture->parked->fetchFirstColumn("SELECT project || ':' || task FROM build_parked_task"));
@@ -142,9 +151,9 @@ final class SizingASampleTaskTest extends KernelTestCase
         EmptyDatabase::rowsIn(self::getContainer());
         $ledger = new DoctrineLedger($registry, new MockClock('2026-11-28 12:00:00 UTC'));
         $fixture = new SizingFixture($registry, new InMemoryLedger(), 12, $ledger);
-        $parts = ['Read the cart | done-when: /cart lists the items | verify: bin/check --fast | files: src/Cart.php | depends on: none', 'Show the total | done-when: /cart shows the total | verify: bin/check --fast | files: src/Total.php | depends on: part 1'];
+        $parts = self::PARTS;
 
-        $outcome = $this->sizing('{"ready":true,"missing":[],"size":"split","estimated_lines":900,"reason":"Two changes.","parts":'.json_encode(array_map(static fn (string $line): array => ['line' => $line], $parts), JSON_THROW_ON_ERROR).'}', $fixture)->run('sample', 12);
+        $outcome = $this->sizing($fixture, '{"ready":true,"missing":[],"size":"split","estimated_lines":900,"reason":"Two changes.","parts":'.json_encode(array_map(static fn (string $line): array => ['line' => $line], $parts), JSON_THROW_ON_ERROR).'}')->run('sample', 12);
 
         self::assertSame(SizingOutcome::Split, $outcome);
         $records = array_map(static fn (RecordedEvent $recorded): array => [$recorded->event->kind->value, self::payloadOf($recorded)], [...$ledger->readInOrder()]);
@@ -159,6 +168,62 @@ final class SizingASampleTaskTest extends KernelTestCase
     }
 
     /**
+     * @return iterable<string, array{array<string, int>, list<string>, int}>
+     */
+    public static function splitTiers(): iterable
+    {
+        yield 'the measured default' => [[], ['first', 'second'], SplitThreshold::DEFAULT_LINES];
+        yield 'a project override' => [['sample' => 850], ['first', 'second'], 850];
+        yield 'the lower tier of a one-account pool' => [['sample' => 850], ['only'], SplitThreshold::SMALL_POOL_LINES];
+    }
+
+    // On the persistent ledger with scripted answers, so a sizing at each tier reads back from the database as kept whole one line below it and split at it.
+    /**
+     * @param array<string, int> $splitLines
+     * @param list<string>       $accounts
+     */
+    #[DataProvider('splitTiers')]
+    #[Group('persistence')]
+    public function testASampleTaskIsKeptWholeOneLineBelowItsSplitTierAndSplitAtIt(array $splitLines, array $accounts, int $tier): void
+    {
+        $below = $this->sizedOnTheDatabase($splitLines, $accounts, $this->answer('large', $tier - 1));
+        $at = $this->sizedOnTheDatabase($splitLines, $accounts, $this->answer('large', $tier), $this->answer('split', $tier));
+
+        self::assertSame([SizingOutcome::Ready, ['task_sized', 'ready', $tier - 1]], $below);
+        self::assertSame([SizingOutcome::Split, ['task_split', null, null]], $at);
+    }
+
+    private function answer(string $size, int $lines): string
+    {
+        $parts = 'split' === $size ? array_map(static fn (string $line): array => ['line' => $line], self::PARTS) : [];
+
+        return json_encode(['ready' => true, 'missing' => [], 'size' => $size, 'estimated_lines' => $lines, 'reason' => 'One change.', 'parts' => $parts], JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @param array<string, int> $splitLines
+     * @param list<string>       $accounts
+     *
+     * @return array{SizingOutcome, array{string, mixed, mixed}}
+     */
+    private function sizedOnTheDatabase(array $splitLines, array $accounts, string ...$answers): array
+    {
+        $registry = self::getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $registry);
+        EmptyDatabase::rowsIn(self::getContainer());
+        $ledger = new DoctrineLedger($registry, new MockClock('2026-11-28 12:00:00 UTC'));
+        $fixture = new SizingFixture($registry, new InMemoryLedger(), 12, $ledger, new ConfiguredAccounts(['anthropic' => $accounts]), $splitLines);
+
+        $outcome = $this->sizing($fixture, ...$answers)->run('sample', 12);
+
+        $last = array_last([...$ledger->readInOrder()]);
+        self::assertInstanceOf(RecordedEvent::class, $last);
+        $payload = self::payloadOf($last);
+
+        return [$outcome, [$last->event->kind->value, $payload['outcome'] ?? null, $payload['estimated_lines'] ?? null]];
+    }
+
+    /**
      * @return array<mixed>
      */
     private static function payloadOf(RecordedEvent $recorded): array
@@ -169,10 +234,13 @@ final class SizingASampleTaskTest extends KernelTestCase
         return $payload;
     }
 
-    private function sizing(string $answer, SizingFixture $fixture): SizeTask
+    // Each call takes the next answer and the last one repeats, so a test scripts the first answer and the one asked for parts.
+    private function sizing(SizingFixture $fixture, string ...$answers): SizeTask
     {
         $resolver = new ConfiguredTierResolver(['sample' => ['tiers' => ['standard' => ['provider' => 'anthropic', 'model' => 'middle']]]], []);
-        $platform = MockPlatformFactory::createPlatform(static fn (): string => $answer, eventDispatcher: ScriptedReviewer::in(self::getContainer())->dispatcher);
+        $platform = MockPlatformFactory::createPlatform(static function () use (&$answers): string {
+            return count($answers) > 1 ? array_shift($answers) : $answers[0];
+        }, eventDispatcher: ScriptedReviewer::in(self::getContainer())->dispatcher);
         $platforms = new ServiceLocator([Provider::Anthropic->value => static fn (): PlatformInterface => $platform]);
         $usage = new UsageLedger($fixture->kept, new MockClock('2026-11-28 12:00:00 UTC'), new NullLogger(), StoredSerializerFactory::create());
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 1);
