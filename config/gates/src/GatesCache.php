@@ -26,7 +26,7 @@ final readonly class GatesCache
             throw new RuntimeException('No PHP file in '.$sources);
         }
 
-        return self::directory().'/'.$analyser.'-'.hash('xxh128', implode(array_map(self::hashOf(...), $files)));
+        return self::directory().'/'.$analyser.'-'.hash('xxh128', implode('', array_map(self::hashOf(...), $files)));
     }
 
     public static function hashOf(string $file): string
