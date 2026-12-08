@@ -44,6 +44,23 @@ final class OpenFindingsSectionTest extends TestCase
         self::assertSame("Quotes <!-- intakt-open-findings --> here.\n\n".self::MARKED, $this->bodyFor('Quotes <!-- intakt-open-findings --> here.'));
     }
 
+    public function testARetryAfterAQuotedStartMarkerKeepsTheTextBeforeTheSection(): void
+    {
+        $quoted = "Quotes <!-- intakt-open-findings --> here.\n\nMore text.";
+        $first = (string) $this->bodyFor($quoted);
+        $retried = new OpenFindingsSection('Other P2.')->bodyFor(['head' => ['sha' => self::HEAD], 'body' => $first], new CommitId(self::HEAD));
+
+        self::assertSame([$quoted."\n\n".self::MARKED, null], [$first, $this->bodyFor($first)]);
+        self::assertSame($quoted."\n\n<!-- intakt-open-findings -->\nOther P2.\n<!-- /intakt-open-findings -->", $retried);
+    }
+
+    public function testAnEndMarkerQuotedInsideALineEndsNoSection(): void
+    {
+        $body = "<!-- intakt-open-findings -->\nOld list.\nQuotes <!-- /intakt-open-findings --> here.";
+
+        self::assertSame($body."\n\n".self::MARKED, $this->bodyFor($body));
+    }
+
     public function testAPullRequestThatMovedPastTheJudgedHeadIsLeftAlone(): void
     {
         self::assertNull($this->section()->bodyFor(['head' => ['sha' => str_repeat('b', 40)], 'body' => 'Adds the thing.'], new CommitId(self::HEAD)));

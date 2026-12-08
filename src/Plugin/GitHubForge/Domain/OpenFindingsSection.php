@@ -6,7 +6,7 @@ namespace Intakt\Plugin\GitHubForge\Domain;
 
 use Intakt\Plugin\Forge\Contract\CommitId;
 
-// Intakt's own part of a pull request's text, between hidden markers, so a later approval or a retry replaces it and a person's edits around it stay.
+// Intakt's own part of a pull request's text, between hidden markers on lines of their own, so a later split approval or a retry replaces it and a person's edits around it stay; a plain approval leaves it, since it names its own head.
 final readonly class OpenFindingsSection
 {
     private const string START = '<!-- intakt-open-findings -->';
@@ -37,13 +37,38 @@ final readonly class OpenFindingsSection
     private function withSection(string $body): string
     {
         $marked = self::START."\n".$this->section."\n".self::END;
-        $start = strpos($body, self::START);
-        $end = false === $start ? false : strpos($body, self::END, $start);
+        [$start, $end] = $this->ownSection($body);
 
-        if (false === $start || false === $end) {
+        if (null === $start || null === $end) {
             return '' === trim($body) ? $marked : rtrim($body)."\n\n".$marked;
         }
 
-        return substr($body, 0, $start).$marked.substr($body, $end + strlen(self::END));
+        return substr($body, 0, $start).$marked.substr($body, $end);
+    }
+
+    // Byte offsets of the section's own markers, each a line of its own, the end after the last start, so a marker quoted inside a person's text is never taken for the section and the text between it and the real section stays.
+    /**
+     * @return array{?int, ?int}
+     */
+    private function ownSection(string $body): array
+    {
+        $start = null;
+        $end = null;
+        $offset = 0;
+
+        foreach (explode("\n", $body) as $line) {
+            $bare = rtrim($line, "\r");
+
+            if (self::START === $bare) {
+                $start = $offset;
+                $end = null;
+            } elseif (self::END === $bare && null !== $start && null === $end) {
+                $end = $offset + strlen($bare);
+            }
+
+            $offset += strlen($line) + 1;
+        }
+
+        return [$start, $end];
     }
 }
