@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\ReturnHandedOverHead;
 
+use DateTimeImmutable;
 use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Lanes\Domain\ReviewCycleLimit;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
@@ -73,7 +74,7 @@ final readonly class HandedOverHeadsCommand
     // A change out of review cycles is refused, because the lane would hand its head straight back on the next turn: its count stays, and the hand-back that gives a person's head one full review (docs/design/05-architecture/07-reviews.md, Handing an item back) is not built yet. The handed-over state is checked first, so a queued or unknown change is never told it stays handed over.
     private function putBack(SymfonyStyle $io, string $project, string $change): int
     {
-        if (null === $this->heads->queued($project, new ChangeId($change))?->handedOverAt) {
+        if (!$this->heads->queued($project, new ChangeId($change))?->handedOverAt instanceof DateTimeImmutable) {
             return $this->notHandedOver($io, $project, $change);
         }
 
