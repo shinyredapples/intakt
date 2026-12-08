@@ -104,7 +104,7 @@ Tests of the step: `AgentSessionResumeTest` covers the id and account stored mid
 
 ## Resume on the passing check
 
-`ResumeSchedule` (`#[AsSchedule('resume')]`, in `Core/Watcher/UseCase/ResumeInterruptedSteps/`) sends `ResumeInterruptedSteps` every five seconds (`ResumeSchedule::INTERVAL`). Its own consumer runs it, `messenger:consume scheduler_resume`, so a long watcher tick cannot hold it back ([Container image](container-image.md)).
+`ResumeSchedule` (`#[AsSchedule('resume')]`, in `Core/Watcher/UseCase/ResumeInterruptedSteps/`) sends `ResumeInterruptedSteps` every five seconds (`ResumeSchedule::INTERVAL`). Its own consumer runs it, `messenger:consume scheduler_resume`, so a long watcher tick cannot hold it back ([Container image](container-image.md)). The same schedule sends `NoticeLongDrain` every minute (`ResumeSchedule::DRAIN_INTERVAL`), the owner notice for a drain older than two hours ([Measured use](measured-use.md#owner-controls)).
 
 `ResumeInterruptedStepsHandler` takes the lock `watcher-resume-interrupted-steps` without waiting; while another poll holds it, the poll does nothing. Under the lock it reads:
 
