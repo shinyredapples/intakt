@@ -334,14 +334,14 @@ final class HandleMissedCiStartTest extends KernelTestCase
         self::assertSame([HeadLook::NoRuns, [], null], [$look, $this->pull->calls, $this->queued()->ciNudgedAt]);
     }
 
-    public function testAHeadHandedOverAfterTheAdmissionReadItIsNotTakenForReview(): void
+    public function testAHeadHandedOverAfterTheAdmissionReadItIsNotChosenForReview(): void
     {
         $this->nudgedTenMinutesIn();
         $read = $this->queued();
         $this->clock->sleep(600);
         $this->lookAt('runs_none.json');
 
-        $taken = $this->heads()->takeAllForReview(new ReviewLaneChoice([new LookedHead($read, HeadLook::Pending)], [], []), $this->clock->now());
+        $taken = $this->heads()->chooseAllForReview(new ReviewLaneChoice([new LookedHead($read, HeadLook::Pending)], [], []), $this->clock->now());
 
         self::assertSame([[], '10:20:00'], [$taken, $this->queued()->handedOverAt?->format('H:i:s')]);
     }

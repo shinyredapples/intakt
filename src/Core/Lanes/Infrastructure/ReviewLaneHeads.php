@@ -273,39 +273,39 @@ final readonly class ReviewLaneHeads
         }
     }
 
-    // All or none: one removal or postponement failing puts back the heads removed before it. A head whose CI a newer look changed since it was looked at stays queued and is left out: a finished head must still be finished, a pending one must still be unmarked. Each such head leaves a slot that the next candidates fill, in order, in the same transaction; only the pending heads still queued after that are postponed, so a candidate that fills a slot is never written to first.
+    // Chosen heads stay queued and due, because the round start removes a head only when it commits, so a deferred or failed start leaves the head for the next turn. A head whose CI a newer look changed since it was looked at is left out: a finished head must still be finished, a pending one must still be unmarked. Each such head leaves a slot that the next candidates fill, in order; only the pending heads not chosen are postponed, all or none in one transaction, so a chosen head never loses its turn.
     /**
      * @return list<ReviewLaneHead>
      */
-    public function takeAllForReview(ReviewLaneChoice $choice, DateTimeImmutable $lookAgainAt): array
+    public function chooseAllForReview(ReviewLaneChoice $choice, DateTimeImmutable $lookAgainAt): array
     {
         return $this->connection()->transactional(function () use ($choice, $lookAgainAt): array {
-            $taken = [];
+            $chosen = [];
             foreach ([...$choice->chosen, ...$choice->backups] as $looked) {
-                if (count($taken) === count($choice->chosen)) {
+                if (count($chosen) === count($choice->chosen)) {
                     break;
                 }
 
-                if ($this->takeWhileCiHolds($looked)) {
-                    $taken[] = $looked->head;
+                if ($this->ciHolds($looked)) {
+                    $chosen[] = $looked->head;
                 }
             }
 
-            $this->lookAgainAtAllWhileUnmarked(array_values(array_filter($choice->pending, static fn (ReviewLaneHead $head): bool => !in_array($head, $taken, true))), $lookAgainAt);
+            $this->lookAgainAtAllWhileUnmarked(array_values(array_filter($choice->pending, static fn (ReviewLaneHead $head): bool => !in_array($head, $chosen, true))), $lookAgainAt);
 
-            return $taken;
+            return $chosen;
         });
     }
 
-    private function takeWhileCiHolds(LookedHead $looked): bool
+    private function ciHolds(LookedHead $looked): bool
     {
         $head = $looked->head;
         $holds = HeadLook::Finished === $looked->look ? 'ci_finished_at IS NOT NULL' : $this->markUnchanged($head);
         $parameters = HeadLook::Finished === $looked->look ? [] : $this->markParameters($head);
         $types = HeadLook::Finished === $looked->look ? [] : $this->markTypes($head);
 
-        return 1 === $this->connection()->executeStatement(
-            'DELETE FROM review_lane_head WHERE id = ? AND handed_over_at IS NULL AND '.$holds,
+        return false !== $this->connection()->fetchOne(
+            'SELECT 1 FROM review_lane_head WHERE id = ? AND handed_over_at IS NULL AND '.$holds,
             [$head->id, ...$parameters],
             [UuidType::NAME, ...$types],
         );
