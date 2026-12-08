@@ -467,32 +467,6 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         }
     }
 
-    // The watcher's own round start, so the head is taken in the transaction that records the round and a failed start rolls the take back.
-    /**
-     * @param Closure(): QueuedRound $start
-     */
-    private function startRoundFor(LookedHead $admitted, Closure $start): void
-    {
-        $manager = $this->manager();
-        $rounds = new StartedRounds($manager, new PendingHeads($manager, $this->clock), new DiscardedRounds(new RecordingCommandBus(), new NullLogger()));
-
-        $rounds->startOnce($admitted->head->project, RecordedForge::change('7', 'b', '2026-12-06T09:00:00Z'), fn (): QueuedRound => $this->heads()->takeAdmitted($admitted) ? $start() : throw new LogicException('The admitted head was not taken.'));
-    }
-
-    // A failed flush closes the entity manager, as it does in a worker, which resets it before the next message.
-    private function recoverFromTheFailedFlush(): void
-    {
-        $this->manager()->getConnection()->executeStatement('DROP TRIGGER fail_round');
-        self::getContainer()->get('doctrine')->resetManager();
-    }
-
-    private function storedRounds(): int
-    {
-        $this->manager()->clear();
-
-        return $this->manager()->getRepository(StartedRound::class)->count([]);
-    }
-
     /**
      * @param array<string, string> $answers
      */
@@ -577,5 +551,31 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     private function manager(): EntityManagerInterface
     {
         return self::getContainer()->get(EntityManagerInterface::class);
+    }
+
+    // The watcher's own round start, so the head is taken in the transaction that records the round and a failed start rolls the take back.
+    /**
+     * @param Closure(): QueuedRound $start
+     */
+    private function startRoundFor(LookedHead $admitted, Closure $start): void
+    {
+        $manager = $this->manager();
+        $rounds = new StartedRounds($manager, new PendingHeads($manager, $this->clock), new DiscardedRounds(new RecordingCommandBus(), new NullLogger()));
+
+        $rounds->startOnce($admitted->head->project, RecordedForge::change('7', 'b', '2026-12-06T09:00:00Z'), fn (): QueuedRound => $this->heads()->takeAdmitted($admitted) ? $start() : throw new LogicException('The admitted head was not taken.'));
+    }
+
+    private function storedRounds(): int
+    {
+        $this->manager()->clear();
+
+        return $this->manager()->getRepository(StartedRound::class)->count([]);
+    }
+
+    // Reset, because a failed flush closes the entity manager and a worker resets it before its next message.
+    private function recoverFromTheFailedFlush(): void
+    {
+        $this->manager()->getConnection()->executeStatement('DROP TRIGGER fail_round');
+        self::getContainer()->get('doctrine')->resetManager();
     }
 }
