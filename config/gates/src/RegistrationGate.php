@@ -17,6 +17,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
         use Symfony\Component\Config\Loader\LoaderInterface;
         use Symfony\Component\Config\Loader\LoaderResolver;
+        use Symfony\Component\Config\Loader\LoaderResolverInterface;
         use Symfony\Component\Config\Resource\ReflectionClassResource;
         use Symfony\Component\Config\Resource\ResourceInterface;
         use Symfony\Component\Routing\DependencyInjection\Router;
@@ -63,6 +64,41 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
                     return $wrappers[$inner];
                 };
+                // Because a loader outside Symfony may make its own attribute loader and drop the class resource, its routes count as recorded too, so a config route that replaces one is refused.
+                $watch = static function (LoaderInterface $inner) use ($loads, $wrappers): LoaderInterface {
+                    $wrappers[$inner] ??= new class($inner, $loads) implements LoaderInterface {
+                        public function __construct(private readonly LoaderInterface $inner, private readonly ArrayObject $loads)
+                        {
+                        }
+
+                        public function load(mixed $resource, ?string $type = null): mixed
+                        {
+                            $loaded = $this->inner->load($resource, $type);
+                            if ($loaded instanceof RouteCollection) {
+                                $this->loads[] = ['routes' => $loaded->all(), 'resources' => []];
+                            }
+
+                            return $loaded;
+                        }
+
+                        public function supports(mixed $resource, ?string $type = null): bool
+                        {
+                            return $this->inner->supports($resource, $type);
+                        }
+
+                        public function getResolver(): LoaderResolverInterface
+                        {
+                            return $this->inner->getResolver();
+                        }
+
+                        public function setResolver(LoaderResolverInterface $resolver): void
+                        {
+                            $this->inner->setResolver($resolver);
+                        }
+                    };
+
+                    return $wrappers[$inner];
+                };
                 // Because Symfony's own router and the routing component's router reach their loaders in different places, every resolver behind the router's loader and the container's routing loader is wrapped; one the router never uses records nothing, so its routes count as configured.
                 $routingLoaders = $kernel->getContainer()->has('routing.loader') ? [$kernel->getContainer()->get('routing.loader')] : [];
                 if ($router instanceof Router) {
@@ -85,12 +121,16 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                 }
                 $classLoader = new ReflectionProperty(AttributeFileLoader::class, 'loader');
                 foreach ($resolvers as $resolver) {
-                    $wrapped = array_map(static function (object $loader) use ($wrap, $classLoader): object {
+                    $wrapped = array_map(static function (object $loader) use ($wrap, $watch, $classLoader): object {
                         if ($loader instanceof AttributeFileLoader) {
                             $classLoader->setValue($loader, $wrap($classLoader->getValue($loader)));
                         }
 
-                        return $loader instanceof AttributeClassLoader ? $wrap($loader) : $loader;
+                        return match (true) {
+                            $loader instanceof AttributeClassLoader => $wrap($loader),
+                            $loader instanceof LoaderInterface && !str_starts_with($loader::class, 'Symfony\\') => $watch($loader),
+                            default => $loader,
+                        };
                     }, $resolver->getLoaders());
                     new ReflectionProperty(LoaderResolver::class, 'loaders')->setValue($resolver, $wrapped);
                 }

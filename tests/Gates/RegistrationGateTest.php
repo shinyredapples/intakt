@@ -162,7 +162,26 @@ final class RegistrationGateTest extends SandboxTestCase
 
         $result = $sandbox->gateResult(new RegistrationGate());
 
-        self::assertSame([self::UNOBSERVED], $result->findings);
+        self::assertSame([self::REPLACEMENT, self::UNOBSERVED], $result->findings);
+    }
+
+    public function testAVendorReplacementOfARouteALoaderOutsideSymfonyLoadedWithoutItsClassResourceFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->importThroughOwnLoader($sandbox, "\$selected = new \\Symfony\\Component\\Routing\\RouteCollection();\n        \$selected->add('probe_show_probe', \$routes->get('probe_show_probe'));\n        \$selected->addResource(new \\Symfony\\Component\\Config\\Resource\\FileResource(__DIR__.'/ShowProbeController.php'));\n        \$routes = \$selected;\n\n        ");
+        $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: /probe\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /elsewhere}\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame([self::REPLACEMENT], $result->findings);
+    }
+
+    public function testAVendorRouteALoaderOutsideSymfonyLoadedThatNoConfigRouteReplacesPassesTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->importThroughOwnLoader($sandbox, "\$routes = new \\Symfony\\Component\\Routing\\RouteCollection();\n        \$routes->add('own_redirect', new \\Symfony\\Component\\Routing\\Route('/own', ['_controller' => 'Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction', 'path' => '/elsewhere']));\n\n        ");
+
+        self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     #[DataProvider('secondImportsOfTheController')]
