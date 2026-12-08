@@ -87,9 +87,9 @@ final readonly class CeilingStartGuard
         return $resetsAt <= $this->clock->now();
     }
 
-    // A reading that has not reset and names its reset says how far an account is into its own week, however old, because use only grows until the reset; a guard built without a pool paces its account alone.
+    // Only a reading that names its reset says how far an account is into its own week. Another account's reading counts only while trusted, because its use may have grown since and a stale low reading would lift the pace; the account's own reading counts until its reset, as a lower bound, like its ceilings. A guard built without a pool paces its account alone.
     /**
-     * @return list<array{used: float, resetsAt: DateTimeImmutable}>
+     * @return list<array{used: float, resetsAt: DateTimeImmutable, trustedUntil: ?DateTimeImmutable}>
      */
     private function poolWeeklies(Account $account): array
     {
@@ -98,7 +98,8 @@ final readonly class CeilingStartGuard
             $weekly = $this->measured->of($member, UsageWindow::Weekly);
             $resetsAt = $weekly?->usage->resetsAt;
             if ($weekly instanceof WindowUse && $resetsAt instanceof DateTimeImmutable && !$this->hasReset($weekly, UsageWindow::Weekly)) {
-                $weeklies[] = ['used' => $weekly->usage->usedPercent, 'resetsAt' => $resetsAt];
+                $trustedUntil = $member->key() === $account->key() ? null : $this->clock->now()->modify(sprintf('%+d seconds', self::TRUSTED_FOR_SECONDS - $weekly->ageInSeconds));
+                $weeklies[] = ['used' => $weekly->usage->usedPercent, 'resetsAt' => $resetsAt, 'trustedUntil' => $trustedUntil];
             }
         }
 
@@ -126,33 +127,57 @@ final readonly class CeilingStartGuard
         return array_first($atCeiling);
     }
 
-    // A short window below its configured ceiling is held only by the weekly pace, so it frees at the first of its own reset, the weekly reset that ends the week's reading, and the moment the rising pace lifts its ceiling above its use.
+    // A short window below its configured ceiling is held only by the pool's weekly pace, so it frees at the first of its own reset and the moment the pace no longer holds it.
     private function holdsUntil(UsageWindow $window, CurrentUses $uses): ?DateTimeImmutable
     {
         $use = $uses->of($window);
         $resetsAt = $use?->usage->resetsAt;
-        $weekResetsAt = $uses->of(UsageWindow::Weekly)?->usage->resetsAt;
-        if (UsageWindow::Weekly === $window || !$use instanceof WindowUse || $use->usage->usedPercent >= $this->ceilings[$window->value] || !$weekResetsAt instanceof DateTimeImmutable) {
+        if (UsageWindow::Weekly === $window || !$use instanceof WindowUse || $use->usage->usedPercent >= $this->ceilings[$window->value]) {
             return $resetsAt;
         }
 
-        $ends = array_filter([$resetsAt, $weekResetsAt, $this->paceReleases($use, $uses->pace, $weekResetsAt)], static fn (?DateTimeImmutable $end): bool => $end instanceof DateTimeImmutable);
+        $ends = array_filter([$resetsAt, $this->paceReleases($use, $uses->pace)], static fn (?DateTimeImmutable $end): bool => $end instanceof DateTimeImmutable);
 
-        return min($ends);
+        return [] === $ends ? null : min($ends);
     }
 
-    // The readings stand still until the next probe, so only the elapsed weeks move the paced ceiling, which only rises; the first second the same comparison as decide() admits is found by halving, because the pool's mean has no closed form.
-    private function paceReleases(WindowUse $short, WeekPace $pace, DateTimeImmutable $weekResetsAt): ?DateTimeImmutable
+    // The readings stand still until the next probe, so the pace changes only as the weeks advance and as accounts leave the pool (a week resets, another account's reading grows too old); an account leaving can hold the window again, so each stretch between two leavings is searched in turn, and after the last one no account counts and nothing holds.
+    private function paceReleases(WindowUse $short, WeekPace $pace): ?DateTimeImmutable
     {
-        $low = $this->clock->now()->getTimestamp();
-        $high = $weekResetsAt->getTimestamp();
-        if ($high <= $low || $this->heldByPaceAt($short, $pace, $weekResetsAt)) {
+        $now = $this->clock->now();
+        if (!$this->heldByPaceAt($short, $pace, $now)) {
+            return null;
+        }
+
+        $from = $now->getTimestamp();
+        foreach ($pace->changesAfter($now) as $change) {
+            $release = $this->firstFreeSecond($short, $pace, $from, $change);
+            if ($release instanceof DateTimeImmutable) {
+                return $release;
+            }
+
+            $from = $change;
+        }
+
+        return $this->heldByPaceAt($short, $pace, $this->second($from)) ? null : $this->second($from);
+    }
+
+    // Within one stretch only the elapsed weeks move the paced ceiling, which only rises, so the first second the same comparison as decide() admits is found by halving, because the pool's mean has no closed form.
+    private function firstFreeSecond(WindowUse $short, WeekPace $pace, int $from, int $until): ?DateTimeImmutable
+    {
+        if (!$this->heldByPaceAt($short, $pace, $this->second($from))) {
+            return $this->second($from);
+        }
+
+        $low = $from;
+        $high = $until - 1;
+        if ($high <= $low || $this->heldByPaceAt($short, $pace, $this->second($high))) {
             return null;
         }
 
         while ($high - $low > 1) {
             $middle = intdiv($low + $high, 2);
-            if ($this->heldByPaceAt($short, $pace, $this->clock->now()->setTimestamp($middle))) {
+            if ($this->heldByPaceAt($short, $pace, $this->second($middle))) {
                 $low = $middle;
 
                 continue;
@@ -161,7 +186,12 @@ final readonly class CeilingStartGuard
             $high = $middle;
         }
 
-        return $this->clock->now()->setTimestamp($high);
+        return $this->second($high);
+    }
+
+    private function second(int $timestamp): DateTimeImmutable
+    {
+        return $this->clock->now()->setTimestamp($timestamp);
     }
 
     // Same comparison as windowAtCeiling() with no margin, so the reported release is the second decide() first admits.

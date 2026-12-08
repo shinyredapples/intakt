@@ -339,6 +339,52 @@ final class CeilingStartGuardTest extends TestCase
         self::assertSame(StartDecision::Start, $this->decidePooled());
     }
 
+    public function testAnotherAccountsReadingAtTheTrustLimitStillCountsInThePool(): void
+    {
+        $this->readPool(31.0, 0.0, 80.0);
+        $this->clock->modify('+'.CeilingStartGuard::TRUSTED_FOR_SECONDS.' seconds');
+
+        self::assertSame(StartDecision::Start, $this->decidePooled());
+    }
+
+    public function testAnotherAccountsReadingPastTheTrustLimitLeavesThePool(): void
+    {
+        $this->readPool(31.0, 0.0, 80.0);
+        $this->clock->modify('+'.(CeilingStartGuard::TRUSTED_FOR_SECONDS + 1).' seconds');
+
+        self::assertSame(StartDecision::AtCeiling, $this->decidePooled());
+    }
+
+    public function testAHeldWindowIsNotReportedFreeAtItsOwnWeeklyResetWhileAnotherAccountKeepsThePoolAhead(): void
+    {
+        $this->readWindow(UsageWindow::Weekly, 0.0, $this->clock->now()->modify('+10 minutes'));
+        $this->readWindow(UsageWindow::FiveHour, 88.0, $this->fiveHourReset());
+        $this->readings->record(new WindowReading($this->other(), UsageWindow::Weekly, new Usage(99.0, $this->clock->now()->modify('+6 days 23 hours'))));
+
+        $release = $this->guard()->roomOf($this->account())->resetsAt;
+
+        self::assertInstanceOf(DateTimeImmutable::class, $release);
+        $this->clock->modify('@'.($release->getTimestamp() - 1));
+        self::assertSame(StartDecision::AtCeiling, $this->decidePooled());
+        $this->clock->modify('@'.$release->getTimestamp());
+        self::assertSame(StartDecision::Start, $this->decidePooled());
+    }
+
+    public function testAHeldWindowIsReportedFreeWhenTheWeekOfTheAccountThatKeepsThePoolAheadResets(): void
+    {
+        $peerResets = $this->clock->now()->modify('+10 minutes');
+        $this->readWindow(UsageWindow::FiveHour, 85.0, $this->clock->now()->modify('+2 hours'));
+        $this->readings->record(new WindowReading($this->other(), UsageWindow::Weekly, new Usage(99.0, $peerResets)));
+
+        $room = $this->guard()->roomOf($this->account());
+
+        self::assertSame(600, $this->secondsUntil($room->resetsAt));
+        $this->clock->modify('-1 second +10 minutes');
+        self::assertSame(StartDecision::AtCeiling, $this->decidePooled());
+        $this->clock->modify('+1 second');
+        self::assertSame(StartDecision::Start, $this->decidePooled());
+    }
+
     protected function setUp(): void
     {
         $this->clock = new MockClock('2026-11-02 08:00:00 UTC');
