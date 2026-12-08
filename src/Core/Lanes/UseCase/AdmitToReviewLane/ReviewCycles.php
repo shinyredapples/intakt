@@ -7,6 +7,7 @@ namespace Intakt\Core\Lanes\UseCase\AdmitToReviewLane;
 use DateTimeImmutable;
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Lanes\Contract\LanesServices;
+use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\ReviewCycleLimit;
 use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
@@ -15,8 +16,10 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ChangeRequests;
+use Intakt\Core\Review\Contract\PublicationHolds;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Lock\LockInterface;
 
 // A round runs at most the configured review cycles, then its head goes to the Maintainer: see docs/plan.md, T57. The count is the change's, over every head it pushed, so a new head of a change that ran out runs out too.
 final readonly class ReviewCycles
@@ -25,6 +28,7 @@ final readonly class ReviewCycles
 
     public function __construct(
         private ChangeRequests $requests,
+        private PublicationHolds $publications,
         private ReviewLaneHeads $heads,
         private Ledger $ledger,
         private LoggerInterface $logger,
@@ -34,15 +38,50 @@ final readonly class ReviewCycles
         $this->limit = new ReviewCycleLimit($limit);
     }
 
-    // A head out of cycles is left out of the choice even when its hand-over did not happen, because no turn may start a cycle past the limit; a hand-over the guard refused belongs to a replaced or changed head, and one the ledger refused is tried again on the next turn.
-    public function withCyclesLeft(ReviewLaneChoice $choice, DateTimeImmutable $at): ReviewLaneChoice
+    // Every candidate's verdict publications are held from the count until the choice commits, because a verdict published in between could bring the change to its limit after the count let it in. A candidate whose publication is on the way is left out and stays due for the next turn, which counts that verdict. A head out of cycles is left out even when its hand-over did not happen, because no turn may start a cycle past the limit; a hand-over the guard refused belongs to a replaced or changed head, and one the ledger refused is tried again on the next turn.
+    /**
+     * @return list<AdmittedHead>
+     */
+    public function chooseWithCyclesLeft(ReviewLaneChoice $choice, DateTimeImmutable $at, DateTimeImmutable $lookAgainAt): array
     {
-        $outOfCycles = $this->outOfCycles([...$choice->chosen, ...$choice->backups]);
-        foreach ($outOfCycles as [$looked, $cycles]) {
-            $this->handOver($looked, $cycles, $at);
-        }
+        $held = $this->held([...$choice->chosen, ...$choice->backups]);
 
-        return $choice->without(array_column($outOfCycles, 0));
+        try {
+            $counted = $choice->without($this->busy($held));
+            $outOfCycles = $this->outOfCycles([...$counted->chosen, ...$counted->backups]);
+            foreach ($outOfCycles as [$looked, $cycles]) {
+                $this->handOver($looked, $cycles, $at);
+            }
+
+            return $this->heads->chooseAllForReview($counted->without(array_column($outOfCycles, 0)), $lookAgainAt);
+        } finally {
+            foreach ($held as [, $lock]) {
+                $lock?->release();
+            }
+        }
+    }
+
+    /**
+     * @param list<LookedHead> $candidates
+     *
+     * @return list<array{LookedHead, ?LockInterface}>
+     */
+    private function held(array $candidates): array
+    {
+        return array_map(
+            fn (LookedHead $looked): array => [$looked, $this->publications->tryToHold($looked->head->project, $looked->head->change)],
+            $candidates,
+        );
+    }
+
+    /**
+     * @param list<array{LookedHead, ?LockInterface}> $held
+     *
+     * @return list<LookedHead>
+     */
+    private function busy(array $held): array
+    {
+        return array_column(array_values(array_filter($held, static fn (array $hold): bool => !$hold[1] instanceof LockInterface)), 0);
     }
 
     /**

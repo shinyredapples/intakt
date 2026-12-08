@@ -29,6 +29,8 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\QueuedRound;
+use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
+use Intakt\Core\Review\UseCase\PublishVerdict\PublicationBusy;
 use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\DiscardedRounds;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PendingHeads;
@@ -78,6 +80,8 @@ use Symfony\Component\Lock\LockFactory;
 #[UsesClass(DiscardedRounds::class)]
 #[UsesClass(QueuedRound::class)]
 #[UsesClass(StartRefused::class)]
+#[UsesClass(ChangePublications::class)]
+#[UsesClass(PublicationBusy::class)]
 final class AdmitToReviewLaneTest extends KernelTestCase
 {
     // The recorded GitHub answers' head, because the mapping keeps only the runs of the head it was asked about; the projects tell the heads apart.
@@ -433,6 +437,56 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame([[], '10:01:00'], [$this->admit(['spent' => self::GREEN], 1), $this->queued('spent')->handedOverAt?->format('H:i:s')]);
     }
 
+    public function testAVerdictPublishedWhileTheTurnCountsWaitsForTheChoiceAndTheNextTurnHandsTheHeadOver(): void
+    {
+        $this->queue('spent');
+        $this->clock->sleep(1);
+        $this->queue('fresh');
+        $completed = self::CYCLE_LIMIT - 1;
+        $refused = false;
+        $publish = function () use (&$completed): void {
+            $this->publications()->whileHeld('spent', '7', static function () use (&$completed): void {
+                $completed = self::CYCLE_LIMIT;
+            });
+        };
+        $requests = self::createStub(ChangeRequests::class);
+        $requests->method('completedCycles')->willReturnCallback(static function (string $project) use (&$completed, &$refused, $publish): int {
+            if ('spent' === $project) {
+                return $completed;
+            }
+
+            try {
+                $publish();
+            } catch (PublicationBusy) {
+                $refused = true;
+            }
+
+            return 0;
+        });
+        $this->requests = $requests;
+
+        $chosen = $this->admit(['spent' => self::GREEN, 'fresh' => self::GREEN], 1);
+
+        self::assertSame([['spent'], true, self::CYCLE_LIMIT - 1], [$this->projectsOf($chosen), $refused, $completed], 'The previous round publishes only after the choice it was counted for.');
+        $publish();
+        $this->clock->sleep(60);
+        self::assertSame([['fresh'], '10:01:01'], [$this->projectsOf($this->admit(['spent' => self::GREEN, 'fresh' => self::GREEN], 1)), $this->queued('spent')->handedOverAt?->format('H:i:s')]);
+    }
+
+    public function testAHeadWhoseVerdictIsBeingPublishedStaysDueWhileABackupTakesItsSlot(): void
+    {
+        $this->queue('publishing');
+        $this->clock->sleep(1);
+        $this->queue('fresh');
+        $chosen = [];
+
+        $this->publications()->whileHeld('publishing', '7', function () use (&$chosen): void {
+            $chosen = $this->admit(['publishing' => self::GREEN, 'fresh' => self::GREEN], 1);
+        });
+
+        self::assertSame([['fresh'], ['publishing', 'fresh'], null], [$this->projectsOf($chosen), $this->projectsOf($this->heads()->due($this->clock->now())), $this->queued('publishing')->handedOverAt]);
+    }
+
     public function testAHeadAtTheLimitIsLeftAloneWhenNoSlotIsFree(): void
     {
         $this->queue('spent');
@@ -581,7 +635,12 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
     private function cycles(): ReviewCycles
     {
-        return new ReviewCycles($this->requests, $this->heads(), $this->recordsTo, new NullLogger(), self::CYCLE_LIMIT);
+        return new ReviewCycles($this->requests, $this->publications(), $this->heads(), $this->recordsTo, new NullLogger(), self::CYCLE_LIMIT);
+    }
+
+    private function publications(): ChangePublications
+    {
+        return new ChangePublications(self::getContainer()->get(LockFactory::class));
     }
 
     private function queue(string $project): void
