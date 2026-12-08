@@ -2342,7 +2342,9 @@ A CI run counts when it names this pull request, or when it names none and is no
 
 The review is the latest one the loop published for that head: a newer verdict still waiting to be published changes nothing yet.
 
-Separately from that exact-head test, Intakt can count a change's completed review cycles from its stored review history: every published review of the loop that asked for changes with a comment, on any pushed head of the change. A review still open or waiting to be published, an approval and a withdrawal count none. The review lane's queue hands a change at its review cycle limit to the Maintainer with this count ([the review lane's queue](#intakt-user-guide)); whether a rework runs is still decided by the run limit above. A head put back with `intakt:lanes:handed-over` keeps its change's count, so it is handed over again.
+Separately from that exact-head test, Intakt can count a change's completed review cycles from its stored review history: every published review of the loop that asked for changes with a comment, on any pushed head of the change. A review still open or waiting to be published, an approval and a withdrawal count none.
+
+The review lane's queue hands a change at its review cycle limit to the Maintainer with this count ([the review lane's queue](#intakt-user-guide)); whether a rework runs is still decided by the run limit above. A head put back with `intakt:lanes:handed-over` keeps its change's count, so it is handed over again.
 
 It prints `rework accepted: run <n> of 3`, then the input line and the steps below, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `nothing_to_rework` or `run_limit_reached`, and exits with 1 for a refusal.
 
