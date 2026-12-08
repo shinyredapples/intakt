@@ -96,7 +96,7 @@ To see how each project is doing, open **Projects** in the menu. Every project y
 5. Click the project's name to see all of its reviews. A long name is cut short on the card; point at it to read it whole.
 6. Click **Open project page** to see the project on its own page, with its whole name. It shows its state, its Running, Checked and Failing counts, its open pull requests against its limit, its cost and tokens, each tier's model, the changes in review, how the last decided ones ended, and a link to all its reviews.
 
-   The limit line says when expiring room let a new task start past the limit, until that build ends or a newer count is below the limit. Intakt can already project each account's week to its reset, but does not yet add those up into the room, so not today.
+   The limit line says when expiring room let a new task start past the limit, until that build ends or a newer count is below the limit. The room is not measured yet, so not today.
 
    The Waiting on you count is on the card only. Click **Projects** in the breadcrumb to go back. Nothing can be changed from this page. A project named `.` or `..` has no **Open project page** link, because a browser drops those names from every address; its card still links to its reviews.
 
