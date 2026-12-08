@@ -124,7 +124,6 @@ final class ProbeRunTest extends TestCase
         self::assertLessThan(ProbeBudget::forOneReview()->seconds, $outcome->seconds);
     }
 
-    // The namespace's root may unmount what the sandbox mounted itself unless its capabilities are gone, and then the cover over the repository is lifted.
     // A network namespace leaves a socket bound to a path reachable, so the probe must find /run covered by the sandbox's own empty folder, not the host's runtime folder with its service sockets.
     public function testAProbeFindsTheRuntimeFolderCoveredByTheSandbox(): void
     {
@@ -135,6 +134,7 @@ final class ProbeRunTest extends TestCase
         self::assertSame("intakt-hidden tmpfs\nexit code: 0\n", $outcome->output);
     }
 
+    // The namespace's root may unmount what the sandbox mounted itself unless its capabilities are gone, and then the cover over the repository is lifted.
     public function testAProbeCannotUnmountTheCoverOverTheLiveRepository(): void
     {
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
