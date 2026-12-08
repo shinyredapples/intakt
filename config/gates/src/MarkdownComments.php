@@ -63,6 +63,25 @@ final readonly class MarkdownComments
         return $this->hidden[$index] ?? false;
     }
 
+    // Read once from the last line up, so each opener looks up its answer instead of reading the rest of the page again.
+    /**
+     * @param list<string> $contents
+     *
+     * @return array<int, bool>
+     */
+    private function endsBeforeBlank(array $contents): array
+    {
+        $ends = [];
+        $next = false;
+
+        for ($index = count($contents) - 1; $index >= 0; --$index) {
+            $text = $contents[$index];
+            $next = '' !== trim($text) && (str_contains($text, self::END) || $next);
+            $ends[$index] = $next;
+        }
+
+        return $ends;
+    }
     // An HTML block takes no lazy continuation, so it ends where its quote or list item ends; a comment that opened after text stays in its paragraph.
     /**
      * @param array{bool, bool, int, int, int} $comment
@@ -165,25 +184,5 @@ final readonly class MarkdownComments
     private function endsInParagraph(int $opener): bool
     {
         return $this->endsBeforeBlank[$opener + 1] ?? false;
-    }
-
-    // Read once from the last line up, so each opener looks up its answer instead of reading the rest of the page again.
-    /**
-     * @param list<string> $contents
-     *
-     * @return array<int, bool>
-     */
-    private function endsBeforeBlank(array $contents): array
-    {
-        $ends = [];
-        $next = false;
-
-        for ($index = count($contents) - 1; $index >= 0; --$index) {
-            $text = $contents[$index];
-            $next = '' !== trim($text) && (str_contains($text, self::END) || $next);
-            $ends[$index] = $next;
-        }
-
-        return $ends;
     }
 }

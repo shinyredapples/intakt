@@ -73,15 +73,6 @@ final readonly class MarkdownCodeBlocks
         return '' !== trim($line) && $this->indents->indent($line) < $this->indents->innermost($lists);
     }
 
-    // CommonMark ends a comment block on the line holding "-->", searched from the "<!" so "<!-->" and "<!--->" close at once, and reads the next line as Markdown, so nothing after it opens a comment.
-    /**
-     * @param list<int> $lists
-     */
-    private function inComment(array $lists, MarkdownLineKind $kind, string $opened): MarkdownFencePosition
-    {
-        return new MarkdownFencePosition($lists, null, $kind, false === strpos($opened, self::COMMENT_END, strlen(self::COMMENT_OPENER)));
-    }
-
     private function startsAListItem(string $line, MarkdownFencePosition $before): bool
     {
         return 0 === preg_match(MarkdownLineKinds::THEMATIC_BREAK, $line)
@@ -110,6 +101,15 @@ final readonly class MarkdownCodeBlocks
         $kind = null !== $fence ? MarkdownLineKind::Code : MarkdownLineKind::ListItem;
 
         return new MarkdownFencePosition($lists, $fence, $this->indents->opensWithCode($line) ? MarkdownLineKind::CodeItem : $kind, opensItem: null !== $fence);
+    }
+
+    // CommonMark ends a comment block on the line holding "-->", searched from the "<!" so "<!-->" and "<!--->" close at once, and reads the next line as Markdown, so nothing after it opens a comment.
+    /**
+     * @param list<int> $lists
+     */
+    private function inComment(array $lists, MarkdownLineKind $kind, string $opened): MarkdownFencePosition
+    {
+        return new MarkdownFencePosition($lists, null, $kind, false === strpos($opened, self::COMMENT_END, strlen(self::COMMENT_OPENER)));
     }
 
     /**

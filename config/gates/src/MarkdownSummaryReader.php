@@ -56,37 +56,17 @@ final readonly class MarkdownSummaryReader
         $open = [];
 
         foreach (array_keys(array_slice($this->kinds, $heading + 1, preserve_keys: true)) as $index) {
-            // Only a heading of the page ends the section, so an oversized summary cannot hide behind a quoted heading.
-            if ($this->isOwnHeading($index) && $this->headingLevel($index) <= $level) {
-                break;
-            }
+            $setext = null === $paragraph ? null : $this->setextLevel($index);
 
-            // Because a "===" or "---" under a paragraph of the page makes that paragraph a heading, its words are no summary text and a heading of the summary's level ends the section.
-            $setext = null !== $paragraph ? $this->setextLevel($index) : null;
-
-            if (null !== $setext) {
-                $words -= $paragraph;
-
-                if ($setext <= $level) {
-                    break;
-                }
+            if ($this->endsSection($index, $level, $setext)) {
+                return $words - (null === $setext ? 0 : $paragraph);
             }
 
             [$lineWords, $open] = $this->visibleWordsOfLine($index, $open);
-            $words += $lineWords;
-            $paragraph = $this->isOwnProse($index) && null === $setext ? ($paragraph ?? 0) + $lineWords : null;
+            [$words, $paragraph] = $this->afterLine($words + $lineWords, $paragraph, $lineWords, $index, $setext);
         }
 
         return $words;
-    }
-
-    private function isOwnProse(int $index): bool
-    {
-        return MarkdownLineKind::Prose === $this->kinds[$index]
-            && 0 === $this->depths[$index]
-            && 0 === ($this->itemColumns[$index] ?? 0)
-            && !$this->comments->hides($index)
-            && '' !== trim($this->comments->visible($index));
     }
 
     private function setextLevel(int $index): ?int
@@ -96,6 +76,12 @@ final readonly class MarkdownSummaryReader
         }
 
         return '=' === $line[1][0] ? 1 : 2;
+    }
+
+    // Only a heading of the page ends the section, so an oversized summary cannot hide behind a quoted heading; a setext heading of the page counts like an ATX one.
+    private function endsSection(int $index, int $level, ?int $setext): bool
+    {
+        return ($this->isOwnHeading($index) && $this->headingLevel($index) <= $level) || (null !== $setext && $setext <= $level);
     }
 
     private function opensPageAt(int $heading): bool
@@ -145,6 +131,28 @@ final readonly class MarkdownSummaryReader
         [$open, $text] = new MarkdownContainers()->entered($inItem, $open);
 
         return [1 === preg_match(MarkdownLineKinds::HEADING, $text) ? 0 : new MarkdownWords()->in($text), $open];
+    }
+
+    // Because a "===" or "---" under a paragraph of the page makes that paragraph a heading, its words are no summary text.
+    /**
+     * @return array{int, int|null}
+     */
+    private function afterLine(int $words, ?int $paragraph, int $lineWords, int $index, ?int $setext): array
+    {
+        if (null !== $setext) {
+            return [$words - ($paragraph ?? 0), null];
+        }
+
+        return [$words, $this->isOwnProse($index) ? ($paragraph ?? 0) + $lineWords : null];
+    }
+
+    private function isOwnProse(int $index): bool
+    {
+        return MarkdownLineKind::Prose === $this->kinds[$index]
+            && 0 === $this->depths[$index]
+            && 0 === ($this->itemColumns[$index] ?? 0)
+            && !$this->comments->hides($index)
+            && '' !== trim($this->comments->visible($index));
     }
 
     // Because a reader sees nothing of a blank or comment-only line but sees a code block even when it is blanked here, only code stays in the way.
