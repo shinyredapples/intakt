@@ -1671,7 +1671,9 @@ The first file is the task's text, the second the `pull-request.md` the build wr
 
 Intakt can keep, for each AI account, the latest use of its five-hour and weekly windows as the AI company measured it, with the time the window resets and how old the reading is. A reading belongs to its account only: another account, of the same company or another one, never sees it. A reading whose reset time has already passed, or lies further ahead than the window is long, is not kept, and the previous reading stays. The table is created with `php bin/console doctrine:migrations:migrate`.
 
-For the weekly window Intakt also keeps the week's first reading, for a forecast of the week that is planned, not built yet. A reset more than an hour away from the earlier reading's starts a new week, and the earlier week's readings are dropped. The one-hour comparison is against the earlier reading that would become the week's first. A new reading without a reset time, or an earlier reading whose reset has already passed, also leaves no week's first reading.
+For the weekly window Intakt also keeps the week's first reading, for a forecast of the week that is planned, not built yet. A reset more than an hour away from the earlier reading's starts a new week, and the earlier week's readings are dropped.
+
+The one-hour comparison is against the earlier reading that would become the week's first. A new reading without a reset time, or an earlier reading whose reset has already passed, also leaves no week's first reading.
 
 From these readings Intakt can decide whether one more call may start on an account:
 
