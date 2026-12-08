@@ -33,6 +33,7 @@ final class RegistrationGateTest extends SandboxTestCase
     private const string CONTROLLER = 'Intakt\Core\Probe\UseCase\ShowProbe\ShowProbeController';
     private const string ENDPOINT = 'Intakt\Core\Probe\UseCase\ShowProbe\Endpoint';
     private const string MARKER = 'markeroftheenvironment';
+    private const string UNOBSERVED = 'Routes of '.self::CONTROLLER.' were loaded past the attribute loaders the gate watches, so a config route that replaces one of them cannot be told apart: import the class with the "attribute" type.';
     private const string REPLACEMENT = 'Route "probe_show_probe" replaces an attribute route of the same name: a route registered in config may not replace one an attribute import loaded, whatever it repeats or changes. Remove the route from config, or give it a name of its own and declare #[Route] on its controller method.';
 
     public function testRoutesRegisteredWithTheRouteAttributePassTheGate(): void
@@ -128,18 +129,40 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertSame([self::REPLACEMENT], $result->findings);
     }
 
-    public function testRoutesOfAnAttributeImportThatReachesNoWrappedLoaderCountAsConfigured(): void
+    public function testAConfigRouteThatReplacesAnAttributeRouteBehindTheRoutingComponentsRouterFailsTheGate(): void
     {
         $sandbox = $this->attributeSandbox();
         $kernel = $sandbox->root.'/src/Kernel.php';
-        $this->importControllerWith($sandbox, "\$routes->import('own', 'own');");
-        $this->replaceIn($kernel, '->public();', "->public();\n        \$container->services()->set('fixture.own_loader', OwnLoader::class)->tag('routing.loader');");
-        $this->replaceIn($kernel, 'final class Kernel', "final class OwnLoader extends \\Symfony\\Component\\Config\\Loader\\Loader\n{\n    public function load(mixed \$resource, ?string \$type = null): mixed\n    {\n        return new \\Symfony\\Component\\Routing\\Loader\\AttributeRouteControllerLoader()->load('".self::CONTROLLER."');\n    }\n\n    public function supports(mixed \$resource, ?string \$type = null): bool\n    {\n        return 'own' === \$type;\n    }\n}\n\nfinal class Kernel");
+        $this->replaceIn($kernel, '->public();', "->public();\n        \$container->services()->set('fixture.router', \\Symfony\\Component\\Routing\\Router::class)->factory([self::class, 'componentRouter'])->args([\\Symfony\\Component\\DependencyInjection\\Loader\\Configurator\\service('routing.loader')]);\n        \$container->services()->alias('router', 'fixture.router')->public();");
+        $this->replaceIn($kernel, '    protected function configureContainer', "    public static function componentRouter(\\Symfony\\Component\\Config\\Loader\\LoaderInterface \$loader): \\Symfony\\Component\\Routing\\Router\n    {\n        return new \\Symfony\\Component\\Routing\\Router(new \\Symfony\\Component\\Routing\\Loader\\ClosureLoader(), static fn (): \\Symfony\\Component\\Routing\\RouteCollection => \$loader->load('kernel::loadRoutes', 'service'));\n    }\n\n    protected function configureContainer");
+        $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: /probe\n    controller: ".self::CONTROLLER."\n    defaults: {source: config}\n");
 
         $result = $sandbox->gateResult(new RegistrationGate());
 
-        self::assertCount(2, $result->findings);
+        self::assertSame([self::REPLACEMENT], $result->findings);
+    }
+
+    public function testRoutesOfAnAttributeImportThatReachesNoWrappedLoaderCountAsConfigured(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->importThroughOwnLoader($sandbox, '');
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertCount(3, $result->findings);
         self::assertStringStartsWith('Route "probe_show_probe" of '.self::CONTROLLER.' could not be verified as an attribute route', $result->findings[0]);
+        self::assertSame(self::UNOBSERVED, $result->findings[2]);
+    }
+
+    public function testAVendorReplacementOfARouteAnAttributeImportPastTheWrappedLoadersLoadedFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->importThroughOwnLoader($sandbox, "\$routes->remove('probe_show_probe_raw');\n\n        ");
+        $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: /probe\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /elsewhere}\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame([self::UNOBSERVED], $result->findings);
     }
 
     #[DataProvider('secondImportsOfTheController')]
@@ -1280,6 +1303,14 @@ final class RegistrationGateTest extends SandboxTestCase
     private function importControllerWith(Sandbox $sandbox, string $import): void
     {
         $this->replaceIn($sandbox->root.'/src/Kernel.php', "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute');", $import);
+    }
+
+    private function importThroughOwnLoader(Sandbox $sandbox, string $beforeReturn): void
+    {
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        $this->importControllerWith($sandbox, "\$routes->import('own', 'own');");
+        $this->replaceIn($kernel, '->public();', "->public();\n        \$container->services()->set('fixture.own_loader', OwnLoader::class)->tag('routing.loader');");
+        $this->replaceIn($kernel, 'final class Kernel', "final class OwnLoader extends \\Symfony\\Component\\Config\\Loader\\Loader\n{\n    public function load(mixed \$resource, ?string \$type = null): mixed\n    {\n        \$routes = new \\Symfony\\Component\\Routing\\Loader\\AttributeRouteControllerLoader()->load('".self::CONTROLLER."');\n        ".$beforeReturn."return \$routes;\n    }\n\n    public function supports(mixed \$resource, ?string \$type = null): bool\n    {\n        return 'own' === \$type;\n    }\n}\n\nfinal class Kernel");
     }
 
     private function sandboxWithAttributePath(string $path): Sandbox
