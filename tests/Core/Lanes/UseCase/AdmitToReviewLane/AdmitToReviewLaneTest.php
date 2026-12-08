@@ -163,7 +163,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $admitted = $this->admit(['finished' => self::GREEN], 1);
         $this->heads()->queue(new PushedHead('finished', new ChangeId('7'), new CommitId(str_repeat('2', 40))), $this->clock->now());
 
-        $taken = $this->heads()->takeAdmitted($admitted[0]);
+        $taken = $this->manager()->getConnection()->transactional(fn (): bool => $this->heads()->takeAdmitted($admitted[0]));
 
         self::assertSame([false, str_repeat('2', 40)], [$taken, $this->queued('finished')->head]);
     }
@@ -175,7 +175,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $entry = $this->queued('finished');
         $this->heads()->recordFailed($entry, (int) $this->heads()->startLook($entry));
 
-        $taken = $this->heads()->takeAdmitted($admitted[0]);
+        $taken = $this->manager()->getConnection()->transactional(fn (): bool => $this->heads()->takeAdmitted($admitted[0]));
 
         self::assertSame([false, ['finished']], [$taken, $this->stillQueued()]);
     }
@@ -465,7 +465,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     private function takeAll(array $admitted): void
     {
         foreach ($admitted as $head) {
-            self::assertTrue($this->heads()->takeAdmitted($head));
+            self::assertTrue($this->manager()->getConnection()->transactional(fn (): bool => $this->heads()->takeAdmitted($head)));
         }
     }
 

@@ -342,7 +342,7 @@ final class HandleMissedCiStartTest extends KernelTestCase
         $this->lookAt('runs_none.json');
 
         $admitted = $this->heads()->admitAllForReview(new ReviewLaneChoice([new LookedHead($read, HeadLook::Pending)], [], []), $this->clock->now());
-        $taken = $this->heads()->takeAdmitted(new LookedHead($read, HeadLook::Pending));
+        $taken = $this->manager()->getConnection()->transactional(fn (): bool => $this->heads()->takeAdmitted(new LookedHead($read, HeadLook::Pending)));
 
         self::assertSame([[], false, '10:20:00'], [$admitted, $taken, $this->queued()->handedOverAt?->format('H:i:s')]);
     }
