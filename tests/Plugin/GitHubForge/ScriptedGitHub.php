@@ -4,20 +4,25 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use Intakt\Plugin\Forge\Contract\ChangeTexts;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubAppSetting;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeOpener;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeReads;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReadBack;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReader;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokenMinter;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
+use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\PostedComments;
+use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestReads;
 use Intakt\Plugin\GitHubForge\Infrastructure\SecretScan;
 use Intakt\Plugin\GitHubForge\Infrastructure\SteeringIdentities;
+use Intakt\Plugin\GitHubForge\Infrastructure\SteeringTrustCheck;
 use Intakt\Plugin\GitHubForge\Infrastructure\TrustAnswers;
 use Intakt\Plugin\GitHubForge\Infrastructure\VerdictLocks;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
@@ -51,6 +56,10 @@ final class ScriptedGitHub
 
     public int $createdNumber = 42;
 
+    // The pull request one number's read answers with, its body changed by each PATCH of it, so a test reads back the text a publication left; null answers that read as before.
+    /** @var ?array<string, mixed> */
+    public ?array $pull = null;
+
     // Null refuses `/app`, because a retry must fail when it cannot check the author of an open pull request against the App.
     public ?string $appSlug = 'intakt';
 
@@ -76,6 +85,14 @@ final class ScriptedGitHub
         [$calls, $checked] = $this->stack();
 
         return new GitHubForge($calls, $checked, new SecretScan(dirname(__DIR__, 3), 'gitleaks'), new PostedComments($calls, $checked, self::APP_ID), new VerdictLocks($this->locks), new GitHubAppSetting(self::APP_ID, new NullLogger()));
+    }
+
+    // The forge's own read of the pull request text, so a test reads back what a publication left through the contract the rework input reads.
+    public function changeTexts(): ChangeTexts
+    {
+        [$calls, $checked, $jwt] = $this->stack();
+
+        return new GitHubChangeReads(new PullRequestReads($calls, $checked, new NextLinks()), new SteeringTrustCheck(new SteeringIdentities(new TrustAnswers($calls), $jwt, ''), new TrustAnswers($calls), $checked), new NullLogger());
     }
 
     public function opener(string $project = 'widgets', string $repository = 'acme/widgets'): GitHubChangeOpener
@@ -128,6 +145,10 @@ final class ScriptedGitHub
             return $this->pulls($url);
         }
 
+        if (null !== $this->pull && 1 === preg_match('~/pulls/\d+$~', $path)) {
+            return new MockResponse(json_encode($this->pull, JSON_THROW_ON_ERROR), ['http_code' => 200]);
+        }
+
         return new MockResponse(json_encode(str_contains($url, 'page=1') ? $this->comments : [], JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }
 
@@ -173,6 +194,10 @@ final class ScriptedGitHub
         // Stamped with the App's id, because GitHub stamps a comment posted with an installation token so, and a retry counts only such a comment as its own.
         if (str_ends_with($url, '/comments')) {
             $this->comments[] = [...$payload, 'performed_via_github_app' => ['id' => (int) self::APP_ID]];
+        }
+
+        if ('PATCH' === $method && null !== $this->pull && isset($payload['body'])) {
+            $this->pull['body'] = $payload['body'];
         }
 
         return $this->created($method, $url);

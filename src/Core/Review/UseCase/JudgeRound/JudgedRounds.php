@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\JudgeRound;
 
-use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\JudgedFindings;
 use Intakt\Core\Review\Contract\PanelVerdict;
+use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\CountedVote;
+use Intakt\Core\Review\Domain\CountedVotes;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\Infrastructure\AddedLinesInCheckout;
@@ -114,15 +115,13 @@ final readonly class JudgedRounds
         return $recorded;
     }
 
-    // Counted once, with the judgement, and recorded with it, so every reader of the round counts the same votes.
-    /**
-     * @return array<string, Decision>
-     */
-    private function votesOf(ReviewRound $round, JudgedFindings $judged): array
+    // Counted once, with the judgement, and recorded with it, so every reader of the round counts the same votes and the same open P2s.
+    private function votesOf(ReviewRound $round, JudgedFindings $judged): CountedVotes
     {
         $shown = array_map(static fn (Finding $finding): string => $finding->id, $this->findings->openFor($round));
         $counted = new CountedVote($this->findings->reportedIn($round), $shown, $judged);
         $votes = [];
+        $codeVerdicts = [];
 
         foreach ($round->reviewers() as $reviewer) {
             $verdict = $this->verdicts->ofReviewer($reviewer);
@@ -130,8 +129,12 @@ final readonly class JudgedRounds
             if ($verdict instanceof Verdict) {
                 $votes[$reviewer->id()->toRfc4122()] = $counted->of($verdict);
             }
+
+            if (ReviewLane::Code === ReviewLane::ofRole($reviewer->roleName())) {
+                $codeVerdicts[$reviewer->id()->toRfc4122()] = $verdict;
+            }
         }
 
-        return $votes;
+        return new CountedVotes($votes)->withSplitApproval($this->rounds->reviewedHeadPosition($round), $codeVerdicts, $judged->actList);
     }
 }

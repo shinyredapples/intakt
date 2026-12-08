@@ -177,6 +177,15 @@ final readonly class ReviewRounds
         return $this->storedAs($round->project(), $round->change());
     }
 
+    // Counted by distinct heads of earlier judged rounds, because a retry, a re-review of the same head or a round left unjudged gave the change no new head to converge on.
+    public function reviewedHeadPosition(ReviewRound $round): int
+    {
+        $earlier = array_filter($this->ofChange($round), static fn (ReviewRound $other): bool => $other->number() < $round->number() && RoundState::Judged === $other->state() && !$other->sharesHeadWith($round));
+        $heads = array_filter(array_map(static fn (ReviewRound $other): ?string => $other->headHash(), $earlier));
+
+        return count(array_unique($heads)) + 1;
+    }
+
     // Every later round of the change on the round's head, because a re-review of a rejected escalation is a round no watcher started, and its approval must fall with the head's. A round left under an old spelling by migration Version20261122100000 also counts every round of the canonical sequence on its head, because new rounds, re-reviews included, are stored canonically and come after it.
     /**
      * @return list<Uuid>

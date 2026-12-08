@@ -27,6 +27,7 @@ use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\CountedVote;
+use Intakt\Core\Review\Domain\CountedVotes;
 use Intakt\Core\Review\Domain\ReplayProject;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
@@ -121,6 +122,7 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 #[UsesClass(ReplayProject::class)]
 #[UsesClass(ReplayMark::class)]
 #[UsesClass(CountedVote::class)]
+#[UsesClass(CountedVotes::class)]
 #[UsesClass(StoredLatestRoundStatus::class)]
 #[UsesClass(RoundStatusMirror::class)]
 #[UsesClass(RoundStatusLabel::class)]
@@ -152,6 +154,65 @@ final class PublishVerdictTest extends KernelTestCase
             [self::STATUS, ['state' => 'success', 'context' => 'intakt/review', 'description' => 'Intakt approves this head.']],
         ], $this->github->writes);
         self::assertSame([], $this->ownerAsks());
+    }
+
+    public function testASecondReviewedHeadWithASplitVotePublishesItsApprovalAndOpenP2sInThePullRequestText(): void
+    {
+        $this->github->pull = $this->pullAt(SampleIdentity::NEW_HEAD, 'Adds the thing.');
+
+        $this->publishedSplitAt(SampleIdentity::HEAD, 'The total ignores the discount.');
+        $this->publishedSplitAt(SampleIdentity::NEW_HEAD, 'The total rounds the discount down.');
+
+        self::assertSame([['state' => 'failure'], ['state' => 'success']], array_map(static fn (array $status): array => ['state' => $status['state']], [...$this->statusesOn(SampleIdentity::HEAD), ...$this->statusesOn(SampleIdentity::NEW_HEAD)]));
+        self::assertSame("Adds the thing.\n\n".$this->openP2Section('- [P2] src/Thing.php:3: The total rounds the discount down.'), $this->github->changeTexts()->publishedOf('alpha', new ChangeId(self::PULL))->body);
+    }
+
+    public function testASplitVoteOnTheFirstReviewedHeadAsksForChangesAndLeavesThePullRequestText(): void
+    {
+        $this->github->pull = $this->pullAt(SampleIdentity::HEAD, 'Adds the thing.');
+
+        $this->publishedSplitAt(SampleIdentity::HEAD, 'The total ignores the discount.');
+
+        self::assertSame(['failure'], array_column($this->statusesOn(SampleIdentity::HEAD), 'state'));
+        self::assertSame('Adds the thing.', $this->github->changeTexts()->publishedOf('alpha', new ChangeId(self::PULL))->body);
+    }
+
+    public function testASecondRoundOnTheSameHeadIsNoSecondReviewedHeadForTheSplit(): void
+    {
+        $this->github->pull = $this->pullAt(SampleIdentity::HEAD, 'Adds the thing.');
+
+        $this->publishedSplitAt(SampleIdentity::HEAD, 'The total ignores the discount.');
+        $this->publishedSplitAt(SampleIdentity::HEAD, 'The total rounds the discount down.');
+
+        self::assertSame(['failure', 'failure'], array_column($this->statusesOn(SampleIdentity::HEAD), 'state'));
+        self::assertSame('Adds the thing.', $this->github->pull['body']);
+    }
+
+    public function testARetriedSplitApprovalKeepsOneSectionAndThePersonsEditsAroundIt(): void
+    {
+        $this->github->pull = $this->pullAt(SampleIdentity::NEW_HEAD, 'Adds the thing.');
+        $this->publishedSplitAt(SampleIdentity::HEAD, 'The total ignores the discount.');
+        $roundId = $this->publishedSplitAt(SampleIdentity::NEW_HEAD, 'The total rounds the discount down.');
+        $section = $this->openP2Section('- [P2] src/Thing.php:3: The total rounds the discount down.');
+        $this->github->pull['body'] = "Edited by a person.\n\n".str_replace($section, '<!-- intakt-open-findings -->'."\nAn older list.\n".'<!-- /intakt-open-findings -->', (string) $this->github->pull['body'])."\n\nSigned off.";
+
+        foreach ($this->publicationsOf($roundId) as $publication) {
+            $this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']))($publication);
+        }
+
+        self::assertSame("Edited by a person.\n\nAdds the thing.\n\n".$section."\n\nSigned off.", $this->github->pull['body']);
+    }
+
+    public function testASplitApprovalOfAHeadThePullRequestMovedPastLeavesItsTextAlone(): void
+    {
+        $this->github->pull = $this->pullAt(str_repeat('d', 40), 'Adds the thing.');
+
+        $this->publishedSplitAt(SampleIdentity::HEAD, 'The total ignores the discount.');
+        $this->publishedSplitAt(SampleIdentity::NEW_HEAD, 'The total rounds the discount down.');
+
+        self::assertSame(['success'], array_column($this->statusesOn(SampleIdentity::NEW_HEAD), 'state'));
+        self::assertSame('Adds the thing.', $this->github->pull['body']);
+        self::assertSame([], array_filter($this->github->writes, static fn (array $write): bool => str_starts_with($write[0], 'PATCH ')));
     }
 
     public function testAPullRequestHandedToIntaktInAnotherLetterCaseIsPublishedToo(): void
@@ -1090,6 +1151,39 @@ final class PublishVerdictTest extends KernelTestCase
         }
 
         return $roundId;
+    }
+
+    // One reviewer approves and the other asks for one P2 that cites a requirement, so the goalpost rule keeps it a P2 on a later head; only this round's messages are delivered, judged and published.
+    private function publishedSplitAt(string $head, string $p2): string
+    {
+        $vendor = new VerdictPerRole(['Look at part 2.' => $this->changes(new Finding('N1', Severity::P2, 'src/Thing.php', 3, null, $p2, FixableBy::Developer, false, 'The task asks for the discount.', null))]);
+        $sent = count($this->fixture->bus->messages);
+        $judged = count($this->fixture->judgings());
+        $roundId = $this->fixture->startAtHead(self::PULL, $head);
+        foreach (array_slice($this->fixture->bus->messages, $sent) as $message) {
+            $this->fixture->deliver($message, $vendor);
+        }
+        foreach (array_slice($this->fixture->judgings(), $judged) as $judging) {
+            $this->fixture->judge($vendor)($judging);
+        }
+        foreach ($this->publicationsOf($roundId) as $publication) {
+            $this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']))($publication);
+        }
+
+        return $roundId;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function pullAt(string $head, string $body): array
+    {
+        return ['title' => 'Add the thing', 'body' => $body, 'head' => ['sha' => $head]];
+    }
+
+    private function openP2Section(string ...$lines): string
+    {
+        return implode("\n", ['<!-- intakt-open-findings -->', '**Open P2 findings** (head cccccccccccc)', '', 'The panel approved this head on a split vote: one Code reviewer asked for changes with only these P2 findings, so they are still open.', '', ...$lines, '<!-- /intakt-open-findings -->']);
     }
 
     // A refused delivery is kept, as Messenger keeps a message whose handler threw a recoverable failure, so the test brings it back when the race allows.

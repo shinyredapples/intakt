@@ -42,6 +42,8 @@ final readonly class GitHubForge implements Forge, ForgeWrites
     private const string TOKEN_MARKER = '<!-- intakt-review-token: %s -->';
     private const string VERDICT_MARKER = '<!-- intakt-verdict: %s -->';
     private const string OWNER_ASK_MARKER = '<!-- intakt-owner-ask: %s %s part %d -->';
+    private const string OPEN_FINDINGS_START = '<!-- intakt-open-findings -->';
+    private const string OPEN_FINDINGS_END = '<!-- /intakt-open-findings -->';
     private const string STATUS_CONTEXT = 'intakt/review';
     private const string JSON = 'application/vnd.github+json';
     private const string DIFF = 'application/vnd.github.diff';
@@ -143,7 +145,8 @@ final readonly class GitHubForge implements Forge, ForgeWrites
         $comments = [...$verdict->comments()];
         // The asks scanned as GitHub shows them, without tags and entities, because a file name in an ask is written with entities inside <code>, and an entity in the middle of a key or a tag right after it hides the key from the scan's rules.
         $rendered = array_map(static fn (string $ask): string => html_entity_decode(strip_tags($ask), ENT_QUOTES | ENT_HTML5, 'UTF-8'), [...$verdict->ownerAsks]);
-        if (array_any([...$comments, ...$rendered], $this->secrets->findsSecretIn(...))) {
+        $openFindings = null === $verdict->openFindings ? [] : [$verdict->openFindings];
+        if (array_any([...$comments, ...$rendered, ...$openFindings], $this->secrets->findsSecretIn(...))) {
             throw ReviewTextHoldsSecret::afterRedaction();
         }
 
@@ -160,6 +163,11 @@ final readonly class GitHubForge implements Forge, ForgeWrites
         $marked = [sprintf(self::VERDICT_MARKER, $verdict->token->value) => $comments, ...$this->askPartsOf($verdict)];
         foreach ($this->comments->bodiesNotYetPosted($address, $marked) as $body) {
             $this->post($address->issuePath().'/comments', ['body' => $body]);
+        }
+
+        // Before the status, so a head never shows the approval without the findings it leaves open.
+        if (null !== $verdict->openFindings) {
+            $this->writeOpenFindings($address, $verdict->head, $verdict->openFindings);
         }
 
         $this->post($address->repositoryPath().'/statuses/'.$verdict->head->hash, [
@@ -180,6 +188,34 @@ final readonly class GitHubForge implements Forge, ForgeWrites
         $markers = array_map(static fn (int $part): string => sprintf(self::OWNER_ASK_MARKER, $verdict->token->value, $digest, $part + 1), array_keys($asks));
 
         return array_combine($markers, array_map(static fn (string $ask): array => [$ask], $asks));
+    }
+
+    // Only while the pull request is at the judged head, because after a push the section would name findings of a head it no longer shows; the text around Intakt's markers is kept as a person may have edited it, and a retry replaces the section instead of adding a second one.
+    private function writeOpenFindings(PullRequestAddress $address, CommitId $head, string $section): void
+    {
+        $pull = $this->decode($this->get($address->pullRequestPath(), self::JSON) ?? throw new ForgeWriteFailed('GitHub has no pull request to write the open findings to.'));
+        if (!$this->commitAt($pull, 'head', 'sha')->equals($head)) {
+            return;
+        }
+
+        $body = is_string($pull['body'] ?? null) ? $pull['body'] : '';
+        $written = $this->withOpenFindings($body, $section);
+        if ($written !== $body) {
+            $this->send('PATCH', $address->pullRequestPath(), ['body' => $written]);
+        }
+    }
+
+    private function withOpenFindings(string $body, string $section): string
+    {
+        $marked = self::OPEN_FINDINGS_START."\n".$section."\n".self::OPEN_FINDINGS_END;
+        $start = strpos($body, self::OPEN_FINDINGS_START);
+        $end = false === $start ? false : strpos($body, self::OPEN_FINDINGS_END, $start);
+
+        if (false === $start || false === $end) {
+            return '' === trim($body) ? $marked : rtrim($body)."\n\n".$marked;
+        }
+
+        return substr($body, 0, $start).$marked.substr($body, $end + strlen(self::OPEN_FINDINGS_END));
     }
 
     private function isStale(Change $change): bool
@@ -357,11 +393,19 @@ final readonly class GitHubForge implements Forge, ForgeWrites
      */
     private function post(string $path, array $payload): void
     {
+        $this->send('POST', $path, $payload);
+    }
+
+    /**
+     * @param array<string, string> $payload
+     */
+    private function send(string $method, string $path, array $payload): void
+    {
         // Never retried, because GitHub can store a review and still answer 502, and a retry would post it twice.
         $options = ['auth_bearer' => $this->writeBearer(), 'json' => $payload, 'headers' => ['Accept' => self::JSON], 'max_retries' => 0];
 
         try {
-            $response = $this->calls->asInstallation('POST', $path, $options);
+            $response = $this->calls->asInstallation($method, $path, $options);
             $status = $response->getStatusCode();
             $response->getContent(false);
         } catch (ExceptionInterface $failure) {
