@@ -15,7 +15,7 @@ final readonly class ProbeOutcome
     ) {
     }
 
-    public static function ran(int $exitCode, string $output, float $seconds = 0.0): self
+    public static function ran(int $exitCode, string $output, float $seconds): self
     {
         return new self(ProbeState::Ran, $exitCode, $output, $seconds);
     }
