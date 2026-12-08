@@ -46,7 +46,7 @@ final readonly class ReviewReport
         $lines = [sprintf('%s (%s)', $review->decision->value, $this->figures->marked('round '.$review->round, ReviewOutput::KINDS['round']))];
 
         foreach ($review->verdicts as $verdict) {
-            $lines[] = sprintf('%s reviewer: %s, %s', $verdict->tier->value, $verdict->verdict->verdict->value, $this->findings(count($verdict->verdict->findings)));
+            $lines[] = sprintf('%s reviewer: %s%s, %s', $verdict->tier->value, $verdict->verdict->verdict->value, null === $verdict->proof ? '' : ' ('.$verdict->proof->inWords().')', $this->findings(count($verdict->verdict->findings)));
         }
 
         foreach ($review->reasons as $reason) {

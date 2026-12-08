@@ -46,9 +46,9 @@ final readonly class JobVerdict
         }
 
         if (Provider::Codex === $provider) {
-            return $this->citedAChangedLine ? $verdict : Verdict::uncitedApproval();
+            return $this->citedAChangedLine ? $verdict->provedBy(ApprovalProof::ChangeCited) : Verdict::uncitedApproval();
         }
 
-        return $this->readTheCheckout ? $verdict : Verdict::unreadApproval();
+        return $this->readTheCheckout ? $verdict->provedBy(ApprovalProof::CheckoutRead) : Verdict::unreadApproval();
     }
 }

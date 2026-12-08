@@ -6,6 +6,7 @@ namespace Intakt\Tests\Journeys\Support;
 
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Git\Contract\Paths;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\DecidedFinding;
@@ -43,11 +44,24 @@ final class JourneyVendorTest extends TestCase
 {
     public function testEveryReviewApprovesWithoutFindings(): void
     {
-        $request = new ReviewRequest(new Checkout(__DIR__), new ReviewBrief(new ChangeUnderReview('sample', 'Add a cart.', 'diff --git a/a b/a'), [], 1), new ReviewerConversation('You review for correctness.', new UuidV7()));
-
-        $review = new JourneyVendor()->review('sample', Tier::Standard, $request);
+        $review = new JourneyVendor()->review('sample', Tier::Light, $this->request());
 
         self::assertEquals(new VendorReview(new Verdict(Decision::Approve, [], [], [])), $review);
+    }
+
+    public function testAStandardApprovalReadTheCheckout(): void
+    {
+        self::assertSame(ApprovalProof::CheckoutRead, new JourneyVendor()->review('sample', Tier::Standard, $this->request())->verdict->proof());
+    }
+
+    public function testAStrongApprovalCitedTheChange(): void
+    {
+        self::assertSame(ApprovalProof::ChangeCited, new JourneyVendor()->review('sample', Tier::Strong, $this->request())->verdict->proof());
+    }
+
+    public function testALightApprovalCarriesNoProof(): void
+    {
+        self::assertNull(new JourneyVendor()->review('sample', Tier::Light, $this->request())->verdict->proof());
     }
 
     public function testAJudgementActsOnTheBlockingFindingsOnly(): void
@@ -57,6 +71,11 @@ final class JourneyVendorTest extends TestCase
         $judgement = new JourneyVendor()->judge('sample', new VerdictStepRequest('Add a cart.', $findings, new UuidV7(), new Paths()));
 
         self::assertEquals([new DecidedFinding('A', Mark::Act)], $judgement->marks);
+    }
+
+    private function request(): ReviewRequest
+    {
+        return new ReviewRequest(new Checkout(__DIR__), new ReviewBrief(new ChangeUnderReview('sample', 'Add a cart.', 'diff --git a/a b/a'), [], 1), new ReviewerConversation('You review for correctness.', new UuidV7()));
     }
 
     private function finding(string $id, Severity $severity): Finding

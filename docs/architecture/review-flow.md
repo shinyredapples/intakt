@@ -116,6 +116,18 @@ An `approve` from a reviewer in Intakt's own process that does not read the chec
 
 For `claude_code` that means the CLI's stream reports the server `connected` in its `init` event and holds at least one answered call of the server's tools (#1407); the exact events are in [AI providers](ai-providers.md). Tests: `tests/Plugin/SymfonyAiVendor/ClaudeCodeReviewerTest.php`, `CodexReviewerTest.php`.
 
+## The proof of an approval
+
+The check that lets an approval (or a changes verdict of only P3 findings) count also names its proof (#3402): `Contract\ApprovalProof`, `checkout-read` ("read the checkout") or `change-cited` ("cited the change").
+
+- A `claude_code` job's confirmed read and a confirmed read through the review server in Intakt's own process (`claude_code`, `codex`) give `CheckoutRead`; a `codex` job's cited changed line gives `ChangeCited` (`JobVerdict::counted()`, `SymfonyAiVendor::readOrRefused()`).
+- A provider that reads the checkout through its own tools (an API-key reviewer) passes no check, so its verdict has no proof.
+- `Verdict::provedBy()` sets it on the vendor's verdict, in a property the serializer ignores, so no answer can claim one. `RoundLedger::verdictReceived()` writes it as `proof` into the `verdict_received` row, no key when there is none.
+- `RoundLedgerReading::proofsOf()` reads a round's proofs by reviewer (the latest row decides) for `StoredVerdicts::of()`, which puts each on its `PanelVerdict`; `ReviewReport` prints it after the decision (`approve (read the checkout)`) and as `proof` in the JSON verdict row.
+- `LedgerRounds` sets it with `Dashboard\Domain\ReviewerOutcome::provedBy()`, and `proofInWords()` gives the words only while the reviewer's latest row is its answer.
+
+Tests: `tests/Plugin/SymfonyAiVendor/JobReviewVendorTest.php`, `tests/Plugin/LocalGitForge/ApprovalProofInReviewOutputTest.php`, `tests/Core/Dashboard/UseCase/ReviewApprovalProofPageTest.php`.
+
 ## Where a reviewer runs
 
 A reviewer answers in one of two places. The detail of the job path is in [Review job](review-job.md); this section says which path a review takes and what differs on each.
