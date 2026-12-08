@@ -34,6 +34,8 @@ use Symfony\Component\Messenger\MessageBusInterface;
 #[UsesClass(ReviewRounds::class)]
 #[UsesClass(VerdictForTheLoop::class)]
 #[UsesClass(CommitId::class)]
+#[UsesClass(MarkVerdictsStaleHandler::class)]
+#[UsesClass(MarkVerdictsStale::class)]
 final class StoredChangeRequestsTest extends KernelTestCase
 {
     private RoundFixture $fixture;
