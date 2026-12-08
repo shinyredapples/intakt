@@ -115,9 +115,6 @@ final class RectorPathBatchesTest extends SandboxTestCase
         self::assertLessThanOrEqual(RectorPathBatches::LONGEST_ESCAPED_PATH, strlen(' '.escapeshellarg("phpstan.turboExtensionPath='".$path."'")));
     }
 
-    /**
-     * @return non-empty-list<string>
-     */
     public function testAChangedConfigurationPicksADifferentCacheFolder(): void
     {
         $configuration = $this->emptySandbox();
@@ -137,6 +134,9 @@ final class RectorPathBatchesTest extends SandboxTestCase
         RectorPathBatches::cacheDirectory('/no/such/rector.php');
     }
 
+    /**
+     * @return non-empty-list<string>
+     */
     private function filesOfExactly(int $bytes, string $root): array
     {
         $each = 512;
