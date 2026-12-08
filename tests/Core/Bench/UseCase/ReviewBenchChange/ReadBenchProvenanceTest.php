@@ -8,8 +8,8 @@ use Intakt\Core\Bench\Contract\BenchProvenance;
 use Intakt\Core\Bench\UseCase\ReviewBenchChange\ReadBenchProvenance;
 use Intakt\Core\Review\Contract\PromptHashes;
 use Intakt\Core\Review\Infrastructure\HashedReviewPrompts;
-use Intakt\Core\Review\Infrastructure\JudgePrompt;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
+use Intakt\Core\Review\Infrastructure\VerdictStepPrompt;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -20,7 +20,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(HashedReviewPrompts::class)]
 #[UsesClass(PromptHashes::class)]
 #[UsesClass(ReviewerPrompt::class)]
-#[UsesClass(JudgePrompt::class)]
+#[UsesClass(VerdictStepPrompt::class)]
 final class ReadBenchProvenanceTest extends TestCase
 {
     private string $fixtures;

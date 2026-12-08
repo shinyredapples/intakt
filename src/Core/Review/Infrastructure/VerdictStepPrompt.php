@@ -7,12 +7,12 @@ namespace Intakt\Core\Review\Infrastructure;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\Finding;
-use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\PromptAssembly;
 use Intakt\Core\Review\Contract\UntrustedSource;
+use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Symfony\AI\Platform\Message\MessageBag;
 
-final readonly class JudgePrompt
+final readonly class VerdictStepPrompt
 {
     public const string INSTRUCTIONS = <<<'TEXT'
         You sort the findings of reviewers for one change. You answer with a list "marks" that holds one entry per finding, with the finding's id and a mark: act, defer or reject.
@@ -45,7 +45,7 @@ final readonly class JudgePrompt
     ) {
     }
 
-    public function messagesFor(JudgeRequest $request): MessageBag
+    public function messagesFor(VerdictStepRequest $request): MessageBag
     {
         return new MessageBag(
             $this->assembly->system(self::INSTRUCTIONS),
@@ -61,7 +61,7 @@ final readonly class JudgePrompt
             return '-';
         }
 
-        // A path from git may hold bytes that are not UTF-8, so they are substituted instead of failing the judging.
+        // A path from git may hold bytes that are not UTF-8, so they are substituted instead of failing the verdict step.
         return implode("\n", array_map(
             static fn (string $path): string => json_encode($path, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR),
             [...$paths],

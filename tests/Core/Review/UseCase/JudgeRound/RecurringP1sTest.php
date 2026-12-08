@@ -15,11 +15,11 @@ use Intakt\Core\Review\Contract\EscalationVerdict;
 use Intakt\Core\Review\Contract\EscalationVerdictReused;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
-use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\RecurringP1Found;
 use Intakt\Core\Review\Contract\RecurringP1HandedOver;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Domain\KeptVerdict;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\Infrastructure\KeptVerdicts;
@@ -627,7 +627,7 @@ final class RecurringP1sTest extends KernelTestCase
     // An empty answer, so the fallback puts every P1 on the act list whatever ids the round gave it.
     private function judged(string $round): string
     {
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))(new JudgeRound($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))(new JudgeRound($round));
 
         return $round;
     }

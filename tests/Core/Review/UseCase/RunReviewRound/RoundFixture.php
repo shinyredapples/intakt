@@ -37,7 +37,7 @@ use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
-use Intakt\Core\Review\Contract\RoundJudged;
+use Intakt\Core\Review\Contract\RoundDecided;
 use Intakt\Core\Review\Contract\RoundVerdicts;
 use Intakt\Core\Review\Contract\SampleChange;
 use Intakt\Core\Review\Contract\VerdictIdentity;
@@ -180,7 +180,7 @@ final readonly class RoundFixture
         $this->locks = new LockFactory(new InMemoryStore());
         $registry = $container->get('doctrine');
         $this->ledger = new DoctrineLedger($registry, $this->clock);
-        $this->events->addListener(RoundJudged::class, new PublishJudgedRound($this->liveProgress($this->entities)));
+        $this->events->addListener(RoundDecided::class, new PublishJudgedRound($this->liveProgress($this->entities)));
 
         EmptyDatabase::rowsIn($container);
     }
