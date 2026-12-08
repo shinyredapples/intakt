@@ -126,7 +126,9 @@ Tests: `tests/Core/Ai/Contract/AccountTest.php`, `tests/Core/Ai/Infrastructure/A
 
 **Ranking at each call (issue #4028, T81).** `MeasuredRoomRanking::rank(list<Account>)` returns `RankedAccounts`: `inOrder` (accounts a call may start on) and `leftOut` (a `LeftOutAccount` with its `LeftOutCause`: `short-window-ceiling`, `weekly-ceiling` or `cooling-down` through `Budget\Contract\Holds::coolingDownUntil()`, and `resetsAt`, the moment the account is free again).
 
-For a ceiling, `resetsAt` is the first second `CeilingStartGuard::decide()` admits the account again on the same readings (`firstAdmittedSecond()`), and the cause is the window still at its ceiling the second before, the weekly one when both are. Once a fresh reading holds the account, that search counts every window `decide()` counts, so an older weekly reading at its ceiling keeps the account held until its own reset. For an account at both ceilings that is the later of the two resets. For a cooldown it is the end of the latest hold still ahead.
+For a ceiling, `resetsAt` is the first second `CeilingStartGuard::decide()` admits the account again on the same readings (`firstAdmittedSecond()`), and the cause is the window still at its ceiling the second before, the weekly one when both are.
+
+Once a fresh reading holds the account, that search counts every window `decide()` counts, so an older weekly reading at its ceiling keeps the account held until its own reset. For an account at both ceilings that is the later of the two resets. For a cooldown it is the end of the latest hold still ahead.
 
 A five-hour window below its configured ceiling can be held by the pool's weekly pace alone. One search covers every point where the decision can change: the end of the account's own windows, another account's weekly reset, and a reading leaving trust (`CurrentUses::changesAfter()`, `WeekPace::changesAfter()`).
 
