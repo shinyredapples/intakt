@@ -296,7 +296,9 @@ A route whose class the console cannot load gets a finding that asks for an exis
 - an unresolved name outside `Intakt\`, such as an unknown service ID;
 - a route without a `_controller` default.
 
-On the first route load, a config route under an imported attribute route's name is refused as a replacement, also when it repeats the attribute exactly or keeps the attribute's own path under a `prefix` import; only where boot already loaded the routes does an exact repeat still pass. An attribute import with a `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own. A host, condition or HTTP method that a config import adds is not judged, except a host that holds `{_controller}`, which is refused as above.
+On the first route load, a config route under an imported attribute route's name is refused as a replacement, also when it repeats the attribute exactly or keeps the attribute's own path under a `prefix` import; only where boot already loaded the routes does an exact repeat still pass.
+
+An attribute import with a `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own. A host, condition or HTTP method that a config import adds is not judged, except a host that holds `{_controller}`, which is refused as above.
 
 These fail the gate:
 
