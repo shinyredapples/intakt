@@ -312,6 +312,21 @@ final class ProbeRunTest extends TestCase
         self::assertSame(ProbeState::HeadLockFailed, $outcome->state);
     }
 
+    // A linked manifest's blob is the path it points to, so it stays the same while the file there changes; the head's failed install is then the head's own.
+    public function testAHeadWhoseLinkedManifestPointsAtAChangedFileIsTheHeadsOwn(): void
+    {
+        $this->repository->checkout('main');
+        $this->repository->removeFile('composer.json');
+        symlink('manifest.json', $this->repository->path.'/composer.json');
+        $this->main = new CommitId($this->repository->commitFile('manifest.json', '{"name": "intakt-test/probe"}'));
+        $this->repository->checkoutNewBranch('linked-manifest');
+        $head = $this->repository->commitFile('manifest.json', '{"name": ');
+
+        $outcome = $this->probeAt($head, "<?php\n");
+
+        self::assertSame(ProbeState::HeadLockFailed, $outcome->state);
+    }
+
     // The commit's own .gitattributes must not change the export, because git archive would leave out an export-ignore file (the lock file the install is judged by) and rewrite an export-subst one.
     public function testTheExportKeepsEveryCommittedFileWithItsCommittedBytesWhateverItsAttributesSay(): void
     {

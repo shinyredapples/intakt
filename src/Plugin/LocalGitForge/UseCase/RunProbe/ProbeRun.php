@@ -98,10 +98,12 @@ final readonly class ProbeRun
         return $files;
     }
 
-    // Main's install only when the commit carries main's manifest and lock file byte for byte, because a head that edits either can fail an install that main's own would pass; a lock file missing at both counts as the same only beside the same manifest, which both files are compared for. By blob id, because the content read of a binary file names only its size.
+    // Main's install only when the commit carries main's manifest and lock file byte for byte, because a head that edits either can fail an install that main's own would pass; a lock file missing at both counts as the same only beside the same manifest, which both files are compared for. By blob id, because the content read of a binary file names only its size; a file that is a link at either commit counts as the head's own, because its blob is the path it points to, which stays the same while the file there changes.
     private function installsAsMain(LocalGitForge $forge, RunProbe $run): bool
     {
-        return array_all(self::INSTALL_FILES, fn (string $path): bool => $this->blobAt($forge, $run->at->commit, $path) === $this->blobAt($forge, $run->harness, $path));
+        return array_all(self::INSTALL_FILES, fn (string $path): bool => !$forge->holdsSymbolicLinkAt($run->at->commit, $path)
+            && !$forge->holdsSymbolicLinkAt($run->harness, $path)
+            && $this->blobAt($forge, $run->at->commit, $path) === $this->blobAt($forge, $run->harness, $path));
     }
 
     private function blobAt(LocalGitForge $forge, CommitId $commit, string $path): ?string
