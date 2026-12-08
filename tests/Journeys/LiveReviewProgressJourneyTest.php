@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Journeys;
 
 use Intakt\Core\Dashboard\Contract\DashboardTopics;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\UseCase\SeedSampleProject\SampleProject;
 use Intakt\Tests\Journeys\Support\JourneyTestCase;
 use Intakt\Tests\Journeys\Support\RoundStreamCheck;
@@ -130,7 +131,7 @@ final class LiveReviewProgressJourneyTest extends JourneyTestCase
 
         foreach ($updates as $update) {
             preg_match_all('#<li class="character-row">(?:<img [^>]+>)+<span><strong>([^<]+)</strong> \((?:<span id="round-'.$round.'-now-reviewer-[^"]+-model"(?: title="[^"]*")?>)?([^<]+?)(?:</span>)?\): <span id="round-'.$round.'-now-reviewer-[^"]+-state">(.+?)</span></li>#s', $update->getData(), $rows, PREG_SET_ORDER);
-            $now = [...$now, ...array_map(static fn (array $row): array => [$row[1], $row[2], trim(strip_tags($row[3]))], $rows)];
+            $now = [...$now, ...array_map(static fn (array $row): array => [$row[1], $row[2], ...self::outcomeAndProofOf(trim(strip_tags($row[3])))], $rows)];
             preg_match_all('#<template><tr><td>([^<]+)</td>\s*<td(?: id="round-'.$round.'-reviewer-[^"]+-model")?(?: title="[^"]*")?>([^<]+)</td>#', $update->getData(), $rows, PREG_SET_ORDER);
             $table = [...$table, ...array_map(static fn (array $row): array => [$row[1], $row[2]], $rows)];
         }
@@ -138,10 +139,23 @@ final class LiveReviewProgressJourneyTest extends JourneyTestCase
         self::assertSame(['correctness', 'security'], array_values(array_unique(array_column($now, 0))));
         self::assertNotSame([], $now);
         self::assertSame([], array_diff(array_column($now, 2), ['Approved', 'Changes needed', 'Blocked']));
+        // The test vendor's strong approval cites the change and its standard one reads the checkout, and the sample gives correctness the strong tier and security the standard one.
+        self::assertSame(['correctness' => [ApprovalProof::ChangeCited->inWords()], 'security' => [ApprovalProof::CheckoutRead->inWords()]], array_map(static fn (array $proofs): array => array_values(array_unique($proofs)), array_reduce($now, static fn (array $proofs, array $row): array => [...$proofs, $row[0] => [...$proofs[$row[0]] ?? [], $row[3]]], [])));
         self::assertSame(['correctness', 'security'], array_values(array_unique(array_column($table, 0))));
         // Named by a model, because the sample maps a model to every tier, so neither the fallback for an unread start nor the one for an unrecorded model may show.
         self::assertSame([], array_filter([...array_column($now, 1), ...array_column($table, 1)], static fn (string $model): bool => str_contains($model, 'not read') || str_contains($model, 'not recorded')));
         self::assertSame(array_values(array_unique(array_column($now, 1))), array_values(array_unique(array_column($table, 1))));
+    }
+
+    // The state's text runs the chip's words and the muted proof together, so the proof is cut off its end.
+    /**
+     * @return array{string, string}
+     */
+    private static function outcomeAndProofOf(string $state): array
+    {
+        $proof = array_find(ApprovalProof::cases(), static fn (ApprovalProof $proof): bool => str_ends_with($state, $proof->inWords()));
+
+        return null === $proof ? [$state, ''] : [trim(substr($state, 0, -strlen($proof->inWords()))), $proof->inWords()];
     }
 
     // Read from the hub, because a reviewer starts and answers within one worker step, so no page load between steps finds it running; its link is the address the step "open the running round" opened; past the idle lines, because the progress published at the round's start pushes the headline before any reviewer started.
