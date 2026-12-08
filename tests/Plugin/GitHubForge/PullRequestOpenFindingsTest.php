@@ -73,7 +73,7 @@ final class PullRequestOpenFindingsTest extends TestCase
 
     public function testAPushRightAfterTheWriteLeavesTheWrittenBodyAlone(): void
     {
-        $this->github->afterPatch = self::pushed(...);
+        $this->github->afterPatch = $this->pushed(...);
 
         $this->write(self::SECTION);
 
@@ -83,7 +83,7 @@ final class PullRequestOpenFindingsTest extends TestCase
 
     public function testATextOverwrittenRightAfterTheWriteOnTheSameHeadFailsSoARetryWritesItAgain(): void
     {
-        $this->github->afterPatch = self::overwritten(...);
+        $this->github->afterPatch = $this->overwritten(...);
 
         $failure = $this->failureOf(self::SECTION);
 
@@ -120,7 +120,7 @@ final class PullRequestOpenFindingsTest extends TestCase
      *
      * @return array<string, mixed>
      */
-    private static function pushed(array $pull): array
+    private function pushed(array $pull): array
     {
         return [...$pull, 'head' => ['sha' => str_repeat('2', 40)]];
     }
@@ -130,7 +130,7 @@ final class PullRequestOpenFindingsTest extends TestCase
      *
      * @return array<string, mixed>
      */
-    private static function overwritten(array $pull): array
+    private function overwritten(array $pull): array
     {
         return [...$pull, 'body' => 'Adds the thing, edited from an older copy.'];
     }
