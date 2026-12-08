@@ -8,11 +8,11 @@ use InvalidArgumentException;
 use IteratorAggregate;
 use Traversable;
 
-// The judge's notes by finding id as one value, because module contracts carry typed objects and never maps of strings.
+// The verdict step's notes by finding id as one value, because module contracts carry typed objects and never maps of strings.
 /**
  * @implements IteratorAggregate<string, string>
  */
-final readonly class JudgeNotes implements IteratorAggregate
+final readonly class VerdictStepNotes implements IteratorAggregate
 {
     /** @var array<array-key, string> */
     private array $notes;
@@ -29,7 +29,7 @@ final readonly class JudgeNotes implements IteratorAggregate
     public function with(string $finding, string $note): self
     {
         if ('' === $finding) {
-            throw new InvalidArgumentException('A judge note needs a finding id.');
+            throw new InvalidArgumentException('A verdict step note needs a finding id.');
         }
 
         $notes = $this->notes;

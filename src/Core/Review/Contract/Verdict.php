@@ -33,6 +33,9 @@ final readonly class Verdict
         // Ignored by the serializer and the schema, so neither a model's answer nor its finding ids can claim Intakt's origin; only the failure constructors below set it.
         #[Ignore]
         private VerdictOrigin $origin = VerdictOrigin::Reviewer,
+        // Ignored like the origin, so no answer can claim a proof; only the vendor's check that counted the approval sets it.
+        #[Ignore]
+        private ?ApprovalProof $proof = null,
     ) {
     }
 
@@ -42,6 +45,18 @@ final readonly class Verdict
     public function withFindings(array $findings): self
     {
         return clone ($this, ['findings' => $findings]);
+    }
+
+    public function provedBy(ApprovalProof $proof): self
+    {
+        return clone ($this, ['proof' => $proof]);
+    }
+
+    // Null for a verdict no proof counted (an approval of a reviewer that reads the checkout through its own tools, or no approval at all); like isIntakts(), only on a fresh verdict, because a stored one reads back without it.
+    #[Ignore]
+    public function proof(): ?ApprovalProof
+    {
+        return $this->proof;
     }
 
     // By the finding ids the failure verdicts carry, because stored verdicts hold no origin; a reviewer's answer naming one never gets here, since the reviewer refuses it (claimedFailureIds()).
