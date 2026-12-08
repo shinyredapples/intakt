@@ -132,13 +132,13 @@ final class AccountFailoverPlatformPickTest extends TestCase
         self::assertEquals([new LeftOutAccount($this->account('team'), LeftOutCause::AtWeeklyCeiling, $this->at('+3 hours'))], $this->picks->latestOf(Provider::ClaudeCode)?->leftOut);
     }
 
-    public function testACoolingAccountAtACeilingWithNoNamedResetIsRecordedAtTheCeilingWithAnUnknownEnd(): void
+    public function testACoolingAccountAtACeilingWithNoNamedResetIsRecordedAtTheCeilingUntilTheWindowsLengthHasPassed(): void
     {
         $this->readings->record(new WindowReading($this->account('team'), UsageWindow::Weekly, new Usage(95.0, null)));
 
         $this->platform($this->teamCoolingFor(60))->invoke('big', 'Review.');
 
-        self::assertEquals([new LeftOutAccount($this->account('team'), LeftOutCause::AtWeeklyCeiling, null)], $this->picks->latestOf(Provider::ClaudeCode)?->leftOut);
+        self::assertEquals([new LeftOutAccount($this->account('team'), LeftOutCause::AtWeeklyCeiling, $this->at('+7 days'))], $this->picks->latestOf(Provider::ClaudeCode)?->leftOut);
     }
 
     public function testACoolingAccountWithAStoredHoldBehindALaterWeeklyCeilingIsRecordedAtTheCeilingWithItsReset(): void

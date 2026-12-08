@@ -12,10 +12,10 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final readonly class CurrentUses
 {
-    // An end is the whole second the window resets, null when that is not known, because a forecast does not count on a window without a reset time to reset.
+    // An end is the whole second the window resets, or its length after the reading when no reset is named, because a window never runs longer than that.
     /**
      * @param array<string, WindowUse> $byWindow
-     * @param array<string, ?int>      $ends
+     * @param array<string, int>       $ends
      * @param array<string, float>     $ceilings
      */
     public function __construct(
@@ -28,11 +28,10 @@ final readonly class CurrentUses
 
     /**
      * @param array<string, WindowUse> $byWindow
-     * @param array<string, ?int>      $ends
      */
-    public function withWindows(array $byWindow, array $ends): self
+    public function withWindows(array $byWindow): self
     {
-        return new self($byWindow, $ends, $this->pace, $this->ceilings);
+        return new self($byWindow, array_intersect_key($this->ends, $byWindow), $this->pace, $this->ceilings);
     }
 
     public function of(UsageWindow $window): ?WindowUse
@@ -40,11 +39,11 @@ final readonly class CurrentUses
         return $this->byWindow[$window->value] ?? null;
     }
 
-    // The weekly window comes first, so it is the cause named when both hold the same second; a window whose end is not known holds on, because nothing says it has reset.
+    // The weekly window comes first, so it is the cause named when both hold the same second.
     public function windowAtCeiling(float $margin, int $at): ?UsageWindow
     {
         return array_find([UsageWindow::Weekly, UsageWindow::FiveHour], fn (UsageWindow $window): bool => $this->of($window) instanceof WindowUse
-            && ($this->ends[$window->value] ?? PHP_INT_MAX) > $at
+            && $this->ends[$window->value] > $at
             && $this->of($window)->usage->usedPercent >= $this->ceilingOf($window, $margin, $at));
     }
 
@@ -54,7 +53,7 @@ final readonly class CurrentUses
      */
     public function changesAfter(int $at): array
     {
-        $changes = array_unique([...array_filter($this->ends, static fn (?int $end): bool => null !== $end && $end > $at), ...$this->pace->changesAfter($at)]);
+        $changes = array_unique([...array_values(array_filter($this->ends, static fn (int $end): bool => $end > $at)), ...$this->pace->changesAfter($at)]);
         sort($changes);
 
         return $changes;

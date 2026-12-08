@@ -68,7 +68,7 @@ final readonly class MeasuredRoomRanking implements AccountRanking
         return $ceiling instanceof LeftOutCause ? new LeftOutAccount($account, $ceiling, $room->resetsAt) : null;
     }
 
-    // The hold or a fresh ceiling, whichever ends last, names the cause and the reset, because the account starts again only once both have ended; a ceiling with no named reset counts as last, since the hold's end alone would promise a start the ceiling still refuses.
+    // The hold or a fresh ceiling, whichever ends last, names the cause and the reset, because the account starts again only once both have ended.
     private function holdEndsLast(DateTimeImmutable $coolingUntil, ?LeftOutCause $ceiling, AccountRoom $room): bool
     {
         return !$ceiling instanceof LeftOutCause || ($room->resetsAt instanceof DateTimeImmutable && $room->resetsAt <= $coolingUntil);
