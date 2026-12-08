@@ -436,7 +436,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The model cell sits in `round-<round>-reviewer-<reviewer>-model` (`_reviewer_model_cell.html.twig`, which `round_changed` replaces, #2534). The outcome cell is the `td` `round-<round>-reviewer-<reviewer>-state` (`_reviewer_state_cell.html.twig`), which wraps a `span.reviewer-outcome`.
 
-  It holds a `.dot.ok` and muted `running`, muted `stopped`, or the outcome chip of `ReviewerOutcome::outcome()`. That chip is `ReviewOutcome::ofReviewer`: Approved, Changes requested (shown as "Changes needed", #3256), Blocked or Failed, through `components/outcome_chip.html.twig` with `plain: true`, with the failure or block note after it as muted text.
+  It holds a `.dot.ok` and muted `running`, muted `stopped`, or the outcome chip of `ReviewerOutcome::outcome()`. That chip is `ReviewOutcome::ofReviewer`: Approved, Changes requested (shown as "Changes needed", #3256), Blocked or Failed, through `components/outcome_chip.html.twig` with `plain: true`, with the approval's proof (`ReviewerOutcome::proofInWords()`, #3402) and then the failure or block note after it as muted text.
 
   An answer that holds no decision shows muted `answered`. When a catch-up is owed, `; answered by the substitute <provider>, a catch-up review is owed` follows.
 
@@ -446,7 +446,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The rows placed by the live streams (`stream/_reviewer_row_placed.stream.html.twig`) and the state cells they replace use the same cells for the reviewer's `ReviewerOutcome`, which `MercureRoundUpdates` reads the way a reload does (#2262, part 2 of #2246).
 
-  The current state block (`review.html.twig`, `_now_reviewer_placed`, `round_changed`, `reviewer_stopped`) shows the same chip with the same muted note after it, or the process word as muted text, through `stream/_reviewer_outcome.html.twig`.
+  The current state block (`review.html.twig`, `_now_reviewer_placed`, `round_changed`, `reviewer_stopped`) shows the same chip with the same muted proof and note after it, or the process word as muted text, through `stream/_reviewer_outcome.html.twig`.
 
   A blocked reviewer's note is always its reason (#2758, decision D2 of #2755): the `reviewer_blocked` event's `reason`. For a blocked verdict Intakt gave (`Verdict::blockedReason()`, the text of its one finding), it is the `reason` that `RoundLedger::verdictReceived()` writes into `verdict_received`, which `LedgerRounds` sets with `ReviewerOutcome::because()`.
 
