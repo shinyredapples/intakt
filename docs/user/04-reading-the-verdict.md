@@ -65,6 +65,8 @@ In the second pass, every reviewer is shown the findings still open, with their 
 
 From round two on, a new P1 or P2 is lowered to P3, unless the reviewer marks it a regression or names a requirement it breaks. Late surprises about code you did not touch stay small.
 
+On a new commit after the first review, a split no longer holds the change back. When one reviewer approves and the other asks only for P2 or P3 fixes, the review approves, unless a finding is tagged as a security, data loss or concurrency risk. The open P2s stay on the list, and a pull request reviewed for a loop shows them in its text.
+
 ## The rest of the page
 
 The **Full record** link at the bottom of the main view opens the rest of the page:
