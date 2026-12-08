@@ -17,6 +17,9 @@ final readonly class ProbeSandbox
 
     private const string WITHOUT_NETWORK = '--net';
 
+    // Unset for the probe, because without network a proxy does nothing there except hand its URL, and any credentials in it, to the commit's code; the install keeps them to download packages.
+    private const array WITHOUT_PROXY = ['env', '-u', 'HTTP_PROXY', '-u', 'HTTPS_PROXY', '-u', 'NO_PROXY', '-u', 'http_proxy', '-u', 'https_proxy', '-u', 'no_proxy', '--'];
+
     // The snapshot, the scratch home and the package cache are opened before anything is hidden and bound back from those descriptors, because they may lie inside a hidden folder; --no-canonicalize, because mount would otherwise resolve the descriptor to the path the hiding just covered. The package cache is bound back read-only, and only for the install, because the commit's Composer plugins could otherwise change packages that later installs reuse. setpriv drops every capability before the step, because the namespace's root could otherwise unmount the covers and reach the hidden folders again; the ready line comes from inside setpriv, so a drop that fails is a sandbox that could not start. COMPOSER_ALLOW_SUPERUSER, because Composer turns plugins off for root, and root here is only the namespace's, mapped to the install's own user. LIBMOUNT_FORCE_MOUNT2, because mount otherwise uses the descriptor-based mount calls (fsopen, open_tree, move_mount), which a seccomp filter like Docker's refuses without CAP_SYS_ADMIN outside the namespace while it allows mount(2); it is unset again so the step does not inherit it.
     private const string SETUP = <<<'SH'
         set -e
@@ -66,7 +69,7 @@ final readonly class ProbeSandbox
         return [...self::NAMESPACES, ...$this->setUpThen($command, $this->cache(), $this->hidden)];
     }
 
-    // Without the package cache, hidden like the other folders, because the probe needs no package and must change none.
+    // Without the package cache, hidden like the other folders, because the probe needs no package and must change none, and without the proxy variables.
     /**
      * @param list<string> $command
      *
@@ -76,7 +79,7 @@ final readonly class ProbeSandbox
     {
         $cache = $this->cache();
 
-        return [...self::NAMESPACES, self::WITHOUT_NETWORK, ...$this->setUpThen($command, '', '' === $cache ? $this->hidden : [...$this->hidden, $cache])];
+        return [...self::NAMESPACES, self::WITHOUT_NETWORK, ...$this->setUpThen([...self::WITHOUT_PROXY, ...$command], '', '' === $cache ? $this->hidden : [...$this->hidden, $cache])];
     }
 
     public static function started(Process $process): bool

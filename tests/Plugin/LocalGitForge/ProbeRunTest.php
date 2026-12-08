@@ -404,6 +404,28 @@ final class ProbeRunTest extends TestCase
         self::assertSame("found\n", $process->getOutput());
     }
 
+    // Without network the proxy does nothing for the probe, so its URL, and any credentials in it, must not reach the commit's code.
+    public function testAProbeDoesNotSeeTheInstallsProxyVariables(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $names = ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy'];
+        $previous = array_combine($names, array_map(getenv(...), $names));
+
+        foreach ($names as $name) {
+            putenv($name.'=http://user:secret@proxy.invalid:3128');
+        }
+
+        try {
+            $outcome = $this->probeAt($head, "<?php\nforeach (getenv() as \$name => \$value) { if (str_contains(\$value, 'secret')) { echo \$name, \"\\n\"; } }\necho 'listed';\n");
+        } finally {
+            foreach ($previous as $name => $value) {
+                putenv(false === $value ? $name : $name.'='.$value);
+            }
+        }
+
+        self::assertSame("listedexit code: 0\n", $outcome->output);
+    }
+
     public function testAFailedInstallWithMainsLockFileAndManifestIsTheInstallsFault(): void
     {
         $this->repository->checkout('main');

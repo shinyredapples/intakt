@@ -50,7 +50,7 @@ Its `mount` calls run with `LIBMOUNT_FORCE_MOUNT2=always`, so they use `mount(2)
 
 Last, `setpriv --bounding-set=-all --inh-caps=-all --no-new-privs` drops every capability before the step starts, so the namespace's root cannot unmount a cover and reach a hidden folder again. The `ready` line is printed from inside `setpriv`, so a drop that fails is a sandbox that did not start. Only absolute entries of the inherited `PATH` are kept, because the step starts in the export and a relative entry would run a file of the commit named like a tool.
 
-Known limit: there is no full filesystem sandbox, so the commit's code can still read other files the install's user can read outside those folders, the residual risk the boot step already accepts.
+Known limit: there is no full filesystem sandbox, so the commit's code can still read other files the install's user can read outside those folders, the residual risk the boot step already accepts. The probe runs without the proxy variables, but the install keeps them to download packages, so a proxy URL with credentials is visible to the commit's Composer plugins, as in the boot step.
 
 So neither a Composer plugin of the commit nor its probe reads the install's credentials there or writes into the repository, and only the processes of the step are visible. A sandbox that does not start (no `ready` line) is `path_broken`. The kernel ends every process of the PID namespace when the timed-out step is killed.
 
@@ -64,8 +64,8 @@ Tests: `tests/Core/Review/Contract/ProbeBudgetTest.php`, `tests/Core/Review/Cont
 
 - output and exit code, main's `bin/probe` over the head's, nothing written reaching the branch or the repository, a probe that finds no `.git` and whose `git` commands leave the repository's refs, hooks and config unchanged, and an export that keeps files the commit marks `export-ignore` or `export-subst`;
 - the sandbox: a probe that reaches no network and ends within its budget, one that cannot unmount the cover over the repository, one that sees neither the live repository nor its Git folder and cannot write there, cannot read the install's home, and a sandbox that cannot start or drop its capabilities being `path_broken` (the tests that need the namespaces are skipped on a host that refuses them);
-- the sandbox's writes and tools: no write into the package cache or into another folder of the temp folder, and a commit's own `unshare` not running through a relative `PATH` entry;
-- the lock cases (main's manifest and lock file, main's manifest without a lock file, the head's own lock file, a head's manifest without a lock file, a binary lock file of the same size), a main without `bin/probe`, a `tests/Probe` that is a file, and a `tests` or `bin` that is a link;
+- the sandbox's writes and tools: no write into the package cache or into another folder of the temp folder, a commit's own `unshare` not running through a relative `PATH` entry, a standard tool found with `PATH` unset, and a probe that does not see the install's proxy variables;
+- the lock cases (main's manifest and lock file, main's manifest without a lock file, the head's own lock file, a head's manifest without a lock file, a binary lock file of the same size, a linked manifest whose target changes), a main without `bin/probe`, a `tests/Probe` that is a file, and a `tests` or `bin` that is a link;
 - the own time limit and the budget's smaller one ending as `timed_out`, no process of a timed-out run left behind, the seconds charged, and a spent budget running nothing;
 - the kept tail and the query handler.
 
