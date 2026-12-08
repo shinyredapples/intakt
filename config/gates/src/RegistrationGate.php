@@ -36,7 +36,11 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             if ($router instanceof BaseRouter && !new ReflectionProperty(BaseRouter::class, 'collection')->isInitialized($router)) {
                 $loads = new ArrayObject();
                 $wrappers = new SplObjectStorage();
+                // Because a subclass may merge any route into what it returns, and an anonymous class takes its parent's name, only a named attribute loader of Symfony's own is wrapped; another one records nothing, so its routes count as configured.
                 $wrap = static function (AttributeClassLoader $inner) use ($loads, $wrappers): AttributeClassLoader {
+                    if (!str_starts_with($inner::class, 'Symfony\\') || new ReflectionClass($inner)->isAnonymous()) {
+                        return $inner;
+                    }
                     $wrappers[$inner] ??= new class($inner, $loads) extends AttributeClassLoader {
                         public function __construct(private readonly AttributeClassLoader $inner, private readonly ArrayObject $loads)
                         {
