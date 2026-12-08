@@ -1212,7 +1212,7 @@ The others rank by the window that resets soonest, an account whose last reading
 
 When every account is left out, no call is sent and the reviewer waits until the first account can start again (at most one day). For each account that is the reset of its ceiling or the end of its cooldown, the later of the two when both apply, and for an account at both its five-hour and weekly ceilings, the later of the two resets; the wait is the earliest of those across the accounts.
 
-A five-hour window below its configured ceiling and held only by the weekly pace of all accounts together is free at the earlier of its own reset and the moment the pace allows its use: as the accounts' weeks go on, or when an account that kept them ahead stops counting because its week reset or its reading grew older than 30 minutes.
+A five-hour window below its configured ceiling and held only by the weekly pace of all accounts together is free at the first second Intakt would start a call on it again. That can come as the accounts' weeks go on, at its own reset, or when the readings that count change: a week resets or a reading grows older than 30 minutes. Intakt checks each such change, since one can also hold the window again, for example when its own week resets and leaves only an account far ahead of pace.
 
 A reviewer tier with substitutes moves to its first substitute with room instead of waiting. A call refused after it started still moves on to the next ranked account.
 
@@ -1682,10 +1682,10 @@ Intakt can keep, for each AI account, the latest use of its five-hour and weekly
 From these readings Intakt can decide whether one more call may start on an account:
 
 - No call starts while a window is at or above its ceiling. An old reading still counts until its window resets, since use only grows until then; once the reset time has passed, the reading no longer counts. A reading without a reset time stops counting once it is older than its window is long (five hours or a week).
-- The weekly window is paced across all accounts together: an account's pace is the weekly ceiling times the share of its own week that has passed, counting the current five hours as passed. While the average weekly use of the accounts is ahead of their average pace, the five-hour ceiling shrinks in the same proportion (for example, an average use of twice the pace halves it). One account ahead while another is behind does not shrink it.
+- The weekly window is paced across all accounts together: an account's pace is the weekly ceiling times the share of its own week that has passed, counting the current five hours as passed. While the average weekly use of the accounts is ahead of their average pace, the five-hour ceiling shrinks in the same proportion (for example, an average use of twice the pace halves it). An account behind its pace makes up for one ahead only by the size of its gap, so the accounts together can still be ahead; the five-hour ceiling stays as set only when the accounts behind fully make up for those ahead.
 - With no call running, one call starts below the ceilings, even with no reading or an old one.
 - A second call at the same time needs a reading of both windows taken within the last 5 minutes, and both windows more than 10 points below their ceilings (at a ceiling of 90%, a use of 80% is not enough). Without a reading of both windows from the last 30 minutes, only one call runs at a time.
-- Only the account's own readings count against its ceilings; the weekly pace also reads the other accounts' weekly readings, each only while it is at most 30 minutes old (the account's own counts until its reset). Intakt's estimate of what a call will cost plays no part.
+- Only the account's own readings count against its ceilings; the weekly pace also reads the other accounts' weekly readings. Each weekly reading, the account's own included, counts in the pace only for 30 minutes after it was taken, since an older one may show less use than there is now. When no account has a reading that recent, the account is paced alone on its own last weekly reading until its week resets. Intakt's estimate of what a call will cost plays no part.
 
 Set the ceilings, in percent from 1 to 100, in `config/intakt.yaml` (or the file `INTAKT_CONFIG` names) and run `php bin/console cache:clear`:
 

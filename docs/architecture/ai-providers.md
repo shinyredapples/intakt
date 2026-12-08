@@ -126,11 +126,11 @@ Tests: `tests/Core/Ai/Contract/AccountTest.php`, `tests/Core/Ai/Infrastructure/A
 
 **Ranking at each call (issue #4028, T81).** `MeasuredRoomRanking::rank(list<Account>)` returns `RankedAccounts`: `inOrder` (accounts a call may start on) and `leftOut` (a `LeftOutAccount` with its `LeftOutCause`: `short-window-ceiling`, `weekly-ceiling` or `cooling-down` through `Budget\Contract\Holds::coolingDownUntil()`, and `resetsAt`, the moment the account is free again, null when the reading names no reset).
 
-`resetsAt` is the reset of the window at the ceiling. For an account at both ceilings on fresh readings it is the later of the two resets (it is free only then, `CeilingStartGuard::lastToStopHolding()`). For a cooldown it is the end of the latest hold still ahead.
+For a ceiling, `resetsAt` is the first second `CeilingStartGuard::decide()` admits the account again on the same fresh readings (`firstAdmittedSecond()`), and the cause is the window still at its ceiling the second before, the weekly one when both are. For an account at both ceilings that is the later of the two resets. For a cooldown it is the end of the latest hold still ahead.
 
-A five-hour window below its configured ceiling and held only by the pool's weekly pace stops holding the account at the earlier of its own reset and the first second the same comparison as `decide()` admits on the same readings (`CeilingStartGuard::holdsUntil()`, `paceReleases()`).
+A five-hour window below its configured ceiling can be held by the pool's weekly pace alone. One search covers every point where the decision can change: a reset of the account's own windows, another account's weekly reset, and a reading leaving trust (`CeilingStartGuard::changesAfter()`, `WeekPace::changesAfter()`).
 
-The pace changes as each counted account's week advances and as accounts leave the pool (`WeekPace::changesAfter()`: a weekly reset, or another account's reading growing older than `TRUSTED_FOR_SECONDS`), so each stretch between two such changes is searched by halving; after the last one no account counts.
+Between two such points the paced ceiling only rises, so each stretch is searched by halving in turn. A hold that a reset brings back, as when the account's own week resets and leaves only an account far ahead of pace, is not reported free there. A window whose reading names no reset has an unknown end, so `resetsAt` stays null while it holds.
 
 A Budget hold gives `cooling-down` only when the hold ends last. When a window read within the probe interval is also at its ceiling and resets later, or names no reset, the entry is that ceiling's own cause (`weekly-ceiling` or `short-window-ceiling`) and reset (null when it names none), because the account starts again only once both have ended.
 

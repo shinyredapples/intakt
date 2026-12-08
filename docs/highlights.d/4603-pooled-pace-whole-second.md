@@ -1,0 +1,2 @@
+## Symfony components
+| Clock, one whole second per pooled pace decision | the start guard reads `ClockInterface::now()` once per decision as a whole second and ends each weekly reading's trust at its `takenAt` plus 1800 seconds, so a reading exactly at its trust limit counts however long the decision takes; proven with a clock that moves a millisecond on every read | in progress | #4603 (part of #4570), `src/Core/Budget/Domain/CeilingStartGuard.php` |

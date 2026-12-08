@@ -66,13 +66,13 @@ accounts:
     anthropic: [default, team]
 ```
 
-The `team` account reads `ANTHROPIC_API_KEY_TEAM`. Before each model call Intakt looks at how much room each subscription account has left, from the usage it last measured for that account. The five-hour ceiling is lowered while your accounts together use the week too fast; another account's weekly reading counts there only while at most 30 minutes old.
+The `team` account reads `ANTHROPIC_API_KEY_TEAM`. Before each model call Intakt looks at how much room each subscription account has left, from the usage it last measured for that account. The five-hour ceiling is lowered while your accounts together use the week too fast; each weekly reading, the account's own included, counts there only for 30 minutes after it was taken.
 
 An account that a recent reading shows at its five-hour or weekly ceiling, or that is cooling down, is left out, and the call goes to the account whose window resets soonest. An account without a recent reading (older than 30 minutes, or none) comes after every account with one, even if its old reading showed a ceiling, and an API-key account after every subscription account with room. Your order breaks a tie.
 
 When every account is left out, no call starts: the reviewer moves to a substitute you listed for its tier, or waits until the first account can start again. That is its reset (the later one when both windows are at their ceiling) or the end of its cooldown, whichever is later.
 
-A five-hour window held back only because the week is used too fast is free at its own reset, or sooner once the accounts' weeks have gone on far enough, or once an account that kept them ahead stops counting.
+A five-hour window held back only because the week is used too fast is free at the first moment Intakt would start a call on it again: at its own reset, or sooner once the accounts' weeks have gone on far enough or the readings that count change.
 
 To see the order Intakt would pick on a given day, add `rank` steps to a day replay (`intakt:budget:replay`, see the user manual). A call refused after it started, for example by a rate limit, moves to the next account.
 

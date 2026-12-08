@@ -193,7 +193,11 @@ A cycle that changes nothing (the Developer couldn't fix the problem because it 
 
 AI subscriptions come with allowances that refill over time, usually a **five-hour window** and a **weekly window**. Intakt reads how much of each is used, as the AI company measures it, and compares it with the share of the week passed.
 
-Today Intakt can keep the latest reading of each window per account and decide from it whether one more job may start on that account: not at a window's ceiling (90% unless you set another), with the five-hour ceiling lowered while your accounts together use the week faster than its pace (one account ahead and another behind cancel out), and a second job only on a reading of the last few minutes with room to spare.
+Today Intakt can keep the latest reading of each window per account and decide from it whether one more job may start on that account: not at a window's ceiling (90% unless you set another), with the five-hour ceiling lowered while your accounts together use the week faster than its pace, and a second job only on a reading of the last few minutes with room to spare.
+
+An account behind its pace makes up for one ahead only by the size of its gap, so together they can still be ahead. The five-hour ceiling stays as you set it only when the accounts behind fully make up for those ahead.
+
+A weekly reading counts in that sum only for 30 minutes after it was taken, the account's own included, since an older one may show less use than there is now. When no account has a reading that recent, the account is paced alone on its own last weekly reading until its week resets.
 
 The same decision also knows an account's **cooldown** (after the AI company says its limit is reached, that account waits for the named reset; others carry on) and holds that stop every account: a budget back-off and a pause still let approved work merge, while a failure back-off and a drain stop merges too.
 
