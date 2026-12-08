@@ -159,6 +159,16 @@ final class CountedVotesTest extends TestCase
         self::assertSame([Decision::Changes, []], [$counted->votes[self::DISSENTER], [...$counted->openP2s]]);
     }
 
+    public function testAnUnprovenP3OnlyRejectionTheJudgeActsOnBesideAnApprovalDoesNotConverge(): void
+    {
+        $p3 = $this->finding('F1', Severity::P3);
+        $votes = new CountedVotes([self::APPROVER => Decision::Approve, self::DISSENTER => Decision::Changes]);
+
+        $counted = $votes->withSplitApproval(2, [self::APPROVER => $this->approval(), self::DISSENTER => new Verdict(Decision::Changes, [$p3], [], [])], $this->acted([$p3]));
+
+        self::assertSame(Decision::Changes, $counted->votes[self::DISSENTER]);
+    }
+
     public function testTwoRejectionsBesideAnApprovalDoNotConverge(): void
     {
         $p2 = $this->finding('F1', Severity::P2);

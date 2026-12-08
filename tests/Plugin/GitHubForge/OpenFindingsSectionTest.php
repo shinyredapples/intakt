@@ -68,6 +68,13 @@ final class OpenFindingsSectionTest extends TestCase
         self::assertSame($example."\n\n".self::MARKED, $this->bodyFor($example));
     }
 
+    public function testARetryAfterAFencedExampleWritesNothing(): void
+    {
+        $example = "Marker example:\n\n```markdown\n<!-- intakt-open-findings -->\nKeep this example.\n<!-- /intakt-open-findings -->\n```";
+
+        self::assertNull($this->bodyFor((string) $this->bodyFor($example)));
+    }
+
     public function testMarkersInATildeFenceAreLeftInTheExampleAndTheSectionAfterItIsReplaced(): void
     {
         $example = "~~~~\n<!-- intakt-open-findings -->\nKeep this example.\n<!-- /intakt-open-findings -->\n```\n~~~~";

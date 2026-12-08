@@ -105,6 +105,25 @@ final class PullRequestOpenFindingsTest extends TestCase
         self::assertSame([1, $mintedBefore], [count($this->github->writes), $this->github->identityRequests()]);
     }
 
+    public function testATokenDueForRefreshIsRefreshedBeforeTheReadAndNothingIsRequestedBetweenTheReadAndTheWrite(): void
+    {
+        $writer = $this->github->openFindings();
+        $address = PullRequestAddress::of(new ChangeId(self::PULL));
+        $writer->write($address, new CommitId(self::HEAD), self::SECTION);
+        $mintedBefore = $this->github->identityRequests();
+        $mintedAtRead = null;
+        $this->github->duringPullRead = function () use (&$mintedAtRead): void {
+            $this->github->duringPullRead = null;
+            $mintedAtRead = $this->github->identityRequests();
+        };
+        $this->github->passTime(7200);
+
+        $writer->write($address, new CommitId(self::HEAD), self::SECTION.' Again.');
+
+        self::assertGreaterThan($mintedBefore, $mintedAtRead);
+        self::assertSame([2, $mintedAtRead], [count($this->github->writes), $this->github->identityRequests()]);
+    }
+
     public function testARefusedPatchFailsWithRefusedCredentialsAsItsCause(): void
     {
         $this->github->refuseOnce('/pulls/7', 401);
