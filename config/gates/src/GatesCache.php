@@ -21,8 +21,9 @@ final readonly class GatesCache
     public static function folderNamedAfterCode(string $analyser, string $sources): string
     {
         $context = hash_init('xxh128');
+        $files = glob($sources.'/*.php');
 
-        foreach (glob($sources.'/*.php') ?: [] as $file) {
+        foreach (false === $files ? [] : $files as $file) {
             $hash = @hash_file('xxh128', $file);
 
             if (false === $hash) {
