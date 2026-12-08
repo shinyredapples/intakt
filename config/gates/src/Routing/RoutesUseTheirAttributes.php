@@ -15,8 +15,9 @@ final readonly class RoutesUseTheirAttributes
      * @param array<int|string, string> $classOfService
      * @param array<mixed>              $attributeRoutes
      * @param list<string>              $functions
+     * @param list<string>              $replacements
      */
-    public function __construct(private array $classOfService, private array $attributeRoutes, private array $functions)
+    public function __construct(private array $classOfService, private array $attributeRoutes, private array $functions, private array $replacements = [])
     {
     }
 
@@ -73,7 +74,8 @@ final readonly class RoutesUseTheirAttributes
         // Because the collection keeps its routes in a PHP array, which turns a route name such as "123" into an integer key, whatever its docblock says.
         /** @var array<int|string, Route> $all */
         $all = $routes->all();
-        $findings = array_map(fn (int|string $name): ?string => $this->findingFor((string) $name, $all[$name]), array_keys($all));
+        // Because a replacement another rule already refuses keeps that rule's finding, the replacement is named only for a route nothing else refuses.
+        $findings = array_map(fn (int|string $name): ?string => $this->findingFor((string) $name, $all[$name]) ?? $this->replacement((string) $name), array_keys($all));
 
         return array_values(array_filter($findings, is_string(...)));
     }
@@ -227,5 +229,11 @@ final readonly class RoutesUseTheirAttributes
         $declared = is_array($attribute) ? $this->controllerIn($attribute['controller'] ?? null) : null;
 
         return null !== $declared && 0 === strcasecmp($declared[1], $method);
+    }
+
+    // Because a replacing route may repeat or change any property of the attribute, its finding names the route alone.
+    private function replacement(string $name): ?string
+    {
+        return in_array($name, $this->replacements, true) ? sprintf('Route "%s" replaces an attribute route of the same name: a route registered in config may not replace one an attribute import loaded, whatever it repeats or changes. Remove the route from config, or give it a name of its own and declare #[Route] on its controller method.', $name) : null;
     }
 }

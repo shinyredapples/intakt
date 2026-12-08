@@ -31,7 +31,7 @@ use Intakt\Core\Review\Domain\ReviewSubject;
 use Intakt\Core\Review\Domain\ReviewTarget;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
-use Intakt\Core\Review\UseCase\JudgeRound\FailedJudgings;
+use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRound;
@@ -56,7 +56,7 @@ final readonly class ReviewChange implements ChangeReviews
         private ClockInterface $clock,
         private FailureInWords $failures,
         private Vendor $vendor,
-        private FailedJudgings $failedJudgings,
+        private FailedVerdictSteps $failedJudgings,
         private UpperWait $upperWait = new UpperWait(),
         private RoundEndReasons $reasons = new RoundEndReasons(),
     ) {
@@ -154,7 +154,7 @@ final readonly class ReviewChange implements ChangeReviews
             $roundId,
             $round->number(),
             $this->decisionOf($request, $round),
-            $this->verdicts->of($round),
+            $this->verdicts->of($round, $this->ledger->proofsOf($roundId)),
             $this->actListOf($round),
             $this->ledger->tokensOf($roundId),
             $this->ledger->costOf($roundId),

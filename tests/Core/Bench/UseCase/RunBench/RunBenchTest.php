@@ -43,7 +43,7 @@ use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\OnePerPlace;
 use Intakt\Core\Review\Infrastructure\HashedReviewPrompts;
-use Intakt\Core\Review\UseCase\JudgeRound\FailedJudgings;
+use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\ReviewChange;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
@@ -97,7 +97,7 @@ use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
 #[UsesClass(FailureInWords::class)]
 #[UsesClass(Cost::class)]
 #[UsesClass(ConfiguredPrices::class)]
-#[UsesClass(FailedJudgings::class)]
+#[UsesClass(FailedVerdictSteps::class)]
 #[UsesClass(RoundTokens::class)]
 final class RunBenchTest extends KernelTestCase
 {

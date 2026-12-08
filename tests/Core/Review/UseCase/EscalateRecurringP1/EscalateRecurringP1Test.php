@@ -23,7 +23,6 @@ use Intakt\Core\Review\Contract\EscalationVerdictKept;
 use Intakt\Core\Review\Contract\EscalationVerdictReused;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
-use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Review\Contract\MarkVerdictsStale;
 use Intakt\Core\Review\Contract\Panel;
@@ -41,12 +40,15 @@ use Intakt\Core\Review\Contract\StartReview;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
 use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Domain\KeptVerdict;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\CitedCodeNotShown;
 use Intakt\Core\Review\Infrastructure\EscalationAgent;
 use Intakt\Core\Review\Infrastructure\EscalationPrompt;
 use Intakt\Core\Review\Infrastructure\KeptVerdicts;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
+use Intakt\Core\Review\UseCase\DecideRound\RecordRecurringP1s;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\BoundTransientEscalationFailures;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1Handler;
@@ -59,8 +61,6 @@ use Intakt\Core\Review\UseCase\EscalateRecurringP1\HolderReReviews;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\RecordFailedEscalation;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\RecordFailedEscalationHandler;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\TransientEscalationFailures;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
-use Intakt\Core\Review\UseCase\JudgeRound\RecordRecurringP1s;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -70,7 +70,7 @@ use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
 use Intakt\Plugin\Vendor\Contract\ProviderRejectedTheKey;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
-use Intakt\Tests\Core\Review\UseCase\JudgeRound\ScriptedJudgement;
+use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
@@ -1208,7 +1208,7 @@ final class EscalateRecurringP1Test extends KernelTestCase
     // An empty answer, so the fallback puts every P1 on the act list whatever ids the round gave it.
     private function judged(string $round): string
     {
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))(new JudgeRound($round));
+        $this->fixture->judge(new ScriptedDecision(new VerdictStepCall([])))(new DecideRound($round));
 
         return $round;
     }

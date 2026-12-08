@@ -5,20 +5,20 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\SettleRejectedFindings;
 
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
-use Intakt\Core\Review\Contract\JudgedFinding;
-use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgedRounds;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRoundHandler;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\UseCase\DecideRound\DecidedRounds;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\SettleRejectedFinding;
-use Intakt\Tests\Core\Review\UseCase\JudgeRound\ScriptedJudgement;
+use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
@@ -36,9 +36,9 @@ use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 // On the application's Doctrine queue, because only there the settle message is a row of the judging's transaction that a failure takes back with the judgement.
 #[Group('persistence')]
 #[CoversClass(RejectedFindings::class)]
-#[CoversClass(JudgedRounds::class)]
-#[UsesClass(JudgeRoundHandler::class)]
-#[UsesClass(JudgeRound::class)]
+#[CoversClass(DecidedRounds::class)]
+#[UsesClass(DecideRoundHandler::class)]
+#[UsesClass(DecideRound::class)]
 #[UsesClass(SettleRejectedFinding::class)]
 final class SettlementOnTheDoctrineQueueTest extends KernelTestCase
 {
@@ -53,20 +53,20 @@ final class SettlementOnTheDoctrineQueueTest extends KernelTestCase
     public function testAnInsertTheDatabaseRefusesInTheJudgingRollsBackTheJudgementAndEarlierSettlementsAndTheRedeliveredRoundQueuesEachOnce(): void
     {
         $round = $this->roundReportingTwoP3s();
-        $judge = $this->fixture->judgeSettlingOn(new ScriptedJudgement(new Judgement([
-            new JudgedFinding('F1', Mark::Reject, null, 'On purpose.'),
-            new JudgedFinding('F2', Mark::Reject, null, self::REFUSED_ONCE),
+        $judge = $this->fixture->judgeSettlingOn(new ScriptedDecision(new VerdictStepCall([
+            new DecidedFinding('F1', Mark::Reject, null, 'On purpose.'),
+            new DecidedFinding('F2', Mark::Reject, null, self::REFUSED_ONCE),
         ])), $this->queueRefusingOnce());
 
         try {
-            $judge(new JudgeRound($round));
+            $judge(new DecideRound($round));
             self::fail('The refused insert must propagate.');
         } catch (TransportException $refused) {
             self::assertStringContainsString(self::REFUSING_TABLE, $refused->getMessage());
         }
 
         $afterFailure = [$this->settleReasons(), $this->judgeDoneCount()];
-        $judge(new JudgeRound($round));
+        $judge(new DecideRound($round));
 
         self::assertSame([[[], 0], [['On purpose.', self::REFUSED_ONCE], 1]], [$afterFailure, [$this->settleReasons(), $this->judgeDoneCount()]]);
     }

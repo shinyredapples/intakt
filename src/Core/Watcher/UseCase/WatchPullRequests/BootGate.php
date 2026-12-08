@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Review\Contract\BootAt;
 use Intakt\Core\Review\Contract\BootState;
 use Intakt\Core\Review\Contract\MainCommit;
+use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Core\Watcher\Domain\BootKey;
 use Intakt\Core\Watcher\Domain\FailedBoot;
 use Intakt\Core\Watcher\Domain\HeadDecision;
@@ -24,11 +26,14 @@ use Throwable;
 #[AsAlias(HeadGate::class)]
 final readonly class BootGate implements HeadGate
 {
-    // Nothing computes a fingerprint of the boot tools yet, so one constant stands for them; changing the tools means changing it.
-    public const string TOOL_FINGERPRINT = 'boot-tools-1';
+    // Nothing computes a fingerprint of the boot job's script yet, so one constant stands for it; changing docker/job/boot.sh means changing it.
+    public const string BOOT_TOOLS = 'boot-job-3';
     // Written as the cause of the head_boot_skipped line, so a reader tells a head nobody booted from one that booted.
     public const string UNTRUSTED_AUTHOR = 'boot_skipped_untrusted_author';
 
+    /**
+     * @param array<string, string> $images
+     */
     public function __construct(
         #[Autowire(service: 'query.bus')]
         private MessageBusInterface $queries,
@@ -36,6 +41,13 @@ final readonly class BootGate implements HeadGate
         private BootResults $results,
         private WatcherLedger $ledger,
         private LoggerInterface $logger,
+        private JobImages $jobImages,
+        // The image is part of the boot tools, so main's result from another image (or from before the boot ran in a job) never judges a head.
+        #[Autowire(param: ReviewServices::JOB_IMAGES)]
+        private array $images = [],
+        // For a project without a review job image, so a project watched before the boot ran in a job keeps its boot gate without new configuration.
+        #[Autowire(param: ReviewServices::BOOT_IMAGE)]
+        private string $bootImage = 'intakt-boot',
     ) {
     }
 
@@ -53,7 +65,7 @@ final readonly class BootGate implements HeadGate
 
     private function judged(WatchedProject $project, HeadDecision $green): HeadDecision
     {
-        // Booting runs the head's code on the host, so only a trusted author's head boots; any other is reviewed unbooted: docs/design/05-architecture/14-threat-model.md
+        // Booting runs the head's code, in a job container but with egress to the registries, so only a trusted author's head boots; any other is reviewed unbooted: docs/design/05-architecture/14-threat-model.md
         if (!$this->authorTrusted($green)) {
             $this->ledger->headBootSkipped($project->name, $green);
 
@@ -61,12 +73,13 @@ final readonly class BootGate implements HeadGate
         }
 
         $main = $this->mainCommit($project);
+        $image = $this->imageOf($project);
 
-        if (!$this->mainBoots($project, $main)) {
+        if (!$this->mainBoots($project, $main, $image)) {
             return $green;
         }
 
-        $head = $this->results->ofHead(new BootAt($project->source, $green->change->head), $main);
+        $head = $this->results->ofHead(new BootAt($project->name, $project->source, $green->change->head, $image), $main);
 
         return BootState::Failed === $head->state ? $green->sentBackFor(new FailedBoot($head->reason)) : $green;
     }
@@ -90,8 +103,22 @@ final readonly class BootGate implements HeadGate
         return $main instanceof CommitId ? $main : throw new LogicException('The main commit query did not answer a commit.');
     }
 
-    private function mainBoots(WatchedProject $project, CommitId $main): bool
+    // The id the tag names now, because a rebuild under the same tag must not let main's result from the old image judge a head booted in the new one; an image the engine does not know fails the gate, which the review then starts without.
+    private function imageOf(WatchedProject $project): string
     {
-        return BootState::Booted === $this->results->ofMain(new BootKey($project->name, $main, self::TOOL_FINGERPRINT), $project->source)->state;
+        $image = $this->images[$project->name] ?? '';
+
+        return $this->jobImages->idOf('' === $image ? $this->bootImage : $image);
+    }
+
+    private function mainBoots(WatchedProject $project, CommitId $main, string $image): bool
+    {
+        return BootState::Booted === $this->results->ofMain(new BootKey($project->name, $main, $this->toolFingerprintOf($image)), $project->source, $image)->state;
+    }
+
+    // Hashed, because the key's column is shorter than an id with its tool name.
+    private function toolFingerprintOf(string $image): string
+    {
+        return self::BOOT_TOOLS.' '.hash('sha256', $image);
     }
 }

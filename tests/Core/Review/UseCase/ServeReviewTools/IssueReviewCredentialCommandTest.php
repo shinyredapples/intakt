@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\ServeReviewTools;
 
 use Intakt\Core\Review\Contract\Decision;
-use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\Verdict;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Review\UseCase\ServeReviewTools\IssueReviewCredentialCommand;
 use Intakt\Core\Review\UseCase\ServeReviewTools\ReviewCredential;
-use Intakt\Tests\Core\Review\UseCase\JudgeRound\ScriptedJudgement;
+use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
@@ -60,7 +60,7 @@ final class IssueReviewCredentialCommandTest extends KernelTestCase
             $this->fixture->deliver($message, new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Approve, [], [], [])]));
         }
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))(new JudgeRound($round));
+        $this->fixture->judge(new ScriptedDecision(new VerdictStepCall([])))(new DecideRound($round));
 
         $exit = $this->command->execute(['round' => $round]);
 

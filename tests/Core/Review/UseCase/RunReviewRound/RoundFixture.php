@@ -36,7 +36,7 @@ use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
-use Intakt\Core\Review\Contract\RoundJudged;
+use Intakt\Core\Review\Contract\RoundDecided;
 use Intakt\Core\Review\Contract\RoundVerdicts;
 use Intakt\Core\Review\Contract\SampleChange;
 use Intakt\Core\Review\Contract\VerdictIdentity;
@@ -59,6 +59,14 @@ use Intakt\Core\Review\Infrastructure\FindingKeys;
 use Intakt\Core\Review\Infrastructure\KeptVerdicts;
 use Intakt\Core\Review\Infrastructure\SettledCode;
 use Intakt\Core\Review\Infrastructure\StopRequests;
+use Intakt\Core\Review\UseCase\DecideRound\DecidedRounds;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
+use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
+use Intakt\Core\Review\UseCase\DecideRound\PublishDecidedRound;
+use Intakt\Core\Review\UseCase\DecideRound\RecordFailedVerdictStepHandler;
+use Intakt\Core\Review\UseCase\DecideRound\RecordRecurringP1s;
+use Intakt\Core\Review\UseCase\DecideRound\RecurringP1s;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1Handler;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationRequests;
@@ -67,14 +75,6 @@ use Intakt\Core\Review\UseCase\EscalateRecurringP1\HolderReReviews;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\StandingHandOvers;
 use Intakt\Core\Review\UseCase\IndexResolvedFindings\IndexResolvedFindings;
 use Intakt\Core\Review\UseCase\IndexResolvedFindings\IndexResolvedFindingsHandler;
-use Intakt\Core\Review\UseCase\JudgeRound\FailedJudgings;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgedRounds;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRoundHandler;
-use Intakt\Core\Review\UseCase\JudgeRound\PublishJudgedRound;
-use Intakt\Core\Review\UseCase\JudgeRound\RecordFailedJudgingHandler;
-use Intakt\Core\Review\UseCase\JudgeRound\RecordRecurringP1s;
-use Intakt\Core\Review\UseCase\JudgeRound\RecurringP1s;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReadVerdicts\VerdictsOfRoundHandler;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
@@ -100,6 +100,7 @@ use Intakt\Plugin\Vendor\Contract\EscalationReviews;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
+use Intakt\Tests\Core\Budget\HoldsInMemory;
 use Intakt\Tests\Core\Review\RecordedRoundUpdates;
 use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1\QueuedEscalations;
@@ -146,6 +147,8 @@ final readonly class RoundFixture
     public EventDispatcher $events;
     public RecordedRoundUpdates $updates;
     public FlippableOutageStatus $network;
+    // Shared by every guard the fixture builds, so a hold a test places reaches each worker's start gate.
+    public HoldsInMemory $holds;
     private LockFactory $locks;
     private Ledger $ledger;
     private SerializerInterface $serializer;
@@ -175,10 +178,11 @@ final readonly class RoundFixture
         $this->events = new EventDispatcher();
         $this->updates = new RecordedRoundUpdates();
         $this->network = new FlippableOutageStatus();
+        $this->holds = new HoldsInMemory($this->clock);
         $this->locks = new LockFactory(new InMemoryStore());
         $registry = $container->get('doctrine');
         $this->ledger = new DoctrineLedger($registry, $this->clock);
-        $this->events->addListener(RoundJudged::class, new PublishJudgedRound($this->liveProgress($this->entities)));
+        $this->events->addListener(RoundDecided::class, new PublishDecidedRound($this->liveProgress($this->entities)));
 
         EmptyDatabase::rowsIn($container);
     }
@@ -326,7 +330,7 @@ final readonly class RoundFixture
     // Over the injected start gate when a test gives one, else the fixture's network, so a test turns it offline between two steps; built anew each time, as each worker builds its own.
     public function guard(): StartGuard
     {
-        return GuardOverTheNetwork::of($this->startGate ?? $this->network, $this->clock);
+        return GuardOverTheNetwork::of($this->startGate ?? $this->network, $this->clock, $this->holds);
     }
 
     // A test that stops here has a worker killed right after it took the reviewer, because that is the row a kill leaves behind.
@@ -335,17 +339,17 @@ final readonly class RoundFixture
         return $this->leases($this->entities)->take($message->reviewerId);
     }
 
-    public function judge(Vendor $vendor): JudgeRoundHandler
+    public function judge(Vendor $vendor): DecideRoundHandler
     {
         return $this->judgeSettlingOn($vendor, $this->settlements);
     }
 
     // Settlements on the bus the test hands in, so a test can queue them on the application's Doctrine queue or make their send fail.
-    public function judgeSettlingOn(Vendor $vendor, MessageBusInterface $settlements): JudgeRoundHandler
+    public function judgeSettlingOn(Vendor $vendor, MessageBusInterface $settlements): DecideRoundHandler
     {
         $rejected = $this->rejectedFindingsOn($settlements);
 
-        return new JudgeRoundHandler(new JudgedRounds($this->rounds($this->entities), $this->storedFindingsOn($this->entities), $this->roundLedger($this->ledger), new ChangeText(new DiffPaths()), new DiffHunks(new DiffPaths()), new AddedLinesInCheckout(new DiffAddedLines(new DiffPaths()), $this->container->get(Redactor::class)), new DiffPaths(), new StoredVerdicts($this->serializer), $this->noFailedJudgings(), $this->recordRecurringP1s($this->ledger), $rejected), $vendor, $this->events, $this->container->get(Redactor::class), $rejected);
+        return new DecideRoundHandler(new DecidedRounds($this->rounds($this->entities), $this->storedFindingsOn($this->entities), $this->roundLedger($this->ledger), new ChangeText(new DiffPaths()), new DiffHunks(new DiffPaths()), new AddedLinesInCheckout(new DiffAddedLines(new DiffPaths()), $this->container->get(Redactor::class)), new DiffPaths(), new StoredVerdicts($this->serializer), $this->noFailedJudgings(), $this->recordRecurringP1s($this->ledger), $rejected), $vendor, $this->events, $this->container->get(Redactor::class), $rejected);
     }
 
     public function rejectedFindings(): RejectedFindings
@@ -360,7 +364,7 @@ final readonly class RoundFixture
 
     public function recurringP1s(Ledger $ledger, InMemoryTransport $failed = new InMemoryTransport()): RecurringP1s
     {
-        return new RecurringP1s($this->rounds($this->entities), $ledger, $this->ledgerPayloads(), new FailedJudgings($failed, $ledger, $this->ledgerPayloads()));
+        return new RecurringP1s($this->rounds($this->entities), $ledger, $this->ledgerPayloads(), new FailedVerdictSteps($failed, $ledger, $this->ledgerPayloads()));
     }
 
     public function recordRecurringP1s(Ledger $ledger, InMemoryTransport $failed = new InMemoryTransport()): RecordRecurringP1s
@@ -406,25 +410,25 @@ final readonly class RoundFixture
 
     // The application's queue, because the round's workflow, taken from the container, queues the judging through the application's bus.
     /**
-     * @return list<JudgeRound>
+     * @return list<DecideRound>
      */
     public function judgings(): array
     {
         $queue = $this->container->get('messenger.transport.async');
         assert($queue instanceof InMemoryTransport);
 
-        return array_values(array_filter(array_map(static fn (Envelope $sent): object => $sent->getMessage(), $queue->getSent()), static fn (object $message): bool => $message instanceof JudgeRound));
+        return array_values(array_filter(array_map(static fn (Envelope $sent): object => $sent->getMessage(), $queue->getSent()), static fn (object $message): bool => $message instanceof DecideRound));
     }
 
     // An empty in-memory failure transport and the round's ledger, so a test that waits on a round sees a failed judging only once its failure is recorded.
-    public function noFailedJudgings(): FailedJudgings
+    public function noFailedJudgings(): FailedVerdictSteps
     {
-        return new FailedJudgings(new InMemoryTransport(), $this->ledger, $this->ledgerPayloads());
+        return new FailedVerdictSteps(new InMemoryTransport(), $this->ledger, $this->ledgerPayloads());
     }
 
-    public function failedJudgingRecorder(MessageBusInterface $commands, LoggerInterface $logger): RecordFailedJudgingHandler
+    public function failedJudgingRecorder(MessageBusInterface $commands, LoggerInterface $logger): RecordFailedVerdictStepHandler
     {
-        return new RecordFailedJudgingHandler($this->transactions(), $this->roundLedger($this->ledger), $this->noFailedJudgings(), $this->storedFindingsOn($this->entities), $this->recordRecurringP1s($this->ledger), $commands, $logger, $this->liveProgress($this->entities));
+        return new RecordFailedVerdictStepHandler($this->transactions(), $this->roundLedger($this->ledger), $this->noFailedJudgings(), $this->storedFindingsOn($this->entities), $this->recordRecurringP1s($this->ledger), $commands, $logger, $this->liveProgress($this->entities));
     }
 
     public function indexing(MemoryIndex $memory): IndexResolvedFindingsHandler

@@ -8,7 +8,7 @@ use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\RoundUpdates;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\StopRequests;
-use Intakt\Core\Review\UseCase\JudgeRound\FailedJudgings;
+use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Uid\Uuid;
 
@@ -20,7 +20,7 @@ final readonly class LiveRoundProgress
         private RoundUpdates $updates,
         private LockFactory $locks,
         private StopRequests $stops,
-        private FailedJudgings $failedJudgings,
+        private FailedVerdictSteps $failedJudgings,
     ) {
     }
 

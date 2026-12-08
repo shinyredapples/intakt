@@ -77,6 +77,8 @@ projects:
             tier: standard
             sensitive_paths: [config/**, src/**/Security/**]
             escalate_on: [failed-attempt, blocking-finding, stall]
+            # A ready task estimated at this many changed lines or more is split before it is built (700 when left out; at most 400 with a single AI account).
+            split_lines: 700
         # An optional watch section makes the Scheduler tick read the project's open pull requests and start a round for each head whose CI is green;
         # the task text is given to every round until the pull request text is read from the forge.
         # `repository` is the local clone a round reads from; `github` is the same project on GitHub, where its open pull requests and their CI are read.
@@ -85,7 +87,7 @@ projects:
         # Optional: the files and folders (everything below one counts) a change may only touch with an approval, from the repository's root;
         # .gitmodules and submodules always count. `php bin/console intakt:protected:list alpha <head>` lists what a head touches.
         protected_paths: [bin/check, config/gates/, .github, AGENTS.md]
-        # Optional: the image a review job of this project runs in, as `intakt:job:build-image --kind=review` tagged it; used for `claude_code` reviewers when INTAKT_CONTAINER_ENGINE is set.
+        # Optional: the image a review job of this project runs in, as `intakt:job:build-image --kind=review` tagged it; used for `claude_code` reviewers when INTAKT_CONTAINER_ENGINE is set, and, whatever that variable says, as the image a pull request head of this project boots in (without it, heads boot in intakt-boot, built from docker/boot).
         review_job: { image: intakt-job/alpha:review }
     beta:
         # Optional: reviewer-for-loop reviews the heads of a build loop such as the one that developed Intakt, its verdicts count and it only publishes its verdict on each head

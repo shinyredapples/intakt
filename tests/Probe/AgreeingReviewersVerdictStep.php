@@ -7,12 +7,12 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
-use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Kernel;
-use Intakt\Tests\Core\Review\UseCase\JudgeRound\ScriptedJudgement;
+use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Symfony\Component\Dotenv\Dotenv;
@@ -70,8 +70,8 @@ foreach ($cases as $name => [$first, $second]) {
         $fixture->deliver($message, $reviewers);
     }
 
-    $model = new ScriptedJudgement(new Judgement([]));
-    $fixture->judge($model)(new JudgeRound($round->id()->toRfc4122()));
+    $model = new ScriptedDecision(new VerdictStepCall([]));
+    $fixture->judge($model)(new DecideRound($round->id()->toRfc4122()));
 
     $done = array_values(array_filter(iterator_to_array($fixture->ledger()->readInOrder()), static fn (RecordedEvent $event): bool => LedgerEventKind::JudgeDone === $event->event->kind));
     $payload = json_decode($done[0]->event->payload, true, 16, JSON_THROW_ON_ERROR);
