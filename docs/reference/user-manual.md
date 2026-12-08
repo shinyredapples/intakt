@@ -1168,7 +1168,11 @@ A new PHPStan rule can be switched on before the code is clean: the violations i
 
 The `docs` gate keeps the documentation readable. A paragraph in `README.md` or under `docs/` may hold at most 80 words, and a page under `docs/user/` or `docs/guide/` at most 1500 words. A finding names the file, the line for a paragraph, and the limit, and says how to fix it: split the paragraph or page, or cut words.
 
-Paragraphs and pages that were already too long are listed in `ratchet/docs.json`, a list apart from the PHPStan ratchet lists above. It names its cleanup issue in a required `cleanup` key, such as `"cleanup": "#4053"`, and it may only shrink: a new entry, a higher count or another cleanup issue fails. Deleting the list fails; an empty list is valid.
+Paragraphs and pages that were already too long are listed under `ratchet/docs/`, a list apart from the PHPStan ratchet lists above: one JSON file per listed page, at the page's path plus `.json`, and `ratchet/docs/cleanup.json`, which names the cleanup issue, such as `{"cleanup": "#4053"}`.
+
+The list may only shrink: a new entry, a new file, a higher count or another cleanup issue fails, and a page with no entries left has its file deleted. Two changes that shorten different pages touch different files and do not conflict. Deleting the list fails; a list of only `cleanup.json` is valid. While the list is not yet split, the single file `ratchet/docs.json` is read the same way.
+
+Once `ratchet/docs/` holds a file, `ratchet/docs.json` is no longer read, and a change that deletes `ratchet/docs/` after the target branch split the list fails.
 
 A paragraph is listed by a hash of its text after each run of whitespace is collapsed to one space. Rewrapping its lines or changing its spacing keeps its allowance. Changing its words makes it new, so it must then meet the limit, and so does a second copy of a listed paragraph on the same page.
 
@@ -2340,6 +2344,8 @@ Its current head needs a failed CI run of this pull request (the newest run of e
 A CI run counts when it names this pull request, or when it names none and is not a pull request run: a push run or another app's check on the head. A `pull_request` or `pull_request_target` run that names no pull request does not count, because GitHub leaves out the pull request of a run from a fork, and a fork's pull request can sit on the same commit. A run of another pull request never counts.
 
 The review is the latest one the loop published for that head: a newer verdict still waiting to be published changes nothing yet.
+
+Separately from that exact-head test, Intakt can count a change's completed review cycles from its stored review history: every published review of the loop that asked for changes with a comment, on any pushed head of the change. A review still open or waiting to be published, an approval and a withdrawal count none. The count does not yet decide whether a rework runs: the run limit above still does.
 
 It prints `rework accepted: run <n> of 3`, then the input line and the steps below, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `nothing_to_rework` or `run_limit_reached`, and exits with 1 for a refusal.
 
