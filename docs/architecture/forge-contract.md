@@ -119,7 +119,7 @@ Like the branch listing it takes no `BudgetReserve` slot, so it never competes w
 
 After the listing's transaction commits, still under the listing's lock, `ChangedHeads` puts every seen head that differs from its `queued_head` in the review lane's queue through Lanes' `Contract\ReviewLaneQueue` ([The review lane's queue](lanes.md#the-review-lanes-queue)): a head that moved, a pull request not seen before, and a head an earlier tick left unqueued after a failed queue write or a refused acknowledgement, also when the listing answers `unchanged` (304). A tick whose transaction fails queues nothing.
 
-While the network is offline, the tick looks at no heads and a head whose step fails records nothing against it ([Network outages](network-outages.md#the-watcher-waits-while-offline)). When the network drops during a tick, `RoundStarts::startFor()` queues no round: it asks `StartGuard::decideRound()` first and returns on `offline`, storing nothing, so the head stays due and a later tick starts it once the network is back. A `StartRefused` from the review start itself is a wait too, never a head failure ([Network outages](network-outages.md#starts-wait-while-offline)).
+While the network is offline, the tick looks at no heads and a head whose step fails records nothing against it ([Network outages](network-outages.md#the-watcher-waits-while-offline)). When the network drops during a tick, `RoundStarts::startFor()` queues no round: it asks `StartGuard::decideRound()` first and returns on `offline` or `paused`, storing nothing, so the head stays due and a later tick starts it once the network is back. A `StartRefused` from the review start itself is a wait too, never a head failure ([Network outages](network-outages.md#starts-wait-while-offline)).
 
 ### Verdict identity
 
@@ -163,7 +163,7 @@ It adds up each usage's `TokenUsageRow::figures()` into `RoundTokens` (calls, pr
 
 A round still unfinished at the upper wait is `blocked` through `ChangeReview::blockedFor()` and loses its snapshot when the command returns, so a reviewer still reading it fails on its next tool call. `ReviewReport` prints the text or the JSON (`docs/user/review-output.schema.json`, checked in `ReviewReportTest`).
 
-The JSON is `ReviewOutput` serialized with the `stored` serializer (its snake_case name converter gives `round_id`, `exit_code` and `act_list`). It holds what differs from the `ChangeReview` (the `ReviewExit` as `exit_code`, one `ReviewOutputVerdict` per verdict with tier, decision and findings count).
+The JSON is `ReviewOutput` serialized with the `stored` serializer (its snake_case name converter gives `round_id`, `exit_code` and `act_list`). It holds what differs from the `ChangeReview` (the `ReviewExit` as `exit_code`, one `ReviewOutputVerdict` per verdict with tier, decision and findings count, and `proof` when the `PanelVerdict` carries an `ApprovalProof`, no key otherwise, #3402).
 
 Its act list rows are the `Finding`s themselves, limited by the serializer's `attributes` context (`ReviewOutput::FIELDS`) to the fields the schema documents (eight, and a ninth, `verdict_note`, on a row that carries a judge note, its own or else the first of a finding it merged, see `OnePerPlace`), `merged` included (`ReviewOutputTest`). `ReviewExit` maps the decision to the exit code (`approve` 0, `changes` 10, `blocked` 11; `Command::FAILURE` stays for input errors and every `ReportableFailure`, see [Conventions](conventions.md)).
 

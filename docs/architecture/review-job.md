@@ -12,7 +12,7 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 - **Stage:** a failure says whether it came before or after the CLI. Anything that shows the CLI (its start or exit line, or an answer) counts as after; so does an output that cannot be read.
 - **Usage:** a failure after the CLI carries what the events report, so the call can be settled.
 - **Reads:** `readFiles` comes from the CLI's own events, never from the model's text.
-- **Proof of reading:** a `claude_code` job's approval needs a confirmed read of a file of the head; a `codex` job, which has no file tool, needs a cited line that the diff in its prompt adds or removes (#3401).
+- **Proof of reading:** a `claude_code` job's approval needs a confirmed read of a file of the head; a `codex` job, which has no file tool, needs a cited line that the diff in its prompt adds or removes (#3401). `JobVerdict::counted()` marks the approval it lets count with the proof it used, `ApprovalProof::CheckoutRead` or `ApprovalProof::ChangeCited`, which the review page and `intakt:review` name ([Review flow](review-flow.md#the-proof-of-an-approval), #3402).
 
 ## The job
 

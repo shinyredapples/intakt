@@ -36,7 +36,10 @@ What the guide covers today, feature by feature; the parts marked planned arrive
 
   An urgent task starts there also when it waits behind a project's normal work, such as a fix to an open pull request, or when a pull request of another of the project's tasks could not be read; the normal work it passes keeps its place.
 - Holding a project's new tasks at its limit on open pull requests when a build slot is filled; reworks and merges of main still start (see [The in-flight limit](#the-in-flight-limit)).
-- A queue for the review lane, partly built: the watcher puts each pushed head in it, one per project and change, and a newer push of a change replaces the one queued before. A step that leaves a head with pending CI queued without taking a review slot, picks heads with finished CI first and admits one pending for 30 minutes exists as code; nothing calls it yet, so reviews start as before (see [The review lane's queue](../architecture/lanes.md#the-review-lanes-queue)).
+- Keeping every free build slot free while a pause or a drain is in effect; a slot already holding a task keeps it until its build ends (see [Running a build](#running-a-build)).
+- A queue for the review lane, partly built: the watcher puts each pushed head in it, one per project and change, and a newer push of a change replaces the one queued before. A step that exists as code picks heads with finished CI first, then one pending for 30 minutes.
+
+  A picked head stays queued and is picked again next turn until a review start that is saved takes it out with the same save, so a start that is put off or fails leaves it queued. Nothing calls either step yet: reviews start once CI is green (see [The review lane's queue](../architecture/lanes.md#the-review-lanes-queue)).
 - The same queue's step for a missed CI start exists as code too, and nothing calls it yet either: a head with no CI run for 10 minutes has its pull request read once. A closed or merged one is handed over; an open one is closed and reopened once, and is handed over if still no run started 10 minutes later.
 - A pull request that step cannot read is read again on each look, and handed over once the head has had no run for 30 minutes. A head it hands over leaves the queue and the hand-over is written to the ledger.
 - `php bin/console intakt:lanes:handed-over` lists such heads; once you started CI by hand, `php bin/console intakt:lanes:handed-over <project> <change>` puts the head back in the queue. No notice tells you yet (planned with the other hand-overs, T67) (see [A missed CI start](../architecture/lanes.md#a-missed-ci-start)).
@@ -994,7 +997,7 @@ The controller's class counts in the letter case the class itself declares, whic
 
 When a service or class of that name exists too, the route must also fit that class, because the web front controller may not declare the function and then serves the route from the service or class.
 
-The gate drops at most one leading `\` from a name, because it requires the canonical spelling. Routes whose controller resolves to another vendor's class or function are skipped, unless the route names that class through a PHP class alias under `Intakt\` or has a numeric name such as `123` or `0`. There are five findings:
+The gate drops at most one leading `\` from a name, because it requires the canonical spelling. Routes whose controller resolves to another vendor's class or function are skipped by the controller checks (not by the replacement check below), unless the route names that class through a PHP class alias under `Intakt\` or has a numeric name such as `123` or `0`. There are five findings:
 
 - `Route "<name>" is served by <controller>, so it must be named "<expected>" (<module>_<use_case>)`: rename the route to the expected name, or move the controller into the `UseCase/<Name>/` folder the name says. A second action of one controller gets its own use case folder and invokable controller;
 - `Route "<name>" has a numeric name`: a route whose name PHP keeps as an integer array key, such as `123`, `0` or `-1` (`0123` stays a string and is judged like any other name), is refused whatever serves it (or no controller at all), unless one of the other findings already names it. Unlike the others, this finding names only the route, not its controller. Give it a name with letters, `<module>_<use_case>` for an Intakt controller;
@@ -1006,11 +1009,15 @@ The gate builds the kernel in a new temporary cache folder on each run, so a war
 
 ## When `bin/check` reports a registration finding
 
-The `registration` gate checks that application code is registered with Symfony's attributes, not in YAML or PHP config. It boots your tree's console in the `prod` environment, in a temporary cache, and reads what Symfony resolved, never the config files. Only classes in the `Intakt\` namespace are judged; a vendor class set up in config is never a finding.
+The `registration` gate checks that application code is registered with Symfony's attributes, not in YAML or PHP config. It boots your tree's console in the `prod` environment, in a temporary cache, and reads what Symfony resolved, never the config files. Command checks and controller verification judge only classes in the `Intakt\` namespace, so they never refuse a vendor class set up in config; the replacement check below still refuses a route it serves.
 
-A route finding names the route and its controller class. Remove the route from config and declare `#[Route(name: '<name>')]` on the controller method. A controller named by service ID counts as its class.
+A controller verification finding names the route and its controller class. Remove the route from config and declare `#[Route(name: '<name>')]` on the controller method. A controller named by service ID counts as its class.
 
-A route that repeats an attribute route's name, path and method exactly passes. An attribute import with `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own.
+A config route under an attribute route's name replaces it, and the finding says `replaces an attribute route of the same name`, whatever the route repeats or changes, a vendor controller or a function included. This finding names only the route and appears only when no other finding names it.
+
+A route a loader of your own (one outside Symfony) returns under an attribute route's name gets it too. Remove the route, or give it a name of its own. Where the kernel already loads its routes while it boots, an exact repeat still passes.
+
+A class whose attribute routes a loader of your own loaded (also your own `AttributeClassLoader` subclass) fails with `were loaded past the attribute loaders the gate watches`: import it with `type: attribute` through Symfony's own loaders. An attribute import with `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own.
 
 A command finding names the service and its class. Either the class has no `#[AsCommand]`, or config tags it `console.command` with a command that is neither the attribute's name nor one of its aliases. Remove the tag from config and declare `#[AsCommand(name: '<name>')]` on the class; Symfony tags it itself.
 
@@ -1195,7 +1202,11 @@ A new PHPStan rule can be switched on before the code is clean: the violations i
 
 The `docs` gate keeps the documentation readable. A paragraph in `README.md` or under `docs/` may hold at most 80 words, and a page under `docs/user/` or `docs/guide/` at most 1500 words. A finding names the file, the line for a paragraph, and the limit, and says how to fix it: split the paragraph or page, or cut words.
 
-Paragraphs and pages that were already too long are listed in `ratchet/docs.json`, a list apart from the PHPStan ratchet lists above. It names its cleanup issue in a required `cleanup` key, such as `"cleanup": "#4053"`, and it may only shrink: a new entry, a higher count or another cleanup issue fails. Deleting the list fails; an empty list is valid.
+Paragraphs and pages that were already too long are listed under `ratchet/docs/`, a list apart from the PHPStan ratchet lists above: one JSON file per listed page, at the page's path plus `.json`, and `ratchet/docs/cleanup.json`, which names the cleanup issue, such as `{"cleanup": "#4053"}`.
+
+The list may only shrink: a new entry, a new file, a higher count or another cleanup issue fails, and a page with no entries left has its file deleted. Two changes that shorten different pages touch different files and do not conflict. Deleting the list fails; a list of only `cleanup.json` is valid. While the list is not yet split, the single file `ratchet/docs.json` is read the same way.
+
+Once `ratchet/docs/` holds a file, `ratchet/docs.json` is no longer read, and a change that deletes `ratchet/docs/` after the target branch split the list fails.
 
 A paragraph is listed by a hash of its text after each run of whitespace is collapsed to one space. Rewrapping its lines or changing its spacing keeps its allowance. Changing its words makes it new, so it must then meet the limit, and so does a second copy of a listed paragraph on the same page.
 
@@ -1405,7 +1416,10 @@ projects:
             tier: standard
             sensitive_paths: [config/**, src/**/Security/**]
             escalate_on: [failed-attempt, blocking-finding, stall]
+            split_lines: 700
 ```
+
+The same section holds `split_lines`, the split tier of [Sizing a new task](#sizing-a-new-task): a ready task estimated at that many changed lines or more is split before it is built. It is 700 by default, and must be a positive whole number: `0`, a negative number, a fraction or text such as `abc` or `'700'` stops Intakt from starting and names the key.
 
 A build that touches a sensitive path starts on the strong tier, whatever its label says. Otherwise, after an escalation review confirmed a recurring P1 on the change's latest head, the next build of that change runs on the strong tier; a rejected escalation changes nothing. Otherwise, after a listed setback (an earlier failed attempt, a blocking P1 finding or a stall) the build is raised to the strong tier; a rework after a round without a P1 stays on the cheaper tier. Otherwise a `model:<tier>` label (for example `model:strong`) sets the tier, and without either the build starts on `tier`. A `model:` value that names no tier, such as a model name, is ignored. The rules look only at the labels, the touched paths, the setback and the change's escalation outcome the loop passes, so a job can never choose its own model. A bad tier, an unknown setback, or sensitive paths or setbacks that are not a list, stop Intakt from starting and name the key.
 
@@ -1718,6 +1732,10 @@ The first file is the task's text, the second the `pull-request.md` the build wr
 
 Intakt can keep, for each AI account, the latest use of its five-hour and weekly windows as the AI company measured it, with the time the window resets and how old the reading is. A reading belongs to its account only: another account, of the same company or another one, never sees it. A reading whose reset time has already passed, or lies further ahead than the window is long, is not kept, and the previous reading stays. The table is created with `php bin/console doctrine:migrations:migrate`.
 
+For the weekly window Intakt also keeps the week's first reading, for a forecast of the week that is planned, not built yet. A reset more than an hour away from the earlier reading's starts a new week, and the earlier week's readings are dropped.
+
+The one-hour comparison is against the earlier reading that would become the week's first. A new reading without a reset time, or an earlier reading whose reset has already passed, also leaves no week's first reading.
+
 From these readings Intakt can decide whether one more call may start on an account:
 
 - No call starts while a window is at or above its ceiling. An old reading still counts until its window resets, since use only grows until then; once the reset time has passed, the reading no longer counts. A reading without a reset time stops counting once it is older than its window is long (five hours or a week).
@@ -1743,12 +1761,12 @@ Besides the ceilings, Intakt can hold work back in these ways (the tables are cr
 
 - **Cooldown of one account:** when the AI company answers that an account's usage limit is reached, that account gets no new call until the reset time the answer gave, even if that is days away. Other accounts, of the same company or another, keep working. An answer whose reset time has already passed, or lies more than a week ahead, cools nothing down.
 - **Budget back-off:** no new call starts on any account, but pull requests that are already approved still merge, since merging calls no model.
-- **Pause:** the same as a budget back-off: nothing new starts, approved pull requests still merge.
+- **Pause:** the same as a budget back-off: nothing new starts, approved pull requests still merge. A free build slot takes no task ([Running a build](#running-a-build)), and unlike a back-off it also keeps new review rounds and queued reviewers waiting. You place it with `intakt:pause` and lift it with `intakt:resume` ([Pausing and resuming](#pausing-and-resuming)).
 - **Failure back-off:** no new call starts on any account and nothing merges (once holds are checked, see below). Intakt starts it by itself for 15 minutes, and only for a fault no single item causes. Today these come from the pull requests Intakt watches: GitHub refuses Intakt's credentials (an answer of 401; a rate limit does not count), the disk is full, the lock store fails while a pull request is being locked or unlocked, two different pull requests fail with the same error within an hour, or handing a pull request over to the Maintainer itself fails. The log gets an error naming the reason.
-- **Drain:** nothing new starts and nothing merges, so work in progress can finish before an update.
+- **Drain:** nothing new starts and nothing merges, so work in progress can finish before an update. A free build slot takes no task, while the review lane goes on queuing pushed work.
 - **Watchdog halt:** while any card of the watchdog stands, the decision answers `halted` for every start and every merge, of every project ([Halting the project](#halting-the-project-and-clearing-your-card)). It does not end by itself: only you clear it.
 
-When several are in effect, the strictest wins: a watchdog halt, then drain, then failure back-off, then pause, then budget back-off, then an account's cooldown, then the ceilings. Each one except the watchdog halt ends by itself at the time it was given.
+When several are in effect, the strictest wins: a watchdog halt, then drain, then failure back-off, then pause, then budget back-off, then an account's cooldown, then the ceilings. Each one except the watchdog halt ends by itself at the time it was given (your pause also when you resume). A free build slot is the one exception to that order: a pause wins over a drain there, so its log line names `pause` when both are in effect.
 
 When no usage reading of an account has arrived for 3 hours, Intakt writes one warning to its log, for example `No usage of account claude_code.main has been read since 2026-11-02T08:00:00+00:00, so only one call at a time runs on it.` It writes it once for that outage, also with several workers; if writing the warning fails, Intakt tries again at the next decision; after a new reading, a later outage gets its own warning.
 
@@ -1756,7 +1774,13 @@ Intakt also records the outage as a notice, and the dashboard's Waiting on you p
 
 The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs are ([Notices on your phone](#notices-on-your-phone)).
 
-Nothing places a cooldown, a budget back-off, a pause or a drain yet: the AI company answers and the admin controls that place them come in later changes. Nothing checks a hold before a call or a merge yet either, the failure back-off and a watchdog halt included: only `intakt:budget:replay` (below) reads them. The replay reads the cards that stand on your install now, not the ones the scripted day had, so while a card stands every start and merge of the replay answers `halted`.
+Only you place a pause, with `intakt:pause` (below).
+
+Nothing places a cooldown, a budget back-off or a drain yet: the AI company answers and the controls that place them come in later changes.
+
+Nothing checks a hold before a call or a merge yet either, the failure back-off and a watchdog halt included: only `intakt:budget:replay` (below) reads them. The replay reads the cards that stand on your install now, not the ones the scripted day had, so while a card stands every start and merge of the replay answers `halted`.
+
+The exceptions are the build lane, which reads a pause or a drain to keep free slots free, and the review lane, which reads a pause: during one, no new review round opens and a queued reviewer waits, asking again every minute.
 
 To see what Intakt would decide over a day, write a script and replay it:
 
@@ -1776,6 +1800,25 @@ php bin/console intakt:budget:replay my-day.txt
 ```
 
 It prints each line with its outcome (`recorded`, `cooling-down`, `start` and so on), and the outage warnings where they happen. The steps are `read <account> <window> <percent> <reset>`, `limit <account> <reset>`, `hold <drain|failure-back-off|pause|budget-back-off> <until>`, `start <account> <calls running>`, `merge` and `rank <account> ...` (one account or more), which prints the accounts in the order a model call would try them and each left-out account with its cause and when it ends (`tests/Core/Budget/UseCase/ReplayDay/ranked-day.txt` is an example); the replay leaves out a model's pinned-provider cooldowns, so a real call can still wait where the replay ranks an account; an account is written as company and name, such as `claude_code.main`. The replay runs on your database and your ceilings with its own clock, starting at the first line, and undoes everything when it ends, so your install keeps nothing of it. A line it does not understand stops it with the reason. `tests/Core/Budget/UseCase/ReplayDay/scripted-day.txt` is a whole example day.
+
+### Pausing and resuming
+
+Pause the whole install until a time you choose:
+
+```bash
+php bin/console intakt:pause "+2 hours"
+php bin/console intakt:pause 2026-12-09T08:00
+```
+
+The end is required: a time in UTC (`Z`, `+00:00` and `UTC` are accepted, any other zone or offset is refused), or a span from now such as `+2 hours` or `tomorrow 08:00`. An end Intakt cannot read, one that is not ahead of now, or one after 9999-12-31 23:59:59 UTC is refused and nothing is paused. Pausing again sets the new end, also when it is sooner.
+
+While the pause holds, a free build slot takes no task, a slot that already holds one keeps it, no new review round opens and a queued reviewer waits, while approved pull requests still merge. The start decision (above) answers `paused` for every account, but nothing else asks it before a call yet, so the other model calls are not held back. The pause ends by itself at its end, or when you lift it:
+
+```bash
+php bin/console intakt:resume
+```
+
+It says whether a pause was lifted; with none in effect it changes nothing and still succeeds. Resume lifts only your pause, never a drain or a back-off. The pause is stored in the database, so it survives a restart and holds for every worker. It also shows in `intakt:budget:replay` at every step before its end.
 
 ## Summarizing a branch
 
@@ -1851,7 +1894,7 @@ Exit codes: `0` approve, `10` changes, `11` blocked (also a round with no outcom
 
 While the network is offline, the command starts no round: it prints `Nothing new starts while the start gate answers "offline"; try again once it allows starts.` and exits with `1`. Nothing is stored, so run it again once you are online. A start from the dashboard shows the same message.
 
-`--format=json` prints one JSON document instead of the text: `round_id`, `round`, `decision`, `exit_code`, `verdicts` (tier, decision and finding count per reviewer), `act_list`, `tokens`, `cost`, `reasons` and `kinds`. `cost` holds `usd`, the cost in US dollars or `null` when it is unknown, `unpriced`, the models without a price, and `price_date`, the day of your price list, or `null` when you gave none, when the cost is unknown, and for a round that made no model call.
+`--format=json` prints one JSON document instead of the text: `round_id`, `round`, `decision`, `exit_code`, `verdicts` (tier, decision, finding count and any `proof` per reviewer), `act_list`, `tokens`, `cost`, `reasons` and `kinds`. `cost` holds `usd`, the cost in US dollars or `null` when it is unknown, `unpriced`, the models without a price, and `price_date`, the day of your price list, or `null` when you gave none, when the cost is unknown, and for a round that made no model call.
 
 `kinds` gives the kind of the figures: `round`, `findings` (each verdict's finding count) and `calls` (`tokens.calls`) are `counted`, `tokens` (the other figures in `tokens`) is `measured`, `cost` is `estimated`.
 
@@ -1868,7 +1911,7 @@ The JSON also has `probes`: `unavailable` on an install with no container engine
 ```
 changes (round 1 counted)
 strong reviewer: changes, 2 findings counted
-standard reviewer: approve, 0 findings counted
+standard reviewer: approve (read the checkout), 0 findings counted
 probes: unavailable, no container engine is set, so reviews run inside Intakt with the read-only review tools
 act list: 2 findings counted
 F1 P1 src/Cart.php:42: the discount is applied twice
@@ -1890,6 +1933,12 @@ cost: 0.0567 USD estimated, prices of 2026-11-13
 - **A replay** ends the review as `blocked`, exit code `11`, with the line `reason: a replay never counts as a verdict: this round plays a recorded review back` (in the JSON, for a judged round, the same text first in `reasons`), whatever the reviewers decided, when the round was opened in a project stored as a replay (see [Recording a review for the demo](#recording-a-review-for-the-demo)). The verdicts and the act list are still listed.
 - **No outcome in time** ends the review as `blocked`, exit code `11`, when the round is neither judged nor failed in its judging at the command's upper wait (one hour for each reviewer plus one for the judge), whatever held it up. The line reads `reason: no outcome in time: the round did not end within 10800 seconds; if no worker runs, start one with "messenger:consume async", then review again` (the seconds are the upper wait of the panel; in the JSON, the same text first in `reasons`). The act list is empty; the verdicts the reviewers did give are still listed.
 - **A rate-limited sample review** ends the same way at once, without waiting for the judging, when the provider limited a reviewer of the sample project. The reason reads `no outcome in time: the provider limited a demo reviewer's calls, so the judging was not waited for`.
+- **The proof of an approval** follows the decision in parentheses when a check counted the reviewer's approval (or its changes of only P3 findings, which can count as one): `read the checkout` when the reviewer's own events show it read a file of the change, `cited the change` when its answer cited a line the change adds or removes. Which proof a reviewer gives depends on its kind:
+  - A `claude_code` reviewer in a review job, and a `claude_code` or `codex` reviewer inside Intakt (through the review server): `read the checkout`.
+  - A `codex` reviewer in a review job, which has no tool that reads a file: `cited the change`.
+  - An API-key reviewer reads the checkout through its own tools and no check counts its approval, so its line names no proof; neither does a verdict recorded before Intakt kept proofs.
+
+  The JSON names the proof as `proof` on the verdict's row (`checkout-read` or `change-cited`), and the review page shows the same words under the reviewer's face on the verdict card, beside its outcome in the round's Reviewers table and in the Now box.
 - **One line per reviewer** names its tier, its decision and how many findings it reported. A `reason:` line follows when a reviewer was blocked, with why: a reviewer that did not deliver a usable review (no provider left, a cut stream, a refused approval, a stopped worker) is named as blocked, for example `reason: correctness reviewer blocked, Every provider of the tier is out: anthropic for 300 s, openai for 300 s.` or `reason: correctness reviewer blocked, The reviewer had no tools to read the change ...`, and the review page shows **Blocked** with the same reason in its line in the Now box and its row in the round's Reviewers table. For a blocked verdict recorded by an older version of Intakt, which did not keep the reason, the page says `Reason not recorded` instead. A reviewer that failed is named there in plain words, for example `reason: correctness reviewer failed, stopped at its output limit`, `reason: correctness reviewer failed, gave no approval without naming a finding`, or `reason: correctness reviewer failed, the model endpoint could not be reached`; the MCP `start_review` tool gives the same reasons. It counts as a blocked vote, so a failed reviewer never turns a two-reviewer panel into a one-reviewer approval.
 - **A reviewer that answers `blocked` with findings asks for changes.** Reviewers are asked for `approve` or `changes` only, and a problem that must stop the change is a P1 finding. When a reviewer still answers `blocked` and names at least one finding, Intakt records its verdict as `changes` with those findings: its line here reads `changes`, and on the review page its line in the Now box and its row in the round's Reviewers table read **Changes requested**, and the quorum policy counts it as any `changes` answer (see the decision above). Only the live log shows the model's own word, `blocked`. A `blocked` with no finding is asked once more as below, and the blocked verdicts Intakt gives itself (a stopped reviewer, a cut stream, a refused approval, a reviewer without tools) stay `blocked`. What keeps a verdict `blocked` is that Intakt gave it, not the finding's id: a reviewer whose answer (`approve`, `changes` or `blocked`, also on a diff Intakt had to cut) names a finding like one of Intakt's (for example `no-tools`) gave an answer that could not be read, so it is asked once more and then fails, as below.
 - **The act list** holds every P1 and P2 finding that passed the quote check (see [Sorting findings with the judge](#sorting-findings-with-the-judge); the judge cannot remove one) and the P3 findings the judge marked to fix now. Each line has the finding's id (`F1`, ...; the same problem keeps its id in every later round), its severity (`P1` must be fixed, `P2` should be, `P3` is a small remark), the file and line, and the text.
@@ -2367,6 +2416,8 @@ A CI run counts when it names this pull request, or when it names none and is no
 
 The review is the latest one the loop published for that head: a newer verdict still waiting to be published changes nothing yet.
 
+Separately from that exact-head test, Intakt can count a change's completed review cycles from its stored review history: every published review of the loop that asked for changes with a comment, on any pushed head of the change. A review still open or waiting to be published, an approval and a withdrawal count none. The count does not yet decide whether a rework runs: the run limit above still does.
+
 It prints `rework accepted: run <n> of 3`, then the input line and the steps below, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `nothing_to_rework` or `run_limit_reached`, and exits with 1 for a refusal.
 
 After an accepted decision it assembles the builder's input and prints `rework input assembled: <n> findings in the act list, <n> other reviews, <n> failed checks`; add `-v` to print the prompt the builder receives, as plain text with control characters shown as escapes such as `\x07`.
@@ -2403,11 +2454,23 @@ When the forge cannot be read, the pull request closed or got another head while
 
 ## Sizing a new task
 
-`php bin/console intakt:build:size <project> <issue number>` reads one open issue and asks a model once (twice for the small-pool split below), with no tools, whether the task is ready (it states an observable result, an acceptance condition and a single outcome) and how big the change is: `small`, `medium`, `large`, or `split` for a task that is too big for one build. Only an issue intake would take is sized: it carries the project's eligibility label, applied by an account with write access, it does not carry the `idea` label, and its author and last editor have write access; any other issue fails the command before a call, and so does one whose labels or body changed while it was read.
+`php bin/console intakt:build:size <project> <issue number>` reads one open issue and asks a model once (twice for a split at the project's split tier, below), with no tools, whether the task is ready (it states an observable result, an acceptance condition and a single outcome) and how big the change is: `small`, `medium`, `large`, or `split` for a task that is too big for one build.
+
+Only an issue intake would take is sized: it carries the project's eligibility label, applied by an account with write access, it does not carry the `idea` label, and its author and last editor have write access; any other issue fails the command before a call, and so does one whose labels or body changed while it was read.
 
 The answer is checked by plain code and recorded as a `task_sized` event with the outcome, the missing items, the size and the estimated lines, except for a task that is split (below), which records `task_split_planned` and `task_split` instead. A task that is not ready is parked with one question that names what is missing, and the same question is posted once as a comment on the issue. Before posting, the command reads the issue's comments: when the comment for this title and body is already there (the forge stored it but answered an earlier run as failed), it posts no second one, and when the comments cannot be read it posts nothing and fails. A task that is ready is recorded, and the readiness question of its latest sizing, if there is one, is removed. An answer that is not a valid verdict parks nothing and records the outcome `invalid`. The call's tokens are recorded against the task. A task whose latest verdict (ready or parked) is on the same title and body is not sized again, and costs no call; when that verdict parked it, the run only makes sure the comment is on the issue, so a run that failed after parking (the comment was not stored, or stored but answered as failed) is finished by running the command again. An edited one is sized again, also when the edit restores a text that was sized before. Two cases differ: a task with a split plan is never sized again, edited or not, and a task recorded as ready with size `split` before splitting existed is sized once more on the same text (both below). A second run while one is running fails at once. The command prints `outcome ready`, `outcome parked`, `outcome invalid`, `outcome split` or `outcome already_sized`; see [Task sizing](../architecture/task-sizing.md).
 
-A ready task of size `split` is split into the two to four parts the answer lists, each one line with a title of at most 256 characters, `done-when`, `verify`, `files` and `depends on`; an answer whose parts are not in that form splits nothing and records `invalid`. With at most one enabled AI account, a ready task (not a part) estimated at 400 changed lines or more is split too, whatever its size: the command asks the model once more for its parts, and when that answer gives none, the task is recorded as ready and kept whole, never parked. A split records no `task_sized` event: the plan is recorded as a `task_split_planned` event before any part exists, and a `task_split` event records the part numbers at the end. Each part is filed as an issue with the original's labels, a hidden part marker and a `Waits for #n` line for each earlier part it depends on (filing needs the installation's `issues:write` permission, see [Forge contract](../architecture/forge-contract.md#filing-split-parts)). The original stays open as their umbrella, with one comment naming its parts, and closes once every part is closed ([Closing finished umbrellas](#closing-finished-umbrellas)). Once its plan is recorded, the queue never picks the umbrella for a build: `intakt:queue:show` lists it as held, `split into parts, which are built in its place`, and lists its parts like any other task. `intakt:build:task` refuses a named umbrella at its first step with `issue <n> of project "<project>" is split into parts, which are built in its place` and runs no other step ([Building one task](#building-one-task)).
+A ready task of size `split` is split into the two to four parts the answer lists, each one line with a title of at most 256 characters, `done-when`, `verify`, `files` and `depends on`; an answer whose parts are not in that form splits nothing and records `invalid`.
+
+A ready task (not a part) estimated at the project's split tier or more is split too, whatever its size: the command asks the model once more for its parts, and when that answer gives none, the task is recorded as ready and kept whole, never parked.
+
+The tier is 700 changed lines unless the project sets `build.split_lines` ([Which tier a build starts on](#which-tier-a-build-starts-on)); with at most one enabled AI account it is 400, or the project's own tier when that is lower.
+
+A split records no `task_sized` event: the plan is recorded as a `task_split_planned` event before any part exists, and a `task_split` event records the part numbers at the end. Each part is filed as an issue with the original's labels, a hidden part marker and a `Waits for #n` line for each earlier part it depends on (filing needs the installation's `issues:write` permission, see [Forge contract](../architecture/forge-contract.md#filing-split-parts)).
+
+The original stays open as their umbrella, with one comment naming its parts, and closes once every part is closed ([Closing finished umbrellas](#closing-finished-umbrellas)). Once its plan is recorded, the queue never picks the umbrella for a build: `intakt:queue:show` lists it as held, `split into parts, which are built in its place`, and lists its parts like any other task.
+
+`intakt:build:task` refuses a named umbrella at its first step with `issue <n> of project "<project>" is split into parts, which are built in its place` and runs no other step ([Building one task](#building-one-task)).
 
 When a run stops halfway, run the command again: it finishes from the plan without asking the model, and finds a part that GitHub created but answered as failed by its marker, so no part is filed twice. The original must still be an issue intake would take for that run. A plan on record that cannot be read, or that names another issue, fails the command and files nothing. A task is split only once: editing the umbrella does not size it again. A part is never split again: a part sized `split` is kept whole and recorded as ready, also after an edit removes its hidden marker, because the ledger keeps the number of each part as it is filed, also while the split is unfinished. A part's number counts only in the repository it was filed in: after the project is pointed at another repository, the issue with that number there is not a part. Whenever a part's number was not recorded (GitHub created the part but its answer was lost, or the ledger refused the number), the hidden marker is its only identifier, until a later run of the command finds the part by it and records its number. A task recorded as ready with size `split` before splitting existed is sized once more on its next run and split.
 
@@ -2450,6 +2513,8 @@ So for now `intakt.build.slots` does not change a build job's check: the job's C
 The same number is how many build slots the build lane has. `php bin/console intakt:lanes:fill <project>` only queues messages, one per slot for each project with a weekly share above 0 (it refuses a project that is not configured).
 
 A queue worker (`messenger:consume async`) gives each free slot to an urgent task first, otherwise to the next task the work source picks for the project furthest behind its share, with the same write-access check before the pick; two tasks that rework one pull request count as one branch, and no two slots take the same branch ([The build lane](../architecture/lanes.md#build-slots)).
+
+While a pause or a drain is in effect, a queue worker gives no free slot a task, an urgent one included, asks no project for work and logs `A build slot stays free while a hold stops new builds.` with the slot and the hold (`pause` when both are in effect). A slot that already holds a task keeps it until its build ends ([Pause and drain in the fill](../architecture/lanes.md#pause-and-drain-in-the-fill)).
 
 When a task's build cannot start for a reason of its own, `php bin/console intakt:lanes:release <project> <task> <reason>` gives its slot back: a queue worker parks the task, keeps the reason with it, and lets the slot take the next task of the order; a parked task is not picked again for now. The command refuses a project that is not configured, an empty reason and a task that holds no slot.
 

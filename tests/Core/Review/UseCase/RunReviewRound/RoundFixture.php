@@ -36,7 +36,7 @@ use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
-use Intakt\Core\Review\Contract\RoundJudged;
+use Intakt\Core\Review\Contract\RoundDecided;
 use Intakt\Core\Review\Contract\RoundVerdicts;
 use Intakt\Core\Review\Contract\SampleChange;
 use Intakt\Core\Review\Contract\VerdictIdentity;
@@ -100,6 +100,7 @@ use Intakt\Plugin\Vendor\Contract\EscalationReviews;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
+use Intakt\Tests\Core\Budget\HoldsInMemory;
 use Intakt\Tests\Core\Review\RecordedRoundUpdates;
 use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1\QueuedEscalations;
@@ -146,6 +147,8 @@ final readonly class RoundFixture
     public EventDispatcher $events;
     public RecordedRoundUpdates $updates;
     public FlippableOutageStatus $network;
+    // Shared by every guard the fixture builds, so a hold a test places reaches each worker's start gate.
+    public HoldsInMemory $holds;
     private LockFactory $locks;
     private Ledger $ledger;
     private SerializerInterface $serializer;
@@ -175,10 +178,11 @@ final readonly class RoundFixture
         $this->events = new EventDispatcher();
         $this->updates = new RecordedRoundUpdates();
         $this->network = new FlippableOutageStatus();
+        $this->holds = new HoldsInMemory($this->clock);
         $this->locks = new LockFactory(new InMemoryStore());
         $registry = $container->get('doctrine');
         $this->ledger = new DoctrineLedger($registry, $this->clock);
-        $this->events->addListener(RoundJudged::class, new PublishJudgedRound($this->liveProgress($this->entities)));
+        $this->events->addListener(RoundDecided::class, new PublishJudgedRound($this->liveProgress($this->entities)));
 
         EmptyDatabase::rowsIn($container);
     }
@@ -326,7 +330,7 @@ final readonly class RoundFixture
     // Over the injected start gate when a test gives one, else the fixture's network, so a test turns it offline between two steps; built anew each time, as each worker builds its own.
     public function guard(): StartGuard
     {
-        return GuardOverTheNetwork::of($this->startGate ?? $this->network, $this->clock);
+        return GuardOverTheNetwork::of($this->startGate ?? $this->network, $this->clock, $this->holds);
     }
 
     // A test that stops here has a worker killed right after it took the reviewer, because that is the row a kill leaves behind.

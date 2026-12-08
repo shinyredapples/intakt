@@ -259,7 +259,7 @@ return static function (ContainerConfigurator $container): void {
     $projectBranchCleanups = new Processor()->processConfiguration(new BranchCleanupConfiguration(), [['projects' => $keyedByName($branchCleanups)]])['projects'];
     // A project without a build section routes by the defaults, so every configured project has rules.
     $builds = array_replace(array_fill_keys(array_keys($projects), []), $builds);
-    /** @var array<string, array{build: array{tier: string, sensitive_paths: list<string>, escalate_on: list<string>}}> $projectBuilds */
+    /** @var array<string, array{build: array{tier: string, sensitive_paths: list<string>, escalate_on: list<string>, split_lines: int}}> $projectBuilds */
     $projectBuilds = new Processor()->processConfiguration(new BuildRoutingConfiguration(), [['projects' => $keyedByName($builds)]])['projects'];
     $catalog = new ProjectModelCatalog($projects);
     $modelCatalog = static fn (Provider $provider): array => ['models' => $catalog->models($provider)];
@@ -436,7 +436,9 @@ return static function (ContainerConfigurator $container): void {
     $container->parameters()->set(ReviewServices::PROJECT_FILE, $projectsFile);
     $container->parameters()->set(ReviewServices::SIZE_LIMITS, $projectSizeLimits);
     $container->parameters()->set(ReviewServices::JOB_IMAGES, ReviewJobConfiguration::imagesOf($projectReviewJobs));
-    $container->parameters()->set(BuildServices::ROUTING, array_map(static fn (array $project): array => $project['build'], $projectBuilds));
+    // The split tier goes to sizing on its own, because routing reads only the tier, the sensitive paths and the setbacks.
+    $container->parameters()->set(BuildServices::ROUTING, array_map(static fn (array $project): array => array_diff_key($project['build'], ['split_lines' => true]), $projectBuilds));
+    $container->parameters()->set(BuildServices::SPLIT_LINES, array_map(static fn (array $project): int => $project['build']['split_lines'], $projectBuilds));
     $container->parameters()->set(LanesServices::WEEKLY_SHARES, $projectWeeklyShares);
     $container->parameters()->set(LanesServices::HEADS_IN_FLIGHT, $projectHeadsInFlight);
     $container->parameters()->set(WatcherServices::PROJECTS, $projectWatches);

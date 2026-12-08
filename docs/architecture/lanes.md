@@ -6,17 +6,21 @@ Each task in the build lane is a `lane_task` row moved by the Workflow state mac
 
 A queue worker asks those projects for their next task and gives a free slot to an urgent task first, otherwise to the project furthest behind its share in builds started this week, never two slots on one branch. A slot is given out only when a project has eligible work and, for a new task, room under its in-flight limit. `intakt:lanes:release` parks a task that cannot start and lets its slot take the next task.
 
-Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. A fill leaves its slot free while the heads with finished, green CI in the review lane fill the review cap (`intakt.lanes.review_cap`, 2 by default).
+Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. A fill leaves its slot free while the heads with finished, green CI in the review lane fill the review cap (`intakt.lanes.review_cap`, 2 by default), and while a pause or a drain is in effect (a pause named first); a slot already holding a task keeps it.
 
 A project's new tasks wait while its open pull requests reach its in-flight limit (`heads_in_flight`, its build slots when unset, 0 for off); reworks and merges of main still start. Expiring room may lift the limit for a fresh build, but the room is not measured yet (#4539), so today the limit always holds.
 
-The review lane keeps pushed heads in a queue, one per change; a head whose CI is pending stays there and holds nothing. The watcher queues each pushed head. An admission step takes heads under one lane lock (finished CI first, a head pending for 30 minutes by age); a head with no CI run for 10 minutes has its pull request read once, nudged once, then handed to the Maintainer. Nothing calls the step yet ([The review lane's queue](#the-review-lanes-queue)).
+The review lane keeps pushed heads in a queue, one per change; a head whose CI is pending stays there and holds nothing. The watcher queues each pushed head.
+
+An admission step chooses heads under one lane lock (finished CI first, a head pending for 30 minutes by age) and leaves them queued, so a round start that never commits leaves them for the next turn; a head with no CI run for 10 minutes has its pull request read once, nudged once, then handed to the Maintainer. Nothing calls the step yet ([The review lane's queue](#the-review-lanes-queue)).
 
 The `Core/Lanes` module holds the state machine of a task in the build lane (plan T56, issue #4166, part 1 of #1568) and the two admission rules of the build lane: the review cap (issue #2573) and the limit on all heads in flight (issue #2574).
 
 The build slots on Messenger are built (plan T56, issue #4167, part 2 of #1568), and so are the release of a slot whose task cannot start and the recovery of a killed consumer (issue #4168, part 3 of #1568), urgent work first in the fill (issue #4297), and the fill waiting while the review cap is full (issue #4497, part 1 of #1570).
 
-The fill holds new tasks at the in-flight limit (issue #4460, part 2 of #4417, [In-flight limit](#in-flight-limit)), and lets expiring room lift it (issue #4544, part 3 of #4417). The `urgent` exception to the review cap is built (issue #4547, part 1 of #4498). Pause and drain are not built yet. The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
+The fill holds new tasks at the in-flight limit (issue #4460, part 2 of #4417, [In-flight limit](#in-flight-limit)), and lets expiring room lift it (issue #4544, part 3 of #4417).
+
+The `urgent` exception to the review cap is built (issue #4547, part 1 of #4498), and so are pause and drain in the fill (issue #4499, part 3 of #1570, [Pause and drain in the fill](#pause-and-drain-in-the-fill)); the owner places a pause with `intakt:pause` (issue #4637, part of T69), and nothing places a drain yet. The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
 
 ## The task's state machine
 
@@ -47,7 +51,9 @@ It refuses a project that is not configured (`intakt.watcher.projects`) without 
 
 A fill that finds its slot taken asks no project, so the extra fills ask nothing once the slot is taken; while the slot stays empty, each of them repeats every project's lookup, up to N squared work-source calls for N projects with a share.
 
-`FillBuildSlotHandler` ignores a slot number below 1 or above the count and opens slot 1's row (the admission lock, below) and the slot's own. Each walk over the projects starts only while the slot is free and the review cap does not refuse every build ([below](#the-review-cap-in-the-fill)). It orders the projects with a share above 0 by `ShareStanding` over `BuildStarts::thisWeek()` ([Weekly shares](#weekly-shares-and-the-build-start-ledger)) and asks each for its first pick, `WorkSource::nextWork(project, free, passedOver)` (`UseCase\FillBuildSlot\Walk`).
+`FillBuildSlotHandler` ignores a slot number below 1 or above the count and opens slot 1's row (the admission lock, below) and the slot's own. Each walk over the projects starts only while the slot is free, no pause or drain is in effect ([below](#pause-and-drain-in-the-fill)) and the review cap does not refuse every build ([below](#the-review-cap-in-the-fill)).
+
+It orders the projects with a share above 0 by `ShareStanding` over `BuildStarts::thisWeek()` ([Weekly shares](#weekly-shares-and-the-build-start-ledger)) and asks each for its first pick, `WorkSource::nextWork(project, free, passedOver)` (`UseCase\FillBuildSlot\Walk`).
 
 Past a full review cap it asks each for its first urgent pick ([below](#the-review-cap-in-the-fill)).
 
@@ -87,7 +93,7 @@ It also covers urgent work before the share order, a high priority task in the s
 
 Its week tests are the midnight crossing in `testAStartIsChargedToTheWeekWhoseStandingAdmittedItWhenTheClockCrossesMidnight` and the week turning during the only slot's pick in `testTheOnlySlotTakesTheTaskOfTheNewWeeksLeaderWhenTheWeekTurnsDuringThePick`.
 
-`FillBuildSlotOnTwoConnectionsTest` runs two slots and two projects on two connections to one SQLite file, in forced order: the urgent task takes the first slot and the share order the second, and an urgent claim outranked by the other connection's urgent start takes the other urgent project.
+`FillBuildSlotOnTwoConnectionsTest` runs two slots and two projects on two connections to one SQLite file, in forced order: the urgent task takes the first slot and the share order the second, and an urgent claim outranked by the other connection's urgent start takes the other urgent project. Its hold cases are listed under [Tests](#tests).
 
 `FillBuildSlotLockOrderTest` records the handler's statements: in the claim transaction the admission lock comes before the claim on PostgreSQL, MySQL and MariaDB (CI `persistence`), and on SQLite, where the lock writes nothing, the claim is the transaction's first statement.
 
@@ -101,13 +107,31 @@ PostgreSQL waits for the admission lock without limit by default. With a `lock_t
 
 `QueueOrder` holds it, with the kinds from `KindsOfReworks` (a merge of main is a head GitHub answers `"mergeable": false` for, [Work intake](work-intake.md)); `QueueOrderTest` forces each order, and `ShowQueueOnTheContainerTest` shows and picks it on recorded forge answers. Not built yet: effective priority (aging), the class order and the critical path, so within one priority and kind the waiting tasks and the number decide.
 
+## Pause and drain in the fill
+
+Built in issue #4499 (part 3 of #1570). `UseCase\FillBuildSlot\BuildHolds` reads the install-wide holds through the Budget module's `Holds::sharedInEffect()` and keeps only `pause` and `drain`. A back-off is left to the call a build makes, not to the slot.
+
+**Where the pause comes from.** `intakt:pause <until>` writes the owner's pause to Budget's `budget_owner_hold` table and `intakt:resume` deletes it (issue #4637, [Measured use](measured-use.md#cooldowns-shared-holds-and-outage-notices)). `sharedInEffect()` reads that table beside the appended `budget_shared_hold` on every call, so each of the reads below sees a pause or a resume committed before it, with no change in Lanes.
+
+**Pause wins over drain.** Both stop admission the same way; `BuildHolds` names `pause` when both are in effect, whichever was placed first, as the reference loop does. The start guard keeps its own order (drain first, because a drain also stops merges).
+
+**Two checks, as for the cap.** Each walk reads the holds first, after the slot is found free: a hold (`BuildHolds::contendersUnlessHeld()`, with `BuildsHeld` thrown by `stopIfHeld()` before each lookup, the urgent search's listing read and picks past a full review cap included) leaves the slot free, asks no work source, urgent work included, and logs one `info` line, `A build slot stays free while a hold stops new builds.`, with the slot and the hold.
+
+The walk reads the holds again before each project's lookup, and before a new pick after a lost claim, so a hold committed while a project was asked stops the next lookup: the walk ends with the same line and no claim.
+
+The claim reads the holds again inside its transaction, right after the claim and beside the review cap, whose refusal it goes before (`BuildHolds::refusal()`). A hold found there is `Claim::OnHold`: the transaction rolls back (no slot, no task move, no mark, no `build_start` row) and the next walk reads the hold, logs it and ends the fill.
+
+On SQLite the claim holds the write lock by then, so a hold committed after the walk's check is seen, and one placed later waits for the commit. A hold that lands after a claim committed counts as placed after that start: the slot keeps its task until its build ends.
+
+On a row-locking database the hold writer does not wait for the admission lock. A claim that read the holds before a hold committed counts as a start made before it and keeps its slot; a claim whose read comes after the commit sees the hold and refuses, because each statement sees the rows committed before it starts. The review lane reads no hold, so it goes on during a drain.
+
 ## The review cap in the fill
 
 Built in issue #4497 (part 1 of #1570); the urgent exception in issue #4547. `UseCase\FillBuildSlot\ReviewCapAdmission` reads `ReviewLaneHeads::waits()` and asks `Domain\ReviewCap` whether it admits a build. The cap is the container parameter `intakt.lanes.review_cap` (`LanesServices::REVIEW_CAP`, set in `config/services.yaml`); a value below 1 stops the fill with `ReviewCapMustBePositive`.
 
 The count is install-wide, because the reviewers review every project's heads. A queued head whose CI a look found finished and green (`ci_finished_at` set, emptied when a later look finds it red) is `ForReviewer` and holds the cap; any other queued head is `ForCi` and does not.
 
-Heads in review are not counted yet: the lane's admission step (`AdmitToReviewLane`, below) removes the rows of the heads it takes through `takeAllForReview()`, nothing calls that step yet (#4475), and a head it takes no longer counts toward the cap (part 2 of #4454).
+Heads in review are not counted yet: the lane's admission step (`AdmitToReviewLane`, below) leaves a chosen head queued until `takeAdmitted()` removes it in its round start's transaction, and nothing calls that step or the take yet (#4475).
 
 The default of 2 is a builder's choice, since the design sets no number: one head in review beside one queued keeps a reviewer busy without letting built work go stale. Today, with heads in review not counted, two queued heads with finished, green CI fill it, while any number of queued heads still waiting for CI do not.
 
@@ -161,7 +185,7 @@ With a work source whose `queue()` is incomplete, the same file covers an urgent
 
 With a complete `queue()`, an urgent task behind two normal tasks starts after two picks in all.
 
-`UrgentWorkTest` covers a walk within the cap or with an urgent pick that reads nothing more, a complete listing passing over every normal task with one more pick, and the incomplete-listing search stopping at an urgent pick, a task offered again and no task.
+`UrgentWorkTest` covers a walk within the cap or with an urgent pick that reads nothing more, a complete listing passing over every normal task with one more pick, and the incomplete-listing search stopping at an urgent pick, a task offered again and no task. A pause or a drain placed during the first pick, while the listing is read or during a further pick stops the search with `BuildsHeld` before the next read.
 
 ## Weekly shares and the build-start ledger
 
@@ -253,7 +277,7 @@ A refused append is logged. With the limit above 0 it holds new tasks, logged as
 
 **The lift.** At the limit a fresh build may still start on the pool's expiring room (issue #4544, decision 3 of the [budget design](../design/05-architecture/06-budget-and-model-planner.md)). `Contract\ExpiringRoom::typicalBuilds()` answers the room in typical builds, or null when unknown.
 
-The wired `Infrastructure\UnmeasuredExpiringRoom` always answers null, because the room is not measured yet (#4539 replaces it), so today the limit always holds.
+The wired `Infrastructure\UnmeasuredExpiringRoom` always answers null, because the room is not measured yet (#4539 replaces it), so today the limit always holds. Budget already stores each build's share of its account's week and answers its median per account ([Weekly build shares](measured-use.md#weekly-build-shares)), but nothing records shares or reads that median yet.
 
 `Domain\ExpiringRoomLift` admits a fresh build while the room is above one typical build for each fresh build started past the limit and still running, plus one; null never admits. Builds started below the limit, reworks, merges of main and open pull requests above the limit spend no room.
 
@@ -291,7 +315,13 @@ The in-flight limit, in forced order on SQLite (`tests/Core/Lanes/UseCase/FillBu
 
 The expiring room tests are listed under T56 in `docs/plan.md`.
 
-The same file shows that a pull request opened while a later project is counted holds the earlier project's new task.
+Pause and drain, on SQLite: `tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotOnHoldTest.php` (a pause or a drain leaves a free slot free without asking for work; a drain leaves slot 2 free while slot 1 keeps the task it took before; a pause wins over a drain placed before or after it; an ended hold admits again; a hold placed during the first project's lookup, or during the lookup before a lost claim, leaves one lookup and no start).
+
+The same file covers the owner's pause (`intakt:pause`): it leaves a free slot free until it is lifted, and lapses at its end.
+
+In forced order on two connections, `FillBuildSlotOnTwoConnectionsTest.php`: a hold, or the owner's pause, committed after an urgent pick leaves no claim and no start, and a pause placed while a claim holds the write lock leaves that slot occupied. `WatchPullRequestsHandlerTest::testAGreenHeadQueuesItsRoundWhileADrainStopsNewBuilds` shows the review lane going on.
+
+`FillBuildSlotAtTheHeadsInFlightLimitTest.php` also shows that a pull request opened while a later project is counted holds the earlier project's new task.
 
 The lift, in the same file: room 1.5 at the limit starts a new task and records it, room 1.0 or none known does not; with three open pull requests, a limit of 2 and no build past it, 1.5 admits one fresh build and a second needs room above 2; builds below the limit, reworks and released slots spend no room.
 
@@ -305,7 +335,7 @@ The rules and the machine: `tests/Core/Lanes/Domain/ReviewCapTest.php`, `tests/C
 
 ## The review lane's queue
 
-Built in issue #4478 (part 1 of #4454); the watcher queues pushed heads since issue #4565 (part 1 of #4475). Nothing calls the admission step yet (part 2 of #4475), so nothing looks at a queued head's CI or takes it: the watcher still starts rounds on its own green check, and the fill reads the queue only for the [review cap](#the-review-cap-in-the-fill).
+Built in issue #4478 (part 1 of #4454); the watcher queues pushed heads since issue #4565 (part 1 of #4475). Nothing calls the admission step yet (part 2 of #4475), so nothing looks at a queued head's CI or chooses it: the watcher still starts rounds on its own green check, and the fill reads the queue only for the [review cap](#the-review-cap-in-the-fill).
 
 **The queue.** `Domain\ReviewLaneHead` is one row of `review_lane_head` (migration `Version20261206110000`): a UUID, the project, the change (`change_id`), the head's commit, `look_again_at`, the nullable `pending_since` and `ci_finished_at` (the times in UTC), and the integers `looks` (default 0) and nullable `ci_mark_look` (`ci_finished_at`, `looks` and `ci_mark_look` from migration `Version20261206120000`), with one row per project and change (a unique index). The nullable times `no_runs_since`, `ci_read_at`, `ci_nudged_at` and `handed_over_at` of a [missed CI start](#a-missed-ci-start), and the integer `run_seen_look` (default 0), come from migration `Version20261207120000`.
 
@@ -360,17 +390,37 @@ Both outcomes pass the look's number, so a red look that started earlier and wri
 
 Free slots left over go to `Pending` heads whose `pending_since` is at least 30 minutes before `now`, oldest first, so a slow pipeline is not starved. `Failed`, `NoRuns` and `Unread` heads are never taken, whatever their times: a red head keeps an earlier `pending_since`, and a head with no CI run never ages in: it takes the [missed CI start](#a-missed-ci-start) path instead.
 
-**Admitting heads to review.** Built in issue #4523 (part 2 of #4479). `UseCase\AdmitToReviewLane\AdmitToReviewLane` runs one turn of the lane with the caller's number of free review slots and returns the heads it took. It reads the heads whose `look_again_at` has come (`ReviewLaneHeads::due(now)`, earliest first), looks at each with `LookAtQueuedHead`, and asks `ReviewAdmission::take()` which to take. No lock is held up to here.
+**Admitting heads to review.** Built in issue #4523 (part 2 of #4479). `UseCase\AdmitToReviewLane\AdmitToReviewLane` runs one turn of the lane with the caller's number of free review slots and returns the heads it chose as `Domain\AdmittedHead` values (the head, the look it was chosen on and the due time the choice wrote); since issue #4594 (part 1 of #4586) it leaves them queued.
 
-Only when heads were chosen does it ask for the lane lock (Symfony Lock, `AdmitToReviewLane::LANE_LOCK`) without waiting. Held, it calls `takeAllForReview()` with the turn's `Domain\ReviewLaneChoice`: the chosen heads, in order every other eligible head as a backup, and every pending head that was not chosen. It runs in one transaction, so a failing removal or postponement puts back the heads removed before it.
+It reads the heads whose `look_again_at` has come (`ReviewLaneHeads::due(now)`, earliest first), looks at each with `LookAtQueuedHead`, and asks `ReviewAdmission::take()` which to take. No lock is held up to here.
 
-A head is removed only while it is not handed over and still holds the CI it was chosen on: a finished head must still have `ci_finished_at` (a newer red look empties it), a pending one must have the `ci_mark_look` it was read with. A head another turn took, a push replaced or a newer look changed is left out of the result, and the next backups that still hold fill the slots it leaves.
+Only when heads were chosen does it ask for the lane lock (Symfony Lock, `AdmitToReviewLane::LANE_LOCK`) without waiting. Held, it calls `chooseAllForReview()` with the turn's `Domain\ReviewLaneChoice`: the chosen heads, in order every other eligible head as a backup, and every pending head that was not chosen.
 
-After the removals, in the same transaction, the pending heads that were not taken are postponed, so a pending backup that fills a slot is never written to first; then it releases the lock. Busy, it takes nothing and writes nothing for the chosen heads, so they stay due for the next turn.
+It reads each candidate again and keeps it only while it is still queued under the same id, not handed over and still holds the CI it was chosen on: a finished head must still have `ci_finished_at` (a newer red look empties it), a pending one must have the `ci_mark_look` it was read with. 
 
-Every head the look found `Pending` that the lane did not choose and did not take gets `look_again_at` set 60 seconds after `now`: under the lock after the take, or without the lock when nothing was chosen or the lock was busy. The write (`lookAgainAtWhileUnmarked()`) applies only while no look has marked the head's CI since it was read, so an older pending look never hides a head a newer look found finished or red.
+A head a push replaced, a hand-over or a newer look changed is left out of the result, and the next backups that still hold fill the slots it leaves, up to the first choice's count.
 
-A chosen head keeps its time whether or not the lock was free, and no other outcome moves the time. The free slots come from the caller (#4475); the step keeps no slot count of its own.
+The choice removes no head: it stays queued with its `look_again_at`, so it is due again on the next turn and a round start that is deferred or fails before it commits loses nothing.
+
+**Taking an admitted head.** Built in issue #4595 (part 2 of #4586). `ReviewLaneHeads::takeAdmitted(AdmittedHead)` deletes the head's row; the caller hands it to `StartedRounds::takingAfterStart()`. That runs it inside the round start's transaction, only when the start queued a new round, and after both DBAL and the driver still confirm the transaction. A start the stored round suppresses (a stale round that still owes its queued line) takes nothing, so the head stays queued and waiting.
+
+So the head leaves the queue only when its round commits, and a start that committed past DBAL leaves the head due. A deferred start, or one that fails before its commit, rolls the delete back and the same entry, with its id and times, is due for the next turn.
+
+The take refuses with `Domain\AdmittedHeadTakenOutsideRoundTransaction`, deleting nothing, unless DBAL counts a transaction and the driver's own connection is PDO and confirms one (`PDO::inTransaction()`): a delete in autocommit would remove the head although its round start fails.
+
+The delete uses the guard of the choice (one home, `eligibility()`): the same id, not handed over, the CI the head was chosen on, and the due time the choice wrote. An admission whose entry a push replaced, a hand-over holds, a newer look found red, or a later turn chose again deletes nothing and returns false, and the caller must not start the round.
+
+Then, in one transaction, the pending heads that were not chosen are postponed, all or none, so a pending backup that fills a slot is never postponed.
+
+The choosing write is guarded: it re-checks the head's CI, so a head a newer look found red is never chosen, and it requires the `look_again_at` the turn read, so a stale choice is refused: a second choice from an old read, or one from a read a postponement already moved, matches no row and the backups fill its slot.
+
+A successful choice moves `look_again_at` one second back (still due, only its order among due heads changes), so a turn that read the head before the choice cannot postpone it. The CI mark is not touched, so a look in flight still records its result (`ReviewLaneHeadsChosenPendingOverlapTest`). Then it releases the lock.
+
+Busy, it chooses nothing and writes nothing for the chosen heads, so they stay due for the next turn.
+
+Every head the look found `Pending` that the lane did not choose gets `look_again_at` set 60 seconds after `now`: under the lock after the choice, or without the lock when nothing was chosen or the lock was busy. The write (`lookAgainAtWhileUnmarked()`) applies only while no look has marked the head's CI since it was read and its due time is unchanged, so an older pending look never hides a head a newer look found finished or red.
+
+A busy lock leaves a chosen head's due time unchanged; a free one moves it one second back, and no other outcome moves the time. The free slots come from the caller (#4475); the step keeps no slot count of its own.
 
 ### A missed CI start
 
@@ -396,7 +446,7 @@ The open pull request then gets `CiStartNudges::nudge()` (on GitHub a close and 
 
 **Hand over once.** `handOver(entry, look, at)` sets `handed_over_at` only while it is empty and `looks` still equals the look's number, so a later look that may have seen the run start decides instead. In the same transaction (`atomically()`, which commits only when the hand-over and its record both succeed) it appends `ci_start_handed_over` (project, change, head, `cause`: `nothing_started`, `merged`, `closed-unmerged` or `unread`; [Ledger](ledger.md)).
 
-A record the ledger refuses is logged and rolls the write back, and so does an exception, so the head is never out of the queue without its record and the next look hands it over. A handed-over head leaves `due()` and `waits()`, and `takeForReview()` and `takeAllForReview()` no longer remove it, also for a turn that read it before. A new head for the change replaces it with empty times.
+A record the ledger refuses is logged and rolls the write back, and so does an exception, so the head is never out of the queue without its record and the next look hands it over. A handed-over head leaves `due()` and `waits()`, `takeForReview()` and `takeAdmitted()` no longer remove it and `chooseAllForReview()` no longer chooses it, also for a turn that read it before. A new head for the change replaces it with empty times.
 
 **Concurrent turns.** The step holds no lock; each write is one conditional statement, and its guard is what keeps two turns apart.
 
@@ -418,7 +468,7 @@ Also there: still no run 10 minutes after the nudge hands over once (also for a 
 
 A failed read is read again next look, at 29:59 too, and handed over as `unread` at 30 minutes; a failed nudge still counts.
 
-Also there: a refused record is handed over next look; an exception before the record leaves the head due; the install's Doctrine ledger commits with the hand-over; a handed-over head is not taken for review from an earlier read.
+Also there: a refused record is handed over next look; an exception before the record leaves the head due; the install's Doctrine ledger commits with the hand-over; a handed-over head is not chosen for review from an earlier read.
 
 Also there, by forced order: two turns that read the head before either wrote read and nudge once; an older look whose read a newer `Pending` look overtook neither hands over nor reads and nudges.
 
@@ -440,8 +490,11 @@ Tests, on SQLite:
 - `tests/Core/Lanes/Domain/ReviewAdmissionTest.php` (looks folded from recorded GitHub answers, a controlled clock, no database): a finished head goes before a pending one, a head pending for 30 minutes is admitted and one pending for 29 minutes or without `pending_since` is not, a finished head taken first leaves no second free slot idle, no more heads than free slots, finished and aged heads oldest first.
 - Also in `ReviewAdmissionTest.php`: a failed head pending long ago, a head without runs 30 minutes later, a head without runs whose `pending_since` lies 30 minutes back and an unread head are not taken.
 - `tests/Core/Lanes/UseCase/LookAtQueuedHead/ReviewMarkOrderTest.php`: with a clock that never moves, an older red read written after the newer green one keeps the head in the cap, for a re-run that keeps its creation time and run number, a later run start, a re-run with the same start, and two reads that both include a later check.
-- `tests/Core/Lanes/UseCase/AdmitToReviewLane/AdmitToReviewLaneTest.php` (recorded GitHub answers, a controlled clock): a finished head is taken before an older pending one, a head pending for 30 minutes is admitted and leaves the queue while one pending for 29 minutes stays with a later look-again time, a finished head taken first leaves no second free slot idle, a taken pending head gets no look-again time, a head not due is not looked at, no free slot takes nothing.
-- Also in `AdmitToReviewLaneTest.php`: with the lane lock held by the test, the chosen head stays queued and due, and the next turn takes it, while a pending head left over gets its look-again time; a pending backup that fills a stale choice's slot is never postponed first. `ReviewLaneHeadsTest.php`: `due()` gives only the heads whose time has come, earliest first.
+- `tests/Core/Lanes/UseCase/AdmitToReviewLane/AdmitToReviewLaneTest.php` (recorded GitHub answers, a controlled clock): a finished head is chosen before an older pending one and stays queued, and is chosen again on the next turn; a head pending for 30 minutes is chosen, stays due and is chosen again, while one pending for 29 minutes stays with a later look-again time; two free slots take a finished and an aged pending head, both stay queued; one left over is postponed; no free slot chooses nothing.
+- Also in `AdmitToReviewLaneTest.php`: with the lane lock held by the test, the chosen head stays queued and due, and the next turn chooses it; a pending backup that fills a stale choice's slot is never postponed and stays due; a postponement forced to fail (a SQLite trigger) puts back the one before it and leaves the chosen head due.
+- Also in `AdmitToReviewLaneTest.php`, through the watcher's `StartedRounds::startOnce()`: a start the gate defers (`testADeferredRoundStartLeavesTheSameHeadDueAndARetryTakesItWithOneStoredRound`) or a round record forced to fail after the take (`testARoundStartThatFailsAfterTheTakeBeforeItCommitsPutsTheSameHeadBackForARetry`, a SQLite trigger) leaves the same entry due and no round; the retry takes it and stores one round. An admission whose CI a newer look found red, whose entry a push replaced, or that a later turn overtook takes nothing.
+- `tests/Core/Lanes/Infrastructure/ReviewLaneLostTransactionTest.php`: the take is refused when PDO ended the transaction DBAL still counts (no round stored, the head still queued); a start that committed past DBAL leaves the head due; a start suppressed by a stale round that still owes its queued line takes nothing (`testTheHeadStaysQueuedWhileItsStaleRoundStillOwesItsQueuedLine`); the take is refused when the driver cannot confirm a transaction (`testTheTakeIsRefusedWhenTheDriverCannotConfirmATransaction`, a native connection that is not PDO), and outside any transaction.
+- `ReviewLaneHeadsTest.php`: `due()` gives only the heads whose time has come, earliest first.
 - `tests/Core/Lanes/UseCase/QueuePushedHead/QueuePushedHeadTest.php`: a pushed head is queued due at the clock's now, a later push replaces it due at its own time, and a head the store cannot write is logged as an error and fails the caller, and `WatchPullRequestsHandlerTest::testTheNextTickQueuesTheLatestHeadAgainAfterTheReviewLaneCouldNotTakeIt` shows the next tick queuing it again.
 - `tests/Core/Watcher/UseCase/WatchPullRequests/WatchPullRequestsHandlerTest.php` (recorded CI, a `MockClock`, through the watcher's tick): a pushed head with pending CI, after one admission turn with one free slot, stays queued with a look-again time 60 seconds on, starts no round and leaves the lane lock free; a later head of the change replaces the queued one; a listing that moved without a new head, or did not change, queues nothing.
 - The same file's queue tests: `testTheNextTickQueuesTheLatestHeadAfterAnInterruptionBetweenTheListingAndTheQueueWrite` (interruption before the write),

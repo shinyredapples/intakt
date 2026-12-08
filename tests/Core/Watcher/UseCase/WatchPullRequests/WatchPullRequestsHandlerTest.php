@@ -24,6 +24,7 @@ use Intakt\Core\Budget\Infrastructure\DoctrineInstallWideFailures;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
+use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\PushedHead;
@@ -635,6 +636,18 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         self::assertCount(1, $this->commands->started);
         self::assertSame(0, $this->entities->getRepository(PendingHead::class)->count([]));
+    }
+
+    // A drain stops new builds only, so the review lane goes on with the heads already pushed.
+    public function testAGreenHeadQueuesItsRoundWhileADrainStopsNewBuilds(): void
+    {
+        new DoctrineHolds($this->entities, $this->clock)->hold(SharedHold::Drain, $this->clock->now()->modify('+1 hour'));
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertCount(1, $this->commands->started);
+        self::assertSame([LedgerEventKind::RoundQueued], $this->ledger->kinds());
     }
 
     public function testAGreenHeadStartsExactlyOneRoundOnTheHeadWhoseCiWasRead(): void
@@ -2058,7 +2071,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
     // Run by the test after the tick, because the tick does not call the admission step yet (part 2 of #4475).
     /**
-     * @return list<ReviewLaneHead>
+     * @return list<AdmittedHead>
      */
     private function admitToTheReviewLane(): array
     {

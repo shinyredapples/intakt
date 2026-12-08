@@ -23,8 +23,6 @@ use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\ReviewServerAccesses;
 use Intakt\Core\Review\Contract\VerdictParser;
-use Intakt\Core\Review\Infrastructure\JudgeAgent;
-use Intakt\Core\Review\Infrastructure\JudgePrompt;
 use Intakt\Core\Review\Infrastructure\LiveProgress;
 use Intakt\Core\Review\Infrastructure\ReviewerAgent;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
@@ -33,6 +31,8 @@ use Intakt\Core\Review\Infrastructure\ReviewerStopping;
 use Intakt\Core\Review\Infrastructure\ReviewerToolboxFactory;
 use Intakt\Core\Review\Infrastructure\StopRequests;
 use Intakt\Core\Review\Infrastructure\StreamingFallbacks;
+use Intakt\Core\Review\Infrastructure\VerdictStepAgent;
+use Intakt\Core\Review\Infrastructure\VerdictStepPrompt;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\ReviewChange;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
@@ -158,7 +158,7 @@ final class ScriptedRound
         $tiers = new TierPlatform($resolver, $platforms, $this->cooldowns, new NullLogger(), new NativeClock());
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), self::PARALLEL_CALLS);
         $usage = new UsageLedger($this->fixture->ledger(), $this->fixture->clock, new NullLogger(), StoredSerializerFactory::create());
-        $vendor = new SymfonyAiVendor($tiers, $resolver, $this->reviewer(), new JudgeAgent(new JudgePrompt(new Fence())), $usage, $limit, $this->fixture->clock, $this->container->get(ReviewServerAccesses::class));
+        $vendor = new SymfonyAiVendor($tiers, $resolver, $this->reviewer(), new VerdictStepAgent(new VerdictStepPrompt(new Fence())), $usage, $limit, $this->fixture->clock, $this->container->get(ReviewServerAccesses::class));
 
         return new AccountLimitedVendor($vendor, $resolver, $tiers);
     }

@@ -538,6 +538,11 @@ M7 holds T39, T47 to T69, T75 to T80, T82, T89, T90, T92 to T97, T102, T103 and 
   - two projects at their limits with room 1.5 start only one (`testTwoProjectsAtTheirLimitsShareThePoolsRoomSoOnOneAndAHalfOnlyOneStarts`);
   - only fresh builds past the limit still running spend room (`testWithNoBuildRunningPastTheLimitRoomOfOneAndAHalfAdmitsOneFreshBuildButNotASecond`, `testASecondFreshBuildPastTheLimitStartsOnlyOnRoomAboveTwo`, `testABuildStartedBelowTheLimitSpendsNoExpiringRoom`, `testAReworkStartedAtTheLimitSpendsNoExpiringRoom`, `testAFreshBuildPastTheLimitStopsSpendingTheRoomOnceItsSlotIsReleased`);
   - a refused count record with no older count holds whatever the room, also below the limit (`testACountWhoseRecordIsRefusedWithNoOlderCountHoldsTheNewTaskWhateverTheRoom`, `testBelowTheLimitACountWhoseRecordIsRefusedWithNoOlderCountHoldsTheNewTask`; below the limit an older count lets it start, `testBelowTheLimitACountWhoseRecordIsRefusedStartsTheNewTaskOnAnOlderCount`), and so does a full review cap (`testAFullReviewCapHoldsANewTaskThatExpiringRoomWouldLetPastTheLimit`).
+- **Acceptance (issue #4499):** forced-order tests for pause and drain in the fill, on SQLite:
+  - a pause or a drain leaves a free slot free without asking for work, and an ended one admits again (`FillBuildSlotOnHoldTest::testAHeldInstallLeavesAFreeSlotFreeWithoutAskingForWork`, `testAFreeSlotTakesItsTaskOnceTheHoldHasEnded`);
+  - a drain leaves slot 2 free while slot 1 keeps the task it took before (`testADrainLeavesTheFreeSlotFreeAndTheSlotAssignedBeforeItKeepsItsTask`), and the review lane goes on (`WatchPullRequestsHandlerTest::testAGreenHeadQueuesItsRoundWhileADrainStopsNewBuilds`);
+  - a pause wins over a drain placed before or after it (`testAPauseWinsOverADrainWhicheverWasPlacedFirst`);
+  - on two connections, a hold committed after an urgent pick leaves no claim and no start, and a pause placed while a claim holds the write lock leaves that slot occupied (`FillBuildSlotOnTwoConnectionsTest::testAHoldCommittedAfterThePickOfAnUrgentTaskLeavesNoClaimAndNoStart`, `testAPausePlacedWhileAClaimHoldsTheWriteLockLeavesTheClaimedSlotOccupied`).
 - **Evidence:** the ledger of two parallel builds on the test repository.
 - **Waits for:** T47, T49, T53. **Size:** L. **Labels:** `class:core`, `priority:high`, `plan:required`.
 
@@ -641,6 +646,7 @@ M7 holds T39, T47 to T69, T75 to T80, T82, T89, T90, T92 to T97, T102, T103 and 
 - **Description:** Console commands for pause and resume, drain and undrain, `drain --wait -- <command>` for deploys (waits until idle, runs the command, undrains), and a ceiling override with an expiry; a drain older than two hours is an owner notice.
 - **Reference:** `test_lanes.py` (drain cases), `test_override.py` (an override ends the budget back-off it lifts and keeps a crash back-off).
 - **Acceptance:** each case above.
+- **Acceptance (issue #4637, pause and resume):** a persisted pause refuses new model starts and review rounds and lets approved merges through the start decision until `intakt:resume` lifts it (`OwnerPauseCommandsTest`, `PausedReviewStartTest`); it leaves a free build slot free until lifted or lapsed (`FillBuildSlotOnHoldTest::testAnOwnerPauseLeavesAFreeSlotFreeUntilTheOwnerLiftsIt`, `testAnOwnerPauseLapsesAtItsEnd`), also when committed after an urgent pick (`FillBuildSlotOnTwoConnectionsTest::testAnOwnerPauseCommittedAfterThePickOfAnUrgentTaskLeavesNoClaimAndNoStart`); resume keeps a timed hold (`OwnerHoldsTest`).
 - **Evidence:** a drained deploy of a new image.
 - **Waits for:** T56, T40. **Size:** M. **Labels:** `class:feature`, `priority:normal`.
 

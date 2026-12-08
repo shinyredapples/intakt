@@ -96,7 +96,9 @@ What costs the most is **repeating work**: a task built three times because it w
 
 ## The smallest setup
 
-With one account, a second reviewer from another company is not possible, and a second review of every change by the same company would double the review cost in the same time window. So Intakt starts with one Developer and one reviewer. Only changes to protected files, security-relevant changes and large changes get a second review, by another model of the same company; other changes get one, because there is no second company to ask. It also splits big tasks earlier, because redoing a big change is where the money goes. This is planned, not built yet. Setup details are in [setting up Intakt](setting-up-intakt.md#the-smallest-setup).
+With one account, a second reviewer from another company is not possible, and a second review of every change by the same company would double the review cost. So Intakt starts with one Developer and one reviewer. Only protected files, security-relevant and large changes get a second review, by another model of the same company. This review setup is planned, not built yet. Setup details are in [setting up Intakt](setting-up-intakt.md#the-smallest-setup).
+
+Intakt also splits big tasks earlier, from 400 changed lines instead of 700, because redoing a big change is where the money goes.
 
 To grow, add an account; Intakt picks it up on its own at the next start, and you can raise the build slots further (see the table below). A second account of another company also lets the second reviewer come back.
 

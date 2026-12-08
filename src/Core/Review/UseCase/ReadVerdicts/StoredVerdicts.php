@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\ReadVerdicts;
 
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\Verdict;
@@ -23,9 +24,12 @@ final readonly class StoredVerdicts
     }
 
     /**
+     * @param array<string, ApprovalProof> $proofs
+     *
      * @return list<PanelVerdict>
      */
-    public function of(ReviewRound $round): array
+    // The proofs come by reviewer id from the ledger, because a stored verdict holds the reviewer's answer and no proof.
+    public function of(ReviewRound $round, array $proofs = []): array
     {
         $verdicts = [];
 
@@ -33,7 +37,7 @@ final readonly class StoredVerdicts
             $verdict = $this->ofReviewer($reviewer);
 
             if ($verdict instanceof Verdict) {
-                $verdicts[] = new PanelVerdict($reviewer->tier(), $verdict, ReviewLane::ofRole($reviewer->roleName()));
+                $verdicts[] = new PanelVerdict($reviewer->tier(), $verdict, ReviewLane::ofRole($reviewer->roleName()), $proofs[$reviewer->id()->toRfc4122()] ?? null);
             }
         }
 
