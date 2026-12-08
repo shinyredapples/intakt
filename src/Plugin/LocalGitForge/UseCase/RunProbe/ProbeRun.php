@@ -9,7 +9,6 @@ use Intakt\Core\Review\Contract\ProbeOutcome;
 use Intakt\Core\Review\Contract\ProbeState;
 use Intakt\Core\Review\Contract\RunProbe;
 use Intakt\Plugin\Forge\Contract\CommitId;
-use Intakt\Plugin\Forge\Contract\FileNotFoundAtHead;
 use Intakt\Plugin\LocalGitForge\Infrastructure\CommitSnapshots;
 use Intakt\Plugin\LocalGitForge\Infrastructure\InstallEnd;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
@@ -24,6 +23,8 @@ final readonly class ProbeRun
     private const array HARNESS = ['bin/instance', 'bin/probe'];
 
     private const array INSTALL_FILES = ['composer.json', 'composer.lock'];
+
+    private const array REGULAR_FILE_MODES = ['100644', '100755'];
 
     // Hidden like the booting install's home, because its folder holds its own credentials (its environment files) and its database.
     private const string INSTALL_FOLDER = __DIR__.'/../../../../..';
@@ -98,21 +99,26 @@ final readonly class ProbeRun
         return $files;
     }
 
-    // Main's install only when the commit carries main's manifest and lock file byte for byte, because a head that edits either can fail an install that main's own would pass; a lock file missing at both counts as the same only beside the same manifest, which both files are compared for. By blob id, because the content read of a binary file names only its size; a file that is a link at either commit counts as the head's own, because its blob is the path it points to, which stays the same while the file there changes.
+    // Main's install only when the commit carries main's manifest and lock file byte for byte, because a head that edits either can fail an install that main's own would pass; a lock file missing at both counts as the same only beside the same manifest, which both files are compared for. By blob id, because the content read of a binary file names only its size.
     private function installsAsMain(LocalGitForge $forge, RunProbe $run): bool
     {
-        return array_all(self::INSTALL_FILES, fn (string $path): bool => !$forge->holdsSymbolicLinkAt($run->at->commit, $path)
-            && !$forge->holdsSymbolicLinkAt($run->harness, $path)
-            && $this->blobAt($forge, $run->at->commit, $path) === $this->blobAt($forge, $run->harness, $path));
+        return array_all(self::INSTALL_FILES, fn (string $path): bool => $this->isMainsOwn($forge->entryAt($run->at->commit, $path), $forge->entryAt($run->harness, $path)));
     }
 
-    private function blobAt(LocalGitForge $forge, CommitId $commit, string $path): ?string
+    // Missing at both, or a regular file with the same blob at both. A link, a folder or a gitlink at either commit is the head's own, because a link's blob is only the path it points to, which stays the same while the file there changes, and a folder or a gitlink is no file the install could read as main's.
+    /**
+     * @param array{mode: string, id: string}|null $head
+     * @param array{mode: string, id: string}|null $harness
+     */
+    private function isMainsOwn(?array $head, ?array $harness): bool
     {
-        try {
-            return $forge->blobAt($commit, $path);
-        } catch (FileNotFoundAtHead) {
-            return null;
+        if (null === $head || null === $harness) {
+            return $head === $harness;
         }
+
+        return in_array($head['mode'], self::REGULAR_FILE_MODES, true)
+            && in_array($harness['mode'], self::REGULAR_FILE_MODES, true)
+            && $head['id'] === $harness['id'];
     }
 
     // The Git folder too, because a repository that is itself a worktree keeps its Git metadata outside its folder, which the commit's code could otherwise find by its path. The temp folder too, because it holds other reviews' snapshots and exports; this export and its scratch home lie inside it and are bound back after the hiding.

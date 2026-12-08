@@ -208,12 +208,21 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return array_any($entries, static fn (string $entry): bool => 1 === preg_match('/^100(?:644|755) blob [0-9a-f]+\t(.*)$/s', $entry, $match) && $match[1] === $path);
     }
 
-    // A symbolic link's blob holds only the path it points to, so two links with the same blob can still stand for different files.
-    public function holdsSymbolicLinkAt(CommitId $commit, string $path): bool
+    // The entry at the path, of any type (a file, a link, a folder or a gitlink), so a caller can tell a regular file from the rest by its mode.
+    /**
+     * @return array{mode: string, id: string}|null
+     */
+    public function entryAt(CommitId $commit, string $path): ?array
     {
         $entries = explode("\0", $this->read(['ls-tree', '-z', '--full-tree', $commit->hash, '--', $path]));
 
-        return array_any($entries, static fn (string $entry): bool => 1 === preg_match('/^120000 blob [0-9a-f]+\t(.*)$/s', $entry, $match) && $match[1] === $path);
+        foreach ($entries as $entry) {
+            if (1 === preg_match('/^(\d{6}) [a-z]+ ([0-9a-f]{40}|[0-9a-f]{64})\t(.*)$/s', $entry, $match) && $match[3] === $path) {
+                return ['mode' => $match[1], 'id' => $match[2]];
+            }
+        }
+
+        return null;
     }
 
     public function baseCommit(): CommitId

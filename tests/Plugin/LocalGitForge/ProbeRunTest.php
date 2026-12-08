@@ -337,6 +337,16 @@ final class ProbeRunTest extends TestCase
         self::assertSame(ProbeState::HeadLockFailed, $outcome->state);
     }
 
+    // A folder at the lock file's path is no lock file, so beside a harness without one it is the head's own, not the same missing lock.
+    public function testAHeadWithALockFileFolderIsTheHeadsOwnBesideAHarnessWithoutALockFile(): void
+    {
+        $head = $this->repository->commitFile('composer.lock/fixture', 'not a lock file');
+
+        $outcome = $this->probeAt($head, "<?php\n");
+
+        self::assertSame(ProbeState::HeadLockFailed, $outcome->state);
+    }
+
     // The commit's own .gitattributes must not change the export, because git archive would leave out an export-ignore file (the lock file the install is judged by) and rewrite an export-subst one.
     public function testTheExportKeepsEveryCommittedFileWithItsCommittedBytesWhateverItsAttributesSay(): void
     {
