@@ -124,13 +124,13 @@ A fence indented less than an item's content ends that item; a fence on a list m
 
 A list inside a block quote ends where the quote ends, while a list around the quote stays open past it when the quote's `>` is indented to the item's content; a quote indented less ends that item, also for the fences. Lists are kept per quote depth, so a quote reads none of the items open outside it. A line without the `>` right after quoted prose or a quoted item's text is lazy text of that paragraph, never indented code.
 
-A line opening with `<!--`, also right after one or more list markers (`- - <!--` opens it in the inner item), starts a comment block up to the line holding `-->`, and a `<!--` after that `-->` on the same line opens the next one: a fence in it opens no code block, and for the summary a list marker in it opens no item.
+A line opening with `<!--`, also right after one or more list markers (`- - <!--` opens it in the inner item), starts a comment block up to the line holding `-->`, searched from the `<!`, so `<!-->` and `<!--->` close on their own line: a fence in it opens no code block, and for the summary a list marker in it opens no item. The line after the `-->` is read as Markdown, so a `<!--` later on the closing line hides no fence.
 
 A comment block opened in a list item ends earlier, with the item, at a line indented less than the item's content.
 
 The summary (`MarkdownSummary`, read by `MarkdownSummaryReader`) holds the visible words of the "In short" section and whether it opens the page. Visible words leave out headings, code and HTML comments (`MarkdownComments`), also over several lines.
 
-A `<!--` left open hides the lines up to its `-->`, also when it opens after a list marker or on the line that closes another comment. One that opens after text hides nothing when a blank line comes before its `-->`.
+For the summary only, a `<!--` left open hides the lines up to its `-->`, also when it opens after a list marker or on the line that closes another comment. One that opens after text hides nothing when a blank line comes before its `-->`. A line of `===` or `---` right under a paragraph of the page makes that paragraph a heading: it adds no summary words, and when its level (1 for `===`, 2 for `---`) is the summary's or higher it ends the section.
 
 One that opens inside a quote or a list item stops hiding where the quote or the item ends (after `- - <!--`, where the inner item ends; after `- > <!--`, at the first line that leaves the item or lacks the `>`, also when the list itself sits in a quote, as in `> - > <!--`).
 
@@ -146,7 +146,7 @@ Tables count as words but not as paragraphs. A line framed by outer pipes is a t
 
 Only the page's own "In short" heading counts, not one inside a quote, a list item, a code block or a comment. A line that starts with `<!--` is never a heading, also with `## In short` after the comment. The heading may close with hashes after a space (`## In short ##`; `## In short###` is another heading). Only a heading of the page itself, of the same or a higher level, ends the "In short" section.
 
-The reader is not a full CommonMark parser. It does not handle fenced code inside a blockquote, or setext titles (a title underlined with `===` or `---`). Inside list items it handles plain prose, indented or fenced code, headings and HTML comments, and no other nested construct.
+The reader is not a full CommonMark parser. It does not handle fenced code inside a blockquote, or a setext "In short" heading or page title. Inside list items it handles plain prose, indented or fenced code, headings and HTML comments.
 
 It reads one quote inside an item, one item inside a quote, and an item opened inside such a quote on the item's line (`- > - text`), also on the lines after it. Four or more nested quotes and items carried to the next line are out of its scope (`- > - > text`), so a heading, comment or paragraph there may be read wrongly.
 
