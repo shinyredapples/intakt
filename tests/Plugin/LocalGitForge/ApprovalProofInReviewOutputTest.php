@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Plugin\LocalGitForge;
 
 use Closure;
+use JsonSchema\Validator;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
@@ -56,6 +57,8 @@ use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
 #[UsesClass(ChangeReview::class)]
 final class ApprovalProofInReviewOutputTest extends KernelTestCase
 {
+    private const string SCHEMA = __DIR__.'/../../../docs/user/review-output.schema.json';
+
     private RoundFixture $fixture;
 
     public function testAnApprovalThatReadTheCheckoutSaysSoInTheTextOutput(): void
@@ -85,6 +88,24 @@ final class ApprovalProofInReviewOutputTest extends KernelTestCase
 
         self::assertContains('standard reviewer: approve, 0 findings counted', $this->report()->asLines($review));
         self::assertSame([], $this->proofsInJson($review));
+    }
+
+    public function testTheJsonOutputWithBothProofsValidatesAgainstTheDocumentedSchema(): void
+    {
+        $json = $this->report()->asJson($this->reviewWith(ApprovalProof::CheckoutRead, ApprovalProof::ChangeCited));
+
+        self::assertSame([], $this->schemaErrors($json));
+    }
+
+    public function testTheSchemaRefusesAProofCodeItDoesNotName(): void
+    {
+        $document = json_decode($this->report()->asJson($this->reviewWith(ApprovalProof::CheckoutRead, null)), flags: JSON_THROW_ON_ERROR);
+        self::assertIsObject($document);
+        self::assertIsArray($document->verdicts);
+        self::assertIsObject($document->verdicts[0]);
+        $document->verdicts[0]->proof = 'the model said so';
+
+        self::assertNotSame([], $this->schemaErrors(json_encode($document, JSON_THROW_ON_ERROR)));
     }
 
     protected function setUp(): void
@@ -136,6 +157,18 @@ final class ApprovalProofInReviewOutputTest extends KernelTestCase
         }
 
         return $proofs;
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function schemaErrors(string $output): array
+    {
+        $validator = new Validator();
+        $document = json_decode($output, flags: JSON_THROW_ON_ERROR);
+        $validator->validate($document, json_decode((string) file_get_contents(self::SCHEMA)));
+
+        return array_values($validator->getErrors());
     }
 
     private function reviewChange(Closure $work, Vendor $tiers): ReviewChange

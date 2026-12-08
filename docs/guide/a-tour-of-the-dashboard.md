@@ -73,6 +73,8 @@ With the live connection down, a list still shows everything written down. A run
 
   One meerkat per reviewer is labelled with its model's AI lab (or the model's name when the lab is unknown; for a review from before Intakt recorded the model, the reviewer's tier, such as "Strong tier", with the tooltip "strong tier, model not recorded") and marked with a check (approved) or a cross (changes needed), or a dash and its status in words when it gave no verdict.
 
+  Under an approval Intakt checked, the face says how it knows the reviewer read the change: "read the checkout" (it opened files of the change) or "cited the change" (it named a line the change adds or removes). The Reviewers table and the Now box say the same beside the outcome.
+
   A line says whether they agree ("Both say changes needed", or "1 of 2 says ..." when only one gave a verdict) once at least one reviewer gave a verdict. A replayed round's card carries the **Replay** label. Under the card, the path of the change shows the passes so far and the step it is on now.
 
   With no round running, the things to fix stand in three groups, **Urgent**, **Should fix** and **Nice to have** (side by side on a wide screen, one under the other on a phone; a group with nothing in it says "None"), one row each: what it is in one sentence and where in the code.

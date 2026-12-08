@@ -87,6 +87,8 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   `ReviewerOutcome::$mode` is the `ReviewerForLoop\Contract\ProjectMode` of the `verdict_received` row. It is `Live` when `mode` is absent, unknown (the removed `shadow` included) or not a string. The review page shows every verdict without a mark.
 
+  `ReviewerOutcome::$proof` is the `ApprovalProof` of the `verdict_received` row, null when `proof` is absent (#3402). `proofInWords()` renders it for an answered reviewer only; the verdict card shows it under the reviewer's face, and `_reviewer_state_cell.html.twig` and `stream/_reviewer_outcome.html.twig` beside its outcome chip (see [Review flow](review-flow.md#the-proof-of-an-approval)).
+
   The first `judge_done` of a round whose marks are readable marks it judged. Its readable `findings` entries become `Domain/RoundFinding`s (an unreadable entry is left out). Each gets a `Domain/JudgeCall`: act, follow-up, or rejected or unmarked, by whether its id is under `act`, under `follow_ups` or neither. `JudgeCall::inWords()` renders it in plain words as listed further down.
 
   An entry's `merged` ids go to `RoundFinding::$merged`. Such an act list entry stands for findings reported at the same place, or nearby ones the Code reviewers' verdict step linked to it as having the same cause (see [Review flow](review-flow.md)). The findings it names get no card of their own, so the act list names each place and each cause once.
