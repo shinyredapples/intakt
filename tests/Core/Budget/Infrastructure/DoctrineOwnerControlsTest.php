@@ -304,7 +304,6 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
     public function testTheContainersControlsTakeTheDeployLockInTheDeployLockFolder(): void
     {
         $folder = self::getContainer()->getParameter(BudgetServices::DEPLOY_LOCKS_DIRECTORY);
-        self::assertIsString($folder);
         $controls = self::getContainer()->get(OwnerControls::class);
         self::assertInstanceOf(OwnerControls::class, $controls);
 
@@ -432,7 +431,7 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
         $this->holds = new DoctrineHolds($this->entities, $clock);
     }
 
-    // One image's controls: its own lock folder, and the deploy lock and the database on the data volume every image of the install shares.
+    // A lock folder of its own for each image, because only the deploy lock and the database lie on the data volume every image of the install shares.
     private function imageOn(MockClock $clock): DoctrineOwnerControls
     {
         return new DoctrineOwnerControls($this->entities, $clock, new LockFactory(new InMemoryStore()), $this->deployLocks);

@@ -71,7 +71,8 @@ final readonly class DeployProcesses
     private function markedProcesses(): array
     {
         $marked = [];
-        foreach (glob('/proc/[0-9]*/environ') ?: [] as $environ) {
+        $environs = glob('/proc/[0-9]*/environ');
+        foreach (false === $environs ? [] : $environs as $environ) {
             if (in_array(self::MARK.'='.$this->mark, explode("\0", $this->read($environ)), true)) {
                 $marked[] = (int) basename(dirname($environ));
             }
