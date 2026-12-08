@@ -167,7 +167,7 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
 
     public function testADeploysDrainClosesRoundsAndEndsByItselfAtItsExpiry(): void
     {
-        $_ = $this->controls->drainForDeploy($this->later('+2 hours'));
+        $this->controls->drainForDeploy($this->later('+2 hours'));
 
         self::assertSame([SharedHold::Drain], $this->holds->sharedInEffect());
         self::assertTrue($this->holds->closesRounds());
@@ -209,7 +209,7 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
 
     public function testUndrainLeavesADeploysDrainStanding(): void
     {
-        $_ = $this->controls->drainForDeploy($this->later('+2 hours'));
+        $this->controls->drainForDeploy($this->later('+2 hours'));
         $this->controls->undrain();
 
         self::assertTrue($this->holds->closesRounds());
@@ -217,7 +217,7 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
 
     public function testADeploysDrainIsNotTheOwnersSoTheirDrainStillStarts(): void
     {
-        $_ = $this->controls->drainForDeploy($this->later('+2 hours'));
+        $this->controls->drainForDeploy($this->later('+2 hours'));
 
         self::assertTrue($this->controls->drain());
     }
@@ -234,7 +234,7 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
         });
         $this->controls = new DoctrineOwnerControls($this->entities, $this->clock, new LockFactory($store));
 
-        $_ = $this->controls->drainForDeploy($this->later('+2 hours'));
+        $this->controls->drainForDeploy($this->later('+2 hours'));
 
         self::assertSame([[BudgetServices::ADMISSION_LOCK, 0], [BudgetServices::ADMISSION_LOCK, 1]], $seen);
     }
