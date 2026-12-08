@@ -19,6 +19,8 @@ final readonly class BuildClaimedTask implements CommandMessage
         public int $slot,
         // Null for a fresh build, because only a rework has a branch already: the head branch of its open pull request.
         public ?string $pullRequestBranch,
+        // The number of that pull request, null for a fresh build, so a claimed rework is decided and built the way intakt:build:rework builds it.
+        public ?int $pullRequest,
         // When the claim committed, so a copy of this message tells its own claim from a later claim of the same task in the same slot.
         public DateTimeImmutable $claimedAt,
     ) {

@@ -6,6 +6,8 @@ namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Build\Contract\BuildServices;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRequest;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRun;
 use Intakt\Core\Lanes\Contract\HeldClaims;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Review\Contract\ReviewServices;
@@ -34,6 +36,7 @@ final readonly class BuildClaimedTaskHandler
         private LoggerInterface $logger,
         private HeldClaims $claims,
         private FinishedClaims $finished,
+        private ReworkRun $reworks,
     ) {
     }
 
@@ -114,10 +117,45 @@ final readonly class BuildClaimedTaskHandler
         return sprintf('%s/slot-%d-issue-%d-%s', $this->clones, $claimed->slot, $claimed->issue, bin2hex(random_bytes(6)));
     }
 
+    // A claim with a pull request is a rework of it, decided, counted and built on its branch exactly as intakt:build:rework does, because a fresh run's admission refuses a pull request this install opened. A refused rework builds nothing and says why in the log.
+    /**
+     * @throws BuildStepNotRecorded
+     * @throws PushRemoteRefused
+     */
+    private function build(BuildClaimedTask $claimed, BuildTaskRequest $request): void
+    {
+        if (null === $claimed->pullRequest) {
+            (void) $this->buildTask->run($request);
+
+            return;
+        }
+
+        $context = ['issue' => $claimed->issue, 'project' => $claimed->project, 'slot' => $claimed->slot, 'pull_request' => $claimed->pullRequest];
+        $refusal = $this->reworks->refusalOfRemote($claimed->project, $request->remote);
+
+        if (null !== $refusal) {
+            $this->logger->warning('The rework of pull request {pull_request} (issue {issue} of project "{project}", slot {slot}) was not started: {refusal}', [...$context, 'refusal' => $refusal]);
+
+            return;
+        }
+
+        $end = $this->reworks->run(
+            new ReworkRequest($claimed->project, $claimed->pullRequest),
+            $request->remote,
+            $request->directory,
+            $request->image,
+            fn (string $line) => $this->logger->info('Rework of pull request {pull_request} (issue {issue} of project "{project}", slot {slot}): {line}', [...$context, 'line' => $line]),
+        );
+
+        if (null === $end->outcome) {
+            $this->logger->warning('The rework of pull request {pull_request} (issue {issue} of project "{project}", slot {slot}) built nothing; the lines before say why.', $context);
+        }
+    }
+
     private function run(BuildClaimedTask $claimed, BuildTaskRequest $request): void
     {
         try {
-            (void) $this->buildTask->run($request);
+            $this->build($claimed, $request);
         } catch (BuildStepNotRecorded|PushRemoteRefused $failure) {
             throw ClaimedTaskNotBuilt::stopped($claimed, $failure);
         } finally {

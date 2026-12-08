@@ -55,6 +55,7 @@ use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkInput;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkInputNotAssembled;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkNotDecided;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkPullRequestCommand;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRun;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkPullRequestInput;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRequest;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRuns;
@@ -1212,7 +1213,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $handOverLedger = $this->handOverLedger ?? $this->ledger;
         $current = new CurrentHandOver($handOverLedger);
         $handOver = new HandOverTask($handOverLedger, $this->labels, $this->comments, $this->locks, $this->repositories(), $current, new NewestBuildStep($handOverLedger), self::createStub(Notices::class));
-        $application->addCommand(new ReworkPullRequestCommand($decide, $input, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $build, new PushRemoteCheck($this->repositories()), $tasks, $handOver, new UnfinishedHandOvers($handOverLedger, $current), new NewestBuildStep($this->ledger)));
+        $application->addCommand(new ReworkPullRequestCommand(new ReworkRun($decide, $input, $build, new PushRemoteCheck($this->repositories()), $tasks, new NewestBuildStep($this->ledger)), new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $handOver, new UnfinishedHandOvers($handOverLedger, $current)));
         $tester = new CommandTester($application->find('intakt:build:rework'));
         $tester->execute(['project' => $project, 'number' => $number, ...$this->buildOptions], $options);
 
