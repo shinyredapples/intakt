@@ -11,8 +11,7 @@ use Symfony\Component\Routing\RouteCollection;
 
 final readonly class RegistrationGate implements RunsTheChangesCode
 {
-    // Because a PHP route file may declare a function or class, which a second load in one process would declare again, the classes attribute imports loaded are read in a run whose command loads no routes, so this hook's load is the only one; because the console's JSON turns an object into whatever it serializes to, a controller's type is judged here, on the value Symfony serves, without calling anything of it, and the answer carries route names alone.
-    // Because a config route under an attribute route's name replaces it whatever it repeats or changes, the AttributeClassLoader delegates are wrapped after the kernel's own untouched boot and record the route objects of each load, and a final route under a recorded name that is none of them is answered as a replacement; the objects are held until the end, so no discarded route's ID is reused, and an import that reaches no wrapped loader leaves its routes and its class unrecorded, so they count as configured; a router that boot already loaded, or one of another class, keeps the collection's own resources and answers no replacement.
+    // Because a PHP route file may declare a function or class, which a second load in one process would declare again, the classes attribute imports loaded are read in a run whose command loads no routes, so this hook's load is the only one; because the console's JSON turns an object into whatever it serializes to, a controller's type is judged here, on the value Symfony serves, without calling anything of it, and the answer carries route names alone; because a config route under an attribute route's name replaces it whatever it repeats or changes, the AttributeClassLoader delegates are wrapped after the kernel's own untouched boot and record the route objects of each load, and a final route under a recorded name that is none of them is answered as a replacement; the objects are held until the end, so no discarded route's ID is reused, and an import that reaches no wrapped loader leaves its routes and its class unrecorded, so they count as configured; a router that boot already loaded, or one of another class, keeps the collection's own resources and answers no replacement.
     private const string READ_IMPORTS = <<<'PHP'
         <?php
 
@@ -379,7 +378,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         $unnamed = $this->stringsIn($answer->unnamed ?? null);
         $replaced = $this->stringsIn($answer->replaced ?? null);
 
-        return null === $classes || null === $unnamed || null === $replaced ? 'the answer holds no list of imported classes, of routes that name no controller or of config routes that replace an attribute route' : ['classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'replaced' => $replaced];
+        return in_array(null, [$classes, $unnamed, $replaced], true) ? 'the answer holds no list of imported classes, of routes that name no controller or of config routes that replace an attribute route' : ['classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'replaced' => $replaced];
     }
 
     /**
