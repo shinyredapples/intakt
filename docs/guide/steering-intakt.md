@@ -93,7 +93,7 @@ An approval always names one exact version. If the change itself is pushed again
 
 ## Pausing and priorities across projects
 
-- **Pause** a project or the whole install from the dashboard's [admin area](a-tour-of-the-dashboard.md#pausing): running jobs finish, nothing new starts. Every pause ends at a time you choose, or when you resume.
+- **Pause** everything: `intakt:pause "+2 hours"` keeps free slots empty and new reviews waiting; approved work still merges. `intakt:resume` ends it early. Pausing one project, or from the [dashboard](a-tour-of-the-dashboard.md#pausing), is planned.
 - **Shares:** for now a share only decides which project gets a free build slot, counted in builds started this week; 0 keeps it out of build slots. Reviews and pausing open pull requests are not affected yet. The rest is planned ([several projects](several-projects.md)).
 
 ## Labels on a reviewed pull request

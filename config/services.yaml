@@ -18,6 +18,8 @@ parameters:
     !php/const Intakt\Core\Job\Contract\JobServices::DOCKER_SOCKET: /var/run/docker.sock
     # Built from docker/egress-proxy on the engine's host, because it is the per-job proxy every job with an allowlist goes through.
     !php/const Intakt\Core\Job\Contract\JobServices::EGRESS_PROXY_IMAGE: intakt-egress-proxy
+    # Built from docker/boot on the engine's host, because a project that names no review job image still boots its heads, and they boot nowhere but in a job.
+    !php/const Intakt\Core\Review\Contract\ReviewServices::BOOT_IMAGE: intakt-boot
     # The build slots that run at once on this host (at least 1); with more than one slot, max(2, processors / slots), at most 8, is a ceiling for the gates each builder's bin/check runs at once, handed over only when it is below what bin/check picks from the job's limits, which today's limits never allow (docs/reference/user-manual.md#running-a-build).
     !php/const Intakt\Core\Build\Contract\BuildServices::SLOTS: 1
     # The heads with finished, green CI waiting for a reviewer, across all projects, at which a build slot stays free (at least 1). 2 because the design sets no number and one head in review beside one queued keeps a single reviewer busy without letting built work go stale (docs/architecture/lanes.md#the-review-cap-in-the-fill).
