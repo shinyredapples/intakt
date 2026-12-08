@@ -222,7 +222,7 @@ final readonly class SizeTask
             return $this->splits->isPart($request) ? null : $verdict;
         }
 
-        if (!$this->threshold->forces($request->project, $verdict) ||$this->splits->isPart($request)) {
+        if (!$this->threshold->forces($request->project, $verdict) || $this->splits->isPart($request)) {
             return null;
         }
 

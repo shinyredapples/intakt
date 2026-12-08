@@ -240,7 +240,7 @@ final class SizingASampleTaskTest extends KernelTestCase
         $resolver = new ConfiguredTierResolver(['sample' => ['tiers' => ['standard' => ['provider' => 'anthropic', 'model' => 'middle']]]], []);
         $platform = MockPlatformFactory::createPlatform(static function () use (&$answers): string {
             return count($answers) > 1 ? array_shift($answers) : $answers[0];
-        },eventDispatcher: ScriptedReviewer::in(self::getContainer())->dispatcher);
+        }, eventDispatcher: ScriptedReviewer::in(self::getContainer())->dispatcher);
         $platforms = new ServiceLocator([Provider::Anthropic->value => static fn (): PlatformInterface => $platform]);
         $usage = new UsageLedger($fixture->kept, new MockClock('2026-11-28 12:00:00 UTC'), new NullLogger(), StoredSerializerFactory::create());
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 1);

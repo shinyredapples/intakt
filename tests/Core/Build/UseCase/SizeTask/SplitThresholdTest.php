@@ -282,7 +282,12 @@ final class SplitThresholdTest extends TestCase
      */
     private function fixtureWith(array $accounts, array $splitLines = []): SizingFixture
     {
-        return new SizingFixture(self::createStub(ManagerRegistry::class), new InMemoryLedger(), accounts: new ConfiguredAccounts($accounts), splitLines: $splitLines);
+        return new SizingFixture(
+            self::createStub(ManagerRegistry::class),
+            new InMemoryLedger(),
+            accounts: new ConfiguredAccounts($accounts),
+            splitLines: $splitLines,
+        );
     }
 
     private function large(int $lines): SizingVerdict
