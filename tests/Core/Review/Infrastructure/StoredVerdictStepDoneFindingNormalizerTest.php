@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
-use Intakt\Core\Review\Infrastructure\StoredVerdictStepDoneFindingNormalizer;
 use Intakt\Core\Review\Contract\FindingIds;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
+use Intakt\Core\Review\Infrastructure\StoredVerdictStepDoneFindingNormalizer;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;

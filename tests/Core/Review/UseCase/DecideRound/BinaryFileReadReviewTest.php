@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\DecideRound;
 
-use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
-use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\Checkout;
@@ -26,6 +24,8 @@ use Intakt\Core\Review\Infrastructure\ReviewerStopping;
 use Intakt\Core\Review\Infrastructure\ReviewerToolboxFactory;
 use Intakt\Core\Review\Infrastructure\StopRequests;
 use Intakt\Core\Review\Infrastructure\StreamingFallbacks;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Review\Contract\ScriptedReviewer;

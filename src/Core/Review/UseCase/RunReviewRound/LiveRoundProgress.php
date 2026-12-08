@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
-use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
 use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\RoundUpdates;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\StopRequests;
+use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Uid\Uuid;
 

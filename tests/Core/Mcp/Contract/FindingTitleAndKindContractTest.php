@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Mcp\Contract;
 
-use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
-use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\DecidedFinding;
@@ -17,7 +15,9 @@ use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Kernel;
+use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;

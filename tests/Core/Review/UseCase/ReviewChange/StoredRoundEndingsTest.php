@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\ReviewChange;
 
-use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
-use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
-use Intakt\Core\Review\Contract\VerdictStepFailed;
 use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -17,7 +14,10 @@ use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\RoundEnding;
 use Intakt\Core\Review\Contract\RoundEndingLookup;
 use Intakt\Core\Review\Contract\RoundEnds;
+use Intakt\Core\Review\Contract\VerdictStepFailed;
 use Intakt\Core\Review\Domain\RoundReviewer;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
+use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundEndReasons;
 use Intakt\Core\Review\UseCase\ReviewChange\StoredRoundEndingLookup;
 use Intakt\Core\Review\UseCase\ReviewChange\StoredRoundEndings;

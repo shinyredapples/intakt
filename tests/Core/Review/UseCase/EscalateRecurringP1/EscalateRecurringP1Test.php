@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1;
 
-use Intakt\Core\Review\UseCase\DecideRound\RecordRecurringP1s;
-use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
-use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
@@ -50,6 +47,8 @@ use Intakt\Core\Review\Infrastructure\CitedCodeNotShown;
 use Intakt\Core\Review\Infrastructure\EscalationAgent;
 use Intakt\Core\Review\Infrastructure\EscalationPrompt;
 use Intakt\Core\Review\Infrastructure\KeptVerdicts;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
+use Intakt\Core\Review\UseCase\DecideRound\RecordRecurringP1s;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\BoundTransientEscalationFailures;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1Handler;
@@ -71,6 +70,7 @@ use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
 use Intakt\Plugin\Vendor\Contract\ProviderRejectedTheKey;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
+use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;

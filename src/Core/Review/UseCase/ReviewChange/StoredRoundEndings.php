@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\ReviewChange;
 
-use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
 use Intakt\Core\Review\Contract\RoundEndingLookup;
 use Intakt\Core\Review\Contract\RoundEndings;
+use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
 use Symfony\Component\Clock\ClockInterface;
 
 final readonly class StoredRoundEndings implements RoundEndings

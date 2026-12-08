@@ -4,14 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
-use Intakt\Core\Review\UseCase\DecideRound\PublishDecidedRound;
-use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
-use Intakt\Core\Review\UseCase\DecideRound\DecidedRounds;
-use Intakt\Core\Review\UseCase\DecideRound\RecurringP1s;
-use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
-use Intakt\Core\Review\UseCase\DecideRound\RecordRecurringP1s;
-use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
-use Intakt\Core\Review\UseCase\DecideRound\RecordFailedVerdictStepHandler;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
@@ -67,6 +59,14 @@ use Intakt\Core\Review\Infrastructure\FindingKeys;
 use Intakt\Core\Review\Infrastructure\KeptVerdicts;
 use Intakt\Core\Review\Infrastructure\SettledCode;
 use Intakt\Core\Review\Infrastructure\StopRequests;
+use Intakt\Core\Review\UseCase\DecideRound\DecidedRounds;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
+use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
+use Intakt\Core\Review\UseCase\DecideRound\PublishDecidedRound;
+use Intakt\Core\Review\UseCase\DecideRound\RecordFailedVerdictStepHandler;
+use Intakt\Core\Review\UseCase\DecideRound\RecordRecurringP1s;
+use Intakt\Core\Review\UseCase\DecideRound\RecurringP1s;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1Handler;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationRequests;
@@ -406,7 +406,7 @@ final readonly class RoundFixture
 
     // The application's queue, because the round's workflow, taken from the container, queues the judging through the application's bus.
     /**
-     * @return list<\Intakt\Core\Review\UseCase\DecideRound\DecideRound>
+     * @return list<DecideRound>
      */
     public function judgings(): array
     {

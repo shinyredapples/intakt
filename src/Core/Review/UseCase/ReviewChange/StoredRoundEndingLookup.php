@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\ReviewChange;
 
-use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
 use DateTimeImmutable;
 use Intakt\Core\Review\Contract\RoundEnding;
 use Intakt\Core\Review\Contract\RoundEndingLookup;
 use Intakt\Core\Review\Contract\RoundEnds;
+use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 

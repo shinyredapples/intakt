@@ -4,12 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\DecideRound;
 
-use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
-use Intakt\Core\Review\UseCase\DecideRound\PublishDecidedRound;
-use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
-use Intakt\Core\Review\UseCase\DecideRound\DecidedRounds;
-use Intakt\Core\Review\UseCase\DecideRound\VerdictStepLimited;
-use Intakt\Core\Review\UseCase\DecideRound\QueueVerdictStepOfCompletedRound;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -47,6 +41,12 @@ use Intakt\Core\Review\Infrastructure\CheckedOutFile;
 use Intakt\Core\Review\Infrastructure\DiffAddedLines;
 use Intakt\Core\Review\Infrastructure\DiffHunks;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
+use Intakt\Core\Review\UseCase\DecideRound\DecidedRounds;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
+use Intakt\Core\Review\UseCase\DecideRound\PublishDecidedRound;
+use Intakt\Core\Review\UseCase\DecideRound\QueueVerdictStepOfCompletedRound;
+use Intakt\Core\Review\UseCase\DecideRound\VerdictStepLimited;
 use Intakt\Core\Review\UseCase\RunReviewRound\LiveRoundProgress;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;

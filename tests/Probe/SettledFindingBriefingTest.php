@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Probe;
 
-use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
-use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Memory\Contract\CodeSnapshot;
 use Intakt\Core\Memory\Contract\SettledFinding;
 use Intakt\Core\Memory\Contract\SettledMemory;
@@ -30,8 +28,10 @@ use Intakt\Core\Review\Infrastructure\OptionalProjectMemory;
 use Intakt\Core\Review\Infrastructure\ReviewerMemory;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
 use Intakt\Core\Review\Infrastructure\SettledCode;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\SettleRejectedFindingHandler;
+use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\ExpireConversations;
 
-use Intakt\Core\Review\UseCase\DecideRound\RecordFailedVerdictStep;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Schema\Schema;
@@ -16,6 +15,7 @@ use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\Infrastructure\RetentionConfiguration;
 use Intakt\Core\Review\Infrastructure\StoredConversations;
+use Intakt\Core\Review\UseCase\DecideRound\RecordFailedVerdictStep;
 use Intakt\Core\Review\UseCase\ExpireConversations\ExpireConversations;
 use Intakt\Core\Review\UseCase\ExpireConversations\ExpireConversationsHandler;
 use Intakt\Core\Review\UseCase\ExpireConversations\RetentionSchedule;

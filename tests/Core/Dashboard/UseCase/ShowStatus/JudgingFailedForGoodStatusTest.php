@@ -4,10 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase\ShowStatus;
 
-use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
-use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
-use Intakt\Tests\Core\Review\UseCase\ReviewChange\VerdictStepCallingVendor;
-use Intakt\Tests\Core\Review\UseCase\DecideRound\FailingVerdictStep;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
@@ -30,6 +26,8 @@ use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
 use Intakt\Core\Review\UseCase\ReviewChange\ReviewChange;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundEndReasons;
 use Intakt\Core\Review\UseCase\ReviewChange\StoredRoundEndings;
@@ -39,6 +37,8 @@ use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewExit;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewReport;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Core\Review\UseCase\DecideRound\FailingVerdictStep;
+use Intakt\Tests\Core\Review\UseCase\ReviewChange\VerdictStepCallingVendor;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;

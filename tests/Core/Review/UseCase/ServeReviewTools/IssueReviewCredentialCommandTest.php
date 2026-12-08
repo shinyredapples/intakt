@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\ServeReviewTools;
 
-use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
-use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Review\UseCase\ServeReviewTools\IssueReviewCredentialCommand;
 use Intakt\Core\Review\UseCase\ServeReviewTools\ReviewCredential;
+use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
