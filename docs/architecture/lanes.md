@@ -376,7 +376,7 @@ A chosen head keeps its time whether or not the lock was free, and no other outc
 
 **Taking an admitted head with its round.** `ReviewLaneHeads::takeAdmitted(admitted)` deletes the row under the same guard as the admission: the entry's id, not handed over, the CI it was admitted on. The caller runs it inside the round start's transaction on the same connection (`StartedRounds::startOnce()` in `Core/Watcher`), so the head leaves the queue only when the round commits.
 
-Called outside an open transaction it throws before deleting, because the delete would otherwise commit on its own and a refused round could not bring the head back.
+Called outside an open transaction it throws before deleting (`AdmittedHeadTakenOutsideRoundTransaction`), because the delete would otherwise commit on its own and a refused round could not bring the head back. The driver is asked, since DBAL still counts a transaction rolled back behind it: `PDO::inTransaction()`, `pg_transaction_status()` on the native PostgreSQL driver, and any other driver is refused. `tests/Core/Lanes/Infrastructure/ReviewLaneLostTransactionTest.php` (`persistence` group) rolls back behind DBAL with PDO and, on PostgreSQL with `ext-pgsql`, with the native driver, then retries in a real round transaction.
 
 A start the gate defers (`StartRefused`) or that fails before its commit rolls the delete back: the head is queued again with its id, `look_again_at` and `pending_since`, due for the next turn, which admits it again. An admission for an entry a push replaced, another turn took, a hand-over holds or a newer look found red takes nothing, and the caller must not start the round. Calling it from the watcher's tick is part 2 of #4566.
 
