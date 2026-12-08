@@ -372,7 +372,7 @@ Every head the look found `Pending` that the lane did not choose and did not adm
 
 A chosen head keeps its time whether or not the lock was free, and no other outcome moves the time. The free slots come from the caller (#4475); the step keeps no slot count of its own.
 
-**Taking an admitted head with its round.** `ReviewLaneHeads::takeAdmitted(admitted)` deletes the row under the same guard as the admission: the entry's id, not handed over, the CI it was admitted on. The caller runs it inside the round start's transaction on the same connection (`StartedRounds::startOnce()` in `Core/Watcher`), so the head leaves the queue only when the round commits.
+**Taking an admitted head with its round.** `ReviewLaneHeads::takeAdmitted(admitted)` deletes the row under the same guard as the admission: the entry's id, not handed over, the CI it was admitted on. The caller runs it inside the round start's transaction on the same connection (`StartedRounds::startOnce()` in `Core/Watcher`), so the head leaves the queue only when the round commits. Called outside an open transaction it throws before deleting, because the delete would otherwise commit on its own and a refused round could not bring the head back.
 
 A start the gate defers (`StartRefused`) or that fails before its commit rolls the delete back: the head is queued again with its id, `look_again_at` and `pending_since`, due for the next turn, which admits it again. An admission for an entry a push replaced, another turn took, a hand-over holds or a newer look found red takes nothing, and the caller must not start the round. Calling it from the watcher's tick is part 2 of #4566.
 
