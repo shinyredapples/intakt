@@ -168,8 +168,12 @@ jobs:
           key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
           restore-keys: composer-${{ runner.os }}-
       # The analysers' result caches (INTAKT_GATES_CACHE), so a run analyses only what changed. The key hashes composer.lock
-      # and everything under config/gates/, Intakt's fixers included, since PHP CS Fixer's own cache signature ignores
-      # their code. Only a push to main saves them, under a key with its commit; every run restores main's latest.
+      # and everything under config/gates/. Only a push to main saves them, under a key with its commit. A run restores
+      # main's latest entry with the same hash, else main's latest entry of any hash, so a change to config/gates/ does not
+      # start every analyser cold: PHPStan drops its result cache when a rule or extension file, its configuration or
+      # composer.lock changed, Rector when an option or its version changed, a rule or set was added or a skip
+      # removed (Intakt has no Rector rule of its own), and the cs gate names its PHP CS Fixer
+      # cache file after the code of Intakt's fixers, which PHP CS Fixer's own cache signature ignores.
       - name: Name the gates cache
         id: gates-cache-name
         env:
@@ -180,7 +184,9 @@ jobs:
         with:
           path: ${{ runner.temp }}/gates-cache
           key: ${{ steps.gates-cache-name.outputs.name }}
-          restore-keys: gates-${{ runner.os }}-main-${{ hashFiles('composer.lock', 'config/gates/**') }}-
+          restore-keys: |
+            gates-${{ runner.os }}-main-${{ hashFiles('composer.lock', 'config/gates/**') }}-
+            gates-${{ runner.os }}-main-
       # The gate tests run processes in a new user namespace and mount a fresh /proc there. The seccomp profile is
       # Docker's default plus unshare (only together with a new user namespace) and mount. systempaths=unconfined is
       # needed because the kernel refuses a new /proc in a user namespace while Docker's masks cover parts of the old
