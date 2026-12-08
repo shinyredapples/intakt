@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Intakt\Core\Review\Contract\FindingIds;
-use Intakt\Core\Review\Contract\JudgeDoneFinding;
 use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Intakt\Core\Review\Infrastructure\StoredJudgeDoneFindingNormalizer;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -15,7 +15,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
 
 #[CoversClass(StoredJudgeDoneFindingNormalizer::class)]
-#[UsesClass(JudgeDoneFinding::class)]
+#[UsesClass(VerdictStepDoneFinding::class)]
 #[UsesClass(FindingIds::class)]
 #[UsesClass(StoredSerializerFactory::class)]
 final class StoredJudgeDoneFindingNormalizerTest extends TestCase
@@ -50,7 +50,7 @@ final class StoredJudgeDoneFindingNormalizerTest extends TestCase
 
     public function testANewJudgeDoneFindingIsStoredWithTheVerdictNoteKey(): void
     {
-        $finding = new JudgeDoneFinding('F1', Severity::P1, 'Broken.', new FindingIds(), 'src/A.php', 7, 'Not reachable.');
+        $finding = new VerdictStepDoneFinding('F1', Severity::P1, 'Broken.', new FindingIds(), 'src/A.php', 7, 'Not reachable.');
 
         $written = StoredSerializerFactory::create()->serialize($finding, JsonEncoder::FORMAT);
 
@@ -58,8 +58,8 @@ final class StoredJudgeDoneFindingNormalizerTest extends TestCase
         self::assertStringNotContainsString('judge_note', $written);
     }
 
-    private function read(string $note): JudgeDoneFinding
+    private function read(string $note): VerdictStepDoneFinding
     {
-        return StoredSerializerFactory::create()->deserialize('{"id":"F1","severity":"P1","text":"Broken."'.$note.'}', JudgeDoneFinding::class, JsonEncoder::FORMAT);
+        return StoredSerializerFactory::create()->deserialize('{"id":"F1","severity":"P1","text":"Broken."'.$note.'}', VerdictStepDoneFinding::class, JsonEncoder::FORMAT);
     }
 }
