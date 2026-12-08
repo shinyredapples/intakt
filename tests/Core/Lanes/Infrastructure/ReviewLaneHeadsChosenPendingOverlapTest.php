@@ -84,6 +84,27 @@ final class ReviewLaneHeadsChosenPendingOverlapTest extends KernelTestCase
         self::assertCount(1, $store->due($clock->now()));
     }
 
+    public function testASecondChoiceFromTheSameReadKeepsTheHeadDueAgainstATurnThatReadBetweenTheChoices(): void
+    {
+        $store = new ReviewLaneHeads(self::getContainer()->get(EntityManagerInterface::class));
+        $clock = new MockClock('2026-12-06 10:00:00 UTC');
+        $change = new ChangeId('7');
+        $store->queue(new PushedHead('example', $change, new CommitId(str_repeat('a', 40))), $clock->now());
+        $head = $store->queued('example', $change) ?? throw new LogicException('The head was queued.');
+        $store->recordPending($head, $clock->now(), (int) $store->startLook($head));
+        $clock->sleep(1800);
+        [$snapshot] = $store->due($clock->now());
+        $choice = new ReviewLaneChoice([new LookedHead($snapshot, HeadLook::Pending)], [], []);
+        $later = $clock->now()->modify('+60 seconds');
+
+        self::assertSame([$snapshot], $store->chooseAllForReview($choice, $later));
+        [$readByThirdTurn] = $store->due($clock->now());
+        self::assertSame([$snapshot], $store->chooseAllForReview($choice, $later));
+        $store->lookAgainAtWhileUnmarked($readByThirdTurn, $later);
+
+        self::assertCount(1, $store->due($clock->now()), 'A turn that read the head before the second choice must not postpone it.');
+    }
+
     public function testACiLookStartedBeforeTheChoiceStillRecordsItsResult(): void
     {
         $store = new ReviewLaneHeads(self::getContainer()->get(EntityManagerInterface::class));

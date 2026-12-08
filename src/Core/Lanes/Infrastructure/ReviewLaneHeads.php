@@ -273,7 +273,7 @@ final readonly class ReviewLaneHeads
         }
     }
 
-    // Chosen heads stay queued and due, so a deferred or failed round start (the handoff of part 2 of #4586) leaves the head for the next turn. A head whose CI a newer look changed since it was looked at is left out, checked by the very write that chooses it: a finished head must still be finished, a pending one must still be unmarked. Each such head leaves a slot that the next candidates fill, in order. A chosen head moves its due time one second back, still due, so a turn that read it earlier cannot postpone it; only the pending heads not chosen are postponed, all or none in one transaction. The CI mark is left alone, so a look in flight still records its result.
+    // Chosen heads stay queued and due, so a deferred or failed round start (the handoff of part 2 of #4586) leaves the head for the next turn. A head whose CI a newer look changed since it was looked at is left out, checked by the very write that chooses it: a finished head must still be finished, a pending one must still be unmarked. Each such head leaves a slot that the next candidates fill, in order. A chosen head's due time becomes one second before the earlier of its stored and read times, still due, so after every choice, a second one from the same read too, no turn that read the head earlier holds its time and can postpone it; the drift only reorders due heads; only the pending heads not chosen are postponed, all or none in one transaction. The CI mark is left alone, so a look in flight still records its result.
     /**
      * @return list<ReviewLaneHead>
      */
@@ -302,10 +302,16 @@ final readonly class ReviewLaneHeads
         $head = $looked->head;
         $finished = HeadLook::Finished === $looked->look;
 
+        $row = $this->connection()->fetchOne('SELECT look_again_at FROM review_lane_head WHERE id = ?', [$head->id], [UuidType::NAME]);
+        $stored = false === $row ? null : $this->instantOrNull($row);
+        if (null === $stored) {
+            return false;
+        }
+
         return 1 === $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET look_again_at = ? WHERE id = ? AND handed_over_at IS NULL AND '.($finished ? 'ci_finished_at IS NOT NULL' : $this->markUnchanged($head)),
-            [$head->lookAgainAt->modify('-1 second'), $head->id, ...($finished ? [] : $this->markParameters($head))],
-            [self::UTC_INSTANT, UuidType::NAME, ...($finished ? [] : $this->markTypes($head))],
+            'UPDATE review_lane_head SET look_again_at = ? WHERE id = ? AND look_again_at = ? AND handed_over_at IS NULL AND '.($finished ? 'ci_finished_at IS NOT NULL' : $this->markUnchanged($head)),
+            [min($stored, $head->lookAgainAt)->modify('-1 second'), $head->id, $stored, ...($finished ? [] : $this->markParameters($head))],
+            [self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT, ...($finished ? [] : $this->markTypes($head))],
         );
     }
 

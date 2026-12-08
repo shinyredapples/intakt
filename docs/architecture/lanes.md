@@ -398,7 +398,7 @@ Nothing removes a chosen head: it stays queued with its `look_again_at`, so it i
 
 Then, in one transaction, the pending heads that were not chosen are postponed, all or none, so a pending backup that fills a slot is never postponed.
 
-Each chosen head moves its `look_again_at` one second back (still due), so a turn that read it earlier cannot postpone it, and that write also re-checks the head's CI, so a head a newer look found red is never chosen; the CI mark is not touched, so a look in flight still records its result (`ReviewLaneHeadsChosenPendingOverlapTest`). Then it releases the lock.
+Each chosen head's `look_again_at` becomes one second before the earlier of its stored time and the time it was read with (still due), guarded by the stored time, so after every choice, a second one from the same read too, no turn that read it earlier holds its time and can postpone it, and that write also re-checks the head's CI, so a head a newer look found red is never chosen; the CI mark is not touched, so a look in flight still records its result (`ReviewLaneHeadsChosenPendingOverlapTest`). Then it releases the lock.
 
 Busy, it chooses nothing and writes nothing for the chosen heads, so they stay due for the next turn.
 
