@@ -235,7 +235,7 @@ The Maintainer (`maintainer`, formerly the maintainer agent).
 
   The open P2s are model text written into the pull request text, so each line is redacted and kept on one line with no comment opener, and the section is secret-scanned before it is written. It is written only while the pull request is at the approved head, and a later model reads that text only fenced, like any pull request text.
 
-  **Accepted window:** GitHub cannot update a pull request body conditionally. Intakt reads the body immediately before its `PATCH` with nothing in between, then reads the pull request again. An edit a person makes in the gap between that one `GET` and the one `PATCH` can be lost. This remaining window is accepted by decision (#4609).
+  **Accepted window:** GitHub cannot update a pull request body conditionally. Intakt takes its installation token before it reads the body, so no token refresh falls between the read and the write, reads the body immediately before its `PATCH` with nothing in between, then reads the pull request again. An edit a person makes in the gap between that one `GET` and the one `PATCH` can be lost. This remaining window is accepted by decision (#4609).
 
   After a push, the second read leaves the body alone, because the section names its own head; on the same head, a body without the section fails the publication, so a retry writes it again.
 
