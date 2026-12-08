@@ -424,7 +424,7 @@ final readonly class SymfonyAiVendor implements Vendor
             return $verdict;
         }
 
-        return $verdict->countedAsRead($ownTools || $this->readHere($platform), ApprovalProof::CheckoutRead, Verdict::unreadApproval());
+        return $verdict->countedAsRead($ownTools || $this->readHere($platform) ? ApprovalProof::CheckoutRead : null, Verdict::unreadApproval());
     }
 
     private function readHere(TierRoutedPlatform $platform): bool

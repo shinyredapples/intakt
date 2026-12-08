@@ -61,10 +61,10 @@ final readonly class Verdict
         return clone ($this, ['input' => ReviewInput::Cut]);
     }
 
-    // Proved when the review read the change; otherwise a dissent that could converge stays the reviewer's changes without a proof, and an approval becomes the refusal given.
-    public function countedAsRead(bool $read, ApprovalProof $proof, self $refusal): self
+    // Proved by what showed the review read the change; without it a dissent that could converge stays the reviewer's changes without a proof, and an approval becomes the refusal given.
+    public function countedAsRead(?ApprovalProof $proof, self $refusal): self
     {
-        if ($read) {
+        if ($proof instanceof ApprovalProof) {
             return $this->provedBy($proof);
         }
 

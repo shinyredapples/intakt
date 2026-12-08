@@ -46,7 +46,7 @@ final readonly class JobVerdict
         }
 
         return Provider::Codex === $provider
-            ? $verdict->countedAsRead($this->citedAChangedLine, ApprovalProof::ChangeCited, Verdict::uncitedApproval())
-            : $verdict->countedAsRead($this->readTheCheckout, ApprovalProof::CheckoutRead, Verdict::unreadApproval());
+            ? $verdict->countedAsRead($this->citedAChangedLine ? ApprovalProof::ChangeCited : null, Verdict::uncitedApproval())
+            : $verdict->countedAsRead($this->readTheCheckout ? ApprovalProof::CheckoutRead : null, Verdict::unreadApproval());
     }
 }

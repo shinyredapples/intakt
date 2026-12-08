@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\JudgeRound;
 
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
@@ -136,9 +137,7 @@ final readonly class JudgedRounds
             }
 
             if (ReviewLane::Code === ReviewLane::ofRole($reviewer->roleName())) {
-                // With the proof the ledger recorded, because a stored verdict reads back without one and the split counts only a proven dissent.
-                $proof = $proofs[$reviewer->id()->toRfc4122()] ?? null;
-                $codeVerdicts[$reviewer->id()->toRfc4122()] = $verdict instanceof Verdict && null !== $proof ? $verdict->provedBy($proof) : $verdict;
+                $codeVerdicts[$reviewer->id()->toRfc4122()] = $this->withProof($verdict, $proofs[$reviewer->id()->toRfc4122()] ?? null);
             }
         }
 
@@ -151,5 +150,11 @@ final readonly class JudgedRounds
         $votes = $this->judgedRounds->votesOf($earlier->id()->toRfc4122());
 
         return array_any($earlier->reviewers(), static fn (RoundReviewer $reviewer): bool => ReviewLane::Code === ReviewLane::ofRole($reviewer->roleName()) && Decision::Blocked !== ($votes[$reviewer->id()->toRfc4122()] ?? Decision::Blocked));
+    }
+
+    // With the proof the ledger recorded, because a stored verdict reads back without one and the split counts only a proven dissent.
+    private function withProof(?Verdict $verdict, ?ApprovalProof $proof): ?Verdict
+    {
+        return $proof instanceof ApprovalProof ? $verdict?->provedBy($proof) : $verdict;
     }
 }
