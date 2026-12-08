@@ -28,10 +28,30 @@ final readonly class CeilingStartGuard
         private MeasuredUse $measured,
         private ClockInterface $clock,
         private array $ceilings,
+        private CeilingOverrides $overrides = new NoCeilingOverrides(),
     ) {
     }
 
     public function decide(Account $account, int $callsRunning): StartDecision
+    {
+        return $this->underOverridesOf($account)->decideUnderOwnCeilings($account, $callsRunning);
+    }
+
+    // A reading older than the probe interval counts as unknown, and so does an account without a current reading; unlike decide(), an old reading at the ceiling leaves no account out, because an unknown account must stay eligible when no trusted one has room.
+    public function roomOf(Account $account): AccountRoom
+    {
+        return $this->underOverridesOf($account)->roomUnderOwnCeilings($account);
+    }
+
+    // Asked on every call, not once at construction, so a long-lived worker sees a new override at once and the configured ceilings come back at its exact expiry.
+    private function underOverridesOf(Account $account): self
+    {
+        $active = $this->overrides->activeFor($account);
+
+        return [] === $active ? $this : new self($this->measured, $this->clock, [...$this->ceilings, ...$active]);
+    }
+
+    private function decideUnderOwnCeilings(Account $account, int $callsRunning): StartDecision
     {
         $uses = $this->currentUsesOf($account);
 
@@ -45,8 +65,7 @@ final readonly class CeilingStartGuard
         };
     }
 
-    // A reading older than the probe interval counts as unknown, and so does an account without a current reading; unlike decide(), an old reading at the ceiling leaves no account out, because an unknown account must stay eligible when no trusted one has room.
-    public function roomOf(Account $account): AccountRoom
+    private function roomUnderOwnCeilings(Account $account): AccountRoom
     {
         $uses = $this->currentUsesOf($account);
         $fresh = array_filter($uses, static fn (WindowUse $use): bool => $use->ageInSeconds <= self::TRUSTED_FOR_SECONDS);

@@ -1,0 +1,92 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Budget\UseCase\OverrideCeiling;
+
+use DateMalformedStringException;
+use DateTimeImmutable;
+use DateTimeZone;
+use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\CeilingOverrideRefused;
+use Intakt\Core\Budget\Contract\UsageWindow;
+use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
+use Intakt\Core\Budget\Domain\CeilingOverrides;
+use Intakt\Core\Platform\Contract\ReportableFailure;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Attribute\MapInput;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Style\SymfonyStyle;
+
+#[AsCommand(name: 'intakt:budget:override', description: 'Set a ceiling for one account and window until a time, after which the configured ceiling applies again')]
+final readonly class OverrideCeilingCommand
+{
+    public function __construct(
+        private CeilingOverrides $overrides,
+        private ClockInterface $clock,
+    ) {
+    }
+
+    public function __invoke(SymfonyStyle $io, #[MapInput] OverrideCeilingInput $input): int
+    {
+        try {
+            $override = $this->overrideOf($input);
+        } catch (ReportableFailure $failure) {
+            $io->error($failure->getMessage());
+
+            return Command::FAILURE;
+        }
+
+        $this->overrides->place($override);
+        $io->success(sprintf(
+            'The %s ceiling of %s is %s%% until %s.',
+            $override->window->value,
+            new Account($override->provider, $override->account)->key(),
+            $override->ceiling,
+            $override->until->format('Y-m-d\TH:i:s\Z'),
+        ));
+
+        return Command::SUCCESS;
+    }
+
+    /**
+     * @throws CeilingOverrideRefused
+     */
+    private function overrideOf(OverrideCeilingInput $input): CeilingOverrideRecord
+    {
+        return new CeilingOverrideRecord(
+            $this->accountOf($input->account),
+            UsageWindow::tryFrom($input->window) ?? throw CeilingOverrideRefused::window($input->window),
+            is_numeric($input->ceiling) ? (float) $input->ceiling : throw CeilingOverrideRefused::ceiling($input->ceiling),
+            $this->futureMomentOf($input->until),
+        );
+    }
+
+    private function accountOf(string $key): Account
+    {
+        $parts = explode('.', $key, 2);
+        $provider = Provider::tryFrom($parts[0]);
+        if (2 !== count($parts) || !$provider instanceof Provider || 1 !== preg_match(Account::NAME_PATTERN, $parts[1])) {
+            throw CeilingOverrideRefused::accountKey($key);
+        }
+
+        return new Account($provider, $parts[1]);
+    }
+
+    private function futureMomentOf(string $text): DateTimeImmutable
+    {
+        try {
+            $moment = new DateTimeImmutable($text, new DateTimeZone('UTC'));
+        } catch (DateMalformedStringException) {
+            throw CeilingOverrideRefused::expiry($text);
+        }
+
+        if ($moment <= $this->clock->now()) {
+            throw CeilingOverrideRefused::expiry($text);
+        }
+
+        return $moment->setTimezone(new DateTimeZone('UTC'));
+    }
+}
