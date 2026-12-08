@@ -460,7 +460,7 @@ With `<project> <change>` it calls `returnHandedOver(project, change, now)`, whi
 
 A turn that read the entry before the hand-over gets no look number at the new id, so it never hands the head over again. A head not handed over, or a project without a change, fails with an error and changes nothing.
 
-A change at or past the review cycle limit (`ChangeRequests::completedCycles()` against `Domain\ReviewCycleLimit`) is refused with an error naming its count and the limit, and its head stays handed over, because its count stays and the next turn would hand it over again; the hand-back that gives a person's head one full review is not built yet.
+The command first checks that the change has a handed-over head, so a queued or unknown change is told that no head of it is handed over, whatever its count. A change at or past the review cycle limit (`ChangeRequests::completedCycles()` against `Domain\ReviewCycleLimit`) is refused with an error naming its count and the limit, and its head stays handed over, because its count stays and the next turn would hand it over again; the hand-back that gives a person's head one full review is not built yet.
 
 Nothing notifies the Maintainer: the notice and Needs-you item come with the other hand-overs (T67).
 
