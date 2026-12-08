@@ -37,7 +37,7 @@ You will meet these characters on the dashboard. Each one stands where its job h
 
 ## When a task is too big
 
-You run `intakt:build:size` on a task, and the answer is `split`: the task is too big for one build. A task estimated at 700 changed lines or more is split too, because builds that big cost about twice as much. A project can set its own number. With a single AI account the number is 400, because rework on a large change costs the most.
+You run `intakt:build:size` on a task, and the answer is `split`: the task is too big for one build. A task estimated at 700 changed lines or more is split too, because builds that big cost about twice as much. A project can set its own number. With at most one AI account the number is capped at 400, because rework on a large change costs the most; a project number below 400 is kept.
 
 1. Intakt records its plan first. Then it files two to four new issues, the parts. The AI gives each part as an object with one `line` field in the part's line form. If a part is not an object with exactly that field, or its line does not follow the line form, the answer is recorded as invalid and no part is filed. Each part has the task's labels and waits for the parts it builds on.
 2. The task stays open as their umbrella, with one comment naming the parts. It is never built itself: `intakt:queue:show` lists it as held, and the parts as tasks. Editing it later does not size it again.
