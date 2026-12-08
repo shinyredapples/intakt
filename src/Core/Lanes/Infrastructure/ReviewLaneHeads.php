@@ -273,7 +273,7 @@ final readonly class ReviewLaneHeads
         }
     }
 
-    // Chosen heads stay queued and due, so a deferred or failed round start (the handoff of part 2 of #4586) leaves the head for the next turn. A head whose CI a newer look changed since it was looked at is left out, checked by the very write that chooses it: a finished head must still be finished, a pending one must still be unmarked. Each such head leaves a slot that the next candidates fill, in order. A chosen head's due time becomes one second before the earlier of its stored and read times, still due, so after every choice, a second one from the same read too, no turn that read the head earlier holds its time and can postpone it; the drift only reorders due heads; only the pending heads not chosen are postponed, all or none in one transaction. The CI mark is left alone, so a look in flight still records its result.
+    // Chosen heads stay queued and due, so a deferred or failed round start (the handoff of part 2 of #4586) leaves the head for the next turn. A head whose CI a newer look changed since it was looked at is left out, checked by the very write that chooses it: a finished head must still be finished, a pending one must still be unmarked. Each such head leaves a slot that the next candidates fill, in order. The write also requires the due time the turn read, so a second choice from an old read, or one from a read a postponement already moved, is refused like any stale choice. A chosen head moves its due time one second back, still due, so a turn that read it earlier cannot postpone it; only the pending heads not chosen are postponed, all or none in one transaction. The CI mark is left alone, so a look in flight still records its result.
     /**
      * @return list<ReviewLaneHead>
      */
@@ -302,15 +302,10 @@ final readonly class ReviewLaneHeads
         $head = $looked->head;
         $finished = HeadLook::Finished === $looked->look;
 
-        $row = $this->connection()->fetchOne('SELECT look_again_at FROM review_lane_head WHERE id = ?', [$head->id], [UuidType::NAME]);
-        $stored = false === $row ? null : $this->instantOrNull($row);
-        if (!$stored instanceof DateTimeImmutable) {
-            return false;
-        }
-
+        // One second back keeps the head due and only changes its order among due heads.
         return 1 === $this->connection()->executeStatement(
             'UPDATE review_lane_head SET look_again_at = ? WHERE id = ? AND look_again_at = ? AND handed_over_at IS NULL AND '.($finished ? 'ci_finished_at IS NOT NULL' : $this->markUnchanged($head)),
-            [min($stored, $head->lookAgainAt)->modify('-1 second'), $head->id, $stored, ...($finished ? [] : $this->markParameters($head))],
+            [$head->lookAgainAt->modify('-1 second'), $head->id, $head->lookAgainAt, ...($finished ? [] : $this->markParameters($head))],
             [self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT, ...($finished ? [] : $this->markTypes($head))],
         );
     }
