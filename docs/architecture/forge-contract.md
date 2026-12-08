@@ -38,7 +38,7 @@ Since #4609, `publishVerdict()` also takes `openFindings`, an optional non-blank
 
 It sends the body-only `PATCH` only when the text changes. The section is recognized only by its start marker `<!-- intakt-open-findings -->` and its end marker `<!-- /intakt-open-findings -->`, each on a line of its own, with the end marker after the last start marker. A marker quoted inside other text is ignored, and the text around the section stays as it is.
 
-GitHub cannot update a body conditionally. So Intakt reads the body immediately before its `PATCH` with nothing in between, reads the pull request again after the `PATCH` and leaves the body alone if the head moved. An edit a person makes in the gap between that one `GET` and the one `PATCH` can be lost. This window is accepted by decision (see [Threat model](../design/05-architecture/14-threat-model.md)).
+GitHub cannot update a body conditionally. So Intakt reads the body immediately before its `PATCH` with nothing in between, and writes nothing after the `PATCH`, even when a push moved the head meanwhile, because the section names its own head. An edit a person makes in the gap between that one `GET` and the one `PATCH` can be lost. This window is accepted by decision (see [Threat model](../design/05-architecture/14-threat-model.md)).
 
 ### Filing split parts
 
