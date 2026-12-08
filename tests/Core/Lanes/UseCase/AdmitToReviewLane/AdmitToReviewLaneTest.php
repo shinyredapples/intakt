@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\UseCase\AdmitToReviewLane;
 
 use Closure;
+use DateTimeImmutable;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
@@ -33,6 +34,7 @@ use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
@@ -127,7 +129,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame([true, ['finished'], 0], [$entry->id->equals($this->queued('finished')->id), $this->projectsOf($this->heads()->due($this->clock->now())), $this->storedRounds()]);
         $this->clock->sleep(60);
         $this->startRoundFor($this->admit(['finished' => self::GREEN], 1)[0], static fn (): QueuedRound => RecordingCommandBus::queued(1));
-        self::assertSame([[], 1], [$this->stillQueued(), $this->storedRounds()]);
+        self::assertSame([[], 1, $entry->head], [$this->stillQueued(), $this->storedRounds(), $this->storedRoundHeads()[0] ?? null]);
     }
 
     public function testARoundStartThatFailsAfterTakingTheAdmittedHeadPutsItBackWithItsIdAndTimesForTheRetry(): void
@@ -152,7 +154,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame([true, '10:01:00', '10:00:00', 0], [$entry->id->equals($kept->id), $kept->lookAgainAt->format('H:i:s'), $kept->pendingSince?->format('H:i:s'), $this->storedRounds()]);
         $this->clock->sleep(60);
         $this->startRoundFor($this->admit(['slow' => self::PENDING], 1)[0], static fn (): QueuedRound => RecordingCommandBus::queued(2));
-        self::assertSame([[], 1], [$this->stillQueued(), $this->storedRounds()]);
+        self::assertSame([[], 1, $entry->head], [$this->stillQueued(), $this->storedRounds(), $this->storedRoundHeads()[0] ?? null]);
     }
 
     public function testAnAdmissionForAnEntryAPushReplacedDoesNotTakeTheReplacement(): void
@@ -562,7 +564,17 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $manager = $this->manager();
         $rounds = new StartedRounds($manager, new PendingHeads($manager, $this->clock), new DiscardedRounds(new RecordingCommandBus(), new NullLogger()));
 
-        $rounds->startOnce($admitted->head->project, RecordedForge::change('7', 'b', '2026-12-06T09:00:00Z'), fn (): QueuedRound => $this->heads()->takeAdmitted($admitted) ? $start() : throw new LogicException('The admitted head was not taken.'));
+        $rounds->startOnce($admitted->head->project, new OpenChange(new ChangeId('7'), new CommitId($admitted->head->head), new DateTimeImmutable('2026-12-06T09:00:00Z')), fn (): QueuedRound => $this->heads()->takeAdmitted($admitted) ? $start() : throw new LogicException('The admitted head was not taken.'));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function storedRoundHeads(): array
+    {
+        $this->manager()->clear();
+
+        return array_values(array_map(static fn (StartedRound $round): string => $round->head(), $this->manager()->getRepository(StartedRound::class)->findAll()));
     }
 
     private function storedRounds(): int

@@ -18,7 +18,9 @@ use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use LogicException;
 use NoDiscard;
+use PDO;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
 use Throwable;
@@ -303,6 +305,12 @@ final readonly class ReviewLaneHeads
     #[NoDiscard]
     public function takeAdmitted(LookedHead $admitted): bool
     {
+        $native = $this->connection()->getNativeConnection();
+
+        if ($native instanceof PDO && !$native->inTransaction()) {
+            throw new LogicException('An admitted head is taken only inside the transaction of its round start.');
+        }
+
         [$holds, $parameters, $types] = $this->ciGuardOf($admitted);
 
         return 1 === $this->connection()->executeStatement('DELETE FROM review_lane_head WHERE '.$holds, $parameters, $types);
