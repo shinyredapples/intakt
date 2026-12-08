@@ -16,7 +16,9 @@ The `Core/Lanes` module holds the state machine of a task in the build lane (pla
 
 The build slots on Messenger are built (plan T56, issue #4167, part 2 of #1568), and so are the release of a slot whose task cannot start and the recovery of a killed consumer (issue #4168, part 3 of #1568), urgent work first in the fill (issue #4297), and the fill waiting while the review cap is full (issue #4497, part 1 of #1570).
 
-The fill holds new tasks at the in-flight limit (issue #4460, part 2 of #4417, [In-flight limit](#in-flight-limit)), and lets expiring room lift it (issue #4544, part 3 of #4417). The `urgent` exception to the review cap is built (issue #4547, part 1 of #4498), and so are pause and drain in the fill (issue #4499, part 3 of #1570, [Pause and drain in the fill](#pause-and-drain-in-the-fill)); nothing places either hold yet (T69). The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
+The fill holds new tasks at the in-flight limit (issue #4460, part 2 of #4417, [In-flight limit](#in-flight-limit)), and lets expiring room lift it (issue #4544, part 3 of #4417).
+
+The `urgent` exception to the review cap is built (issue #4547, part 1 of #4498), and so are pause and drain in the fill (issue #4499, part 3 of #1570, [Pause and drain in the fill](#pause-and-drain-in-the-fill)); nothing places either hold yet (T69). The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
 
 ## The task's state machine
 
@@ -47,7 +49,9 @@ It refuses a project that is not configured (`intakt.watcher.projects`) without 
 
 A fill that finds its slot taken asks no project, so the extra fills ask nothing once the slot is taken; while the slot stays empty, each of them repeats every project's lookup, up to N squared work-source calls for N projects with a share.
 
-`FillBuildSlotHandler` ignores a slot number below 1 or above the count and opens slot 1's row (the admission lock, below) and the slot's own. Each walk over the projects starts only while the slot is free and the review cap does not refuse every build ([below](#the-review-cap-in-the-fill)). It orders the projects with a share above 0 by `ShareStanding` over `BuildStarts::thisWeek()` ([Weekly shares](#weekly-shares-and-the-build-start-ledger)) and asks each for its first pick, `WorkSource::nextWork(project, free, passedOver)` (`UseCase\FillBuildSlot\Walk`).
+`FillBuildSlotHandler` ignores a slot number below 1 or above the count and opens slot 1's row (the admission lock, below) and the slot's own. Each walk over the projects starts only while the slot is free, no pause or drain is in effect ([below](#pause-and-drain-in-the-fill)) and the review cap does not refuse every build ([below](#the-review-cap-in-the-fill)).
+
+It orders the projects with a share above 0 by `ShareStanding` over `BuildStarts::thisWeek()` ([Weekly shares](#weekly-shares-and-the-build-start-ledger)) and asks each for its first pick, `WorkSource::nextWork(project, free, passedOver)` (`UseCase\FillBuildSlot\Walk`).
 
 Past a full review cap it asks each for its first urgent pick ([below](#the-review-cap-in-the-fill)).
 
@@ -87,7 +91,7 @@ It also covers urgent work before the share order, a high priority task in the s
 
 Its week tests are the midnight crossing in `testAStartIsChargedToTheWeekWhoseStandingAdmittedItWhenTheClockCrossesMidnight` and the week turning during the only slot's pick in `testTheOnlySlotTakesTheTaskOfTheNewWeeksLeaderWhenTheWeekTurnsDuringThePick`.
 
-`FillBuildSlotOnTwoConnectionsTest` runs two slots and two projects on two connections to one SQLite file, in forced order: the urgent task takes the first slot and the share order the second, and an urgent claim outranked by the other connection's urgent start takes the other urgent project.
+`FillBuildSlotOnTwoConnectionsTest` runs two slots and two projects on two connections to one SQLite file, in forced order: the urgent task takes the first slot and the share order the second, and an urgent claim outranked by the other connection's urgent start takes the other urgent project. Its hold cases are listed under [Tests](#tests).
 
 `FillBuildSlotLockOrderTest` records the handler's statements: in the claim transaction the admission lock comes before the claim on PostgreSQL, MySQL and MariaDB (CI `persistence`), and on SQLite, where the lock writes nothing, the claim is the transaction's first statement.
 
@@ -303,7 +307,9 @@ The in-flight limit, in forced order on SQLite (`tests/Core/Lanes/UseCase/FillBu
 
 The expiring room tests are listed under T56 in `docs/plan.md`.
 
-Pause and drain, on SQLite: `tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotOnHoldTest.php` (a pause or a drain leaves a free slot free without asking for work; a drain leaves slot 2 free while slot 1 keeps the task it took before; a pause wins over a drain placed before or after it; an ended hold admits again). In forced order on two connections, `FillBuildSlotOnTwoConnectionsTest.php`: a hold committed after an urgent pick leaves no claim and no start, and a pause placed while a claim holds the write lock leaves that slot occupied. `WatchPullRequestsHandlerTest::testAGreenHeadQueuesItsRoundWhileADrainStopsNewBuilds` shows the review lane going on.
+Pause and drain, on SQLite: `tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotOnHoldTest.php` (a pause or a drain leaves a free slot free without asking for work; a drain leaves slot 2 free while slot 1 keeps the task it took before; a pause wins over a drain placed before or after it; an ended hold admits again).
+
+In forced order on two connections, `FillBuildSlotOnTwoConnectionsTest.php`: a hold committed after an urgent pick leaves no claim and no start, and a pause placed while a claim holds the write lock leaves that slot occupied. `WatchPullRequestsHandlerTest::testAGreenHeadQueuesItsRoundWhileADrainStopsNewBuilds` shows the review lane going on.
 
 The same file shows that a pull request opened while a later project is counted holds the earlier project's new task.
 
