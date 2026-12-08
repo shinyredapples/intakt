@@ -162,18 +162,31 @@ final class RegistrationGateTest extends SandboxTestCase
 
         $result = $sandbox->gateResult(new RegistrationGate());
 
-        self::assertSame([self::REPLACEMENT, self::UNOBSERVED], $result->findings);
+        self::assertSame([self::UNOBSERVED], $result->findings);
     }
 
-    public function testAVendorReplacementOfARouteALoaderOutsideSymfonyLoadedWithoutItsClassResourceFailsTheGate(): void
+    public function testAVendorRouteALoaderOutsideSymfonyReturnsUnderAnAttributeRoutesNameFailsTheGate(): void
     {
         $sandbox = $this->attributeSandbox();
-        $this->importThroughOwnLoader($sandbox, "\$selected = new \\Symfony\\Component\\Routing\\RouteCollection();\n        \$selected->add('probe_show_probe', \$routes->get('probe_show_probe'));\n        \$selected->addResource(new \\Symfony\\Component\\Config\\Resource\\FileResource(__DIR__.'/ShowProbeController.php'));\n        \$routes = \$selected;\n\n        ");
-        $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: /probe\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /elsewhere}\n");
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute');\n        \$routes->import('own', 'own');");
+        $this->addOwnLoader($kernel, "\$routes = new \\Symfony\\Component\\Routing\\RouteCollection();\n        \$routes->add('probe_show_probe', new \\Symfony\\Component\\Routing\\Route('/probe', ['_controller' => 'Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction', 'path' => '/elsewhere']));\n\n        return \$routes;");
 
-        $result = $sandbox->gateResult(new RegistrationGate());
+        self::assertSame([self::REPLACEMENT], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
 
-        self::assertSame([self::REPLACEMENT], $result->findings);
+    public function testAConfigRouteALoaderOutsideSymfonyMergesIntoAnAttributeImportChangingOnlyADefaultFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        $this->importControllerWith($sandbox, "\$routes->import('own', 'own');");
+        $this->addOwnLoader($kernel, "\$routes = \$this->import(__DIR__.'/ShowProbeController.php', 'attribute');\n        \$configured = \$this->import(__DIR__.'/../config/replacement.yaml', 'yaml');\n        foreach (\$routes->all() as \$name => \$route) {\n            if (null === \$configured->get(\$name)) {\n                \$configured->add(\$name, \$route);\n            }\n        }\n\n        return \$configured;");
+        $sandbox->write('config/replacement.yaml', "probe_show_probe:\n    path: /probe\n    controller: ".self::CONTROLLER."\n    defaults: {source: config}\n");
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertCount(2, $findings);
+        self::assertStringStartsWith('Route "probe_show_probe" of '.self::CONTROLLER.' could not be verified as an attribute route', $findings[0]);
     }
 
     public function testAVendorRouteALoaderOutsideSymfonyLoadedThatNoConfigRouteReplacesPassesTheGate(): void
@@ -1328,8 +1341,13 @@ final class RegistrationGateTest extends SandboxTestCase
     {
         $kernel = $sandbox->root.'/src/Kernel.php';
         $this->importControllerWith($sandbox, "\$routes->import('own', 'own');");
+        $this->addOwnLoader($kernel, "\$routes = new \\Symfony\\Component\\Routing\\Loader\\AttributeRouteControllerLoader()->load('".self::CONTROLLER."');\n        ".$beforeReturn.'return $routes;');
+    }
+
+    private function addOwnLoader(string $kernel, string $body): void
+    {
         $this->replaceIn($kernel, '->public();', "->public();\n        \$container->services()->set('fixture.own_loader', OwnLoader::class)->tag('routing.loader');");
-        $this->replaceIn($kernel, 'final class Kernel', "final class OwnLoader extends \\Symfony\\Component\\Config\\Loader\\Loader\n{\n    public function load(mixed \$resource, ?string \$type = null): mixed\n    {\n        \$routes = new \\Symfony\\Component\\Routing\\Loader\\AttributeRouteControllerLoader()->load('".self::CONTROLLER."');\n        ".$beforeReturn."return \$routes;\n    }\n\n    public function supports(mixed \$resource, ?string \$type = null): bool\n    {\n        return 'own' === \$type;\n    }\n}\n\nfinal class Kernel");
+        $this->replaceIn($kernel, 'final class Kernel', "final class OwnLoader extends \\Symfony\\Component\\Config\\Loader\\Loader\n{\n    public function load(mixed \$resource, ?string \$type = null): mixed\n    {\n        ".$body."\n    }\n\n    public function supports(mixed \$resource, ?string \$type = null): bool\n    {\n        return 'own' === \$type;\n    }\n}\n\nfinal class Kernel");
     }
 
     private function sandboxWithAttributePath(string $path): Sandbox

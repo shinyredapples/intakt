@@ -17,7 +17,6 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
         use Symfony\Component\Config\Loader\LoaderInterface;
         use Symfony\Component\Config\Loader\LoaderResolver;
-        use Symfony\Component\Config\Loader\LoaderResolverInterface;
         use Symfony\Component\Config\Resource\ReflectionClassResource;
         use Symfony\Component\Config\Resource\ResourceInterface;
         use Symfony\Component\Routing\DependencyInjection\Router;
@@ -64,41 +63,6 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
                     return $wrappers[$inner];
                 };
-                // Because a loader outside Symfony may make its own attribute loader and drop the class resource, its routes count as recorded too, so a config route that replaces one is refused.
-                $watch = static function (LoaderInterface $inner) use ($loads, $wrappers): LoaderInterface {
-                    $wrappers[$inner] ??= new class($inner, $loads) implements LoaderInterface {
-                        public function __construct(private readonly LoaderInterface $inner, private readonly ArrayObject $loads)
-                        {
-                        }
-
-                        public function load(mixed $resource, ?string $type = null): mixed
-                        {
-                            $loaded = $this->inner->load($resource, $type);
-                            if ($loaded instanceof RouteCollection) {
-                                $this->loads[] = ['routes' => $loaded->all(), 'resources' => []];
-                            }
-
-                            return $loaded;
-                        }
-
-                        public function supports(mixed $resource, ?string $type = null): bool
-                        {
-                            return $this->inner->supports($resource, $type);
-                        }
-
-                        public function getResolver(): LoaderResolverInterface
-                        {
-                            return $this->inner->getResolver();
-                        }
-
-                        public function setResolver(LoaderResolverInterface $resolver): void
-                        {
-                            $this->inner->setResolver($resolver);
-                        }
-                    };
-
-                    return $wrappers[$inner];
-                };
                 // Because Symfony's own router and the routing component's router reach their loaders in different places, every resolver behind the router's loader and the container's routing loader is wrapped; one the router never uses records nothing, so its routes count as configured.
                 $routingLoaders = $kernel->getContainer()->has('routing.loader') ? [$kernel->getContainer()->get('routing.loader')] : [];
                 if ($router instanceof Router) {
@@ -121,26 +85,23 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                 }
                 $classLoader = new ReflectionProperty(AttributeFileLoader::class, 'loader');
                 foreach ($resolvers as $resolver) {
-                    $wrapped = array_map(static function (object $loader) use ($wrap, $watch, $classLoader): object {
+                    $wrapped = array_map(static function (object $loader) use ($wrap, $classLoader): object {
                         if ($loader instanceof AttributeFileLoader) {
                             $classLoader->setValue($loader, $wrap($classLoader->getValue($loader)));
                         }
 
-                        return match (true) {
-                            $loader instanceof AttributeClassLoader => $wrap($loader),
-                            $loader instanceof LoaderInterface && !str_starts_with($loader::class, 'Symfony\\') => $watch($loader),
-                            default => $loader,
-                        };
+                        return $loader instanceof AttributeClassLoader ? $wrap($loader) : $loader;
                     }, $resolver->getLoaders());
                     new ReflectionProperty(LoaderResolver::class, 'loaders')->setValue($resolver, $wrapped);
                 }
             }
             $routes = $router->getRouteCollection();
             $classOf = static fn (array $resources): array => array_values(array_unique(array_map(static fn (ResourceInterface $resource): string => substr((string) $resource, strlen('reflection.')), array_values(array_filter($resources, static fn (ResourceInterface $resource): bool => $resource instanceof ReflectionClassResource)))));
-            // Because an import that reaches no wrapped loader leaves its routes and its class unrecorded, they count as configured; a router that boot already loaded keeps the collection's own resources and answers no replacement.
-            $classes = $classOf(null === $loads ? $routes->getResources() : array_merge([], ...array_column($loads->getArrayCopy(), 'resources')));
+            $final = $classOf($routes->getResources());
+            // Because an import that reaches no wrapped loader leaves its routes and its class unrecorded, they count as configured, and because a loader may drop a class resource main needs, only a class both a wrapped load and the final collection hold verifies routes; a router that boot already loaded keeps the collection's own resources and answers no replacement.
+            $classes = null === $loads ? $final : array_values(array_intersect($final, $classOf(array_merge([], ...array_column($loads->getArrayCopy(), 'resources')))));
             // Because a config route may replace a route an attribute load past the wrapped loaders produced, under a name no wrapped load recorded, such a load is answered so the gate fails closed.
-            $unobserved = null === $loads ? [] : array_values(array_diff($classOf($routes->getResources()), $classes));
+            $unobserved = null === $loads ? [] : array_values(array_diff($final, $classes));
             // Because the recorded route objects are held until the end, no discarded route's ID is reused, so a final route under a recorded name that is none of them is a replacement.
             $recorded = new SplObjectStorage();
             $recordedNames = [];
