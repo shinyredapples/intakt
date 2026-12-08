@@ -1711,7 +1711,7 @@ The reading and the end are saved together: if saving the end fails, the reading
 
 The AI company's answers place a cooldown; you place a pause or a drain with the console commands below. Nothing places a budget back-off yet. Nothing checks a hold before a call or a merge yet either, the failure back-off and a watchdog halt included: only `intakt:budget:replay` (below) reads them. The replay reads the cards that stand on your install now, not the ones the scripted day had, so while a card stands every start and merge of the replay answers `halted`.
 
-The one exception is the build lane: it reads a pause or a drain to keep free slots free.
+The exceptions are the build lane, which reads a pause or a drain to keep free slots free, and the review lane, which starts no new review round or reviewer while a pause or a deploy's drain stands.
 
 Owner controls, run on the install's console:
 
