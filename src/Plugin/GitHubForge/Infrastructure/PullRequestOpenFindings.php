@@ -15,7 +15,7 @@ use Intakt\Plugin\GitHubForge\Domain\RefusedCredentials;
 use JsonException;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 
-// Read again right before the write, under the caller's verdict lock, so the section lands in the text as it is now and a person's edit made since stays; body only, never the title.
+// Read right before the write with nothing in between, under the caller's verdict lock, so the section lands in the text as it is now; GitHub has no conditional update of a pull request's text, so an edit made between that one read and the write can still be lost (accepted, docs/design/05-architecture/14-threat-model.md). Body only, never the title.
 final readonly class PullRequestOpenFindings
 {
     public function __construct(
@@ -32,6 +32,7 @@ final readonly class PullRequestOpenFindings
         }
 
         $written = new OpenFindingsSection($section)->bodyFor($this->pullIn($this->call('GET', $address->pullRequestPath())), $head);
+        // Written once and never again after the answer, even when a push moved the head meanwhile, because the section names the head it belongs to.
         if (null !== $written) {
             $this->call('PATCH', $address->pullRequestPath(), ['body' => $written]);
         }
