@@ -1806,7 +1806,7 @@ Exit codes: `0` approve, `10` changes, `11` blocked (also a round with no outcom
 
 While the network is offline, the command starts no round: it prints `Nothing new starts while the start gate answers "offline"; try again once it allows starts.` and exits with `1`. Nothing is stored, so run it again once you are online. A start from the dashboard shows the same message.
 
-`--format=json` prints one JSON document instead of the text: `round_id`, `round`, `decision`, `exit_code`, `verdicts` (tier, decision and finding count per reviewer, and `proof`, `checkout-read` or `change-cited`, for a verdict a proof check counted, no key otherwise; see "The proof of an approval" below), `act_list`, `tokens`, `cost`, `reasons` and `kinds`. `cost` holds `usd`, the cost in US dollars or `null` when it is unknown, `unpriced`, the models without a price, and `price_date`, the day of your price list, or `null` when you gave none, when the cost is unknown, and for a round that made no model call.
+`--format=json` prints one JSON document instead of the text: `round_id`, `round`, `decision`, `exit_code`, `verdicts` (tier, decision, finding count and any `proof` per reviewer), `act_list`, `tokens`, `cost`, `reasons` and `kinds`. `cost` holds `usd`, the cost in US dollars or `null` when it is unknown, `unpriced`, the models without a price, and `price_date`, the day of your price list, or `null` when you gave none, when the cost is unknown, and for a round that made no model call.
 
 `kinds` gives the kind of the figures: `round`, `findings` (each verdict's finding count) and `calls` (`tokens.calls`) are `counted`, `tokens` (the other figures in `tokens`) is `measured`, `cost` is `estimated`.
 
