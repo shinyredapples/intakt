@@ -9,12 +9,12 @@ use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Decision;
-use Intakt\Core\Review\Contract\Judgement;
-use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
 use LogicException;
@@ -27,8 +27,8 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(JourneyVendor::class)]
 #[UsesClass(ChangeUnderReview::class)]
 #[UsesClass(Checkout::class)]
-#[UsesClass(Judgement::class)]
-#[UsesClass(JudgeRequest::class)]
+#[UsesClass(VerdictStepCall::class)]
+#[UsesClass(VerdictStepRequest::class)]
 #[UsesClass(Paths::class)]
 #[UsesClass(ReviewBrief::class)]
 #[UsesClass(ReviewerConversation::class)]
@@ -57,13 +57,13 @@ final class ScriptedJourneyVendorTest extends TestCase
 
     public function testWithAScriptDirectoryAJudgementIsAnsweredByTheWrappedVendor(): void
     {
-        $judgement = new Judgement([]);
+        $judgement = new VerdictStepCall([]);
         $wrapped = self::createStub(Vendor::class);
         $wrapped->method('judge')->willReturn($judgement);
 
         $vendor = new ScriptedJourneyVendor(static fn (): Vendor => $wrapped, new JourneyVendor(), '/scripts');
 
-        self::assertSame($judgement, $vendor->judge('sample', new JudgeRequest('Add a cart.', [], new UuidV7(), new Paths())));
+        self::assertSame($judgement, $vendor->judge('sample', new VerdictStepRequest('Add a cart.', [], new UuidV7(), new Paths())));
     }
 
     public function testWithAScriptDirectoryTheWrappedVendorTellsWhetherATierIsMapped(): void

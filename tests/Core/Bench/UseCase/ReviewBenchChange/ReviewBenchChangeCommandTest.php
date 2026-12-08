@@ -49,8 +49,8 @@ use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Infrastructure\HashedReviewPrompts;
-use Intakt\Core\Review\Infrastructure\JudgePrompt;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
+use Intakt\Core\Review\Infrastructure\VerdictStepPrompt;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -67,7 +67,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(HashedReviewPrompts::class)]
 #[UsesClass(PromptHashes::class)]
 #[UsesClass(ReviewerPrompt::class)]
-#[UsesClass(JudgePrompt::class)]
+#[UsesClass(VerdictStepPrompt::class)]
 #[UsesClass(BenchChange::class)]
 #[UsesClass(BenchReview::class)]
 #[UsesClass(BenchReviewerResult::class)]
@@ -111,7 +111,7 @@ final class ReviewBenchChangeCommandTest extends TestCase
         $display = $tester->getDisplay();
         self::assertStringContainsString('change: free-shipping', $display);
         self::assertStringContainsString('reviewer prompt: '.new HashedReviewPrompts()->hashes()->reviewer, $display);
-        self::assertStringContainsString('judge prompt: '.hash('sha256', JudgePrompt::INSTRUCTIONS), $display);
+        self::assertStringContainsString('judge prompt: '.hash('sha256', VerdictStepPrompt::INSTRUCTIONS), $display);
         self::assertStringContainsString("reviewer role-1 (standard)\n  caught: free-shipping-boundary\n  missed: \n  false alarms: 0\n  harness failure: -\n  tokens: 500 in, 40 out, 1 calls\n  time: 3000 ms", $display);
         self::assertStringContainsString('act: F1 src/shipping.js:', $display);
     }

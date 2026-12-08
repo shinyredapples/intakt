@@ -27,14 +27,14 @@ use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\FailureInWords;
 use Intakt\Core\Review\Contract\FindingIds;
-use Intakt\Core\Review\Contract\JudgeDone;
-use Intakt\Core\Review\Contract\JudgeDoneFinding;
 use Intakt\Core\Review\Contract\ReviewStarted;
 use Intakt\Core\Review\Contract\RoundCosts;
 use Intakt\Core\Review\Contract\RoundEnding;
 use Intakt\Core\Review\Contract\RoundEndings;
 use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\VerdictStepDone;
+use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
 use Intakt\Tests\Support\FixedRoundEndings;
 use Intakt\Tests\Support\ListedReviews;
@@ -65,9 +65,9 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(FailureInWords::class)]
 #[UsesClass(RoundPlace::class)]
 #[UsesClass(ReviewStarted::class)]
-#[UsesClass(JudgeDone::class)]
+#[UsesClass(VerdictStepDone::class)]
 #[UsesClass(FindingIds::class)]
-#[UsesClass(JudgeDoneFinding::class)]
+#[UsesClass(VerdictStepDoneFinding::class)]
 #[UsesClass(RecordedEvent::class)]
 #[UsesClass(RecordedEvents::class)]
 #[UsesClass(LedgerEvent::class)]
@@ -164,7 +164,7 @@ final class LedgerReviewsTest extends TestCase
     {
         $reviews = $this->reviewsOf(
             $this->row(LedgerEventKind::ReviewStarted, new ReviewStarted('r1', 'alpha', 3, 'feat/thing', 1, 'Add the thing.', '/repos/alpha', 'main')),
-            $this->row(LedgerEventKind::JudgeDone, new JudgeDone('r1', new FindingIds('F1'), new FindingIds(), [new JudgeDoneFinding('F1', Severity::P1, 'Broken.')])),
+            $this->row(LedgerEventKind::JudgeDone, new VerdictStepDone('r1', new FindingIds('F1'), new FindingIds(), [new VerdictStepDoneFinding('F1', Severity::P1, 'Broken.')])),
         );
 
         self::assertSame([['r1', 'alpha', 3, ReviewState::Judged]], array_map(static fn (ReviewSummary $review): array => [$review->round, $review->project, $review->reviewers, $review->state], $reviews));

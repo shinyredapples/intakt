@@ -8,10 +8,10 @@ use Closure;
 use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Review\Contract\Decision;
-use Intakt\Core\Review\Contract\Judgement;
-use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Override;
@@ -44,9 +44,9 @@ final class SessionCalls implements Vendor
     }
 
     #[Override]
-    public function judge(string $project, JudgeRequest $request): Judgement
+    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
     {
-        return Judgement::everyBlockingFindingActs($request->findings);
+        return VerdictStepCall::everyBlockingFindingActs($request->findings);
     }
 
     #[Override]

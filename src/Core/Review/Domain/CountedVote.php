@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Domain;
 
+use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FollowUp;
-use Intakt\Core\Review\Contract\JudgedFindings;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
@@ -30,7 +30,7 @@ final readonly class CountedVote
     public function __construct(
         private array $reported,
         private array $shownIds,
-        JudgedFindings $judged,
+        DecidedFindings $judged,
     ) {
         $this->setAsideIds = array_map(static fn (Finding $finding): string => $finding->id, [
             ...array_map(static fn (FollowUp $followUp): Finding => $followUp->finding, $judged->followUps),

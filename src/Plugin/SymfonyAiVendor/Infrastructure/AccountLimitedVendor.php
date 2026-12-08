@@ -10,9 +10,9 @@ use Intakt\Core\Ai\Contract\KeyRejected;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierInvoker;
 use Intakt\Core\Ai\Contract\TierResolver;
-use Intakt\Core\Review\Contract\Judgement;
-use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\ReviewRequest;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Plugin\Vendor\Contract\ProviderFailedTransiently;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
 use Intakt\Plugin\Vendor\Contract\ProviderRejectedTheKey;
@@ -42,9 +42,9 @@ final readonly class AccountLimitedVendor implements Vendor
     }
 
     #[Override]
-    public function judge(string $project, JudgeRequest $request): Judgement
+    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
     {
-        return $this->onTheNextAccount($project, self::JUDGE_TIER, fn (): Judgement => $this->vendor->judge($project, $request));
+        return $this->onTheNextAccount($project, self::JUDGE_TIER, fn (): VerdictStepCall => $this->vendor->judge($project, $request));
     }
 
     #[Override]

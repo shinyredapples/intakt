@@ -23,8 +23,6 @@ use Intakt\Core\Review\Contract\CountedQuotes;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\FailureInWords;
-use Intakt\Core\Review\Contract\JudgeDone;
-use Intakt\Core\Review\Contract\JudgeDoneFinding;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReplayMark;
@@ -42,6 +40,8 @@ use Intakt\Core\Review\Contract\RoundEndings;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictReceived;
+use Intakt\Core\Review\Contract\VerdictStepDone;
+use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // Collected per round and joined at the end, because a reviewer's, the judge's or a call's event says nothing about where its round's start sits in the ledger; excluded from the container because LedgerReviewPages builds one per read.
@@ -260,7 +260,7 @@ final class LedgerRounds
     {
         $judge = $this->payloads->judgeOf($recorded);
 
-        if ($judge instanceof JudgeDone) {
+        if ($judge instanceof VerdictStepDone) {
             $findings = $this->payloads->judgedFindingsOf($recorded);
             $this->judged += [$judge->round => [
                 'findings' => $this->judgedFindings($judge, $findings ?? []),
@@ -285,14 +285,14 @@ final class LedgerRounds
     }
 
     /**
-     * @param list<JudgeDoneFinding> $findings
+     * @param list<VerdictStepDoneFinding> $findings
      *
      * @return list<RoundFinding>
      */
     // A marked id keeps its row without its text, because the judge's call is recorded even where the finding's text is not (rounds judged before it was, or an unreadable entry).
-    private function judgedFindings(JudgeDone $judge, array $findings): array
+    private function judgedFindings(VerdictStepDone $judge, array $findings): array
     {
-        $recorded = array_map(static fn (JudgeDoneFinding $finding): RoundFinding => new RoundFinding(
+        $recorded = array_map(static fn (VerdictStepDoneFinding $finding): RoundFinding => new RoundFinding(
             $finding->id,
             $finding->severity->value,
             $finding->text,
@@ -337,7 +337,7 @@ final class LedgerRounds
      *
      * @return list<RoundFinding>
      */
-    private function markedOnly(JudgeDone $judge, array $recorded): array
+    private function markedOnly(VerdictStepDone $judge, array $recorded): array
     {
         $recordedIds = array_map(static fn (RoundFinding $finding): string => $finding->id, $recorded);
 

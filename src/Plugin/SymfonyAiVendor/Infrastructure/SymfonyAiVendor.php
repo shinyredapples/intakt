@@ -23,9 +23,6 @@ use Intakt\Core\Review\Contract\ChangesWithoutFindings;
 use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\JobVerdict;
-use Intakt\Core\Review\Contract\Judge;
-use Intakt\Core\Review\Contract\Judgement;
-use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\NoReviewServerAccess;
 use Intakt\Core\Review\Contract\ReviewCeiling;
 use Intakt\Core\Review\Contract\Reviewer;
@@ -35,6 +32,9 @@ use Intakt\Core\Review\Contract\ReviewServerAccesses;
 use Intakt\Core\Review\Contract\StreamCutBy;
 use Intakt\Core\Review\Contract\StreamEndedEarly;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStep;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Plugin\Vendor\Contract\ProviderUnreachable;
 use Intakt\Plugin\Vendor\Contract\Vendor;
@@ -67,7 +67,7 @@ final readonly class SymfonyAiVendor implements Vendor
         private TierInvoker $tiers,
         private TierResolver $resolver,
         private Reviewer $reviewer,
-        private Judge $judge,
+        private VerdictStep $judge,
         private UsageLedger $usage,
         private VendorAccountLimit $accounts,
         private ClockInterface $clock,
@@ -114,11 +114,11 @@ final readonly class SymfonyAiVendor implements Vendor
      * @throws VendorAccountBusy
      */
     #[Override]
-    public function judge(string $project, JudgeRequest $request): Judgement
+    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
     {
         $answering = $this->answering($project, self::JUDGE_TIER);
 
-        return $this->accounts->run($answering->provider, fn (): Judgement => $this->judgementOn($answering, $this->usage->reserve($project, new AnsweringTier(self::JUDGE_TIER, $answering), $request->round), $request));
+        return $this->accounts->run($answering->provider, fn (): VerdictStepCall => $this->judgementOn($answering, $this->usage->reserve($project, new AnsweringTier(self::JUDGE_TIER, $answering), $request->round), $request));
     }
 
     // Read from the mapping that throws TierNotMapped on a call, so the answer and the call never disagree; it covers only the mapping, not whether a provider is available, so a tier whose provider is disabled still counts even when no substitute answers for it.
@@ -391,17 +391,17 @@ final readonly class SymfonyAiVendor implements Vendor
         return $answer->counted($verdict, $answering->provider);
     }
 
-    private function judgementOn(ResolvedModel $answering, UsageReservation $reservation, JudgeRequest $request): Judgement
+    private function judgementOn(ResolvedModel $answering, UsageReservation $reservation, VerdictStepRequest $request): VerdictStepCall
     {
         $platform = new TierRoutedPlatform($this->tiers, $answering);
 
         try {
-            $judgement = $this->judge->judge($request, $platform, $answering->model);
+            $judgement = $this->judge->decide($request, $platform, $answering->model);
         } catch (IncompleteStreamException $incomplete) {
             // A cut-off stream is an answer that cannot be read, so every blocking finding acts.
             $this->usage->leaveUnsettled($reservation, $incomplete, ...$platform->rounds());
 
-            return Judgement::everyBlockingFindingActs($request->findings);
+            return VerdictStepCall::everyBlockingFindingActs($request->findings);
             // Boundary: leaves the call unsettled and rethrows it typed, because any provider failure must reach the callers as a vendor failure.
         } catch (Throwable $failure) {
             $this->usage->leaveUnsettled($reservation, $failure, ...$platform->rounds());

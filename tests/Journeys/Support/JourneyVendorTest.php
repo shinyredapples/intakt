@@ -9,18 +9,18 @@ use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
+use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
-use Intakt\Core\Review\Contract\JudgedFinding;
-use Intakt\Core\Review\Contract\Judgement;
-use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -31,9 +31,9 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(ChangeUnderReview::class)]
 #[UsesClass(Checkout::class)]
 #[UsesClass(Finding::class)]
-#[UsesClass(JudgedFinding::class)]
-#[UsesClass(Judgement::class)]
-#[UsesClass(JudgeRequest::class)]
+#[UsesClass(DecidedFinding::class)]
+#[UsesClass(VerdictStepCall::class)]
+#[UsesClass(VerdictStepRequest::class)]
 #[UsesClass(Paths::class)]
 #[UsesClass(ReviewBrief::class)]
 #[UsesClass(ReviewerConversation::class)]
@@ -68,9 +68,9 @@ final class JourneyVendorTest extends TestCase
     {
         $findings = [$this->finding('A', Severity::P1), $this->finding('B', Severity::P3)];
 
-        $judgement = new JourneyVendor()->judge('sample', new JudgeRequest('Add a cart.', $findings, new UuidV7(), new Paths()));
+        $judgement = new JourneyVendor()->judge('sample', new VerdictStepRequest('Add a cart.', $findings, new UuidV7(), new Paths()));
 
-        self::assertEquals([new JudgedFinding('A', Mark::Act)], $judgement->marks);
+        self::assertEquals([new DecidedFinding('A', Mark::Act)], $judgement->marks);
     }
 
     private function request(): ReviewRequest
