@@ -83,6 +83,25 @@ final class OwnerPauseCommandsTest extends KernelTestCase
         self::assertSame([StartDecision::Paused, StartDecision::Start], [$this->guard->decide($this->account(), 0), $this->guard->decideMerge()]);
     }
 
+    public function testThePauseCommandRefusesNewReviewRoundsUntilTheResumeCommandLiftsIt(): void
+    {
+        $this->console('intakt:pause', ['until' => '+2 hours'])->assertCommandIsSuccessful();
+        $this->entities->clear();
+        self::assertSame(StartDecision::Paused, $this->guard->decideRound());
+
+        $this->console('intakt:resume', [])->assertCommandIsSuccessful();
+        $this->entities->clear();
+        self::assertSame(StartDecision::Start, $this->guard->decideRound());
+    }
+
+    public function testThePauseCommandTakesTheLastEndTheDatabaseCanStore(): void
+    {
+        $pause = $this->console('intakt:pause', ['until' => '9999-12-31T23:59:59Z']);
+
+        $pause->assertCommandIsSuccessful();
+        self::assertSame(StartDecision::Paused, $this->decide());
+    }
+
     public function testThePauseCommandTakesAUtcTimeAsItsEnd(): void
     {
         $pause = $this->console('intakt:pause', ['until' => '2999-01-02T08:00Z']);
@@ -97,6 +116,7 @@ final class OwnerPauseCommandsTest extends KernelTestCase
     #[TestWith(['+0 seconds'], 'at now')]
     #[TestWith(['2999-01-02T08:00+02:00'], 'another offset')]
     #[TestWith(['2999-01-02 08:00 Europe/Berlin'], 'another zone')]
+    #[TestWith(['+10000-01-01T00:00:00Z'], 'past the year 9999')]
     public function testThePauseCommandRefusesAnEndThatIsNotAUtcTimeAhead(string $until): void
     {
         $pause = $this->console('intakt:pause', ['until' => $until]);

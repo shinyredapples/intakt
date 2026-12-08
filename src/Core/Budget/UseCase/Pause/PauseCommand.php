@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Budget\UseCase\Pause;
 
 use DateMalformedStringException;
+use DateTimeImmutable;
 use DateTimeZone;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Infrastructure\OwnerHolds;
@@ -18,6 +19,8 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 #[AsCommand(name: 'intakt:pause', description: 'Pause the whole install until a time: free build slots take no task and the start decision refuses new model calls, while approved heads still merge')]
 final readonly class PauseCommand
 {
+    private const string LAST_END = '9999-12-31 23:59:59 UTC';
+
     public function __construct(
         private OwnerHolds $holds,
         private ClockInterface $clock,
@@ -44,6 +47,13 @@ final readonly class PauseCommand
 
         if ($end <= $now) {
             $io->error(sprintf('The pause would end at %s UTC, which is not ahead of now; nothing was paused.', $end->format('Y-m-d H:i:s')));
+
+            return Command::FAILURE;
+        }
+
+        // The databases store and compare the end as text with a four-digit year, so a later year would sort before today and the pause would never hold.
+        if ($end > new DateTimeImmutable(self::LAST_END)) {
+            $io->error(sprintf('The pause would end at %s UTC, after the last end Intakt can store (%s UTC); nothing was paused.', $end->format('Y-m-d H:i:s'), self::LAST_END));
 
             return Command::FAILURE;
         }

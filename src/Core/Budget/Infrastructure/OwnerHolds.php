@@ -10,6 +10,7 @@ use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\ParameterType;
 use Intakt\Core\Budget\Contract\SharedHold;
 use NoDiscard;
+use RuntimeException;
 use Symfony\Component\Clock\ClockInterface;
 
 // Plain statements that run on SQLite, PostgreSQL, MySQL and MariaDB alike (no ON CONFLICT), so two owners placing one hold at once both land and the later write sets its end.
@@ -19,6 +20,9 @@ final readonly class OwnerHolds
 
     private const string AT = 'utc_datetime_immutable';
 
+    // Tried again after a lost insert, because a resume may delete the other owner's row before this one moves its end; a placement that never lands fails instead of reporting an end it did not write.
+    private const int ATTEMPTS = 3;
+
     public function __construct(
         private Connection $connection,
         private ClockInterface $clock,
@@ -27,20 +31,17 @@ final readonly class OwnerHolds
 
     public function place(SharedHold $hold, DateTimeImmutable $until): void
     {
-        if ($this->moveEnd($hold, $until) > 0) {
-            return;
+        for ($attempt = 1; $attempt <= self::ATTEMPTS; ++$attempt) {
+            if ($this->moveEnd($hold, $until) > 0 || $this->standsAt($hold, $until)) {
+                return;
+            }
+
+            if ($this->insert($hold, $until)) {
+                return;
+            }
         }
 
-        try {
-            $this->connection->insert(
-                self::TABLE,
-                ['hold' => $hold->value, 'until' => $until, 'placed_at' => $this->clock->now()],
-                ['hold' => ParameterType::STRING, 'until' => self::AT, 'placed_at' => self::AT],
-            );
-        } catch (UniqueConstraintViolationException) {
-            // Another owner's command inserted the row after this one found none, so this one moves that row's end instead.
-            $this->moveEnd($hold, $until);
-        }
+        throw new RuntimeException(sprintf('The %s hold could not be placed: other commands kept changing it.', $hold->value));
     }
 
     // True only when the hold was still in effect, so the owner learns whether anything changed; a lapsed row stays, inert, until the next placement moves it.
@@ -54,7 +55,6 @@ final readonly class OwnerHolds
         ) > 0;
     }
 
-    // MySQL and MariaDB count only changed rows, so an unchanged end answers 0 and the insert's unique violation brings the move back here.
     private function moveEnd(SharedHold $hold, DateTimeImmutable $until): int
     {
         return (int) $this->connection->update(
@@ -63,5 +63,31 @@ final readonly class OwnerHolds
             ['hold' => $hold->value],
             ['until' => self::AT, 'placed_at' => self::AT, 'hold' => ParameterType::STRING],
         );
+    }
+
+    // MySQL and MariaDB count only changed rows, so an update that found the row already at this end answers 0 although the end is written.
+    private function standsAt(SharedHold $hold, DateTimeImmutable $until): bool
+    {
+        return false !== $this->connection->fetchOne(
+            'SELECT 1 FROM '.self::TABLE.' WHERE hold = ? AND until = ?',
+            [$hold->value, $until],
+            [ParameterType::STRING, self::AT],
+        );
+    }
+
+    // False when another owner's command inserted the row after this one found none, so the next attempt moves that row's end.
+    private function insert(SharedHold $hold, DateTimeImmutable $until): bool
+    {
+        try {
+            $this->connection->insert(
+                self::TABLE,
+                ['hold' => $hold->value, 'until' => $until, 'placed_at' => $this->clock->now()],
+                ['hold' => ParameterType::STRING, 'until' => self::AT, 'placed_at' => self::AT],
+            );
+        } catch (UniqueConstraintViolationException) {
+            return false;
+        }
+
+        return true;
     }
 }

@@ -100,6 +100,25 @@ final class OwnerHoldsTest extends KernelTestCase
         self::assertSame([[SharedHold::Pause], 1], [$this->freshHolds(), $this->rows()]);
     }
 
+    public function testAPauseStillLandsWhenAResumeLiftsTheOtherOwnersPauseBeforeThisOneMovesItsEnd(): void
+    {
+        $other = sprintf(
+            "INSERT INTO budget_owner_hold (hold, until, placed_at) VALUES ('pause', '%s', '%s')",
+            $this->later('+1 hour')->format('Y-m-d H:i:s'),
+            $this->clock->now()->format('Y-m-d H:i:s'),
+        );
+        $racing = DriverManager::getConnection(
+            $this->connection()->getParams(),
+            new Configuration()->setMiddlewares([new AnotherOwnerPausesBeforeTheInsert($other, "DELETE FROM budget_owner_hold WHERE hold = 'pause'")]),
+        );
+
+        new OwnerHolds($racing, $this->clock)->place(SharedHold::Pause, $this->later('+3 hours'));
+        $racing->close();
+        $this->clock->sleep(2 * 3600);
+
+        self::assertSame([[SharedHold::Pause], 1], [$this->freshHolds(), $this->rows()]);
+    }
+
     public function testLiftingTheOwnerPauseKeepsAPauseIntaktPlacedUntilItsEnd(): void
     {
         $this->holds->hold(SharedHold::Pause, $this->later('+1 hour'));
