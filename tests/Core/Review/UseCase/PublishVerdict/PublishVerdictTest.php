@@ -1082,6 +1082,19 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame('Adds the thing.', $this->github->changeTexts()->publishedOf('alpha', new ChangeId(self::PULL))->body);
     }
 
+    public function testAnOpenP2ReportedAfterAP3AtItsPlaceKeepsItsOwnTextInThePullRequestText(): void
+    {
+        $this->github->pull = $this->pullAt(SampleIdentity::NEW_HEAD);
+        $p3 = new Finding('N3', Severity::P3, 'src/Thing.php', 3, null, 'Name the total.', FixableBy::Developer, false, 'The task asks for the discount.', null);
+        $p2 = new Finding('N2', Severity::P2, 'src/Thing.php', 3, null, 'The total rounds the discount down.', FixableBy::Developer, false, 'The task asks for the discount.', null);
+
+        $this->publishedRoundAt(SampleIdentity::HEAD, $this->split('The total ignores the discount.'));
+        $this->publishedRoundAt(SampleIdentity::NEW_HEAD, ['Look at part 2.' => $this->changes($p3, $p2)]);
+
+        self::assertSame(['success'], array_column($this->statusesOn(SampleIdentity::NEW_HEAD), 'state'));
+        self::assertSame("Adds the thing.\n\n".$this->openP2Section('- [P2] src/Thing.php:3: The total rounds the discount down.'), $this->github->changeTexts()->publishedOf('alpha', new ChangeId(self::PULL))->body);
+    }
+
     public function testARetriedSplitApprovalReplacesItsSectionAndKeepsThePersonsEditsAroundIt(): void
     {
         $this->github->pull = $this->pullAt(SampleIdentity::NEW_HEAD);

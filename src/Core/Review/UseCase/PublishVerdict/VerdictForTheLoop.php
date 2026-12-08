@@ -6,11 +6,13 @@ namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingIds;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\ReviewLane;
+use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
@@ -116,6 +118,23 @@ final readonly class VerdictForTheLoop
         $approvals = count(array_filter($votes, static fn (PanelVerdict $vote): bool => Decision::Approve === $vote->verdict->verdict));
         $summary = sprintf('%d of %d reviewers approve; findings to act on: %d.', $approvals, count($votes), count($act));
 
-        return new LoopReviewComment($round->identity()->commits->head, $decision, $act, $summary, $judged->openP2s ?? new FindingIds());
+        return new LoopReviewComment($round->identity()->commits->head, $decision, $act, $summary, $this->openP2sOf($round, $judged->openP2s ?? new FindingIds()));
+    }
+
+    // Read from the round's reported findings, not from the act list, because an act entry at one place keeps its first reviewer's id and text, so a P2 reported after a P3 at its place is absorbed there; each id once, because a reviewer may report one id twice.
+    /**
+     * @return list<Finding>
+     */
+    private function openP2sOf(ReviewRound $round, FindingIds $ids): array
+    {
+        $wanted = [...$ids];
+        $open = [];
+        foreach ($this->findings->reportedIn($round) as $finding) {
+            if (Severity::P2 === $finding->severity && in_array($finding->id, $wanted, true)) {
+                $open[$finding->id] ??= $finding;
+            }
+        }
+
+        return array_values($open);
     }
 }

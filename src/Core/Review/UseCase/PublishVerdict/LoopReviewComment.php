@@ -7,7 +7,6 @@ namespace Intakt\Core\Review\UseCase\PublishVerdict;
 use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
-use Intakt\Core\Review\Contract\FindingIds;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use UnexpectedValueException;
@@ -24,14 +23,15 @@ final readonly class LoopReviewComment
 
     /**
      * @param list<Finding> $findings
+     * @param list<Finding> $openP2s
      */
     public function __construct(
         private CommitId $head,
         private Decision $decision,
         private array $findings,
         private string $summary,
-        // The P2s the judge step recorded as left open by a split approval, so only those are named, never another approval's act items.
-        private FindingIds $openP2s = new FindingIds(),
+        // The P2s the judge step recorded as left open by a split approval, as their reviewers reported them, so only those are named, never another approval's act items, and a P2 that an act entry of a P3 at its place absorbed keeps its own text.
+        private array $openP2s = [],
     ) {
     }
 
@@ -61,8 +61,7 @@ final readonly class LoopReviewComment
     // Null unless the published verdict approves with recorded open P2s, so the pull request text changes only for a split approval; each line protected as the comment's own lines are.
     public function openP2Section(): ?string
     {
-        $ids = [...$this->openP2s];
-        $open = array_values(array_filter($this->findings, static fn (Finding $finding): bool => Severity::P2 === $finding->severity && in_array($finding->id, $ids, true)));
+        $open = $this->openP2s;
         if (Decision::Approve !== $this->verdict() || [] === $open) {
             return null;
         }
