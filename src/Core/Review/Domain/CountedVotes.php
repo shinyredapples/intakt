@@ -27,18 +27,20 @@ final readonly class CountedVotes
     ) {
     }
 
-    // Approved from the second reviewed head, because a split that holds only untagged P2 and P3 findings would otherwise send the change round after round (docs/design/05-architecture/07-reviews.md#review-convergence); the verdicts are as given, by reviewer id, null where a Code reviewer gave none.
+    // Approved from the second reviewed head, and only on a dissent proven to have read the change, as an approval must be, because it stands in for the second approval; because a split that holds only untagged P2 and P3 findings would otherwise send the change round after round (docs/design/05-architecture/07-reviews.md#review-convergence); the verdicts are as given, by reviewer id, null where a Code reviewer gave none.
     /**
      * @param array<string, ?Verdict> $codeVerdicts
      * @param list<Finding>           $actList
+     * @param list<string>            $proven       the reviewer ids whose answer the ledger recorded with a proof that it read the change
      */
-    public function withSplitApproval(int $reviewedHead, array $codeVerdicts, array $actList): self
+    public function withSplitApproval(int $reviewedHead, array $codeVerdicts, array $actList, array $proven): self
     {
         $dissenters = array_keys(array_filter($this->votes, static fn (Decision $vote, string $id): bool => array_key_exists($id, $codeVerdicts) && Decision::Approve !== $vote, ARRAY_FILTER_USE_BOTH));
         $dissenter = 1 === count($dissenters) ? $dissenters[0] : null;
 
         if ($reviewedHead < self::FIRST_REVIEWED_HEAD_UNDER_THE_SPLIT
             || null === $dissenter
+            || !in_array($dissenter, $proven, true)
             || !$this->everyCodeReviewerVoted($codeVerdicts)
             || !$this->asksOnlyForUntaggedP2OrP3($dissenter, $codeVerdicts[$dissenter])
             || !$this->anotherApproved($dissenter, $codeVerdicts)

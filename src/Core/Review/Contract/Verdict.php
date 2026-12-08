@@ -36,6 +36,9 @@ final readonly class Verdict
         // Ignored like the origin, so no answer can claim a proof; only the vendor's check that counted the approval sets it.
         #[Ignore]
         private ?ApprovalProof $proof = null,
+        // Set when the review's input was cut, so a dissent that could converge gets no proof and never stands in for an approval; ignored like the proof.
+        #[Ignore]
+        private bool $inputCut = false,
     ) {
     }
 
@@ -47,9 +50,27 @@ final readonly class Verdict
         return clone ($this, ['findings' => $findings]);
     }
 
+    // Refused for a dissent whose input was cut, because the split counts a proven dissent as an approval and a cut input must never approve.
     public function provedBy(ApprovalProof $proof): self
     {
-        return clone ($this, ['proof' => $proof]);
+        return $this->inputCut ? $this : clone ($this, ['proof' => $proof]);
+    }
+
+    public function withInputCut(): self
+    {
+        return clone ($this, ['inputCut' => true]);
+    }
+
+    // A changes verdict of only untagged P2 and P3 findings with a P2 among them, which a split vote can count as approval from the second reviewed head (docs/design/05-architecture/07-reviews.md#review-convergence), so it must meet an approval's guards to carry a proof; like mayCountAsApproval(), only on a fresh verdict.
+    #[Ignore]
+    public function mayConverge(): bool
+    {
+        $recorded = $this->asRecorded();
+
+        return Decision::Changes === $recorded->verdict
+            && !$recorded->isFailedReview()
+            && array_any($recorded->findings, static fn (Finding $finding): bool => Severity::P2 === $finding->severity)
+            && array_all($recorded->findings, static fn (Finding $finding): bool => Severity::P1 !== $finding->severity && !$finding->isTagged());
     }
 
     // Null for a verdict no proof counted (an approval of a reviewer that reads the checkout through its own tools, or no approval at all); like isIntakts(), only on a fresh verdict, because a stored one reads back without it.

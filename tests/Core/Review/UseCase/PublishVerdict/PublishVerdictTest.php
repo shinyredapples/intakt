@@ -15,6 +15,7 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
@@ -1082,17 +1083,28 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame('Adds the thing.', $this->github->changeTexts()->publishedOf('alpha', new ChangeId(self::PULL))->body);
     }
 
-    public function testAnOpenP2ReportedAfterAP3AtItsPlaceKeepsItsOwnTextInThePullRequestText(): void
+    public function testTwoOpenP2sAtOnePlaceKeepTheirOwnTextsInThePullRequestText(): void
     {
         $this->github->pull = $this->pullAt(SampleIdentity::NEW_HEAD);
-        $p3 = new Finding('N3', Severity::P3, 'src/Thing.php', 3, null, 'Name the total.', FixableBy::Developer, false, 'The task asks for the discount.', null);
-        $p2 = new Finding('N2', Severity::P2, 'src/Thing.php', 3, null, 'The total rounds the discount down.', FixableBy::Developer, false, 'The task asks for the discount.', null);
+        $first = new Finding('N2', Severity::P2, 'src/Thing.php', 3, null, 'The total is not named.', FixableBy::Developer, false, 'The task asks for the discount.', null);
+        $second = new Finding('N3', Severity::P2, 'src/Thing.php', 3, null, 'The total rounds the discount down.', FixableBy::Developer, false, 'The task asks for the discount.', null);
 
         $this->publishedRoundAt(SampleIdentity::HEAD, $this->split('The total ignores the discount.'));
-        $this->publishedRoundAt(SampleIdentity::NEW_HEAD, ['Look at part 2.' => $this->changes($p3, $p2)]);
+        $this->publishedRoundAt(SampleIdentity::NEW_HEAD, ['Look at part 2.' => $this->changes($first, $second)->provedBy(ApprovalProof::CheckoutRead)]);
 
         self::assertSame(['success'], array_column($this->statusesOn(SampleIdentity::NEW_HEAD), 'state'));
-        self::assertSame("Adds the thing.\n\n".$this->openP2Section('- [P2] src/Thing.php:3: The total rounds the discount down.'), $this->github->changeTexts()->publishedOf('alpha', new ChangeId(self::PULL))->body);
+        self::assertSame("Adds the thing.\n\n".$this->openP2Section('- [P2] src/Thing.php:3: The total is not named.', '- [P2] src/Thing.php:3: The total rounds the discount down.'), $this->github->changeTexts()->publishedOf('alpha', new ChangeId(self::PULL))->body);
+    }
+
+    public function testAnUnprovenDissentOnTheSecondReviewedHeadAsksForChanges(): void
+    {
+        $this->github->pull = $this->pullAt(SampleIdentity::NEW_HEAD);
+
+        $this->publishedRoundAt(SampleIdentity::HEAD, $this->split('The total ignores the discount.'));
+        $this->publishedRoundAt(SampleIdentity::NEW_HEAD, ['Look at part 2.' => $this->changes(new Finding('N1', Severity::P2, 'src/Thing.php', 3, null, 'The total rounds the discount down.', FixableBy::Developer, false, 'The task asks for the discount.', null))]);
+
+        self::assertSame(['failure'], array_column($this->statusesOn(SampleIdentity::NEW_HEAD), 'state'));
+        self::assertSame('Adds the thing.', $this->github->changeTexts()->publishedOf('alpha', new ChangeId(self::PULL))->body);
     }
 
     public function testARetriedSplitApprovalReplacesItsSectionAndKeepsThePersonsEditsAroundIt(): void
@@ -1482,7 +1494,7 @@ final class PublishVerdictTest extends KernelTestCase
      */
     private function split(string $p2): array
     {
-        return ['Look at part 2.' => $this->changes(new Finding('N1', Severity::P2, 'src/Thing.php', 3, null, $p2, FixableBy::Developer, false, 'The task asks for the discount.', null))];
+        return ['Look at part 2.' => $this->changes(new Finding('N1', Severity::P2, 'src/Thing.php', 3, null, $p2, FixableBy::Developer, false, 'The task asks for the discount.', null))->provedBy(ApprovalProof::CheckoutRead)];
     }
 
     private function openP2Section(string ...$lines): string

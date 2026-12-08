@@ -27,6 +27,7 @@ final class CountedVotesTest extends TestCase
     private const string APPROVER = 'reviewer-a';
     private const string DISSENTER = 'reviewer-b';
     private const string WRITER = 'technical-writer';
+    private const array PROVEN = [self::APPROVER, self::DISSENTER, 'reviewer-c'];
 
     public function testAnApprovalBesideAP2OnlyRejectionOnTheSecondReviewedHeadCountsAsApprovalWithTheP2Open(): void
     {
@@ -110,12 +111,22 @@ final class CountedVotesTest extends TestCase
         self::assertSame(Decision::Changes, $counted->votes[self::DISSENTER]);
     }
 
+    public function testAnUnprovenRejectionBesideAnApprovalDoesNotConverge(): void
+    {
+        $p2 = $this->finding('F1', Severity::P2);
+        $votes = new CountedVotes([self::APPROVER => Decision::Approve, self::DISSENTER => Decision::Changes]);
+
+        $counted = $votes->withSplitApproval(2, [self::APPROVER => $this->approval(), self::DISSENTER => $this->changes($p2)], [$p2], [self::APPROVER]);
+
+        self::assertSame([Decision::Changes, []], [$counted->votes[self::DISSENTER], [...$counted->openP2s]]);
+    }
+
     public function testTwoRejectionsBesideAnApprovalDoNotConverge(): void
     {
         $p2 = $this->finding('F1', Severity::P2);
         $votes = new CountedVotes([self::APPROVER => Decision::Approve, self::DISSENTER => Decision::Changes, 'reviewer-c' => Decision::Changes]);
 
-        $counted = $votes->withSplitApproval(2, [self::APPROVER => $this->approval(), self::DISSENTER => $this->changes($p2), 'reviewer-c' => $this->changes($p2)], [$p2]);
+        $counted = $votes->withSplitApproval(2, [self::APPROVER => $this->approval(), self::DISSENTER => $this->changes($p2), 'reviewer-c' => $this->changes($p2)], [$p2], self::PROVEN);
 
         self::assertSame(Decision::Changes, $counted->votes[self::DISSENTER]);
     }
@@ -125,7 +136,7 @@ final class CountedVotesTest extends TestCase
         $p2 = $this->finding('F1', Severity::P2);
         $votes = new CountedVotes([self::APPROVER => Decision::Approve, self::DISSENTER => Decision::Changes]);
 
-        $counted = $votes->withSplitApproval(2, [self::APPROVER => $this->approval(), self::DISSENTER => $this->changes($p2), 'reviewer-c' => null], [$p2]);
+        $counted = $votes->withSplitApproval(2, [self::APPROVER => $this->approval(), self::DISSENTER => $this->changes($p2), 'reviewer-c' => null], [$p2], self::PROVEN);
 
         self::assertSame(Decision::Changes, $counted->votes[self::DISSENTER]);
     }
@@ -135,7 +146,7 @@ final class CountedVotesTest extends TestCase
         $p2 = $this->finding('F1', Severity::P2);
         $votes = new CountedVotes([self::APPROVER => Decision::Approve, self::DISSENTER => Decision::Changes]);
 
-        $counted = $votes->withSplitApproval(2, [self::APPROVER => $this->changes($this->finding('F2', Severity::P3)), self::DISSENTER => $this->changes($p2)], [$p2]);
+        $counted = $votes->withSplitApproval(2, [self::APPROVER => $this->changes($this->finding('F2', Severity::P3)), self::DISSENTER => $this->changes($p2)], [$p2], self::PROVEN);
 
         self::assertSame(Decision::Changes, $counted->votes[self::DISSENTER]);
     }
@@ -145,7 +156,7 @@ final class CountedVotesTest extends TestCase
         $p2 = $this->finding('F1', Severity::P2);
         $votes = new CountedVotes([self::APPROVER => Decision::Approve, self::DISSENTER => Decision::Blocked]);
 
-        $counted = $votes->withSplitApproval(2, [self::APPROVER => $this->approval(), self::DISSENTER => $this->changes($p2)], [$p2]);
+        $counted = $votes->withSplitApproval(2, [self::APPROVER => $this->approval(), self::DISSENTER => $this->changes($p2)], [$p2], self::PROVEN);
 
         self::assertSame(Decision::Blocked, $counted->votes[self::DISSENTER]);
     }
@@ -155,7 +166,7 @@ final class CountedVotesTest extends TestCase
         $p2 = $this->finding('F1', Severity::P2);
         $votes = new CountedVotes([self::APPROVER => Decision::Approve, self::DISSENTER => Decision::Approve, self::WRITER => Decision::Changes]);
 
-        $counted = $votes->withSplitApproval(2, [self::APPROVER => $this->approval(), self::DISSENTER => $this->approval()], [$p2]);
+        $counted = $votes->withSplitApproval(2, [self::APPROVER => $this->approval(), self::DISSENTER => $this->approval()], [$p2], self::PROVEN);
 
         self::assertSame(Decision::Changes, $counted->votes[self::WRITER]);
         self::assertSame([], [...$counted->openP2s]);
@@ -178,7 +189,7 @@ final class CountedVotesTest extends TestCase
     {
         $votes = new CountedVotes([self::APPROVER => Decision::Approve, self::DISSENTER => Decision::Changes]);
 
-        return $votes->withSplitApproval($reviewedHead, [self::APPROVER => $this->approval(), self::DISSENTER => $rejection], $actList);
+        return $votes->withSplitApproval($reviewedHead, [self::APPROVER => $this->approval(), self::DISSENTER => $rejection], $actList, self::PROVEN);
     }
 
     private function approval(): Verdict

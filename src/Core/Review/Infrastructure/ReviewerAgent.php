@@ -81,7 +81,10 @@ final readonly class ReviewerAgent implements Reviewer
             return Verdict::cutApproval();
         }
 
-        return $this->ids->checkedAgainst($request->brief, $counted);
+        $checked = $this->ids->checkedAgainst($request->brief, $counted);
+
+        // Kept as the reviewer's changes, but marked, so a dissent on cut text never converges.
+        return $checked->mayConverge() && ($this->prompt->cutsInputOf($request->brief) || $fenced->cutAnAnswer()) ? $checked->withInputCut() : $checked;
     }
 
     // Read from the model's catalog entry, never from model text, so the choice to stream is made by plain code.

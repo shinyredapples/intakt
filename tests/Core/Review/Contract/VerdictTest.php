@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\Contract;
 
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\Finding;
@@ -197,6 +198,24 @@ final class VerdictTest extends TestCase
     {
         self::assertSame(Decision::Approve, new Verdict(Decision::Approve, [], [], [])->asRecorded()->verdict);
         self::assertSame(Decision::Changes, new Verdict(Decision::Changes, [$this->finding()], [], [])->asRecorded()->verdict);
+    }
+
+    public function testOnlyChangesOfUntaggedP2AndP3FindingsWithAP2MayConverge(): void
+    {
+        $tagged = new Verdict(Decision::Changes, [new Finding('A', Severity::P2, null, null, null, 'Text.', FixableBy::Builder, false, null, null, kind: FindingKind::Security)], [], []);
+
+        self::assertSame(
+            [true, true, false, false, false, false],
+            [$this->changes(Severity::P2)->mayConverge(), $this->changes(Severity::P3, Severity::P2)->mayConverge(), $this->changes(Severity::P3)->mayConverge(), $this->changes(Severity::P2, Severity::P1)->mayConverge(), $tagged->mayConverge(), Verdict::unreadApproval()->mayConverge()],
+        );
+    }
+
+    public function testADissentWhoseInputWasCutGetsNoProof(): void
+    {
+        self::assertSame(
+            [ApprovalProof::CheckoutRead, null],
+            [$this->changes(Severity::P2)->provedBy(ApprovalProof::CheckoutRead)->proof(), $this->changes(Severity::P2)->withInputCut()->provedBy(ApprovalProof::CheckoutRead)->proof()],
+        );
     }
 
     private function changes(Severity ...$severities): Verdict
