@@ -70,6 +70,9 @@ final readonly class DoctrineWeeklyBuildShares implements WeeklyBuildShares
             return $sorted[$middle];
         }
 
-        return ($sorted[$middle - 1] + $sorted[$middle]) / 2;
+        $lower = $sorted[$middle - 1];
+
+        // Halving the gap instead of the sum keeps the mean finite for two shares near the float maximum.
+        return $lower + ($sorted[$middle] - $lower) / 2;
     }
 }

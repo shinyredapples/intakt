@@ -82,6 +82,20 @@ final class DoctrineWeeklyBuildSharesTest extends KernelTestCase
         self::assertSame(0.0, $this->freshShares()->medianShareOf($this->claude('main')));
     }
 
+    public function testTheMedianOfTwoSharesNearTheFloatMaximumStaysFinite(): void
+    {
+        $this->recordAll($this->claude('main'), 1e308, 1e308);
+
+        self::assertSame(1e308, $this->freshShares()->medianShareOf($this->claude('main')));
+    }
+
+    public function testANegativeZeroShareIsASampleOfZero(): void
+    {
+        $this->recordAll($this->claude('main'), -0.0);
+
+        self::assertSame('0', (string) $this->freshShares()->medianShareOf($this->claude('main')));
+    }
+
     #[DataProvider('sharesThatAreNoMeasurement')]
     public function testAShareThatIsNoMeasurementIsRefusedAndStoresNothing(float $share): void
     {
