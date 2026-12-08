@@ -169,7 +169,7 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
     {
         $this->holds->hold(SharedHold::BudgetBackOff, $this->later('+10 hours'));
         $this->controls->overrideCeiling(new CeilingOverride($this->claude('main'), UsageWindow::FiveHour, 95.0, $this->later('+1 hour')));
-        $this->entities->persist(new CeilingOverrideRecord($this->claude('main'), UsageWindow::Weekly, 90.0, $this->later('+1 hour'), $this->clock->now(), null));
+        $this->entities->persist(new CeilingOverrideRecord($this->claude('main'), UsageWindow::Weekly, 90.0, $this->later('+1 hour'), $this->clock->now()));
         $this->entities->flush();
 
         self::assertSame([], $this->holds->sharedInEffect());
