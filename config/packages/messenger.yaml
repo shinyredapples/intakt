@@ -34,7 +34,7 @@ framework:
                     queue_name: failed
         routing:
             Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer: async
-            Intakt\Core\Review\UseCase\JudgeRound\JudgeRound: async
+            Intakt\Core\Review\UseCase\DecideRound\DecideRound: async
             Intakt\Core\Review\UseCase\IndexResolvedFindings\IndexResolvedFindings: async
             # Queued, so the embedding call of a settled finding runs in a worker and never holds up the judging or the escalation.
             Intakt\Core\Review\UseCase\SettleRejectedFindings\SettleRejectedFinding: async
