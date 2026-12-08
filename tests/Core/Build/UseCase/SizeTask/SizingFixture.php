@@ -12,8 +12,8 @@ use Intakt\Core\Build\UseCase\BuildTask\ParkedTasks;
 use Intakt\Core\Build\UseCase\SizeTask\EligibleTasks;
 use Intakt\Core\Build\UseCase\SizeTask\SizeTask;
 use Intakt\Core\Build\UseCase\SizeTask\SizingRecords;
-use Intakt\Core\Build\UseCase\SizeTask\SmallPoolSplit;
 use Intakt\Core\Build\UseCase\SizeTask\SplitTask;
+use Intakt\Core\Build\UseCase\SizeTask\SplitThreshold;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Watcher\Contract\EligibilityLabels;
 use Intakt\Core\Watcher\Contract\ProjectEligibilityLabel;
@@ -49,6 +49,8 @@ final readonly class SizingFixture
         ?Ledger $kept = null,
         // Two accounts by default, so only a test of the small pool meets its lower split tier.
         private EnabledAccounts $accounts = new ConfiguredAccounts(['anthropic' => ['first', 'second']]),
+        /** @var array<string, int> */
+        private array $splitLines = [],
     ) {
         $this->kept = $kept ?? $this->ledger;
         $this->parked = ParkedTaskTable::inMemory();
@@ -68,7 +70,7 @@ final readonly class SizingFixture
             $comments ?? $this->comments,
             new LockFactory(new InMemoryStore()),
             new SplitTask($this->splitLedger, $this->parts, $comments ?? $this->comments),
-            new SmallPoolSplit($this->accounts),
+            new SplitThreshold($this->accounts, $this->splitLines),
         );
     }
 

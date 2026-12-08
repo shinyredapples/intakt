@@ -12,7 +12,9 @@ Every slot write, its task's move and its charge to the `build_start` ledger sha
 
 A project's new tasks wait while its open pull requests reach its in-flight limit (`heads_in_flight`, its build slots when unset, 0 for off); reworks and merges of main still start. Expiring room may lift the limit for a fresh build, but the room is not measured yet (#4539), so today the limit always holds.
 
-The review lane keeps pushed heads in a queue, one per change; a head whose CI is pending stays there and holds nothing. The watcher queues each pushed head. An admission step takes heads under one lane lock (finished CI first, a head pending for 30 minutes by age); a head with no CI run for 10 minutes has its pull request read once, nudged once, then handed to the Maintainer. Nothing calls the step yet ([The review lane's queue](#the-review-lanes-queue)).
+The review lane keeps pushed heads in a queue, one per change; a head whose CI is pending stays there and holds nothing. The watcher queues each pushed head.
+
+An admission step chooses heads under one lane lock (finished CI first, a head pending for 30 minutes by age) and leaves them queued, so a round start that never commits leaves them for the next turn; a head with no CI run for 10 minutes has its pull request read once, nudged once, then handed to the Maintainer. Nothing calls the step yet ([The review lane's queue](#the-review-lanes-queue)).
 
 The `Core/Lanes` module holds the state machine of a task in the build lane (plan T56, issue #4166, part 1 of #1568) and the two admission rules of the build lane: the review cap (issue #2573) and the limit on all heads in flight (issue #2574).
 
@@ -131,7 +133,7 @@ Built in issue #4497 (part 1 of #1570); the urgent exception in issue #4547. `Us
 
 The count is install-wide, because the reviewers review every project's heads. A queued head whose CI a look found finished and green (`ci_finished_at` set, emptied when a later look finds it red) is `ForReviewer` and holds the cap; any other queued head is `ForCi` and does not.
 
-Heads in review are not counted yet: the lane's admission step (`AdmitToReviewLane`, below) removes the rows of the heads it takes through `takeAllForReview()`, nothing calls that step yet (#4475), and a head it takes no longer counts toward the cap (part 2 of #4454).
+Heads in review are not counted yet: the lane's admission step (`AdmitToReviewLane`, below) chooses heads through `chooseAllForReview()` and leaves their rows queued, so a chosen head keeps its wait. Nothing calls that step yet (#4475), and removing a chosen head when its round starts is part 2 of #4586.
 
 The default of 2 is a builder's choice, since the design sets no number: one head in review beside one queued keeps a reviewer busy without letting built work go stale. Today, with heads in review not counted, two queued heads with finished, green CI fill it, while any number of queued heads still waiting for CI do not.
 
@@ -355,7 +357,7 @@ The rules and the machine: `tests/Core/Lanes/Domain/ReviewCapTest.php`, `tests/C
 
 ## The review lane's queue
 
-Built in issue #4478 (part 1 of #4454); the watcher queues pushed heads since issue #4565 (part 1 of #4475). Nothing calls the admission step yet (part 2 of #4475), so nothing looks at a queued head's CI or takes it: the watcher still starts rounds on its own green check, and the fill reads the queue only for the [review cap](#the-review-cap-in-the-fill).
+Built in issue #4478 (part 1 of #4454); the watcher queues pushed heads since issue #4565 (part 1 of #4475). Nothing calls the admission step yet (part 2 of #4475), so nothing looks at a queued head's CI or chooses it: the watcher still starts rounds on its own green check, and the fill reads the queue only for the [review cap](#the-review-cap-in-the-fill).
 
 **The queue.** `Domain\ReviewLaneHead` is one row of `review_lane_head` (migration `Version20261206110000`): a UUID, the project, the change (`change_id`), the head's commit, `look_again_at`, the nullable `pending_since` and `ci_finished_at` (the times in UTC), and the integers `looks` (default 0) and nullable `ci_mark_look` (`ci_finished_at`, `looks` and `ci_mark_look` from migration `Version20261206120000`), with one row per project and change (a unique index). The nullable times `no_runs_since`, `ci_read_at`, `ci_nudged_at` and `handed_over_at` of a [missed CI start](#a-missed-ci-start), and the integer `run_seen_look` (default 0), come from migration `Version20261207120000`.
 
@@ -410,17 +412,27 @@ Both outcomes pass the look's number, so a red look that started earlier and wri
 
 Free slots left over go to `Pending` heads whose `pending_since` is at least 30 minutes before `now`, oldest first, so a slow pipeline is not starved. `Failed`, `NoRuns` and `Unread` heads are never taken, whatever their times: a red head keeps an earlier `pending_since`, and a head with no CI run never ages in: it takes the [missed CI start](#a-missed-ci-start) path instead.
 
-**Admitting heads to review.** Built in issue #4523 (part 2 of #4479). `UseCase\AdmitToReviewLane\AdmitToReviewLane` runs one turn of the lane with the caller's number of free review slots and returns the heads it took. It reads the heads whose `look_again_at` has come (`ReviewLaneHeads::due(now)`, earliest first), looks at each with `LookAtQueuedHead`, and asks `ReviewAdmission::take()` which to take. No lock is held up to here.
+**Admitting heads to review.** Built in issue #4523 (part 2 of #4479). `UseCase\AdmitToReviewLane\AdmitToReviewLane` runs one turn of the lane with the caller's number of free review slots and returns the heads it chose; since issue #4594 (part 1 of #4586) it leaves them queued. It reads the heads whose `look_again_at` has come (`ReviewLaneHeads::due(now)`, earliest first), looks at each with `LookAtQueuedHead`, and asks `ReviewAdmission::take()` which to take. No lock is held up to here.
 
-Only when heads were chosen does it ask for the lane lock (Symfony Lock, `AdmitToReviewLane::LANE_LOCK`) without waiting. Held, it calls `takeAllForReview()` with the turn's `Domain\ReviewLaneChoice`: the chosen heads, in order every other eligible head as a backup, and every pending head that was not chosen. It runs in one transaction, so a failing removal or postponement puts back the heads removed before it.
+Only when heads were chosen does it ask for the lane lock (Symfony Lock, `AdmitToReviewLane::LANE_LOCK`) without waiting. Held, it calls `chooseAllForReview()` with the turn's `Domain\ReviewLaneChoice`: the chosen heads, in order every other eligible head as a backup, and every pending head that was not chosen.
 
-A head is removed only while it is not handed over and still holds the CI it was chosen on: a finished head must still have `ci_finished_at` (a newer red look empties it), a pending one must have the `ci_mark_look` it was read with. A head another turn took, a push replaced or a newer look changed is left out of the result, and the next backups that still hold fill the slots it leaves.
+It reads each candidate again and keeps it only while it is still queued under the same id, not handed over and still holds the CI it was chosen on: a finished head must still have `ci_finished_at` (a newer red look empties it), a pending one must have the `ci_mark_look` it was read with. 
 
-After the removals, in the same transaction, the pending heads that were not taken are postponed, so a pending backup that fills a slot is never written to first; then it releases the lock. Busy, it takes nothing and writes nothing for the chosen heads, so they stay due for the next turn.
+A head a push replaced, a hand-over or a newer look changed is left out of the result, and the next backups that still hold fill the slots it leaves, up to the first choice's count.
 
-Every head the look found `Pending` that the lane did not choose and did not take gets `look_again_at` set 60 seconds after `now`: under the lock after the take, or without the lock when nothing was chosen or the lock was busy. The write (`lookAgainAtWhileUnmarked()`) applies only while no look has marked the head's CI since it was read, so an older pending look never hides a head a newer look found finished or red.
+Nothing removes a chosen head: it stays queued with its `look_again_at`, so it is due again on the next turn and a round start that is deferred or fails before it commits loses nothing. Removing it in the round start's transaction is part 2 of #4586.
 
-A chosen head keeps its time whether or not the lock was free, and no other outcome moves the time. The free slots come from the caller (#4475); the step keeps no slot count of its own.
+Then, in one transaction, the pending heads that were not chosen are postponed, all or none, so a pending backup that fills a slot is never postponed.
+
+The choosing write is guarded: it re-checks the head's CI, so a head a newer look found red is never chosen, and it requires the `look_again_at` the turn read, so a stale choice is refused: a second choice from an old read, or one from a read a postponement already moved, matches no row and the backups fill its slot.
+
+A successful choice moves `look_again_at` one second back (still due, only its order among due heads changes), so a turn that read the head before the choice cannot postpone it. The CI mark is not touched, so a look in flight still records its result (`ReviewLaneHeadsChosenPendingOverlapTest`). Then it releases the lock.
+
+Busy, it chooses nothing and writes nothing for the chosen heads, so they stay due for the next turn.
+
+Every head the look found `Pending` that the lane did not choose gets `look_again_at` set 60 seconds after `now`: under the lock after the choice, or without the lock when nothing was chosen or the lock was busy. The write (`lookAgainAtWhileUnmarked()`) applies only while no look has marked the head's CI since it was read and its due time is unchanged, so an older pending look never hides a head a newer look found finished or red.
+
+A busy lock leaves a chosen head's due time unchanged; a free one moves it one second back, and no other outcome moves the time. The free slots come from the caller (#4475); the step keeps no slot count of its own.
 
 ### A missed CI start
 
@@ -446,7 +458,7 @@ The open pull request then gets `CiStartNudges::nudge()` (on GitHub a close and 
 
 **Hand over once.** `handOver(entry, look, at)` sets `handed_over_at` only while it is empty and `looks` still equals the look's number, so a later look that may have seen the run start decides instead. In the same transaction (`atomically()`, which commits only when the hand-over and its record both succeed) it appends `ci_start_handed_over` (project, change, head, `cause`: `nothing_started`, `merged`, `closed-unmerged` or `unread`; [Ledger](ledger.md)).
 
-A record the ledger refuses is logged and rolls the write back, and so does an exception, so the head is never out of the queue without its record and the next look hands it over. A handed-over head leaves `due()` and `waits()`, and `takeForReview()` and `takeAllForReview()` no longer remove it, also for a turn that read it before. A new head for the change replaces it with empty times.
+A record the ledger refuses is logged and rolls the write back, and so does an exception, so the head is never out of the queue without its record and the next look hands it over. A handed-over head leaves `due()` and `waits()`, `takeForReview()` no longer removes it and `chooseAllForReview()` no longer chooses it, also for a turn that read it before. A new head for the change replaces it with empty times.
 
 **Concurrent turns.** The step holds no lock; each write is one conditional statement, and its guard is what keeps two turns apart.
 
@@ -468,7 +480,7 @@ Also there: still no run 10 minutes after the nudge hands over once (also for a 
 
 A failed read is read again next look, at 29:59 too, and handed over as `unread` at 30 minutes; a failed nudge still counts.
 
-Also there: a refused record is handed over next look; an exception before the record leaves the head due; the install's Doctrine ledger commits with the hand-over; a handed-over head is not taken for review from an earlier read.
+Also there: a refused record is handed over next look; an exception before the record leaves the head due; the install's Doctrine ledger commits with the hand-over; a handed-over head is not chosen for review from an earlier read.
 
 Also there, by forced order: two turns that read the head before either wrote read and nudge once; an older look whose read a newer `Pending` look overtook neither hands over nor reads and nudges.
 
@@ -490,8 +502,9 @@ Tests, on SQLite:
 - `tests/Core/Lanes/Domain/ReviewAdmissionTest.php` (looks folded from recorded GitHub answers, a controlled clock, no database): a finished head goes before a pending one, a head pending for 30 minutes is admitted and one pending for 29 minutes or without `pending_since` is not, a finished head taken first leaves no second free slot idle, no more heads than free slots, finished and aged heads oldest first.
 - Also in `ReviewAdmissionTest.php`: a failed head pending long ago, a head without runs 30 minutes later, a head without runs whose `pending_since` lies 30 minutes back and an unread head are not taken.
 - `tests/Core/Lanes/UseCase/LookAtQueuedHead/ReviewMarkOrderTest.php`: with a clock that never moves, an older red read written after the newer green one keeps the head in the cap, for a re-run that keeps its creation time and run number, a later run start, a re-run with the same start, and two reads that both include a later check.
-- `tests/Core/Lanes/UseCase/AdmitToReviewLane/AdmitToReviewLaneTest.php` (recorded GitHub answers, a controlled clock): a finished head is taken before an older pending one, a head pending for 30 minutes is admitted and leaves the queue while one pending for 29 minutes stays with a later look-again time, a finished head taken first leaves no second free slot idle, a taken pending head gets no look-again time, a head not due is not looked at, no free slot takes nothing.
-- Also in `AdmitToReviewLaneTest.php`: with the lane lock held by the test, the chosen head stays queued and due, and the next turn takes it, while a pending head left over gets its look-again time; a pending backup that fills a stale choice's slot is never postponed first. `ReviewLaneHeadsTest.php`: `due()` gives only the heads whose time has come, earliest first.
+- `tests/Core/Lanes/UseCase/AdmitToReviewLane/AdmitToReviewLaneTest.php` (recorded GitHub answers, a controlled clock): a finished head is chosen before an older pending one and stays queued, and is chosen again on the next turn; a head pending for 30 minutes is chosen, stays due and is chosen again, while one pending for 29 minutes stays with a later look-again time; two free slots take a finished and an aged pending head, both stay queued; one left over is postponed; no free slot chooses nothing.
+- Also in `AdmitToReviewLaneTest.php`: with the lane lock held by the test, the chosen head stays queued and due, and the next turn chooses it; a pending backup that fills a stale choice's slot is never postponed and stays due; a postponement forced to fail (a SQLite trigger) puts back the one before it and leaves the chosen head due.
+- `ReviewLaneHeadsTest.php`: `due()` gives only the heads whose time has come, earliest first.
 - `tests/Core/Lanes/UseCase/QueuePushedHead/QueuePushedHeadTest.php`: a pushed head is queued due at the clock's now, a later push replaces it due at its own time, and a head the store cannot write is logged as an error and fails the caller, and `WatchPullRequestsHandlerTest::testTheNextTickQueuesTheLatestHeadAgainAfterTheReviewLaneCouldNotTakeIt` shows the next tick queuing it again.
 - `tests/Core/Watcher/UseCase/WatchPullRequests/WatchPullRequestsHandlerTest.php` (recorded CI, a `MockClock`, through the watcher's tick): a pushed head with pending CI, after one admission turn with one free slot, stays queued with a look-again time 60 seconds on, starts no round and leaves the lane lock free; a later head of the change replaces the queued one; a listing that moved without a new head, or did not change, queues nothing.
 - The same file's queue tests: `testTheNextTickQueuesTheLatestHeadAfterAnInterruptionBetweenTheListingAndTheQueueWrite` (interruption before the write),

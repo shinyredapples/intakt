@@ -37,7 +37,7 @@ You will meet these characters on the dashboard. Each one stands where its job h
 
 ## When a task is too big
 
-You run `intakt:build:size` on a task, and the answer is `split`: the task is too big for one build. With a single AI account, a task estimated at 400 changed lines or more is split too, because rework on a large change costs the most.
+You run `intakt:build:size` on a task, and the answer is `split`: too big for one build. A task estimated at 700 changed lines or more (or the project's number) is split too. At most one AI account caps that at 400; a lower number stays.
 
 1. Intakt records its plan first. Then it files two to four new issues, the parts. The AI gives each part as an object with one `line` field in the part's line form. If a part is not an object with exactly that field, or its line does not follow the line form, the answer is recorded as invalid and no part is filed. Each part has the task's labels and waits for the parts it builds on.
 2. The task stays open as their umbrella, with one comment naming the parts. It is never built itself: `intakt:queue:show` lists it as held, and the parts as tasks. Editing it later does not size it again.
@@ -103,7 +103,7 @@ A second run for an issue with an open Intakt pull request, on any branch, stops
 
 `intakt:build:rework <project> <number> --remote=<remote> --directory=<folder> --image=<image>` (all required) reworks this install's sent-back pull request, three times at most. It gathers the task, findings, failed checks and writers' reviews, then builds on the pull request's branch (read from the ledger, never typed) and pushes the new head signed, never forced, to it ([details](../reference/user-manual.md#reworking-a-sent-back-pull-request)).
 
-Intakt config routes and commands unlike their attributes fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
+Config routes and commands unlike or replacing attributes fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 
 The `ignored` check refuses a tracked file that `.gitignore` excludes. Untrack it with `git --literal-pathspecs rm --cached -- '<path>'`, each `'` in the path written as `'\''`, or keep it with a negated rule in `.gitignore` ([how](../reference/user-manual.md#when-the-ignored-gate-reports-a-tracked-file-that-gitignore-excludes)).
 
