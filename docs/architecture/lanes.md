@@ -6,7 +6,7 @@ Each task in the build lane is a `lane_task` row moved by the Workflow state mac
 
 A queue worker asks those projects for their next task and gives a free slot to an urgent task first, otherwise to the project furthest behind its share in builds started this week, never two slots on one branch. A slot is given out only when a project has eligible work and, for a new task, room under its in-flight limit. `intakt:lanes:release` parks a task that cannot start and lets its slot take the next task.
 
-Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. A fill leaves its slot free while the heads with finished, green CI in the review lane fill the review cap (`intakt.lanes.review_cap`, 2 by default).
+Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. A fill leaves its slot free while the heads with finished, green CI in the review lane fill the review cap (`intakt.lanes.review_cap`, 2 by default), and while a pause or a drain is in effect (a pause named first); a slot already holding a task keeps it.
 
 A project's new tasks wait while its open pull requests reach its in-flight limit (`heads_in_flight`, its build slots when unset, 0 for off); reworks and merges of main still start. Expiring room may lift the limit for a fresh build, but the room is not measured yet (#4539), so today the limit always holds.
 
@@ -16,7 +16,7 @@ The `Core/Lanes` module holds the state machine of a task in the build lane (pla
 
 The build slots on Messenger are built (plan T56, issue #4167, part 2 of #1568), and so are the release of a slot whose task cannot start and the recovery of a killed consumer (issue #4168, part 3 of #1568), urgent work first in the fill (issue #4297), and the fill waiting while the review cap is full (issue #4497, part 1 of #1570).
 
-The fill holds new tasks at the in-flight limit (issue #4460, part 2 of #4417, [In-flight limit](#in-flight-limit)), and lets expiring room lift it (issue #4544, part 3 of #4417). The `urgent` exception to the review cap is built (issue #4547, part 1 of #4498). Pause and drain are not built yet. The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
+The fill holds new tasks at the in-flight limit (issue #4460, part 2 of #4417, [In-flight limit](#in-flight-limit)), and lets expiring room lift it (issue #4544, part 3 of #4417). The `urgent` exception to the review cap is built (issue #4547, part 1 of #4498), and so are pause and drain in the fill (issue #4499, part 3 of #1570, [Pause and drain in the fill](#pause-and-drain-in-the-fill)); nothing places either hold yet (T69). The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
 
 ## The task's state machine
 
@@ -100,6 +100,18 @@ PostgreSQL waits for the admission lock without limit by default. With a `lock_t
 **Order inside one project.** Within one effective priority the pick takes a rework of a sent-back head (change request or failed check) before a merge of main, and that before other work on an open pull request; all of it goes before a new task. Inside each kind the pull request more open tasks wait on goes first, then the lower number, with no milestone order.
 
 `QueueOrder` holds it, with the kinds from `KindsOfReworks` (a merge of main is a head GitHub answers `"mergeable": false` for, [Work intake](work-intake.md)); `QueueOrderTest` forces each order, and `ShowQueueOnTheContainerTest` shows and picks it on recorded forge answers. Not built yet: effective priority (aging), the class order and the critical path, so within one priority and kind the waiting tasks and the number decide.
+
+## Pause and drain in the fill
+
+Built in issue #4499 (part 3 of #1570). `UseCase\FillBuildSlot\BuildHolds` reads the install-wide holds through the Budget module's `Holds::sharedInEffect()` and keeps only `pause` and `drain`. A back-off is left to the call a build makes, not to the slot.
+
+**Pause wins over drain.** Both stop admission the same way; `BuildHolds::stoppingBuilds()` names `pause` when both are in effect, whichever was placed first, as the reference loop does. The start guard keeps its own order (drain first, because a drain also stops merges).
+
+**Two checks, as for the cap.** Each walk reads the holds first, after the slot is found free: a hold leaves the slot free, asks no work source, urgent work included, and logs one `info` line, `A build slot stays free while a hold stops new builds.`, with the slot and the hold.
+
+The claim reads the holds again inside its transaction, right after the claim and before the review cap. A hold found there is `Claim::OnHold`: the transaction rolls back (no slot, no task move, no mark, no `build_start` row) and the next walk reads the hold, logs it and ends the fill.
+
+On SQLite the claim holds the write lock by then, so a hold committed after the walk's check is seen, and one placed later waits for the commit. A hold that lands after a claim committed counts as placed after that start: the slot keeps its task until its build ends. The review lane reads no hold, so it goes on during a drain.
 
 ## The review cap in the fill
 
@@ -290,6 +302,8 @@ A claim whose write fails after the append (the task transition's flush, the slo
 The in-flight limit, in forced order on SQLite (`tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotAtTheHeadsInFlightLimitTest.php`): at the limit a free slot with only new tasks starts nothing and records the limit as the reason; a rework and a merge of main still start; 0 starts new tasks at any count, an unreadable one included, and records each count read; unset equals the build slots; an unreadable count holds new tasks; a held project leaves the slot to another.
 
 The expiring room tests are listed under T56 in `docs/plan.md`.
+
+Pause and drain, on SQLite: `tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotOnHoldTest.php` (a pause or a drain leaves a free slot free without asking for work; a drain leaves slot 2 free while slot 1 keeps the task it took before; a pause wins over a drain placed before or after it; an ended hold admits again). In forced order on two connections, `FillBuildSlotOnTwoConnectionsTest.php`: a hold committed after an urgent pick leaves no claim and no start, and a pause placed while a claim holds the write lock leaves that slot occupied. `WatchPullRequestsHandlerTest::testAGreenHeadQueuesItsRoundWhileADrainStopsNewBuilds` shows the review lane going on.
 
 The same file shows that a pull request opened while a later project is counted holds the earlier project's new task.
 
