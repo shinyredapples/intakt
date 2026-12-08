@@ -19,6 +19,9 @@ final class ReadingsInMemory implements MeasuredUse
     /** @var array<string, array<string, WindowUse>> */
     private array $readings = [];
 
+    /** @var array<string, list<WindowUse>> */
+    private array $weekly = [];
+
     public function __construct(
         private readonly ClockInterface $clock,
     ) {
@@ -27,7 +30,11 @@ final class ReadingsInMemory implements MeasuredUse
     #[Override]
     public function record(WindowReading $reading): ReadingOutcome
     {
-        $this->readings[$reading->account->key()][$reading->window->value] = new WindowUse($reading->usage, $this->clock->now(), 0);
+        $use = new WindowUse($reading->usage, $this->clock->now(), 0);
+        $this->readings[$reading->account->key()][$reading->window->value] = $use;
+        if (UsageWindow::Weekly === $reading->window) {
+            $this->weekly[$reading->account->key()][] = $use;
+        }
 
         return ReadingOutcome::Recorded;
     }
@@ -40,6 +47,17 @@ final class ReadingsInMemory implements MeasuredUse
             return null;
         }
 
+        return $this->agedOnTheClock($kept);
+    }
+
+    #[Override]
+    public function weeklyReadingsOf(Account $account): array
+    {
+        return array_map($this->agedOnTheClock(...), $this->weekly[$account->key()] ?? []);
+    }
+
+    private function agedOnTheClock(WindowUse $kept): WindowUse
+    {
         return new WindowUse($kept->usage, $kept->takenAt, $this->clock->now()->getTimestamp() - $kept->takenAt->getTimestamp());
     }
 }

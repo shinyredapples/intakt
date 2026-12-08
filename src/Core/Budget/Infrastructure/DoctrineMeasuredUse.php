@@ -6,6 +6,7 @@ namespace Intakt\Core\Budget\Infrastructure;
 
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\QueryBuilder;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Budget\Contract\MeasuredUse;
 use Intakt\Core\Budget\Contract\OwnerNoticesChanged;
@@ -68,6 +69,21 @@ final readonly class DoctrineMeasuredUse implements MeasuredUse
         $age = $this->clock->now()->getTimestamp() - $latest->takenAt->getTimestamp();
 
         return new WindowUse($latest->usage(), $latest->takenAt, max(0, $age));
+    }
+
+    #[Override]
+    public function weeklyReadingsOf(Account $account): array
+    {
+        $records = $this->entities->getRepository(WindowReadingRecord::class)->findBy(
+            ['provider' => $account->provider, 'account' => $account->name, 'usageWindow' => UsageWindow::Weekly],
+            ['takenAt' => 'ASC', 'position' => 'ASC'],
+        );
+        $now = $this->clock->now()->getTimestamp();
+
+        return array_map(
+            static fn (WindowReadingRecord $record): WindowUse => new WindowUse($record->usage(), $record->takenAt, max(0, $now - $record->takenAt->getTimestamp())),
+            array_values($records),
+        );
     }
 
     // A refused reading stores nothing, so the last good one stays.
@@ -138,11 +154,21 @@ final readonly class DoctrineMeasuredUse implements MeasuredUse
         }
     }
 
-    // Only the latest reading of a window is read, so older ones are dropped; one stamped earlier but stored last spares the fresher one, the evidence of a recovery.
+    // Only the latest reading of a window is read, so older ones are dropped; one stamped earlier but stored last spares the fresher one, the evidence of a recovery. The week's first reading stays too, because the weekly forecast measures the rate of use from it.
     private function forgetReadingsBefore(WindowReadingRecord $record): void
     {
-        $this->entities->createQueryBuilder()
-            ->delete(WindowReadingRecord::class, 'reading')
+        $query = $this->olderReadingsOf($record, $this->entities->createQueryBuilder()->delete(WindowReadingRecord::class, 'reading'));
+        $first = UsageWindow::Weekly === $record->usageWindow ? $this->firstOfTheWeekBefore($record) : null;
+        if (null !== $first) {
+            $query->andWhere('reading.position <> :first')->setParameter('first', $first);
+        }
+
+        $query->getQuery()->execute();
+    }
+
+    private function olderReadingsOf(WindowReadingRecord $record, QueryBuilder $query): QueryBuilder
+    {
+        return $query
             ->where('reading.provider = :provider')
             ->andWhere('reading.account = :account')
             ->andWhere('reading.usageWindow = :window')
@@ -151,9 +177,22 @@ final readonly class DoctrineMeasuredUse implements MeasuredUse
             ->setParameter('account', $record->account)
             ->setParameter('window', $record->usageWindow)
             ->setParameter('takenAt', $record->takenAt, 'utc_datetime_immutable')
-            ->setParameter('position', $record->position)
+            ->setParameter('position', $record->position);
+    }
+
+    // A reading whose reset is still ahead at this reading's moment belongs to the same week, since a window resets only once it has passed.
+    private function firstOfTheWeekBefore(WindowReadingRecord $record): ?int
+    {
+        /** @var list<array{position: int}> $first */
+        $first = $this->olderReadingsOf($record, $this->entities->createQueryBuilder()->select('reading.position')->from(WindowReadingRecord::class, 'reading'))
+            ->andWhere('reading.resetsAt > :takenAt')
+            ->orderBy('reading.takenAt', 'ASC')
+            ->addOrderBy('reading.position', 'ASC')
+            ->setMaxResults(1)
             ->getQuery()
-            ->execute();
+            ->getArrayResult();
+
+        return array_first($first)['position'] ?? null;
     }
 
     // One statement, so two workers ending one outage at once need no lock; the earlier reading wins, because a slow writer can store its reading after a later one; a reading between the outage and this one already ended it, so a notice left with no end from before ends were kept is not ended now.

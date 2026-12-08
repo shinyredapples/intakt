@@ -172,6 +172,83 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
         self::assertSame(2, $this->entities->getRepository(WindowReadingRecord::class)->count());
     }
 
+    public function testTheWeeksFirstReadingStaysStoredBesideTheLatest(): void
+    {
+        foreach ([10.0, 20.0, 30.0] as $percent) {
+            $this->record($this->reading($this->claude('main'), UsageWindow::Weekly, $percent));
+            $this->clock->sleep(600);
+        }
+
+        self::assertSame([10.0, 30.0], $this->weeklyPercentsOf($this->claude('main')));
+        self::assertSame(30.0, $this->measured->of($this->claude('main'), UsageWindow::Weekly)?->usage->usedPercent);
+    }
+
+    public function testWeeklyReadingsCarryTheirAgeOnTheClockOldestFirst(): void
+    {
+        $this->record($this->reading($this->claude('main'), UsageWindow::Weekly, 10.0));
+        $this->clock->sleep(600);
+        $this->record($this->reading($this->claude('main'), UsageWindow::Weekly, 20.0));
+        $this->clock->sleep(60);
+
+        self::assertSame([660, 60], array_map(static fn (WindowUse $use): int => $use->ageInSeconds, $this->measured->weeklyReadingsOf($this->claude('main'))));
+    }
+
+    public function testTheFirstReadingOfANewWeekDropsThePreviousWeeksReadings(): void
+    {
+        $this->record($this->reading($this->claude('main'), UsageWindow::Weekly, 10.0));
+        $this->clock->sleep(600);
+        $this->record($this->reading($this->claude('main'), UsageWindow::Weekly, 20.0));
+        $this->clock->modify('2026-11-05 00:00:01 UTC');
+
+        $this->record(new WindowReading($this->claude('main'), UsageWindow::Weekly, new Usage(1.0, new DateTimeImmutable('2026-11-12T00:00:00Z'))));
+
+        self::assertSame([1.0], $this->weeklyPercentsOf($this->claude('main')));
+    }
+
+    public function testAWeeklyReadingWithoutAResetTimeIsNotKeptAsTheWeeksFirst(): void
+    {
+        $this->record(new WindowReading($this->claude('main'), UsageWindow::Weekly, new Usage(10.0, null)));
+        $this->clock->sleep(600);
+        $this->record($this->reading($this->claude('main'), UsageWindow::Weekly, 20.0));
+        $this->clock->sleep(600);
+
+        $this->record($this->reading($this->claude('main'), UsageWindow::Weekly, 30.0));
+
+        self::assertSame([20.0, 30.0], $this->weeklyPercentsOf($this->claude('main')));
+    }
+
+    public function testTheFiveHourWindowKeepsOnlyItsLatestReadingBesideAWeeksFirst(): void
+    {
+        $this->record($this->reading($this->claude('main'), UsageWindow::Weekly, 10.0));
+        foreach ([40.0, 50.0] as $percent) {
+            $this->clock->sleep(600);
+            $this->record($this->reading($this->claude('main'), UsageWindow::FiveHour, $percent));
+        }
+
+        self::assertSame(2, $this->entities->getRepository(WindowReadingRecord::class)->count());
+    }
+
+    public function testWeeklyReadingsOfAnotherAccountOrProviderAreNotListed(): void
+    {
+        $this->record($this->reading($this->claude('second'), UsageWindow::Weekly, 10.0));
+        $this->record($this->reading(new Account(Provider::OpenAi, 'main'), UsageWindow::Weekly, 10.0));
+        $this->record($this->reading($this->claude('main'), UsageWindow::FiveHour, 10.0));
+
+        self::assertSame([], $this->measured->weeklyReadingsOf($this->claude('main')));
+    }
+
+    public function testAWeeklyReadingStoredLateKeepsTheWeeksFirstAndTheFresherOne(): void
+    {
+        $this->record($this->reading($this->claude('main'), UsageWindow::Weekly, 10.0));
+        $this->clock->sleep(60);
+        $delayed = $this->delayedWorker($this->reading($this->claude('main'), UsageWindow::Weekly, 43.0));
+
+        self::assertSame(ReadingOutcome::Recorded, $delayed->record($this->reading($this->claude('main'), UsageWindow::Weekly, 42.0)));
+
+        self::assertSame([10.0, 42.0, 43.0], $this->weeklyPercentsOf($this->claude('main')));
+        self::assertSame(43.0, $this->measured->of($this->claude('main'), UsageWindow::Weekly)?->usage->usedPercent);
+    }
+
     public function testAReadingIsVisibleToAnotherWorker(): void
     {
         $this->record($this->reading($this->claude('main'), UsageWindow::FiveHour, 61.0));
@@ -290,5 +367,15 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
     private function record(WindowReading $reading): void
     {
         self::assertSame(ReadingOutcome::Recorded, $this->measured->record($reading));
+    }
+
+    /**
+     * @return list<float>
+     */
+    private function weeklyPercentsOf(Account $account): array
+    {
+        $this->entities->clear();
+
+        return array_map(static fn (WindowUse $use): float => $use->usage->usedPercent, $this->measured->weeklyReadingsOf($account));
     }
 }
