@@ -11,6 +11,7 @@ use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Lanes\Contract\HeadWait;
+use Intakt\Core\Lanes\Domain\AdmittedHeadTakenOutsideRoundTransaction;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\MissedCiStart;
@@ -18,9 +19,9 @@ use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
-use LogicException;
 use NoDiscard;
 use PDO;
+use PgSql\Connection as PgSqlConnection;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
 use Throwable;
@@ -305,15 +306,25 @@ final readonly class ReviewLaneHeads
     #[NoDiscard]
     public function takeAdmitted(LookedHead $admitted): bool
     {
-        $native = $this->connection()->getNativeConnection();
-
-        if ($native instanceof PDO && !$native->inTransaction()) {
-            throw new LogicException('An admitted head is taken only inside the transaction of its round start.');
+        if (!$this->nativeTransactionIsOpen()) {
+            throw AdmittedHeadTakenOutsideRoundTransaction::create();
         }
 
         [$holds, $parameters, $types] = $this->ciGuardOf($admitted);
 
         return 1 === $this->connection()->executeStatement('DELETE FROM review_lane_head WHERE '.$holds, $parameters, $types);
+    }
+
+    // DBAL keeps counting a transaction the driver already rolled back, so the driver is asked; a driver that cannot be asked counts as not open, so the delete never autocommits.
+    private function nativeTransactionIsOpen(): bool
+    {
+        $native = $this->connection()->getNativeConnection();
+
+        return match (true) {
+            $native instanceof PDO => $native->inTransaction(),
+            $native instanceof PgSqlConnection => PGSQL_TRANSACTION_IDLE !== pg_transaction_status($native),
+            default => false,
+        };
     }
 
     private function ciStillHolds(LookedHead $looked): bool

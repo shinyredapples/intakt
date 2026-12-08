@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\Infrastructure;
 
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\HeadLook;
@@ -23,14 +25,18 @@ use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
 use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\RecordingCommandBus;
 use Intakt\Tests\Support\KernelTestCase;
-use LogicException;
+use Intakt\Core\Lanes\Domain\AdmittedHeadTakenOutsideRoundTransaction;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
+use RuntimeException;
+use stdClass;
 use Throwable;
 
+#[Group('persistence')]
 #[CoversClass(ReviewLaneHeads::class)]
 #[UsesClass(ReviewLaneHead::class)]
 #[UsesClass(PushedHead::class)]
@@ -57,14 +63,16 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
         [$admitted] = $heads->admitAllForReview($choice, $clock->now());
         $rounds = new StartedRounds($manager, new PendingHeads($manager, $clock), new DiscardedRounds(new RecordingCommandBus(), new NullLogger()));
         $native = $manager->getConnection()->getNativeConnection();
-        self::assertInstanceOf(PDO::class, $native);
+        if (!$native instanceof PDO) {
+            self::markTestSkipped('The fixture rolls back through PDO.');
+        }
 
         $failure = null;
         try {
             $rounds->startOnce('demo', $change, function () use ($native, $heads, $admitted): QueuedRound {
                 $native->rollBack();
 
-                return $heads->takeAdmitted($admitted) ? RecordingCommandBus::queued(1) : throw new LogicException('Admission was refused.');
+                return $heads->takeAdmitted($admitted) ? RecordingCommandBus::queued(1) : throw new RuntimeException('Admission was refused.');
             });
         } catch (Throwable $caught) {
             $failure = $caught;
@@ -73,5 +81,42 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
         self::assertNotNull($failure);
         self::assertSame(0, $manager->getRepository(StartedRound::class)->count([]));
         self::assertNotNull($heads->queued('demo', $change->id));
+    }
+
+    public function testTheHeadSurvivesWhenTheDriverRolledBackBehindTheConnectionWrapper(): void
+    {
+        $container = self::getContainer();
+        EmptyDatabase::in($container);
+        $manager = $container->get(EntityManagerInterface::class);
+        new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
+        $at = new MockClock('2026-12-06 10:00:00 UTC')->now();
+        $id = new ChangeId('7');
+        $heads = new ReviewLaneHeads($manager);
+        $heads->queue(new PushedHead('demo', $id, new CommitId(str_repeat('b', 40))), $at);
+        $looked = new LookedHead($heads->queued('demo', $id), HeadLook::Pending);
+
+        $parameters = $manager->getConnection()->getParams();
+        $parameters['wrapperClass'] = UnaskableNativeConnection::class;
+        $connection = DriverManager::getConnection($parameters);
+        $other = $this->createStub(EntityManagerInterface::class);
+        $other->method('getConnection')->willReturn($connection);
+        $connection->beginTransaction();
+        self::assertTrue($connection->isTransactionActive());
+
+        $this->expectException(AdmittedHeadTakenOutsideRoundTransaction::class);
+
+        try {
+            (void) new ReviewLaneHeads($other)->takeAdmitted($looked);
+        } finally {
+            self::assertNotNull($heads->queued('demo', $id));
+        }
+    }
+}
+
+final class UnaskableNativeConnection extends Connection
+{
+    public function getNativeConnection(): object
+    {
+        return new stdClass();
     }
 }
