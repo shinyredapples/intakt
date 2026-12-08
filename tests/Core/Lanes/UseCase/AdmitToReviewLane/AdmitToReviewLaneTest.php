@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\UseCase\AdmitToReviewLane;
 
+use Closure;
+use DateTimeImmutable;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Budget\Contract\StartDecision;
+use Intakt\Core\Budget\Contract\StartRefused;
+use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\PushedHead;
@@ -23,17 +28,25 @@ use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ChangeRequests;
+use Intakt\Core\Review\Contract\QueuedRound;
+use Intakt\Core\Watcher\Domain\StartedRound;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\DiscardedRounds;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\PendingHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\RecordingCommandBus;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
+use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -58,6 +71,13 @@ use Symfony\Component\Lock\LockFactory;
 #[UsesClass(GitHubMoments::class)]
 #[UsesClass(RepositoryAddress::class)]
 #[UsesClass(HandleMissedCiStart::class)]
+#[UsesClass(AdmittedHead::class)]
+#[UsesClass(StartedRounds::class)]
+#[UsesClass(StartedRound::class)]
+#[UsesClass(PendingHeads::class)]
+#[UsesClass(DiscardedRounds::class)]
+#[UsesClass(QueuedRound::class)]
+#[UsesClass(StartRefused::class)]
 final class AdmitToReviewLaneTest extends KernelTestCase
 {
     // The recorded GitHub answers' head, because the mapping keeps only the runs of the head it was asked about; the projects tell the heads apart.
@@ -440,6 +460,80 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame(['first'], $this->projectsOf($this->heads()->due($this->clock->now())));
     }
 
+    public function testADeferredRoundStartLeavesTheSameHeadDueAndARetryTakesItWithOneStoredRound(): void
+    {
+        $this->queue('finished');
+        $entry = $this->queued('finished');
+        [$admitted] = $this->admit(['finished' => self::GREEN], 1);
+
+        try {
+            $this->startRoundFor($admitted, static fn (): QueuedRound => throw new StartRefused(StartDecision::Paused));
+            self::fail('Expected the start gate to defer the round.');
+        } catch (StartRefused) {
+        }
+
+        self::assertSame([true, ['finished'], 0], [$entry->id->equals($this->queued('finished')->id), $this->projectsOf($this->heads()->due($this->clock->now())), $this->storedRounds()]);
+        $this->clock->sleep(60);
+        [$retried] = $this->admit(['finished' => self::GREEN], 1);
+        $this->startRoundFor($retried, static fn (): QueuedRound => RecordingCommandBus::queued(1));
+        self::assertSame([true, [], [self::HEAD]], [$entry->id->equals($retried->head->id), $this->stillQueued(), $this->storedRoundHeads()]);
+    }
+
+    public function testARoundStartThatFailsAfterTheTakeBeforeItCommitsPutsTheSameHeadBackForARetry(): void
+    {
+        $this->skipUnlessSqlite();
+        $this->queue('slow');
+        $this->admitNothing(['slow' => self::PENDING]);
+        $this->clock->sleep(30 * 60);
+        $entry = $this->queued('slow');
+        [$admitted] = $this->admit(['slow' => self::PENDING], 1);
+        $this->createSqliteTrigger("CREATE TEMP TRIGGER fail_round BEFORE INSERT ON watcher_started_round BEGIN SELECT RAISE(ABORT, 'forced round record failure'); END");
+
+        try {
+            $this->startRoundFor($admitted, static fn (): QueuedRound => RecordingCommandBus::queued(1));
+            self::fail('Expected the round record to fail.');
+        } catch (DriverException $failure) {
+            self::assertStringContainsString('forced round record failure', $failure->getMessage());
+        }
+
+        $this->recoverFromTheFailedFlush();
+        $kept = $this->queued('slow');
+        self::assertSame([true, '10:00:59', '10:00:00', 0], [$entry->id->equals($kept->id), $kept->lookAgainAt->format('H:i:s'), $kept->pendingSince?->format('H:i:s'), $this->storedRounds()]);
+        $this->clock->sleep(60);
+        [$retried] = $this->admit(['slow' => self::PENDING], 1);
+        $this->startRoundFor($retried, static fn (): QueuedRound => RecordingCommandBus::queued(2));
+        self::assertSame([[], [self::HEAD]], [$this->stillQueued(), $this->storedRoundHeads()]);
+    }
+
+    public function testAnAdmissionWhoseCiANewerLookFoundRedTakesNothing(): void
+    {
+        $this->queue('finished');
+        [$admitted] = $this->admit(['finished' => self::GREEN], 1);
+        $entry = $this->queued('finished');
+        $this->heads()->recordFailed($entry, (int) $this->heads()->startLook($entry));
+
+        self::assertSame([false, ['finished']], [$this->takeInATransaction($admitted), $this->stillQueued()]);
+    }
+
+    public function testAnAdmissionForAnEntryAPushReplacedTakesNothing(): void
+    {
+        $this->queue('finished');
+        [$admitted] = $this->admit(['finished' => self::GREEN], 1);
+        $this->heads()->queue(new PushedHead('finished', new ChangeId('7'), new CommitId(str_repeat('2', 40))), $this->clock->now());
+
+        self::assertSame([false, str_repeat('2', 40)], [$this->takeInATransaction($admitted), $this->queued('finished')->head]);
+    }
+
+    public function testAnAdmissionThatALaterTurnOvertookTakesNothingWhileTheLaterOneTakesTheHead(): void
+    {
+        $this->queue('finished');
+        [$overtaken] = $this->admit(['finished' => self::GREEN], 1);
+        $this->clock->sleep(60);
+        [$later] = $this->admit(['finished' => self::GREEN], 1);
+
+        self::assertSame([false, true, []], [$this->takeInATransaction($overtaken), $this->takeInATransaction($later), $this->stillQueued()]);
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
@@ -473,7 +567,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     }
 
     /**
-     * @return list<ReviewLaneHead>
+     * @return list<AdmittedHead>
      */
     private function admitWith(HeadChecks $forge, int $freeSlots): array
     {
@@ -498,7 +592,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     /**
      * @param array<string, string> $answers
      *
-     * @return list<ReviewLaneHead>
+     * @return list<AdmittedHead>
      */
     private function admit(array $answers, int $freeSlots): array
     {
@@ -543,13 +637,13 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     }
 
     /**
-     * @param list<ReviewLaneHead> $heads
+     * @param list<AdmittedHead|ReviewLaneHead> $heads
      *
      * @return list<string>
      */
     private function projectsOf(array $heads): array
     {
-        return array_map(static fn (ReviewLaneHead $head): string => $head->project, $heads);
+        return array_map(static fn (AdmittedHead|ReviewLaneHead $head): string => $head instanceof AdmittedHead ? $head->head->project : $head->project, $heads);
     }
 
     /**
@@ -589,5 +683,49 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     private function manager(): EntityManagerInterface
     {
         return self::getContainer()->get(EntityManagerInterface::class);
+    }
+
+    // The watcher's own round start, so the head is taken in the transaction that records the round and a failed start rolls the take back.
+    /**
+     * @param Closure(): QueuedRound $start
+     */
+    private function startRoundFor(AdmittedHead $admitted, Closure $start): void
+    {
+        $manager = $this->manager();
+        $rounds = new StartedRounds($manager, new PendingHeads($manager, $this->clock), new DiscardedRounds(new RecordingCommandBus(), new NullLogger()));
+        $change = new OpenChange(new ChangeId($admitted->head->change), $admitted->head->commitId(), new DateTimeImmutable('2026-12-06T09:00:00Z'));
+
+        $rounds->takingAfterStart(function () use ($admitted): void {
+            if (!$this->heads()->takeAdmitted($admitted)) {
+                throw new LogicException('The admitted head was not taken.');
+            }
+        })->startOnce($admitted->head->project, $change, $start);
+    }
+
+    private function storedRounds(): int
+    {
+        return count($this->storedRoundHeads());
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function storedRoundHeads(): array
+    {
+        $this->manager()->clear();
+
+        return array_map(static fn (StartedRound $round): string => $round->head(), $this->manager()->getRepository(StartedRound::class)->findAll());
+    }
+
+    // Reset, because a failed flush closes the entity manager and a worker resets it before its next message.
+    private function recoverFromTheFailedFlush(): void
+    {
+        $this->manager()->getConnection()->executeStatement('DROP TRIGGER fail_round');
+        self::getContainer()->get('doctrine')->resetManager();
+    }
+
+    private function takeInATransaction(AdmittedHead $admitted): bool
+    {
+        return $this->manager()->getConnection()->transactional(fn (): bool => $this->heads()->takeAdmitted($admitted));
     }
 }

@@ -52,7 +52,7 @@ A pull request the watcher holds back this way waits and is tried again a minute
 ## Backing up
 
 Back up the data volume. Two ways:
-- **Quick and safe:** pause Intakt from the dashboard and wait until nothing is running, then stop the container (`docker stop intakt`), copy the volume and start it again (`docker start intakt`). A pause alone is not enough: approved work still merges during a pause, which writes to the volume, and a pause ends by itself at the time you chose.
+- **Quick and safe:** run `intakt:pause` and wait until nothing is running, then stop the container (`docker stop intakt`), copy the volume and start it again (`docker start intakt`). A pause alone is not enough: approved work still merges during a pause, which writes to the volume, and a pause ends by itself at the time you chose.
 - **Without pausing:** take a consistent copy of the database with SQLite's own backup command, and copy the config file, the keys and the secrets vault next to it.
 
 Treat the backup like a password manager's file: it holds keys. Store it encrypted.

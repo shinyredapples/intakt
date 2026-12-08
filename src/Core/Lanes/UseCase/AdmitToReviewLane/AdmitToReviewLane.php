@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Lanes\UseCase\AdmitToReviewLane;
 
 use DateTimeImmutable;
+use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\ReviewAdmission;
@@ -17,7 +18,7 @@ use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Lock\LockFactory;
 
-// Looks at the due heads before it asks for the lane lock, because a wait for CI holds no lock: see docs/design/05-architecture/08-merge.md.
+// Looks at the due heads before it asks for the lane lock, because a wait for CI holds no lock: see docs/design/05-architecture/08-merge.md. The admitted heads stay queued until ReviewLaneHeads::takeAdmitted() removes each in its round start's transaction, because the watcher defers a start or rolls it back and tries again on a later tick.
 final readonly class AdmitToReviewLane
 {
     public const string LANE_LOCK = 'lanes-review-lane';
@@ -35,7 +36,7 @@ final readonly class AdmitToReviewLane
     }
 
     /**
-     * @return list<ReviewLaneHead>
+     * @return list<AdmittedHead>
      */
     #[NoDiscard]
     public function __invoke(int $freeSlots): array
@@ -103,7 +104,7 @@ final readonly class AdmitToReviewLane
     }
 
     /**
-     * @return list<ReviewLaneHead>
+     * @return list<AdmittedHead>
      */
     private function chooseUnderTheLaneLock(ReviewLaneChoice $choice, DateTimeImmutable $later): array
     {
