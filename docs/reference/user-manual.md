@@ -36,6 +36,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
 
   An urgent task starts there also when it waits behind a project's normal work, such as a fix to an open pull request, or when a pull request of another of the project's tasks could not be read; the normal work it passes keeps its place.
 - Holding a project's new tasks at its limit on open pull requests when a build slot is filled; reworks and merges of main still start (see [The in-flight limit](#the-in-flight-limit)).
+- Keeping every free build slot free while a pause or a drain is in effect; a slot already holding a task keeps it until its build ends (see [Running a build](#running-a-build)).
 - A queue for the review lane, partly built: the watcher puts each pushed head in it, one per project and change, and a newer push of a change replaces the one queued before. A step that leaves a head with pending CI queued without taking a review slot, picks heads with finished CI first and admits one pending for 30 minutes exists as code; nothing calls it yet, so reviews start as before (see [The review lane's queue](../architecture/lanes.md#the-review-lanes-queue)).
 - The same queue's step for a missed CI start exists as code too, and nothing calls it yet either: a head with no CI run for 10 minutes has its pull request read once. A closed or merged one is handed over; an open one is closed and reopened once, and is handed over if still no run started 10 minutes later.
 - A pull request that step cannot read is read again on each look, and handed over once the head has had no run for 30 minutes. A head it hands over leaves the queue and the hand-over is written to the ledger.
@@ -1695,12 +1696,12 @@ Besides the ceilings, Intakt can hold work back in these ways (the tables are cr
 
 - **Cooldown of one account:** when the AI company answers that an account's usage limit is reached, that account gets no new call until the reset time the answer gave, even if that is days away. Other accounts, of the same company or another, keep working. An answer whose reset time has already passed, or lies more than a week ahead, cools nothing down.
 - **Budget back-off:** no new call starts on any account, but pull requests that are already approved still merge, since merging calls no model.
-- **Pause:** the same as a budget back-off: nothing new starts, approved pull requests still merge.
+- **Pause:** the same as a budget back-off: nothing new starts, approved pull requests still merge. A free build slot takes no task ([Running a build](#running-a-build)).
 - **Failure back-off:** no new call starts on any account and nothing merges (once holds are checked, see below). Intakt starts it by itself for 15 minutes, and only for a fault no single item causes. Today these come from the pull requests Intakt watches: GitHub refuses Intakt's credentials (an answer of 401; a rate limit does not count), the disk is full, the lock store fails while a pull request is being locked or unlocked, two different pull requests fail with the same error within an hour, or handing a pull request over to the Maintainer itself fails. The log gets an error naming the reason.
-- **Drain:** nothing new starts and nothing merges, so work in progress can finish before an update.
+- **Drain:** nothing new starts and nothing merges, so work in progress can finish before an update. A free build slot takes no task, while the review lane goes on queuing pushed work.
 - **Watchdog halt:** while any card of the watchdog stands, the decision answers `halted` for every start and every merge, of every project ([Halting the project](#halting-the-project-and-clearing-your-card)). It does not end by itself: only you clear it.
 
-When several are in effect, the strictest wins: a watchdog halt, then drain, then failure back-off, then pause, then budget back-off, then an account's cooldown, then the ceilings. Each one except the watchdog halt ends by itself at the time it was given.
+When several are in effect, the strictest wins: a watchdog halt, then drain, then failure back-off, then pause, then budget back-off, then an account's cooldown, then the ceilings. Each one except the watchdog halt ends by itself at the time it was given. A free build slot is the one exception to that order: a pause wins over a drain there, so its log line names `pause` when both are in effect.
 
 When no usage reading of an account has arrived for 3 hours, Intakt writes one warning to its log, for example `No usage of account claude_code.main has been read since 2026-11-02T08:00:00+00:00, so only one call at a time runs on it.` It writes it once for that outage, also with several workers; if writing the warning fails, Intakt tries again at the next decision; after a new reading, a later outage gets its own warning.
 
@@ -1709,6 +1710,8 @@ Intakt also records the outage as a notice, and the dashboard's Waiting on you p
 The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs are ([Notices on your phone](#notices-on-your-phone)).
 
 Nothing places a cooldown, a budget back-off, a pause or a drain yet: the AI company answers and the admin controls that place them come in later changes. Nothing checks a hold before a call or a merge yet either, the failure back-off and a watchdog halt included: only `intakt:budget:replay` (below) reads them. The replay reads the cards that stand on your install now, not the ones the scripted day had, so while a card stands every start and merge of the replay answers `halted`.
+
+The one exception is the build lane: it reads a pause or a drain to keep free slots free.
 
 To see what Intakt would decide over a day, write a script and replay it:
 
@@ -2402,6 +2405,8 @@ So for now `intakt.build.slots` does not change a build job's check: the job's C
 The same number is how many build slots the build lane has. `php bin/console intakt:lanes:fill <project>` only queues messages, one per slot for each project with a weekly share above 0 (it refuses a project that is not configured).
 
 A queue worker (`messenger:consume async`) gives each free slot to an urgent task first, otherwise to the next task the work source picks for the project furthest behind its share, with the same write-access check before the pick; two tasks that rework one pull request count as one branch, and no two slots take the same branch ([The build lane](../architecture/lanes.md#build-slots)).
+
+While a pause or a drain is in effect, a queue worker gives no free slot a task, an urgent one included, asks no project for work and logs `A build slot stays free while a hold stops new builds.` with the slot and the hold (`pause` when both are in effect). A slot that already holds a task keeps it until its build ends ([Pause and drain in the fill](../architecture/lanes.md#pause-and-drain-in-the-fill)).
 
 When a task's build cannot start for a reason of its own, `php bin/console intakt:lanes:release <project> <task> <reason>` gives its slot back: a queue worker parks the task, keeps the reason with it, and lets the slot take the next task of the order; a parked task is not picked again for now. The command refuses a project that is not configured, an empty reason and a task that holds no slot.
 

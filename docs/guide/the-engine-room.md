@@ -33,7 +33,11 @@ Developers on one machine share its processors. What keeps them apart today is e
 
 To try slots yourself, run `bin/console intakt:lanes:fill <project>`: it queues one message per slot and project with a share. Then start a queue worker with `bin/console messenger:consume async`: a slot goes to an urgent task first, otherwise to the project furthest behind its weekly share, and never two slots to one branch.
 
-When a task cannot start for a reason of its own, `bin/console intakt:lanes:release <project> <task> <reason>` gives its slot to the next task: the task is parked, and the reason stays with it. If a queue worker is killed halfway, nothing is lost: the job the killed worker was handling can be handed out again once the queue's redelivery wait (90 minutes today) has passed, and the running worker that then takes it reads the slots from the database and finishes it. A slot whose task was built keeps that task for now, because freeing a slot after its build is not built yet.
+A pause or a drain stops new slot assignments, urgent ones too; an occupied slot keeps its task until its build ends.
+
+When a task cannot start for a reason of its own, `bin/console intakt:lanes:release <project> <task> <reason>` gives its slot to the next task: the task is parked, and the reason stays with it.
+
+If a queue worker is killed halfway, nothing is lost: after the redelivery wait (90 minutes today), another worker takes its job, reads the slots from the database and finishes it. A built task keeps its slot for now: freeing a slot after its build is not built yet.
 
 ## Time limits: one command and the whole session
 
