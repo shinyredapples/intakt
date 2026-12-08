@@ -73,7 +73,6 @@ final class ParityRecordTest extends TestCase
             'Planning and budget, line 60: A start is refused only by measured use at its ceiling, never by an estimate.',
             'Planning and budget, line 62: A usage probe outage gives one notice.',
             'Planning and budget, line 63: A budget back-off and a pause still merge fully approved heads; a drain and a crash back-off stop merges too.',
-            'Planning and budget, line 65: The owner\'s ceiling override expires and keeps a crash back-off.',
             'Planning and budget, line 66: The cheaper tier starts; a label, a sensitive path or an earlier failure starts strong; a P1 raises the next rework.',
             'Merge and protection, line 70: The merge is a fast-forward of exactly the reviewed head; main moving after the checks fails it; a lost push response stays covered.',
             'Merge and protection, line 71: A crash after publishing, closing or cleaning up never publishes twice.',
@@ -91,7 +90,6 @@ final class ParityRecordTest extends TestCase
             'Operations, line 87: Every non-merge outcome records a cause.',
             'Operations, line 89: A crash between a step\'s end and its hand-over only completes the hand-over.',
             'Operations, line 90: Status shows pause, drain, parked items and steps.',
-            'Operations, line 91: Drain stops build admission on every slot while the review lane runs; in build admission a pause wins over a drain, as in the reference, while the start guard lets a drain win, because a drain also stops merges and the strictest hold decides.',
             'Operations, line 93: Each project\'s prompts and posted text name only that project.',
         ], array_keys(self::notBuiltItemsOfTheRecord()));
     }
