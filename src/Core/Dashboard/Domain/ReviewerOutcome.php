@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Dashboard\Domain;
 
 use DateTimeImmutable;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
 
@@ -16,6 +17,7 @@ final readonly class ReviewerOutcome
     public ?int $findings;
     public ?string $note;
     public ?string $substitute;
+    public ?ApprovalProof $proof;
     public ProjectMode $mode;
     public int $interruptions;
 
@@ -34,6 +36,7 @@ final readonly class ReviewerOutcome
         $this->findings = null;
         $this->note = null;
         $this->substitute = null;
+        $this->proof = null;
         $this->mode = ProjectMode::Live;
         $this->interruptions = 0;
         $this->started = false;
@@ -101,6 +104,18 @@ final readonly class ReviewerOutcome
     public function because(?string $reason): self
     {
         return clone ($this, ['note' => $reason]);
+    }
+
+    // Null for an answer recorded without one (no check counted it, or it was written before proofs were recorded), so such a row shows no proof.
+    public function provedBy(?ApprovalProof $proof): self
+    {
+        return clone ($this, ['proof' => $proof]);
+    }
+
+    // Only for the answer it came with, so a reviewer that failed or was stopped after an answer shows no proof of it.
+    public function proofInWords(): ?string
+    {
+        return ReviewerProgress::Answered === $this->progressOf($this) ? $this->proof?->inWords() : null;
     }
 
     public function failed(string $failure): self

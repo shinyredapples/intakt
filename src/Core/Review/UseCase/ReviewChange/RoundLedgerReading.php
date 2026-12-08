@@ -15,6 +15,7 @@ use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\JudgeDone;
@@ -75,6 +76,31 @@ final readonly class RoundLedgerReading implements RoundCosts
     public function droppedOf(string $roundId): array
     {
         return $this->judgeDoneOf($roundId)->dropped ?? [];
+    }
+
+    // All of the round's proofs in one read, keyed by reviewer; the latest verdict of a reviewer decides, because a reviewer started again answers anew, and one without a proof has no key.
+    /**
+     * @return array<string, ApprovalProof>
+     */
+    public function proofsOf(string $roundId): array
+    {
+        $proofs = [];
+
+        foreach ($this->ledger->readOfKindsMentioning(new Mentions($roundId), LedgerEventKind::VerdictReceived) as $recorded) {
+            $verdict = $this->payloads->of($recorded, VerdictReceived::class);
+
+            if (null === $verdict || $roundId !== $verdict->round) {
+                continue;
+            }
+
+            unset($proofs[$verdict->reviewer]);
+
+            if ($verdict->proof instanceof ApprovalProof) {
+                $proofs[$verdict->reviewer] = $verdict->proof;
+            }
+        }
+
+        return $proofs;
     }
 
     // Null for a round whose start was recorded before the quorum was, so its outcome cannot be decided.

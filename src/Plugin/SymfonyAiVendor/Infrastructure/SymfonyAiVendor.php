@@ -21,6 +21,7 @@ use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Review\Contract\ChangesWithoutFindings;
 use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\JobReview;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\JobVerdict;
 use Intakt\Core\Review\Contract\Judge;
 use Intakt\Core\Review\Contract\Judgement;
@@ -422,7 +423,7 @@ final readonly class SymfonyAiVendor implements Vendor
 
         $access = $platform->options[ReviewServerAccess::OPTION] ?? null;
 
-        return $access instanceof ReviewServerAccess && $this->readInThisCall($access, ...$platform->rounds()) ? $verdict : Verdict::unreadApproval();
+        return $access instanceof ReviewServerAccess && $this->readInThisCall($access, ...$platform->rounds()) ? $verdict->provedBy(ApprovalProof::CheckoutRead) : Verdict::unreadApproval();
     }
 
     // The call must show a read in its own events, because being given the server does not make the CLI use it.

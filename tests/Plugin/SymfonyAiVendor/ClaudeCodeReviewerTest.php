@@ -38,6 +38,7 @@ use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\NoReviewServerAccess;
 use Intakt\Core\Review\Contract\ResolvedFinding;
 use Intakt\Core\Review\Contract\ReviewBrief;
@@ -378,6 +379,14 @@ final class ClaudeCodeReviewerTest extends KernelTestCase
         $verdict = $this->vendor(RecordedClaudeCodeCli::replaying('review-server-read'), servers: $this->servers())->review('alpha', Tier::Strong, $this->request())->verdict;
 
         self::assertSame(Decision::Approve, $verdict->verdict);
+    }
+
+    // The review server serves the files of the checkout, so its confirmed read is the same proof a job's read of a file is.
+    public function testAnApprovalFromACliThatReadThroughTheReviewServerCarriesTheReadOfTheCheckoutAsItsProof(): void
+    {
+        $verdict = $this->vendor(RecordedClaudeCodeCli::replaying('review-server-read'), servers: $this->servers())->review('alpha', Tier::Strong, $this->request())->verdict;
+
+        self::assertSame(ApprovalProof::CheckoutRead, $verdict->proof());
     }
 
     #[DataProvider('unreadRecordings')]

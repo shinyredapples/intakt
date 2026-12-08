@@ -158,6 +158,11 @@ final class DashboardLedger implements Ledger
         $this->add(LedgerEventKind::VerdictReceived, $this->reviewer($round, $role) + ['decision' => 0 === $findings ? 'approve' : 'changes', 'findings' => $findings]);
     }
 
+    public function approveWithProof(string $round, string $role, string $proof): void
+    {
+        $this->add(LedgerEventKind::VerdictReceived, $this->reviewer($round, $role) + ['decision' => 'approve', 'findings' => 0, 'proof' => $proof]);
+    }
+
     // Without severities, because rows written before reporters' severities were recorded hold none.
     /**
      * @param list<string> $findings

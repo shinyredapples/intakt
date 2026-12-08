@@ -11,6 +11,7 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
 use Intakt\Core\Platform\Contract\Redactor;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\CatchUpOwed;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\DroppedFinding;
@@ -267,6 +268,32 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         $this->roundLedger($ledger)->verdictReceived($reviewer, new VendorReview(new Verdict(Decision::Approve, [], [], [])));
 
         self::assertSame(['round', 'reviewer', 'role', 'tier', 'decision', 'findings', 'mode'], array_keys($ledger->payloads()[0]));
+    }
+
+    public function testAnApprovalACheckCountedIsWrittenWithItsProof(): void
+    {
+        $reviewer = new RoundFixture(self::getContainer())->start(1)->reviewers()[0];
+        $ledger = new InMemoryLedger();
+
+        $this->roundLedger($ledger)->verdictReceived($reviewer, new VendorReview(new Verdict(Decision::Approve, [], [], [])->provedBy(ApprovalProof::ChangeCited)));
+
+        self::assertSame('change-cited', $ledger->payloads()[0]['proof'] ?? null);
+    }
+
+    public function testAVerdictWithAProofReadsBackWithIt(): void
+    {
+        $received = new VerdictReceived(self::ROUND, self::REVIEWER, 'security', Tier::Strong, Decision::Approve, 0, ProjectMode::Live, proof: ApprovalProof::CheckoutRead);
+
+        self::assertSame(self::IDENTITY.',"decision":"approve","findings":0,"mode":"live","proof":"checkout-read"}', $this->written($received));
+        self::assertEquals($received, $this->serializer()->deserialize($this->written($received), VerdictReceived::class, JsonEncoder::FORMAT));
+    }
+
+    public function testAReceivedVerdictWrittenBeforeProofsWereRecordedReadsWithNoProof(): void
+    {
+        $received = $this->serializer()->deserialize(self::IDENTITY.',"decision":"approve","findings":0,"mode":"live"}', VerdictReceived::class, JsonEncoder::FORMAT);
+
+        self::assertInstanceOf(VerdictReceived::class, $received);
+        self::assertNull($received->proof);
     }
 
     public function testAnOwedCatchUpIsWrittenWithItsSubstitute(): void

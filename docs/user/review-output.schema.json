@@ -18,7 +18,8 @@
                 "properties": {
                     "tier": {"enum": ["strong", "standard", "light"]},
                     "decision": {"enum": ["approve", "changes", "blocked"]},
-                    "findings": {"type": "integer", "minimum": 0}
+                    "findings": {"type": "integer", "minimum": 0},
+                    "proof": {"enum": ["checkout-read", "change-cited"]}
                 }
             }
         },

@@ -102,6 +102,7 @@ final readonly class RoundLedger
             reason: $verdict->blockedReason(),
             fallbackModel: $review->fallbackModel,
             fallbackFor: $review->fallbackFor,
+            proof: $verdict->proof(),
         ));
     }
 

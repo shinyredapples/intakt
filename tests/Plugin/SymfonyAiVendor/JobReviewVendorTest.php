@@ -14,6 +14,7 @@ use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Decision;
@@ -132,6 +133,34 @@ final class JobReviewVendorTest extends TestCase
         $verdict = $this->reviewedAs(Provider::Codex, new JobVerdict($this->approve(), true, [$this->spent()], null));
 
         self::assertEquals(Verdict::uncitedApproval(), $verdict);
+    }
+
+    public function testAClaudeCodeJobApproveAfterAReadCarriesTheReadOfTheCheckoutAsItsProof(): void
+    {
+        $verdict = $this->reviewed(new JobVerdict($this->approve(), true, [$this->spent()], null));
+
+        self::assertSame(ApprovalProof::CheckoutRead, $verdict->proof());
+    }
+
+    public function testACodexJobApproveThatCitesAChangedLineCarriesTheCitationAsItsProof(): void
+    {
+        $verdict = $this->reviewedAs(Provider::Codex, new JobVerdict($this->approve(), false, [$this->spent()], null, citedAChangedLine: true));
+
+        self::assertSame(ApprovalProof::ChangeCited, $verdict->proof());
+    }
+
+    public function testARefusedJobApproveCarriesNoProof(): void
+    {
+        $verdict = $this->reviewedAs(Provider::Codex, new JobVerdict($this->approve(), true, [$this->spent()], null));
+
+        self::assertNull($verdict->proof());
+    }
+
+    public function testAJobsChangesVerdictCarriesNoProof(): void
+    {
+        $changes = new Verdict(Decision::Changes, [Verdict::noTools()->findings[0]], [], []);
+
+        self::assertNull($this->reviewed(new JobVerdict($changes, true, [$this->spent()], null))->proof());
     }
 
     public function testACodexJobsChangesVerdictIsKeptWithoutACitation(): void

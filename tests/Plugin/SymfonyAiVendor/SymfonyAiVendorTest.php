@@ -238,6 +238,14 @@ final class SymfonyAiVendorTest extends KernelTestCase
         self::assertSame(Decision::Approve, $verdict->verdict);
     }
 
+    // Its own tools read the checkout and no check counts its approval, so it names no proof.
+    public function testAnApprovalFromAReviewerThatReadsTheCheckoutThroughItsOwnToolsCarriesNoProof(): void
+    {
+        $vendor = $this->vendorAnswering(VerdictDocument::fromTheDesign()->with('verdict', 'approve')->with('findings', [])->json());
+
+        self::assertNull($vendor->review('alpha', Tier::Strong, $this->request())->verdict->proof());
+    }
+
     public function testEveryReviewerOfTheSeededTiersEndsWithAVerdictAndItsTiersOutputLimitOnItsCall(): void
     {
         /** @var array<string, mixed> $limits */
