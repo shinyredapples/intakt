@@ -205,7 +205,7 @@ final class FillBuildSlotOnHoldTest extends KernelTestCase
      */
     private function placesOf(int ...$numbers): array
     {
-        return array_values(array_map(fn (int $number): string => $this->placeOf($number), $numbers));
+        return array_values(array_map($this->placeOf(...), $numbers));
     }
 
     private function placeOf(int $number): string
