@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\JudgeRound;
 
-use Intakt\Core\Review\Contract\RoundJudged;
+use Intakt\Core\Review\Contract\RoundDecided;
 use Intakt\Core\Review\UseCase\RunReviewRound\LiveRoundProgress;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Uid\Uuid;
@@ -18,7 +18,7 @@ final readonly class PublishJudgedRound
     ) {
     }
 
-    public function __invoke(RoundJudged $judged): void
+    public function __invoke(RoundDecided $judged): void
     {
         $this->progress->publishLatest(Uuid::fromString($judged->roundId));
     }

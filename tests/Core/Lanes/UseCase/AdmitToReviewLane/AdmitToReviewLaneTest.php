@@ -16,8 +16,11 @@ use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\AdmitToReviewLane;
+use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
@@ -47,6 +50,7 @@ use Symfony\Component\Lock\LockFactory;
 #[UsesClass(GitHubCiRuns::class)]
 #[UsesClass(GitHubMoments::class)]
 #[UsesClass(RepositoryAddress::class)]
+#[UsesClass(HandleMissedCiStart::class)]
 final class AdmitToReviewLaneTest extends KernelTestCase
 {
     // The recorded GitHub answers' head, because the mapping keeps only the runs of the head it was asked about; the projects tell the heads apart.
@@ -56,26 +60,36 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
     private MockClock $clock;
 
-    public function testAHeadWhoseCiFinishedIsTakenBeforeAnOlderHeadWhoseCiIsPending(): void
+    public function testAHeadWhoseCiFinishedIsChosenBeforeAnOlderHeadWhoseCiIsPendingAndStaysQueued(): void
     {
         $this->queue('pending');
         $this->clock->sleep(60);
         $this->queue('finished');
 
-        $taken = $this->admit(['pending' => self::PENDING, 'finished' => self::GREEN], 1);
+        $chosen = $this->admit(['pending' => self::PENDING, 'finished' => self::GREEN], 1);
 
-        self::assertSame([['finished'], ['pending']], [$this->projectsOf($taken), $this->stillQueued()]);
+        self::assertSame([['finished'], ['finished', 'pending'], '10:00:59'], [$this->projectsOf($chosen), $this->stillQueued(), $this->queued('finished')->lookAgainAt->format('H:i:s')]);
     }
 
-    public function testAHeadPendingForThirtyMinutesIsAdmittedAndLeavesTheQueue(): void
+    public function testAChosenFinishedHeadThatNoRoundStartRemovedIsChosenAgainOnTheNextTurn(): void
+    {
+        $this->queue('finished');
+        $this->admit(['finished' => self::GREEN], 1);
+        $this->clock->sleep(60);
+
+        self::assertSame(['finished'], $this->projectsOf($this->admit(['finished' => self::GREEN], 1)));
+    }
+
+    public function testAHeadPendingForThirtyMinutesIsChosenStaysDueAndIsChosenAgainOnTheNextTurn(): void
     {
         $this->queue('slow');
         $this->admitNothing(['slow' => self::PENDING]);
         $this->clock->sleep(30 * 60);
 
-        $taken = $this->admit(['slow' => self::PENDING], 1);
+        $chosen = $this->admit(['slow' => self::PENDING], 1);
 
-        self::assertSame([['slow'], []], [$this->projectsOf($taken), $this->stillQueued()]);
+        self::assertSame([['slow'], ['slow'], '10:00:59'], [$this->projectsOf($chosen), $this->stillQueued(), $this->queued('slow')->lookAgainAt->format('H:i:s')]);
+        self::assertSame(['slow'], $this->projectsOf($this->admit(['slow' => self::PENDING], 1)), 'A round start that never came leaves the head for the next turn.');
     }
 
     public function testAHeadPendingForTwentyNineMinutesStaysQueuedAndIsLookedAtAgainAMinuteLater(): void
@@ -89,19 +103,19 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame([[], '10:30:00'], [$taken, $this->queued('slow')->lookAgainAt->format('H:i:s')]);
     }
 
-    public function testAFinishedHeadTakenFirstLeavesNoSecondFreeSlotIdle(): void
+    public function testAFinishedHeadChosenFirstLeavesNoSecondFreeSlotIdleAndBothStayQueued(): void
     {
         $this->queue('slow');
         $this->admitNothing(['slow' => self::PENDING]);
         $this->clock->sleep(30 * 60);
         $this->queue('finished');
 
-        $taken = $this->admit(['slow' => self::PENDING, 'finished' => self::GREEN], 2);
+        $chosen = $this->admit(['slow' => self::PENDING, 'finished' => self::GREEN], 2);
 
-        self::assertSame([['finished', 'slow'], []], [$this->projectsOf($taken), $this->stillQueued()]);
+        self::assertSame([['finished', 'slow'], ['finished', 'slow']], [$this->projectsOf($chosen), $this->stillQueued()]);
     }
 
-    public function testAPendingHeadThatIsTakenGetsNoLookAgainTimeWhileOneLeftOverDoes(): void
+    public function testAPendingHeadThatIsChosenKeepsItsDueTimeWhileOneLeftOverIsPostponed(): void
     {
         $this->queue('slow');
         $this->queue('other');
@@ -109,9 +123,9 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->admitNothing(['slow' => self::PENDING, 'other' => self::PENDING, 'third' => self::PENDING]);
         $this->clock->sleep(30 * 60);
 
-        $taken = $this->admit(['slow' => self::PENDING, 'other' => self::PENDING, 'third' => self::PENDING], 1);
+        $chosen = $this->admit(['slow' => self::PENDING, 'other' => self::PENDING, 'third' => self::PENDING], 1);
 
-        self::assertSame([['slow'], ['other', 'third'], '10:31:00', '10:31:00'], [$this->projectsOf($taken), $this->stillQueued(), $this->queued('other')->lookAgainAt->format('H:i:s'), $this->queued('third')->lookAgainAt->format('H:i:s')]);
+        self::assertSame([['slow'], ['other', 'slow', 'third'], '10:00:59', '10:31:00', '10:31:00'], [$this->projectsOf($chosen), $this->stillQueued(), $this->queued('slow')->lookAgainAt->format('H:i:s'), $this->queued('other')->lookAgainAt->format('H:i:s'), $this->queued('third')->lookAgainAt->format('H:i:s')]);
     }
 
     public function testAHeadThatIsNotDueYetIsNotLookedAt(): void
@@ -137,10 +151,10 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         }
 
         self::assertSame([[], '10:00:00'], [$taken, $this->queued('finished')->lookAgainAt->format('H:i:s')]);
-        self::assertSame(['finished'], $this->projectsOf($this->admit(['finished' => self::GREEN], 1)), 'The next turn takes the head once the lock is free.');
+        self::assertSame(['finished'], $this->projectsOf($this->admit(['finished' => self::GREEN], 1)), 'The next turn chooses the head once the lock is free.');
     }
 
-    public function testNoFreeSlotTakesNothingAndLeavesAFinishedHeadDue(): void
+    public function testNoFreeSlotChoosesNothingAndLeavesAFinishedHeadDue(): void
     {
         $this->queue('finished');
 
@@ -149,40 +163,24 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame([[], ['finished'], '10:00:00'], [$taken, $this->stillQueued(), $this->queued('finished')->lookAgainAt->format('H:i:s')]);
     }
 
-    public function testAFailedTakeAmongSeveralPutsBackTheHeadsTakenBeforeIt(): void
-    {
-        $this->skipUnlessSqlite();
-        $this->queue('first');
-        $this->clock->sleep(1);
-        $this->queue('second');
-        $this->createSqliteTrigger("CREATE TEMP TRIGGER fail_second BEFORE DELETE ON review_lane_head WHEN OLD.project = 'second' BEGIN SELECT RAISE(ABORT, 'forced second removal failure'); END");
-
-        try {
-            $this->admit(['first' => self::GREEN, 'second' => self::GREEN], 2);
-            self::fail('Expected the second removal to fail.');
-        } catch (DriverException $failure) {
-            self::assertStringContainsString('forced second removal failure', $failure->getMessage());
-        }
-
-        self::assertSame(['first', 'second'], $this->stillQueued());
-    }
-
-    public function testAFailedDeferralKeepsTheChosenHeadQueued(): void
+    public function testAFailedSecondPostponementPutsBackTheFirstAndLeavesTheChosenHeadDue(): void
     {
         $this->skipUnlessSqlite();
         $this->queue('finished');
         $this->clock->sleep(1);
-        $this->queue('pending');
-        $this->createSqliteTrigger("CREATE TEMP TRIGGER fail_deferral BEFORE UPDATE OF look_again_at ON review_lane_head WHEN OLD.project = 'pending' AND NOT EXISTS (SELECT 1 FROM review_lane_head WHERE project = 'finished') BEGIN SELECT RAISE(ABORT, 'forced deferral failure'); END");
+        $this->queue('first');
+        $this->clock->sleep(1);
+        $this->queue('second');
+        $this->createSqliteTrigger("CREATE TEMP TRIGGER fail_second BEFORE UPDATE OF look_again_at ON review_lane_head WHEN OLD.project = 'second' BEGIN SELECT RAISE(ABORT, 'forced second postponement failure'); END");
 
         try {
-            $this->admit(['finished' => self::GREEN, 'pending' => self::PENDING], 1);
-            self::fail('Expected the deferral to fail.');
+            $this->admit(['finished' => self::GREEN, 'first' => self::PENDING, 'second' => self::PENDING], 1);
+            self::fail('Expected the second postponement to fail.');
         } catch (DriverException $failure) {
-            self::assertStringContainsString('forced deferral failure', $failure->getMessage());
+            self::assertStringContainsString('forced second postponement failure', $failure->getMessage());
         }
 
-        self::assertSame(['finished', 'pending'], $this->stillQueued());
+        self::assertSame([['finished', 'first', 'second'], '10:00:01'], [$this->projectsOf($this->heads()->due($this->clock->now())), $this->queued('first')->lookAgainAt->format('H:i:s')]);
     }
 
     public function testAStaleChoiceDoesNotIdleAFreeSlot(): void
@@ -193,7 +191,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->clock->sleep(1);
         $this->queue('aged');
         $aged = $this->queued('aged');
-        $this->heads()->recordPending($aged, $this->clock->now());
+        $this->heads()->recordPending($aged, $this->clock->now(), 1);
         $this->clock->sleep(1800);
         $forge = self::createStub(HeadChecks::class);
         $forge->method('ciStateOf')->willReturnCallback(function (string $project): CiState {
@@ -210,41 +208,6 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame(['finished', 'aged'], $this->projectsOf($this->admitWith($forge, 2)));
     }
 
-    public function testAFailingBackupTakeDoesNotLoseTheHeadsTakenBeforeIt(): void
-    {
-        $this->skipUnlessSqlite();
-        $this->queue('stale');
-        $this->clock->sleep(1);
-        $this->queue('taken');
-        $this->clock->sleep(1);
-        $this->queue('backup');
-        $this->clock->sleep(1);
-        $this->queue('aged');
-        $this->heads()->recordPending($this->queued('aged'), $this->clock->now());
-        $this->clock->sleep(1800);
-        $forge = self::createStub(HeadChecks::class);
-        $forge->method('ciStateOf')->willReturnCallback(function (string $project): CiState {
-            if ('aged' === $project) {
-                $stale = $this->queued('stale');
-                $this->heads()->recordFailed($stale, (int) $this->heads()->startLook($stale));
-
-                return $this->ciOf(self::PENDING);
-            }
-
-            return $this->ciOf(self::GREEN);
-        });
-        $this->createSqliteTrigger("CREATE TEMP TRIGGER fail_backup BEFORE DELETE ON review_lane_head WHEN OLD.project = 'backup' BEGIN SELECT RAISE(ABORT, 'forced backup failure'); END");
-
-        try {
-            $this->admitWith($forge, 2);
-            self::fail('Expected the backup take to fail.');
-        } catch (DriverException $failure) {
-            self::assertStringContainsString('forced backup failure', $failure->getMessage());
-        }
-
-        self::assertContains('taken', $this->stillQueued());
-    }
-
     public function testASecondStaleBackupDoesNotIdleTheSlotEither(): void
     {
         $this->queue('stale');
@@ -254,7 +217,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->queue('backup');
         $this->clock->sleep(1);
         $this->queue('aged');
-        $this->heads()->recordPending($this->queued('aged'), $this->clock->now());
+        $this->heads()->recordPending($this->queued('aged'), $this->clock->now(), 1);
         $this->clock->sleep(1800);
         $forge = self::createStub(HeadChecks::class);
         $forge->method('ciStateOf')->willReturnCallback(function (string $project): CiState {
@@ -278,21 +241,21 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->queue('finished');
         $this->clock->sleep(1);
         $this->queue('aged');
-        $this->heads()->recordPending($this->queued('aged'), $this->clock->now());
+        $this->heads()->recordPending($this->queued('aged'), $this->clock->now(), 1);
         $this->clock->sleep(1800);
 
         $taken = $this->admit(['finished' => self::GREEN, 'aged' => self::PENDING], 1);
 
-        self::assertSame([['finished'], ['aged'], '10:31:01'], [$this->projectsOf($taken), $this->stillQueued(), $this->queued('aged')->lookAgainAt->format('H:i:s')]);
+        self::assertSame([['finished'], ['aged', 'finished'], '10:31:01'], [$this->projectsOf($taken), $this->stillQueued(), $this->queued('aged')->lookAgainAt->format('H:i:s')]);
     }
 
-    public function testAPendingBackupThatFillsAStaleChoicesSlotIsNeverPostponed(): void
+    public function testAPendingBackupThatFillsAStaleChoicesSlotIsNeverPostponedAndStaysDue(): void
     {
         $this->skipUnlessSqlite();
         $this->queue('stale');
         $this->clock->sleep(1);
         $this->queue('aged');
-        $this->heads()->recordPending($this->queued('aged'), $this->clock->now());
+        $this->heads()->recordPending($this->queued('aged'), $this->clock->now(), 1);
         $this->clock->sleep(1800);
         $forge = self::createStub(HeadChecks::class);
         $forge->method('ciStateOf')->willReturnCallback(function (string $project): CiState {
@@ -305,9 +268,10 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
             return $this->ciOf(self::GREEN);
         });
-        $this->createSqliteTrigger("CREATE TEMP TRIGGER fail_deferral BEFORE UPDATE OF look_again_at ON review_lane_head WHEN OLD.project = 'aged' BEGIN SELECT RAISE(ABORT, 'unexpected postponement'); END");
+        $this->createSqliteTrigger("CREATE TEMP TRIGGER fail_deferral BEFORE UPDATE OF look_again_at ON review_lane_head WHEN OLD.project = 'aged' AND NEW.look_again_at > OLD.look_again_at BEGIN SELECT RAISE(ABORT, 'unexpected postponement'); END");
 
         self::assertSame(['aged'], $this->projectsOf($this->admitWith($forge, 1)));
+        self::assertSame([['stale', 'aged'], '10:00:00'], [$this->projectsOf($this->heads()->due($this->clock->now())), $this->queued('aged')->lookAgainAt->format('H:i:s')]);
     }
 
     public function testAPendingHeadLeftOverWhileTheLaneLockIsBusyGetsATimeToLookAgain(): void
@@ -327,7 +291,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame([[], '10:00:00', '10:01:01'], [$taken, $this->queued('finished')->lookAgainAt->format('H:i:s'), $this->queued('pending')->lookAgainAt->format('H:i:s')]);
     }
 
-    public function testAHeadWhoseCiAnotherLookFoundRedMeanwhileIsNotTaken(): void
+    public function testAHeadWhoseCiAnotherLookFoundRedMeanwhileIsNotChosen(): void
     {
         $this->queue('first');
         $this->clock->sleep(1);
@@ -386,9 +350,12 @@ final class AdmitToReviewLaneTest extends KernelTestCase
      */
     private function admitWith(HeadChecks $forge, int $freeSlots): array
     {
-        $look = new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger());
+        return new AdmitToReviewLane($this->lookingThrough($forge), $this->heads(), new ReviewAdmission(), self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
+    }
 
-        return new AdmitToReviewLane($look, $this->heads(), new ReviewAdmission(), self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
+    private function lookingThrough(HeadChecks $forge): LookAtQueuedHead
+    {
+        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), self::createStub(Ledger::class), new NullLogger()));
     }
 
     private function queue(string $project): void
@@ -403,9 +370,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
      */
     private function admit(array $answers, int $freeSlots): array
     {
-        $look = new LookAtQueuedHead($this->recorded($answers), $this->heads(), $this->clock, new NullLogger());
-
-        return new AdmitToReviewLane($look, $this->heads(), new ReviewAdmission(), self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
+        return new AdmitToReviewLane($this->lookingThrough($this->recorded($answers)), $this->heads(), new ReviewAdmission(), self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
     }
 
     /**

@@ -120,7 +120,9 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
         $scripts->callEnded($call);
         $answer = $answers[($call - 1) % count($answers)];
 
-        return new MockResponse($answer['body'], ['response_headers' => ['content-type' => $answer['content_type']]]);
+        $headers = ['content-type' => $answer['content_type'], ...(isset($answer['retry_after']) ? ['retry-after' => $answer['retry_after']] : [])];
+
+        return new MockResponse($answer['body'], ['http_code' => $answer['status'] ?? 200, 'response_headers' => $headers]);
     }
 
     // Ended at the ceiling even when no one releases it, so a journey that fails before its release still sees every call end within a step's 120 seconds.

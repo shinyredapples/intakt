@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\LocalGitForge;
 
-use Intakt\Core\Review\Contract\RoundJudged;
+use Intakt\Core\Review\Contract\RoundDecided;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
@@ -24,7 +24,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(LocalGitForge::class)]
 #[UsesClass(LocalRepository::class)]
 #[UsesClass(NameStatusParser::class)]
-#[UsesClass(RoundJudged::class)]
+#[UsesClass(RoundDecided::class)]
 final class RemoveKeptSnapshotTest extends TestCase
 {
     private TemporaryRepository $repository;
@@ -35,7 +35,7 @@ final class RemoveKeptSnapshotTest extends TestCase
     {
         $snapshot = $this->forge->keepSnapshotOf($this->head());
 
-        $this->listener()(new RoundJudged('round-1', $snapshot));
+        $this->listener()(new RoundDecided('round-1', $snapshot));
 
         self::assertDirectoryDoesNotExist($snapshot);
         self::assertCount(1, $this->repository->worktrees());
@@ -44,7 +44,7 @@ final class RemoveKeptSnapshotTest extends TestCase
 
     public function testACheckoutThatIsNoKeptSnapshotIsLeftAlone(): void
     {
-        $this->listener()(new RoundJudged('round-1', $this->repository->path));
+        $this->listener()(new RoundDecided('round-1', $this->repository->path));
 
         self::assertFileExists($this->repository->path.'/src/Feature.php');
     }
@@ -52,7 +52,7 @@ final class RemoveKeptSnapshotTest extends TestCase
     public function testASnapshotACommandRemovesItselfIsLeftToThatCommand(): void
     {
         $left = $this->forge->withSnapshotOf($this->head(), function (string $snapshot): bool {
-            $this->listener()(new RoundJudged('round-1', $snapshot));
+            $this->listener()(new RoundDecided('round-1', $snapshot));
 
             return is_dir($snapshot);
         });
@@ -66,7 +66,7 @@ final class RemoveKeptSnapshotTest extends TestCase
         new Filesystem()->mkdir($directory);
 
         try {
-            $this->listener()(new RoundJudged('round-1', (string) realpath($directory)));
+            $this->listener()(new RoundDecided('round-1', (string) realpath($directory)));
         } finally {
             new Filesystem()->remove($directory);
         }

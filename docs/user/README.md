@@ -37,7 +37,7 @@ You will meet these characters on the dashboard. Each one stands where its job h
 
 ## When a task is too big
 
-You run `intakt:build:size` on a task, and the answer is `split`: the task is too big for one build. With a single AI account, a task estimated at 400 changed lines or more is split too, because rework on a large change costs the most.
+You run `intakt:build:size` on a task, and the answer is `split`: too big for one build. A task estimated at 700 changed lines or more (or the project's number) is split too. At most one AI account caps that at 400; a lower number stays.
 
 1. Intakt records its plan first. Then it files two to four new issues, the parts. The AI gives each part as an object with one `line` field in the part's line form. If a part is not an object with exactly that field, or its line does not follow the line form, the answer is recorded as invalid and no part is filed. Each part has the task's labels and waits for the parts it builds on.
 2. The task stays open as their umbrella, with one comment naming the parts. It is never built itself: `intakt:queue:show` lists it as held, and the parts as tasks. Editing it later does not size it again.
@@ -57,7 +57,9 @@ When Intakt builds a task, these inputs decide its tier, the first that applies 
 
 `intakt:build:tier <project> --change=<change>` shows the choice and its reason. After the same P1 on a third head, it chooses none: the task is handed over to the Maintainer (decision planned). No build lane passes the change yet ([details](../reference/user-manual.md#which-tier-a-build-starts-on)).
 
-`intakt.build.slots` sets the build slots. `intakt:lanes:fill <project>` queues fills; a worker gives free slots to urgent tasks, else to the project furthest behind its share, one per branch, no new task past its `heads_in_flight` limit (until #4539 measures expiring room). `intakt:lanes:release <project> <task> <reason>` frees a stuck slot; workers resume after a restart. Planned: starting the build, then freeing the slot ([details](../reference/user-manual.md#running-a-build)).
+`intakt.build.slots` sets the build slots. `intakt:lanes:fill <project>` queues fills; a worker gives free slots to urgent tasks, else to the project furthest behind its share, one per branch, no new task past its `heads_in_flight` limit. `intakt:lanes:release <project> <task> <reason>` frees a stuck slot. Planned: starting the build, then freeing the slot ([details](../reference/user-manual.md#running-a-build)).
+
+`intakt:lanes:handed-over` lists or requeues heads whose CI never started ([details](../architecture/lanes.md#a-missed-ci-start)).
 
 Before a build's pull request goes out, you can check its text yourself: `intakt:check:pull-request-text` takes the task and the pull request text, and says which Evidence items the text does not name and whether the body is too long; it records nothing. A build runs the same check before its push: a first miss stops the build before its push, with nothing pushed and the commits kept in the build folder, and a second in a row goes on to the reviewers. Planned: the build lane hands a first miss back to the Developer to redo only the text ([the command and an example](../reference/user-manual.md#the-check-before-a-push)).
 
@@ -101,7 +103,7 @@ A second run for an issue with an open Intakt pull request, on any branch, stops
 
 `intakt:build:rework <project> <number> --remote=<remote> --directory=<folder> --image=<image>` (all required) reworks this install's sent-back pull request, three times at most. It gathers the task, findings, failed checks and writers' reviews, then builds on the pull request's branch (read from the ledger, never typed) and pushes the new head signed, never forced, to it ([details](../reference/user-manual.md#reworking-a-sent-back-pull-request)).
 
-Intakt config routes and commands unlike their attributes fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
+Config routes and commands unlike or replacing attributes fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 
 The `ignored` check refuses a tracked file that `.gitignore` excludes. Untrack it with `git --literal-pathspecs rm --cached -- '<path>'`, each `'` in the path written as `'\''`, or keep it with a negated rule in `.gitignore` ([how](../reference/user-manual.md#when-the-ignored-gate-reports-a-tracked-file-that-gitignore-excludes)).
 

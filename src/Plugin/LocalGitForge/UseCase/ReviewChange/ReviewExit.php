@@ -7,7 +7,7 @@ namespace Intakt\Plugin\LocalGitForge\UseCase\ReviewChange;
 use Intakt\Core\Review\Contract\Decision;
 use Symfony\Component\Console\Command\Command;
 
-// Apart from Command::FAILURE (1), which stays for wrong input or configuration, so a script can tell a verdict from a mistake.
+// Apart from Command::FAILURE (1), which stays for wrong input or configuration (and intakt:demo's busy provider), so a script can tell a verdict from a mistake.
 enum ReviewExit: int
 {
     case Approve = Command::SUCCESS;

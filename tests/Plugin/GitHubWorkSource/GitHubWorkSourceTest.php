@@ -747,6 +747,103 @@ final class GitHubWorkSourceTest extends KernelTestCase
         self::assertSame('GitHub updated #12 after it was listed.', $this->onlyLog()['context']['reason'] ?? null);
     }
 
+    public function testAnUnreadablePullRequestOfAHeldTaskStillLetsAnUrgentTaskBePicked(): void
+    {
+        $source = $this->sourceWithAnUnreadablePullRequestOn('feat/10-held', ['intakt', 'priority:urgent']);
+
+        $pick = $source->nextWork('alpha', WorkerState::Free);
+
+        self::assertSame([8, false], [$pick->task?->number, $source->queue('alpha')->complete]);
+    }
+
+    public function testAnUnreadablePullRequestOfAHeldTaskOffersNoNormalTask(): void
+    {
+        $source = $this->sourceWithAnUnreadablePullRequestOn('feat/10-held', ['intakt']);
+
+        self::assertSame(NothingPicked::ListingIncomplete, $source->nextWork('alpha', WorkerState::Free)->nothing);
+    }
+
+    public function testAnUnreadablePullRequestOfTheUrgentTaskItselfPicksNothing(): void
+    {
+        $source = $this->sourceWithAnUnreadablePullRequestOn('feat/8-urgent', ['intakt', 'priority:urgent']);
+
+        self::assertSame(NothingPicked::ListingIncomplete, $source->nextWork('alpha', WorkerState::Free)->nothing);
+    }
+
+    // The branch listing still shows the empty body, so only the history read tells that pull request 12 closes the urgent task now.
+    public function testAPullRequestOfAHeldTaskWhoseBodyNowClosesAnUrgentTaskLetsNoUrgentTaskBePicked(): void
+    {
+        $source = $this->sourceWithAnUnreadablePullRequestOn('feat/10-held', ['intakt', 'priority:urgent']);
+        $this->historyFailure = null;
+        $this->editedBodies[12] = 'Closes #8';
+
+        self::assertSame(NothingPicked::ListingIncomplete, $source->nextWork('alpha', WorkerState::Free)->nothing);
+    }
+
+    // In forced order, because only a history that fails after the read for every open task saw the edit shows that a failed retry does not forget it.
+    public function testAPullRequestSeenClosingAnUrgentTaskLetsNoUrgentTaskBePickedWhenItsHistoryCannotBeReadAgain(): void
+    {
+        $source = $this->sourceWithAnUnreadablePullRequestOn('feat/10-held', ['intakt', 'priority:urgent']);
+        $this->historyFailure = null;
+        $this->editedBodies[12] = 'Closes #8';
+        $thirdRead = $this->branches->reads + 3;
+        $this->branches->during = function () use ($thirdRead): void {
+            if ($thirdRead === $this->branches->reads) {
+                $this->historyFailure = new ForgeReadFailed('GitHub answered 502 to a read of the history.');
+            }
+        };
+
+        self::assertSame(NothingPicked::ListingIncomplete, $source->nextWork('alpha', WorkerState::Free)->nothing);
+    }
+
+    // In forced order, because only an edit between the urgent tasks' read and the next branch listing shows that the check compares with what the read found, not with the listed body.
+    public function testAPullRequestEditedToCloseAnUrgentTaskAfterItsReadLetsNoUrgentTaskBePicked(): void
+    {
+        $this->branches->branchOf = [13 => 'feat/10-held'];
+        $this->reads->lists([Issues::task(7), Issues::task(8, ['intakt', 'priority:urgent']), Issues::task(10, ['intakt'], ['body' => 'Waits for #7']), Issues::pullRequest(12, ''), Issues::pullRequest(13, '')]);
+        $this->historyFailure = new ForgeReadFailed('GitHub answered 502 to a read of the history.');
+        $this->historyFailureOf = 13;
+        $this->branches->during = function (): void {
+            if (3 === $this->branches->reads) {
+                $this->editedBodies[12] = $this->branches->bodyOf[12] = 'Closes #8';
+            }
+        };
+
+        self::assertSame(NothingPicked::ListingIncomplete, $this->source()->nextWork('alpha', WorkerState::Free)->nothing);
+        self::assertStringContainsString('GitHub holds pull request #12 closing urgent task #8, which the read of the urgent tasks did not find', json_encode($this->logger->cleanLogs(), JSON_THROW_ON_ERROR));
+    }
+
+    public function testAnotherPullRequestWithItsListedBodyStillLetsAnUrgentTaskBePickedPastAnUnreadableOne(): void
+    {
+        $this->branches->branchOf = [12 => 'feat/10-held'];
+        $this->reads->lists([Issues::task(7), Issues::task(8, ['intakt', 'priority:urgent']), Issues::task(10, ['intakt'], ['body' => 'Waits for #7']), Issues::pullRequest(12, ''), Issues::pullRequest(14, 'Closes #7')]);
+        $this->historyFailure = new ForgeReadFailed('GitHub answered 502 to a read of the history.');
+        $this->historyFailureOf = 12;
+
+        $pick = $this->source()->nextWork('alpha', WorkerState::Free);
+
+        self::assertSame([8, true], [$pick->task?->number, in_array(14, $this->historiesRead, true)]);
+    }
+
+    public function testANormalReworkThatCannotBeRankedStillLetsAnUrgentTaskBePicked(): void
+    {
+        $this->reads->lists([Issues::task(7), Issues::task(8, ['intakt', 'priority:urgent']), Issues::pullRequest(12, 'Closes #7')]);
+        $this->kinds = $this->kindsWhoseConflictReadFails();
+        $source = $this->source();
+
+        $pick = $source->nextWork('alpha', WorkerState::Free);
+
+        self::assertSame([8, false], [$pick->task?->number, $source->queue('alpha')->complete]);
+    }
+
+    public function testAnUrgentReworkThatCannotBeRankedPicksNothing(): void
+    {
+        $this->reads->lists([Issues::task(7), Issues::task(8, ['intakt', 'priority:urgent']), Issues::pullRequest(12, 'Closes #8')]);
+        $this->kinds = $this->kindsWhoseConflictReadFails();
+
+        self::assertSame(NothingPicked::ListingIncomplete, $this->source()->nextWork('alpha', WorkerState::Free)->nothing);
+    }
+
     public function testAnIssueEditedByAnUntrustedAccountIsNotPickedUntilATrustedEditFollows(): void
     {
         $this->editor = 'mallory';
@@ -1242,6 +1339,31 @@ final class GitHubWorkSourceTest extends KernelTestCase
         });
 
         return $this->sourceOver($this->reads, $histories);
+    }
+
+    // Task 10 waits for task 7, so it is held; pull request 12 on the given branch becomes unreadable after the first listing.
+    /**
+     * @param list<string> $labelsOfEight
+     */
+    private function sourceWithAnUnreadablePullRequestOn(string $branch, array $labelsOfEight): GitHubWorkSource
+    {
+        $this->branches->branchOf = [12 => $branch];
+        $this->reads->lists([Issues::task(7), Issues::task(8, $labelsOfEight), Issues::task(10, ['intakt'], ['body' => 'Waits for #7']), Issues::pullRequest(12, '')]);
+        $source = $this->source();
+        self::assertSame([10], array_map(static fn (HeldTask $held): int => $held->task->number, $source->queue('alpha')->held()));
+        $this->reads->listsUnchanged();
+        $this->historyFailure = new ForgeReadFailed('GitHub answered 502 to a read of the history.');
+        $this->historyFailureOf = 12;
+
+        return $source;
+    }
+
+    private function kindsWhoseConflictReadFails(): KindsOfReworks
+    {
+        $conflicts = self::createStub(BaseConflicts::class);
+        $conflicts->method('conflictsWithBase')->willThrowException(new ForgeReadFailed('GitHub answered 404 to a read.'));
+
+        return new KindsOfReworks(self::createStub(SentBackHeads::class), $conflicts);
     }
 
     private function storeOnAFileThatRefusesBusyReads(string $file): IntakeStore

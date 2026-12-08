@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\JudgeRound;
 
+use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
-use Intakt\Core\Review\Contract\JudgedFindings;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\CountedVote;
@@ -97,7 +97,7 @@ final readonly class JudgedRounds
     /**
      * @param list<SettleRejectedFinding> $settle
      */
-    public function record(ReviewRound $round, JudgedFindings $judged, array $settle = []): bool
+    public function record(ReviewRound $round, DecidedFindings $judged, array $settle = []): bool
     {
         $recorded = false;
         $this->rounds->withLockedRound($round->id(), function (ReviewRound $locked) use ($judged, $settle, &$recorded): void {
@@ -118,7 +118,7 @@ final readonly class JudgedRounds
     /**
      * @return array<string, Decision>
      */
-    private function votesOf(ReviewRound $round, JudgedFindings $judged): array
+    private function votesOf(ReviewRound $round, DecidedFindings $judged): array
     {
         $shown = array_map(static fn (Finding $finding): string => $finding->id, $this->findings->openFor($round));
         $counted = new CountedVote($this->findings->reportedIn($round), $shown, $judged);

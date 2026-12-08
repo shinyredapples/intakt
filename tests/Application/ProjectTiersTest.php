@@ -27,6 +27,7 @@ use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Build\Contract\Setback;
+use Intakt\Core\Build\UseCase\SizeTask\SplitThreshold;
 use Intakt\Core\Dashboard\Contract\DashboardServices;
 use Intakt\Core\Dashboard\Domain\ProjectOverride;
 use Intakt\Core\Dashboard\Infrastructure\InstallSettings;
@@ -205,6 +206,25 @@ final class ProjectTiersTest extends KernelTestCase
             'alpha-one' => ['tier' => 'strong', 'sensitive_paths' => ['config/gates/**'], 'escalate_on' => $escalateOn],
             'beta' => ['tier' => 'standard', 'sensitive_paths' => [], 'escalate_on' => $escalateOn],
         ], $routing);
+    }
+
+    public function testAProjectsSplitTierReachesSizingAndAProjectWithoutOneGetsTheMeasuredDefault(): void
+    {
+        file_put_contents($this->file, <<<'YAML'
+            projects:
+                alpha-one:
+                    build:
+                        split_lines: 850
+                    tiers:
+                        strong: { provider: anthropic, model: big }
+                beta:
+                    tiers:
+                        strong: { provider: openai, model: other }
+            YAML);
+
+        $splitLines = $this->bootedContainer()->getParameter(BuildServices::SPLIT_LINES);
+
+        self::assertSame(['alpha-one' => 850, 'beta' => SplitThreshold::DEFAULT_LINES], $splitLines);
     }
 
     public function testEachProjectsWeeklyShareReachesTheLanesAndAProjectWithoutOneGetsTheWholeWeight(): void

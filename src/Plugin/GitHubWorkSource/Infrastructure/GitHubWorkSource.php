@@ -27,6 +27,7 @@ use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
+use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkQueue;
@@ -70,17 +71,15 @@ final readonly class GitHubWorkSource implements WorkSource
             return WorkPick::nothing(NothingPicked::NoTaskReady);
         }
 
-        $pullRequests = $this->pullRequestsOrNone($project, $plan);
-        if (null === $pullRequests) {
+        // A pull request that could not be read or ranked (a held task's, say) leaves the order of normal work unknown, so no normal task is offered; it must not hide urgent work, which goes before normal work in any order. Only the urgent ready tasks' pull requests are then read and ranked again, so one that belongs to no urgent task stays out of the read; their order counts only the waits those reads show.
+        $urgent = $this->urgentOf($ready);
+        $seen = new HistoriesRead($project);
+        $order = $this->orderOrNone($seen, $plan, $ready) ?? ([] === $urgent ? null : $this->urgentOrderOrNone($seen, $plan, $urgent));
+        if (null === $order) {
             return WorkPick::nothing(NothingPicked::ListingIncomplete);
         }
 
-        $kinds = $this->kindsOrNone($project, $this->ofTasks($pullRequests['reworks'], $ready));
-        if (null === $kinds) {
-            return WorkPick::nothing(NothingPicked::ListingIncomplete);
-        }
-
-        return $this->firstStillPickable($project, $plan, QueueOrder::of($ready, $kinds, $this->waitingBehind($plan, $pullRequests['all'])));
+        return $this->firstStillPickable($project, $plan, $order);
     }
 
     public function queue(string $project): WorkQueue
@@ -90,7 +89,7 @@ final readonly class GitHubWorkSource implements WorkSource
             return WorkQueue::incomplete();
         }
 
-        $pullRequests = $this->pullRequestsOrNone($project, $plan);
+        $pullRequests = $this->pullRequestsOrNone($project, fn (): array => $this->pullRequests->reworksAndAllOf($project, $plan, $plan->openTasks()));
         if (null === $pullRequests) {
             return WorkQueue::incomplete();
         }
@@ -158,16 +157,41 @@ final readonly class GitHubWorkSource implements WorkSource
         return $plan instanceof IntakePlan ? $this->umbrellas->closeFinished($project, $plan) : null;
     }
 
+    /**
+     * @param list<QueuedIssue> $ready
+     *
+     * @return list<QueuedIssue>
+     */
+    private function urgentOf(array $ready): array
+    {
+        return array_values(array_filter($ready, static fn (QueuedIssue $issue): bool => TaskPriority::Urgent === $issue->priority()->asTaskPriority()));
+    }
+
+    /**
+     * @param list<QueuedIssue> $ready
+     *
+     * @return list<QueuedIssue>|null
+     */
+    private function orderOrNone(HistoriesRead $seen, IntakePlan $plan, array $ready): ?array
+    {
+        $pullRequests = $this->pullRequestsOrNone($seen->project, fn (): array => $this->pullRequests->reworksAndAllOfIn($seen, $plan, $plan->openTasks()));
+        $kinds = null === $pullRequests ? null : $this->kindsOrNone($seen->project, $this->ofTasks($pullRequests['reworks'], $ready));
+
+        return null === $pullRequests || null === $kinds ? null : QueueOrder::of($ready, $kinds, $this->waitingBehind($plan, $pullRequests['all']));
+    }
+
     // Nothing rather than an order from part of the pull requests, because a task whose pull request was left out would be taken for a new one and a wait on it would rank no task.
     /**
+     * @param Closure(): array{reworks: array<int, BranchPullRequest>, all: array{of: array<int, list<int>>, closedBy: array<int, list<int>>}} $read
+     *
      * @return array{reworks: array<int, BranchPullRequest>, all: array{of: array<int, list<int>>, closedBy: array<int, list<int>>}}|null
      */
-    private function pullRequestsOrNone(string $project, IntakePlan $plan): ?array
+    private function pullRequestsOrNone(string $project, Closure $read): ?array
     {
         try {
-            return $this->pullRequests->reworksAndAllOf($project, $plan, $plan->openTasks());
+            return $read();
         } catch (ForgeReadFailed|ForgeRateLimited|TrustNotChecked $failure) {
-            $this->logger->warning('The open pull requests of the tasks of project {project} could not be read, so nothing is picked or shown: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+            $this->logger->warning('The open pull requests of the tasks of project {project} could not be read, so their order is not known: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
             return null;
         }
@@ -195,21 +219,24 @@ final readonly class GitHubWorkSource implements WorkSource
         try {
             return $this->kinds->of($project, $reworks);
         } catch (ForgeReadFailed|ForgeRateLimited $failure) {
-            $this->logger->warning('The work on the open pull requests of project {project} could not be ranked, so nothing is picked or shown: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+            $this->logger->warning('The work on the open pull requests of project {project} could not be ranked, so their order is not known: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
             return null;
         }
     }
 
-    // From the pull requests read now with their authors' trust and branches, never from the plan's closing links, because those keep the trust of their listing; by the rule the open-work report uses, so a wait the intake ignores ranks no task.
+    // On a read of their own, because the read for every open task may have failed on a pull request that now closes an urgent task while the branch listing still shows its old body.
     /**
-     * @param array{of: array<int, list<int>>, closedBy: array<int, list<int>>} $pullRequests
+     * @param list<QueuedIssue> $urgent
      *
-     * @return array<int, int>
+     * @return list<QueuedIssue>|null
      */
-    private function waitingBehind(IntakePlan $plan, array $pullRequests): array
+    private function urgentOrderOrNone(HistoriesRead $seen, IntakePlan $plan, array $urgent): ?array
     {
-        return WaitingTasks::behind($plan->openTasks(), static fn (QueuedIssue $waiting, int $number): array => $plan->tasksAWaitStandsFor($waiting->number(), $number, $pullRequests));
+        $pullRequests = $this->pullRequestsOrNone($seen->project, fn (): array => $this->pullRequests->urgentReworksAndAllOf($seen, $plan, $urgent));
+        $kinds = null === $pullRequests ? null : $this->kindsOrNone($seen->project, $this->ofTasks($pullRequests['reworks'], $urgent));
+
+        return null === $pullRequests || null === $kinds ? null : QueueOrder::of($urgent, $kinds, $this->waitingBehind($plan, $pullRequests['all']));
     }
 
     /**
@@ -359,5 +386,16 @@ final readonly class GitHubWorkSource implements WorkSource
         $rework = $reworks[$issue->number()] ?? null;
 
         return new Task($issue->number(), $issue->title(), $rework?->number, $rework?->branch, $issue->priority()->asTaskPriority());
+    }
+
+    // From the pull requests read now with their authors' trust and branches, never from the plan's closing links, because those keep the trust of their listing; by the rule the open-work report uses, so a wait the intake ignores ranks no task.
+    /**
+     * @param array{of: array<int, list<int>>, closedBy: array<int, list<int>>} $pullRequests
+     *
+     * @return array<int, int>
+     */
+    private function waitingBehind(IntakePlan $plan, array $pullRequests): array
+    {
+        return WaitingTasks::behind($plan->openTasks(), static fn (QueuedIssue $waiting, int $number): array => $plan->tasksAWaitStandsFor($waiting->number(), $number, $pullRequests));
     }
 }

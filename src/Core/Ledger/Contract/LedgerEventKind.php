@@ -83,4 +83,5 @@ enum LedgerEventKind: string
     case NoticeDeliveryFailed = 'notice_delivery_failed';
     case NoticeSending = 'notice_sending';
     case StartedOnExpiringRoom = 'started_on_expiring_room';
+    case CiStartHandedOver = 'ci_start_handed_over';
 }

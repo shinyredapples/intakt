@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\FindChangedPullRequests;
 
 use Closure;
+use Doctrine\DBAL\Exception;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
 use Intakt\Core\Watcher\Domain\ListingValidator;
@@ -95,6 +96,40 @@ final readonly class SeenListings
 
         $this->recordValidator($project, $validator);
         $this->entities->flush();
+    }
+
+    /**
+     * @return list<OpenChange>
+     */
+    public function unqueued(string $project): array
+    {
+        $open = [];
+
+        foreach ($this->entities->getRepository(SeenChange::class)->findBy(['project' => $project], ['change' => 'ASC']) as $seen) {
+            if (!$seen->isQueued()) {
+                $open[] = $seen->asOpenChange();
+            }
+        }
+
+        return $open;
+    }
+
+    // Only while the head is still the one queued, because a newer listing may have replaced it. One plain statement rather than a flush, because a refused flush closes the entity manager and every later head of the tick would fail with it; the row is reloaded at the next listing.
+    /**
+     * @throws Exception
+     */
+    public function markQueued(string $project, OpenChange $queued): void
+    {
+        $this->entities->getConnection()->executeStatement(
+            'UPDATE watcher_seen_change SET queued_head = ? WHERE project = ? AND change_ref = ? AND head = ?',
+            [$queued->head->hash, $project, $queued->id->value, $queued->head->hash],
+        );
+        // Detached rather than updated, because a loaded row changed here would stay dirty, and a later flush of this entity manager (unrelated work, outside the listing's lock) would write the acknowledgement over a newer listing's empty one; a later read in this tick reloads the row.
+        $seen = $this->entities->getUnitOfWork()->tryGetById(['project' => $project, 'change' => $queued->id->value], SeenChange::class);
+
+        if ($seen instanceof SeenChange) {
+            $this->entities->detach($seen);
+        }
     }
 
     // Detached one by one, never cleared, because a worker keeps its entity manager between listings and what another listing stored since is the truth, while the caller's own pending work must survive.

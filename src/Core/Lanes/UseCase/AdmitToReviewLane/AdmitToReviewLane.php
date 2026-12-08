@@ -45,7 +45,7 @@ final readonly class AdmitToReviewLane
         $rest = $this->without($looked, $chosen);
         $backups = $this->lookOf($this->admission->take($rest, $now, count($rest)), $looked);
 
-        return $this->takeUnderTheLaneLock(new ReviewLaneChoice($chosen, $backups, $this->pendingOf($rest)), $now->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SECONDS)));
+        return $this->chooseUnderTheLaneLock(new ReviewLaneChoice($chosen, $backups, $this->pendingOf($rest)), $now->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SECONDS)));
     }
 
     /**
@@ -104,7 +104,7 @@ final readonly class AdmitToReviewLane
     /**
      * @return list<ReviewLaneHead>
      */
-    private function takeUnderTheLaneLock(ReviewLaneChoice $choice, DateTimeImmutable $later): array
+    private function chooseUnderTheLaneLock(ReviewLaneChoice $choice, DateTimeImmutable $later): array
     {
         if ([] === $choice->chosen) {
             $this->heads->lookAgainAtAllWhileUnmarked($choice->pending, $later);
@@ -122,8 +122,8 @@ final readonly class AdmitToReviewLane
         }
 
         try {
-            // Taken by id and by the CI each was chosen on, because a turn that chose the same head, a push that replaced it, or a newer look may have come first; the backups fill the slots such a head leaves, and the pending heads are postponed in the same transaction only once it is known which of them stay.
-            return $this->heads->takeAllForReview($choice, $later);
+            // Checked again by id and by the CI each was chosen on, because a push that replaced it, a hand-over or a newer look may have come first; the backups fill the slots such a head leaves, and only the pending heads not chosen are postponed. The chosen heads stay queued, so a round start that is deferred or fails before it commits leaves them due for the next turn.
+            return $this->heads->chooseAllForReview($choice, $later);
         } finally {
             $lock->release();
         }

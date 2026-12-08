@@ -67,11 +67,11 @@ With the live connection down, a list still shows everything written down. A run
   Below, under "Timeline", each step of the latest try (reading the task, updating the mirror, making the build clone, running the build, checking what the build handed back, running the project's checks on it, pushing the branch, opening the pull request) is marked **Passed**, **Failed** or, for a build that asked a question, **Asked**, with the time it ended and, for a failed one, the reason (keys and tokens hidden alike).
 
   The steps it never got to say **Not reached**. Building the task again starts a new try, and the page shows only the newest one. Nothing links to the page yet, so type its address, and reload it to see a later step.
-- **One review** (`/reviews/` and the round's id): the main view first writes out the task the review checks under the title, then, once the latest round is judged or has ended, the owl's card gives the answer in plain words: "Pass 2 · Checked", then "Approved", "Changes needed" (in amber, because it needs you), "Blocked:" or "Failed:" with the reason.
+- **One review** (`/reviews/` and the round's id): the main view shows the task under the title, then, once the latest round is judged or has ended, the owl's card gives the answer in plain words: "Pass 2 · Checked", then "Approved", "Changes needed" (in amber, because it needs you), "Blocked:" or "Failed:" with the reason.
 
   A judged pass shows how many things are left to fix in large type, a bar with one segment per thing, urgent first, with the counts in words under it and a shape for each kind (a triangle for urgent, a dot for should fix, a ring for nice to have).
 
-  One meerkat per reviewer is labelled with its model's AI lab (or the model's name when the lab is unknown; for a review from before Intakt recorded the model, the reviewer's tier, such as "Strong tier", with the tooltip "strong tier, model not recorded") and marked with a check (approved) or a cross (changes needed), or a dash and its status in words when it gave no verdict.
+  One meerkat per reviewer is labelled with its model's AI lab (or the model's name when the lab is unknown; for a review from before Intakt recorded the model, the reviewer's tier, such as "Strong tier", with the tooltip "strong tier, model not recorded") and marked with a check (approved, with the proof Intakt checked, "read the checkout" or "cited the change") or a cross (changes needed), or a dash and its status in words when it gave no verdict.
 
   A line says whether they agree ("Both say changes needed", or "1 of 2 says ..." when only one gave a verdict) once at least one reviewer gave a verdict. A replayed round's card carries the **Replay** label. Under the card, the path of the change shows the passes so far and the step it is on now.
 
@@ -83,7 +83,7 @@ With the live connection down, a list still shows everything written down. A run
 
   While the latest round runs, a tinted box, "Now: round 2 in review", says where things stand: what each reviewer is doing, the problems from the last judged round that are still to fix (click one to open it in the Full record), and that the judge has not decided yet.
 
-  A small meerkat head sits before each reviewer's line and an owl beside the judge's part; the same meerkat sits before each reviewer's name in the live log, and a small owl beside each round's "Findings and the judge's call"; they are only pictures, and the words beside them say everything.
+  A meerkat head sits before each reviewer's line and an owl beside the judge's part; the same meerkat sits before each reviewer's name in the live log, and an owl beside each round's "Findings and the Code reviewers' verdict step"; they are only pictures.
 
   The open page updates the box without a reload: the count of finished reviewers grows, and so does the count of started reviewers in the round in the Full record, both from the same update, so they never disagree.
 

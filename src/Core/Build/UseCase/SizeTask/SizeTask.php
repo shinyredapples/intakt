@@ -43,7 +43,7 @@ final readonly class SizeTask
         private TaskComments $comments,
         private LockFactory $locks,
         private SplitTask $splits,
-        private SmallPoolSplit $smallPool,
+        private SplitThreshold $threshold,
     ) {
     }
 
@@ -222,7 +222,7 @@ final readonly class SizeTask
             return $this->splits->isPart($request) ? null : $verdict;
         }
 
-        if (!$this->smallPool->forces($verdict) || $this->splits->isPart($request)) {
+        if (!$this->threshold->forces($request->project, $verdict) || $this->splits->isPart($request)) {
             return null;
         }
 

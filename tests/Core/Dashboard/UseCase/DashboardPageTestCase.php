@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
 use Closure;
+use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Dashboard\Infrastructure\RoundLock;
+use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Server\Contract\ServerReading;
@@ -126,5 +128,9 @@ abstract class DashboardPageTestCase extends WebTestCase
         $status = self::createStub(ServerStatus::class);
         $status->method('read')->willReturnCallback(fn (): ServerReading => $this->server->read());
         $container->set(ServerStatus::class, $status);
+        // Empty slots in a database of their own, because the project pages read the slot marks beside the count and a page test creates no schema.
+        $slots = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $slots->executeStatement('CREATE TABLE build_slot (number INTEGER PRIMARY KEY, task BLOB, project TEXT, branch TEXT, on_expiring_room BOOLEAN NOT NULL DEFAULT 0)');
+        $container->set(BuildSlots::class, new BuildSlots($slots));
     }
 }

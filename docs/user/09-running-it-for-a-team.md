@@ -88,11 +88,11 @@ Steps: [Running Intakt's CI on your own runner](../reference/self-hosted-ci.md).
 
 ## Moving a project over from another build loop
 
-A runbook moves a project from an earlier build loop to Intakt, and back. It needs Intakt to build tasks on its own, which is planned, so it cannot be run on the current code yet. Read it in [the takeover runbook](../reference/takeover.md).
+A runbook moves a project from an earlier build loop to Intakt, and back. It needs Intakt to build tasks on its own, so it cannot run on the current code. Read it in [the takeover runbook](../reference/takeover.md).
 
 ## What comes next
 
-Reviewing pull requests on GitHub and posting the result there are planned, and so is Intakt building tasks itself. A first piece of the build lane is in place: Intakt can save where each task stands (waiting, building, parked, pushed, sent back for a rework, or failed) in its database, so a restart does not lose it. Nothing starts builds from it yet. [The plan](../plan.md) shows the order.
+Reviewing and posting on GitHub are planned, and so is Intakt building tasks itself. Part of the build lane is in place: Intakt saves where each task stands, so a restart does not lose it, and gives each free build slot its next task. A pause or a drain stops new slot assignments; a slot already occupied stays occupied until its build ends. Nothing runs a build yet. [The plan](../plan.md) shows the order.
 
 ## The end of the day
 

@@ -27,6 +27,9 @@ final readonly class VerdictReceived
         public ?string $fallbackModel = null,
         #[Context(normalizationContext: [AbstractObjectNormalizer::SKIP_NULL_VALUES => true])]
         public ?string $fallbackFor = null,
+        // What showed that an approval read the change, so the review page and intakt:review name it; left out when null (no check counted the verdict), so such a row reads like one written before proofs were recorded.
+        #[Context(normalizationContext: [AbstractObjectNormalizer::SKIP_NULL_VALUES => true])]
+        public ?ApprovalProof $proof = null,
     ) {
     }
 }

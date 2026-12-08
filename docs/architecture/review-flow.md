@@ -116,6 +116,18 @@ An `approve` from a reviewer in Intakt's own process that does not read the chec
 
 For `claude_code` that means the CLI's stream reports the server `connected` in its `init` event and holds at least one answered call of the server's tools (#1407); the exact events are in [AI providers](ai-providers.md). Tests: `tests/Plugin/SymfonyAiVendor/ClaudeCodeReviewerTest.php`, `CodexReviewerTest.php`.
 
+## The proof of an approval
+
+The check that lets an approval (or a changes verdict of only P3 findings) count also names its proof (#3402): `Contract\ApprovalProof`, `checkout-read` ("read the checkout") or `change-cited` ("cited the change").
+
+- A `claude_code` job's confirmed read and a confirmed read through the review server in Intakt's own process (`claude_code`, `codex`) give `CheckoutRead`; a `codex` job's cited changed line gives `ChangeCited` (`JobVerdict::counted()`, `SymfonyAiVendor::readOrRefused()`).
+- A provider that reads the checkout through its own tools (an API-key reviewer) passes no check, so its verdict has no proof.
+- `Verdict::provedBy()` sets it on the vendor's verdict, in a property the serializer ignores, so no answer can claim one. `RoundLedger::verdictReceived()` writes it as `proof` into the `verdict_received` row, no key when there is none.
+- `RoundLedgerReading::proofsOf()` reads a round's proofs by reviewer (the latest row decides) for `StoredVerdicts::of()`, which puts each on its `PanelVerdict`; `ReviewReport` prints it after the decision (`approve (read the checkout)`) and as `proof` in the JSON verdict row.
+- `LedgerRounds` sets it with `Dashboard\Domain\ReviewerOutcome::provedBy()`, and `proofInWords()` gives the words only while the reviewer's latest row is its answer.
+
+Tests: `tests/Plugin/SymfonyAiVendor/JobReviewVendorTest.php`, `tests/Plugin/LocalGitForge/ApprovalProofInReviewOutputTest.php`, `tests/Core/Dashboard/UseCase/ReviewApprovalProofPageTest.php`.
+
 ## Where a reviewer runs
 
 A reviewer answers in one of two places. The detail of the job path is in [Review job](review-job.md); this section says which path a review takes and what differs on each.
@@ -375,10 +387,16 @@ A round records when the forge took its verdict (issue #3899, part 1 of #3879). 
 
 `ReviewWithReviewerHandler` ends a reviewer of the demo project (`SampleChange::PROJECT`) at once instead of throwing `ReviewerRateLimited`, whose retry waits more than five minutes. `ReviewerLimits` asks whether every provider is limited, reading only `EveryAccountCoolingDown::$isRateLimited` and `ProviderOutage::$isRateLimited`. If so, the reviewer is recorded failed with `DemoProviderBusy::REASON`.
 
+`DemoProviderBusy` lives in `Review/Contract/`, so `intakt:demo` (`DemoReviewCommand`) can read it: when any `ReviewerOutcome::$failure` of the review equals the reason, the command prints only its fixed `PROVIDER_BUSY` error and exits 1, before the report.
+
+`ReviewChange` reads the reason on every poll and stops waiting at the first reviewer that failed with it, without waiting for the queued judging. It ends the review `blocked` through `ChangeReview::blockedFor()` with `RoundEnds::NoOutcomeInTime` and the reason `RoundEndReasons::providerBusy()` ("no outcome in time: the provider limited a demo reviewer's calls, so the judging was not waited for").
+
+Tests: `tests/Plugin/LocalGitForge/DemoRateLimitedReviewTest.php` (a scripted 429 through the vendor stack and `ReviewChange` ends the command with exit 1 in under 10 seconds of the mock clock with one provider call, also while the judging stays queued).
+
 Otherwise it is blocked with the outage, in the words of the first `EveryAccountCoolingDown`, `EveryProviderOut` or `ProviderFailedTransiently` of the cause chain, or `ReviewerLimits::UNMARKED_OUTAGE` when it holds none, never with `ProviderRateLimited`'s own sentence, which names a limit the cause did not show.
 
 A 429 met during the call reaches the handler marked: when the call leaves `AccountFailoverPlatform` with no account left (`outOfAccounts()`, from `invoke()`, `typed()` and `rejectedWhenRead()`), it asks every account's limit mark as `TierPlatform` does, at the instant before its wait read, and `LimitedStarts::coolingDown()` throws `EveryAccountCoolingDown::rateLimited()` when all carry it. A limit no store saved (`inNoStore()`) is never marked.
 
 Two 429s fail as busy, and so does a single provider's 429 (as sent or when the answer is read) and a limited primary whose substitute is disabled or has a rejected key. Two 503s, a single provider's 503, or a 429 and a 503, block.
 
-A full local account semaphore (`VendorAccountBusy`) and every real project keep the queued retry. A cause without a limit mark errs toward the outage, a known limit: for example a raw `RateLimitExceededException` that `AccountFailoverPlatform` hands on when an account is still startable. Tests: `DemoRateLimitTest`, `DemoScriptedProviderTest` (scripted 429s and 503s through `TierPlatform`, `AccountFailoverPlatform` and the vendor).
+A full local account semaphore (`VendorAccountBusy`) and every real project keep the queued retry. A cause without a limit mark errs toward the outage, a known limit: for example a raw `RateLimitExceededException` that `AccountFailoverPlatform` hands on when an account is still startable. Tests: `DemoRateLimitTest`, `DemoScriptedProviderTest` (scripted 429s and 503s through `TierPlatform`, `AccountFailoverPlatform` and the vendor, which `tests/Core/Review/UseCase/RunReviewRound/ScriptedDemoVendor` builds for it and for `DemoRateLimitedReviewTest`).

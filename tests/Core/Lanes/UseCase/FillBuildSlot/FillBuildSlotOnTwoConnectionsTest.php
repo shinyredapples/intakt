@@ -12,6 +12,9 @@ use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Budget\Contract\SharedHold;
+use Intakt\Core\Budget\Domain\SharedHoldRecord;
+use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\BuildStart;
@@ -28,6 +31,7 @@ use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\BuildHolds;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
@@ -75,6 +79,10 @@ use Symfony\Component\Workflow\WorkflowInterface;
 #[UsesClass(WeeklyStarts::class)]
 #[UsesClass(BuildStarts::class)]
 #[UsesClass(Task::class)]
+#[UsesClass(BuildHolds::class)]
+#[UsesClass(DoctrineHolds::class)]
+#[UsesClass(SharedHold::class)]
+#[UsesClass(SharedHoldRecord::class)]
 final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
 {
     private const string WEDNESDAY = '2026-12-02 10:00:00 UTC';
@@ -275,6 +283,48 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         self::assertSame([1, 1], $this->startsOn($this->first, 'alpha', 'beta'));
     }
 
+    // Forced order: the other connection commits the hold after slot 1 picked urgent task 7 and before slot 1 claims it, so the claim reads the hold under the write lock and rolls back, also past the review cap's urgent exception.
+    #[TestWith([SharedHold::Pause])]
+    #[TestWith([SharedHold::Drain])]
+    public function testAHoldCommittedAfterThePickOfAnUrgentTaskLeavesNoClaimAndNoStart(SharedHold $hold): void
+    {
+        $this->open('pdo_sqlite', 'WAL');
+        $placed = false;
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(function () use ($hold, &$placed): WorkPick {
+            if (!$placed) {
+                $placed = true;
+                $this->placeOn($this->second, $hold);
+            }
+
+            return WorkPick::picked($this->urgent(7));
+        });
+
+        $this->handlerOn($this->first, $source)(new FillBuildSlot('demo', 1));
+
+        self::assertSame([[], 0, 'waiting'], [$this->heldBySlots(), $this->buildStartsOn($this->first), $this->first->fetchOne('SELECT state FROM lane_task WHERE task = 7')]);
+    }
+
+    // Forced order: the other connection places a pause while slot 1's claim holds SQLite's write lock, so the pause waits (refused at once here) and lands after the commit, and the slot keeps the task it claimed until its build ends.
+    public function testAPausePlacedWhileAClaimHoldsTheWriteLockLeavesTheClaimedSlotOccupied(): void
+    {
+        $this->open('pdo_sqlite', 'WAL');
+        $refused = false;
+        $pauses = function () use (&$refused): void {
+            try {
+                $this->placeOn($this->second, SharedHold::Pause);
+            } catch (RetryableException) {
+                $refused = true;
+            }
+        };
+
+        $this->handlerOn($this->first, $this->alwaysPicking(new Task(7, 'Task', null, null)), beforeTheStartIsChecked: $pauses)(new FillBuildSlot('demo', 1));
+        $this->placeOn($this->second, SharedHold::Pause);
+        $this->handlerOn($this->first, $this->alwaysPicking(new Task(8, 'Other', null, null)))(new FillBuildSlot('demo', 2));
+
+        self::assertSame([true, [7], 1], [$refused, $this->heldBySlots(), $this->buildStartsOn($this->first)]);
+    }
+
     protected function tearDown(): void
     {
         $this->second->close();
@@ -297,7 +347,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $this->first->executeStatement('PRAGMA busy_timeout=0');
         $this->second->executeStatement('PRAGMA busy_timeout=0');
         $manager = $this->managerOn($this->first);
-        new SchemaTool($manager)->createSchema([$manager->getClassMetadata(LaneTask::class), $manager->getClassMetadata(BuildSlot::class), $manager->getClassMetadata(BuildStart::class), $manager->getClassMetadata(ReviewLaneHead::class)]);
+        new SchemaTool($manager)->createSchema([$manager->getClassMetadata(LaneTask::class), $manager->getClassMetadata(BuildSlot::class), $manager->getClassMetadata(BuildStart::class), $manager->getClassMetadata(ReviewLaneHead::class), $manager->getClassMetadata(SharedHoldRecord::class)]);
     }
 
     private function alwaysPicking(Task $task): WorkSource
@@ -323,7 +373,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         });
         $interleaved->method('apply')->willReturnCallback($workflow->apply(...));
 
-        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $interleaved, 2, ['demo' => 100], new MockClock(), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, new NullLogger()), HeadsInFlightChecks::off($source, ['demo' => 100]), new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)));
+        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $interleaved, 2, ['demo' => 100], new MockClock(), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, new NullLogger()), HeadsInFlightChecks::off($source, ['demo' => 100]), new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)), $this->holdsOn($manager));
     }
 
     /**
@@ -416,7 +466,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $workflow = self::getContainer()->get('state_machine.lane_task');
         self::assertInstanceOf(WorkflowInterface::class, $workflow);
 
-        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $workflow, 2, ['alpha' => 50, 'beta' => 50], new MockClock(self::WEDNESDAY), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, new NullLogger()), HeadsInFlightChecks::off($source, ['alpha' => 50, 'beta' => 50]), new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)));
+        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $workflow, 2, ['alpha' => 50, 'beta' => 50], new MockClock(self::WEDNESDAY), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, new NullLogger()), HeadsInFlightChecks::off($source, ['alpha' => 50, 'beta' => 50]), new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)), $this->holdsOn($manager));
     }
 
     /**
@@ -427,6 +477,26 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $week = new BuildStarts($this->managerOn($connection))->thisWeek(new MockClock(self::WEDNESDAY)->now());
 
         return array_values(array_map($week->of(...), $projects));
+    }
+
+    private function placeOn(Connection $connection, SharedHold $hold): void
+    {
+        $clock = new MockClock();
+
+        new DoctrineHolds($this->managerOn($connection), $clock)->hold($hold, $clock->now()->modify('+1 day'));
+    }
+
+    private function buildStartsOn(Connection $connection): int
+    {
+        $count = $connection->fetchOne('SELECT COUNT(*) FROM build_start');
+        self::assertIsInt($count);
+
+        return $count;
+    }
+
+    private function holdsOn(EntityManagerInterface $manager): BuildHolds
+    {
+        return new BuildHolds(new DoctrineHolds($manager, new MockClock()), new NullLogger());
     }
 
     private function managerOn(Connection $connection): EntityManagerInterface

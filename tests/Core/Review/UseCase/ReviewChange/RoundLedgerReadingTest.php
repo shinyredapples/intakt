@@ -12,15 +12,16 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\DroppedFinding;
-use Intakt\Core\Review\Contract\JudgeDone;
-use Intakt\Core\Review\Contract\JudgeDoneFinding;
 use Intakt\Core\Review\Contract\ModelNames;
 use Intakt\Core\Review\Contract\RoundCost;
 use Intakt\Core\Review\Contract\RoundCostList;
 use Intakt\Core\Review\Contract\RoundTokens;
 use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\VerdictStepDone;
+use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Intakt\Core\Review\UseCase\ReviewChange\ReviewerFigures;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
@@ -52,8 +53,8 @@ use WeakReference;
 #[UsesClass(RoundTokens::class)]
 #[UsesClass(Cost::class)]
 #[UsesClass(ConfiguredPrices::class)]
-#[UsesClass(JudgeDone::class)]
-#[UsesClass(JudgeDoneFinding::class)]
+#[UsesClass(VerdictStepDone::class)]
+#[UsesClass(VerdictStepDoneFinding::class)]
 #[UsesClass(DroppedFinding::class)]
 #[UsesClass(UsageStarted::class)]
 #[UsesClass(UsageSettled::class)]
@@ -400,6 +401,30 @@ final class RoundLedgerReadingTest extends KernelTestCase
         self::assertSame(3000, $this->millisecondsOf('r1'));
     }
 
+    public function testEachReviewerOfARoundGetsTheProofOfItsOwnVerdict(): void
+    {
+        $this->recordReviewerRow(LedgerEventKind::VerdictReceived, 'r1', ['decision' => 'approve', 'findings' => 0, 'mode' => 'live', 'proof' => 'checkout-read']);
+        $this->recordReviewerRow(LedgerEventKind::VerdictReceived, 'r2', ['decision' => 'approve', 'findings' => 0, 'mode' => 'live', 'proof' => 'change-cited']);
+        $this->recordReviewerRow(LedgerEventKind::VerdictReceived, 'r3', ['decision' => 'approve', 'findings' => 0, 'mode' => 'live']);
+
+        self::assertSame(['r1' => ApprovalProof::CheckoutRead, 'r2' => ApprovalProof::ChangeCited], $this->reading()->proofsOf(self::ROUND));
+    }
+
+    public function testTheLatestVerdictOfAReviewerDecidesItsProof(): void
+    {
+        $this->recordReviewerRow(LedgerEventKind::VerdictReceived, 'r1', ['decision' => 'approve', 'findings' => 0, 'mode' => 'live', 'proof' => 'checkout-read']);
+        $this->recordReviewerRow(LedgerEventKind::VerdictReceived, 'r1', ['decision' => 'approve', 'findings' => 0, 'mode' => 'live']);
+
+        self::assertSame([], $this->reading()->proofsOf(self::ROUND));
+    }
+
+    public function testAVerdictOfAnotherRoundGivesTheReviewerNoProof(): void
+    {
+        $this->recordReviewerRow(LedgerEventKind::VerdictReceived, 'r1', ['round' => self::OTHER_ROUND, 'decision' => 'approve', 'findings' => 0, 'mode' => 'live', 'proof' => 'checkout-read']);
+
+        self::assertSame([], $this->reading()->proofsOf(self::ROUND));
+    }
+
     public function testAReviewerThatEndedBlockedHasADurationFromItsStartToItsBlockedRow(): void
     {
         $this->recordReviewerRow(LedgerEventKind::ReviewerStarted, 'r1');
@@ -582,7 +607,7 @@ final class RoundLedgerReadingTest extends KernelTestCase
 
         $findings = $this->reading()->judgeDoneOf(self::ROUND)->findings ?? [];
 
-        self::assertSame(['The branch is unreachable.', null, null], array_map(static fn (JudgeDoneFinding $finding): ?string => $finding->verdictNote, $findings));
+        self::assertSame(['The branch is unreachable.', null, null], array_map(static fn (VerdictStepDoneFinding $finding): ?string => $finding->verdictNote, $findings));
     }
 
     public function testAJudgeDoneRowStoredWithTheOldNoteKeyStillYieldsItsNote(): void
@@ -592,7 +617,7 @@ final class RoundLedgerReadingTest extends KernelTestCase
 
         $findings = $this->reading()->judgeDoneOf(self::ROUND)->findings ?? [];
 
-        self::assertSame(['The branch is unreachable.'], array_map(static fn (JudgeDoneFinding $finding): ?string => $finding->verdictNote, $findings));
+        self::assertSame(['The branch is unreachable.'], array_map(static fn (VerdictStepDoneFinding $finding): ?string => $finding->verdictNote, $findings));
     }
 
     public function testARoundTheJudgeHasNotAnsweredHasNoJudgeDone(): void
