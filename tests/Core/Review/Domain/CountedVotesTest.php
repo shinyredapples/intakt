@@ -63,7 +63,20 @@ final class CountedVotesTest extends TestCase
     public static function taggedFindings(): iterable
     {
         foreach (FindingTag::cases() as $tag) {
-            yield $tag->value => [new Finding('F1', Severity::P2, 'src/A.php', 1, null, 'Broken.', FixableBy::Developer, false, null, null, kind: FindingKind::Logic, tags: [$tag])];
+            yield $tag->value => [new Finding(
+                'F1',
+                Severity::P2,
+                'src/A.php',
+                1,
+                null,
+                'Broken.',
+                FixableBy::Developer,
+                false,
+                null,
+                null,
+                kind: FindingKind::Logic,
+                tags: [$tag],
+            )];
         }
 
         yield 'security kind' => [new Finding('F1', Severity::P2, 'src/A.php', 1, null, 'Broken.', FixableBy::Developer, false, null, null, kind: FindingKind::Security)];
