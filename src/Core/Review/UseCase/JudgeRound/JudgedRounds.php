@@ -144,17 +144,17 @@ final readonly class JudgedRounds
         return new CountedVotes($votes)->withSplitApproval($this->rounds->reviewedHeadPosition($round, $this->codeReviewerVoted(...)), $codeVerdicts, $judged->actList);
     }
 
+    // With the proof the ledger recorded, because a stored verdict reads back without one and the split counts only a proven dissent.
+    private function withProof(?Verdict $verdict, ?ApprovalProof $proof): ?Verdict
+    {
+        return $proof instanceof ApprovalProof ? $verdict?->provedBy($proof) : $verdict;
+    }
+
     // A counted vote of a Code reviewer that is not blocked, because a head on which every Code reviewer failed or was blocked was never reviewed; none for a round judged before votes were counted, so such a round gives no reviewed head and the split comes no earlier.
     private function codeReviewerVoted(ReviewRound $earlier): bool
     {
         $votes = $this->judgedRounds->votesOf($earlier->id()->toRfc4122());
 
         return array_any($earlier->reviewers(), static fn (RoundReviewer $reviewer): bool => ReviewLane::Code === ReviewLane::ofRole($reviewer->roleName()) && Decision::Blocked !== ($votes[$reviewer->id()->toRfc4122()] ?? Decision::Blocked));
-    }
-
-    // With the proof the ledger recorded, because a stored verdict reads back without one and the split counts only a proven dissent.
-    private function withProof(?Verdict $verdict, ?ApprovalProof $proof): ?Verdict
-    {
-        return $proof instanceof ApprovalProof ? $verdict?->provedBy($proof) : $verdict;
     }
 }
