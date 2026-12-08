@@ -23,7 +23,6 @@ use Intakt\Core\Review\Contract\EscalationVerdictKept;
 use Intakt\Core\Review\Contract\EscalationVerdictReused;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
-use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Review\Contract\MarkVerdictsStale;
 use Intakt\Core\Review\Contract\Panel;
@@ -41,6 +40,7 @@ use Intakt\Core\Review\Contract\StartReview;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
 use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Domain\KeptVerdict;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\CitedCodeNotShown;
@@ -1208,7 +1208,7 @@ final class EscalateRecurringP1Test extends KernelTestCase
     // An empty answer, so the fallback puts every P1 on the act list whatever ids the round gave it.
     private function judged(string $round): string
     {
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))(new JudgeRound($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))(new JudgeRound($round));
 
         return $round;
     }

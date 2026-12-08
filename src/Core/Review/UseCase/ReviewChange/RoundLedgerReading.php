@@ -15,9 +15,9 @@ use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\DroppedFinding;
-use Intakt\Core\Review\Contract\JudgeDone;
 use Intakt\Core\Review\Contract\ModelNames;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReviewerBlocked;
@@ -30,6 +30,7 @@ use Intakt\Core\Review\Contract\RoundCostList;
 use Intakt\Core\Review\Contract\RoundCosts;
 use Intakt\Core\Review\Contract\RoundTokens;
 use Intakt\Core\Review\Contract\VerdictReceived;
+use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenUsageRow;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageSettled;
@@ -47,10 +48,10 @@ final readonly class RoundLedgerReading implements RoundCosts
     }
 
     // Null until the judge has answered; the act list is built from the whole record, because its act ids, cause links and notes belong together.
-    public function judgeDoneOf(string $roundId): ?JudgeDone
+    public function judgeDoneOf(string $roundId): ?VerdictStepDone
     {
         foreach ($this->ledger->readOfKind(LedgerEventKind::JudgeDone) as $recorded) {
-            $judged = $this->payloads->of($recorded, JudgeDone::class);
+            $judged = $this->payloads->of($recorded, VerdictStepDone::class);
 
             if ($roundId === $judged?->round) {
                 return $judged;
@@ -75,6 +76,25 @@ final readonly class RoundLedgerReading implements RoundCosts
     public function droppedOf(string $roundId): array
     {
         return $this->judgeDoneOf($roundId)->dropped ?? [];
+    }
+
+    // All of the round's proofs in one read, keyed by reviewer; the latest verdict of a reviewer decides, because a reviewer started again answers anew, and one without a proof has no key.
+    /**
+     * @return array<string, ApprovalProof>
+     */
+    public function proofsOf(string $roundId): array
+    {
+        $verdicts = array_filter(
+            array_map(fn (RecordedEvent $recorded): ?VerdictReceived => $this->payloads->of($recorded, VerdictReceived::class), iterator_to_array($this->ledger->readOfKindsMentioning(new Mentions($roundId), LedgerEventKind::VerdictReceived), false)),
+            static fn (?VerdictReceived $verdict): bool => $roundId === $verdict?->round,
+        );
+        $latest = [];
+
+        foreach ($verdicts as $verdict) {
+            $latest[$verdict->reviewer] = $verdict->proof;
+        }
+
+        return array_filter($latest);
     }
 
     // Null for a round whose start was recorded before the quorum was, so its outcome cannot be decided.

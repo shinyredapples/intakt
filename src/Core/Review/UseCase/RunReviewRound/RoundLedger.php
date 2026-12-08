@@ -17,15 +17,14 @@ use Intakt\Core\Outage\Contract\OutageBegan;
 use Intakt\Core\Outage\Contract\StepInterrupted;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\CatchUpOwed;
+use Intakt\Core\Review\Contract\DecidedFindings;
+use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\EscalationReviewFailed;
 use Intakt\Core\Review\Contract\EscalationVerdictKept;
 use Intakt\Core\Review\Contract\EscalationVerdictReused;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingIds;
 use Intakt\Core\Review\Contract\FollowUp;
-use Intakt\Core\Review\Contract\JudgedFindings;
-use Intakt\Core\Review\Contract\JudgeDone;
-use Intakt\Core\Review\Contract\JudgeDoneFinding;
 use Intakt\Core\Review\Contract\JudgingFailed;
 use Intakt\Core\Review\Contract\P1Keys;
 use Intakt\Core\Review\Contract\QuorumPolicy;
@@ -40,6 +39,8 @@ use Intakt\Core\Review\Contract\ReviewerStopped;
 use Intakt\Core\Review\Contract\ReviewStarted;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\VerdictReceived;
+use Intakt\Core\Review\Contract\VerdictStepDone;
+use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Intakt\Core\Review\Domain\CountedVotes;
 use Intakt\Core\Review\Domain\OnePerPlace;
 use Intakt\Core\Review\Domain\ReviewRound;
@@ -102,6 +103,7 @@ final readonly class RoundLedger
             reason: $verdict->blockedReason(),
             fallbackModel: $review->fallbackModel,
             fallbackFor: $review->fallbackFor,
+            proof: $verdict->proof(),
         ));
     }
 
@@ -159,11 +161,11 @@ final readonly class RoundLedger
     }
 
     // The judged findings go with the call, because the dashboard renders from the ledger alone and needs what each act id stands for.
-    public function judgeDone(ReviewRound $round, JudgedFindings $judged, CountedVotes $votes): void
+    public function judgeDone(ReviewRound $round, DecidedFindings $judged, CountedVotes $votes): void
     {
         $act = array_map(static fn (Finding $finding): string => $finding->id, $judged->actList);
 
-        $this->append(LedgerEventKind::JudgeDone, new JudgeDone(
+        $this->append(LedgerEventKind::JudgeDone, new VerdictStepDone(
             $round->id()->toRfc4122(),
             new FindingIds(...$act),
             new FindingIds(...array_map(static fn (FollowUp $followUp): string => $followUp->finding->id, $judged->followUps)),
@@ -207,9 +209,9 @@ final readonly class RoundLedger
     /**
      * @param list<string> $act
      *
-     * @return list<JudgeDoneFinding>
+     * @return list<VerdictStepDoneFinding>
      */
-    private function recordedFindings(ReviewRound $round, JudgedFindings $judged, array $act): array
+    private function recordedFindings(ReviewRound $round, DecidedFindings $judged, array $act): array
     {
         $findings = $judged->findings;
         $entries = [];
@@ -219,13 +221,13 @@ final readonly class RoundLedger
 
         $shown = array_map(static fn (Finding $finding): Finding => $entries[$finding->id] ?? $finding, $findings);
 
-        return array_map(fn (Finding $finding): JudgeDoneFinding => $this->recorded($finding, $judged, $round), $shown);
+        return array_map(fn (Finding $finding): VerdictStepDoneFinding => $this->recorded($finding, $judged, $round), $shown);
     }
 
     // The title and kind are the reviewer's own, and a merged act entry carries its survivor's, because OnePerPlace builds the entry on the surviving finding.
-    private function recorded(Finding $finding, JudgedFindings $judged, ReviewRound $round): JudgeDoneFinding
+    private function recorded(Finding $finding, DecidedFindings $judged, ReviewRound $round): VerdictStepDoneFinding
     {
-        return new JudgeDoneFinding(
+        return new VerdictStepDoneFinding(
             $finding->id,
             $finding->severity,
             $finding->text,
@@ -241,7 +243,7 @@ final readonly class RoundLedger
     }
 
     // Keyed at the head the round judged, because only the reviewed checkout holds the files a P1 named as the reviewers saw them.
-    private function p1KeysOf(ReviewRound $round, JudgedFindings $judged): P1Keys
+    private function p1KeysOf(ReviewRound $round, DecidedFindings $judged): P1Keys
     {
         $keys = new P1Keys();
 
@@ -306,7 +308,7 @@ final readonly class RoundLedger
         }
     }
 
-    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|ReviewerFailed|ReviewerBlocked|ReviewerStopped|JudgeDone|JudgingFailed|ReviewerFindingsRecorded|RecurringP1Found|RecurringP1HandedOver|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted $payload, ?string $subject = null): void
+    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|ReviewerFailed|ReviewerBlocked|ReviewerStopped|VerdictStepDone|JudgingFailed|ReviewerFindingsRecorded|RecurringP1Found|RecurringP1HandedOver|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted $payload, ?string $subject = null): void
     {
         $result = $this->ledger->append(new LedgerEvent($kind, $this->serializer->serialize($payload, JsonEncoder::FORMAT), $subject));
 

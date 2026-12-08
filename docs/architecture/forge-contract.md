@@ -157,7 +157,7 @@ It adds up each usage's `TokenUsageRow::figures()` into `RoundTokens` (calls, pr
 
 A round still unfinished at the upper wait is `blocked` through `ChangeReview::blockedFor()` and loses its snapshot when the command returns, so a reviewer still reading it fails on its next tool call. `ReviewReport` prints the text or the JSON (`docs/user/review-output.schema.json`, checked in `ReviewReportTest`).
 
-The JSON is `ReviewOutput` serialized with the `stored` serializer (its snake_case name converter gives `round_id`, `exit_code` and `act_list`). It holds what differs from the `ChangeReview` (the `ReviewExit` as `exit_code`, one `ReviewOutputVerdict` per verdict with tier, decision and findings count).
+The JSON is `ReviewOutput` serialized with the `stored` serializer (its snake_case name converter gives `round_id`, `exit_code` and `act_list`). It holds what differs from the `ChangeReview` (the `ReviewExit` as `exit_code`, one `ReviewOutputVerdict` per verdict with tier, decision and findings count, and `proof` when the `PanelVerdict` carries an `ApprovalProof`, no key otherwise, #3402).
 
 Its act list rows are the `Finding`s themselves, limited by the serializer's `attributes` context (`ReviewOutput::FIELDS`) to the fields the schema documents (eight, and a ninth, `verdict_note`, on a row that carries a judge note, its own or else the first of a finding it merged, see `OnePerPlace`), `merged` included (`ReviewOutputTest`). `ReviewExit` maps the decision to the exit code (`approve` 0, `changes` 10, `blocked` 11; `Command::FAILURE` stays for input errors and every `ReportableFailure`, see [Conventions](conventions.md)).
 

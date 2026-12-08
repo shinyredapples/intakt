@@ -8,6 +8,8 @@ The review page stops moving. The owl's card reads "Changes needed", with "5 to 
 
 One meerkat stands for each reviewer, labelled with its model's AI lab (or the model's id when Intakt does not know the lab) and marked with a check (approved) or a cross (changes needed); a reviewer without a verdict shows a dash and its status in words.
 
+Under an approval, a line says how Intakt knows the reviewer read the change: "read the checkout" when it opened files of the change, or "cited the change" when it named a line the change adds or removes. A Claude Code reviewer, and a Codex reviewer inside Intakt, read the checkout; a Codex reviewer in a review job cites the change. A reviewer with its own file tools shows no such line.
+
 A review from before Intakt recorded the model labels each meerkat with the reviewer's tier instead, such as "Strong tier". Pointing at the label says "strong tier, model not recorded", and the **Full record** keeps the same words.
 
 A line under the faces says whether the reviewers agree; it appears only when at least one reviewer gave a verdict. Below it the findings stand in three groups: Urgent, Should fix and Nice to have. You have a list, and you want to know which item to open first and whether each one is real. This chapter reads the verdict with you, top to bottom.
@@ -72,7 +74,7 @@ On a new commit after the first review, a split no longer holds the change back.
 The **Full record** link at the bottom of the main view opens the rest of the page:
 
 - **Timeline** lists every round. The newest checked round starts open; older ones fold to one line.
-- **Reviewers** in each round shows each reviewer's model, outcome and number of findings.
+- **Reviewers** in each round shows each reviewer's model, outcome and number of findings, and how an approval was proved.
 - **Tokens and cost** shows what the round used. Chapter 7 explains the figures.
 - **Live log** keeps what each reviewer read and said.
 

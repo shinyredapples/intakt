@@ -6,8 +6,8 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Intakt\Core\Review\Contract\PromptHashes;
 use Intakt\Core\Review\Infrastructure\HashedReviewPrompts;
-use Intakt\Core\Review\Infrastructure\JudgePrompt;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
+use Intakt\Core\Review\Infrastructure\VerdictStepPrompt;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -15,7 +15,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(HashedReviewPrompts::class)]
 #[CoversClass(PromptHashes::class)]
 #[UsesClass(ReviewerPrompt::class)]
-#[UsesClass(JudgePrompt::class)]
+#[UsesClass(VerdictStepPrompt::class)]
 final class HashedReviewPromptsTest extends TestCase
 {
     public function testTheHashesAreTheSameOnTwoReads(): void
@@ -30,7 +30,7 @@ final class HashedReviewPromptsTest extends TestCase
         $hashes = new HashedReviewPrompts()->hashes();
 
         self::assertSame(hash('sha256', hash('sha256', ReviewerPrompt::INSTRUCTIONS).hash('sha256', ReviewerPrompt::TECHNICAL_WRITER_INSTRUCTIONS)), $hashes->reviewer);
-        self::assertSame(hash('sha256', JudgePrompt::INSTRUCTIONS), $hashes->judge);
+        self::assertSame(hash('sha256', VerdictStepPrompt::INSTRUCTIONS), $hashes->judge);
     }
 
     public function testChangingOnlyTheTechnicalWritersInstructionsChangesTheReviewerHash(): void

@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Review\UseCase\ReadRound;
 
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Review\Contract\ActEntryAnswer;
+use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\Fence;
@@ -15,14 +16,13 @@ use Intakt\Core\Review\Contract\FindingIds;
 use Intakt\Core\Review\Contract\FindingKind;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FlagProjectAsReplay;
-use Intakt\Core\Review\Contract\JudgedFinding;
-use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Domain\ReplayProject;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
@@ -169,7 +169,7 @@ final class ReadRoundToolsTest extends KernelTestCase
     public function testTheActListKeepsAP2TheJudgeDeferred(): void
     {
         $round = $this->reviewedRound();
-        $judgement = new Judgement([new JudgedFinding('F1', Mark::Act), new JudgedFinding('F2', Mark::Defer)]);
+        $judgement = new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Defer)]);
         $this->fixture->judge(new ScriptedJudgement($judgement))(new JudgeRound($round->id()->toRfc4122()));
 
         $act = $this->actList()($round->id()->toRfc4122());
@@ -205,7 +205,7 @@ final class ReadRoundToolsTest extends KernelTestCase
 
     public function testAJudgeAnswerThatRejectsAP1LeavesItOnTheActListWithTheJudgesNote(): void
     {
-        $round = $this->judgedBy(new Judgement([new JudgedFinding('F1', Mark::Reject, null, 'The branch is unreachable.'), new JudgedFinding('F2', Mark::Act)]));
+        $round = $this->judgedBy(new VerdictStepCall([new DecidedFinding('F1', Mark::Reject, null, 'The branch is unreachable.'), new DecidedFinding('F2', Mark::Act)]));
 
         $act = $this->actList()($round->id()->toRfc4122())->act;
 
@@ -214,7 +214,7 @@ final class ReadRoundToolsTest extends KernelTestCase
 
     public function testAJudgeAnswerThatDefersAP2LeavesItOnTheActListWithTheJudgesNote(): void
     {
-        $round = $this->judgedBy(new Judgement([new JudgedFinding('F1', Mark::Act), new JudgedFinding('F2', Mark::Defer, null, 'Needs its own design.')]));
+        $round = $this->judgedBy(new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Defer, null, 'Needs its own design.')]));
 
         $act = $this->actList()($round->id()->toRfc4122())->act;
 
@@ -223,7 +223,7 @@ final class ReadRoundToolsTest extends KernelTestCase
 
     public function testAP1WithoutAJudgeAnswerHasNoNoteOnTheActList(): void
     {
-        $round = $this->judgedBy(new Judgement([new JudgedFinding('F2', Mark::Defer, null, 'Needs its own design.')]));
+        $round = $this->judgedBy(new VerdictStepCall([new DecidedFinding('F2', Mark::Defer, null, 'Needs its own design.')]));
 
         $act = $this->actList()($round->id()->toRfc4122())->act;
 
@@ -232,7 +232,7 @@ final class ReadRoundToolsTest extends KernelTestCase
 
     public function testTheJudgesNoteReachesTheToolAnswerFenced(): void
     {
-        $round = $this->judgedBy(new Judgement([new JudgedFinding('F1', Mark::Reject, null, 'The branch is unreachable.')]));
+        $round = $this->judgedBy(new VerdictStepCall([new DecidedFinding('F1', Mark::Reject, null, 'The branch is unreachable.')]));
 
         $entry = $this->firstActEntryAsJson($this->actList()($round->id()->toRfc4122()));
 
@@ -408,7 +408,7 @@ final class ReadRoundToolsTest extends KernelTestCase
         return $this->fixture->round($round->id()->toRfc4122());
     }
 
-    private function judgedBy(Judgement $judgement): ReviewRound
+    private function judgedBy(VerdictStepCall $judgement): ReviewRound
     {
         $round = $this->reviewedRound();
         $this->fixture->judge(new ScriptedJudgement($judgement))(new JudgeRound($round->id()->toRfc4122()));
@@ -473,7 +473,7 @@ final class ReadRoundToolsTest extends KernelTestCase
         foreach ($this->fixture->bus->messages as $message) {
             $this->fixture->deliver($message, $vendor);
         }
-        $judgement = new Judgement([new JudgedFinding('F1', Mark::Act), new JudgedFinding('F2', Mark::Act)]);
+        $judgement = new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Act)]);
         $this->fixture->judge(new ScriptedJudgement($judgement))(new JudgeRound($round->id()->toRfc4122()));
 
         return $round;
@@ -515,7 +515,7 @@ final class ReadRoundToolsTest extends KernelTestCase
     {
         $round = $this->fixture->start(1);
         $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, $findings, [], [])]));
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))(new JudgeRound($round->id()->toRfc4122()));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))(new JudgeRound($round->id()->toRfc4122()));
 
         return $this->fixture->round($round->id()->toRfc4122());
     }
