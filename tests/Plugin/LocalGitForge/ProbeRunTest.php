@@ -349,6 +349,51 @@ final class ProbeRunTest extends TestCase
         self::assertSame($resolvedCache."\npackage\n".$resolvedSnapshot."\n", $process->getOutput());
     }
 
+    // A relative cache path names a folder in each project, not a shared cache, and the setup would look it up again from the export, where the commit's own folder of that name would stand in for the cache.
+    public function testTheInstallDoesNotTakeARelativeCachePathAsTheSharedCache(): void
+    {
+        $snapshot = $this->repository->path.'-snapshot';
+        new Filesystem()->mkdir([$snapshot.'/local-packages', $snapshot.'-home']);
+        $previous = getenv('COMPOSER_CACHE_DIR');
+        putenv('COMPOSER_CACHE_DIR=local-packages');
+
+        try {
+            $sandbox = new CommitSnapshots()->sandboxOf($snapshot, []);
+            $process = new CommitSnapshots()->run($sandbox->around(['sh', '-c', 'echo "${COMPOSER_CACHE_DIR-unset} ${COMPOSER_CACHE_READ_ONLY-writable}"']), $snapshot, 30);
+        } finally {
+            putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
+        }
+
+        new Filesystem()->remove([$snapshot, $snapshot.'-home']);
+
+        self::assertInstanceOf(Process::class, $process);
+        self::assertTrue(ProbeSandbox::started($process), ProbeSandbox::errorOutputOf($process));
+        self::assertSame("unset writable\n", $process->getOutput());
+    }
+
+    // A cache path that does not resolve reaches the setup as no operand at all, because as one it could read as the setup's own end of the hidden folders.
+    #[TestWith(['--'])]
+    #[TestWith(['/does-not-exist/--'])]
+    public function testACacheThatDoesNotResolveStillRunsTheProbe(string $cache): void
+    {
+        $snapshot = $this->repository->path.'-snapshot';
+        new Filesystem()->mkdir([$snapshot, $snapshot.'-home']);
+        $previous = getenv('COMPOSER_CACHE_DIR');
+        putenv('COMPOSER_CACHE_DIR='.$cache);
+
+        try {
+            $process = new CommitSnapshots()->runOfflineIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['echo', 'probe ran'], 30);
+        } finally {
+            putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
+            new Filesystem()->remove([$snapshot, $snapshot.'-home']);
+        }
+
+        self::assertInstanceOf(Process::class, $process);
+        self::assertTrue(ProbeSandbox::started($process), ProbeSandbox::errorOutputOf($process));
+        self::assertTrue($process->isSuccessful(), ProbeSandbox::errorOutputOf($process));
+        self::assertSame("probe ran\n", $process->getOutput());
+    }
+
     public function testAProbeCannotSeeOrWriteIntoTheSharedPackageCache(): void
     {
         $cache = $this->repository->path.'-cache';
@@ -647,6 +692,39 @@ final class ProbeRunTest extends TestCase
         self::assertStringStartsWith('...', $outcome->output);
         self::assertStringEndsWith("the end\nexit code: 0\n", $outcome->output);
         self::assertSame(8192 + 3, strlen($outcome->output));
+    }
+
+    // The output reaches the caller chunk by chunk and is not kept, so a probe that prints a lot within its limit cannot fill the worker's memory.
+    public function testAStepsOutputGoesToItsListenerWithoutBeingKept(): void
+    {
+        $snapshot = $this->repository->path.'-snapshot';
+        new Filesystem()->mkdir([$snapshot, $snapshot.'-home']);
+        $bytes = 0;
+
+        try {
+            $process = new CommitSnapshots()->runOfflineIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['head', '-c', '3000000', '/dev/zero'], 30, static function (string $chunk) use (&$bytes): void {
+                $bytes += strlen($chunk);
+            });
+        } finally {
+            new Filesystem()->remove([$snapshot, $snapshot.'-home']);
+        }
+
+        self::assertInstanceOf(Process::class, $process);
+        self::assertTrue(ProbeSandbox::started($process), ProbeSandbox::errorOutputOf($process));
+        self::assertSame(3000000, $bytes);
+        self::assertSame('', $process->getOutput());
+    }
+
+    // A cut through a character would leave bytes that the review's prompt cannot encode.
+    public function testTheTailOfALongOutputStartsAtAWholeCharacter(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->probeAt($head, "<?php\necho str_repeat('\u{20AC}', 5000);\n");
+
+        self::assertStringStartsWith('...', $outcome->output);
+        self::assertTrue(mb_check_encoding($outcome->output, 'UTF-8'));
+        self::assertStringEndsWith("\u{20AC}exit code: 0\n", $outcome->output);
     }
 
     public function testTheQueryHandlerRunsTheProbe(): void
