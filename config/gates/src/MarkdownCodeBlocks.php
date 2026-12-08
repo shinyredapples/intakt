@@ -6,9 +6,9 @@ namespace Intakt\Gates;
 
 final readonly class MarkdownCodeBlocks
 {
-    private const string COMMENT_START = '/^ {0,3}<!--(.*)$/';
+    private const string COMMENT_START = '/^ {0,3}(<!--.*)$/';
 
-    private const string COMMENT_OPEN = '<!--';
+    private const string COMMENT_OPENER = '<!';
 
     private const string COMMENT_END = '-->';
 
@@ -56,19 +56,12 @@ final readonly class MarkdownCodeBlocks
 
     private function insideComment(string $line, MarkdownFencePosition $before): ?MarkdownFencePosition
     {
-        // A comment reopened after "-->" starts no HTML block in CommonMark, so it holds only up to the next blank line, where Markdown is read again.
-        if ($before->reopened && '' === trim($line)) {
-            return new MarkdownFencePosition($before->lists, null, MarkdownLineKind::Blank);
-        }
-
         // An HTML comment block holds no Markdown up to its "-->", so a fence inside it opens no code block.
         if ($this->leavesItsItem($line, $before->lists)) {
             return null;
         }
 
-        $position = $this->inComment($before->lists, MarkdownLineKind::Blank, $line);
-
-        return $before->reopened && $position->inComment ? new MarkdownFencePosition($before->lists, null, MarkdownLineKind::Blank, true, reopened: true) : $position;
+        return new MarkdownFencePosition($before->lists, null, MarkdownLineKind::Blank, !str_contains($line, self::COMMENT_END));
     }
 
     /**
@@ -80,29 +73,13 @@ final readonly class MarkdownCodeBlocks
         return '' !== trim($line) && $this->indents->indent($line) < $this->indents->innermost($lists);
     }
 
+    // CommonMark ends a comment block on the line holding "-->", searched from the "<!" so "<!-->" and "<!--->" close at once, and reads the next line as Markdown, so nothing after it opens a comment.
     /**
      * @param list<int> $lists
      */
-    private function inComment(array $lists, MarkdownLineKind $kind, string $inside): MarkdownFencePosition
+    private function inComment(array $lists, MarkdownLineKind $kind, string $opened): MarkdownFencePosition
     {
-        $open = $this->staysOpen($inside);
-
-        return new MarkdownFencePosition($lists, null, $kind, $open, reopened: $open && str_contains($inside, self::COMMENT_END));
-    }
-
-    // Because the rest after "-->" reads like a line outside a comment, "--> <!--" and "<!-- a --> <!--" leave a comment open.
-    private function staysOpen(string $inside): bool
-    {
-        $end = strpos($inside, self::COMMENT_END);
-
-        return false === $end || $this->opensAgain(substr($inside, $end + strlen(self::COMMENT_END)));
-    }
-
-    private function opensAgain(string $outside): bool
-    {
-        $start = strpos($outside, self::COMMENT_OPEN);
-
-        return false !== $start && $this->staysOpen(substr($outside, $start + strlen(self::COMMENT_OPEN)));
+        return new MarkdownFencePosition($lists, null, $kind, false === strpos($opened, self::COMMENT_END, strlen(self::COMMENT_OPENER)));
     }
 
     private function startsAListItem(string $line, MarkdownFencePosition $before): bool

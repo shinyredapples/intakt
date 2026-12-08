@@ -23,6 +23,7 @@ use Intakt\Gates\MarkdownSummaryReader;
 use Intakt\Gates\MarkdownTextLines;
 use Intakt\Gates\MarkdownWords;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
@@ -177,23 +178,50 @@ final class MarkdownReaderTest extends TestCase
         self::assertEquals(new MarkdownSummary(1, true), $page->summary());
     }
 
-    public function testASecondCommentOpenedOnTheClosingLineHidesTheFenceInsideIt(): void
+    public function testAFenceAfterTheLineThatClosesACommentOpensACodeBlockAsOnMain(): void
     {
-        new Filesystem()->dumpFile($this->root.'/docs/second.md', "# Title\n\n<!--\n```\nfirst\n--> <!--\n```\nsecond\n-->\n\n## In short\n\nSummary.\n\n## Details\n\n".trim(str_repeat('body ', 81))."\n");
+        new Filesystem()->dumpFile($this->root.'/docs/second.md', "# Title\n\n<!--\n```\nfirst\n--> <!--\n```\nsecond\n-->\n```\n\n## In short\n\nSummary.\n\n## Details\n\n".trim(str_repeat('body ', 81))."\n");
 
         $page = $this->reader()->pages($this->root, ['docs/second.md'])[0];
 
-        self::assertEquals(new MarkdownSummary(1, true), $page->summary());
+        self::assertEquals(new MarkdownSummary(1, false), $page->summary());
         self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
     }
 
-    public function testACommentClosedAndReopenedOnItsOpeningLineHidesTheFenceAfterIt(): void
+    public function testACommentClosedAndReopenedOnItsOpeningLineHidesNoFenceAfterIt(): void
     {
-        new Filesystem()->dumpFile($this->root.'/docs/reopened.md', "<!-- a --> <!--\n```\nhidden\n-->\n\nAfter.\n");
+        new Filesystem()->dumpFile($this->root.'/docs/reopened.md', "<!-- a --> <!--\n```\nhidden\n-->\n```\n\nAfter.\n");
 
         $page = $this->reader()->pages($this->root, ['docs/reopened.md'])[0];
 
-        self::assertContains('After.', array_map(static fn (MarkdownParagraph $paragraph): string => $paragraph->text, $page->paragraphs()));
+        self::assertSame(['<!-- a --> <!--', 'After.'], array_map(static fn (MarkdownParagraph $paragraph): string => $paragraph->text, $page->paragraphs()));
+    }
+
+    #[DataProvider('commentsClosedOnTheirOpeningLine')]
+    public function testAnEmptyCommentClosedOnItsOpeningLineHidesNoFence(string $opener): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/short.md', $opener."\n```\n-->\n```\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/short.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function commentsClosedOnTheirOpeningLine(): array
+    {
+        return ['<!-->' => ['<!-->'], '<!--->' => ['<!--->'], '<!---->' => ['<!---->']];
+    }
+
+    public function testACommentReopenedOnItsClosingLineHidesNoFenceOnTheNextLine(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/next.md', "<!--\n--> text <!--\n```\n-->\n```\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/next.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
     }
 
     public function testACommentReopenedOnItsClosingLineEndsAtTheNextBlankLine(): void

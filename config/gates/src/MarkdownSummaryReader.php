@@ -9,6 +9,8 @@ final readonly class MarkdownSummaryReader
     // Because in CommonMark a closing run of hashes counts only after a space, "In short###" is another heading.
     private const string SUMMARY_HEADING = '/^ {0,3}#{1,6}[ \t]+In short(?:[ \t]+#*)?[ \t]*$/i';
 
+    private const string SETEXT_UNDERLINE = '/^ {0,3}(=+|-+)[ \t]*$/';
+
     /**
      * @param list<int>                    $depths
      * @param list<string>                 $contents
@@ -50,6 +52,7 @@ final readonly class MarkdownSummaryReader
     {
         $level = $this->headingLevel($heading);
         $words = 0;
+        $paragraph = null;
         $open = [];
 
         foreach (array_keys(array_slice($this->kinds, $heading + 1, preserve_keys: true)) as $index) {
@@ -58,11 +61,41 @@ final readonly class MarkdownSummaryReader
                 break;
             }
 
+            // Because a "===" or "---" under a paragraph of the page makes that paragraph a heading, its words are no summary text and a heading of the summary's level ends the section.
+            $setext = null !== $paragraph ? $this->setextLevel($index) : null;
+
+            if (null !== $setext) {
+                $words -= $paragraph;
+
+                if ($setext <= $level) {
+                    break;
+                }
+            }
+
             [$lineWords, $open] = $this->visibleWordsOfLine($index, $open);
             $words += $lineWords;
+            $paragraph = $this->isOwnProse($index) && null === $setext ? ($paragraph ?? 0) + $lineWords : null;
         }
 
         return $words;
+    }
+
+    private function isOwnProse(int $index): bool
+    {
+        return MarkdownLineKind::Prose === $this->kinds[$index]
+            && 0 === $this->depths[$index]
+            && 0 === ($this->itemColumns[$index] ?? 0)
+            && !$this->comments->hides($index)
+            && '' !== trim($this->comments->visible($index));
+    }
+
+    private function setextLevel(int $index): ?int
+    {
+        if (0 !== $this->depths[$index] || $this->comments->hides($index) || 1 !== preg_match(self::SETEXT_UNDERLINE, $this->contents[$index], $line)) {
+            return null;
+        }
+
+        return '=' === $line[1][0] ? 1 : 2;
     }
 
     private function opensPageAt(int $heading): bool

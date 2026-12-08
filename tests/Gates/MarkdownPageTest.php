@@ -334,6 +334,21 @@ final class MarkdownPageTest extends TestCase
         ];
     }
 
+    public function testASetextHeadingInTheSummaryAddsNoSummaryWords(): void
+    {
+        self::assertSame(0, $this->page('# In short', '', 'Details', '-------', '', '# Body')->summary()?->words);
+    }
+
+    public function testAParagraphBeforeABlankLineAndAThematicBreakStillCounts(): void
+    {
+        self::assertSame(2, $this->page('# In short', '', 'Seen words', '', '---', '', '# Body')->summary()?->words);
+    }
+
+    public function testASetextHeadingOfTheSummarysLevelEndsTheSection(): void
+    {
+        self::assertSame(1, $this->page('## In short', '', 'Summary.', '', 'Details', '-------', '', 'Body text after.')->summary()?->words);
+    }
+
     public function testASummaryOfBackToBackCommentsOnlyDoesNotFit(): void
     {
         self::assertFalse($this->page('# Title', '## In short', '', '<!--', 'first', '--> <!--', 'hidden words only', '-->')->summary()?->fits(120));

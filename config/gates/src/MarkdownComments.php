@@ -9,7 +9,8 @@ final readonly class MarkdownComments
     // Because in CommonMark a "<!--" left open hides the lines up to the one holding "-->", whether it starts an HTML block or sits inline after prose or a list marker.
     private const string START = '<!--';
 
-    private const string CLOSED_COMMENT = '/<!--.*?-->/';
+    // Searched from the "<!", because "<!-->" and "<!--->" are closed comments in CommonMark.
+    private const string CLOSED_COMMENT = '/<!--(?:-?>|.*?-->)/';
 
     private const string END = '-->';
 
@@ -18,6 +19,9 @@ final readonly class MarkdownComments
 
     /** @var array<int, bool> */
     private array $hidden;
+
+    /** @var array<int, bool> */
+    private array $endsBeforeBlank;
 
     /**
      * @param list<string>                 $contents
@@ -33,6 +37,7 @@ final readonly class MarkdownComments
         private array $itemColumns,
         private array $lines,
     ) {
+        $this->endsBeforeBlank = $this->endsBeforeBlank($contents);
         $visible = [];
         $hidden = [];
         $comment = [false, false, 0, 0, 0];
@@ -159,16 +164,26 @@ final readonly class MarkdownComments
     // Because an inline comment cannot cross a paragraph break, a "<!--" after text with a blank line before any "-->" is plain text and hides nothing.
     private function endsInParagraph(int $opener): bool
     {
-        foreach (array_slice($this->contents, $opener + 1) as $text) {
-            if ('' === trim($text)) {
-                return false;
-            }
+        return $this->endsBeforeBlank[$opener + 1] ?? false;
+    }
 
-            if (str_contains($text, self::END)) {
-                return true;
-            }
+    // Read once from the last line up, so each opener looks up its answer instead of reading the rest of the page again.
+    /**
+     * @param list<string> $contents
+     *
+     * @return array<int, bool>
+     */
+    private function endsBeforeBlank(array $contents): array
+    {
+        $ends = [];
+        $next = false;
+
+        for ($index = count($contents) - 1; $index >= 0; --$index) {
+            $text = $contents[$index];
+            $next = '' !== trim($text) && (str_contains($text, self::END) || $next);
+            $ends[$index] = $next;
         }
 
-        return false;
+        return $ends;
     }
 }
