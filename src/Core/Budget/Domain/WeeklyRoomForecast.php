@@ -13,7 +13,7 @@ use Symfony\Component\Clock\ClockInterface;
 // The rate is measured from the week's first stored reading to its latest, so one probe a minute after another cannot swing it; the room is counted against the vendor's whole week, since the owner's ceiling is the start guard's to apply.
 final readonly class WeeklyRoomForecast
 {
-    // A vendor restates a reset by a few seconds between reads; a restart of the week moves it by days.
+    // A vendor restates a reset by a few seconds between reads, because the week is the same while its reset only drifts, whereas a restart of it moves the reset by days.
     public const int SAME_RESET_WITHIN_SECONDS = 3600;
 
     private const float WHOLE_WEEK_PERCENT = 100.0;
