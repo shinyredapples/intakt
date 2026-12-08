@@ -9,8 +9,10 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Budget\Contract\SharedHold;
+use Intakt\Core\Budget\Domain\OwnerHoldRecord;
 use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
+use Intakt\Core\Budget\Infrastructure\OwnerHolds;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\BuildStart;
@@ -58,6 +60,8 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[UsesClass(DoctrineHolds::class)]
 #[UsesClass(SharedHold::class)]
 #[UsesClass(SharedHoldRecord::class)]
+#[UsesClass(OwnerHoldRecord::class)]
+#[UsesClass(OwnerHolds::class)]
 #[UsesClass(Walk::class)]
 #[UsesClass(ProjectsWithAShare::class)]
 #[UsesClass(Task::class)]
@@ -135,6 +139,32 @@ final class FillBuildSlotOnHoldTest extends KernelTestCase
     public function testAFreeSlotTakesItsTaskOnceTheHoldHasEnded(SharedHold $hold): void
     {
         $this->place($hold, '+1 hour');
+        $this->clock->modify('+1 hour');
+
+        $this->fill(1, $this->offering(7));
+
+        self::assertSame([[7], 1, []], [$this->heldBySlots(), $this->buildStarts(), $this->log->cleanLogs()]);
+    }
+
+    public function testAnOwnerPauseLeavesAFreeSlotFreeUntilTheOwnerLiftsIt(): void
+    {
+        $owner = new OwnerHolds($this->connection(), $this->clock);
+        $owner->place(SharedHold::Pause, $this->clock->now()->modify('+1 day'));
+        $source = $this->createMock(WorkSource::class);
+        $source->expects(self::never())->method('nextWork');
+        $this->fill(1, $source);
+        self::assertSame([[], 0], [$this->heldBySlots(), $this->buildStarts()]);
+
+        self::assertTrue($owner->lift(SharedHold::Pause));
+        $this->fill(1, $this->offering(7));
+
+        self::assertSame([[7], 1], [$this->heldBySlots(), $this->buildStarts()]);
+        self::assertSame([['info', self::STAYS_FREE, ['slot' => 1, 'hold' => 'pause']]], $this->log->cleanLogs());
+    }
+
+    public function testAnOwnerPauseLapsesAtItsEnd(): void
+    {
+        new OwnerHolds($this->connection(), $this->clock)->place(SharedHold::Pause, $this->clock->now()->modify('+1 hour'));
         $this->clock->modify('+1 hour');
 
         $this->fill(1, $this->offering(7));
