@@ -70,9 +70,13 @@ final readonly class HandedOverHeadsCommand
         return Command::SUCCESS;
     }
 
-    // A change out of review cycles is refused, because the lane would hand its head straight back on the next turn: its count stays, and the hand-back that gives a person's head one full review (docs/design/05-architecture/07-reviews.md, Handing an item back) is not built yet.
+    // A change out of review cycles is refused, because the lane would hand its head straight back on the next turn: its count stays, and the hand-back that gives a person's head one full review (docs/design/05-architecture/07-reviews.md, Handing an item back) is not built yet. The handed-over state is checked first, so a queued or unknown change is never told it stays handed over.
     private function putBack(SymfonyStyle $io, string $project, string $change): int
     {
+        if (null === $this->heads->queued($project, new ChangeId($change))?->handedOverAt) {
+            return $this->notHandedOver($io, $project, $change);
+        }
+
         $cycles = $this->requests->completedCycles($project, $change);
         if ($this->limit->hasRunOutAfter($cycles)) {
             $io->error(sprintf('Change %s of project %s has completed %d review cycles (limit %d), so the review lane would hand its head over again; it stays handed over.', $change, $project, $cycles, $this->limit->cycles));
@@ -81,13 +85,18 @@ final readonly class HandedOverHeadsCommand
         }
 
         if (!$this->heads->returnHandedOver($project, new ChangeId($change), $this->clock->now())) {
-            $io->error(sprintf('No head of change %s of project %s is handed over.', $change, $project));
-
-            return Command::FAILURE;
+            return $this->notHandedOver($io, $project, $change);
         }
 
         $io->success(sprintf('Put the head of change %s of project %s back in the review lane\'s queue; the next look reads its CI again.', $change, $project));
 
         return Command::SUCCESS;
+    }
+
+    private function notHandedOver(SymfonyStyle $io, string $project, string $change): int
+    {
+        $io->error(sprintf('No head of change %s of project %s is handed over.', $change, $project));
+
+        return Command::FAILURE;
     }
 }

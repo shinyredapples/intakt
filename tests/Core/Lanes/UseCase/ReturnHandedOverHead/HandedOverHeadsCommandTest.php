@@ -100,6 +100,18 @@ final class HandedOverHeadsCommandTest extends KernelTestCase
         self::assertNotNull($this->heads()->queued('alpha', new ChangeId(self::HANDED_OVER))?->handedOverAt);
     }
 
+    #[TestWith(['alpha', self::QUEUED], 'a head still queued')]
+    #[TestWith(['alpha', 'https://github.com/acme/widgets/pull/9'], 'a change without a head')]
+    public function testAChangeOutOfReviewCyclesWithoutAHandedOverHeadIsToldNoHeadIsHandedOver(string $project, string $change): void
+    {
+        $this->completedCycles = self::CYCLE_LIMIT;
+
+        $exit = $this->command($project, $change);
+
+        self::assertSame(Command::FAILURE, $exit);
+        self::assertStringContainsString(sprintf('No head of change %s of project %s is handed over.', $change, $project), (string) preg_replace('/\s+/', ' ', $this->output->fetch()));
+    }
+
     public function testAHeadWhoseChangeHasOneReviewCycleLeftIsPutBack(): void
     {
         $this->completedCycles = self::CYCLE_LIMIT - 1;
