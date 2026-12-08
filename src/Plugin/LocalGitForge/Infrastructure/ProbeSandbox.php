@@ -24,14 +24,15 @@ final readonly class ProbeSandbox
     // Unset for the probe, because without network a proxy does nothing there except hand its URL, and any credentials in it, to the commit's code; the install keeps them to download packages.
     private const array WITHOUT_PROXY = ['env', '-u', 'HTTP_PROXY', '-u', 'HTTPS_PROXY', '-u', 'NO_PROXY', '-u', 'http_proxy', '-u', 'https_proxy', '-u', 'no_proxy', '--'];
 
-    // The snapshot, the scratch home and the package cache are opened before anything is hidden and bound back from those descriptors, because they may lie inside a hidden folder; --no-canonicalize, because mount would otherwise resolve the descriptor to the path the hiding just covered. The package cache is bound back read-only, and only for the install, because the commit's Composer plugins could otherwise change packages that later installs reuse; COMPOSER_CACHE_DIR is unset when the cache folder does not exist and always for the probe, because the commit's code could otherwise create the shared cache at that path for later installs, so Composer falls back to the scratch home's cache, which goes with the run. setpriv drops every capability before the step, because the namespace's root could otherwise unmount the covers and reach the hidden folders again; the ready line comes from inside setpriv, so a drop that fails is a sandbox that could not start. COMPOSER_ALLOW_SUPERUSER, because Composer turns plugins off for root, and root here is only the namespace's, mapped to the install's own user. LIBMOUNT_FORCE_MOUNT2, because mount otherwise uses the descriptor-based mount calls (fsopen, open_tree, move_mount), which a seccomp filter like Docker's refuses without CAP_SYS_ADMIN outside the namespace while it allows mount(2); it is unset again so the step does not inherit it.
+    // The snapshot, the scratch home and the package cache are opened before anything is hidden and bound back from those descriptors, because they may lie inside a hidden folder; all three arrive resolved and HOME, COMPOSER_HOME and COMPOSER_CACHE_DIR are set to those paths, because a link outside the hidden folders that points into one dangles once the folder is covered; --no-canonicalize, because mount would otherwise resolve the descriptor to the path the hiding just covered. The package cache is bound back read-only, and only for the install, because the commit's Composer plugins could otherwise change packages that later installs reuse; COMPOSER_CACHE_DIR is unset when the cache folder does not exist and always for the probe, because the commit's code could otherwise create the shared cache at that path for later installs, so Composer falls back to the scratch home's cache, which goes with the run. setpriv drops every capability before the step, because the namespace's root could otherwise unmount the covers and reach the hidden folders again; the ready line comes from inside setpriv, so a drop that fails is a sandbox that could not start. COMPOSER_ALLOW_SUPERUSER, because Composer turns plugins off for root, and root here is only the namespace's, mapped to the install's own user. LIBMOUNT_FORCE_MOUNT2, because mount otherwise uses the descriptor-based mount calls (fsopen, open_tree, move_mount), which a seccomp filter like Docker's refuses without CAP_SYS_ADMIN outside the namespace while it allows mount(2); it is unset again so the step does not inherit it.
     private const string SETUP = <<<'SH'
         set -e
         export COMPOSER_ALLOW_SUPERUSER=1 LIBMOUNT_FORCE_MOUNT2=always
         snapshot=$1 home=$2 cache=$3
         shift 3
         exec 3<"$snapshot" 4<"$home"
-        if [ -n "$cache" ] && [ -d "$cache" ]; then exec 5<"$cache"; else cache=; unset COMPOSER_CACHE_DIR; fi
+        export HOME="$home" COMPOSER_HOME="$home"
+        if [ -n "$cache" ] && [ -d "$cache" ]; then exec 5<"$cache"; export COMPOSER_CACHE_DIR="$cache"; else cache=; unset COMPOSER_CACHE_DIR; fi
         while [ "$1" != -- ]; do
             if [ -d "$1" ]; then mount -t tmpfs intakt-hidden "$1"; fi
             shift
@@ -81,7 +82,7 @@ final readonly class ProbeSandbox
      */
     public function offlineAround(array $command): array
     {
-        $cache = $this->cache();
+        $cache = self::resolvedOr($this->cache());
         $runtime = array_values(array_filter(self::RUNTIME_FOLDERS, static fn (string $folder): bool => is_dir($folder) && !is_link($folder)));
 
         return [...self::NAMESPACES, self::WITHOUT_NETWORK, ...$this->setUpThen([...self::WITHOUT_PROXY, ...$command], '', [...$this->hidden, ...$runtime, ...('' === $cache ? [] : [$cache])])];
@@ -127,7 +128,15 @@ final readonly class ProbeSandbox
             }
         }
 
-        return $cache;
+        return $resolved;
+    }
+
+    // The path as the kernel resolves it, or the path as given when it does not exist (the setup then skips it).
+    private static function resolvedOr(string $path): string
+    {
+        $resolved = '' === $path ? false : realpath($path);
+
+        return false === $resolved ? $path : $resolved;
     }
 
     /**
@@ -138,6 +147,6 @@ final readonly class ProbeSandbox
      */
     private function setUpThen(array $command, string $cache, array $hidden): array
     {
-        return ['sh', '-c', self::SETUP, 'sh', $this->snapshot, $this->home, $cache, ...$hidden, '--', ...$command];
+        return ['sh', '-c', self::SETUP, 'sh', self::resolvedOr($this->snapshot), self::resolvedOr($this->home), $cache, ...$hidden, '--', ...$command];
     }
 }
