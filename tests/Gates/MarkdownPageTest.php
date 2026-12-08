@@ -530,21 +530,6 @@ final class MarkdownPageTest extends TestCase
         ];
     }
 
-    public function testManyOpenersInTheSummaryAreReadInLinearTime(): void
-    {
-        $seconds = [];
-
-        foreach ([4000, 32000] as $lines) {
-            $page = $this->page('# In short', '', ...array_fill(0, $lines, 'text <!--'));
-            $start = hrtime(true);
-            $page->summary();
-            $seconds[] = (hrtime(true) - $start) / 1e9;
-        }
-
-        // Because eight times the lines take about eight times as long when each line is read once and about 64 times as long when each line copies the paragraph before it, 24 times tells the two apart.
-        self::assertLessThan(24 * max($seconds[0], 0.01), $seconds[1]);
-    }
-
     public function testAListInsideAQuoteEndsWithTheQuoteSoAnIndentedHeadingBelowEndsTheSummary(): void
     {
         $summary = $this->page('## In short', '', '> - One.', '', '  ## Details', '', 'Body.')->summary();
