@@ -211,7 +211,7 @@ final class ScriptedGitHub
 
         if ('PATCH' === $method && null !== $this->pull && isset($payload['body'])) {
             $this->pull['body'] = $payload['body'];
-            $this->pull = null === $this->afterPatch ? $this->pull : ($this->afterPatch)($this->pull);
+            $this->pull = $this->afterPatch instanceof Closure ? ($this->afterPatch)($this->pull) : $this->pull;
         }
 
         return $this->created($method, $url);
