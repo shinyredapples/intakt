@@ -407,7 +407,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         $replaced = $this->stringsIn($answer->replaced ?? null);
         $unobserved = $this->stringsIn($answer->unobserved ?? null);
 
-        return null === $classes || null === $unnamed || null === $replaced || null === $unobserved ? 'the answer holds no list of imported classes, of routes that name no controller, of config routes that replace an attribute route or of attribute loads the gate did not watch' : ['classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'replaced' => $replaced, 'unobserved' => $unobserved];
+        return in_array(null, [$classes, $unnamed, $replaced, $unobserved], true) ? 'the answer holds no list of imported classes, of routes that name no controller, of config routes that replace an attribute route or of attribute loads the gate did not watch' : ['classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'replaced' => $replaced, 'unobserved' => $unobserved];
     }
 
     /**
