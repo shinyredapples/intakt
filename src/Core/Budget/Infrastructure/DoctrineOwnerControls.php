@@ -135,7 +135,7 @@ final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOver
         return $latest instanceof CeilingOverrideRecord && $latest->until > $this->clock->now() ? $latest->percent : null;
     }
 
-    // Null for the rows of every placer.
+    // A null placer reads the rows of every placer, because the drain's age counts from the first drain whoever placed it.
     /**
      * @return list<OwnerHoldRecord>
      */
