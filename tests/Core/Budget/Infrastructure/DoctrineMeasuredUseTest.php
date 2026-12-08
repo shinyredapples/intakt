@@ -249,6 +249,32 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
         self::assertSame(43.0, $this->measured->of($this->claude('main'), UsageWindow::Weekly)?->usage->usedPercent);
     }
 
+    public function testAWeekTheVendorEndedEarlyIsNotTheBaselineOfTheNextWeek(): void
+    {
+        $this->record(new WindowReading($this->claude('main'), UsageWindow::Weekly, new Usage(70.0, new DateTimeImmutable('2026-11-07T00:00:00Z'))));
+        $this->clock->sleep(86400);
+        $this->record(new WindowReading($this->claude('main'), UsageWindow::Weekly, new Usage(5.0, new DateTimeImmutable('2026-11-09T00:00:00Z'))));
+        $this->clock->sleep(86400);
+        $this->record(new WindowReading($this->claude('main'), UsageWindow::Weekly, new Usage(10.0, new DateTimeImmutable('2026-11-09T00:00:00Z'))));
+
+        self::assertSame([5.0, 10.0], $this->weeklyPercentsOf($this->claude('main')));
+    }
+
+    public function testAnEarlierWeeklyReadingCommittedBeforeTheCleanupBecomesTheWeeksFirst(): void
+    {
+        $this->record($this->reading($this->claude('main'), UsageWindow::Weekly, 20.0));
+        $this->clock->sleep(86400);
+        $write = "INSERT INTO budget_window_reading (provider, account, usage_window, used_percent, resets_at, taken_at) VALUES ('claude_code', 'main', 'weekly', 5.0, '2026-11-05 00:00:00', '2026-11-01 07:00:00')";
+        $connection = DriverManager::getConnection($this->entities->getConnection()->getParams(), new Configuration()->setMiddlewares([new AnotherWorkerWritesBeforeTheCleanup($write)]));
+        $worker = new DoctrineMeasuredUse(new EntityManager($connection, $this->entities->getConfiguration()), $this->clock, new EventDispatcher(), $this->accountLock());
+
+        $connection->transactional(function () use ($worker): void {
+            self::assertSame(ReadingOutcome::Recorded, $worker->record($this->reading($this->claude('main'), UsageWindow::Weekly, 30.0)));
+        });
+
+        self::assertSame([5.0, 30.0], $this->weeklyPercentsOf($this->claude('main')));
+    }
+
     public function testAReadingIsVisibleToAnotherWorker(): void
     {
         $this->record($this->reading($this->claude('main'), UsageWindow::FiveHour, 61.0));
