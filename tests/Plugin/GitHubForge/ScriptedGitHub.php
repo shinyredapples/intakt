@@ -209,12 +209,21 @@ final class ScriptedGitHub
             $this->comments[] = [...$payload, 'performed_via_github_app' => ['id' => (int) self::APP_ID]];
         }
 
-        if ('PATCH' === $method && null !== $this->pull && isset($payload['body'])) {
-            $this->pull['body'] = $payload['body'];
-            $this->pull = $this->afterPatch instanceof Closure ? ($this->afterPatch)($this->pull) : $this->pull;
+        if ('PATCH' === $method && isset($payload['body'])) {
+            $this->patched($payload['body']);
         }
 
         return $this->created($method, $url);
+    }
+
+    private function patched(mixed $body): void
+    {
+        if (null === $this->pull) {
+            return;
+        }
+
+        $this->pull['body'] = $body;
+        $this->pull = $this->afterPatch instanceof Closure ? ($this->afterPatch)($this->pull) : $this->pull;
     }
 
     private function created(string $method, string $url): ResponseInterface

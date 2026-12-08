@@ -41,14 +41,6 @@ final readonly class PullRequestOpenFindings
         $this->confirm($own, $address, $head);
     }
 
-    // Read again after the write: a push since leaves the text alone, because the section names the head it belongs to; on the same head a text without the section was overwritten from an older copy, so the publication fails and its retry writes the section again from a fresh read.
-    private function confirm(OpenFindingsSection $own, PullRequestAddress $address, CommitId $head): void
-    {
-        if (null !== $own->bodyFor($this->pullAt($address), $head)) {
-            throw new ForgeWriteFailed('The pull request text lost the open findings right after Intakt wrote them; a retry writes them again.');
-        }
-    }
-
     /**
      * @return array<mixed>
      */
@@ -107,5 +99,13 @@ final readonly class PullRequestOpenFindings
         }
 
         return is_array($pull) ? $pull : throw new ForgeWriteFailed('GitHub answered the pull request with JSON that is not an object.');
+    }
+
+    // Read again after the write: a push since leaves the text alone, because the section names the head it belongs to; on the same head a text without the section was overwritten from an older copy, so the publication fails and its retry writes the section again from a fresh read.
+    private function confirm(OpenFindingsSection $own, PullRequestAddress $address, CommitId $head): void
+    {
+        if (null !== $own->bodyFor($this->pullAt($address), $head)) {
+            throw new ForgeWriteFailed('The pull request text lost the open findings right after Intakt wrote them; a retry writes them again.');
+        }
     }
 }

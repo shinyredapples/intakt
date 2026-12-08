@@ -73,7 +73,7 @@ final class PullRequestOpenFindingsTest extends TestCase
 
     public function testAPushRightAfterTheWriteLeavesTheWrittenBodyAlone(): void
     {
-        $this->github->afterPatch = static fn (array $pull): array => [...$pull, 'head' => ['sha' => str_repeat('2', 40)]];
+        $this->github->afterPatch = self::pushed(...);
 
         $this->write(self::SECTION);
 
@@ -83,7 +83,7 @@ final class PullRequestOpenFindingsTest extends TestCase
 
     public function testATextOverwrittenRightAfterTheWriteOnTheSameHeadFailsSoARetryWritesItAgain(): void
     {
-        $this->github->afterPatch = static fn (array $pull): array => [...$pull, 'body' => 'Adds the thing, edited from an older copy.'];
+        $this->github->afterPatch = self::overwritten(...);
 
         $failure = $this->failureOf(self::SECTION);
 
@@ -113,6 +113,26 @@ final class PullRequestOpenFindingsTest extends TestCase
     {
         $this->github = new ScriptedGitHub();
         $this->github->pull = ['number' => 7, 'body' => 'Adds the thing.', 'head' => ['sha' => self::HEAD]];
+    }
+
+    /**
+     * @param array<string, mixed> $pull
+     *
+     * @return array<string, mixed>
+     */
+    private static function pushed(array $pull): array
+    {
+        return [...$pull, 'head' => ['sha' => str_repeat('2', 40)]];
+    }
+
+    /**
+     * @param array<string, mixed> $pull
+     *
+     * @return array<string, mixed>
+     */
+    private static function overwritten(array $pull): array
+    {
+        return [...$pull, 'body' => 'Adds the thing, edited from an older copy.'];
     }
 
     private function write(?string $section): void
