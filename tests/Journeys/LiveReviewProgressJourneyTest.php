@@ -139,8 +139,8 @@ final class LiveReviewProgressJourneyTest extends JourneyTestCase
         self::assertSame(['correctness', 'security'], array_values(array_unique(array_column($now, 0))));
         self::assertNotSame([], $now);
         self::assertSame([], array_diff(array_column($now, 2), ['Approved', 'Changes needed', 'Blocked']));
-        // The test vendor's strong approval cites the change and its standard one reads the checkout, and the sample gives correctness the strong tier and security the standard one.
-        self::assertSame(['correctness' => [ApprovalProof::ChangeCited->inWords()], 'security' => [ApprovalProof::CheckoutRead->inWords()]], array_map(static fn (array $proofs): array => array_values(array_unique($proofs)), array_reduce($now, static fn (array $proofs, array $row): array => [...$proofs, $row[0] => [...$proofs[$row[0]] ?? [], $row[3]]], [])));
+        // Each its own proof, because the test vendor's strong approval cites the change and its standard one reads the checkout, and the sample gives correctness the strong tier and security the standard one.
+        self::assertSame(['correctness' => [ApprovalProof::ChangeCited->inWords()], 'security' => [ApprovalProof::CheckoutRead->inWords()]], $this->proofsByReviewer($now));
         self::assertSame(['correctness', 'security'], array_values(array_unique(array_column($table, 0))));
         // Named by a model, because the sample maps a model to every tier, so neither the fallback for an unread start nor the one for an unrecorded model may show.
         self::assertSame([], array_filter([...array_column($now, 1), ...array_column($table, 1)], static fn (string $model): bool => str_contains($model, 'not read') || str_contains($model, 'not recorded')));
@@ -156,6 +156,26 @@ final class LiveReviewProgressJourneyTest extends JourneyTestCase
         $proof = array_find(ApprovalProof::cases(), static fn (ApprovalProof $proof): bool => str_ends_with($state, $proof->inWords()));
 
         return null === $proof ? [$state, ''] : [trim(substr($state, 0, -strlen($proof->inWords()))), $proof->inWords()];
+    }
+
+    /**
+     * @param list<array{string, string, string, string}> $now
+     *
+     * @return array<string, list<string>>
+     */
+    private function proofsByReviewer(array $now): array
+    {
+        $proofs = [];
+
+        foreach ($now as [$reviewer, , , $proof]) {
+            $proofs[$reviewer] ??= [];
+
+            if (!in_array($proof, $proofs[$reviewer], true)) {
+                $proofs[$reviewer][] = $proof;
+            }
+        }
+
+        return $proofs;
     }
 
     // Read from the hub, because a reviewer starts and answers within one worker step, so no page load between steps finds it running; its link is the address the step "open the running round" opened; past the idle lines, because the progress published at the round's start pushes the headline before any reviewer started.
