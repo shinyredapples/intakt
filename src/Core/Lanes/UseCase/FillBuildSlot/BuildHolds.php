@@ -20,20 +20,32 @@ final readonly class BuildHolds
     ) {
     }
 
-    // No contender while a hold keeps the slot free, and null while none does, so the fill goes on to the review cap. Logged, because a free slot beside waiting work is otherwise indistinguishable from a lane with nothing to build.
-    /**
-     * @return list<string>|null
-     */
-    public function contendersWhileHeld(int $slot): ?array
+    // Read before the walk and before each lookup in it, so a pause or a drain committed while an earlier project was asked stops the next lookup.
+    public function stopIfHeld(): void
     {
         $hold = $this->stoppingBuilds();
-        if (!$hold instanceof SharedHold) {
-            return null;
+        if ($hold instanceof SharedHold) {
+            throw new BuildsHeld($hold);
         }
+    }
 
-        $this->logger->info('A build slot stays free while a hold stops new builds.', ['slot' => $slot, 'hold' => $hold->value]);
+    // No contender while a hold keeps the slot free, from the walk's start or from any lookup in it. Logged, because a free slot beside waiting work is otherwise indistinguishable from a lane with nothing to build.
+    /**
+     * @param callable(): list<string> $walk
+     *
+     * @return list<string>
+     */
+    public function contendersUnlessHeld(int $slot, callable $walk): array
+    {
+        try {
+            $this->stopIfHeld();
 
-        return [];
+            return $walk();
+        } catch (BuildsHeld $held) {
+            $this->logger->info('A build slot stays free while a hold stops new builds.', ['slot' => $slot, 'hold' => $held->hold->value]);
+
+            return [];
+        }
     }
 
     // Read again inside the claim, so a hold committed after the walk's check rolls the claim back.

@@ -114,7 +114,7 @@ final readonly class FillBuildSlotHandler
             return [];
         }
 
-        return $this->holds->contendersWhileHeld($slot) ?? $this->contendersLeftAfterAWalkTheHoldsAdmit($slot, $contenders);
+        return $this->holds->contendersUnlessHeld($slot, fn (): array => $this->contendersLeftAfterAWalkTheHoldsAdmit($slot, $contenders));
     }
 
     // A full review cap with a live mark asks no project, since every pick would be refused. With the cap full and no mark, only urgent work may start, so the walk asks the projects and keeps only those offering it. An outranked claim keeps the projects not found empty, because they still have work and the next walk orders them again by the starts committed since.
@@ -145,7 +145,7 @@ final readonly class FillBuildSlotHandler
         return $this->reviewCap->contendersLeftAfter($walk, $contenders);
     }
 
-    // Every contender is asked before any claim, because only its pick tells whether it offers urgent work. The contenders stay whole, because a claim that finds the cap open again hands them all to a normal walk.
+    // Every contender is asked before any claim, because only its pick tells whether it offers urgent work. The contenders stay whole, because a claim that finds the cap open again hands them all to a normal walk. The holds are read before each lookup, so a pause or a drain committed while an earlier project was asked stops the next lookup and ends the walk.
     /**
      * @param list<string> $order
      */
@@ -154,6 +154,7 @@ final readonly class FillBuildSlotHandler
         $walk = new Walk($slot, $order, [], [], [], $admission);
 
         foreach ($order as $project) {
+            $this->holds->stopIfHeld();
             $passedOver = new PassedOverTasks(...$this->tasks->notWaiting($project));
             $walk = $this->urgentWork->pastNormalWorkIn($walk->picking($project, $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task, $passedOver), $project);
         }
@@ -214,6 +215,8 @@ final readonly class FillBuildSlotHandler
                 return $claim;
             }
 
+            // A hold committed since the last lookup ends the walk before the work source is asked again.
+            $this->holds->stopIfHeld();
             $passedOver = $passedOver->with($task->number);
             $walk = $this->urgentWork->pastNormalWorkIn($walk->picking($project, $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task, $passedOver), $project);
         }

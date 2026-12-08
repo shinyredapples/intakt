@@ -27,6 +27,7 @@ use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\BuildHolds;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\BuildsHeld;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
@@ -51,6 +52,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 
 #[Group('persistence')]
 #[CoversClass(BuildHolds::class)]
+#[CoversClass(BuildsHeld::class)]
 #[CoversClass(FillBuildSlotHandler::class)]
 #[CoversClass(Claim::class)]
 #[UsesClass(DoctrineHolds::class)]
@@ -140,6 +142,47 @@ final class FillBuildSlotOnHoldTest extends KernelTestCase
         self::assertSame([[7], 1, []], [$this->heldBySlots(), $this->buildStarts(), $this->log->cleanLogs()]);
     }
 
+    #[TestWith([SharedHold::Pause])]
+    #[TestWith([SharedHold::Drain])]
+    public function testAHoldPlacedDuringTheFirstLookupStopsTheNextLookup(SharedHold $hold): void
+    {
+        $lookups = 0;
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(function () use ($hold, &$lookups): WorkPick {
+            ++$lookups;
+            $this->place($hold, '+1 hour');
+
+            return WorkPick::picked(new Task(7, 'Task 7', null, null));
+        });
+
+        $this->fill(1, $source, ['demo' => 50, 'other' => 50]);
+
+        self::assertSame([1, [], 0], [$lookups, $this->heldBySlots(), $this->buildStarts()]);
+        self::assertSame([['info', self::STAYS_FREE, ['slot' => 1, 'hold' => $hold->value]]], $this->log->cleanLogs());
+    }
+
+    #[TestWith([SharedHold::Pause])]
+    #[TestWith([SharedHold::Drain])]
+    public function testAHoldPlacedBeforeTheLookupAfterALostClaimStopsThatLookup(SharedHold $hold): void
+    {
+        $sameBranch = self::createStub(WorkSource::class);
+        $sameBranch->method('nextWork')->willReturn(WorkPick::picked(new Task(7, 'Task 7', 3, 'fix/shared')));
+        $this->fill(1, $sameBranch);
+        $lookups = 0;
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(function () use ($hold, &$lookups): WorkPick {
+            ++$lookups;
+            $this->place($hold, '+1 hour');
+
+            return WorkPick::picked(new Task(9, 'Task 9', 4, 'fix/shared'));
+        });
+
+        $this->fill(2, $source);
+
+        self::assertSame([1, [7], 1], [$lookups, $this->heldBySlots(), $this->buildStarts()]);
+        self::assertSame([['info', self::STAYS_FREE, ['slot' => 2, 'hold' => $hold->value]]], $this->log->cleanLogs());
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
@@ -165,7 +208,10 @@ final class FillBuildSlotOnHoldTest extends KernelTestCase
         return $source;
     }
 
-    private function fill(int $slot, WorkSource $source): void
+    /**
+     * @param array<string, int> $shares
+     */
+    private function fill(int $slot, WorkSource $source, array $shares = ['demo' => 100]): void
     {
         new FillBuildSlotHandler(
             $source,
@@ -175,10 +221,10 @@ final class FillBuildSlotOnHoldTest extends KernelTestCase
             $this->manager(),
             self::getContainer()->get('state_machine.lane_task'),
             2,
-            ['demo' => 100],
+            $shares,
             $this->clock,
             new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger()),
-            HeadsInFlightChecks::off($source, ['demo' => 100]),
+            HeadsInFlightChecks::off($source, $shares),
             new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
             new BuildHolds(new DoctrineHolds($this->manager(), $this->clock), $this->log),
         )(new FillBuildSlot('demo', $slot));
