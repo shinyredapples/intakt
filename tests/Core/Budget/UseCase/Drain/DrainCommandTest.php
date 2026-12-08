@@ -203,7 +203,6 @@ final class DrainCommandTest extends TestCase
         return $tester->execute(['--wait' => true, 'program' => [PHP_BINARY, '-r', 'exit(0);']]);
     }
 
-    // Two hours after the tests' clock starts, as the command asks for.
     private function drainOf(int $position): DeployDrain
     {
         return new DeployDrain($position, new DateTimeImmutable('2026-12-08T12:00:00Z'));

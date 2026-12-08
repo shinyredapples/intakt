@@ -271,7 +271,7 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
         $deploy = $this->controls->drainForDeploy(7200);
 
         self::assertInstanceOf(DeployDrain::class, $deploy);
-        self::assertEquals(new DateTimeImmutable('2026-12-08 11:00:00 UTC'), $deploy->until);
+        self::assertEquals(new DateTimeImmutable('2026-12-08T11:00:00Z'), $deploy->until);
         $this->clock->sleep(7199);
         self::assertTrue($this->holds->closesRounds());
     }

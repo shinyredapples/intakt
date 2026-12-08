@@ -84,6 +84,11 @@ final class OccupiedBuildSlotsAdmissionLockTest extends KernelTestCase
         parent::tearDown();
     }
 
+    private function first(): Connection
+    {
+        return self::getContainer()->get(EntityManagerInterface::class)->getConnection();
+    }
+
     private function waited(): bool
     {
         try {
@@ -97,10 +102,5 @@ final class OccupiedBuildSlotsAdmissionLockTest extends KernelTestCase
         }
 
         return false;
-    }
-
-    private function first(): Connection
-    {
-        return self::getContainer()->get(EntityManagerInterface::class)->getConnection();
     }
 }
