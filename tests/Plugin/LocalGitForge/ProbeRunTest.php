@@ -702,7 +702,8 @@ final class ProbeRunTest extends TestCase
         $bytes = 0;
 
         try {
-            $process = new CommitSnapshots()->runOfflineIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['head', '-c', '3000000', '/dev/zero'], 30, static function (string $chunk) use (&$bytes): void {
+            $snapshots = new CommitSnapshots();
+            $process = $snapshots->finished($snapshots->offlineStepIn($snapshots->sandboxOf($snapshot, []), ['head', '-c', '3000000', '/dev/zero'], 30), static function (string $chunk) use (&$bytes): void {
                 $bytes += strlen($chunk);
             });
         } finally {

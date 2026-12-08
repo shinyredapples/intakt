@@ -184,7 +184,8 @@ final readonly class ProbeRun
         $limit = $run->budget->limitFor($this->probeSeconds);
         $started = hrtime(true);
         $tail = '';
-        $process = $this->snapshots->runOfflineIn($sandbox, [...self::OUTPUT_AND_ERRORS, PHP_BINARY, self::HARNESS[1], $run->probe->path()], $limit, static function (string $chunk) use (&$tail): void {
+        $step = $this->snapshots->offlineStepIn($sandbox, [...self::OUTPUT_AND_ERRORS, PHP_BINARY, self::HARNESS[1], $run->probe->path()], $limit);
+        $process = $this->snapshots->finished($step, static function (string $chunk) use (&$tail): void {
             $tail = substr($tail.$chunk, -(self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST));
         });
         $seconds = (hrtime(true) - $started) / 1e9;

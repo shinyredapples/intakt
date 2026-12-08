@@ -132,14 +132,6 @@ final readonly class ProbeSandbox
         return $resolved;
     }
 
-    // As given when it does not exist, because resolving would turn it into an empty path, which the setup would bind nothing to.
-    private function resolvedOr(string $path): string
-    {
-        $resolved = '' === $path ? false : realpath($path);
-
-        return false === $resolved ? $path : $resolved;
-    }
-
     /**
      * @param list<string> $command
      * @param list<string> $hidden
@@ -149,5 +141,13 @@ final readonly class ProbeSandbox
     private function setUpThen(array $command, string $cache, array $hidden): array
     {
         return ['sh', '-c', self::SETUP, 'sh', $this->resolvedOr($this->snapshot), $this->resolvedOr($this->home), $cache, ...$hidden, '--', ...$command];
+    }
+
+    // As given when it does not exist, because resolving would turn it into an empty path, which the setup would bind nothing to.
+    private function resolvedOr(string $path): string
+    {
+        $resolved = '' === $path ? false : realpath($path);
+
+        return false === $resolved ? $path : $resolved;
     }
 }

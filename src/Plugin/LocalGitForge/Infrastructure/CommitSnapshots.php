@@ -109,29 +109,44 @@ final readonly class CommitSnapshots
     /**
      * @param list<string> $command
      */
-    // With $onOutput, standard output goes to it chunk by chunk and is not kept, so a step that writes a lot cannot fill the worker's memory or its temp folder; standard error is kept, for the ready line.
-    /**
-     * @param list<string>                   $command
-     * @param (\Closure(string): void)|null $onOutput
-     */
-    public function runOfflineIn(ProbeSandbox $sandbox, array $command, int $seconds, ?\Closure $onOutput = null): ?Process
+    public function runOfflineIn(ProbeSandbox $sandbox, array $command, int $seconds): ?Process
     {
-        return $this->run($sandbox->offlineAround($command), $sandbox->snapshot, $seconds, $onOutput);
+        return $this->finished($this->offlineStepIn($sandbox, $command, $seconds));
+    }
+
+    // Not started yet, so the caller can hand finished() a listener for the step's output.
+    /**
+     * @param list<string> $command
+     */
+    public function offlineStepIn(ProbeSandbox $sandbox, array $command, int $seconds): Process
+    {
+        return $this->processOf($sandbox->offlineAround($command), $sandbox->snapshot, $seconds);
     }
 
     /**
-     * @param list<string>                   $command
-     * @param (\Closure(string): void)|null $onOutput
+     * @param list<string> $command
      */
-    public function run(array $command, string $snapshot, int $seconds, ?\Closure $onOutput = null): ?Process
+    public function run(array $command, string $snapshot, int $seconds): ?Process
     {
-        $process = new Process([$this->resolved($command[0]), ...array_slice($command, 1)], $snapshot, $this->environment($this->homeOf($snapshot)), timeout: $seconds);
-        $callback = null === $onOutput ? null : static function (string $type, string $chunk) use ($process, $onOutput): void {
-            if (Process::OUT === $type) {
-                $onOutput($chunk);
-                $process->clearOutput();
-            }
-        };
+        return $this->finished($this->processOf($command, $snapshot, $seconds));
+    }
+
+    // With a listener, standard output goes to it chunk by chunk and is not kept, so a step that writes a lot cannot fill the worker's memory or its temp folder; standard error is kept, for the ready line.
+    /**
+     * @param (Closure(string): void)|null $onOutput
+     */
+    public function finished(Process $process, ?Closure $onOutput = null): ?Process
+    {
+        $callback = null;
+
+        if ($onOutput instanceof Closure) {
+            $callback = static function (string $type, string $chunk) use ($process, $onOutput): void {
+                if (Process::OUT === $type) {
+                    $onOutput($chunk);
+                    $process->clearOutput();
+                }
+            };
+        }
 
         // A commit's own process that passes its limit is the commit's failure (null), so a commit that hangs cannot switch a check off with a crash.
         try {
@@ -175,6 +190,14 @@ final readonly class CommitSnapshots
             !$install->isSuccessful() => new ComposerInstall(InstallEnd::Failed, ProbeSandbox::errorOutputOf($install)),
             default => new ComposerInstall(InstallEnd::Installed, ''),
         };
+    }
+
+    /**
+     * @param list<string> $command
+     */
+    private function processOf(array $command, string $snapshot, int $seconds): Process
+    {
+        return new Process([$this->resolved($command[0]), ...array_slice($command, 1)], $snapshot, $this->environment($this->homeOf($snapshot)), timeout: $seconds);
     }
 
     // Looked up in the absolute entries of PATH here, because proc_open looks a bare name up in this process's own PATH, where an empty or relative entry would find the commit's file in the snapshot it starts in.
