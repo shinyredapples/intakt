@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\Infrastructure;
 
-use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\AdmittedHeadTakenOutsideRoundTransaction;
@@ -27,12 +27,13 @@ use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
 use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\RecordingCommandBus;
 use Intakt\Tests\Support\KernelTestCase;
 use PDO;
+use PgSql\Connection as PgSqlConnection;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use RuntimeException;
-use stdClass;
 use Symfony\Component\Clock\MockClock;
 use Throwable;
 
@@ -115,12 +116,72 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
             self::assertNotNull($heads->queued('demo', $id));
         }
     }
-}
 
-final class UnaskableNativeConnection extends Connection
-{
-    public function getNativeConnection(): object
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function drivers(): iterable
     {
-        return new stdClass();
+        yield 'PDO' => ['pdo'];
+
+        // Because every PostgreSQL URL maps to pdo_pgsql and a skipped row fails the tests gate, the native row is listed only where it can run.
+        if (extension_loaded('pgsql') && str_starts_with((string) ($_SERVER['DATABASE_URL'] ?? ''), 'postgres')) {
+            yield 'native PostgreSQL' => ['pgsql'];
+        }
+    }
+
+    #[DataProvider('drivers')]
+    public function testARollbackBehindTheConnectionWrapperRefusesTheTakeAndARoundTransactionTakesTheHeadLater(string $driver): void
+    {
+        $container = self::getContainer();
+        EmptyDatabase::in($container);
+        $manager = $container->get(EntityManagerInterface::class);
+        new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
+        if ('pgsql' === $driver) {
+            $wrapper = $manager->getConnection();
+            $manager = new EntityManager(DriverManager::getConnection(['driver' => 'pgsql', ...array_diff_key($wrapper->getParams(), ['driver' => true, 'driverClass' => true])], $wrapper->getConfiguration()), $manager->getConfiguration());
+        }
+
+        $clock = new MockClock('2026-12-06 10:00:00 UTC');
+        $heads = new ReviewLaneHeads($manager);
+        $change = RecordedForge::change('7', 'b', '2026-12-06T09:00:00Z');
+        $heads->queue(new PushedHead('demo', new ChangeId('7'), new CommitId($change->head->hash)), $clock->now());
+        $head = $heads->queued('demo', $change->id);
+        self::assertInstanceOf(ReviewLaneHead::class, $head);
+        $look = $heads->startLook($head);
+        self::assertNotNull($look);
+        $heads->recordFinished($head, $clock->now(), $look);
+        [$admitted] = $heads->admitAllForReview(new ReviewLaneChoice([new LookedHead($head, HeadLook::Finished)], [], []), $clock->now());
+        $rounds = new StartedRounds($manager, new PendingHeads($manager, $clock), new DiscardedRounds(new RecordingCommandBus(), new NullLogger()));
+        $native = $manager->getConnection()->getNativeConnection();
+        self::assertSame($driver, match (true) {
+            $native instanceof PDO => 'pdo',
+            $native instanceof PgSqlConnection => 'pgsql',
+            default => $native::class,
+        });
+
+        $refused = null;
+        try {
+            $rounds->startOnce('demo', $change, static function () use ($native, $heads, $admitted): QueuedRound {
+                if ($native instanceof PDO) {
+                    $native->rollBack();
+                } elseif ($native instanceof PgSqlConnection) {
+                    pg_query($native, 'ROLLBACK');
+                }
+
+                return $heads->takeAdmitted($admitted) ? RecordingCommandBus::queued(1) : throw new RuntimeException('Admission was refused.');
+            });
+        } catch (AdmittedHeadTakenOutsideRoundTransaction $caught) {
+            $refused = $caught;
+        }
+
+        self::assertNotNull($refused);
+        self::assertNotNull($heads->queued('demo', $change->id));
+        self::assertSame(0, $manager->getRepository(StartedRound::class)->count([]));
+
+        $rounds->startOnce('demo', $change, static fn (): QueuedRound => $heads->takeAdmitted($admitted) ? RecordingCommandBus::queued(1) : throw new RuntimeException('Admission was refused.'));
+
+        self::assertNull($heads->queued('demo', $change->id));
+        self::assertSame(1, $manager->getRepository(StartedRound::class)->count([]));
     }
 }
