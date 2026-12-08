@@ -49,7 +49,7 @@ final readonly class ReworkPullRequestCommand
 
         $end = $this->ranRework($io, $input);
 
-        if (null === $end) {
+        if (!$end instanceof ReworkRunEnd) {
             return Command::FAILURE;
         }
 

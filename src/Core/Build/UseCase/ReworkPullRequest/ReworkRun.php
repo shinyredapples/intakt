@@ -41,13 +41,13 @@ final readonly class ReworkRun
 
     // $assembled is called once the input is assembled, before the build, so the command can show the prompt the build is about to use.
     /**
-     * @param callable(string): void           $say
-     * @param null|callable(ReworkInput): void $assembled
+     * @param callable(string): void      $say
+     * @param callable(ReworkInput): void $assembled
      *
      * @throws BuildStepNotRecorded
      * @throws PushRemoteRefused
      */
-    public function run(ReworkBuildRequest $build, callable $say, ?callable $assembled = null): ReworkRunEnd
+    public function run(ReworkBuildRequest $build, callable $say, callable $assembled): ReworkRunEnd
     {
         $request = $build->rework;
 
@@ -83,9 +83,7 @@ final readonly class ReworkRun
 
         $say(sprintf('rework input assembled: %d findings in the act list, %d other reviews, %d failed checks', count($input->rework->actList), count($input->rework->otherReviews), count($input->rework->failedChecks)));
 
-        if (null !== $assembled) {
-            $assembled($input);
-        }
+        $assembled($input);
 
         // The task, branch and head the decision names, never typed or read later, because the decision was made for exactly this head (#4396, D3).
         $task = new BuildTaskRequest($request->project, $input->task->number, $build->remote, $input->branch, $build->directory, $build->image, $input->head);

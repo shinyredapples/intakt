@@ -157,6 +157,8 @@ final readonly class BuildClaimedTaskHandler
         $end = $this->reworks->run(
             new ReworkBuildRequest(new ReworkRequest($claimed->project, $claimed->pullRequest), $request->remote, $request->directory, $request->image),
             fn (string $line) => $this->logger->info('Rework of pull request {pull_request} (issue {issue} of project "{project}", slot {slot}): {line}', [...$context, 'line' => $line]),
+            // Nothing to show, because a lane build has no terminal to preview the prompt on.
+            static function (): void {},
         );
 
         if (!$end->outcome instanceof BuildTaskOutcome) {
