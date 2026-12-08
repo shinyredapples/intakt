@@ -177,10 +177,13 @@ final readonly class ReviewRounds
         return $this->storedAs($round->project(), $round->change());
     }
 
-    // Counted by distinct heads of earlier judged rounds, because a retry, a re-review of the same head or a round left unjudged gave the change no new head to converge on.
-    public function reviewedHeadPosition(ReviewRound $round): int
+    // Counted by distinct heads of earlier judged rounds that the caller saw reviewed, because a retry, a re-review of the same head, a round left unjudged or one in which no reviewer gave a vote gave the change no new head to converge on.
+    /**
+     * @param Closure(ReviewRound): bool $reviewed
+     */
+    public function reviewedHeadPosition(ReviewRound $round, Closure $reviewed): int
     {
-        $earlier = array_filter($this->ofChange($round), static fn (ReviewRound $other): bool => $other->number() < $round->number() && RoundState::Judged === $other->state() && !$other->sharesHeadWith($round));
+        $earlier = array_filter($this->ofChange($round), static fn (ReviewRound $other): bool => $other->number() < $round->number() && RoundState::Judged === $other->state() && !$other->sharesHeadWith($round) && $reviewed($other));
         $heads = array_filter(array_map(static fn (ReviewRound $other): ?string => $other->headHash(), $earlier), static fn (?string $head): bool => null !== $head);
 
         return count(array_unique($heads)) + 1;

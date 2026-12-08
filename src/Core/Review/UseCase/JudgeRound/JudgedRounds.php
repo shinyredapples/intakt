@@ -13,12 +13,14 @@ use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\CountedVote;
 use Intakt\Core\Review\Domain\CountedVotes;
 use Intakt\Core\Review\Domain\ReviewRound;
+use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\Infrastructure\AddedLinesInCheckout;
 use Intakt\Core\Review\Infrastructure\ChangeText;
 use Intakt\Core\Review\Infrastructure\DiffHunks;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
+use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
@@ -39,6 +41,7 @@ final readonly class JudgedRounds
         private FailedJudgings $failedJudgings,
         private RecordRecurringP1s $recurringP1s,
         private RejectedFindings $rejected,
+        private RoundLedgerReading $judgedRounds,
     ) {
     }
 
@@ -136,6 +139,14 @@ final readonly class JudgedRounds
             }
         }
 
-        return new CountedVotes($votes)->withSplitApproval($this->rounds->reviewedHeadPosition($round), $codeVerdicts, $judged->actList);
+        return new CountedVotes($votes)->withSplitApproval($this->rounds->reviewedHeadPosition($round, $this->codeReviewerVoted(...)), $codeVerdicts, $judged->actList);
+    }
+
+    // A counted vote of a Code reviewer that is not blocked, because a head on which every Code reviewer failed or was blocked was never reviewed; none for a round judged before votes were counted, so such a round gives no reviewed head and the split comes no earlier.
+    private function codeReviewerVoted(ReviewRound $earlier): bool
+    {
+        $votes = $this->judgedRounds->votesOf($earlier->id()->toRfc4122());
+
+        return array_any($earlier->reviewers(), static fn (RoundReviewer $reviewer): bool => ReviewLane::Code === ReviewLane::ofRole($reviewer->roleName()) && Decision::Blocked !== ($votes[$reviewer->id()->toRfc4122()] ?? Decision::Blocked));
     }
 }

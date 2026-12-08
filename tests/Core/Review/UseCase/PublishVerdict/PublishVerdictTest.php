@@ -1071,6 +1071,17 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame('Adds the thing.', $this->github->changeTexts()->publishedOf('alpha', new ChangeId(self::PULL))->body);
     }
 
+    public function testAHeadOnWhichEveryCodeReviewerFailedIsNoReviewedHeadForTheSplit(): void
+    {
+        $this->github->pull = $this->pullAt(SampleIdentity::NEW_HEAD);
+
+        $this->publishedRoundAt(SampleIdentity::HEAD, ['Look at part 1.' => Verdict::unreadApproval(), 'Look at part 2.' => Verdict::unreadApproval()]);
+        $this->publishedRoundAt(SampleIdentity::NEW_HEAD, $this->split('The total rounds the discount down.'));
+
+        self::assertSame(['failure'], array_column($this->statusesOn(SampleIdentity::NEW_HEAD), 'state'));
+        self::assertSame('Adds the thing.', $this->github->changeTexts()->publishedOf('alpha', new ChangeId(self::PULL))->body);
+    }
+
     public function testARetriedSplitApprovalReplacesItsSectionAndKeepsThePersonsEditsAroundIt(): void
     {
         $this->github->pull = $this->pullAt(SampleIdentity::NEW_HEAD);
