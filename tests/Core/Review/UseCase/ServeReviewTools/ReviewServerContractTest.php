@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\ServeReviewTools;
 
 use Intakt\Core\Review\Contract\Decision;
-use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Domain\ChangeRound;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\ReviewSubject;
@@ -200,7 +200,7 @@ final class ReviewServerContractTest extends KernelTestCase
             $this->fixture->deliver($message, new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Approve, [], [], [])]));
         }
 
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))(new JudgeRound($this->roundId));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))(new JudgeRound($this->roundId));
 
         $result = $this->call('read_file', ['path' => 'RoundFixture.php']);
 

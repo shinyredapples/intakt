@@ -154,7 +154,7 @@ final readonly class ReviewChange implements ChangeReviews
             $roundId,
             $round->number(),
             $this->decisionOf($request, $round),
-            $this->verdicts->of($round),
+            $this->verdicts->of($round, $this->ledger->proofsOf($roundId)),
             $this->actListOf($round),
             $this->ledger->tokensOf($roundId),
             $this->ledger->costOf($roundId),

@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\Domain;
 
+use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
-use Intakt\Core\Review\Contract\JudgedFinding;
-use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Domain\CausesInOneHunk;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -17,8 +17,8 @@ use PHPUnit\Framework\TestCase;
 
 #[CoversClass(CausesInOneHunk::class)]
 #[UsesClass(Finding::class)]
-#[UsesClass(JudgedFinding::class)]
-#[UsesClass(Judgement::class)]
+#[UsesClass(DecidedFinding::class)]
+#[UsesClass(VerdictStepCall::class)]
 final class CausesInOneHunkTest extends TestCase
 {
     private const array HUNKS = [['src/discount.js', 10, 15], ['src/discount.js', 40, 42], ['src/cart.js', 10, 15], ['src/New.php', 1, 500]];
@@ -70,7 +70,7 @@ final class CausesInOneHunkTest extends TestCase
 
     public function testALinkToAnIdThatWasNotGivenIsDropped(): void
     {
-        $judgement = new Judgement([new JudgedFinding('F2', Mark::Act, 'F9')]);
+        $judgement = new VerdictStepCall([new DecidedFinding('F2', Mark::Act, 'F9')]);
 
         $checked = new CausesInOneHunk()->checked($judgement, [$this->finding('F2', 'src/discount.js', 12)], self::HUNKS);
 
@@ -79,20 +79,20 @@ final class CausesInOneHunkTest extends TestCase
 
     public function testADroppedLinkKeepsTheMark(): void
     {
-        $judgement = new Judgement([new JudgedFinding('F1', Mark::Defer), new JudgedFinding('F2', Mark::Reject, 'F1')]);
+        $judgement = new VerdictStepCall([new DecidedFinding('F1', Mark::Defer), new DecidedFinding('F2', Mark::Reject, 'F1')]);
 
         $checked = new CausesInOneHunk()->checked($judgement, [$this->finding('F1', 'src/discount.js', 12), $this->finding('F2', 'src/cart.js', 12)], self::HUNKS);
 
-        self::assertEquals([new JudgedFinding('F1', Mark::Defer), new JudgedFinding('F2', Mark::Reject)], $checked->marks);
+        self::assertEquals([new DecidedFinding('F1', Mark::Defer), new DecidedFinding('F2', Mark::Reject)], $checked->marks);
     }
 
     public function testADroppedLinkKeepsTheJudgesNote(): void
     {
-        $judgement = new Judgement([new JudgedFinding('F1', Mark::Act), new JudgedFinding('F2', Mark::Reject, 'F1', 'Not reachable.')]);
+        $judgement = new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Reject, 'F1', 'Not reachable.')]);
 
         $checked = new CausesInOneHunk()->checked($judgement, [$this->finding('F1', 'src/discount.js', 12), $this->finding('F2', 'src/cart.js', 12)], self::HUNKS);
 
-        self::assertEquals(new JudgedFinding('F2', Mark::Reject, null, 'Not reachable.'), $checked->marks[1]);
+        self::assertEquals(new DecidedFinding('F2', Mark::Reject, null, 'Not reachable.'), $checked->marks[1]);
     }
 
     /**
@@ -101,7 +101,7 @@ final class CausesInOneHunkTest extends TestCase
      */
     private function linkOf(array $cause, array $linked): ?string
     {
-        $judgement = new Judgement([new JudgedFinding('F1', Mark::Act), new JudgedFinding('F2', Mark::Act, 'F1')]);
+        $judgement = new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Act, 'F1')]);
 
         $checked = new CausesInOneHunk()->checked($judgement, [$this->finding('F1', ...$cause), $this->finding('F2', ...$linked)], self::HUNKS);
 
