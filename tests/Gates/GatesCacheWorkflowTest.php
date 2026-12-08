@@ -88,16 +88,6 @@ final class GatesCacheWorkflowTest extends TestCase
     }
 
     /**
-     * @return list<string>
-     */
-    private function restoreKeys(): array
-    {
-        $keys = $this->step('Restore the gates cache')['with']['restore-keys'] ?? '';
-
-        return array_values(array_filter(array_map(trim(...), explode("\n", $keys)), static fn (string $key): bool => '' !== $key));
-    }
-
-    /**
      * @return array{uses?: string, if?: string, run?: string, with?: array<string, string>, env?: array<string, string>}
      */
     private function step(string $name): array
@@ -108,5 +98,15 @@ final class GatesCacheWorkflowTest extends TestCase
         self::assertIsArray($step, 'The check job of ci.yml has no step named '.$name.'.');
 
         return $step;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function restoreKeys(): array
+    {
+        $keys = $this->step('Restore the gates cache')['with']['restore-keys'] ?? '';
+
+        return array_values(array_filter(array_map(trim(...), explode("\n", $keys)), static fn (string $key): bool => '' !== $key));
     }
 }
