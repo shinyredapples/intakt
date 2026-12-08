@@ -2057,7 +2057,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
     // Run by the test after the tick, because the tick does not call the admission step yet (part 2 of #4475).
     /**
-     * @return list<ReviewLaneHead>
+     * @return list<LookedHead>
      */
     private function admitToTheReviewLane(): array
     {

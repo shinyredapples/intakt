@@ -17,7 +17,7 @@ use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Lock\LockFactory;
 
-// Looks at the due heads before it asks for the lane lock, because a wait for CI holds no lock: see docs/design/05-architecture/08-merge.md.
+// Looks at the due heads before it asks for the lane lock, because a wait for CI holds no lock: see docs/design/05-architecture/08-merge.md. The admitted heads stay queued until ReviewLaneHeads::takeAdmitted() removes each in its round start's transaction, because the watcher defers a start or rolls it back and tries again on a later tick.
 final readonly class AdmitToReviewLane
 {
     public const string LANE_LOCK = 'lanes-review-lane';
@@ -34,7 +34,7 @@ final readonly class AdmitToReviewLane
     }
 
     /**
-     * @return list<ReviewLaneHead>
+     * @return list<LookedHead>
      */
     #[NoDiscard]
     public function __invoke(int $freeSlots): array
@@ -45,7 +45,7 @@ final readonly class AdmitToReviewLane
         $rest = $this->without($looked, $chosen);
         $backups = $this->lookOf($this->admission->take($rest, $now, count($rest)), $looked);
 
-        return $this->takeUnderTheLaneLock(new ReviewLaneChoice($chosen, $backups, $this->pendingOf($rest)), $now->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SECONDS)));
+        return $this->admitUnderTheLaneLock(new ReviewLaneChoice($chosen, $backups, $this->pendingOf($rest)), $now->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SECONDS)));
     }
 
     /**
@@ -102,9 +102,9 @@ final readonly class AdmitToReviewLane
     }
 
     /**
-     * @return list<ReviewLaneHead>
+     * @return list<LookedHead>
      */
-    private function takeUnderTheLaneLock(ReviewLaneChoice $choice, DateTimeImmutable $later): array
+    private function admitUnderTheLaneLock(ReviewLaneChoice $choice, DateTimeImmutable $later): array
     {
         if ([] === $choice->chosen) {
             $this->heads->lookAgainAtAllWhileUnmarked($choice->pending, $later);
@@ -122,8 +122,8 @@ final readonly class AdmitToReviewLane
         }
 
         try {
-            // Taken by id and by the CI each was chosen on, because a turn that chose the same head, a push that replaced it, or a newer look may have come first; the backups fill the slots such a head leaves, and the pending heads are postponed in the same transaction only once it is known which of them stay.
-            return $this->heads->takeAllForReview($choice, $later);
+            // Checked by id and by the CI each was chosen on, because a turn that took the same head, a push that replaced it, or a newer look may have come first; the backups fill the slots such a head leaves, and the pending heads are postponed in the same transaction only once it is known which of them are admitted.
+            return $this->heads->admitAllForReview($choice, $later);
         } finally {
             $lock->release();
         }
