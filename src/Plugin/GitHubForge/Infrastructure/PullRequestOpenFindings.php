@@ -32,30 +32,32 @@ final readonly class PullRequestOpenFindings
         }
 
         $own = new OpenFindingsSection($section);
-        $written = $own->bodyFor($this->pullAt($address), $head);
+        $bearer = $this->bearer();
+        $written = $own->bodyFor($this->pullAt($address, $bearer), $head);
         if (null === $written) {
             return;
         }
 
-        $this->call('PATCH', $address->pullRequestPath(), ['body' => $written]);
-        $this->confirm($own, $address, $head);
+        $this->call('PATCH', $address->pullRequestPath(), $bearer, ['body' => $written]);
+        $this->confirm($own, $address, $head, $bearer);
     }
 
+    // With the token taken before the read, so no token refresh falls between the read and the write and widens the window.
     /**
      * @return array<mixed>
      */
-    private function pullAt(PullRequestAddress $address): array
+    private function pullAt(PullRequestAddress $address, string $bearer): array
     {
-        return $this->pullIn($this->call('GET', $address->pullRequestPath()));
+        return $this->pullIn($this->call('GET', $address->pullRequestPath(), $bearer));
     }
 
     // Never retried, because a retry of a write GitHub stored but answered with an error could undo a person's edit made in between.
     /**
      * @param array<string, string> $payload
      */
-    private function call(string $method, string $path, array $payload = []): string
+    private function call(string $method, string $path, string $bearer, array $payload = []): string
     {
-        $options = ['auth_bearer' => $this->bearer(), 'headers' => ['Accept' => 'application/vnd.github+json'], 'max_retries' => 0];
+        $options = ['auth_bearer' => $bearer, 'headers' => ['Accept' => 'application/vnd.github+json'], 'max_retries' => 0];
 
         try {
             $response = $this->calls->asInstallation($method, $path, [] === $payload ? $options : [...$options, 'json' => $payload]);
@@ -102,9 +104,9 @@ final readonly class PullRequestOpenFindings
     }
 
     // Read again after the write: a push since leaves the text alone, because the section names the head it belongs to; on the same head a text without the section was overwritten from an older copy, so the publication fails and its retry writes the section again from a fresh read.
-    private function confirm(OpenFindingsSection $own, PullRequestAddress $address, CommitId $head): void
+    private function confirm(OpenFindingsSection $own, PullRequestAddress $address, CommitId $head, string $bearer): void
     {
-        if (null !== $own->bodyFor($this->pullAt($address), $head)) {
+        if (null !== $own->bodyFor($this->pullAt($address, $bearer), $head)) {
             throw new ForgeWriteFailed('The pull request text lost the open findings right after Intakt wrote them; a retry writes them again.');
         }
     }

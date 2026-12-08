@@ -6,7 +6,7 @@ namespace Intakt\Plugin\GitHubForge\Domain;
 
 use Intakt\Plugin\Forge\Contract\CommitId;
 
-// Intakt's own part of a pull request's text, between hidden markers on lines of their own, so a later split approval or a retry replaces it and a person's edits around it stay; a plain approval leaves it, since it names its own head.
+// Intakt's own part of a pull request's text, between hidden markers on lines of their own outside fenced code, so a later split approval or a retry replaces the last complete section and a person's edits around it stay; a plain approval leaves it, since it names its own head. A complete section a person copies below it becomes the one replaced, and the one above stays.
 final readonly class OpenFindingsSection
 {
     private const string START = '<!-- intakt-open-findings -->';
@@ -46,29 +46,52 @@ final readonly class OpenFindingsSection
         return substr($body, 0, $start).$marked.substr($body, $end);
     }
 
-    // Byte offsets of the section's own markers, each a line of its own, the end after the last start, so a marker quoted inside a person's text is never taken for the section and the text between it and the real section stays.
+    // Byte offsets of the last complete section: markers each on a line of their own and outside a fenced code block, the end after the last start before it, so a marker quoted inside a person's text or shown in a code example is never taken for the section, and a lone start a person wrote below it leaves the section where it is.
     /**
      * @return array{?int, ?int}
      */
     private function ownSection(string $body): array
     {
+        $section = [null, null];
         $start = null;
-        $end = null;
+        $fence = null;
         $offset = 0;
 
         foreach (explode("\n", $body) as $line) {
             $bare = rtrim($line, "\r");
+            $fence = $this->fenceAfter($bare, $fence);
 
-            if (self::START === $bare) {
+            if (null !== $fence || $this->isFence($bare)) {
+                $start = null;
+            } elseif (self::START === $bare) {
                 $start = $offset;
-                $end = null;
-            } elseif (self::END === $bare && null !== $start && null === $end) {
-                $end = $offset + strlen($bare);
+            } elseif (self::END === $bare && null !== $start) {
+                $section = [$start, $offset + strlen($bare)];
+                $start = null;
             }
 
             $offset += strlen($line) + 1;
         }
 
-        return [$start, $end];
+        return $section;
+    }
+
+    // The open fence after this line: CommonMark's backtick or tilde fence of at least three, indented at most three spaces, closed by a bare fence of the same character at least as long.
+    private function fenceAfter(string $line, ?string $open): ?string
+    {
+        if (1 !== preg_match('/^ {0,3}(`{3,}|~{3,})(.*)$/', $line, $match)) {
+            return $open;
+        }
+
+        if (null === $open) {
+            return '`' === $match[1][0] && str_contains($match[2], '`') ? null : $match[1];
+        }
+
+        return $match[1][0] === $open[0] && strlen($match[1]) >= strlen($open) && '' === trim($match[2]) ? null : $open;
+    }
+
+    private function isFence(string $line): bool
+    {
+        return 1 === preg_match('/^ {0,3}(`{3,}|~{3,})/', $line);
     }
 }

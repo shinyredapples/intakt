@@ -61,6 +61,34 @@ final class OpenFindingsSectionTest extends TestCase
         self::assertSame($body."\n\n".self::MARKED, $this->bodyFor($body));
     }
 
+    public function testMarkersShownInAFencedExampleAreLeftInTheExample(): void
+    {
+        $example = "Marker example:\n\n```markdown\n<!-- intakt-open-findings -->\nKeep this example.\n<!-- /intakt-open-findings -->\n```";
+
+        self::assertSame($example."\n\n".self::MARKED, $this->bodyFor($example));
+    }
+
+    public function testMarkersInATildeFenceAreLeftInTheExampleAndTheSectionAfterItIsReplaced(): void
+    {
+        $example = "~~~~\n<!-- intakt-open-findings -->\nKeep this example.\n<!-- /intakt-open-findings -->\n```\n~~~~";
+
+        self::assertSame($example."\n\n".self::MARKED, $this->bodyFor($example."\n\n<!-- intakt-open-findings -->\nOld list.\n<!-- /intakt-open-findings -->"));
+    }
+
+    public function testAnInlineCodeSpanOfThreeBackticksOpensNoFence(): void
+    {
+        $body = "Run ```make``` first.\n<!-- intakt-open-findings -->\nOld list.\n<!-- /intakt-open-findings -->";
+
+        self::assertSame("Run ```make``` first.\n".self::MARKED, $this->bodyFor($body));
+    }
+
+    public function testALoneStartMarkerBelowTheSectionLeavesTheSectionInPlace(): void
+    {
+        $body = "Before.\n<!-- intakt-open-findings -->\nOld list.\n<!-- /intakt-open-findings -->\n\n<!-- intakt-open-findings -->\nA person's note.";
+
+        self::assertSame("Before.\n".self::MARKED."\n\n<!-- intakt-open-findings -->\nA person's note.", $this->bodyFor($body));
+    }
+
     public function testAPullRequestThatMovedPastTheJudgedHeadIsLeftAlone(): void
     {
         self::assertNull($this->section()->bodyFor(['head' => ['sha' => str_repeat('b', 40)], 'body' => 'Adds the thing.'], new CommitId(self::HEAD)));
