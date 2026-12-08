@@ -76,11 +76,24 @@ final readonly class MarkdownComments
 
         for ($index = count($contents) - 1; $index >= 0; --$index) {
             $text = $contents[$index];
-            $next = '' !== trim($text) && (str_contains($text, self::END) || $next);
+            $next = '' !== trim($text) && !$this->endsAParagraph($index) && (str_contains($text, self::END) || $next);
             $ends[$index] = $next;
         }
 
         return $ends;
+    }
+
+    // Because a heading, a setext underline, a thematic break, a list item with text and a new quote each end the paragraph before them, a "<!--" left open in that paragraph is plain text and the "-->" after such a line closes nothing.
+    private function endsAParagraph(int $index): bool
+    {
+        $indents = new MarkdownListIndents();
+        $content = $indents->outdented($this->contents[$index], $this->itemColumns[$index] ?? 0);
+
+        return 1 === preg_match(MarkdownLineKinds::HEADING, $content)
+            || 1 === preg_match(MarkdownLineKinds::THEMATIC_BREAK, $content)
+            || 1 === preg_match(MarkdownSetextHeadings::UNDERLINE, $content)
+            || $indents->startsItem($content, MarkdownLineKind::Prose, [])
+            || $this->depths[$index] > ($this->depths[$index - 1] ?? 0);
     }
 
     // An HTML block takes no lazy continuation, so it ends where its quote or list item ends; a comment that opened after text stays in its paragraph.

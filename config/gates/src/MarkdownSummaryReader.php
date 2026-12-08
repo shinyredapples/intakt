@@ -9,14 +9,6 @@ final readonly class MarkdownSummaryReader
     // Because in CommonMark a closing run of hashes counts only after a space, "In short###" is another heading.
     private const string SUMMARY_HEADING = '/^ {0,3}#{1,6}[ \t]+In short(?:[ \t]+#*)?[ \t]*$/i';
 
-    private const string SETEXT_UNDERLINE = '/^ {0,3}(=+|-+)[ \t]*$/';
-
-    /** @var array<int, true> */
-    private array $setextText;
-
-    /** @var array<int, int> */
-    private array $setextLevels;
-
     /**
      * @param list<int>                    $depths
      * @param list<string>                 $contents
@@ -31,8 +23,8 @@ final readonly class MarkdownSummaryReader
         private array $headingsInItems,
         private MarkdownComments $comments,
         private array $itemColumns,
+        private MarkdownSetextHeadings $setextHeadings,
     ) {
-        [$this->setextText, $this->setextLevels] = $this->setextHeadings();
     }
 
     public function summary(): ?MarkdownSummary
@@ -44,48 +36,6 @@ final readonly class MarkdownSummaryReader
         }
 
         return null;
-    }
-
-    // Because a "===" or "---" under a paragraph of the page makes that paragraph a heading, its lines hold no summary words and its underline may end the section.
-    /**
-     * @return array{array<int, true>, array<int, int>}
-     */
-    private function setextHeadings(): array
-    {
-        $text = [];
-        $levels = [];
-        $paragraph = [];
-
-        foreach (array_keys($this->kinds) as $index) {
-            $level = [] === $paragraph ? null : $this->setextLevel($index);
-
-            if (null !== $level) {
-                $levels[$index] = $level;
-                $text += array_fill_keys($paragraph, true);
-            }
-
-            $paragraph = null === $level && $this->isOwnProse($index) ? [...$paragraph, $index] : [];
-        }
-
-        return [$text, $levels];
-    }
-
-    private function setextLevel(int $index): ?int
-    {
-        if (0 !== $this->depths[$index] || $this->comments->hides($index) || 1 !== preg_match(self::SETEXT_UNDERLINE, $this->contents[$index], $line)) {
-            return null;
-        }
-
-        return '=' === $line[1][0] ? 1 : 2;
-    }
-
-    private function isOwnProse(int $index): bool
-    {
-        return MarkdownLineKind::Prose === $this->kinds[$index]
-            && 0 === $this->depths[$index]
-            && 0 === ($this->itemColumns[$index] ?? 0)
-            && !$this->comments->hides($index)
-            && '' !== trim($this->comments->visible($index));
     }
 
     // Because a reader sees a heading in a quote, list item, code block or comment as part of that block, only the page's own headings count.
@@ -109,7 +59,8 @@ final readonly class MarkdownSummaryReader
             }
 
             [$lineWords, $open] = $this->visibleWordsOfLine($index, $open);
-            $words += isset($this->setextText[$index]) ? 0 : $lineWords;
+            // Because a paragraph over a setext underline is a heading, also inside a quote or a list item, its lines hold no summary words.
+            $words += $this->setextHeadings->holdsHeadingText($index) ? 0 : $lineWords;
         }
 
         return $words;
@@ -123,7 +74,7 @@ final readonly class MarkdownSummaryReader
     // Only a heading of the page ends the section, so an oversized summary cannot hide behind a quoted heading; a setext heading of the page counts like an ATX one.
     private function endsSection(int $index, int $level): bool
     {
-        return ($this->isOwnHeading($index) && $this->headingLevel($index) <= $level) || ($this->setextLevels[$index] ?? PHP_INT_MAX) <= $level;
+        return ($this->isOwnHeading($index) && $this->headingLevel($index) <= $level) || ($this->setextHeadings->levelOfPageHeading($index) ?? PHP_INT_MAX) <= $level;
     }
 
     // Because summary text is what a reader sees, headings, code and comments hold none of its words; the quotes and items opened inside an item carry over to the next line.

@@ -431,11 +431,116 @@ final class MarkdownPageTest extends TestCase
         self::assertEquals(new MarkdownSummary(0, true), $summary);
     }
 
-    public function testAHeadingIndentedUnderANestedBareListMarkerAddsNoSummaryWords(): void
+    public function testABareMarkerUnderAnItemsTextIsItsSetextUnderlineSoTheItemAddsNoSummaryWords(): void
     {
         $summary = $this->page('# Title', '## In short', '', '- a', '  -', '      ### Detail', '', '## Details')->summary();
 
-        self::assertEquals(new MarkdownSummary(1, true), $summary);
+        self::assertEquals(new MarkdownSummary(0, true), $summary);
+    }
+
+    /**
+     * @param list<string> $summaryLines
+     */
+    #[DataProvider('setextHeadingsInAQuoteOrAnItem')]
+    public function testASetextHeadingInsideAQuoteOrAListItemAddsNoSummaryWords(array $summaryLines): void
+    {
+        self::assertSame(0, $this->page('## In short', '', ...[...$summaryLines, '', '## Body'])->summary()?->words);
+    }
+
+    /**
+     * @return array<string, array{list<string>}>
+     */
+    public static function setextHeadingsInAQuoteOrAnItem(): array
+    {
+        return [
+            'quoted' => [['> Details', '> -------']],
+            'in an item, level 1' => [['- Details', '  =======']],
+            'in an item, level 2' => [['- Details', '  -------']],
+            'two quoted lines' => [['> More', '> Details', '> =======']],
+            'two lines in an item' => [['- More', '  Details', '  =======']],
+            'an item in a quote' => [['> - Details', '>   =======']],
+            'a quote in an item' => [['- > Details', '  > =======']],
+            'a lazy line in the heading' => [['- Details', 'lazy', '  =======']],
+            'a dashed underline after an inline comment opener' => [['> Details <!--', '> ---', '> -->']],
+            'an underline of equals signs after an inline comment opener' => [['Details <!--', '===', '-->']],
+        ];
+    }
+
+    /**
+     * @param list<string> $summaryLines
+     */
+    #[DataProvider('underlinesOutsideTheParagraphsQuoteOrItem')]
+    public function testAnUnderlineOutsideTheQuoteOrItemOfItsParagraphLeavesTheSummaryWords(array $summaryLines, int $words): void
+    {
+        self::assertSame($words, $this->page('## In short', '', ...[...$summaryLines, '', '## Body'])->summary()?->words);
+    }
+
+    /**
+     * @return array<string, array{list<string>, int}>
+     */
+    public static function underlinesOutsideTheParagraphsQuoteOrItem(): array
+    {
+        return [
+            'a break after a quote' => [['> Details', '-------'], 1],
+            'lazy equals signs after a quote' => [['> Details', '======='], 1],
+            'a blank line before a break in an item' => [['- Details', '', '  ---'], 1],
+            'a break at the margin after an item' => [['- Details', '---'], 1],
+            'lazy equals signs at the margin after an item' => [['- Details', '==='], 1],
+            'a blank quoted line before a quoted break' => [['> Details', '>', '> ---'], 1],
+            'a break under a quoted heading' => [['> # Head', '> ---', '> text'], 1],
+            'an underline in the item but outside its quote' => [['- > Details', '  ======='], 1],
+            'text after a quoted setext heading' => [['> Details', '> ---', '> text here'], 2],
+            'a paragraph above the heading in the item' => [['- Intro', '', '  Details', '  -------'], 1],
+        ];
+    }
+
+    public function testASetextHeadingInsideAQuoteDoesNotEndTheSection(): void
+    {
+        self::assertSame(2, $this->page('## In short', '', '> Details', '> =======', '', 'Seen words', '', '## Body')->summary()?->words);
+    }
+
+    public function testAnInlineCommentDoesNotCrossAHeading(): void
+    {
+        $summary = $this->page('## In short', '', 'Brief <!--', '### Detail', $this->words(60), $this->words(60), '-->', '', '## Body')->summary();
+
+        self::assertSame(121, $summary?->words);
+    }
+
+    /**
+     * @param list<string> $summaryLines
+     */
+    #[DataProvider('linesThatEndTheParagraphOfAnInlineComment')]
+    public function testAnInlineCommentDoesNotCrossALineThatEndsItsParagraph(array $summaryLines, int $words): void
+    {
+        self::assertSame($words, $this->page('## In short', '', ...[...$summaryLines, '', '## Body'])->summary()?->words);
+    }
+
+    /**
+     * @return array<string, array{list<string>, int}>
+     */
+    public static function linesThatEndTheParagraphOfAnInlineComment(): array
+    {
+        return [
+            'a thematic break' => [['Brief <!--', '***', 'seen words', '-->'], 3],
+            'a list item' => [['Brief <!--', '- seen words', '-->'], 3],
+            'a quote' => [['Brief <!--', '> seen words', '-->'], 3],
+            'a heading in the item' => [['- Brief <!--', '  ### Detail', '  seen words', '  -->'], 3],
+        ];
+    }
+
+    public function testManyOpenersInTheSummaryAreReadInLinearTime(): void
+    {
+        $seconds = [];
+
+        foreach ([4000, 32000] as $lines) {
+            $page = $this->page('# In short', '', ...array_fill(0, $lines, 'text <!--'));
+            $start = hrtime(true);
+            $page->summary();
+            $seconds[] = (hrtime(true) - $start) / 1e9;
+        }
+
+        // Eight times the lines take about eight times as long when each line is read once, and about 64 times as long when each line copies the paragraph before it.
+        self::assertLessThan(24 * max($seconds[0], 0.01), $seconds[1]);
     }
 
     public function testAListInsideAQuoteEndsWithTheQuoteSoAnIndentedHeadingBelowEndsTheSummary(): void

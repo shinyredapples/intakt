@@ -116,7 +116,7 @@ final readonly class MarkdownPage
         $itemColumns = $this->lineKinds()->itemColumns($this->depths, $shown, $this->tableRows($shown));
         $shownComments = new MarkdownComments($this->contents, $kinds, $this->depths, $itemColumns, $this->lines);
 
-        return new MarkdownSummaryReader($this->depths, $this->contents, $kinds, $headingsInItems, $shownComments, $itemColumns)->summary();
+        return new MarkdownSummaryReader($this->depths, $this->contents, $kinds, $headingsInItems, $shownComments, $itemColumns, new MarkdownSetextHeadings($this->lines, $kinds, $shownComments))->summary();
     }
 
     /**

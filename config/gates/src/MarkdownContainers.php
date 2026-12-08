@@ -14,6 +14,18 @@ final readonly class MarkdownContainers
      */
     public function entered(string $text, array $open): array
     {
+        [$kept, $text] = $this->kept($text, $open);
+
+        return $this->opened($text, $kept);
+    }
+
+    /**
+     * @param list<int|null> $open
+     *
+     * @return array{list<int|null>, string}
+     */
+    public function kept(string $text, array $open): array
+    {
         $kept = [];
 
         foreach ($open as $container) {
@@ -27,7 +39,7 @@ final readonly class MarkdownContainers
             $text = $inside;
         }
 
-        return $this->opened($text, $kept);
+        return [$kept, $text];
     }
 
     private function inside(string $text, ?int $container): ?string
