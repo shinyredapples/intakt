@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Intakt\Core\Budget\UseCase\Moment;
+namespace Intakt\Core\Budget\Domain;
 
 use DateTimeImmutable;
 use DateTimeZone;

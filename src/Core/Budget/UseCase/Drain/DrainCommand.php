@@ -40,25 +40,13 @@ final readonly class DrainCommand
             return Command::FAILURE;
         }
 
-        if ([] === $program) {
-            return $this->drainForTheOwner($io, $input->wait);
+        if ([] !== $program) {
+            return $this->deploy($io, $program);
         }
 
-        // Its own drain, ending by itself after the longest wait and run, because the deploy may replace the process running this command.
-        $deploy = $this->controls->drainForDeploy($this->clock->now()->modify(sprintf('+%d seconds', self::WAIT_SECONDS + self::PROGRAM_SECONDS)));
-
-        try {
-            return $this->runWhenIdle($io, $program);
-        } finally {
-            $this->controls->endDeploy($deploy);
-        }
-    }
-
-    private function drainForTheOwner(SymfonyStyle $io, bool $wait): int
-    {
         $started = $this->controls->drain();
         $io->success($started ? 'Drained: no new build starts until intakt:undrain.' : 'Already drained: no new build starts until intakt:undrain.');
-        if (!$wait) {
+        if (!$input->wait) {
             return Command::SUCCESS;
         }
 
@@ -69,6 +57,21 @@ final readonly class DrainCommand
         $io->success('Idle: no build slot holds a task and no reviewer runs.');
 
         return Command::SUCCESS;
+    }
+
+    // Its own drain, ending by itself after the longest wait and run, because the deploy may replace the process running this command.
+    /**
+     * @param non-empty-list<string> $program
+     */
+    private function deploy(SymfonyStyle $io, array $program): int
+    {
+        $deploy = $this->controls->drainForDeploy($this->clock->now()->modify(sprintf('+%d seconds', self::WAIT_SECONDS + self::PROGRAM_SECONDS)));
+
+        try {
+            return $this->runWhenIdle($io, $program);
+        } finally {
+            $this->controls->endDeploy($deploy);
+        }
     }
 
     /**

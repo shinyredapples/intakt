@@ -72,7 +72,7 @@ final class DrainCommandTest extends TestCase
     public function testTheDeploysDrainEndsByItselfAfterTheLongestWaitAndRun(): void
     {
         $controls = $this->createMock(OwnerControls::class);
-        $controls->expects(self::once())->method('drainForDeploy')->with(new DateTimeImmutable('2026-12-08 12:00:00 UTC'))->willReturn(new DeployDrain(1));
+        $controls->expects(self::once())->method('drainForDeploy')->with(new DateTimeImmutable('2026-12-08T12:00:00Z'))->willReturn(new DeployDrain(1));
 
         $this->tester($controls, 0, 0)->execute(['--wait' => true, 'program' => [PHP_BINARY, '-r', 'exit(0);']]);
     }

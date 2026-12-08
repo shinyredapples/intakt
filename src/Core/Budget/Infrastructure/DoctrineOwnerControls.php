@@ -18,6 +18,7 @@ use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Domain\OwnerHoldRecord;
+use Intakt\Core\Budget\Domain\PlacedBy;
 use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Override;
 use Symfony\Component\Clock\ClockInterface;
@@ -40,7 +41,7 @@ final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOver
     {
         $this->underTheLock(function () use ($until): void {
             if ([] === $this->standing(SharedHold::Pause)) {
-                $this->place(SharedHold::Pause, $until, false);
+                $this->place(SharedHold::Pause, $until, PlacedBy::Owner);
             }
         });
     }
@@ -59,7 +60,7 @@ final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOver
                 return false;
             }
 
-            $this->place(SharedHold::Drain, null, false);
+            $this->place(SharedHold::Drain, null, PlacedBy::Owner);
 
             return true;
         });
@@ -75,7 +76,7 @@ final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOver
     #[Override]
     public function drainForDeploy(DateTimeImmutable $until): DeployDrain
     {
-        return $this->underTheLock(fn (): DeployDrain => new DeployDrain($this->place(SharedHold::Drain, $until, true)));
+        return $this->underTheLock(fn (): DeployDrain => new DeployDrain($this->place(SharedHold::Drain, $until, PlacedBy::Deploy)));
     }
 
     #[Override]
@@ -107,7 +108,7 @@ final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOver
     #[Override]
     public function drainedSince(): ?DateTimeImmutable
     {
-        $placed = array_map(static fn (OwnerHoldRecord $record): DateTimeImmutable => $record->placedAt, $this->standing(SharedHold::Drain, forDeploy: null));
+        $placed = array_map(static fn (OwnerHoldRecord $record): DateTimeImmutable => $record->placedAt, $this->standing(SharedHold::Drain, placedBy: null));
         usort($placed, static fn (DateTimeImmutable $one, DateTimeImmutable $other): int => $one <=> $other);
 
         return array_first($placed);
@@ -134,6 +135,28 @@ final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOver
         return $latest instanceof CeilingOverrideRecord && $latest->until > $this->clock->now() ? $latest->percent : null;
     }
 
+    // Null for the rows of every placer.
+    /**
+     * @return list<OwnerHoldRecord>
+     */
+    private function standing(SharedHold $hold, ?PlacedBy $placedBy = PlacedBy::Owner): array
+    {
+        $now = $this->clock->now();
+        $criteria = null === $placedBy ? ['hold' => $hold, 'endedAt' => null] : ['hold' => $hold, 'endedAt' => null, 'placedBy' => $placedBy];
+        $records = $this->entities->getRepository(OwnerHoldRecord::class)->findBy($criteria);
+
+        return array_values(array_filter($records, static fn (OwnerHoldRecord $record): bool => $record->standsAt($now)));
+    }
+
+    private function place(SharedHold $hold, ?DateTimeImmutable $until, PlacedBy $placedBy): int
+    {
+        $record = new OwnerHoldRecord($hold, $this->clock->now(), $until, $placedBy);
+        $this->entities->persist($record);
+        $this->entities->flush();
+
+        return $record->position;
+    }
+
     /**
      * @template T
      *
@@ -151,27 +174,6 @@ final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOver
         } finally {
             $lock->release();
         }
-    }
-
-    /**
-     * @return list<OwnerHoldRecord>
-     */
-    private function standing(SharedHold $hold, ?bool $forDeploy = false): array
-    {
-        $now = $this->clock->now();
-        $criteria = null === $forDeploy ? ['hold' => $hold, 'endedAt' => null] : ['hold' => $hold, 'endedAt' => null, 'forDeploy' => $forDeploy];
-        $records = $this->entities->getRepository(OwnerHoldRecord::class)->findBy($criteria);
-
-        return array_values(array_filter($records, static fn (OwnerHoldRecord $record): bool => $record->standsAt($now)));
-    }
-
-    private function place(SharedHold $hold, ?DateTimeImmutable $until, bool $forDeploy): int
-    {
-        $record = new OwnerHoldRecord($hold, $this->clock->now(), $until, $forDeploy);
-        $this->entities->persist($record);
-        $this->entities->flush();
-
-        return $record->position;
     }
 
     private function endAll(SharedHold $hold): void

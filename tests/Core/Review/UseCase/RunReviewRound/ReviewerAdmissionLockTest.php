@@ -8,6 +8,7 @@ use Intakt\Core\Outage\Contract\OutageStatus;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\ReviewerState;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerAdmission;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
@@ -17,20 +18,20 @@ use PHPUnit\Framework\Attributes\Group;
 
 // The deploy closes admission under the same lock, so a reviewer admitted before the closure is running by the time the deploy looks for idle.
 #[Group('persistence')]
+#[CoversClass(ReviewerAdmission::class)]
 #[CoversClass(ReviewWithReviewerHandler::class)]
 final class ReviewerAdmissionLockTest extends KernelTestCase
 {
     public function testAReviewerIsAdmittedUnderTheAdmissionLockAndReviewsOutsideIt(): void
     {
         $seen = [];
-        $fixture = null;
         $gate = self::createStub(OutageStatus::class);
-        $gate->method('isOffline')->willReturnCallback(static function () use (&$seen, &$fixture): bool {
-            $seen['admission'] = $fixture?->admissionHeld();
+        $fixture = new RoundFixture(self::getContainer(), startGate: $gate);
+        $gate->method('isOffline')->willReturnCallback(static function () use (&$seen, $fixture): bool {
+            $seen['admission'] = $fixture->admissionHeld();
 
             return false;
         });
-        $fixture = new RoundFixture(self::getContainer(), startGate: $gate);
         $round = $fixture->start(1);
         $vendor = self::createStub(Vendor::class);
         $vendor->method('review')->willReturnCallback(static function () use (&$seen, $fixture): VendorReview {

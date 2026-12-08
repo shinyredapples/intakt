@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Intakt\Core\Budget\UseCase\Moment;
+namespace Intakt\Core\Budget\Domain;
 
 use Intakt\Core\Platform\Contract\ReportableFailure;
 use InvalidArgumentException;

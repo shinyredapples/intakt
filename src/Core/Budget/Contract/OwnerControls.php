@@ -15,7 +15,7 @@ interface OwnerControls
 
     public function resume(): void;
 
-    // True when this call started the owner's drain and false when theirs already stood; a deploy's drain is not theirs and does not count.
+    // True when this call started the owner's drain and false when theirs already stood, so the command can tell the owner whether it changed anything; a deploy's drain does not count, because the owner's undrain does not end it.
     #[NoDiscard]
     public function drain(): bool;
 

@@ -15,6 +15,7 @@ use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Domain\AccountCooldownRecord;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Domain\OwnerHoldRecord;
+use Intakt\Core\Budget\Domain\PlacedBy;
 use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Override;
 use Symfony\Component\Clock\ClockInterface;
@@ -96,20 +97,10 @@ final readonly class DoctrineHolds implements Holds
     #[Override]
     public function closesRounds(): bool
     {
-        return array_any($this->standingByTheOwner(), static fn (OwnerHoldRecord $record): bool => $record->forDeploy);
+        return array_any($this->standingByTheOwner(), static fn (OwnerHoldRecord $record): bool => PlacedBy::Deploy === $record->placedBy);
     }
 
-    /**
-     * @return list<OwnerHoldRecord>
-     */
-    private function standingByTheOwner(): array
-    {
-        $now = $this->clock->now();
-
-        return array_values(array_filter($this->entities->getRepository(OwnerHoldRecord::class)->findBy(['endedAt' => null]), static fn (OwnerHoldRecord $record): bool => $record->standsAt($now)));
-    }
-
-    // An override placed before any shared hold was written lifts none.
+    // Null when an override was placed before any shared hold was written, because no row lay before it to lift.
     private function liftedThrough(): ?int
     {
         $latest = $this->entities->createQueryBuilder()
@@ -121,5 +112,15 @@ final readonly class DoctrineHolds implements Holds
             ->getOneOrNullResult();
 
         return $latest instanceof CeilingOverrideRecord ? $latest->liftsThrough : null;
+    }
+
+    /**
+     * @return list<OwnerHoldRecord>
+     */
+    private function standingByTheOwner(): array
+    {
+        $now = $this->clock->now();
+
+        return array_values(array_filter($this->entities->getRepository(OwnerHoldRecord::class)->findBy(['endedAt' => null]), static fn (OwnerHoldRecord $record): bool => $record->standsAt($now)));
     }
 }

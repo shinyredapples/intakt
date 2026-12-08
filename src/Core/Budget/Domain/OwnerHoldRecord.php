@@ -28,8 +28,8 @@ final class OwnerHoldRecord
         public readonly DateTimeImmutable $placedAt,
         #[ORM\Column(type: 'utc_datetime_immutable', nullable: true)]
         public readonly ?DateTimeImmutable $until = null,
-        #[ORM\Column(name: 'for_deploy')]
-        public readonly bool $forDeploy = false,
+        #[ORM\Column(name: 'placed_by', length: 16, enumType: PlacedBy::class)]
+        public readonly PlacedBy $placedBy = PlacedBy::Owner,
     ) {
     }
 
