@@ -59,6 +59,10 @@
                 {%- set detail = reviewer.faceDetail %}
                 <span class="face-lab"{% if detail is not null %} title="{{ detail }}"{% endif %}>{{ reviewer.faceLabel }}</span>
                 <span class="face-mark"><span class="glyph" aria-hidden="true">{{ given is same as(outcomes.Approved) ? '✓' : (given is same as(outcomes.ChangesRequested) ? '✗' : '–') }}</span> {{ reviewer.verdictInWords }}</span>
+                {%- set proof = reviewer.proofInWords %}
+                {%- if proof is not null %}
+                <span class="face-proof">{{ proof }}</span>
+                {%- endif %}
             </li>
             {%- endfor -%}
         </ul>

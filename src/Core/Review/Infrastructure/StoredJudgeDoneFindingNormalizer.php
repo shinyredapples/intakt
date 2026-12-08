@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
-use Intakt\Core\Review\Contract\JudgeDoneFinding;
+use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 use Symfony\Component\Serializer\Exception\LogicException;
 use Symfony\Component\Serializer\Normalizer\DenormalizerAwareInterface;
@@ -27,10 +27,10 @@ final class StoredJudgeDoneFindingNormalizer implements DenormalizerInterface, D
     public function denormalize(mixed $data, string $type, ?string $format = null, array $context = []): mixed
     {
         if (!is_array($data)) {
-            throw new LogicException(sprintf('Only a "%s" decoded as an array is denormalized here.', JudgeDoneFinding::class));
+            throw new LogicException(sprintf('Only a "%s" decoded as an array is denormalized here.', VerdictStepDoneFinding::class));
         }
 
-        return $this->denormalizer->denormalize($this->withCurrentNote($data), JudgeDoneFinding::class, $format, [...$context, self::INNER => true]);
+        return $this->denormalizer->denormalize($this->withCurrentNote($data), VerdictStepDoneFinding::class, $format, [...$context, self::INNER => true]);
     }
 
     // Arrays only, because the stored JSON is decoded into arrays and the object normalizer reads anything else as before.
@@ -39,12 +39,12 @@ final class StoredJudgeDoneFindingNormalizer implements DenormalizerInterface, D
      */
     public function supportsDenormalization(mixed $data, string $type, ?string $format = null, array $context = []): bool
     {
-        return JudgeDoneFinding::class === $type && is_array($data) && !isset($context[self::INNER]);
+        return VerdictStepDoneFinding::class === $type && is_array($data) && !isset($context[self::INNER]);
     }
 
     public function getSupportedTypes(?string $format): array
     {
-        return [JudgeDoneFinding::class => false];
+        return [VerdictStepDoneFinding::class => false];
     }
 
     // The new key wins when a row holds both, so an old value never shadows the one a current writer stored.

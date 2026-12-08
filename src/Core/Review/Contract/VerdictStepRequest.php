@@ -9,7 +9,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use Symfony\Component\Uid\Uuid;
 
 #[Exclude]
-final readonly class JudgeRequest
+final readonly class VerdictStepRequest
 {
     /**
      * @param list<Finding> $findings
@@ -19,7 +19,7 @@ final readonly class JudgeRequest
         public array $findings,
         // Carried to the call's usage row, because a round's token count reads its calls by the round id.
         public Uuid $round,
-        // Because only a file the change already touches makes a P3 edit local, and the judge cannot see the diff.
+        // Because only a file the change already touches makes a P3 edit local, and the verdict step cannot see the diff.
         public Paths $changedFiles,
     ) {
     }

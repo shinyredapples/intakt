@@ -15,19 +15,17 @@ use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
+use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
-use Intakt\Core\Review\Contract\JudgedFinding;
-use Intakt\Core\Review\Contract\Judgement;
-use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\ReviewServerAccesses;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Core\Review\Contract\VerdictParser;
-use Intakt\Core\Review\Infrastructure\JudgeAgent;
-use Intakt\Core\Review\Infrastructure\JudgePrompt;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Core\Review\Infrastructure\LiveProgress;
 use Intakt\Core\Review\Infrastructure\ReviewerAgent;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
@@ -36,6 +34,8 @@ use Intakt\Core\Review\Infrastructure\ReviewerStopping;
 use Intakt\Core\Review\Infrastructure\ReviewerToolboxFactory;
 use Intakt\Core\Review\Infrastructure\StopRequests;
 use Intakt\Core\Review\Infrastructure\StreamingFallbacks;
+use Intakt\Core\Review\Infrastructure\VerdictStepAgent;
+use Intakt\Core\Review\Infrastructure\VerdictStepPrompt;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\SymfonyAiVendor;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\TierRoutedPlatform;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\UsageLedger;
@@ -66,8 +66,8 @@ use Symfony\Component\Semaphore\Store\LockStore;
 use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(SymfonyAiVendor::class)]
-#[UsesClass(JudgeAgent::class)]
-#[UsesClass(JudgePrompt::class)]
+#[UsesClass(VerdictStepAgent::class)]
+#[UsesClass(VerdictStepPrompt::class)]
 #[UsesClass(ReviewerAgent::class)]
 #[UsesClass(ReviewerRuns::class)]
 #[UsesClass(ReviewerPrompt::class)]
@@ -75,9 +75,9 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(VerdictParser::class)]
 #[UsesClass(Fence::class)]
 #[UsesClass(UntrustedSource::class)]
-#[UsesClass(Judgement::class)]
-#[UsesClass(JudgedFinding::class)]
-#[UsesClass(JudgeRequest::class)]
+#[UsesClass(VerdictStepCall::class)]
+#[UsesClass(DecidedFinding::class)]
+#[UsesClass(VerdictStepRequest::class)]
 #[UsesClass(Paths::class)]
 #[UsesClass(Finding::class)]
 #[UsesClass(Tier::class)]
@@ -108,7 +108,7 @@ final class SymfonyAiVendorJudgeTest extends KernelTestCase
 
         $judgement = $this->vendor($answer)->judge('alpha', $this->request());
 
-        self::assertEquals([new JudgedFinding('F1', Mark::Defer), new JudgedFinding('F2', Mark::Reject)], $judgement->marks);
+        self::assertEquals([new DecidedFinding('F1', Mark::Defer), new DecidedFinding('F2', Mark::Reject)], $judgement->marks);
         self::assertSame(['small'], $models);
     }
 
@@ -138,7 +138,7 @@ final class SymfonyAiVendorJudgeTest extends KernelTestCase
 
         $judgement = $this->vendor($cutOff, $ledger)->judge('alpha', $this->request());
 
-        self::assertEquals([new JudgedFinding('F1', Mark::Act)], $judgement->marks);
+        self::assertEquals([new DecidedFinding('F1', Mark::Act)], $judgement->marks);
         self::assertSame(['started', 'unsettled'], array_column($ledger->payloads(), 'phase'));
         self::assertSame(IncompleteStreamException::class, $ledger->payloads()[1]['failure']);
     }
@@ -172,12 +172,12 @@ final class SymfonyAiVendorJudgeTest extends KernelTestCase
 
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 1);
 
-        return new SymfonyAiVendor(new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger(), new MockClock()), $resolver, $reviewer, new JudgeAgent(new JudgePrompt(new Fence())), $usage, $limit, new MockClock('2026-10-27 12:00:00 UTC'), self::createStub(ReviewServerAccesses::class));
+        return new SymfonyAiVendor(new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger(), new MockClock()), $resolver, $reviewer, new VerdictStepAgent(new VerdictStepPrompt(new Fence())), $usage, $limit, new MockClock('2026-10-27 12:00:00 UTC'), self::createStub(ReviewServerAccesses::class));
     }
 
-    private function request(): JudgeRequest
+    private function request(): VerdictStepRequest
     {
-        return new JudgeRequest('Add a cart.', [
+        return new VerdictStepRequest('Add a cart.', [
             new Finding('F1', Severity::P2, null, null, null, 'Text.', FixableBy::Builder, false, null, null),
             new Finding('F2', Severity::P3, null, null, null, 'Nit.', FixableBy::Builder, false, null, null),
         ], Uuid::fromString(self::ROUND), new Paths());
