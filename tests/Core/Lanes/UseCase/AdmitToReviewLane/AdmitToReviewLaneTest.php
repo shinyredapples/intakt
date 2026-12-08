@@ -112,80 +112,6 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame(['slow'], $this->projectsOf($this->admit(['slow' => self::PENDING], 1)), 'A round start that never came leaves the head for the next turn.');
     }
 
-    public function testADeferredRoundStartLeavesTheSameHeadDueAndARetryTakesItWithOneStoredRound(): void
-    {
-        $this->queue('finished');
-        $entry = $this->queued('finished');
-        [$admitted] = $this->admit(['finished' => self::GREEN], 1);
-
-        try {
-            $this->startRoundFor($admitted, static fn (): QueuedRound => throw new StartRefused(StartDecision::Paused));
-            self::fail('Expected the start gate to defer the round.');
-        } catch (StartRefused) {
-        }
-
-        self::assertSame([true, ['finished'], 0], [$entry->id->equals($this->queued('finished')->id), $this->projectsOf($this->heads()->due($this->clock->now())), $this->storedRounds()]);
-        $this->clock->sleep(60);
-        [$retried] = $this->admit(['finished' => self::GREEN], 1);
-        $this->startRoundFor($retried, static fn (): QueuedRound => RecordingCommandBus::queued(1));
-        self::assertSame([true, [], [self::HEAD]], [$entry->id->equals($retried->head->id), $this->stillQueued(), $this->storedRoundHeads()]);
-    }
-
-    public function testARoundStartThatFailsAfterTheTakeBeforeItCommitsPutsTheSameHeadBackForARetry(): void
-    {
-        $this->skipUnlessSqlite();
-        $this->queue('slow');
-        $this->admitNothing(['slow' => self::PENDING]);
-        $this->clock->sleep(30 * 60);
-        $entry = $this->queued('slow');
-        [$admitted] = $this->admit(['slow' => self::PENDING], 1);
-        $this->createSqliteTrigger("CREATE TEMP TRIGGER fail_round BEFORE INSERT ON watcher_started_round BEGIN SELECT RAISE(ABORT, 'forced round record failure'); END");
-
-        try {
-            $this->startRoundFor($admitted, static fn (): QueuedRound => RecordingCommandBus::queued(1));
-            self::fail('Expected the round record to fail.');
-        } catch (DriverException $failure) {
-            self::assertStringContainsString('forced round record failure', $failure->getMessage());
-        }
-
-        $this->recoverFromTheFailedFlush();
-        $kept = $this->queued('slow');
-        self::assertSame([true, '10:00:59', '10:00:00', 0], [$entry->id->equals($kept->id), $kept->lookAgainAt->format('H:i:s'), $kept->pendingSince?->format('H:i:s'), $this->storedRounds()]);
-        $this->clock->sleep(60);
-        [$retried] = $this->admit(['slow' => self::PENDING], 1);
-        $this->startRoundFor($retried, static fn (): QueuedRound => RecordingCommandBus::queued(2));
-        self::assertSame([[], [self::HEAD]], [$this->stillQueued(), $this->storedRoundHeads()]);
-    }
-
-    public function testAnAdmissionWhoseCiANewerLookFoundRedTakesNothing(): void
-    {
-        $this->queue('finished');
-        [$admitted] = $this->admit(['finished' => self::GREEN], 1);
-        $entry = $this->queued('finished');
-        $this->heads()->recordFailed($entry, (int) $this->heads()->startLook($entry));
-
-        self::assertSame([false, ['finished']], [$this->takeInATransaction($admitted), $this->stillQueued()]);
-    }
-
-    public function testAnAdmissionForAnEntryAPushReplacedTakesNothing(): void
-    {
-        $this->queue('finished');
-        [$admitted] = $this->admit(['finished' => self::GREEN], 1);
-        $this->heads()->queue(new PushedHead('finished', new ChangeId('7'), new CommitId(str_repeat('2', 40))), $this->clock->now());
-
-        self::assertSame([false, str_repeat('2', 40)], [$this->takeInATransaction($admitted), $this->queued('finished')->head]);
-    }
-
-    public function testAnAdmissionThatALaterTurnOvertookTakesNothingWhileTheLaterOneTakesTheHead(): void
-    {
-        $this->queue('finished');
-        [$overtaken] = $this->admit(['finished' => self::GREEN], 1);
-        $this->clock->sleep(60);
-        [$later] = $this->admit(['finished' => self::GREEN], 1);
-
-        self::assertSame([false, true, []], [$this->takeInATransaction($overtaken), $this->takeInATransaction($later), $this->stillQueued()]);
-    }
-
     public function testAHeadPendingForTwentyNineMinutesStaysQueuedAndIsLookedAtAgainAMinuteLater(): void
     {
         $this->queue('slow');
@@ -425,6 +351,80 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame(['first'], $this->projectsOf($this->heads()->due($this->clock->now())));
     }
 
+    public function testADeferredRoundStartLeavesTheSameHeadDueAndARetryTakesItWithOneStoredRound(): void
+    {
+        $this->queue('finished');
+        $entry = $this->queued('finished');
+        [$admitted] = $this->admit(['finished' => self::GREEN], 1);
+
+        try {
+            $this->startRoundFor($admitted, static fn (): QueuedRound => throw new StartRefused(StartDecision::Paused));
+            self::fail('Expected the start gate to defer the round.');
+        } catch (StartRefused) {
+        }
+
+        self::assertSame([true, ['finished'], 0], [$entry->id->equals($this->queued('finished')->id), $this->projectsOf($this->heads()->due($this->clock->now())), $this->storedRounds()]);
+        $this->clock->sleep(60);
+        [$retried] = $this->admit(['finished' => self::GREEN], 1);
+        $this->startRoundFor($retried, static fn (): QueuedRound => RecordingCommandBus::queued(1));
+        self::assertSame([true, [], [self::HEAD]], [$entry->id->equals($retried->head->id), $this->stillQueued(), $this->storedRoundHeads()]);
+    }
+
+    public function testARoundStartThatFailsAfterTheTakeBeforeItCommitsPutsTheSameHeadBackForARetry(): void
+    {
+        $this->skipUnlessSqlite();
+        $this->queue('slow');
+        $this->admitNothing(['slow' => self::PENDING]);
+        $this->clock->sleep(30 * 60);
+        $entry = $this->queued('slow');
+        [$admitted] = $this->admit(['slow' => self::PENDING], 1);
+        $this->createSqliteTrigger("CREATE TEMP TRIGGER fail_round BEFORE INSERT ON watcher_started_round BEGIN SELECT RAISE(ABORT, 'forced round record failure'); END");
+
+        try {
+            $this->startRoundFor($admitted, static fn (): QueuedRound => RecordingCommandBus::queued(1));
+            self::fail('Expected the round record to fail.');
+        } catch (DriverException $failure) {
+            self::assertStringContainsString('forced round record failure', $failure->getMessage());
+        }
+
+        $this->recoverFromTheFailedFlush();
+        $kept = $this->queued('slow');
+        self::assertSame([true, '10:00:59', '10:00:00', 0], [$entry->id->equals($kept->id), $kept->lookAgainAt->format('H:i:s'), $kept->pendingSince?->format('H:i:s'), $this->storedRounds()]);
+        $this->clock->sleep(60);
+        [$retried] = $this->admit(['slow' => self::PENDING], 1);
+        $this->startRoundFor($retried, static fn (): QueuedRound => RecordingCommandBus::queued(2));
+        self::assertSame([[], [self::HEAD]], [$this->stillQueued(), $this->storedRoundHeads()]);
+    }
+
+    public function testAnAdmissionWhoseCiANewerLookFoundRedTakesNothing(): void
+    {
+        $this->queue('finished');
+        [$admitted] = $this->admit(['finished' => self::GREEN], 1);
+        $entry = $this->queued('finished');
+        $this->heads()->recordFailed($entry, (int) $this->heads()->startLook($entry));
+
+        self::assertSame([false, ['finished']], [$this->takeInATransaction($admitted), $this->stillQueued()]);
+    }
+
+    public function testAnAdmissionForAnEntryAPushReplacedTakesNothing(): void
+    {
+        $this->queue('finished');
+        [$admitted] = $this->admit(['finished' => self::GREEN], 1);
+        $this->heads()->queue(new PushedHead('finished', new ChangeId('7'), new CommitId(str_repeat('2', 40))), $this->clock->now());
+
+        self::assertSame([false, str_repeat('2', 40)], [$this->takeInATransaction($admitted), $this->queued('finished')->head]);
+    }
+
+    public function testAnAdmissionThatALaterTurnOvertookTakesNothingWhileTheLaterOneTakesTheHead(): void
+    {
+        $this->queue('finished');
+        [$overtaken] = $this->admit(['finished' => self::GREEN], 1);
+        $this->clock->sleep(60);
+        [$later] = $this->admit(['finished' => self::GREEN], 1);
+
+        self::assertSame([false, true, []], [$this->takeInATransaction($overtaken), $this->takeInATransaction($later), $this->stillQueued()]);
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
@@ -566,11 +566,6 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $rounds->startOnce($admitted->head->project, $change, fn (): QueuedRound => $this->heads()->takeAdmitted($admitted) ? $start() : throw new LogicException('The admitted head was not taken.'));
     }
 
-    private function takeInATransaction(AdmittedHead $admitted): bool
-    {
-        return $this->manager()->getConnection()->transactional(fn (): bool => $this->heads()->takeAdmitted($admitted));
-    }
-
     private function storedRounds(): int
     {
         return count($this->storedRoundHeads());
@@ -591,5 +586,10 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     {
         $this->manager()->getConnection()->executeStatement('DROP TRIGGER fail_round');
         self::getContainer()->get('doctrine')->resetManager();
+    }
+
+    private function takeInATransaction(AdmittedHead $admitted): bool
+    {
+        return $this->manager()->getConnection()->transactional(fn (): bool => $this->heads()->takeAdmitted($admitted));
     }
 }

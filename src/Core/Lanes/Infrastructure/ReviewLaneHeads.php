@@ -332,21 +332,6 @@ final readonly class ReviewLaneHeads
         return $chosen ? new AdmittedHead($head, $looked->look, $dueAt) : null;
     }
 
-    // One home for what keeps a head eligible, shared by the choice and the take: the same entry, at the due time last written for it, not handed over, and the CI it was chosen on.
-    /**
-     * @return array{string, list<mixed>, list<string>}
-     */
-    private function eligibility(ReviewLaneHead $head, HeadLook $look, DateTimeImmutable $dueAt): array
-    {
-        $finished = HeadLook::Finished === $look;
-
-        return [
-            'id = ? AND look_again_at = ? AND handed_over_at IS NULL AND '.($finished ? 'ci_finished_at IS NOT NULL' : $this->markUnchanged($head)),
-            [$head->id, $dueAt, ...($finished ? [] : $this->markParameters($head))],
-            [UuidType::NAME, self::UTC_INSTANT, ...($finished ? [] : $this->markTypes($head))],
-        ];
-    }
-
     // DBAL counts only the transactions it began and ended, so a commit or rollback past it is seen only on the driver's own connection; a driver that cannot say confirms nothing, because a take in autocommit would remove the head even when its round start fails.
     private function isInTransaction(): bool
     {
@@ -354,6 +339,23 @@ final readonly class ReviewLaneHeads
         $native = $connection->getNativeConnection();
 
         return $connection->isTransactionActive() && $native instanceof PDO && $native->inTransaction();
+    }
+
+    // One home for what keeps a head eligible, shared by the choice and the take: the same entry, at the due time last written for it, not handed over, and the CI it was chosen on.
+    /**
+     * @return array{string, list<mixed>, list<string>}
+     */
+    private function eligibility(ReviewLaneHead $head, HeadLook $look, DateTimeImmutable $dueAt): array
+    {
+        [$ci, $ciParameters, $ciTypes] = HeadLook::Finished === $look
+            ? ['ci_finished_at IS NOT NULL', [], []]
+            : [$this->markUnchanged($head), $this->markParameters($head), $this->markTypes($head)];
+
+        return [
+            'id = ? AND look_again_at = ? AND handed_over_at IS NULL AND '.$ci,
+            [$head->id, $dueAt, ...$ciParameters],
+            [UuidType::NAME, self::UTC_INSTANT, ...$ciTypes],
+        ];
     }
 
     private function markUnchanged(ReviewLaneHead $read): string

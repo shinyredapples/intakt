@@ -7,7 +7,7 @@ namespace Intakt\Tests\Core\Lanes\Infrastructure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Driver;
-use Doctrine\DBAL\Driver\Connection as DriverConnection;
+use Doctrine\DBAL\Driver\Connection;
 use Doctrine\DBAL\Driver\Middleware;
 use Doctrine\DBAL\Driver\Middleware\AbstractDriverMiddleware;
 use Doctrine\DBAL\DriverManager;
@@ -110,6 +110,11 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
         $this->clock = new MockClock('2026-12-06 10:00:00 UTC');
     }
 
+    private function manager(): EntityManagerInterface
+    {
+        return self::getContainer()->get(EntityManagerInterface::class);
+    }
+
     private function admitted(ReviewLaneHeads $heads): AdmittedHead
     {
         $heads->queue(new PushedHead('demo', new ChangeId('7'), $this->change()->head), $this->clock->now());
@@ -131,17 +136,12 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
             public function wrap(Driver $driver): Driver
             {
                 return new class($driver) extends AbstractDriverMiddleware {
-                    public function connect(#[SensitiveParameter] array $params): DriverConnection
+                    public function connect(#[SensitiveParameter] array $params): Connection
                     {
                         return new UnaskableNativeConnection(parent::connect($params));
                     }
                 };
             }
         };
-    }
-
-    private function manager(): EntityManagerInterface
-    {
-        return self::getContainer()->get(EntityManagerInterface::class);
     }
 }
