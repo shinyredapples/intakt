@@ -25,7 +25,7 @@ final readonly class StartedRounds
     ) {
     }
 
-    // The take runs once the start returned and the transaction is confirmed, so a head taken from a queue is never lost to a transaction that ended during the start.
+    // The take runs once the start queued a round and the transaction is confirmed, so a head taken from a queue is never lost to a transaction that ended during the start.
     /**
      * @param Closure(): void $take
      */
@@ -49,10 +49,7 @@ final readonly class StartedRounds
             $queued = $this->startUnlessStarted($stored, $start);
             $this->ensureStillInTransaction($connection, $queued);
 
-            if ($this->take instanceof Closure) {
-                ($this->take)();
-            }
-
+            $this->takeFor($queued);
             $this->record($project, $change, $queued);
             $this->endTheWait($project, $change, $stored);
             $connection->commit();
@@ -208,6 +205,14 @@ final readonly class StartedRounds
         $native = $connection->getNativeConnection();
 
         return $connection->isTransactionActive() && (!$native instanceof PDO || $native->inTransaction());
+    }
+
+    // Only for a round this start queued, because a suppressed start (a stale round that still owes its queued line) keeps the head waiting, and a head taken then would never be admitted again.
+    private function takeFor(?QueuedRound $queued): void
+    {
+        if ($queued instanceof QueuedRound && $this->take instanceof Closure) {
+            ($this->take)();
+        }
     }
 
     private function record(string $project, OpenChange $change, ?QueuedRound $queued): void

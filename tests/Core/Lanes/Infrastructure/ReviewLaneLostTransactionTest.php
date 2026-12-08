@@ -109,6 +109,28 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
         self::assertSame([0, true], [$this->manager()->getRepository(StartedRound::class)->count([]), $heads->queued('demo', new ChangeId('7')) instanceof ReviewLaneHead]);
     }
 
+    public function testTheHeadStaysQueuedWhileItsStaleRoundStillOwesItsQueuedLine(): void
+    {
+        $rounds = new StartedRounds($this->manager(), new PendingHeads($this->manager(), $this->clock), new DiscardedRounds(new RecordingCommandBus(), new NullLogger()));
+        $rounds->startOnce('demo', $this->change(), static fn (): QueuedRound => RecordingCommandBus::queued(1));
+        $rounds->markStaleOnce($rounds->roundAt('demo', $this->change()) ?? throw new LogicException('The round was stored.'), static function (StartedRound $round): void {});
+        $heads = new ReviewLaneHeads($this->manager());
+        $admitted = $this->admitted($heads);
+        $started = false;
+
+        $rounds->takingAfterStart(static function () use ($heads, $admitted): void {
+            if (!$heads->takeAdmitted($admitted)) {
+                throw new LogicException('The take matched no head.');
+            }
+        })->startOnce('demo', $this->change(), static function () use (&$started): QueuedRound {
+            $started = true;
+
+            return RecordingCommandBus::queued(2);
+        });
+
+        self::assertSame([false, true], [$started, $heads->queued('demo', new ChangeId('7')) instanceof ReviewLaneHead]);
+    }
+
     public function testTheTakeIsRefusedWhenTheDriverCannotConfirmATransaction(): void
     {
         $admitted = $this->admitted(new ReviewLaneHeads($this->manager()));
