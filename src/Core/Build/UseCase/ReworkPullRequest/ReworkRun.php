@@ -39,15 +39,18 @@ final readonly class ReworkRun
         return null === $refusal ? null : 'rework not built: '.PushRemoteRefused::because($refusal)->getMessage();
     }
 
+    // $assembled is called once the input is assembled, before the build, so the command can show the prompt the build is about to use.
     /**
-     * @param callable(string): void            $say       each line the run reports
-     * @param null|callable(ReworkInput): void $assembled called once the input is assembled, before the build
+     * @param callable(string): void           $say
+     * @param null|callable(ReworkInput): void $assembled
      *
      * @throws BuildStepNotRecorded
      * @throws PushRemoteRefused
      */
-    public function run(ReworkRequest $request, string $remote, string $directory, string $image, callable $say, ?callable $assembled = null): ReworkRunEnd
+    public function run(ReworkBuildRequest $build, callable $say, ?callable $assembled = null): ReworkRunEnd
     {
+        $request = $build->rework;
+
         try {
             $decision = $this->rework->decide($request);
         } catch (ForgeReadFailed|ForgeRateLimited|ReworkNotDecided $failure) {
@@ -85,9 +88,9 @@ final readonly class ReworkRun
         }
 
         // The task, branch and head the decision names, never typed or read later, because the decision was made for exactly this head (#4396, D3).
-        $build = new BuildTaskRequest($request->project, $input->task->number, $remote, $input->branch, $directory, $image, $input->head);
+        $task = new BuildTaskRequest($request->project, $input->task->number, $build->remote, $input->branch, $build->directory, $build->image, $input->head);
 
-        return ReworkRunEnd::built($build, $this->builds->rework($build, $input->task, $input->rework));
+        return ReworkRunEnd::built($task, $this->builds->rework($task, $input->task, $input->rework));
     }
 
     // On every refusal at the limit, not only the first, because a stop between the limit's notice and the hand-over leaves it to the next request, which only completes it.

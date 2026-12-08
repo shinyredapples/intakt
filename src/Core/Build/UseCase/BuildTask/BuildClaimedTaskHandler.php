@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Build\Contract\BuildServices;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkBuildRequest;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRequest;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRun;
 use Intakt\Core\Lanes\Contract\HeldClaims;
@@ -117,6 +118,20 @@ final readonly class BuildClaimedTaskHandler
         return sprintf('%s/slot-%d-issue-%d-%s', $this->clones, $claimed->slot, $claimed->issue, bin2hex(random_bytes(6)));
     }
 
+    private function run(BuildClaimedTask $claimed, BuildTaskRequest $request): void
+    {
+        try {
+            $this->build($claimed, $request);
+        } catch (BuildStepNotRecorded|PushRemoteRefused $failure) {
+            throw ClaimedTaskNotBuilt::stopped($claimed, $failure);
+        } finally {
+            // Marked whatever the end, because the queue never retries a build: a run that stopped stays stopped until the lane claims the task again.
+            $this->finished->markFinished($claimed);
+            // The clone is the build's scratch copy: the pushed branch and the ledger keep what the build made, so nothing reads the folder after the run.
+            new Filesystem()->remove($request->directory);
+        }
+    }
+
     // A claim with a pull request is a rework of it, decided, counted and built on its branch exactly as intakt:build:rework does, because a fresh run's admission refuses a pull request this install opened. A refused rework builds nothing and says why in the log.
     /**
      * @throws BuildStepNotRecorded
@@ -140,29 +155,12 @@ final readonly class BuildClaimedTaskHandler
         }
 
         $end = $this->reworks->run(
-            new ReworkRequest($claimed->project, $claimed->pullRequest),
-            $request->remote,
-            $request->directory,
-            $request->image,
+            new ReworkBuildRequest(new ReworkRequest($claimed->project, $claimed->pullRequest), $request->remote, $request->directory, $request->image),
             fn (string $line) => $this->logger->info('Rework of pull request {pull_request} (issue {issue} of project "{project}", slot {slot}): {line}', [...$context, 'line' => $line]),
         );
 
-        if (null === $end->outcome) {
+        if (!$end->outcome instanceof BuildTaskOutcome) {
             $this->logger->warning('The rework of pull request {pull_request} (issue {issue} of project "{project}", slot {slot}) built nothing; the lines before say why.', $context);
-        }
-    }
-
-    private function run(BuildClaimedTask $claimed, BuildTaskRequest $request): void
-    {
-        try {
-            $this->build($claimed, $request);
-        } catch (BuildStepNotRecorded|PushRemoteRefused $failure) {
-            throw ClaimedTaskNotBuilt::stopped($claimed, $failure);
-        } finally {
-            // Marked whatever the end, because the queue never retries a build: a run that stopped stays stopped until the lane claims the task again.
-            $this->finished->markFinished($claimed);
-            // The clone is the build's scratch copy: the pushed branch and the ledger keep what the build made, so nothing reads the folder after the run.
-            new Filesystem()->remove($request->directory);
         }
     }
 }

@@ -19,10 +19,10 @@ use Intakt\Core\Build\Contract\SplitUmbrellas;
 use Intakt\Core\Build\Contract\TierChoice;
 use Intakt\Core\Build\Contract\TierReason;
 use Intakt\Core\Build\Contract\UmbrellaTasks;
+use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildStopRule;
 use Intakt\Core\Build\Domain\BuildUsage;
-use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\GatesByDefault;
 use Intakt\Core\Build\Domain\SessionLog;
@@ -480,23 +480,6 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         return new BuildClaimedTaskHandler($this->buildTask($ledger, $repositories), $repositories, $this->images, $this->folder.'/builds', $this->locks, $this->log, $claims, new FinishedClaims($this->finishedClaims, $this->log), $this->reworkRun($ledger, $repositories));
     }
 
-    private function reworkRun(InMemoryLedger $ledger, ConfiguredRepositories $repositories): ReworkRun
-    {
-        $issues = self::createStub(IssueReads::class);
-        $issues->method('readOpen')->willReturn(Issues::task(7));
-        $tasks = new TaskOfChange($ledger, $issues);
-        $forge = self::createStub(OpenChanges::class);
-        $forge->method('listOpen')->willReturnCallback(fn (): OpenChangeListing => OpenChangeListing::listed($this->openChanges, null));
-        $checks = self::createStub(HeadChecks::class);
-        $checks->method('ciStateOf')->willReturnCallback(static fn (string $project, CommitId $head): CiState => new CiState($head, [new CiRun(new CiRunOrigin('ci', 'pull_request', new ChangeId(self::PULL)), CiRunState::Failed, new DateTimeImmutable('2026-12-07T09:30:00Z'))]));
-        $decide = new DecideRework($forge, new OpenedByThisInstall($ledger), new SentBackHead($checks, self::createStub(ChangeRequests::class)), new ReworkRuns($ledger), $this->locks);
-        $texts = self::createStub(ChangeTexts::class);
-        $texts->method('publishedOf')->willReturn(new ChangeText('feat: task 7', 'Published body.'));
-        $input = new AssembleReworkInput($tasks, new BranchOfChange($ledger), self::createStub(HeadActList::class), self::createStub(HeadReviews::class), $texts, $ledger);
-
-        return new ReworkRun($decide, $input, $this->buildTask($ledger, $repositories), new PushRemoteCheck($repositories), $tasks, new NewestBuildStep($ledger));
-    }
-
     // The state TaskAdmissionTest refuses a fresh build in: the forge lists the pull request, this install recorded its opening and the step that opened it, and its CI is red, so the rework decision accepts it.
     private function openedHere(InMemoryLedger $ledger): void
     {
@@ -547,6 +530,23 @@ final class BuildClaimedTaskHandlerTest extends TestCase
     }
 
     // Makes the clone's folder, because the build job runs in it and a stubbed checkout writes nothing.
+    private function reworkRun(InMemoryLedger $ledger, ConfiguredRepositories $repositories): ReworkRun
+    {
+        $issues = self::createStub(IssueReads::class);
+        $issues->method('readOpen')->willReturn(Issues::task(7));
+        $tasks = new TaskOfChange($ledger, $issues);
+        $forge = self::createStub(OpenChanges::class);
+        $forge->method('listOpen')->willReturnCallback(fn (): OpenChangeListing => OpenChangeListing::listed($this->openChanges, null));
+        $checks = self::createStub(HeadChecks::class);
+        $checks->method('ciStateOf')->willReturnCallback(static fn (string $project, CommitId $head): CiState => new CiState($head, [new CiRun(new CiRunOrigin('ci', 'pull_request', new ChangeId(self::PULL)), CiRunState::Failed, new DateTimeImmutable('2026-12-07T09:30:00Z'))]));
+        $decide = new DecideRework($forge, new OpenedByThisInstall($ledger), new SentBackHead($checks, self::createStub(ChangeRequests::class)), new ReworkRuns($ledger), $this->locks);
+        $texts = self::createStub(ChangeTexts::class);
+        $texts->method('publishedOf')->willReturn(new ChangeText('feat: task 7', 'Published body.'));
+        $input = new AssembleReworkInput($tasks, new BranchOfChange($ledger), self::createStub(HeadActList::class), self::createStub(HeadReviews::class), $texts, $ledger);
+
+        return new ReworkRun($decide, $input, $this->buildTask($ledger, $repositories), new PushRemoteCheck($repositories), $tasks, new NewestBuildStep($ledger));
+    }
+
     private function recordingCheckout(): BuildCheckout
     {
         $checkout = self::createStub(BuildCheckout::class);

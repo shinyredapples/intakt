@@ -47,32 +47,18 @@ final readonly class ReworkPullRequestCommand
             return Command::FAILURE;
         }
 
-        try {
-            $end = $this->run->run(
-                new ReworkRequest($input->project, $input->number),
-                (string) $input->remote,
-                (string) $input->directory,
-                (string) $input->image,
-                $io->writeln(...),
-                fn (ReworkInput $assembled) => $this->preview($io, $assembled),
-            );
-        } catch (BuildStepNotRecorded|PushRemoteRefused $failure) {
-            $io->writeln('rework not built: '.$failure->getMessage());
+        $end = $this->ranRework($io, $input);
 
+        if (null === $end) {
             return Command::FAILURE;
         }
 
-        if (!$end->outcome instanceof BuildTaskOutcome || !$end->request instanceof BuildTaskRequest) {
-            // Not reported twice, because this request already completed and reported this task's hand-over first, and a task has one hand-over until its next build step.
-            if ($end->handOver instanceof HandedOverTask && !in_array($end->handOver->task, $completed, true)) {
-                $this->reportedHandOver($io, $end->handOver);
-            }
-
-            return $end->failed ? Command::FAILURE : Command::SUCCESS;
+        // Not reported twice, because this request already completed and reported this task's hand-over first, and a task has one hand-over until its next build step.
+        if ($end->handOver instanceof HandedOverTask && !in_array($end->handOver->task, $completed, true)) {
+            $this->reportedHandOver($io, $end->handOver);
         }
 
-        // Escaped, because git accepts "<" and ">" in a branch name, which the formatter would read as a tag.
-        return $this->reported($io, $end->outcome, sprintf('rework pushed: the new head is on %s, the branch of pull request %d', OutputFormatter::escape($end->request->branch), $input->number));
+        return $this->ended($io, $end, $input->number);
     }
 
     // Before any check of the request, because a hand-over that stopped halfway must be finished even when the pull request is no longer open or has nothing left to rework (#4503, D1). The issues whose hand-overs it completed, or null when one stopped again, so the request ends there and the next one tries again first.
@@ -108,6 +94,21 @@ final readonly class ReworkPullRequestCommand
         return null === $remote ? null : OutputFormatter::escape($remote);
     }
 
+    private function ranRework(SymfonyStyle $io, ReworkPullRequestInput $input): ?ReworkRunEnd
+    {
+        try {
+            return $this->run->run(
+                new ReworkBuildRequest(new ReworkRequest($input->project, $input->number), (string) $input->remote, (string) $input->directory, (string) $input->image),
+                $io->writeln(...),
+                fn (ReworkInput $assembled) => $this->preview($io, $assembled),
+            );
+        } catch (BuildStepNotRecorded|PushRemoteRefused $failure) {
+            $io->writeln('rework not built: '.$failure->getMessage());
+
+            return null;
+        }
+    }
+
     private function reportedHandOver(SymfonyStyle $io, HandedOverTask $task): bool
     {
         try {
@@ -121,6 +122,16 @@ final readonly class ReworkPullRequestCommand
         $io->writeln(sprintf('handed over: issue %d is labelled %s and waits for you', $task->task, HandOverTask::LABEL));
 
         return true;
+    }
+
+    private function ended(SymfonyStyle $io, ReworkRunEnd $end, int $number): int
+    {
+        if (!$end->outcome instanceof BuildTaskOutcome || !$end->request instanceof BuildTaskRequest) {
+            return $end->failed() ? Command::FAILURE : Command::SUCCESS;
+        }
+
+        // Escaped, because git accepts "<" and ">" in a branch name, which the formatter would read as a tag.
+        return $this->reported($io, $end->outcome, sprintf('rework pushed: the new head is on %s, the branch of pull request %d', OutputFormatter::escape($end->request->branch), $number));
     }
 
     private function preview(SymfonyStyle $io, ReworkInput $assembled): void

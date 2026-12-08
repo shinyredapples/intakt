@@ -8,30 +8,38 @@ use Intakt\Core\Build\UseCase\BuildTask\BuildTaskOutcome;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
 use Intakt\Core\Build\UseCase\HandOverTask\HandedOverTask;
 
-// How a rework run ended: built (with the request it built and its outcome), or stopped before the build, then with the hand-over a refusal at the run limit asks for.
 final readonly class ReworkRunEnd
 {
     private function __construct(
-        public bool $failed,
+        public ReworkRunEndKind $kind,
         public ?BuildTaskOutcome $outcome = null,
         public ?BuildTaskRequest $request = null,
         public ?HandedOverTask $handOver = null,
     ) {
     }
 
+    // The hand-over a refusal at the run limit asks for, so the caller reports it after the refusal.
     public static function stopped(?HandedOverTask $handOver = null): self
     {
-        return new self(true, handOver: $handOver);
+        return new self(ReworkRunEndKind::Stopped, handOver: $handOver);
     }
 
-    // An accepted decision without its pull request, which has nothing to assemble.
     public static function nothingToAssemble(): self
     {
-        return new self(false);
+        return new self(ReworkRunEndKind::NothingToAssemble);
     }
 
     public static function built(BuildTaskRequest $request, BuildTaskOutcome $outcome): self
     {
-        return new self($outcome->failed(), $outcome, $request);
+        return new self(ReworkRunEndKind::Built, $outcome, $request);
+    }
+
+    public function failed(): bool
+    {
+        return match ($this->kind) {
+            ReworkRunEndKind::Stopped => true,
+            ReworkRunEndKind::NothingToAssemble => false,
+            ReworkRunEndKind::Built => $this->outcome?->failed() ?? true,
+        };
     }
 }
