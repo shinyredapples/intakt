@@ -198,13 +198,22 @@ final class MarkdownReaderTest extends TestCase
         self::assertSame([[0, 81], 81], [array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()), $page->words()]);
     }
 
-    public function testATabAfterAQuoteMarkerIsMeasuredByTheLimitsAsBeforeTheSummaryRule(): void
+    #[DataProvider('markerLines')]
+    public function testAMarkerLineIsMeasuredByTheLimitsAsBeforeTheSummaryRule(string $markers): void
     {
-        new Filesystem()->dumpFile($this->root.'/docs/tab.md', ">\t  ".trim(str_repeat('body ', 81)).'');
+        new Filesystem()->dumpFile($this->root.'/docs/tab.md', $markers.trim(str_repeat('body ', 81)));
 
         $page = $this->reader()->pages($this->root, ['docs/tab.md'])[0];
 
         self::assertSame([[81], 81], [array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()), $page->words()]);
+    }
+
+    /**
+     * @return list<array{string}>
+     */
+    public static function markerLines(): array
+    {
+        return [[">\t  "], ["-\t\t"], ["- \t\t"], ["1.\t\t"], ["> -\t\t"], ["-\t "], ["- - ```\n    "], ["- -\t```\n    "]];
     }
 
     public function testACommentClosedAndReopenedOnItsOpeningLineHidesNoFenceAfterIt(): void
@@ -418,7 +427,7 @@ final class MarkdownReaderTest extends TestCase
 
     public function testATabAfterANestedMarkerCountsItsColumnsFromTheStartOfTheLine(): void
     {
-        self::assertSame([3, 8], new MarkdownListIndents()->contentIndents("-  -\tBrief."));
+        self::assertSame([3, 8], new MarkdownListIndents()->contentIndents(new MarkdownListIndents()->tabsExpanded("-  -\tBrief.")));
     }
 
     public function testACommentTwoColumnsInUnderAnEmptyTabbedMarkerStaysInsideTheItemSoTheParagraphOutsideItIsMeasured(): void

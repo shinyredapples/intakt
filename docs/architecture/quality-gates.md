@@ -116,9 +116,9 @@ A list marker right after a paragraph line, also after a quoted one, continues t
 
 A marker starts an item only when it sits at most three columns past the content of the innermost item the line stays in (column 0 outside a list). A marker four or more columns past it is indented code or, right after a paragraph line, lazy text of that paragraph: it opens no item, so a `<!--` after it opens no comment.
 
-A tab in the indent, after a marker or between the markers of one line advances to the next multiple of four columns from the start of the line (`-` and a tab put the content at column 4).
+A tab in the indent advances to the next multiple of four columns. `MarkdownPage::summary` also expands a tab after a marker, counted from the start of the line (`-` and a tab put the content at column 4), before a `>` is stripped (`> -` and a tab put it at column 4 of the line).
 
-For the summary this also holds on a quoted line, where tabs are expanded before the `>` is stripped (`> -` and a tab put it at column 4 of the line, two columns into the quote). The paragraph and page limits strip the `>` from the line as it is, as before the summary rule, so they measure no fewer words.
+The paragraph and page limits expand only the indent's tabs and look for a fence only after a line's first marker, as before the summary rule, so they measure no fewer words.
 
 A marker with nothing after it puts the content one column past the marker, whatever the gap (`-` and a tab alone put it at column 2).
 
@@ -136,6 +136,8 @@ The summary (`MarkdownSummary`, read by `MarkdownSummaryReader`) holds the visib
 
 For the summary only, a `<!--` left open hides the lines up to its `-->`, also when it opens after a list marker or on the line that closes another comment. One that opens after text hides nothing when its paragraph ends before its `-->`: at a blank line, a heading, a line of `===` or `---`, a thematic break, a list item with text or a new quote.
 
+A `<!--` left open on an ATX heading line, also after list or quote markers (`### Detail <!--`, `- ### Detail <!--`), hides nothing: the heading ends with its line.
+
 A line of `===` or `---` right under a paragraph makes that paragraph a heading (`MarkdownSetextHeadings`), on the page and inside a quote or a list item: none of its lines adds summary words. The underline counts only inside every quote and item that holds the paragraph's first line, so `> Details` and then `---` without the `>`, or `- Details` and then `---` at column 0, stays text above a thematic break.
 
 Only such a heading of the page itself ends the section, when its level (1 for `===`, 2 for `---`) is the summary's or higher.
@@ -146,7 +148,7 @@ A heading right after one or more list or quote markers, in any order (`- - ### 
 
 The same holds after quote markers on a line indented to an open item's content (`-   ### A` and then `    > ### Detail`), and at the content of an item opened inside such a quote (`-   > -   ### A` and then `    >     ### Detail`): `MarkdownContainers` matches each quote and item a line opened inside an item again on the lines after it.
 
-A tab after a quote marker advances to the next multiple of four columns from the start of the line, like a tab after a list marker. A line with several markers opens one item per marker (`MarkdownListIndents::contentIndents`).
+A line with several markers opens one item per marker (`MarkdownListIndents::contentIndents`).
 
 The summary opens the page when at most the page's own title stands above its heading, besides blank lines and comment-only lines. A code block (fenced or indented) or a quoted title there means it does not.
 

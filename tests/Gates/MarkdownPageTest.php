@@ -511,6 +511,34 @@ final class MarkdownPageTest extends TestCase
     /**
      * @param list<string> $summaryLines
      */
+    #[DataProvider('headingLineOpeners')]
+    public function testACommentLeftOpenOnAHeadingLineHidesNoLineBelowIt(array $summaryLines, int $words): void
+    {
+        self::assertSame($words, $this->page('## In short', '', ...[...$summaryLines, '', '## Body'])->summary()?->words);
+    }
+
+    /**
+     * @return array<string, array{list<string>, int}>
+     */
+    public static function headingLineOpeners(): array
+    {
+        $words = trim(str_repeat('body ', 60));
+
+        return [
+            'a subheading' => [['### Detail <!--', $words, $words, '-->'], 120],
+            'a heading without text' => [['### <!--', $words, $words, '-->'], 120],
+            'a heading on a list marker' => [['- ### Detail <!--', '  '.$words, '  '.$words, '  -->'], 120],
+            'a heading in a quote' => [['> ### Detail <!--', '> '.$words, '> '.$words, '> -->'], 120],
+            'a heading in an item' => [['- a', '  ### Detail <!--', '  '.$words, '  -->'], 61],
+            'closed on the heading line' => [['### Detail <!-- note -->', $words, $words], 120],
+            'allow side: after paragraph text' => [['Seen <!--', $words, $words, '-->'], 1],
+            'allow side: after a comment that starts the line' => [['<!-- note -->### Detail <!--', $words, '-->'], 1],
+        ];
+    }
+
+    /**
+     * @param list<string> $summaryLines
+     */
     #[DataProvider('linesThatEndTheParagraphOfAnInlineComment')]
     public function testAnInlineCommentDoesNotCrossALineThatEndsItsParagraph(array $summaryLines, int $words): void
     {

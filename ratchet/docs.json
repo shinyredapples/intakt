@@ -2069,6 +2069,7 @@
     "docs/architecture/live-updates.md",
     "docs/architecture/mcp-server.md",
     "docs/architecture/measured-use.md",
+    "docs/architecture/network-outages.md",
     "docs/architecture/parity.md",
     "docs/architecture/quality-gates.md",
     "docs/architecture/requirements.md",

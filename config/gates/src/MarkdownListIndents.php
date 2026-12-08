@@ -134,8 +134,8 @@ final readonly class MarkdownListIndents
         return substr($this->expanded($line), min($columns, $this->indent($line)));
     }
 
-    // Because CommonMark 2.2 expands a tab to the next multiple of four columns where it sets structure, the indent, the list and quote markers and the gaps after them are expanded.
-    public function expanded(string $line): string
+    // Because CommonMark 2.2 expands a tab to the next multiple of four columns where it sets structure, the summary expands the markers and their gaps too; the limits expand only the indent, as before.
+    public function tabsExpanded(string $line): string
     {
         preg_match(self::MARKER_PREFIX, $line, $match);
         $prefix = $match[0] ?? '';
@@ -155,5 +155,17 @@ final readonly class MarkdownListIndents
     {
         // Four columns past the open item's content is indented code, which cannot interrupt a paragraph, so the line continues it.
         return $this->indent($line) < $this->innermost($lists) + 4 && 1 === preg_match(self::INTERRUPTING_ITEM, $line);
+    }
+
+    private function expanded(string $line): string
+    {
+        $leading = strspn($line, " \t");
+        $columns = '';
+
+        foreach (str_split(substr($line, 0, $leading)) as $character) {
+            $columns .= "\t" === $character ? str_repeat(' ', 4 - strlen($columns) % 4) : ' ';
+        }
+
+        return $columns.substr($line, $leading);
     }
 }

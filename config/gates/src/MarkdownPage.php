@@ -108,7 +108,7 @@ final readonly class MarkdownPage
     public function summary(): ?MarkdownSummary
     {
         // Because a tab after "> -" advances to a column counted from the start of the line, the summary expands tabs before any ">" is stripped; the limits read the lines as they are, so they measure no less than before.
-        $expanded = array_map(new MarkdownListIndents()->expanded(...), $this->lines);
+        $expanded = array_map(new MarkdownListIndents()->tabsExpanded(...), $this->lines);
 
         return match (true) {
             $this->shown instanceof self => $this->shown->summary(),

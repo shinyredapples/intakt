@@ -81,8 +81,7 @@ final readonly class MarkdownCodeBlocks
 
     private function startsAListItem(string $line, MarkdownFencePosition $before): bool
     {
-        return 0 === preg_match(MarkdownLineKinds::THEMATIC_BREAK, $line)
-            && $this->indents->startsItem($line, $before->kind, $before->lists);
+        return 0 === preg_match(MarkdownLineKinds::THEMATIC_BREAK, $line) && $this->indents->startsItem($line, $before->kind, $before->lists);
     }
 
     /**
@@ -94,8 +93,8 @@ final readonly class MarkdownCodeBlocks
         $content = $this->indents->afterMarker($line);
         $lists = [...$open, $this->indents->contentIndent($line)];
 
-        // Because "- - <!--" opens an item inside an item, the comment or fence opens in the innermost one.
-        if ($this->indents->startsANestedItem($content)) {
+        // Because "- - <!--" opens an item inside an item, the comment or fence opens in the innermost one; the limits read one marker, as before.
+        if (MarkdownCommentReading::Hidden === $this->comments && $this->indents->startsANestedItem($content)) {
             return $this->item(str_repeat(' ', array_last($lists)).$content, $lists);
         }
 

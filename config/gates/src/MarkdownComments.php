@@ -157,12 +157,15 @@ final readonly class MarkdownComments
      */
     private function outside(string $text, int $index, array $closed): array
     {
+        $column = $this->itemColumns[$index] ?? 0;
+        $continues = $this->continues($closed, $index);
+        // Because an ATX heading ends at its newline, a "<!--" left open on it hides no line below it; a line that starts with a comment is no heading.
+        $onHeading = !$continues && 1 === preg_match(MarkdownLineKinds::HEADING, $this->withoutMarkers($this->beforeStart($text), $index, $column)[1]);
         $text = $this->withoutClosed($text);
         $before = $this->beforeStart($text);
-        $column = $this->itemColumns[$index] ?? 0;
         [$quotes, $after] = $this->withoutMarkers($before, $index, $column);
-        $inline = ($this->continues($closed, $index) && $closed[1]) || '' !== trim($after);
-        $open = $before !== $text && (!$inline || $this->endsInParagraph($index));
+        $inline = ($continues && $closed[1]) || '' !== trim($after);
+        $open = $before !== $text && !$onHeading && (!$inline || $this->endsInParagraph($index));
 
         return [$open ? $before : $text, [$open, $inline, $this->depths[$index], $column, $quotes]];
     }
