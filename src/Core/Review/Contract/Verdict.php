@@ -61,25 +61,25 @@ final readonly class Verdict
         return clone ($this, ['input' => ReviewInput::Cut]);
     }
 
-    // Never refused for a dissent that could converge, because a dissent without a proof still asks for changes and only cannot stand in for an approval; an approval without one is refused, because it may not count unread.
+    // An approval without a proof is refused, and so is a changes of P3s only, because the quorum may count either as approval and neither may count unread; a dissent with a P2 is kept, because without a proof it still asks for changes and only cannot stand in for an approval.
     public function countedAsRead(?ApprovalProof $proof, self $refusal): self
     {
         if ($proof instanceof ApprovalProof) {
             return $this->provedBy($proof);
         }
 
-        return $this->mayConverge() ? $this : $refusal;
+        return $this->mayCountAsApproval() ? $refusal : $this;
     }
 
-    // A changes verdict of only untagged P2 and P3 findings with a P2 among them, which a split vote can count as approval from the second reviewed head (docs/design/05-architecture/07-reviews.md#review-convergence), so it must meet an approval's guards to carry a proof; like mayCountAsApproval(), only on a fresh verdict.
+    // A changes verdict of only untagged P2 and P3 findings, which a split vote can count as approval from the second reviewed head (docs/design/05-architecture/07-reviews.md#review-convergence), so it must meet an approval's guards to carry a proof; P3s only included, because the judge may act on them all and the dissent then needs the proof as much as one with a P2. Like mayCountAsApproval(), only on a fresh verdict.
     #[Ignore]
     public function mayConverge(): bool
     {
         $recorded = $this->asRecorded();
 
         return Decision::Changes === $recorded->verdict
+            && [] !== $recorded->findings
             && !$recorded->isFailedReview()
-            && array_any($recorded->findings, static fn (Finding $finding): bool => Severity::P2 === $finding->severity)
             && array_all($recorded->findings, static fn (Finding $finding): bool => Severity::P1 !== $finding->severity && !$finding->isTagged());
     }
 

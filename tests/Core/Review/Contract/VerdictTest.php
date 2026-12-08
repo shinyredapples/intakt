@@ -200,14 +200,29 @@ final class VerdictTest extends TestCase
         self::assertSame(Decision::Changes, new Verdict(Decision::Changes, [$this->finding()], [], [])->asRecorded()->verdict);
     }
 
-    public function testOnlyChangesOfUntaggedP2AndP3FindingsWithAP2MayConverge(): void
+    public function testOnlyChangesOfUntaggedP2AndP3FindingsMayConverge(): void
     {
         $tagged = new Verdict(Decision::Changes, [new Finding('A', Severity::P2, null, null, null, 'Text.', FixableBy::Builder, false, null, null, kind: FindingKind::Security)], [], []);
 
         self::assertSame(
-            [true, true, false, false, false, false],
+            [true, true, true, false, false, false],
             [$this->changes(Severity::P2)->mayConverge(), $this->changes(Severity::P3, Severity::P2)->mayConverge(), $this->changes(Severity::P3)->mayConverge(), $this->changes(Severity::P2, Severity::P1)->mayConverge(), $tagged->mayConverge(), Verdict::unreadApproval()->mayConverge()],
         );
+    }
+
+    public function testAnUnreadChangesOfP3sOnlyIsRefusedAndAnUnreadOneWithAP2IsKept(): void
+    {
+        $refusal = Verdict::unreadApproval();
+
+        self::assertSame(
+            [$refusal, Decision::Changes],
+            [$this->changes(Severity::P3)->countedAsRead(null, $refusal), $this->changes(Severity::P3, Severity::P2)->countedAsRead(null, $refusal)->verdict],
+        );
+    }
+
+    public function testAProvenChangesOfP3sOnlyCarriesItsProof(): void
+    {
+        self::assertSame(ApprovalProof::CheckoutRead, $this->changes(Severity::P3)->countedAsRead(ApprovalProof::CheckoutRead, Verdict::unreadApproval())->proof());
     }
 
     public function testADissentWhoseInputWasCutGetsNoProof(): void
