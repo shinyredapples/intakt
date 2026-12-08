@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Budget\Infrastructure;
 
 use DateTimeImmutable;
+use DateTimeInterface;
 use Doctrine\Common\EventManager;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\DriverManager;
@@ -30,6 +31,7 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use UnexpectedValueException;
 
 #[Group('persistence')]
 #[CoversClass(DoctrineMeasuredUse::class)]
@@ -371,7 +373,7 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
         return new DoctrineMeasuredUse($this->entities, $slowClock, new EventDispatcher(), $this->accountLock());
     }
 
-    // Its clock is read before another worker on its own connection commits a fresher reading a minute later.
+    // Another worker shares no connection with this one, so its commit between this worker's clock and its write is what a second messenger:consume process can do.
     private function workerOvertakenBy(WindowReading $fresher): DoctrineMeasuredUse
     {
         $other = $this->worker(new EventManager());
@@ -418,7 +420,7 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
 
     private function weekly(float $usedPercent, string $resetsAt): WindowReading
     {
-        return new WindowReading($this->claude('main'), UsageWindow::Weekly, new Usage($usedPercent, new DateTimeImmutable($resetsAt)));
+        return new WindowReading($this->claude('main'), UsageWindow::Weekly, new Usage($usedPercent, DateTimeImmutable::createFromFormat(DateTimeInterface::ATOM, $resetsAt) ?: throw new UnexpectedValueException($resetsAt)));
     }
 
     private function record(WindowReading $reading): void

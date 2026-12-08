@@ -26,7 +26,7 @@ use Throwable;
 #[AsAlias(MeasuredUse::class)]
 final readonly class DoctrineMeasuredUse implements MeasuredUse
 {
-    // The vendor's reset of one week drifts a little between readings, while a reset further away is another week.
+    // An hour, because the vendor's reset of one week drifts a little between readings, while a reset further away is another week.
     private const int SAME_WEEK_WITHIN_SECONDS = 3600;
 
     public function __construct(
