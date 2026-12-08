@@ -27,7 +27,7 @@ final readonly class StartedRounds
     // One transaction for the round, its record and the end of the wait, so a crash or a failed start leaves the head due and nothing half done; a round queued before the rollback is discarded even when the rollback fails, because its checkout lives outside the database.
     /**
      * @param Closure(): QueuedRound $start
-     * @param ?Closure(): void $take runs once the start returned and the transaction is confirmed, so a head taken from a queue is never lost to a transaction that ended during the start
+     * @param ?Closure(): void       $take  runs once the start returned and the transaction is confirmed, so a head taken from a queue is never lost to a transaction that ended during the start
      */
     public function startOnce(string $project, OpenChange $change, Closure $start, ?Closure $take = null): void
     {
