@@ -25,7 +25,7 @@ final readonly class OverrideCeilingCommand
     private const array FORMATS = ['Y-m-d\TH:i:sP', 'Y-m-d\TH:i:s', 'Y-m-d\TH:iP', 'Y-m-d\TH:i'];
     // The formats alone would move an offset of +00:99 into the hour, so the text must first have this exact shape.
     private const string MOMENT = '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?$/D';
-    // Beyond this year the moment has no four-digit UTC form, which the database stores and reads back.
+    // Refused beyond it, because a five-digit UTC year is stored but cannot be read back on SQLite.
     private const int LAST_YEAR = 9999;
 
     public function __construct(

@@ -135,16 +135,16 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
         $this->overrides->place(new CeilingOverrideRecord($this->claude('main'), $window, $ceiling, $this->clock->now()->modify($until)));
     }
 
+    private function claude(string $name): Account
+    {
+        return new Account(Provider::ClaudeCode, $name);
+    }
+
     /**
      * @return array<string, float>
      */
     private function ceilingsOf(Account $account): array
     {
         return array_map(static fn (ActiveCeiling $ceiling): float => $ceiling->ceiling, $this->overrides->activeFor($account));
-    }
-
-    private function claude(string $name): Account
-    {
-        return new Account(Provider::ClaudeCode, $name);
     }
 }
