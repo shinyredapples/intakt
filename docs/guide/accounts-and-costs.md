@@ -30,7 +30,7 @@ flowchart TD
   size --> model[Pick the cheapest model<br/>that fits the size and role]
   model --> room{Room in the account?}
   room -- "window nearly full" --> wait[Use another account with room,<br/>or wait until it refills]
-  room -- yes --> pace{Ahead of the week's pace?}
+  room -- yes --> pace{Accounts together ahead of the week's pace?}
   pace -- ahead --> less[Fewer Developers, cheaper model]
   pace -- "behind: room would go unused" --> left{"More than one build's worth<br/>left over at the refill?"}
   left -- no --> same

@@ -176,7 +176,7 @@ AI agents cost money, usually as a subscription with a weekly allowance. Intakt 
 
 ```mermaid
 flowchart LR
-  pace{Ahead of pace or behind?} -- "behind: room would go unused" --> left{"More than one build's worth<br/>left over at the refill?"}
+  pace{Accounts together ahead of pace or behind?} -- "behind: room would go unused" --> left{"More than one build's worth<br/>left over at the refill?"}
   left -- no --> same
   left -- yes --> strong["First attempts on a stronger model<br/>(planned)"]
   strong --> extra{"Room for an extra Developer too,<br/>and the reviewers' companies<br/>keep enough of their week?"}

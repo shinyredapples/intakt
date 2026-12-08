@@ -58,7 +58,7 @@ The words used across Intakt's guides and dashboard, in plain terms. Each entry 
 | **Orchestrator** | machinery: Intakt itself, the part that runs everything | [how it works](how-intakt-works.md) |
 | **Owner cap** | at most a few things wait for you at once | [engine room](the-engine-room.md#holds-hand-overs-and-caps) |
 | **P1, P2, P3** | finding severities: wrong or unsafe, a real defect, a nice-to-have | [journey](the-journey-of-a-task.md#5-reviewing) |
-| **Pace** | the week's use compared with how much of the week has passed | [costs](accounts-and-costs.md) |
+| **Pace** | the week's use of your accounts together compared with how much of each account's week has passed | [costs](accounts-and-costs.md) |
 | **Parked** | waiting for something outside (CI, you), with the bench given back | [engine room](the-engine-room.md#holds-hand-overs-and-caps) |
 | **Penetration tester** (planned) | the Security engineer trying to get around a change to the project's rules before it is approved (formerly the attacker) | [safety](why-the-ai-cant-wreck-your-project.md#when-intakt-asks-you-and-why) |
 | **Plugin** | a swappable connection to a forge, an AI company or a notifier | [writing a plugin](writing-a-plugin.md) |
