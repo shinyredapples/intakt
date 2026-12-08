@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Journeys\Support;
 
 use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
@@ -50,6 +51,31 @@ final class JourneyVendorTest extends TestCase
         self::assertEquals(new VendorReview(new Verdict(Decision::Approve, [], [], [])), $review);
     }
 
+    public function testAnApprovalCarriesTheProofArmedForItsTier(): void
+    {
+        $vendor = new JourneyVendor('standard=checkout-read, strong=change-cited');
+
+        self::assertSame([ApprovalProof::CheckoutRead, ApprovalProof::ChangeCited, null], [
+            $vendor->review('sample', Tier::Standard, $this->request())->verdict->proof(),
+            $vendor->review('sample', Tier::Strong, $this->request())->verdict->proof(),
+            $vendor->review('sample', Tier::Light, $this->request())->verdict->proof(),
+        ]);
+    }
+
+    public function testAnUnknownProofIsRefused(): void
+    {
+        $this->expectExceptionMessage('Unknown proof in the journey proofs: standard=the model said so');
+
+        new JourneyVendor('standard=the model said so');
+    }
+
+    public function testAnUnknownTierIsRefused(): void
+    {
+        $this->expectExceptionMessage('Unknown tier in the journey proofs: huge=checkout-read');
+
+        new JourneyVendor('huge=checkout-read');
+    }
+
     public function testAJudgementActsOnTheBlockingFindingsOnly(): void
     {
         $findings = [$this->finding('A', Severity::P1), $this->finding('B', Severity::P3)];
@@ -57,6 +83,11 @@ final class JourneyVendorTest extends TestCase
         $judgement = new JourneyVendor()->judge('sample', new JudgeRequest('Add a cart.', $findings, new UuidV7(), new Paths()));
 
         self::assertEquals([new JudgedFinding('A', Mark::Act)], $judgement->marks);
+    }
+
+    private function request(): ReviewRequest
+    {
+        return new ReviewRequest(new Checkout(__DIR__), new ReviewBrief(new ChangeUnderReview('sample', 'Add a cart.', 'diff --git a/a b/a'), [], 1), new ReviewerConversation('You review for correctness.', new UuidV7()));
     }
 
     private function finding(string $id, Severity $severity): Finding
