@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Budget\Contract;
 
-use InvalidArgumentException;
 use Intakt\Core\Platform\Contract\ReportableFailure;
+use InvalidArgumentException;
 
 // The owner types these values, so each refusal says which one to fix and nothing is stored.
 final class CeilingOverrideRefused extends InvalidArgumentException implements ReportableFailure

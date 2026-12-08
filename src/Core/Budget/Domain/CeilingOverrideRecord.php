@@ -28,29 +28,24 @@ final class CeilingOverrideRecord
     #[ORM\Column(length: 255)]
     public readonly string $account;
 
-    // Named usage_window because WINDOW is a reserved word of MySQL and PostgreSQL.
-    #[ORM\Column(name: 'usage_window', length: 16, enumType: UsageWindow::class)]
-    public readonly UsageWindow $window;
-
-    #[ORM\Column]
-    public readonly float $ceiling;
-
-    #[ORM\Column(type: 'utc_datetime_immutable')]
-    public readonly DateTimeImmutable $until;
-
     /**
      * @throws CeilingOverrideRefused
      */
-    public function __construct(Account $account, UsageWindow $window, float $ceiling, DateTimeImmutable $until)
-    {
+    public function __construct(
+        Account $account,
+        // Named usage_window because WINDOW is a reserved word of MySQL and PostgreSQL.
+        #[ORM\Column(name: 'usage_window', length: 16, enumType: UsageWindow::class)]
+        public readonly UsageWindow $window,
+        #[ORM\Column]
+        public readonly float $ceiling,
+        #[ORM\Column(type: 'utc_datetime_immutable')]
+        public readonly DateTimeImmutable $until,
+    ) {
         if (!is_finite($ceiling) || $ceiling < 1.0 || $ceiling > 100.0) {
             throw CeilingOverrideRefused::ceiling(var_export($ceiling, true));
         }
 
         $this->provider = $account->provider;
         $this->account = $account->name;
-        $this->window = $window;
-        $this->ceiling = $ceiling;
-        $this->until = $until;
     }
 }
