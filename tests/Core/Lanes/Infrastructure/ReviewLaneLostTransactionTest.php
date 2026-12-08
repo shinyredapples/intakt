@@ -42,6 +42,8 @@ use Throwable;
 #[UsesClass(PushedHead::class)]
 #[UsesClass(LookedHead::class)]
 #[UsesClass(ReviewLaneChoice::class)]
+#[UsesClass(AdmittedHeadTakenOutsideRoundTransaction::class)]
+#[UsesClass(StartedRounds::class)]
 final class ReviewLaneLostTransactionTest extends KernelTestCase
 {
     public function testTheHeadSurvivesWhenTheRoundTransactionEndsBeforeTheTake(): void
@@ -83,7 +85,7 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
         self::assertNotNull($heads->queued('demo', $change->id));
     }
 
-    public function testTheHeadSurvivesWhenTheDriverRolledBackBehindTheConnectionWrapper(): void
+    public function testTheTakeIsRefusedWhenTheDriverCannotConfirmATransaction(): void
     {
         $container = self::getContainer();
         EmptyDatabase::in($container);
