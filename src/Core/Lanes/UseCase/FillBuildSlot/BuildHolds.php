@@ -20,23 +20,32 @@ final readonly class BuildHolds
     ) {
     }
 
-    public function stoppingBuilds(): ?SharedHold
-    {
-        $inEffect = $this->holds->sharedInEffect();
-
-        return array_find(self::STOPPING_BUILDS, static fn (SharedHold $hold): bool => in_array($hold, $inEffect, true));
-    }
-
-    // Logged, because a free slot beside waiting work is otherwise indistinguishable from a lane with nothing to build.
-    public function keepFree(int $slot): bool
+    // No contender while a hold keeps the slot free, and null while none does, so the fill goes on to the review cap. Logged, because a free slot beside waiting work is otherwise indistinguishable from a lane with nothing to build.
+    /**
+     * @return list<string>|null
+     */
+    public function contendersWhileHeld(int $slot): ?array
     {
         $hold = $this->stoppingBuilds();
         if (!$hold instanceof SharedHold) {
-            return false;
+            return null;
         }
 
         $this->logger->info('A build slot stays free while a hold stops new builds.', ['slot' => $slot, 'hold' => $hold->value]);
 
-        return true;
+        return [];
+    }
+
+    // Read again inside the claim, so a hold committed after the walk's check rolls the claim back.
+    public function refusal(): ?Claim
+    {
+        return $this->stoppingBuilds() instanceof SharedHold ? Claim::OnHold : null;
+    }
+
+    private function stoppingBuilds(): ?SharedHold
+    {
+        $inEffect = $this->holds->sharedInEffect();
+
+        return array_find(self::STOPPING_BUILDS, static fn (SharedHold $hold): bool => in_array($hold, $inEffect, true));
     }
 }

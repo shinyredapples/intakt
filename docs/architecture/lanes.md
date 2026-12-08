@@ -105,11 +105,11 @@ PostgreSQL waits for the admission lock without limit by default. With a `lock_t
 
 Built in issue #4499 (part 3 of #1570). `UseCase\FillBuildSlot\BuildHolds` reads the install-wide holds through the Budget module's `Holds::sharedInEffect()` and keeps only `pause` and `drain`. A back-off is left to the call a build makes, not to the slot.
 
-**Pause wins over drain.** Both stop admission the same way; `BuildHolds::stoppingBuilds()` names `pause` when both are in effect, whichever was placed first, as the reference loop does. The start guard keeps its own order (drain first, because a drain also stops merges).
+**Pause wins over drain.** Both stop admission the same way; `BuildHolds` names `pause` when both are in effect, whichever was placed first, as the reference loop does. The start guard keeps its own order (drain first, because a drain also stops merges).
 
-**Two checks, as for the cap.** Each walk reads the holds first, after the slot is found free: a hold leaves the slot free, asks no work source, urgent work included, and logs one `info` line, `A build slot stays free while a hold stops new builds.`, with the slot and the hold.
+**Two checks, as for the cap.** Each walk reads the holds first, after the slot is found free: a hold (`BuildHolds::contendersWhileHeld()`) leaves the slot free, asks no work source, urgent work included, and logs one `info` line, `A build slot stays free while a hold stops new builds.`, with the slot and the hold.
 
-The claim reads the holds again inside its transaction, right after the claim and before the review cap. A hold found there is `Claim::OnHold`: the transaction rolls back (no slot, no task move, no mark, no `build_start` row) and the next walk reads the hold, logs it and ends the fill.
+The claim reads the holds again inside its transaction, right after the claim and beside the review cap, whose refusal it goes before (`BuildHolds::refusal()`). A hold found there is `Claim::OnHold`: the transaction rolls back (no slot, no task move, no mark, no `build_start` row) and the next walk reads the hold, logs it and ends the fill.
 
 On SQLite the claim holds the write lock by then, so a hold committed after the walk's check is seen, and one placed later waits for the commit. A hold that lands after a claim committed counts as placed after that start: the slot keeps its task until its build ends. The review lane reads no hold, so it goes on during a drain.
 

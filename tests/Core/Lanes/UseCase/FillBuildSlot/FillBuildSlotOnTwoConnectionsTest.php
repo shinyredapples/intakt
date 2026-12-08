@@ -488,7 +488,10 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
 
     private function buildStartsOn(Connection $connection): int
     {
-        return (int) $connection->fetchOne('SELECT COUNT(*) FROM build_start');
+        $count = $connection->fetchOne('SELECT COUNT(*) FROM build_start');
+        self::assertIsInt($count);
+
+        return $count;
     }
 
     private function holdsOn(EntityManagerInterface $manager): BuildHolds

@@ -7,7 +7,6 @@ namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
-use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Lanes\Domain\Branch;
@@ -103,7 +102,7 @@ final readonly class FillBuildSlotHandler
         }
     }
 
-    // A slot already filled asks no project, so the extra fills queued for one slot (one per project) cost nothing once one of them took it; a pause or a drain asks none either, also for urgent work, and a full review cap with a live mark asks none, since every pick would be refused. With the cap full and no mark, only urgent work may start, so the walk asks the projects and keeps only those offering it. An outranked claim keeps the projects not found empty, because they still have work and the next walk orders them again by the starts committed since.
+    // A slot already filled asks no project, so the extra fills queued for one slot (one per project) cost nothing once one of them took it; a pause or a drain asks none either, also for urgent work.
     /**
      * @param list<string> $contenders
      *
@@ -111,10 +110,21 @@ final readonly class FillBuildSlotHandler
      */
     private function contendersLeftAfterAWalk(int $slot, array $contenders): array
     {
-        if (!$this->slots->isFree($slot) || $this->holds->keepFree($slot)) {
+        if (!$this->slots->isFree($slot)) {
             return [];
         }
 
+        return $this->holds->contendersWhileHeld($slot) ?? $this->contendersLeftAfterAWalkTheHoldsAdmit($slot, $contenders);
+    }
+
+    // A full review cap with a live mark asks no project, since every pick would be refused. With the cap full and no mark, only urgent work may start, so the walk asks the projects and keeps only those offering it. An outranked claim keeps the projects not found empty, because they still have work and the next walk orders them again by the starts committed since.
+    /**
+     * @param list<string> $contenders
+     *
+     * @return list<string>
+     */
+    private function contendersLeftAfterAWalkTheHoldsAdmit(int $slot, array $contenders): array
+    {
         $admission = $this->reviewCap->admissionBeside($this->slots);
         if (CapAdmission::Full === $admission) {
             $this->reviewCap->staysFree($slot);
@@ -261,12 +271,8 @@ final readonly class FillBuildSlotHandler
             return Claim::Lost;
         }
 
-        if ($this->holds->stoppingBuilds() instanceof SharedHold) {
-            return Claim::OnHold;
-        }
-
         $admission = $this->reviewCap->admissionBeside($this->slots);
-        $refusal = $admission->refusalOf($task, $walk);
+        $refusal = $this->holds->refusal() ?? $admission->refusalOf($task, $walk);
         if ($refusal instanceof Claim) {
             return $refusal;
         }

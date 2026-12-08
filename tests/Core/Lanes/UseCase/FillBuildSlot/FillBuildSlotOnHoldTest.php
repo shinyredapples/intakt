@@ -194,7 +194,10 @@ final class FillBuildSlotOnHoldTest extends KernelTestCase
 
     private function buildStarts(): int
     {
-        return (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM build_start');
+        $count = $this->connection()->fetchOne('SELECT COUNT(*) FROM build_start');
+        self::assertIsInt($count);
+
+        return $count;
     }
 
     /**
@@ -202,7 +205,14 @@ final class FillBuildSlotOnHoldTest extends KernelTestCase
      */
     private function placesOf(int ...$numbers): array
     {
-        return array_values(array_map(fn (int $number): string => (string) ($this->connection()->fetchOne('SELECT state FROM lane_task WHERE task = ?', [$number]) ?: 'unseen'), $numbers));
+        return array_values(array_map(fn (int $number): string => $this->placeOf($number), $numbers));
+    }
+
+    private function placeOf(int $number): string
+    {
+        $state = $this->connection()->fetchOne('SELECT state FROM lane_task WHERE task = ?', [$number]);
+
+        return is_string($state) ? $state : 'unseen';
     }
 
     private function connection(): Connection
