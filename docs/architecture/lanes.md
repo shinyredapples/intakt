@@ -458,7 +458,9 @@ Nothing calls the step outside its tests yet, as for the admission step (#4475).
 
 With `<project> <change>` it calls `returnHandedOver(project, change, now)`, which empties `handed_over_at`, `no_runs_since`, `ci_read_at` and `ci_nudged_at`, sets `look_again_at` to now and gives the row a new id, only while the head is handed over. The head is then due at once and gets a fresh ten minutes, one read and one nudge.
 
-A turn that read the entry before the hand-over gets no look number at the new id, so it never hands the head over again. A change at or past the review cycle limit (`ChangeRequests::completedCycles()` against `Domain\ReviewCycleLimit`) is refused with an error naming its count and the limit, and its head stays handed over, because its count stays and the next turn would hand it over again; the hand-back that gives a person's head one full review is not built yet. A head not handed over, or a project without a change, fails with an error and changes nothing.
+A turn that read the entry before the hand-over gets no look number at the new id, so it never hands the head over again. A head not handed over, or a project without a change, fails with an error and changes nothing.
+
+A change at or past the review cycle limit (`ChangeRequests::completedCycles()` against `Domain\ReviewCycleLimit`) is refused with an error naming its count and the limit, and its head stays handed over, because its count stays and the next turn would hand it over again; the hand-back that gives a person's head one full review is not built yet.
 
 Nothing notifies the Maintainer: the notice and Needs-you item come with the other hand-overs (T67).
 
