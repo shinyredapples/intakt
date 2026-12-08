@@ -82,6 +82,7 @@ final readonly class MarkdownComments
 
         return $ends;
     }
+
     // An HTML block takes no lazy continuation, so it ends where its quote or list item ends; a comment that opened after text stays in its paragraph.
     /**
      * @param array{bool, bool, int, int, int} $comment

@@ -57,16 +57,24 @@ final readonly class MarkdownSummaryReader
 
         foreach (array_keys(array_slice($this->kinds, $heading + 1, preserve_keys: true)) as $index) {
             $setext = null === $paragraph ? null : $this->setextLevel($index);
+            // Because a "===" or "---" under a paragraph of the page makes that paragraph a heading, its words are no summary text.
+            $headingWords = null === $setext ? 0 : $paragraph ?? 0;
 
             if ($this->endsSection($index, $level, $setext)) {
-                return $words - (null === $setext ? 0 : $paragraph);
+                return $words - $headingWords;
             }
 
             [$lineWords, $open] = $this->visibleWordsOfLine($index, $open);
-            [$words, $paragraph] = $this->afterLine($words + $lineWords, $paragraph, $lineWords, $index, $setext);
+            $words += $lineWords - $headingWords;
+            $paragraph = null === $setext && $this->isOwnProse($index) ? ($paragraph ?? 0) + $lineWords : null;
         }
 
         return $words;
+    }
+
+    private function headingLevel(int $index): int
+    {
+        return 1 === preg_match(MarkdownLineKinds::HEADING, $this->contents[$index], $marks) ? strlen($marks[1]) : 0;
     }
 
     private function setextLevel(int $index): ?int
@@ -82,21 +90,6 @@ final readonly class MarkdownSummaryReader
     private function endsSection(int $index, int $level, ?int $setext): bool
     {
         return ($this->isOwnHeading($index) && $this->headingLevel($index) <= $level) || (null !== $setext && $setext <= $level);
-    }
-
-    private function opensPageAt(int $heading): bool
-    {
-        $before = array_values(array_filter(
-            array_keys(array_slice($this->kinds, 0, $heading, preserve_keys: true)),
-            fn (int $index): bool => !$this->isUnseen($index),
-        ));
-
-        return [] === $before || (1 === count($before) && $this->isOwnHeading($before[0]));
-    }
-
-    private function headingLevel(int $index): int
-    {
-        return 1 === preg_match(MarkdownLineKinds::HEADING, $this->contents[$index], $marks) ? strlen($marks[1]) : 0;
     }
 
     // Because summary text is what a reader sees, headings, code and comments hold none of its words; the quotes and items opened inside an item carry over to the next line.
@@ -133,19 +126,6 @@ final readonly class MarkdownSummaryReader
         return [1 === preg_match(MarkdownLineKinds::HEADING, $text) ? 0 : new MarkdownWords()->in($text), $open];
     }
 
-    // Because a "===" or "---" under a paragraph of the page makes that paragraph a heading, its words are no summary text.
-    /**
-     * @return array{int, int|null}
-     */
-    private function afterLine(int $words, ?int $paragraph, int $lineWords, int $index, ?int $setext): array
-    {
-        if (null !== $setext) {
-            return [$words - ($paragraph ?? 0), null];
-        }
-
-        return [$words, $this->isOwnProse($index) ? ($paragraph ?? 0) + $lineWords : null];
-    }
-
     private function isOwnProse(int $index): bool
     {
         return MarkdownLineKind::Prose === $this->kinds[$index]
@@ -153,6 +133,16 @@ final readonly class MarkdownSummaryReader
             && 0 === ($this->itemColumns[$index] ?? 0)
             && !$this->comments->hides($index)
             && '' !== trim($this->comments->visible($index));
+    }
+
+    private function opensPageAt(int $heading): bool
+    {
+        $before = array_values(array_filter(
+            array_keys(array_slice($this->kinds, 0, $heading, preserve_keys: true)),
+            fn (int $index): bool => !$this->isUnseen($index),
+        ));
+
+        return [] === $before || (1 === count($before) && $this->isOwnHeading($before[0]));
     }
 
     // Because a reader sees nothing of a blank or comment-only line but sees a code block even when it is blanked here, only code stays in the way.
