@@ -95,7 +95,7 @@ A runbook moves a project from an earlier build loop to Intakt, and back. It nee
 Your team leaves at six, and nobody should come back to a pile of new builds. You pause Intakt until the morning, and resume early if plans change.
 
 1. Pause until a time in UTC, or for a span: `php bin/console intakt:pause "tomorrow 08:00"`.
-2. Read the answer: it names the end. Free build slots stay empty, approved pull requests still merge.
+2. Read the answer: it names the end. Free build slots stay empty and new reviews wait, while approved pull requests still merge.
 3. To start again before then: `php bin/console intakt:resume`.
 
 The pause ends by itself at the time you gave. The [reference](../reference/user-manual.md#pausing-and-resuming) has the details.
