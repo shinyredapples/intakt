@@ -35,6 +35,9 @@ final readonly class ProbeRun
     // The tail only, because a probe that prints without end must not fill the ledger or a prompt.
     private const int KEPT_OUTPUT_BYTES = 8192;
 
+    // Kept beyond the tail, so the cut can move back to the first byte of the character it falls in and still lies in what was kept.
+    private const int UTF8_LONGEST = 4;
+
     public function __construct(
         private int $installSeconds = 600,
         // Above the 60 seconds bin/instance gives the probe, so its own kill with 124 comes first, and below the boot limit plus that, so a hanging boot ends too.
@@ -180,7 +183,10 @@ final readonly class ProbeRun
     {
         $limit = $run->budget->limitFor($this->probeSeconds);
         $started = hrtime(true);
-        $process = $this->snapshots->runOfflineIn($sandbox, [...self::OUTPUT_AND_ERRORS, PHP_BINARY, self::HARNESS[1], $run->probe->path()], $limit);
+        $tail = '';
+        $process = $this->snapshots->runOfflineIn($sandbox, [...self::OUTPUT_AND_ERRORS, PHP_BINARY, self::HARNESS[1], $run->probe->path()], $limit, static function (string $chunk) use (&$tail): void {
+            $tail = substr($tail.$chunk, -(self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST));
+        });
         $seconds = (hrtime(true) - $started) / 1e9;
 
         if (!$process instanceof Process) {
@@ -191,11 +197,12 @@ final readonly class ProbeRun
             return ProbeOutcome::pathBroken('The probe sandbox could not start: '.ProbeSandbox::errorOutputOf($process));
         }
 
-        return ProbeOutcome::ran((int) $process->getExitCode(), $this->tailOf($process->getOutput()), $seconds);
+        return ProbeOutcome::ran((int) $process->getExitCode(), $this->tailOf($tail), $seconds);
     }
 
-    private function tailOf(string $output): string
+    // Of the last bytes the run kept (a few more than are shown, so a cut is told apart), starting at a whole UTF-8 character, because a cut through one would leave bytes that the review's prompt cannot encode.
+    private function tailOf(string $kept): string
     {
-        return strlen($output) > self::KEPT_OUTPUT_BYTES ? '...'.substr($output, -self::KEPT_OUTPUT_BYTES) : $output;
+        return strlen($kept) > self::KEPT_OUTPUT_BYTES ? '...'.mb_strcut($kept, strlen($kept) - self::KEPT_OUTPUT_BYTES, null, 'UTF-8') : $kept;
     }
 }

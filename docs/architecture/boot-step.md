@@ -78,7 +78,7 @@ The handlers `BootHarnessHandler` and `BootHarnessAtMainHandler` (query bus) liv
 
 Both commands get only an allowlist of the boot install's environment variables: `PATH`, `LANG`, `LC_ALL`, `LC_CTYPE`, `TZ`, `TMPDIR`, `COMPOSER_CACHE_DIR` and the proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, also in lower case). Every other variable, including those Dotenv loaded into `$_ENV`, `APP_ENV`, `APP_SECRET` and `COMPOSER_AUTH`, is unset, so the commit boots with the defaults of `bin/instance` and gets no token of the booting install from its environment.
 
-`PATH` keeps only its absolute entries, because both commands start in the snapshot, where an empty or relative entry would run a file of the commit named like a tool; when `PATH` is unset or keeps no absolute entry, both commands get the shell's default `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` (`CommitSnapshots::DEFAULT_PATH`), and the commands themselves (`composer`, `php`) are looked up in those same entries.
+`PATH` keeps only its absolute entries, because both commands start in the snapshot, where an empty or relative entry would run a file of the commit named like a tool; when `PATH` is unset or keeps no absolute entry, both commands get the shell's default `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` (`CommitSnapshots::DEFAULT_PATH`), and the programs looked up by name (`sh`, `composer`) are looked up in those same entries; `php` runs as `PHP_BINARY`, by its absolute path.
 
 `HOME` and `COMPOSER_HOME` are not inherited either: both commands get one empty scratch directory beside the snapshot (the snapshot's path plus `-home`, mode 0700) as `HOME` and `COMPOSER_HOME`, removed with the snapshot.
 

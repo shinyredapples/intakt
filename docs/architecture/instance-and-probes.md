@@ -41,7 +41,7 @@ How `bin/probe` works:
 4. It places main's `bin/instance` and `bin/probe` and the probe at `tests/Probe/<name>`, each removed first so writing never follows a link; a `bin`, `tests` or `tests/Probe` that is a link or a file is `path_broken`.
 5. It runs `php bin/probe tests/Probe/<name>` through `sh -c 'exec "$@" 2>&1'`, in the sandbox without network, within the smaller of 240 seconds (above the 60 seconds `bin/instance` gives the probe) and the seconds the budget has left. Passing it is `timed_out`, with the reason and the seconds it took, and kills every process of the run. `bin/probe` also cuts the network itself, as above.
 
-   The outcome is `ran` with the exit code, the last 8,192 bytes of the output (behind `...` when cut) and the run's seconds, measured with `hrtime()`.
+   The outcome is `ran` with the exit code, the last 8,192 bytes of the output (behind `...` when cut, from the first byte of the character the cut falls in) and the run's seconds, measured with `hrtime()`. The output is not kept while the probe runs: each chunk only updates the tail, so a probe that prints a lot within its limit cannot fill the worker's memory.
 6. The export and its home are removed afterwards, so nothing the probe writes reaches the branch or the repository.
 
 **The sandbox.** `Infrastructure/ProbeSandbox` runs the install and the probe under `unshare --map-root-user --mount --pid --fork --kill-child --mount-proc` (the probe with `--net` too). Before the step starts, it covers each of these folders with an empty `tmpfs`: the live repository, its Git folder (`git rev-parse --git-common-dir`), `HOME` and `COMPOSER_HOME` of the booting install, the install's own folder, and the temp folder, which holds other reviews' snapshots and exports. It then binds the export and its scratch home back.
@@ -50,7 +50,7 @@ For the probe it also covers `/run`, and `/var/run` when that is a folder of its
 
 The package cache (`COMPOSER_CACHE_DIR`) is bound back for the install only, read-only and with `COMPOSER_CACHE_READ_ONLY=1`, so the commit's Composer plugins cannot change packages that later installs reuse.
 
-When the cache folder does not exist, the install does not get `COMPOSER_CACHE_DIR`, so Composer uses the scratch home's cache, which goes with the run, and the sandbox never creates the shared cache.
+Only an absolute `COMPOSER_CACHE_DIR` names the shared cache: a relative one names a folder inside each project, which the commit's own folder of that name would stand in for. When it is relative or the cache folder does not exist, the install does not get `COMPOSER_CACHE_DIR`, so Composer uses the scratch home's cache, which goes with the run, and the sandbox never creates the shared cache.
 
 When a covered folder lies inside the cache folder or is the cache folder itself (compared after resolving links), the install does not get the cache either, because binding the cache back would show that folder's real contents under it again. The probe gets no cache and no `COMPOSER_CACHE_DIR`: the folder is covered like the other folders.
 
@@ -82,10 +82,10 @@ Tests: `tests/Core/Review/Contract/ProbeBudgetTest.php`, `tests/Core/Review/Cont
 
 - output and exit code, main's `bin/probe` over the head's, nothing written reaching the branch or the repository, a probe that finds no `.git` and whose `git` commands leave the repository's refs, hooks and config unchanged, and an export that keeps files the commit marks `export-ignore` or `export-subst`;
 - the sandbox: a probe that reaches no network and ends within its budget, one that finds `/run` covered by the sandbox's `tmpfs`, one that cannot unmount the cover over the repository, one that sees neither the live repository nor its Git folder and cannot write there, cannot read the install's home, and a sandbox that cannot start or drop its capabilities being `path_broken` (the tests that need the namespaces are skipped on a host that refuses them);
-- the sandbox's writes: no write into the package cache or into another folder of the temp folder, no `COMPOSER_CACHE_DIR` for an install whose cache folder does not exist and nothing created at that path, none for an install whose cache folder holds a covered folder (the live repository's parent), which stays covered, and an install that starts when its cache and its export are links into a covered folder;
+- the sandbox's writes: no write into the package cache or into another folder of the temp folder, no `COMPOSER_CACHE_DIR` for an install whose cache folder does not exist and nothing created at that path, none for a relative cache path, a probe that runs when the cache path does not resolve (`--` among them), none for an install whose cache folder holds a covered folder (the live repository's parent), which stays covered, and an install that starts when its cache and its export are links into a covered folder;
 - the sandbox's tools: a commit's own `unshare` not running through a relative `PATH` entry, a standard tool found with `PATH` unset, and a probe that does not see the install's proxy variables;
 - the lock cases (main's manifest and lock file, main's manifest without a lock file, the head's own lock file, a head's manifest without a lock file, a binary lock file of the same size, a linked manifest whose target changes, a lock file folder beside a harness without a lock file), a main without `bin/probe`, a `tests/Probe` that is a file, and a `tests` or `bin` that is a link;
 - the own time limit and the budget's smaller one ending as `timed_out`, no process of a timed-out run left behind, the seconds charged, and a spent budget running nothing;
-- the kept tail and the query handler.
+- the kept tail, a tail that starts at a whole character, output that reaches its listener without being kept, and the query handler.
 
 `RunProbe` is a `QueryMessage`, so a caller sends it through `query.bus`; `tests/Plugin/LocalGitForge/ProbeQueryOnTheBusTest.php` sends one through the container's bus and gets its outcome back.

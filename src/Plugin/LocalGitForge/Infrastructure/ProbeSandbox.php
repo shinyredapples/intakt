@@ -24,7 +24,7 @@ final readonly class ProbeSandbox
     // Unset for the probe, because without network a proxy does nothing there except hand its URL, and any credentials in it, to the commit's code; the install keeps them to download packages.
     private const array WITHOUT_PROXY = ['env', '-u', 'HTTP_PROXY', '-u', 'HTTPS_PROXY', '-u', 'NO_PROXY', '-u', 'http_proxy', '-u', 'https_proxy', '-u', 'no_proxy', '--'];
 
-    // The snapshot, the scratch home and the package cache are opened before anything is hidden and bound back from those descriptors, because they may lie inside a hidden folder; all three arrive resolved and HOME, COMPOSER_HOME and COMPOSER_CACHE_DIR are set to those paths, because a link outside the hidden folders that points into one dangles once the folder is covered; --no-canonicalize, because mount would otherwise resolve the descriptor to the path the hiding just covered. The package cache is bound back read-only, and only for the install, because the commit's Composer plugins could otherwise change packages that later installs reuse; COMPOSER_CACHE_DIR is unset when the cache folder does not exist and always for the probe, because the commit's code could otherwise create the shared cache at that path for later installs, so Composer falls back to the scratch home's cache, which goes with the run. setpriv drops every capability before the step, because the namespace's root could otherwise unmount the covers and reach the hidden folders again; the ready line comes from inside setpriv, so a drop that fails is a sandbox that could not start. COMPOSER_ALLOW_SUPERUSER, because Composer turns plugins off for root, and root here is only the namespace's, mapped to the install's own user. LIBMOUNT_FORCE_MOUNT2, because mount otherwise uses the descriptor-based mount calls (fsopen, open_tree, move_mount), which a seccomp filter like Docker's refuses without CAP_SYS_ADMIN outside the namespace while it allows mount(2); it is unset again so the step does not inherit it.
+    // The snapshot, the scratch home and the package cache are opened before anything is hidden and bound back from those descriptors, because they may lie inside a hidden folder; all three arrive resolved and HOME, COMPOSER_HOME and COMPOSER_CACHE_DIR are set to those paths, because a link outside the hidden folders that points into one dangles once the folder is covered; --no-canonicalize, because mount would otherwise resolve the descriptor to the path the hiding just covered. The package cache is bound back read-only, and only for the install, because the commit's Composer plugins could otherwise change packages that later installs reuse; COMPOSER_CACHE_DIR is unset when no shared cache folder exists and always for the probe, because the commit's code could otherwise create the shared cache at that path for later installs, so Composer falls back to the scratch home's cache, which goes with the run. setpriv drops every capability before the step, because the namespace's root could otherwise unmount the covers and reach the hidden folders again; the ready line comes from inside setpriv, so a drop that fails is a sandbox that could not start. COMPOSER_ALLOW_SUPERUSER, because Composer turns plugins off for root, and root here is only the namespace's, mapped to the install's own user. LIBMOUNT_FORCE_MOUNT2, because mount otherwise uses the descriptor-based mount calls (fsopen, open_tree, move_mount), which a seccomp filter like Docker's refuses without CAP_SYS_ADMIN outside the namespace while it allows mount(2); it is unset again so the step does not inherit it.
     private const string SETUP = <<<'SH'
         set -e
         export COMPOSER_ALLOW_SUPERUSER=1 LIBMOUNT_FORCE_MOUNT2=always
@@ -82,7 +82,7 @@ final readonly class ProbeSandbox
      */
     public function offlineAround(array $command): array
     {
-        $cache = $this->resolvedOr($this->cache());
+        $cache = $this->sharedCache();
         $runtime = array_values(array_filter(self::RUNTIME_FOLDERS, static fn (string $folder): bool => is_dir($folder) && !is_link($folder)));
 
         return [...self::NAMESPACES, self::WITHOUT_NETWORK, ...$this->setUpThen([...self::WITHOUT_PROXY, ...$command], '', [...$this->hidden, ...$runtime, ...('' === $cache ? [] : [$cache])])];
@@ -101,21 +101,22 @@ final readonly class ProbeSandbox
         return trim(self::started($process) ? substr($errors, strlen(self::READY) + 1) : $errors);
     }
 
-    private function cache(): string
+    // The shared package cache only when COMPOSER_CACHE_DIR names an existing folder by an absolute path, and then resolved: a relative path names a folder inside each project, not a cache shared with later installs, and the setup would look it up again from the export, where the commit's own folder of that name would stand in; a value that does not resolve could also be read by the setup as one of its own operands.
+    private function sharedCache(): string
     {
         $cache = getenv('COMPOSER_CACHE_DIR');
+        $resolved = false === $cache || !str_starts_with($cache, '/') ? false : realpath($cache);
 
-        return false === $cache ? '' : $cache;
+        return false === $resolved || !is_dir($resolved) ? '' : $resolved;
     }
 
     // No shared cache when a hidden folder lies in it or is the cache itself, because binding the cache back would show that folder's real contents under it again; Composer then caches in the scratch home, as without COMPOSER_CACHE_DIR. Compared resolved, because a link or a trailing slash in either path would hide the overlap.
     private function cacheHidingNothing(): string
     {
-        $cache = $this->cache();
-        $resolved = '' === $cache ? false : realpath($cache);
+        $resolved = $this->sharedCache();
 
-        if (false === $resolved) {
-            return $cache;
+        if ('' === $resolved) {
+            return '';
         }
 
         $prefix = rtrim($resolved, '/').'/';
@@ -131,7 +132,7 @@ final readonly class ProbeSandbox
         return $resolved;
     }
 
-    // As given when it does not exist, because the setup then skips a missing cache folder, and resolving would turn it into an empty path.
+    // As given when it does not exist, because resolving would turn it into an empty path, which the setup would bind nothing to.
     private function resolvedOr(string $path): string
     {
         $resolved = '' === $path ? false : realpath($path);

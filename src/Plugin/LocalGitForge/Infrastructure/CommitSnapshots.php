@@ -109,21 +109,33 @@ final readonly class CommitSnapshots
     /**
      * @param list<string> $command
      */
-    public function runOfflineIn(ProbeSandbox $sandbox, array $command, int $seconds): ?Process
+    // With $onOutput, standard output goes to it chunk by chunk and is not kept, so a step that writes a lot cannot fill the worker's memory or its temp folder; standard error is kept, for the ready line.
+    /**
+     * @param list<string>                   $command
+     * @param (\Closure(string): void)|null $onOutput
+     */
+    public function runOfflineIn(ProbeSandbox $sandbox, array $command, int $seconds, ?\Closure $onOutput = null): ?Process
     {
-        return $this->run($sandbox->offlineAround($command), $sandbox->snapshot, $seconds);
+        return $this->run($sandbox->offlineAround($command), $sandbox->snapshot, $seconds, $onOutput);
     }
 
     /**
-     * @param list<string> $command
+     * @param list<string>                   $command
+     * @param (\Closure(string): void)|null $onOutput
      */
-    public function run(array $command, string $snapshot, int $seconds): ?Process
+    public function run(array $command, string $snapshot, int $seconds, ?\Closure $onOutput = null): ?Process
     {
         $process = new Process([$this->resolved($command[0]), ...array_slice($command, 1)], $snapshot, $this->environment($this->homeOf($snapshot)), timeout: $seconds);
+        $callback = null === $onOutput ? null : static function (string $type, string $chunk) use ($process, $onOutput): void {
+            if (Process::OUT === $type) {
+                $onOutput($chunk);
+                $process->clearOutput();
+            }
+        };
 
         // A commit's own process that passes its limit is the commit's failure (null), so a commit that hangs cannot switch a check off with a crash.
         try {
-            $process->run();
+            $process->run($callback);
         } catch (ProcessTimedOutException) {
             return null;
         }
