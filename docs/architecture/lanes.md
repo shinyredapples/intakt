@@ -129,7 +129,7 @@ Built in issue #4497 (part 1 of #1570); the urgent exception in issue #4547. `Us
 
 The count is install-wide, because the reviewers review every project's heads. A queued head whose CI a look found finished and green (`ci_finished_at` set, emptied when a later look finds it red) is `ForReviewer` and holds the cap; any other queued head is `ForCi` and does not.
 
-Heads in review are not counted yet: the lane's admission step (`AdmitToReviewLane`, below) chooses heads through `chooseAllForReview()` and leaves their rows queued, so a chosen head keeps its wait. Nothing calls that step yet (#4475), and removing a chosen head when its round starts is part 2 of #4586.
+Heads in review are not counted yet: the lane's admission step (`AdmitToReviewLane`, below) leaves a chosen head queued until `takeAdmitted()` removes it in its round start's transaction, and nothing calls that step or the take yet (#4475).
 
 The default of 2 is a builder's choice, since the design sets no number: one head in review beside one queued keeps a reviewer busy without letting built work go stale. Today, with heads in review not counted, two queued heads with finished, green CI fill it, while any number of queued heads still waiting for CI do not.
 
@@ -386,7 +386,7 @@ Both outcomes pass the look's number, so a red look that started earlier and wri
 
 Free slots left over go to `Pending` heads whose `pending_since` is at least 30 minutes before `now`, oldest first, so a slow pipeline is not starved. `Failed`, `NoRuns` and `Unread` heads are never taken, whatever their times: a red head keeps an earlier `pending_since`, and a head with no CI run never ages in: it takes the [missed CI start](#a-missed-ci-start) path instead.
 
-**Admitting heads to review.** Built in issue #4523 (part 2 of #4479). `UseCase\AdmitToReviewLane\AdmitToReviewLane` runs one turn of the lane with the caller's number of free review slots and returns the heads it chose; since issue #4594 (part 1 of #4586) it leaves them queued. It reads the heads whose `look_again_at` has come (`ReviewLaneHeads::due(now)`, earliest first), looks at each with `LookAtQueuedHead`, and asks `ReviewAdmission::take()` which to take. No lock is held up to here.
+**Admitting heads to review.** Built in issue #4523 (part 2 of #4479). `UseCase\AdmitToReviewLane\AdmitToReviewLane` runs one turn of the lane with the caller's number of free review slots and returns the heads it chose as `Domain\AdmittedHead` values (the head, the look it was chosen on and the due time the choice wrote); since issue #4594 (part 1 of #4586) it leaves them queued. It reads the heads whose `look_again_at` has come (`ReviewLaneHeads::due(now)`, earliest first), looks at each with `LookAtQueuedHead`, and asks `ReviewAdmission::take()` which to take. No lock is held up to here.
 
 Only when heads were chosen does it ask for the lane lock (Symfony Lock, `AdmitToReviewLane::LANE_LOCK`) without waiting. Held, it calls `chooseAllForReview()` with the turn's `Domain\ReviewLaneChoice`: the chosen heads, in order every other eligible head as a backup, and every pending head that was not chosen.
 
@@ -394,7 +394,13 @@ It reads each candidate again and keeps it only while it is still queued under t
 
 A head a push replaced, a hand-over or a newer look changed is left out of the result, and the next backups that still hold fill the slots it leaves, up to the first choice's count.
 
-Nothing removes a chosen head: it stays queued with its `look_again_at`, so it is due again on the next turn and a round start that is deferred or fails before it commits loses nothing. Removing it in the round start's transaction is part 2 of #4586.
+The choice removes no head: it stays queued with its `look_again_at`, so it is due again on the next turn and a round start that is deferred or fails before it commits loses nothing.
+
+**Taking an admitted head.** Built in issue #4595 (part 2 of #4586). `ReviewLaneHeads::takeAdmitted(AdmittedHead)` deletes the head's row; the caller runs it inside the round start's transaction (`StartedRounds::startOnce()`), so the head leaves the queue only when its round commits. A deferred start, or one that fails before its commit, rolls the delete back and the same entry, with its id and times, is due for the next turn.
+
+The take refuses with `Domain\AdmittedHeadTakenOutsideRoundTransaction`, deleting nothing, unless DBAL counts a transaction and the driver's own connection is PDO and confirms one (`PDO::inTransaction()`): a delete in autocommit would remove the head although its round start fails.
+
+The delete uses the guard of the choice (one home, `eligibility()`): the same id, not handed over, the CI the head was chosen on, and the due time the choice wrote. An admission whose entry a push replaced, a hand-over holds, a newer look found red, or a later turn chose again deletes nothing and returns false, and the caller must not start the round.
 
 Then, in one transaction, the pending heads that were not chosen are postponed, all or none, so a pending backup that fills a slot is never postponed.
 
@@ -432,7 +438,7 @@ The open pull request then gets `CiStartNudges::nudge()` (on GitHub a close and 
 
 **Hand over once.** `handOver(entry, look, at)` sets `handed_over_at` only while it is empty and `looks` still equals the look's number, so a later look that may have seen the run start decides instead. In the same transaction (`atomically()`, which commits only when the hand-over and its record both succeed) it appends `ci_start_handed_over` (project, change, head, `cause`: `nothing_started`, `merged`, `closed-unmerged` or `unread`; [Ledger](ledger.md)).
 
-A record the ledger refuses is logged and rolls the write back, and so does an exception, so the head is never out of the queue without its record and the next look hands it over. A handed-over head leaves `due()` and `waits()`, `takeForReview()` no longer removes it and `chooseAllForReview()` no longer chooses it, also for a turn that read it before. A new head for the change replaces it with empty times.
+A record the ledger refuses is logged and rolls the write back, and so does an exception, so the head is never out of the queue without its record and the next look hands it over. A handed-over head leaves `due()` and `waits()`, `takeForReview()` and `takeAdmitted()` no longer remove it and `chooseAllForReview()` no longer chooses it, also for a turn that read it before. A new head for the change replaces it with empty times.
 
 **Concurrent turns.** The step holds no lock; each write is one conditional statement, and its guard is what keeps two turns apart.
 
@@ -478,6 +484,8 @@ Tests, on SQLite:
 - `tests/Core/Lanes/UseCase/LookAtQueuedHead/ReviewMarkOrderTest.php`: with a clock that never moves, an older red read written after the newer green one keeps the head in the cap, for a re-run that keeps its creation time and run number, a later run start, a re-run with the same start, and two reads that both include a later check.
 - `tests/Core/Lanes/UseCase/AdmitToReviewLane/AdmitToReviewLaneTest.php` (recorded GitHub answers, a controlled clock): a finished head is chosen before an older pending one and stays queued, and is chosen again on the next turn; a head pending for 30 minutes is chosen, stays due and is chosen again, while one pending for 29 minutes stays with a later look-again time; two free slots take a finished and an aged pending head, both stay queued; one left over is postponed; no free slot chooses nothing.
 - Also in `AdmitToReviewLaneTest.php`: with the lane lock held by the test, the chosen head stays queued and due, and the next turn chooses it; a pending backup that fills a stale choice's slot is never postponed and stays due; a postponement forced to fail (a SQLite trigger) puts back the one before it and leaves the chosen head due.
+- Also in `AdmitToReviewLaneTest.php`, through the watcher's `StartedRounds::startOnce()`: a start the gate defers (`testADeferredRoundStartLeavesTheSameHeadDueAndARetryTakesItWithOneStoredRound`) or a round record forced to fail after the take (`testARoundStartThatFailsAfterTheTakeBeforeItCommitsPutsTheSameHeadBackForARetry`, a SQLite trigger) leaves the same entry due and no round; the retry takes it and stores one round. An admission whose CI a newer look found red, whose entry a push replaced, or that a later turn overtook takes nothing.
+- `tests/Core/Lanes/Infrastructure/ReviewLaneLostTransactionTest.php`: the take is refused when PDO ended the transaction DBAL still counts (no round stored, the head still queued), when the driver cannot confirm a transaction (`testTheTakeIsRefusedWhenTheDriverCannotConfirmATransaction`, a native connection that is not PDO), and outside any transaction.
 - `ReviewLaneHeadsTest.php`: `due()` gives only the heads whose time has come, earliest first.
 - `tests/Core/Lanes/UseCase/QueuePushedHead/QueuePushedHeadTest.php`: a pushed head is queued due at the clock's now, a later push replaces it due at its own time, and a head the store cannot write is logged as an error and fails the caller, and `WatchPullRequestsHandlerTest::testTheNextTickQueuesTheLatestHeadAgainAfterTheReviewLaneCouldNotTakeIt` shows the next tick queuing it again.
 - `tests/Core/Watcher/UseCase/WatchPullRequests/WatchPullRequestsHandlerTest.php` (recorded CI, a `MockClock`, through the watcher's tick): a pushed head with pending CI, after one admission turn with one free slot, stays queued with a look-again time 60 seconds on, starts no round and leaves the lane lock free; a later head of the change replaces the queued one; a listing that moved without a new head, or did not change, queues nothing.
