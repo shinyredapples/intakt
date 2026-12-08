@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Budget\Contract\UsageWindow;
+use Intakt\Core\Budget\Domain\ActiveCeiling;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Domain\CeilingOverrides;
 use Override;
@@ -34,10 +35,11 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
     #[Override]
     public function activeFor(Account $account): array
     {
+        $now = $this->clock->now();
         $active = [];
         foreach (UsageWindow::cases() as $window) {
-            $ceiling = $this->latestCeilingOf($account, $window);
-            if (null !== $ceiling) {
+            $ceiling = $this->latestCeilingOf($account, $window, $now);
+            if ($ceiling instanceof ActiveCeiling) {
                 $active[$window->value] = $ceiling;
             }
         }
@@ -46,7 +48,7 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
     }
 
     // The newest row decides even when an older one outlasts it, and the database is asked each time so a long-lived worker sees a write made by another process.
-    private function latestCeilingOf(Account $account, UsageWindow $window): ?float
+    private function latestCeilingOf(Account $account, UsageWindow $window, DateTimeImmutable $now): ?ActiveCeiling
     {
         /** @var list<array{ceiling: float|int|string, until: DateTimeImmutable}> $rows */
         $rows = $this->entities->createQueryBuilder()
@@ -64,6 +66,6 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
             ->getResult();
         $latest = array_first($rows);
 
-        return null !== $latest && $latest['until'] > $this->clock->now() ? (float) $latest['ceiling'] : null;
+        return null !== $latest && $latest['until'] > $now ? new ActiveCeiling((float) $latest['ceiling'], $latest['until']) : null;
     }
 }

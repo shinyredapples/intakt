@@ -16,6 +16,7 @@ use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Budget\Contract\WindowUse;
 use Intakt\Core\Budget\Domain\AccountRoom;
+use Intakt\Core\Budget\Domain\ActiveCeiling;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Domain\NoCeilingOverrides;
@@ -38,6 +39,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 #[CoversClass(OverrideCeilingCommand::class)]
 #[CoversClass(CeilingStartGuard::class)]
 #[UsesClass(OverrideCeilingInput::class)]
+#[UsesClass(ActiveCeiling::class)]
 #[UsesClass(CeilingOverrideRecord::class)]
 #[UsesClass(CeilingOverrideRefused::class)]
 #[UsesClass(DoctrineCeilingOverrides::class)]
@@ -101,6 +103,56 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         yield 'impossible date' => [['until' => '2026-12-32T00:00:00Z'], 'is not a time in the future'];
         yield 'expiry now' => [['until' => '2026-12-08T08:00:00Z'], 'is not a time in the future'];
         yield 'expiry in the past' => [['until' => '2026-12-08T07:59:59Z'], 'is not a time in the future'];
+        yield 'offset minutes past fifty-nine' => [['until' => '2030-01-01T00:00:00+00:99'], 'is not a time in the future'];
+        yield 'offset hours past twenty-three' => [['until' => '2030-01-01T00:00:00+24:00'], 'is not a time in the future'];
+        yield 'leap day of a common year' => [['until' => '2030-02-29T00:00:00Z'], 'is not a time in the future'];
+        yield 'space before the zone' => [['until' => '2030-01-01T00:00:00 Z'], 'is not a time in the future'];
+        yield 'past year 9999 in UTC' => [['until' => '9999-12-31T23:59:59-01:00'], 'is not a time in the future'];
+        yield 'space before the percent' => [['ceiling' => ' 95'], 'is not a ceiling'];
+    }
+
+    public function testTheLastSecondOfYear9999IsAccepted(): void
+    {
+        $this->override(['until' => '9999-12-31T23:59:59Z']);
+
+        $this->command->assertCommandIsSuccessful();
+        self::assertArrayHasKey('five-hour', new DoctrineCeilingOverrides($this->entities, $this->clock)->activeFor(new Account(Provider::ClaudeCode, 'main')));
+    }
+
+    public function testALoweredCeilingReportsTheAccountFreeAtTheOverridesExpiry(): void
+    {
+        $account = new Account(Provider::ClaudeCode, 'main');
+        $this->read($account, 60.0, 10.0);
+        $this->override(['window' => 'five-hour', 'ceiling' => '50', 'until' => '2026-12-08T08:01:00Z']);
+        $guard = $this->guard();
+
+        $held = $guard->roomOf($account);
+        $this->clock->sleep(60);
+
+        self::assertSame(UsageWindow::FiveHour, $held->atCeiling);
+        self::assertEquals(new DateTimeImmutable('2026-12-08T08:01:00Z'), $held->resetsAt);
+        self::assertNull($guard->roomOf($account)->atCeiling);
+    }
+
+    public function testARaisedCeilingStillHoldingReportsTheConfiguredRelease(): void
+    {
+        $account = new Account(Provider::ClaudeCode, 'main');
+        $this->read($account, 10.0, 96.0);
+        $this->override(['window' => 'weekly', 'ceiling' => '95', 'until' => '2026-12-08T08:01:00Z']);
+
+        $room = $this->guard()->roomOf($account);
+
+        self::assertSame(UsageWindow::Weekly, $room->atCeiling);
+        self::assertEquals(new DateTimeImmutable('2026-12-09T08:00:00Z'), $room->resetsAt);
+    }
+
+    public function testAHoldThatEndsBeforeTheOverrideKeepsItsOwnRelease(): void
+    {
+        $account = new Account(Provider::ClaudeCode, 'main');
+        $this->read($account, 60.0, 10.0);
+        $this->override(['window' => 'five-hour', 'ceiling' => '50', 'until' => '2026-12-08T20:00:00Z']);
+
+        self::assertEquals(new DateTimeImmutable('2026-12-08T11:00:00Z'), $this->guard()->roomOf($account)->resetsAt);
     }
 
     public function testAStoredOverrideChangesStartAdmissionUntilTheExactInstantItExpires(): void

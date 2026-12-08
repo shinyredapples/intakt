@@ -32,23 +32,48 @@ final readonly class CeilingStartGuard
     ) {
     }
 
+    // Overrides are asked on every call, not once at construction, so a long-lived worker sees a new override at once and the configured ceilings come back at its exact expiry.
     public function decide(Account $account, int $callsRunning): StartDecision
     {
-        return $this->underOverridesOf($account)->decideUnderOwnCeilings($account, $callsRunning);
+        return $this->under($this->overrides->activeFor($account))->decideUnderOwnCeilings($account, $callsRunning);
     }
 
     // A reading older than the probe interval counts as unknown, and so does an account without a current reading; unlike decide(), an old reading at the ceiling leaves no account out, because an unknown account must stay eligible when no trusted one has room.
     public function roomOf(Account $account): AccountRoom
     {
-        return $this->underOverridesOf($account)->roomUnderOwnCeilings($account);
+        return $this->roomUnder($this->overrides->activeFor($account), $account);
     }
 
-    // Asked on every call, not once at construction, so a long-lived worker sees a new override at once and the configured ceilings come back at its exact expiry.
-    private function underOverridesOf(Account $account): self
+    // A hold that outlasts the first expiry is judged again by what applies after it, so a lowered ceiling reports its own end and a raised one never reports a release the configured ceiling would still refuse.
+    /**
+     * @param array<string, ActiveCeiling> $active
+     */
+    private function roomUnder(array $active, Account $account): AccountRoom
     {
-        $active = $this->overrides->activeFor($account);
+        $room = $this->under($active)->roomUnderOwnCeilings($account);
+        if ([] === $active || !$room->atCeiling instanceof UsageWindow) {
+            return $room;
+        }
 
-        return [] === $active ? $this : new self($this->measured, $this->clock, [...$this->ceilings, ...$active]);
+        $firstEnd = min(array_map(static fn (ActiveCeiling $ceiling): DateTimeImmutable => $ceiling->until, $active));
+        if ($room->resetsAt instanceof DateTimeImmutable && $room->resetsAt <= $firstEnd) {
+            return $room;
+        }
+
+        $after = $this->roomUnder(array_filter($active, static fn (ActiveCeiling $ceiling): bool => $ceiling->until > $firstEnd), $account);
+        if (!$after->atCeiling instanceof UsageWindow) {
+            return new AccountRoom($room->atCeiling, $firstEnd, $room->trusted);
+        }
+
+        return new AccountRoom($after->atCeiling, $after->resetsAt instanceof DateTimeImmutable ? max($firstEnd, $after->resetsAt) : null, $room->trusted);
+    }
+
+    /**
+     * @param array<string, ActiveCeiling> $active
+     */
+    private function under(array $active): self
+    {
+        return [] === $active ? $this : new self($this->measured, $this->clock, [...$this->ceilings, ...array_map(static fn (ActiveCeiling $ceiling): float => $ceiling->ceiling, $active)]);
     }
 
     private function decideUnderOwnCeilings(Account $account, int $callsRunning): StartDecision

@@ -10,6 +10,7 @@ use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\CeilingOverrideRefused;
 use Intakt\Core\Budget\Contract\UsageWindow;
+use Intakt\Core\Budget\Domain\ActiveCeiling;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Infrastructure\DoctrineCeilingOverrides;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -18,10 +19,12 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 
 #[Group('persistence')]
 #[CoversClass(DoctrineCeilingOverrides::class)]
+#[CoversClass(ActiveCeiling::class)]
 #[CoversClass(CeilingOverrideRecord::class)]
 #[CoversClass(CeilingOverrideRefused::class)]
 #[UsesClass(Account::class)]
@@ -37,7 +40,7 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
         $this->place(UsageWindow::Weekly, 95.0, '+1 hour');
         $this->entities->clear();
 
-        self::assertSame(['weekly' => 95.0], $this->overrides->activeFor($this->claude('main')));
+        self::assertSame(['weekly' => 95.0], $this->ceilingsOf($this->claude('main')));
         self::assertSame([], $this->overrides->activeFor($this->claude('spare')));
         self::assertSame([], $this->overrides->activeFor(new Account(Provider::Codex, 'main')));
     }
@@ -47,9 +50,9 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
         $this->place(UsageWindow::FiveHour, 50.0, '+10 minutes');
 
         $this->clock->sleep(599);
-        self::assertSame(['five-hour' => 50.0], $this->overrides->activeFor($this->claude('main')));
+        self::assertSame(['five-hour' => 50.0], $this->ceilingsOf($this->claude('main')));
         $this->clock->sleep(1);
-        self::assertSame([], $this->overrides->activeFor($this->claude('main')));
+        self::assertSame([], $this->ceilingsOf($this->claude('main')));
     }
 
     public function testAShorterReplacementFallsBackToConfigurationWhileTheLongerOverrideWouldStillBeActive(): void
@@ -57,9 +60,9 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
         $this->place(UsageWindow::FiveHour, 95.0, '+2 hours');
         $this->place(UsageWindow::FiveHour, 40.0, '+10 minutes');
 
-        self::assertSame(['five-hour' => 40.0], $this->overrides->activeFor($this->claude('main')));
+        self::assertSame(['five-hour' => 40.0], $this->ceilingsOf($this->claude('main')));
         $this->clock->sleep(600);
-        self::assertSame([], $this->overrides->activeFor($this->claude('main')));
+        self::assertSame([], $this->ceilingsOf($this->claude('main')));
     }
 
     public function testTheTwoWindowsOfOneAccountKeepTheirOwnOverrides(): void
@@ -67,7 +70,27 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
         $this->place(UsageWindow::FiveHour, 95.0, '+1 hour');
         $this->place(UsageWindow::Weekly, 70.0, '+1 hour');
 
-        self::assertSame(['five-hour' => 95.0, 'weekly' => 70.0], $this->overrides->activeFor($this->claude('main')));
+        self::assertSame(['five-hour' => 95.0, 'weekly' => 70.0], $this->ceilingsOf($this->claude('main')));
+    }
+
+    public function testAnActiveOverrideCarriesItsExpiry(): void
+    {
+        $this->place(UsageWindow::Weekly, 70.0, '+1 hour');
+        $this->entities->clear();
+
+        self::assertEquals(new DateTimeImmutable('2026-12-08T09:00:00Z'), $this->overrides->activeFor($this->claude('main'))['weekly']->until);
+    }
+
+    public function testBothWindowsAreJudgedAtOneMomentWhenTheClockCrossesTheirSharedExpiryDuringTheCall(): void
+    {
+        $expiry = new DateTimeImmutable('2026-12-08T08:01:00Z');
+        $clock = self::createStub(ClockInterface::class);
+        $clock->method('now')->willReturnOnConsecutiveCalls($expiry->modify('-1 second'), $expiry);
+        $overrides = new DoctrineCeilingOverrides($this->entities, $clock);
+        $overrides->place(new CeilingOverrideRecord($this->claude('main'), UsageWindow::FiveHour, 50.0, $expiry));
+        $overrides->place(new CeilingOverrideRecord($this->claude('main'), UsageWindow::Weekly, 60.0, $expiry));
+
+        self::assertCount(2, $overrides->activeFor($this->claude('main')));
     }
 
     #[DataProvider('ceilingsThatAreNoPercentOfARange')]
@@ -110,6 +133,14 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
     private function place(UsageWindow $window, float $ceiling, string $until): void
     {
         $this->overrides->place(new CeilingOverrideRecord($this->claude('main'), $window, $ceiling, $this->clock->now()->modify($until)));
+    }
+
+    /**
+     * @return array<string, float>
+     */
+    private function ceilingsOf(Account $account): array
+    {
+        return array_map(static fn (ActiveCeiling $ceiling): float => $ceiling->ceiling, $this->overrides->activeFor($account));
     }
 
     private function claude(string $name): Account

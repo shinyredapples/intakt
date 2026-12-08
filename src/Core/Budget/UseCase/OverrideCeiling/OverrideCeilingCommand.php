@@ -23,6 +23,10 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 final readonly class OverrideCeilingCommand
 {
     private const array FORMATS = ['Y-m-d\TH:i:sP', 'Y-m-d\TH:i:s', 'Y-m-d\TH:iP', 'Y-m-d\TH:i'];
+    // The formats alone would move an offset of +00:99 into the hour, so the text must first have this exact shape.
+    private const string MOMENT = '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?$/D';
+    // Beyond this year the moment has no four-digit UTC form, which the database stores and reads back.
+    private const int LAST_YEAR = 9999;
 
     public function __construct(
         private CeilingOverrides $overrides,
@@ -60,7 +64,7 @@ final readonly class OverrideCeilingCommand
         return new CeilingOverrideRecord(
             $this->accountOf($input->account),
             UsageWindow::tryFrom($input->window) ?? throw CeilingOverrideRefused::window($input->window),
-            is_numeric($input->ceiling) ? (float) $input->ceiling : throw CeilingOverrideRefused::ceiling($input->ceiling),
+            is_numeric($input->ceiling) && trim($input->ceiling) === $input->ceiling ? (float) $input->ceiling : throw CeilingOverrideRefused::ceiling($input->ceiling),
             $this->futureMomentOf($input->until),
         );
     }
@@ -78,17 +82,21 @@ final readonly class OverrideCeilingCommand
 
     private function futureMomentOf(string $text): DateTimeImmutable
     {
-        $moment = $this->momentOf($text);
-        if (!$moment instanceof DateTimeImmutable || $moment <= $this->clock->now()) {
+        $moment = $this->momentOf($text)?->setTimezone(new DateTimeZone('UTC'));
+        if (!$moment instanceof DateTimeImmutable || $moment <= $this->clock->now() || (int) $moment->format('Y') > self::LAST_YEAR) {
             throw CeilingOverrideRefused::expiry($text);
         }
 
-        return $moment->setTimezone(new DateTimeZone('UTC'));
+        return $moment;
     }
 
     // A moment without an offset counts as UTC, and one the calendar would roll over (a 31st of June) is refused instead of moved.
     private function momentOf(string $text): ?DateTimeImmutable
     {
+        if (1 !== preg_match(self::MOMENT, $text)) {
+            return null;
+        }
+
         foreach (self::FORMATS as $format) {
             $moment = DateTimeImmutable::createFromFormat('!'.$format, $text, new DateTimeZone('UTC'));
             $problems = DateTimeImmutable::getLastErrors();

@@ -10,9 +10,9 @@ interface CeilingOverrides
 {
     public function place(CeilingOverrideRecord $override): void;
 
-    // Only a window whose newest override has not expired appears, so the caller falls back to configuration for the rest.
+    // Only a window whose newest override has not expired appears, so the caller falls back to configuration for the rest; every window is judged at one moment, so one call never mixes two instants.
     /**
-     * @return array<string, float>
+     * @return array<string, ActiveCeiling>
      */
     public function activeFor(Account $account): array;
 }

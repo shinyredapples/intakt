@@ -15,6 +15,9 @@ final readonly class NoCeilingOverrides implements CeilingOverrides
     {
     }
 
+    /**
+     * @return array<string, ActiveCeiling>
+     */
     #[Override]
     public function activeFor(Account $account): array
     {
