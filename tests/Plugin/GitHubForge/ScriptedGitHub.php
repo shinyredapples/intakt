@@ -187,18 +187,6 @@ final class ScriptedGitHub
         return new MockResponse(json_encode(str_contains($url, 'page=1') ? $this->comments : [], JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }
 
-    /**
-     * @param array<string, mixed> $pull
-     */
-    private function pullRead(array $pull): ResponseInterface
-    {
-        if ($this->duringPullRead instanceof Closure) {
-            ($this->duringPullRead)();
-        }
-
-        return new MockResponse(json_encode($pull, JSON_THROW_ON_ERROR), ['http_code' => 200]);
-    }
-
     private function pulls(string $url): ResponseInterface
     {
         return match (true) {
@@ -219,6 +207,18 @@ final class ScriptedGitHub
         $page = max(1, (int) ($query['page'] ?? 1));
 
         return array_slice($this->openPulls, ($page - 1) * $size, $size);
+    }
+
+    /**
+     * @param array<string, mixed> $pull
+     */
+    private function pullRead(array $pull): ResponseInterface
+    {
+        if ($this->duringPullRead instanceof Closure) {
+            ($this->duringPullRead)();
+        }
+
+        return new MockResponse(json_encode($pull, JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }
 
     /**
