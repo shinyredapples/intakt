@@ -15,7 +15,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
-#[AsCommand(name: 'intakt:pause', description: 'Pause the whole install until a time: no model call and no build starts, running jobs finish and approved heads still merge')]
+#[AsCommand(name: 'intakt:pause', description: 'Pause the whole install until a time: free build slots take no task and the start decision refuses new model calls, while approved heads still merge')]
 final readonly class PauseCommand
 {
     public function __construct(
@@ -49,7 +49,7 @@ final readonly class PauseCommand
         }
 
         $this->holds->place(SharedHold::Pause, $end);
-        $io->success(sprintf('Paused until %s UTC: no model call and no build starts, running jobs finish and approved heads still merge. intakt:resume ends it early.', $end->format('Y-m-d H:i:s')));
+        $io->success(sprintf('Paused until %s UTC: free build slots take no task and the start decision refuses new model calls, while approved heads still merge. intakt:resume ends it early.', $end->format('Y-m-d H:i:s')));
 
         return Command::SUCCESS;
     }

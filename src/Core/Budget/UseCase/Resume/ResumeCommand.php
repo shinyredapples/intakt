@@ -10,7 +10,7 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
-#[AsCommand(name: 'intakt:resume', description: 'End the owner\'s pause early, so model calls and builds start again')]
+#[AsCommand(name: 'intakt:resume', description: 'End the owner\'s pause before its end, so free build slots take tasks again')]
 final readonly class ResumeCommand
 {
     public function __construct(
@@ -22,7 +22,7 @@ final readonly class ResumeCommand
     public function __invoke(SymfonyStyle $io): int
     {
         if ($this->holds->lift(SharedHold::Pause)) {
-            $io->success('Resumed: the owner\'s pause is lifted, so model calls and builds start again.');
+            $io->success('Resumed: the owner\'s pause is lifted, so free build slots take tasks and model calls may start again.');
 
             return Command::SUCCESS;
         }
