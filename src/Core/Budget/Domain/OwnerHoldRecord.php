@@ -11,16 +11,16 @@ use Intakt\Core\Budget\Contract\SharedHold;
 // One row per kind, because the owner moves or lifts a hold of their own instead of appending a new one; `OwnerHolds` writes it with plain statements.
 #[ORM\Entity]
 #[ORM\Table(name: 'budget_owner_hold')]
-final class OwnerHoldRecord
+final readonly class OwnerHoldRecord
 {
     public function __construct(
         #[ORM\Id]
         #[ORM\Column(length: 16, enumType: SharedHold::class)]
-        public readonly SharedHold $hold,
+        public SharedHold $hold,
         #[ORM\Column(type: 'utc_datetime_immutable')]
-        public readonly DateTimeImmutable $until,
+        public DateTimeImmutable $until,
         #[ORM\Column(type: 'utc_datetime_immutable')]
-        public readonly DateTimeImmutable $placedAt,
+        public DateTimeImmutable $placedAt,
     ) {
     }
 }
