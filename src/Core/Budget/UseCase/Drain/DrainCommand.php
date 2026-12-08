@@ -15,7 +15,6 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
-use Throwable;
 
 #[AsCommand(name: 'intakt:drain', description: 'Start no new build; with --wait, wait until idle, run the command after -- and undrain')]
 final readonly class DrainCommand

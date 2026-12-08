@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Budget\Contract;
 
-use InvalidArgumentException;
 use Intakt\Core\Platform\Contract\ReportableFailure;
+use InvalidArgumentException;
 
 // The owner types both values, so a percent outside the scale or an expiry that has passed fails loudly instead of ending a limit at once or never.
 final class CeilingOverrideRefused extends InvalidArgumentException implements ReportableFailure

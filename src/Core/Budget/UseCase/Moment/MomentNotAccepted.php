@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Budget\UseCase\Moment;
 
-use InvalidArgumentException;
 use Intakt\Core\Platform\Contract\ReportableFailure;
+use InvalidArgumentException;
 
 final class MomentNotAccepted extends InvalidArgumentException implements ReportableFailure
 {

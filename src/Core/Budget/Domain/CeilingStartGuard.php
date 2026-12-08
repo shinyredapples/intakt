@@ -38,6 +38,12 @@ final readonly class CeilingStartGuard
         return $this->withOverridesOf($account)->decideWithin($account, $callsRunning);
     }
 
+    // A reading older than the probe interval counts as unknown, and so does an account without a current reading; unlike decide(), an old reading at the ceiling leaves no account out, because an unknown account must stay eligible when no trusted one has room.
+    public function roomOf(Account $account): AccountRoom
+    {
+        return $this->withOverridesOf($account)->roomWithin($account);
+    }
+
     private function decideWithin(Account $account, int $callsRunning): StartDecision
     {
         $uses = $this->currentUsesOf($account);
@@ -50,12 +56,6 @@ final readonly class CeilingStartGuard
             $this->reachesCeiling($uses, self::PARALLEL_MARGIN) => StartDecision::NoMarginForParallelStart,
             default => StartDecision::Start,
         };
-    }
-
-    // A reading older than the probe interval counts as unknown, and so does an account without a current reading; unlike decide(), an old reading at the ceiling leaves no account out, because an unknown account must stay eligible when no trusted one has room.
-    public function roomOf(Account $account): AccountRoom
-    {
-        return $this->withOverridesOf($account)->roomWithin($account);
     }
 
     private function roomWithin(Account $account): AccountRoom
