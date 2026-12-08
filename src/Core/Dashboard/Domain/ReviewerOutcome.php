@@ -115,7 +115,7 @@ final readonly class ReviewerOutcome
     // Only for the answer it came with, so a reviewer that failed or was stopped after an answer shows no proof of it.
     public function proofInWords(): ?string
     {
-        return ReviewerProgress::Answered === $this->progressOf($this) ? $this->proof?->inWords() : null;
+        return ReviewerProgress::Answered === $this->progressOf($this) ? $this->proofOf($this)?->inWords() : null;
     }
 
     public function failed(string $failure): self
@@ -149,5 +149,11 @@ final readonly class ReviewerOutcome
     private function progressOf(self $reviewer): ReviewerProgress
     {
         return $reviewer->progress;
+    }
+
+    // Through a reviewer for the same reason as progressOf(): PHPStan keeps the constructor's null for `$this->proof` although provedBy() sets it.
+    private function proofOf(self $reviewer): ?ApprovalProof
+    {
+        return $reviewer->proof;
     }
 }

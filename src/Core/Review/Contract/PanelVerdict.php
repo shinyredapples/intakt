@@ -12,7 +12,7 @@ final readonly class PanelVerdict
         public Tier $tier,
         public Verdict $verdict,
         public ReviewLane $lane = ReviewLane::Code,
-        // Null when no check counted the verdict, or for a verdict recorded before proofs were.
+        // Null when no check counted the verdict, because a reviewer with its own file tools proves nothing a check could name.
         public ?ApprovalProof $proof = null,
     ) {
     }

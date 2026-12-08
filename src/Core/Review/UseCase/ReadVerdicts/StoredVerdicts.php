@@ -24,10 +24,11 @@ final readonly class StoredVerdicts
     }
 
     /**
-     * @param array<string, ApprovalProof> $proofs by reviewer id, from the ledger, because a stored verdict holds the reviewer's answer and no proof
+     * @param array<string, ApprovalProof> $proofs
      *
      * @return list<PanelVerdict>
      */
+    // The proofs come by reviewer id from the ledger, because a stored verdict holds the reviewer's answer and no proof.
     public function of(ReviewRound $round, array $proofs = []): array
     {
         $verdicts = [];

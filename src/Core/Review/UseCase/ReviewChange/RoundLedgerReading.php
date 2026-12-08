@@ -84,23 +84,13 @@ final readonly class RoundLedgerReading implements RoundCosts
      */
     public function proofsOf(string $roundId): array
     {
-        $proofs = [];
+        $verdicts = array_filter(
+            array_map(fn (RecordedEvent $recorded): ?VerdictReceived => $this->payloads->of($recorded, VerdictReceived::class), iterator_to_array($this->ledger->readOfKindsMentioning(new Mentions($roundId), LedgerEventKind::VerdictReceived), false)),
+            static fn (?VerdictReceived $verdict): bool => $roundId === $verdict?->round,
+        );
+        $latest = array_reduce($verdicts, static fn (array $proofs, ?VerdictReceived $verdict): array => [...$proofs, (string) $verdict?->reviewer => $verdict?->proof], []);
 
-        foreach ($this->ledger->readOfKindsMentioning(new Mentions($roundId), LedgerEventKind::VerdictReceived) as $recorded) {
-            $verdict = $this->payloads->of($recorded, VerdictReceived::class);
-
-            if (null === $verdict || $roundId !== $verdict->round) {
-                continue;
-            }
-
-            unset($proofs[$verdict->reviewer]);
-
-            if ($verdict->proof instanceof ApprovalProof) {
-                $proofs[$verdict->reviewer] = $verdict->proof;
-            }
-        }
-
-        return $proofs;
+        return array_filter($latest, static fn (?ApprovalProof $proof): bool => $proof instanceof ApprovalProof);
     }
 
     // Null for a round whose start was recorded before the quorum was, so its outcome cannot be decided.

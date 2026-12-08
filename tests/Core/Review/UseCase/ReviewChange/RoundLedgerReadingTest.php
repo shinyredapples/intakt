@@ -12,6 +12,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\JudgeDone;
@@ -398,6 +399,30 @@ final class RoundLedgerReadingTest extends KernelTestCase
         $this->recordReviewerRow(LedgerEventKind::VerdictReceived, 'r1', ['decision' => 'approve', 'findings' => 0, 'mode' => 'live']);
 
         self::assertSame(3000, $this->millisecondsOf('r1'));
+    }
+
+    public function testEachReviewerOfARoundGetsTheProofOfItsOwnVerdict(): void
+    {
+        $this->recordReviewerRow(LedgerEventKind::VerdictReceived, 'r1', ['decision' => 'approve', 'findings' => 0, 'mode' => 'live', 'proof' => 'checkout-read']);
+        $this->recordReviewerRow(LedgerEventKind::VerdictReceived, 'r2', ['decision' => 'approve', 'findings' => 0, 'mode' => 'live', 'proof' => 'change-cited']);
+        $this->recordReviewerRow(LedgerEventKind::VerdictReceived, 'r3', ['decision' => 'approve', 'findings' => 0, 'mode' => 'live']);
+
+        self::assertSame(['r1' => ApprovalProof::CheckoutRead, 'r2' => ApprovalProof::ChangeCited], $this->reading()->proofsOf(self::ROUND));
+    }
+
+    public function testTheLatestVerdictOfAReviewerDecidesItsProof(): void
+    {
+        $this->recordReviewerRow(LedgerEventKind::VerdictReceived, 'r1', ['decision' => 'approve', 'findings' => 0, 'mode' => 'live', 'proof' => 'checkout-read']);
+        $this->recordReviewerRow(LedgerEventKind::VerdictReceived, 'r1', ['decision' => 'approve', 'findings' => 0, 'mode' => 'live']);
+
+        self::assertSame([], $this->reading()->proofsOf(self::ROUND));
+    }
+
+    public function testAVerdictOfAnotherRoundGivesTheReviewerNoProof(): void
+    {
+        $this->recordReviewerRow(LedgerEventKind::VerdictReceived, 'r1', ['round' => self::OTHER_ROUND, 'decision' => 'approve', 'findings' => 0, 'mode' => 'live', 'proof' => 'checkout-read']);
+
+        self::assertSame([], $this->reading()->proofsOf(self::ROUND));
     }
 
     public function testAReviewerThatEndedBlockedHasADurationFromItsStartToItsBlockedRow(): void

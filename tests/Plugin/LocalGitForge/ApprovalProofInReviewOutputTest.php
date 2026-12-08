@@ -99,11 +99,9 @@ final class ApprovalProofInReviewOutputTest extends KernelTestCase
 
     public function testTheSchemaRefusesAProofCodeItDoesNotName(): void
     {
-        $document = json_decode($this->report()->asJson($this->reviewWith(ApprovalProof::CheckoutRead, null)), flags: JSON_THROW_ON_ERROR);
-        self::assertIsObject($document);
-        self::assertIsArray($document->verdicts);
-        self::assertIsObject($document->verdicts[0]);
-        $document->verdicts[0]->proof = 'the model said so';
+        /** @var array{verdicts: list<array<string, mixed>>} $document */
+        $document = json_decode($this->report()->asJson($this->reviewWith(ApprovalProof::CheckoutRead, null)), true, flags: JSON_THROW_ON_ERROR);
+        $document['verdicts'][0]['proof'] = 'the model said so';
 
         self::assertNotSame([], $this->schemaErrors(json_encode($document, JSON_THROW_ON_ERROR)));
     }
@@ -146,13 +144,13 @@ final class ApprovalProofInReviewOutputTest extends KernelTestCase
      */
     private function proofsInJson(ChangeReview $review): array
     {
-        /** @var array{verdicts: list<array<string, mixed>>} $document */
+        /** @var array{verdicts: list<array{tier: string, proof?: string}>} $document */
         $document = json_decode($this->report()->asJson($review), true, flags: JSON_THROW_ON_ERROR);
         $proofs = [];
 
         foreach ($document['verdicts'] as $verdict) {
             if (array_key_exists('proof', $verdict)) {
-                $proofs[(string) $verdict['tier']] = (string) $verdict['proof'];
+                $proofs[$verdict['tier']] = $verdict['proof'];
             }
         }
 
