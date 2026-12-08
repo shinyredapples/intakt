@@ -27,7 +27,7 @@ use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
 use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\RecordingCommandBus;
 use Intakt\Tests\Support\KernelTestCase;
 use PDO;
-use PgSql\Connection as PgSqlConnection;
+use PgSql\Connection;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -125,7 +125,8 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
         yield 'PDO' => ['pdo'];
 
         // Because every PostgreSQL URL maps to pdo_pgsql and a skipped row fails the tests gate, the native row is listed only where it can run.
-        if (extension_loaded('pgsql') && str_starts_with((string) ($_SERVER['DATABASE_URL'] ?? ''), 'postgres')) {
+        $url = $_SERVER['DATABASE_URL'] ?? '';
+        if (extension_loaded('pgsql') && is_string($url) && str_starts_with($url, 'postgres')) {
             yield 'native PostgreSQL' => ['pgsql'];
         }
     }
@@ -133,15 +134,7 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
     #[DataProvider('drivers')]
     public function testARollbackBehindTheConnectionWrapperRefusesTheTakeAndARoundTransactionTakesTheHeadLater(string $driver): void
     {
-        $container = self::getContainer();
-        EmptyDatabase::in($container);
-        $manager = $container->get(EntityManagerInterface::class);
-        new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
-        if ('pgsql' === $driver) {
-            $wrapper = $manager->getConnection();
-            $manager = new EntityManager(DriverManager::getConnection(['driver' => 'pgsql', ...array_diff_key($wrapper->getParams(), ['driver' => true, 'driverClass' => true])], $wrapper->getConfiguration()), $manager->getConfiguration());
-        }
-
+        $manager = $this->emptyManagerOn($driver);
         $clock = new MockClock('2026-12-06 10:00:00 UTC');
         $heads = new ReviewLaneHeads($manager);
         $change = RecordedForge::change('7', 'b', '2026-12-06T09:00:00Z');
@@ -156,18 +149,14 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
         $native = $manager->getConnection()->getNativeConnection();
         self::assertSame($driver, match (true) {
             $native instanceof PDO => 'pdo',
-            $native instanceof PgSqlConnection => 'pgsql',
-            default => $native::class,
+            $native instanceof Connection => 'pgsql',
+            default => get_debug_type($native),
         });
 
         $refused = null;
         try {
             $rounds->startOnce('demo', $change, static function () use ($native, $heads, $admitted): QueuedRound {
-                if ($native instanceof PDO) {
-                    $native->rollBack();
-                } elseif ($native instanceof PgSqlConnection) {
-                    pg_query($native, 'ROLLBACK');
-                }
+                self::rollBackBehindTheWrapper($native);
 
                 return $heads->takeAdmitted($admitted) ? RecordingCommandBus::queued(1) : throw new RuntimeException('Admission was refused.');
             });
@@ -183,5 +172,32 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
 
         self::assertNull($heads->queued('demo', $change->id));
         self::assertSame(1, $manager->getRepository(StartedRound::class)->count([]));
+    }
+
+    private function emptyManagerOn(string $driver): EntityManagerInterface
+    {
+        $container = self::getContainer();
+        EmptyDatabase::in($container);
+        $manager = $container->get(EntityManagerInterface::class);
+        new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
+        if ('pgsql' !== $driver) {
+            return $manager;
+        }
+
+        $wrapper = $manager->getConnection();
+        $parameters = $wrapper->getParams();
+        $parameters['driver'] = 'pgsql';
+        unset($parameters['driverClass']);
+
+        return new EntityManager(DriverManager::getConnection($parameters, $wrapper->getConfiguration()), $manager->getConfiguration());
+    }
+
+    private static function rollBackBehindTheWrapper(mixed $native): void
+    {
+        match (true) {
+            $native instanceof PDO => $native->rollBack(),
+            $native instanceof Connection => pg_query($native, 'ROLLBACK'),
+            default => self::fail('No way to roll back '.get_debug_type($native).' behind the wrapper.'),
+        };
     }
 }
