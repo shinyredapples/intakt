@@ -8,12 +8,12 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // Excluded because the PHPStan rule intakt.flagParameter accepts the boolean `fallback` only as data a readonly value object marked #[Exclude] stores.
 #[Exclude]
-final readonly class JudgeDone
+final readonly class VerdictStepDone
 {
     /**
-     * @param list<JudgeDoneFinding>  $findings
-     * @param list<DroppedFinding>    $dropped
-     * @param array<string, Decision> $votes
+     * @param list<VerdictStepDoneFinding> $findings
+     * @param list<DroppedFinding>         $dropped
+     * @param array<string, Decision>      $votes
      */
     public function __construct(
         public string $round,
@@ -22,13 +22,13 @@ final readonly class JudgeDone
         public array $findings,
         // Empty by default, because a judge_done row written before drop reasons were recorded holds no dropped findings.
         public array $dropped = [],
-        // Empty by default, because a judge_done row written before the judge named causes links no findings.
+        // Empty by default, because a judge_done row written before the verdict step named causes links no findings.
         public SameCause $sameCause = new SameCause(),
         // Each reviewer's vote as the quorum counts it, by reviewer id, so the console, the loop and the review page decide one outcome; empty by default, because a judge_done row written before votes were counted holds none.
         public array $votes = [],
         // Each P1 finding's key by finding id, null for one that gets none, so a later round can tell the same finding on unchanged files; empty by default, because a judge_done row written before keys were recorded holds none.
         public P1Keys $p1Keys = new P1Keys(),
-        // True when the fallback for an answer that cannot be read stood in for the judge (it acts on every P1 and P2 and marks no P3), so the dashboard counts no fallback's marks as the judge's calls; null on a row written before it was recorded.
+        // True when the fallback for an answer that cannot be read stood in for the verdict step (it acts on every P1 and P2 and marks no P3), so the dashboard counts no fallback's marks as the verdict step's calls; null on a row written before it was recorded.
         public ?bool $fallback = null,
         // The model path by default, because before plain code ended the step every judge_done row with findings came from a model call.
         public VerdictPath $path = VerdictPath::Model,

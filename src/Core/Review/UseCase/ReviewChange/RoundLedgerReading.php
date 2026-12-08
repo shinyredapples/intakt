@@ -17,7 +17,6 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\DroppedFinding;
-use Intakt\Core\Review\Contract\JudgeDone;
 use Intakt\Core\Review\Contract\ModelNames;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReviewerBlocked;
@@ -30,6 +29,7 @@ use Intakt\Core\Review\Contract\RoundCostList;
 use Intakt\Core\Review\Contract\RoundCosts;
 use Intakt\Core\Review\Contract\RoundTokens;
 use Intakt\Core\Review\Contract\VerdictReceived;
+use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenUsageRow;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageSettled;
@@ -47,10 +47,10 @@ final readonly class RoundLedgerReading implements RoundCosts
     }
 
     // Null until the judge has answered; the act list is built from the whole record, because its act ids, cause links and notes belong together.
-    public function judgeDoneOf(string $roundId): ?JudgeDone
+    public function judgeDoneOf(string $roundId): ?VerdictStepDone
     {
         foreach ($this->ledger->readOfKind(LedgerEventKind::JudgeDone) as $recorded) {
-            $judged = $this->payloads->of($recorded, JudgeDone::class);
+            $judged = $this->payloads->of($recorded, VerdictStepDone::class);
 
             if ($roundId === $judged?->round) {
                 return $judged;

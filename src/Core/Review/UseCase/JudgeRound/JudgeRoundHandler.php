@@ -7,15 +7,15 @@ namespace Intakt\Core\Review\UseCase\JudgeRound;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Platform\Contract\Redactor;
+use Intakt\Core\Review\Contract\DecidedFinding;
+use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\Finding;
-use Intakt\Core\Review\Contract\JudgedFinding;
-use Intakt\Core\Review\Contract\JudgedFindings;
-use Intakt\Core\Review\Contract\Judgement;
-use Intakt\Core\Review\Contract\JudgeRequest;
-use Intakt\Core\Review\Contract\RoundJudged;
+use Intakt\Core\Review\Contract\RoundDecided;
 use Intakt\Core\Review\Contract\SameCause;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Core\Review\Domain\CausesInOneHunk;
 use Intakt\Core\Review\Domain\NearestChangedLines;
 use Intakt\Core\Review\Domain\QuotesInChange;
@@ -52,10 +52,10 @@ final readonly class JudgeRoundHandler
 
         [$findings, $dropped] = $this->sortedByQuotes($round, $this->rounds->findingsOf($round));
         $judgement = new CausesInOneHunk()->checked($this->judgementOf($round, $findings), $findings, $this->rounds->hunksOf($round));
-        $judged = JudgedFindings::of($judgement, $findings, $dropped);
+        $judged = DecidedFindings::of($judgement, $findings, $dropped);
         // Hashed before the round is announced judged, because a listener removes the checkout; the announcement only after a committed judge transition, because a listener drops what an unjudged round still needs, such as its kept snapshot.
         if ($this->rounds->record($round, $judged, $this->rejected->ofJudgement($round, $judgement, $judged))) {
-            $this->events->dispatch(new RoundJudged($command->roundId, $round->checkoutRoot()));
+            $this->events->dispatch(new RoundDecided($command->roundId, $round->checkoutRoot()));
         }
     }
 
@@ -98,11 +98,11 @@ final readonly class JudgeRoundHandler
     /**
      * @param list<Finding> $findings
      */
-    private function judgementOf(ReviewRound $round, array $findings): Judgement
+    private function judgementOf(ReviewRound $round, array $findings): VerdictStepCall
     {
         // Nothing to mark, so the model is not paid for an empty answer.
         if ([] === $findings) {
-            return Judgement::agreed([], new SameCause());
+            return VerdictStepCall::agreed([], new SameCause());
         }
 
         $verdicts = $this->everyVerdictOf($round);
@@ -110,13 +110,13 @@ final readonly class JudgeRoundHandler
 
         // Plain code ends the step when the reviewers agree, because the model would have nothing to sort (decision D4 of #4031).
         if ($agree->agree($verdicts, $this->rounds->changeOf($round))) {
-            return Judgement::agreed($findings, $agree->sameCauses($findings));
+            return VerdictStepCall::agreed($findings, $agree->sameCauses($findings));
         }
 
         // A blocking finding every reviewer raised is act without the model, so a P3 or an unshared finding that still needs a mark is all the model is asked about.
         $shared = $agree->sharedBlocking($verdicts, $findings);
         $toMark = array_values(array_filter($findings, static fn (Finding $finding): bool => !in_array($finding, $shared, true)));
-        $inPlainCode = Judgement::agreed($shared, $agree->sameCauses($shared));
+        $inPlainCode = VerdictStepCall::agreed($shared, $agree->sameCauses($shared));
 
         if ([] === $toMark) {
             return $inPlainCode;
@@ -141,10 +141,10 @@ final readonly class JudgeRoundHandler
     /**
      * @param non-empty-list<Finding> $findings
      */
-    private function judged(ReviewRound $round, array $findings): Judgement
+    private function judged(ReviewRound $round, array $findings): VerdictStepCall
     {
         try {
-            return $this->vendor->judge($round->project(), new JudgeRequest($round->task(), $findings, $round->id(), new Paths(...$this->rounds->filesOf($round))));
+            return $this->vendor->judge($round->project(), new VerdictStepRequest($round->task(), $findings, $round->id(), new Paths(...$this->rounds->filesOf($round))));
         } catch (ProviderRateLimited $limited) {
             throw JudgeLimited::after($limited->retryAfterSeconds);
         } catch (VendorAccountBusy|ProviderFailedTransiently) {
@@ -159,17 +159,17 @@ final readonly class JudgeRoundHandler
     /**
      * @param non-empty-list<Finding> $asked
      *
-     * @return list<JudgedFinding>
+     * @return list<DecidedFinding>
      */
-    private function marksAbout(array $asked, Judgement $judgement): array
+    private function marksAbout(array $asked, VerdictStepCall $judgement): array
     {
         $ids = array_map(static fn (Finding $finding): string => $finding->id, $asked);
-        $marks = array_filter($judgement->marks, static fn (JudgedFinding $judged): bool => in_array($judged->id, $ids, true));
+        $marks = array_filter($judgement->marks, static fn (DecidedFinding $judged): bool => in_array($judged->id, $ids, true));
 
         return array_values(array_map(
-            static fn (JudgedFinding $judged): JudgedFinding => null === $judged->same_cause_as || in_array($judged->same_cause_as, $ids, true)
+            static fn (DecidedFinding $judged): DecidedFinding => null === $judged->same_cause_as || in_array($judged->same_cause_as, $ids, true)
                 ? $judged
-                : new JudgedFinding($judged->id, $judged->mark, note: $judged->note),
+                : new DecidedFinding($judged->id, $judged->mark, note: $judged->note),
             $marks,
         ));
     }
