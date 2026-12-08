@@ -417,20 +417,21 @@ final readonly class SymfonyAiVendor implements Vendor
     // Decided here in plain code, because a reviewer that never saw the change can still answer approve; per call, because a subscription CLI in the app's own process reads the change only through the review server this call gave it.
     private function readOrRefused(TierRoutedPlatform $platform, Verdict $verdict): Verdict
     {
-        $access = $platform->options[ReviewServerAccess::OPTION] ?? null;
+        $ownTools = $platform->answering->provider->readsTheCheckout();
 
-        // A dissent that could converge is proved as an approval would be and never refused: a reviewer reading the checkout through its own tools has read it, a subscription CLI only through this call's review server.
-        if ($verdict->mayConverge()) {
-            $read = $platform->answering->provider->readsTheCheckout() || ($access instanceof ReviewServerAccess && $this->readInThisCall($access, ...$platform->rounds()));
-
-            return $read ? $verdict->provedBy(ApprovalProof::CheckoutRead) : $verdict;
-        }
-
-        if (!$verdict->mayCountAsApproval() || $platform->answering->provider->readsTheCheckout()) {
+        // A dissent that could converge is proved as an approval would be, never refused: a reviewer reading through its own tools has read the checkout, a subscription CLI only through this call's review server.
+        if (!$verdict->mayConverge() && (!$verdict->mayCountAsApproval() || $ownTools)) {
             return $verdict;
         }
 
-        return $access instanceof ReviewServerAccess && $this->readInThisCall($access, ...$platform->rounds()) ? $verdict->provedBy(ApprovalProof::CheckoutRead) : Verdict::unreadApproval();
+        return $verdict->countedAsRead($ownTools || $this->readHere($platform), ApprovalProof::CheckoutRead, Verdict::unreadApproval());
+    }
+
+    private function readHere(TierRoutedPlatform $platform): bool
+    {
+        $access = $platform->options[ReviewServerAccess::OPTION] ?? null;
+
+        return $access instanceof ReviewServerAccess && $this->readInThisCall($access, ...$platform->rounds());
     }
 
     // The call must show a read in its own events, because being given the server does not make the CLI use it.

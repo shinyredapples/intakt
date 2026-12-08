@@ -18,7 +18,6 @@ use Intakt\Core\Outage\Contract\StepInterrupted;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\CatchUpOwed;
 use Intakt\Core\Review\Contract\DecidedFindings;
-use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\EscalationReviewFailed;
 use Intakt\Core\Review\Contract\EscalationVerdictKept;
 use Intakt\Core\Review\Contract\EscalationVerdictReused;

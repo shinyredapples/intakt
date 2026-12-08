@@ -38,7 +38,7 @@ final readonly class Verdict
         private ?ApprovalProof $proof = null,
         // Set when the review's input was cut, so a dissent that could converge gets no proof and never stands in for an approval; ignored like the proof.
         #[Ignore]
-        private bool $inputCut = false,
+        private ReviewInput $input = ReviewInput::Whole,
     ) {
     }
 
@@ -53,12 +53,22 @@ final readonly class Verdict
     // Refused for a dissent whose input was cut, because the split counts a proven dissent as an approval and a cut input must never approve.
     public function provedBy(ApprovalProof $proof): self
     {
-        return $this->inputCut ? $this : clone ($this, ['proof' => $proof]);
+        return ReviewInput::Cut === $this->input ? $this : clone ($this, ['proof' => $proof]);
     }
 
     public function withInputCut(): self
     {
-        return clone ($this, ['inputCut' => true]);
+        return clone ($this, ['input' => ReviewInput::Cut]);
+    }
+
+    // Proved when the review read the change; otherwise a dissent that could converge stays the reviewer's changes without a proof, and an approval becomes the refusal given.
+    public function countedAsRead(bool $read, ApprovalProof $proof, self $refusal): self
+    {
+        if ($read) {
+            return $this->provedBy($proof);
+        }
+
+        return $this->mayConverge() ? $this : $refusal;
     }
 
     // A changes verdict of only untagged P2 and P3 findings with a P2 among them, which a split vote can count as approval from the second reviewed head (docs/design/05-architecture/07-reviews.md#review-convergence), so it must meet an approval's guards to carry a proof; like mayCountAsApproval(), only on a fresh verdict.

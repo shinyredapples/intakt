@@ -126,6 +126,7 @@ final readonly class JudgedRounds
         $counted = new CountedVote($this->findings->reportedIn($round), $shown, $judged);
         $votes = [];
         $codeVerdicts = [];
+        $proofs = $this->judgedRounds->proofsOf($round->id()->toRfc4122());
 
         foreach ($round->reviewers() as $reviewer) {
             $verdict = $this->verdicts->ofReviewer($reviewer);
@@ -135,11 +136,13 @@ final readonly class JudgedRounds
             }
 
             if (ReviewLane::Code === ReviewLane::ofRole($reviewer->roleName())) {
-                $codeVerdicts[$reviewer->id()->toRfc4122()] = $verdict;
+                // With the proof the ledger recorded, because a stored verdict reads back without one and the split counts only a proven dissent.
+                $proof = $proofs[$reviewer->id()->toRfc4122()] ?? null;
+                $codeVerdicts[$reviewer->id()->toRfc4122()] = $verdict instanceof Verdict && null !== $proof ? $verdict->provedBy($proof) : $verdict;
             }
         }
 
-        return new CountedVotes($votes)->withSplitApproval($this->rounds->reviewedHeadPosition($round, $this->codeReviewerVoted(...)), $codeVerdicts, $judged->actList, array_keys($this->judgedRounds->proofsOf($round->id()->toRfc4122())));
+        return new CountedVotes($votes)->withSplitApproval($this->rounds->reviewedHeadPosition($round, $this->codeReviewerVoted(...)), $codeVerdicts, $judged->actList);
     }
 
     // A counted vote of a Code reviewer that is not blocked, because a head on which every Code reviewer failed or was blocked was never reviewed; none for a round judged before votes were counted, so such a round gives no reviewed head and the split comes no earlier.
