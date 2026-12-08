@@ -50,13 +50,15 @@ For the probe it also covers `/run`, and `/var/run` when that is a folder of its
 
 The package cache (`COMPOSER_CACHE_DIR`) is bound back for the install only, read-only and with `COMPOSER_CACHE_READ_ONLY=1`, so the commit's Composer plugins cannot change packages that later installs reuse.
 
-When the cache folder does not exist, the install does not get `COMPOSER_CACHE_DIR`, so Composer uses the scratch home's cache, which goes with the run, and no plugin can create the shared cache at that path; the sandbox never creates it. The probe gets no cache and no `COMPOSER_CACHE_DIR`: the folder is covered like the other folders.
+When the cache folder does not exist, the install does not get `COMPOSER_CACHE_DIR`, so Composer uses the scratch home's cache, which goes with the run, and the sandbox never creates the shared cache. The probe gets no cache and no `COMPOSER_CACHE_DIR`: the folder is covered like the other folders.
 
 Its `mount` calls run with `LIBMOUNT_FORCE_MOUNT2=always`, so they use `mount(2)`: CI's seccomp profile allows that call but refuses the descriptor-based ones (`fsopen`, `open_tree`, `move_mount`) without `CAP_SYS_ADMIN`, and `mount` from util-linux 2.39 on prefers those.
 
 Last, `setpriv --bounding-set=-all --inh-caps=-all --no-new-privs` drops every capability before the step starts, so the namespace's root cannot unmount a cover and reach a hidden folder again. The `ready` line is printed from inside `setpriv`, so a drop that fails is a sandbox that did not start. Only absolute entries of the inherited `PATH` are kept, because the step starts in the export and a relative entry would run a file of the commit named like a tool.
 
 Known limit: there is no full filesystem sandbox, so the commit's code can still read other files the install's user can read outside those folders, the residual risk the boot step already accepts. The probe runs without the proxy variables, but the install keeps them to download packages, so a proxy URL with credentials is visible to the commit's Composer plugins, as in the boot step.
+
+Writing is limited the same way: outside the covered folders, the commit's code can write wherever the install's user may. A Composer plugin that knows an absent cache path whose parent folder is writable can create it there, and later installs then bind it back read-only, so keep `COMPOSER_CACHE_DIR` under a covered folder (the install's home or its own folder) or under a parent the install's user cannot write.
 
 The install keeps `/run` too (name resolution on some hosts reads from it), so its Composer plugins reach the sockets there, as the boot step lets the commit's code do as the install's user. The probe has no IP network and no socket under the covered folders, but a socket bound to a path outside them stays reachable from it.
 
@@ -67,6 +69,8 @@ PHP and Composer must live outside those folders. The step gets `COMPOSER_ALLOW_
 **The budget.** `ProbeBudget::forOneReview()` holds 10 runs and 300 seconds of probe time; the install is not counted, because it has its own limit. `after()` takes one run and the outcome's seconds, rounded up, so the next probe of the same review gets only what is left.
 
 Nothing in the product calls it yet: the watcher's probe canary after a boot and the `probes:` line of `intakt:review` and `intakt:demo` come in the next part of #1651, and no reviewer has a probe tool yet (#4555).
+
+The image ships the sandbox's `unshare`, `mount` and `setpriv`, but not yet `composer` or `ip` (see [Requirements](requirements.md)), which the probe step also needs: the install runs `composer install`, and `bin/probe` brings loopback up with `ip`. The next part of #1651, which adds the callers, adds both to the image.
 
 Tests: `tests/Core/Review/Contract/ProbeBudgetTest.php`, `tests/Core/Review/Contract/ProbeFileTest.php` (names on both sides of the rule) and `tests/Plugin/LocalGitForge/ProbeRunTest.php`, with a stub `bin/probe`:
 
