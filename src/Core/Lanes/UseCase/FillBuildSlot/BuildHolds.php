@@ -20,7 +20,7 @@ final readonly class BuildHolds
     ) {
     }
 
-    // Read before the walk and before each lookup in it, so a pause or a drain committed while an earlier project was asked stops the next lookup.
+    // Read before the walk and before each lookup in it (the urgent search's listing and picks past a full review cap too), so a pause or a drain committed while an earlier project was asked stops the next lookup.
     public function stopIfHeld(): void
     {
         $hold = $this->stoppingBuilds();

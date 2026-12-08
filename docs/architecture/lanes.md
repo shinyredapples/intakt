@@ -111,7 +111,7 @@ Built in issue #4499 (part 3 of #1570). `UseCase\FillBuildSlot\BuildHolds` reads
 
 **Pause wins over drain.** Both stop admission the same way; `BuildHolds` names `pause` when both are in effect, whichever was placed first, as the reference loop does. The start guard keeps its own order (drain first, because a drain also stops merges).
 
-**Two checks, as for the cap.** Each walk reads the holds first, after the slot is found free: a hold (`BuildHolds::contendersUnlessHeld()`, with `BuildsHeld` thrown by `stopIfHeld()` before each lookup) leaves the slot free, asks no work source, urgent work included, and logs one `info` line, `A build slot stays free while a hold stops new builds.`, with the slot and the hold.
+**Two checks, as for the cap.** Each walk reads the holds first, after the slot is found free: a hold (`BuildHolds::contendersUnlessHeld()`, with `BuildsHeld` thrown by `stopIfHeld()` before each lookup, the urgent search's listing read and picks past a full review cap included) leaves the slot free, asks no work source, urgent work included, and logs one `info` line, `A build slot stays free while a hold stops new builds.`, with the slot and the hold.
 
 The walk reads the holds again before each project's lookup, and before a new pick after a lost claim, so a hold committed while a project was asked stops the next lookup: the walk ends with the same line and no claim.
 
