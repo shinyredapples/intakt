@@ -273,7 +273,7 @@ final readonly class ReviewLaneHeads
         }
     }
 
-    // Chosen heads stay queued and due, because the round start removes a head only when it commits, so a deferred or failed start leaves the head for the next turn. A head whose CI a newer look changed since it was looked at is left out: a finished head must still be finished, a pending one must still be unmarked. Each such head leaves a slot that the next candidates fill, in order; only the pending heads not chosen are postponed, all or none in one transaction, so a chosen head never loses its turn.
+    // Chosen heads stay queued and due, so a deferred or failed round start (the handoff of part 2 of #4586) leaves the head for the next turn. A chosen pending head also takes a new look mark, so another turn that read it earlier cannot postpone it. A head whose CI a newer look changed since it was looked at is left out: a finished head must still be finished, a pending one must still be unmarked. Each such head leaves a slot that the next candidates fill, in order; only the pending heads not chosen are postponed, all or none in one transaction, so a chosen head never loses its turn.
     /**
      * @return list<ReviewLaneHead>
      */
@@ -293,8 +293,22 @@ final readonly class ReviewLaneHeads
 
             $this->lookAgainAtAllWhileUnmarked(array_values(array_filter($choice->pending, static fn (ReviewLaneHead $head): bool => !in_array($head, $chosen, true))), $lookAgainAt);
 
+            foreach ($chosen as $head) {
+                $this->markChosen($head);
+            }
+
             return $chosen;
         });
+    }
+
+    // A chosen pending head takes the next look number as its mark, so a turn that read the head earlier finds its mark changed and neither postpones nor chooses it; the mark comes first in the statement because some databases read an updated column from left to right.
+    private function markChosen(ReviewLaneHead $head): void
+    {
+        $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET ci_mark_look = looks + 1, looks = looks + 1 WHERE id = ? AND ci_finished_at IS NULL',
+            [$head->id],
+            [UuidType::NAME],
+        );
     }
 
     private function ciHolds(LookedHead $looked): bool

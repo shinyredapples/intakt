@@ -27,7 +27,7 @@ flowchart LR
   r2 -- changes needed --> q
 ```
 
-*(Planned:)* Finished work waits in the review lane's queue. Each turn, the lane picks the work whose CI finished first, then work whose CI has run for 30 minutes. Picked work stays in the queue until its review has really started, so a review that could not start is picked again on the next turn. Today a review still starts when GitHub reports CI is green.
+*(Planned:)* Finished work waits in the review lane's queue. Each turn, the lane picks the work whose CI finished first, then work whose CI has run for 30 minutes. Picked work stays in the queue, so a review that could not start is picked again on the next turn; removing it once its review has really started comes with part 2 of #4586. Today a review still starts when GitHub reports CI is green.
 
 How many build slots run at the same time depends on the budget (below): when the week's allowance is tight, only one does.
 
