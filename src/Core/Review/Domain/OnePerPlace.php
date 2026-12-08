@@ -13,7 +13,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final readonly class OnePerPlace
 {
-    // The links are the judge's as CausesInOneHunk kept them, so only findings in one hunk of one file are linked. The groups come from the places and the links, so a group no wider than NEARBY_LINES is the same in any panel order; that order picks the entry's id and text, because the first reviewer's text is the one kept, and the order in which links are tried when the bound refuses one. Only act ids count, so a P3 the judge marked otherwise never joins an act entry (a P1 or P2 is always an act id).
+    // The links are the judge's as CausesInOneHunk kept them, so only findings in one hunk of one file are linked. The groups come from the places and the links, so a group no wider than NEARBY_LINES is the same in any panel order; that order picks the entry's id and text, because the first reviewer's text is the one kept (a P3's only until a P1 or P2 joins it), and the order in which links are tried when the bound refuses one. Only act ids count, so a P3 the judge marked otherwise never joins an act entry (a P1 or P2 is always an act id).
     /**
      * @param list<Finding>         $reported
      * @param list<string>          $actIds
@@ -130,15 +130,16 @@ final readonly class OnePerPlace
         return array_values($entries);
     }
 
-    // The entry's own note first, then the first one of a finding it merged, because a P1 the judge rejected may be reported second at a place and its reason must not be lost.
+    // A P3 entry hands over to the first P1 or P2 it merges, so the entry's id and text are a finding of the severity it carries and a P3's text never shows as a P2 in the act list or the open P2s. The kept finding's own note first, then the other's, because a P1 the judge rejected may be reported second at a place and its reason must not be lost.
     private function merged(Finding $entry, Finding $finding): Finding
     {
-        $merged = $entry
+        [$kept, $other] = Severity::P3 === $entry->severity && Severity::P3 !== $finding->severity ? [$finding, $entry] : [$entry, $finding];
+        $merged = $kept
             ->withSeverity($this->higher($entry->severity, $finding->severity))
-            ->withMerged($this->idsMergedInto($entry, $finding));
-        $note = $finding->judgeNote();
+            ->withMerged($this->idsMergedInto($kept, $entry, $finding));
+        $note = $other->judgeNote();
 
-        return null === $entry->judgeNote() && null !== $note ? $merged->withJudgeNote($note) : $merged;
+        return null === $kept->judgeNote() && null !== $note ? $merged->withJudgeNote($note) : $merged;
     }
 
     private function higher(Severity $one, Severity $other): Severity
@@ -149,11 +150,11 @@ final readonly class OnePerPlace
     }
 
     // The same id may be reported twice, so an id joins the list once and the entry never lists its own.
-    private function idsMergedInto(Finding $entry, Finding $finding): FindingIds
+    private function idsMergedInto(Finding $kept, Finding $entry, Finding $finding): FindingIds
     {
         $ids = [];
-        foreach ([...$entry->merged, $finding->id, ...$finding->merged] as $id) {
-            if ($id !== $entry->id && !in_array($id, $ids, true)) {
+        foreach ([$entry->id, ...$entry->merged, $finding->id, ...$finding->merged] as $id) {
+            if ($id !== $kept->id && !in_array($id, $ids, true)) {
                 $ids[] = $id;
             }
         }

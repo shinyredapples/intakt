@@ -32,8 +32,9 @@ final readonly class CountedVotes
     /**
      * @param array<string, ?Verdict> $codeVerdicts
      * @param list<Finding>           $actList
+     * @param array<string, string>   $sameCause
      */
-    public function withSplitApproval(int $reviewedHead, array $codeVerdicts, array $actList): self
+    public function withSplitApproval(int $reviewedHead, array $codeVerdicts, array $actList, array $sameCause = []): self
     {
         $dissenters = array_keys(array_filter($this->votes, static fn (Decision $vote, string $id): bool => array_key_exists($id, $codeVerdicts) && Decision::Approve !== $vote, ARRAY_FILTER_USE_BOTH));
         $dissenter = 1 === count($dissenters) ? $dissenters[0] : null;
@@ -48,9 +49,21 @@ final readonly class CountedVotes
             return $this;
         }
 
-        $open = array_filter($actList, static fn (Finding $finding): bool => Severity::P2 === $finding->severity);
+        $open = array_filter($this->entriesOf($actList, $sameCause), static fn (Finding $finding): bool => Severity::P2 === $finding->severity);
 
         return new self([...$this->votes, $dissenter => Decision::Approve], new FindingIds(...array_map(static fn (Finding $finding): string => $finding->id, array_values($open))));
+    }
+
+    // The act list merged one entry per place and cause, as publication reads it (StoredFindings::actListOf()), so an open P2 is the entry the pull request text shows; the guards read every finding unmerged, because a merged entry keeps only its survivor's tags.
+    /**
+     * @param list<Finding>         $actList
+     * @param array<string, string> $sameCause
+     *
+     * @return list<Finding>
+     */
+    private function entriesOf(array $actList, array $sameCause): array
+    {
+        return new OnePerPlace()->actList($actList, array_map(static fn (Finding $finding): string => $finding->id, $actList), $sameCause);
     }
 
     // Every Code reviewer must have a counted vote, because a reviewer that failed or never answered can never help a quorum.

@@ -118,23 +118,19 @@ final readonly class VerdictForTheLoop
         $approvals = count(array_filter($votes, static fn (PanelVerdict $vote): bool => Decision::Approve === $vote->verdict->verdict));
         $summary = sprintf('%d of %d reviewers approve; findings to act on: %d.', $approvals, count($votes), count($act));
 
-        return new LoopReviewComment($round->identity()->commits->head, $decision, $act, $summary, $this->openP2sOf($round, $judged->openP2s ?? new FindingIds()));
+        return new LoopReviewComment($round->identity()->commits->head, $decision, $act, $summary, $this->openP2sOf($act, $judged->openP2s ?? new FindingIds()));
     }
 
-    // Read from the round's reported findings, not from the act list, because an act entry at one place keeps its first reviewer's id and text, so a P2 reported after a P3 at its place is absorbed there; each id once, because a reviewer may report one id twice.
+    // Read from the act list the comment shows, because the judge step recorded the ids from the same merged list, so each open P2 is its entry with its own text.
     /**
+     * @param list<Finding> $act
+     *
      * @return list<Finding>
      */
-    private function openP2sOf(ReviewRound $round, FindingIds $ids): array
+    private function openP2sOf(array $act, FindingIds $ids): array
     {
         $wanted = [...$ids];
-        $open = [];
-        foreach ($this->findings->reportedIn($round) as $finding) {
-            if (Severity::P2 === $finding->severity && in_array($finding->id, $wanted, true)) {
-                $open[$finding->id] ??= $finding;
-            }
-        }
 
-        return array_values($open);
+        return array_values(array_filter($act, static fn (Finding $entry): bool => Severity::P2 === $entry->severity && in_array($entry->id, $wanted, true)));
     }
 }

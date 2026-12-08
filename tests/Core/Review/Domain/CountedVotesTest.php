@@ -39,6 +39,35 @@ final class CountedVotesTest extends TestCase
         self::assertSame(['F1'], [...$counted->openP2s]);
     }
 
+    public function testAnApprovalBesideAProvenP3OnlyRejectionTheJudgeActsOnCountsAsApprovalWithNothingOpen(): void
+    {
+        $p3 = $this->finding('F1', Severity::P3);
+
+        $counted = $this->split(2, $this->changes($p3), [$p3]);
+
+        self::assertSame([self::APPROVER => Decision::Approve, self::DISSENTER => Decision::Approve], $counted->votes);
+        self::assertSame([], [...$counted->openP2s]);
+    }
+
+    public function testAP2ReportedAfterAP3AtItsPlaceIsTheOpenEntry(): void
+    {
+        $p3 = $this->finding('F1', Severity::P3);
+        $p2 = $this->finding('F2', Severity::P2);
+
+        self::assertSame(['F2'], [...$this->split(2, $this->changes($p3, $p2), [$p3, $p2])->openP2s]);
+    }
+
+    public function testTwoP2sTheJudgeGaveOneCauseLeaveOneOpenEntry(): void
+    {
+        $first = $this->finding('F1', Severity::P2);
+        $second = new Finding('F2', Severity::P2, 'src/A.php', 3, null, 'Broken too.', FixableBy::Developer, false, 'A requirement of the task.', null, kind: FindingKind::Logic);
+        $votes = new CountedVotes([self::APPROVER => Decision::Approve, self::DISSENTER => Decision::Changes]);
+
+        $counted = $votes->withSplitApproval(2, [self::APPROVER => $this->approval(), self::DISSENTER => $this->changes($first, $second)], [$first, $second], ['F2' => 'F1']);
+
+        self::assertSame(['F1'], [...$counted->openP2s]);
+    }
+
     public function testTheSameSplitOnTheFirstReviewedHeadStillAsksForChanges(): void
     {
         $p2 = $this->finding('F1', Severity::P2);

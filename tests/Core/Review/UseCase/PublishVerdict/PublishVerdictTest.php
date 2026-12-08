@@ -1083,7 +1083,7 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame('Adds the thing.', $this->github->changeTexts()->publishedOf('alpha', new ChangeId(self::PULL))->body);
     }
 
-    public function testTwoOpenP2sAtOnePlaceKeepTheirOwnTextsInThePullRequestText(): void
+    public function testTwoOpenP2sAtOnePlaceShowAsTheirOneActEntryInThePullRequestText(): void
     {
         $this->github->pull = $this->pullAt(SampleIdentity::NEW_HEAD);
         $first = new Finding('N2', Severity::P2, 'src/Thing.php', 3, null, 'The total is not named.', FixableBy::Developer, false, 'The task asks for the discount.', null);
@@ -1093,7 +1093,7 @@ final class PublishVerdictTest extends KernelTestCase
         $this->publishedRoundAt(SampleIdentity::NEW_HEAD, ['Look at part 2.' => $this->changes($first, $second)->provedBy(ApprovalProof::CheckoutRead)]);
 
         self::assertSame(['success'], array_column($this->statusesOn(SampleIdentity::NEW_HEAD), 'state'));
-        self::assertSame("Adds the thing.\n\n".$this->openP2Section('- [P2] src/Thing.php:3: The total is not named.', '- [P2] src/Thing.php:3: The total rounds the discount down.'), $this->github->changeTexts()->publishedOf('alpha', new ChangeId(self::PULL))->body);
+        self::assertSame("Adds the thing.\n\n".$this->openP2Section('- [P2] src/Thing.php:3: The total is not named.'),$this->github->changeTexts()->publishedOf('alpha', new ChangeId(self::PULL))->body);
     }
 
     public function testAnOpenP2ReportedAfterAP3AtItsPlaceKeepsItsTextInThePullRequestText(): void
@@ -1107,6 +1107,7 @@ final class PublishVerdictTest extends KernelTestCase
 
         self::assertSame(['success'], array_column($this->statusesOn(SampleIdentity::NEW_HEAD), 'state'));
         self::assertSame("Adds the thing.\n\n".$this->openP2Section('- [P2] src/Thing.php:3: The total rounds the discount down.'), $this->github->changeTexts()->publishedOf('alpha', new ChangeId(self::PULL))->body);
+        self::assertStringNotContainsString('Name the total.', $this->commentBody());
     }
 
     public function testAnUnprovenDissentOnTheSecondReviewedHeadAsksForChanges(): void

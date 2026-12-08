@@ -40,6 +40,20 @@ final class OnePerPlaceTest extends TestCase
         self::assertSame('First.', $act[0]->text);
     }
 
+    public function testAP2ReportedAfterAP3AtItsPlaceGivesTheEntryItsIdAndText(): void
+    {
+        $act = new OnePerPlace()->actList([$this->atLineSeven('F1', 'Name the total.')->withSeverity(Severity::P3)->withJudgeNote('Worth a rename.'), $this->atLineSeven('F2', 'The total rounds down.')], ['F1', 'F2']);
+
+        self::assertSame([['F2', 'P2', 'The total rounds down.', ['F1'], 'Worth a rename.']], array_map(static fn (Finding $entry): array => [$entry->id, $entry->severity->value, $entry->text, [...$entry->merged], $entry->judgeNote()], $act));
+    }
+
+    public function testAP3ReportedAfterAP2AtItsPlaceLeavesTheEntryThePrioritys(): void
+    {
+        $act = new OnePerPlace()->actList([$this->atLineSeven('F1', 'The total rounds down.'), $this->atLineSeven('F2', 'Name the total.')->withSeverity(Severity::P3)], ['F1', 'F2']);
+
+        self::assertSame([['F1', 'The total rounds down.', ['F2']]], array_map(static fn (Finding $entry): array => [$entry->id, $entry->text, [...$entry->merged]], $act));
+    }
+
     public function testTheMergedEntryKeepsItsOwnJudgeNote(): void
     {
         $act = new OnePerPlace()->actList([$this->finding('F1', 'src/A.php', 7)->withJudgeNote('First note.'), $this->finding('F2', 'src/A.php', 7)->withJudgeNote('Second note.')], ['F1', 'F2']);
