@@ -253,13 +253,13 @@ final readonly class ReviewLaneHeads
         );
     }
 
-    // Postpones only while no look has marked the entry's CI since it was read, so an older pending look never hides a head a newer look found finished or red.
+    // Postpones only while no look has marked the entry's CI since it was read and nothing moved its due time, so an older pending look never hides a head a newer look found finished or red, nor one a turn chose after this one read it.
     public function lookAgainAtWhileUnmarked(ReviewLaneHead $read, DateTimeImmutable $at): void
     {
         $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET look_again_at = ? WHERE id = ? AND '.$this->markUnchanged($read),
-            [$at, $read->id, ...$this->markParameters($read)],
-            [self::UTC_INSTANT, UuidType::NAME, ...$this->markTypes($read)],
+            'UPDATE review_lane_head SET look_again_at = ? WHERE id = ? AND look_again_at = ? AND '.$this->markUnchanged($read),
+            [$at, $read->id, $read->lookAgainAt, ...$this->markParameters($read)],
+            [self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT, ...$this->markTypes($read)],
         );
     }
 
@@ -273,47 +273,39 @@ final readonly class ReviewLaneHeads
         }
     }
 
-    // Chosen heads stay queued and due, so a deferred or failed round start (the handoff of part 2 of #4586) leaves the head for the next turn. A chosen pending head also takes a new look mark, so another turn that read it earlier cannot postpone it. A head whose CI a newer look changed since it was looked at is left out: a finished head must still be finished, a pending one must still be unmarked. Each such head leaves a slot that the next candidates fill, in order; only the pending heads not chosen are postponed, all or none in one transaction, so a chosen head never loses its turn.
+    // Chosen heads stay queued and due, so a deferred or failed round start (the handoff of part 2 of #4586) leaves the head for the next turn. A head whose CI a newer look changed since it was looked at is left out, checked by the very write that chooses it: a finished head must still be finished, a pending one must still be unmarked. Each such head leaves a slot that the next candidates fill, in order. A chosen head moves its due time one second back, still due, so a turn that read it earlier cannot postpone it; only the pending heads not chosen are postponed, all or none in one transaction. The CI mark is left alone, so a look in flight still records its result.
     /**
      * @return list<ReviewLaneHead>
      */
     public function chooseAllForReview(ReviewLaneChoice $choice, DateTimeImmutable $lookAgainAt): array
     {
         return $this->connection()->transactional(function () use ($choice, $lookAgainAt): array {
-            $chosen = array_slice(array_values(array_filter(
-                [...$choice->chosen, ...$choice->backups],
-                $this->ciHolds(...),
-            )), 0, count($choice->chosen));
-            $heads = array_map(static fn (LookedHead $looked): ReviewLaneHead => $looked->head, $chosen);
+            $heads = [];
+            foreach ([...$choice->chosen, ...$choice->backups] as $looked) {
+                if (count($heads) === count($choice->chosen)) {
+                    break;
+                }
+
+                if ($this->choose($looked)) {
+                    $heads[] = $looked->head;
+                }
+            }
 
             $this->lookAgainAtAllWhileUnmarked(array_values(array_filter($choice->pending, static fn (ReviewLaneHead $head): bool => !in_array($head, $heads, true))), $lookAgainAt);
-            array_walk($heads, $this->markChosen(...));
 
             return $heads;
         });
     }
 
-    private function ciHolds(LookedHead $looked): bool
+    private function choose(LookedHead $looked): bool
     {
         $head = $looked->head;
-        $holds = HeadLook::Finished === $looked->look ? 'ci_finished_at IS NOT NULL' : $this->markUnchanged($head);
-        $parameters = HeadLook::Finished === $looked->look ? [] : $this->markParameters($head);
-        $types = HeadLook::Finished === $looked->look ? [] : $this->markTypes($head);
+        $finished = HeadLook::Finished === $looked->look;
 
-        return false !== $this->connection()->fetchOne(
-            'SELECT 1 FROM review_lane_head WHERE id = ? AND handed_over_at IS NULL AND '.$holds,
-            [$head->id, ...$parameters],
-            [UuidType::NAME, ...$types],
-        );
-    }
-
-    // A chosen pending head takes the next look number as its mark, so a turn that read the head earlier finds its mark changed and neither postpones nor chooses it; the mark comes first in the statement because some databases read an updated column from left to right.
-    private function markChosen(ReviewLaneHead $head): void
-    {
-        $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_mark_look = looks + 1, looks = looks + 1 WHERE id = ? AND ci_finished_at IS NULL',
-            [$head->id],
-            [UuidType::NAME],
+        return 1 === $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET look_again_at = ? WHERE id = ? AND handed_over_at IS NULL AND '.($finished ? 'ci_finished_at IS NOT NULL' : $this->markUnchanged($head)),
+            [$head->lookAgainAt->modify('-1 second'), $head->id, ...($finished ? [] : $this->markParameters($head))],
+            [self::UTC_INSTANT, UuidType::NAME, ...($finished ? [] : $this->markTypes($head))],
         );
     }
 

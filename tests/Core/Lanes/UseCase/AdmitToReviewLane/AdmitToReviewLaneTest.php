@@ -68,7 +68,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
         $chosen = $this->admit(['pending' => self::PENDING, 'finished' => self::GREEN], 1);
 
-        self::assertSame([['finished'], ['finished', 'pending'], '10:01:00'], [$this->projectsOf($chosen), $this->stillQueued(), $this->queued('finished')->lookAgainAt->format('H:i:s')]);
+        self::assertSame([['finished'], ['finished', 'pending'], '10:00:59'], [$this->projectsOf($chosen), $this->stillQueued(), $this->queued('finished')->lookAgainAt->format('H:i:s')]);
     }
 
     public function testAChosenFinishedHeadThatNoRoundStartRemovedIsChosenAgainOnTheNextTurn(): void
@@ -88,7 +88,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
         $chosen = $this->admit(['slow' => self::PENDING], 1);
 
-        self::assertSame([['slow'], ['slow'], '10:01:00'], [$this->projectsOf($chosen), $this->stillQueued(), $this->queued('slow')->lookAgainAt->format('H:i:s')]);
+        self::assertSame([['slow'], ['slow'], '10:00:59'], [$this->projectsOf($chosen), $this->stillQueued(), $this->queued('slow')->lookAgainAt->format('H:i:s')]);
         self::assertSame(['slow'], $this->projectsOf($this->admit(['slow' => self::PENDING], 1)), 'A round start that never came leaves the head for the next turn.');
     }
 
@@ -125,7 +125,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
         $chosen = $this->admit(['slow' => self::PENDING, 'other' => self::PENDING, 'third' => self::PENDING], 1);
 
-        self::assertSame([['slow'], ['other', 'slow', 'third'], '10:01:00', '10:31:00', '10:31:00'], [$this->projectsOf($chosen), $this->stillQueued(), $this->queued('slow')->lookAgainAt->format('H:i:s'), $this->queued('other')->lookAgainAt->format('H:i:s'), $this->queued('third')->lookAgainAt->format('H:i:s')]);
+        self::assertSame([['slow'], ['other', 'slow', 'third'], '10:00:59', '10:31:00', '10:31:00'], [$this->projectsOf($chosen), $this->stillQueued(), $this->queued('slow')->lookAgainAt->format('H:i:s'), $this->queued('other')->lookAgainAt->format('H:i:s'), $this->queued('third')->lookAgainAt->format('H:i:s')]);
     }
 
     public function testAHeadThatIsNotDueYetIsNotLookedAt(): void
@@ -268,10 +268,10 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
             return $this->ciOf(self::GREEN);
         });
-        $this->createSqliteTrigger("CREATE TEMP TRIGGER fail_deferral BEFORE UPDATE OF look_again_at ON review_lane_head WHEN OLD.project = 'aged' BEGIN SELECT RAISE(ABORT, 'unexpected postponement'); END");
+        $this->createSqliteTrigger("CREATE TEMP TRIGGER fail_deferral BEFORE UPDATE OF look_again_at ON review_lane_head WHEN OLD.project = 'aged' AND NEW.look_again_at > OLD.look_again_at BEGIN SELECT RAISE(ABORT, 'unexpected postponement'); END");
 
         self::assertSame(['aged'], $this->projectsOf($this->admitWith($forge, 1)));
-        self::assertSame([['stale', 'aged'], '10:00:01'], [$this->projectsOf($this->heads()->due($this->clock->now())), $this->queued('aged')->lookAgainAt->format('H:i:s')]);
+        self::assertSame([['stale', 'aged'], '10:00:00'], [$this->projectsOf($this->heads()->due($this->clock->now())), $this->queued('aged')->lookAgainAt->format('H:i:s')]);
     }
 
     public function testAPendingHeadLeftOverWhileTheLaneLockIsBusyGetsATimeToLookAgain(): void

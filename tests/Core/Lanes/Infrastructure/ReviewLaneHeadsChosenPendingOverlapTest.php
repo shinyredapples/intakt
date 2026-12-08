@@ -17,9 +17,14 @@ use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\MockClock;
 
 #[CoversClass(ReviewLaneHeads::class)]
+#[UsesClass(ReviewLaneChoice::class)]
+#[UsesClass(LookedHead::class)]
+#[UsesClass(PushedHead::class)]
 final class ReviewLaneHeadsChosenPendingOverlapTest extends KernelTestCase
 {
     public function testAnOverlappingTurnLeavesPreviouslyChosenHeadsDue(): void
@@ -45,6 +50,72 @@ final class ReviewLaneHeadsChosenPendingOverlapTest extends KernelTestCase
         self::assertSame([$first, $second], $store->chooseAllForReview($wide, $later));
         $store->chooseAllForReview($narrow, $later);
         self::assertContains('second', array_column($store->due($clock->now()), 'project'));
+    }
+
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function testAChosenPendingHeadRemainsDueWhateverOrderTheTurnsFinishIn(bool $pendingRerun): void
+    {
+        $store = new ReviewLaneHeads(self::getContainer()->get(EntityManagerInterface::class));
+        $clock = new MockClock('2026-12-06 10:00:00 UTC');
+        $change = new ChangeId('7');
+        $store->queue(new PushedHead('example', $change, new CommitId(str_repeat('a', 40))), $clock->now());
+        $head = $store->queued('example', $change) ?? throw new LogicException('The head was queued.');
+        $store->recordPending($head, $clock->now(), (int) $store->startLook($head));
+        if ($pendingRerun) {
+            $store->recordFinished($head, $clock->now(), (int) $store->startLook($head));
+            $store->recordPending($head, $clock->now(), (int) $store->startLook($head));
+        }
+
+        $clock->sleep(1800);
+        [$read] = $store->due($clock->now());
+        $choice = new ReviewLaneChoice([new LookedHead($read, HeadLook::Pending)], [], []);
+        $later = $clock->now()->modify('+60 seconds');
+
+        if (!$pendingRerun) {
+            $store->lookAgainAtWhileUnmarked($read, $later);
+        }
+
+        self::assertSame([$read], $store->chooseAllForReview($choice, $later));
+        if ($pendingRerun) {
+            $store->lookAgainAtWhileUnmarked($read, $later);
+        }
+
+        self::assertCount(1, $store->due($clock->now()));
+    }
+
+    public function testACiLookStartedBeforeTheChoiceStillRecordsItsResult(): void
+    {
+        $store = new ReviewLaneHeads(self::getContainer()->get(EntityManagerInterface::class));
+        $clock = new MockClock('2026-12-06 10:00:00 UTC');
+        $change = new ChangeId('7');
+        $store->queue(new PushedHead('example', $change, new CommitId(str_repeat('a', 40))), $clock->now());
+        $head = $store->queued('example', $change) ?? throw new LogicException('The head was queued.');
+        $store->recordPending($head, $clock->now(), (int) $store->startLook($head));
+        $clock->sleep(1800);
+        [$read] = $store->due($clock->now());
+        $choice = new ReviewLaneChoice([new LookedHead($read, HeadLook::Pending)], [], []);
+
+        $inFlightLook = $store->startLook($read) ?? throw new LogicException('The look started.');
+        self::assertSame([$read], $store->chooseAllForReview($choice, $clock->now()->modify('+60 seconds')));
+        $store->recordFinished($read, $clock->now(), $inFlightLook);
+
+        self::assertNotNull($store->queued('example', $change)?->ciFinishedAt);
+    }
+
+    public function testAPendingChoiceIsRefusedOnceANewerLookRecordedRedCi(): void
+    {
+        $store = new ReviewLaneHeads(self::getContainer()->get(EntityManagerInterface::class));
+        $clock = new MockClock('2026-12-06 10:00:00 UTC');
+        $change = new ChangeId('7');
+        $store->queue(new PushedHead('example', $change, new CommitId(str_repeat('a', 40))), $clock->now());
+        $head = $store->queued('example', $change) ?? throw new LogicException('The head was queued.');
+        $store->recordPending($head, $clock->now(), (int) $store->startLook($head));
+        $clock->sleep(1800);
+        [$read] = $store->due($clock->now());
+        $store->recordFailed($read, (int) $store->startLook($read));
+
+        self::assertSame([], $store->chooseAllForReview(new ReviewLaneChoice([new LookedHead($read, HeadLook::Pending)], [], []), $clock->now()));
     }
 
     protected function setUp(): void
