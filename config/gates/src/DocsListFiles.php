@@ -8,6 +8,7 @@ use FilesystemIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
+use UnexpectedValueException;
 
 final readonly class DocsListFiles
 {
@@ -153,12 +154,19 @@ final readonly class DocsListFiles
     {
         $files = [];
 
-        if (is_dir($folder)) {
+        if (!is_dir($folder)) {
+            return $files;
+        }
+
+        // Because a folder that cannot be listed must not pass as a shorter list, it fails the gate with a named reason.
+        try {
             foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $entry) {
                 if ($entry instanceof SplFileInfo) {
                     $files[DocsRatchetList::DIRECTORY.substr($entry->getPathname(), strlen($folder) + 1)] = $this->contentsOf($entry);
                 }
             }
+        } catch (UnexpectedValueException $failure) {
+            throw new ScopeFailure(DocsRatchetList::DIRECTORY.': unreadable ('.$failure->getMessage().'); make every folder in it readable', previous: $failure);
         }
 
         return $files;
@@ -179,9 +187,9 @@ final readonly class DocsListFiles
         return $legacy->isFile() ? [DocsRatchetList::PATH => $this->contentsOf($legacy)] : [];
     }
 
-    // A link is never followed, so it reads as an empty file and makes the list malformed.
+    // A link is never followed and a special file such as a FIFO is never opened, so either reads as an empty file and makes the list malformed.
     private function contentsOf(SplFileInfo $file): string
     {
-        return $file->isLink() ? '' : (string) file_get_contents($file->getPathname());
+        return $file->isLink() || !$file->isFile() ? '' : (string) file_get_contents($file->getPathname());
     }
 }

@@ -21,7 +21,11 @@ final readonly class DocsGate implements Gate
 
     public function run(Workspace $workspace): GateResult
     {
-        $files = new DocsListFiles()->inWorkingTree($workspace);
+        try {
+            $files = new DocsListFiles()->inWorkingTree($workspace);
+        } catch (ScopeFailure $failure) {
+            return GateResult::failedBecause($this->name(), $failure->getMessage());
+        }
 
         if ([] === $files) {
             return GateResult::failedBecause($this->name(), DocsRatchetList::CLEANUP_PATH.': missing'.self::SHRINK_ONLY);

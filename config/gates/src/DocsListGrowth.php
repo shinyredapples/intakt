@@ -42,7 +42,9 @@ final readonly class DocsListGrowth
 
         foreach (array_unique([...array_keys($head->paragraphs), ...array_keys($head->pages)]) as $page) {
             if (!$base->listsPage($page)) {
-                $findings[] = $head->fileOf($page).' is not on the target branch\'s list; the list may only shrink, so bring the page within the limits instead of listing it';
+                // Because the legacy file holds every page, its name alone would not say which page is new.
+                $subject = DocsRatchetLayout::Split === $head->layout ? $head->fileOf($page) : $head->fileOf($page).': page '.$page;
+                $findings[] = $subject.' is not on the target branch\'s list; the list may only shrink, so bring the page within the limits instead of listing it';
             }
         }
 
