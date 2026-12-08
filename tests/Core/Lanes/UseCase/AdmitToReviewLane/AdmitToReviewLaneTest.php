@@ -212,7 +212,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
         $admitted = $this->admit(['slow' => self::PENDING, 'other' => self::PENDING, 'third' => self::PENDING], 1);
 
-        self::assertSame([['slow'], '10:01:00', '10:31:00', '10:31:00'], [$this->projectsOf($admitted), $this->queued('slow')->lookAgainAt->format('H:i:s'),$this->queued('other')->lookAgainAt->format('H:i:s'), $this->queued('third')->lookAgainAt->format('H:i:s')]);
+        self::assertSame([['slow'], '10:01:00', '10:31:00', '10:31:00'], [$this->projectsOf($admitted), $this->queued('slow')->lookAgainAt->format('H:i:s'), $this->queued('other')->lookAgainAt->format('H:i:s'), $this->queued('third')->lookAgainAt->format('H:i:s')]);
     }
 
     public function testAHeadThatIsNotDueYetIsNotLookedAt(): void
@@ -331,7 +331,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
         $admitted = $this->admit(['finished' => self::GREEN, 'aged' => self::PENDING], 1);
 
-        self::assertSame([['finished'], ['finished'], '10:31:01'], [$this->projectsOf($admitted), $this->projectsOf($this->heads()->due($this->clock->now())),$this->queued('aged')->lookAgainAt->format('H:i:s')]);
+        self::assertSame([['finished'], ['finished'], '10:31:01'], [$this->projectsOf($admitted), $this->projectsOf($this->heads()->due($this->clock->now())), $this->queued('aged')->lookAgainAt->format('H:i:s')]);
     }
 
     public function testAPendingBackupThatFillsAStaleChoicesSlotIsNeverPostponed(): void
