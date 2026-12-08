@@ -10,10 +10,13 @@ use stdClass;
 final readonly class DocsRatchetList
 {
     public const string PATH = 'ratchet/docs.json';
-    public const string SHAPE = '{"cleanup": "#<issue>", "paragraphs": {"<page>.md": {"<16 hex key>": <words>}}, "pages": {"<page>.md": <words>}}';
+    public const string PAGE_FILE_SUFFIX = '.json';
+    public const string DIRECTORY = 'ratchet/docs/';
+    public const string CLEANUP_PATH = 'ratchet/docs/cleanup.json';
+    public const string SHAPE = 'ratchet/docs/cleanup.json {"cleanup": "#<issue>"} and one ratchet/docs/<page>.md.json per listed page {"paragraphs": {"<16 hex key>": <words>}, "pages": <words>} (until the list is split, ratchet/docs.json {"cleanup": "#<issue>", "paragraphs": {"<page>.md": {"<16 hex key>": <words>}}, "pages": {"<page>.md": <words>}})';
+    public const string CLEANUP_ISSUE = '/\A#[1-9][0-9]*\z/';
 
     private const string KEY = '/\A[0-9a-f]{16}\z/';
-    private const string CLEANUP_ISSUE = '/\A#[1-9][0-9]*\z/';
     private const array SECTIONS = ['cleanup', 'pages', 'paragraphs'];
     private const int DEPTH = 4;
 
@@ -22,10 +25,11 @@ final readonly class DocsRatchetList
      * @param array<string, array<int|string, int>> $paragraphs
      * @param array<string, int>                    $pages
      */
-    private function __construct(
+    public function __construct(
         public string $cleanup,
         public array $paragraphs,
         public array $pages,
+        public DocsRatchetLayout $layout = DocsRatchetLayout::Legacy,
     ) {
     }
 
@@ -55,6 +59,51 @@ final readonly class DocsRatchetList
         return new self($cleanup, $paragraphs, $pages);
     }
 
+    // Because a tree is only its list files, the argument holds the contents under ratchet/docs/ and of ratchet/docs.json by repository path.
+    /**
+     * @param array<string, string> $files
+     */
+    public static function fromFiles(array $files): ?self
+    {
+        // Because a split tree never falls back to the legacy file, any file under ratchet/docs/ decides the layout.
+        if (self::isSplit($files)) {
+            return new DocsSplitFiles()->listOf($files);
+        }
+
+        return isset($files[self::PATH]) ? self::fromJson($files[self::PATH]) : null;
+    }
+
+    /**
+     * @param array<string, string> $files
+     */
+    public static function isSplit(array $files): bool
+    {
+        return [] !== array_filter(array_keys($files), static fn (string $path): bool => str_starts_with($path, self::DIRECTORY));
+    }
+
+    /**
+     * @param array<string, string> $files
+     */
+    public static function locationOf(array $files): string
+    {
+        return self::isSplit($files) ? self::DIRECTORY : self::PATH;
+    }
+
+    public function fileOf(string $page): string
+    {
+        return DocsRatchetLayout::Split === $this->layout ? self::DIRECTORY.$page.self::PAGE_FILE_SUFFIX : self::PATH;
+    }
+
+    public function cleanupFile(): string
+    {
+        return DocsRatchetLayout::Split === $this->layout ? self::CLEANUP_PATH : self::PATH;
+    }
+
+    public function listsPage(string $page): bool
+    {
+        return isset($this->paragraphs[$page]) || isset($this->pages[$page]);
+    }
+
     public function paragraphCeiling(string $page, string $key): ?int
     {
         return $this->paragraphs[$page][$key] ?? null;
@@ -68,9 +117,46 @@ final readonly class DocsRatchetList
     /**
      * @return ?array<int|string, mixed>
      */
-    private static function fieldsOf(mixed $value): ?array
+    public static function fieldsOf(mixed $value): ?array
     {
         return $value instanceof stdClass ? get_object_vars($value) : null;
+    }
+
+    /**
+     * @phpstan-assert-if-true string $page
+     */
+    public static function isMarkdownPath(int|string $page): bool
+    {
+        // Checked before the name becomes a key of this list, since a numeric name such as "1" arrives as an integer.
+        return is_string($page) && str_ends_with($page, '.md');
+    }
+
+    /**
+     * @param array<mixed> $keys
+     *
+     * @return ?array<int|string, int>
+     */
+    public static function keyCountsOf(array $keys): ?array
+    {
+        $counts = [];
+
+        foreach ($keys as $key => $words) {
+            if (1 !== preg_match(self::KEY, (string) $key) || !self::isCount($words)) {
+                return null;
+            }
+
+            $counts[$key] = $words;
+        }
+
+        return $counts;
+    }
+
+    /**
+     * @phpstan-assert-if-true int $words
+     */
+    public static function isCount(mixed $words): bool
+    {
+        return is_int($words) && $words > 0;
     }
 
     /**
@@ -135,42 +221,5 @@ final readonly class DocsRatchetList
         }
 
         return $counts;
-    }
-
-    /**
-     * @phpstan-assert-if-true string $page
-     */
-    private static function isMarkdownPath(int|string $page): bool
-    {
-        // Checked before the name becomes a key of this list, since a numeric name such as "1" arrives as an integer.
-        return is_string($page) && str_ends_with($page, '.md');
-    }
-
-    /**
-     * @param array<mixed> $keys
-     *
-     * @return ?array<int|string, int>
-     */
-    private static function keyCountsOf(array $keys): ?array
-    {
-        $counts = [];
-
-        foreach ($keys as $key => $words) {
-            if (1 !== preg_match(self::KEY, (string) $key) || !self::isCount($words)) {
-                return null;
-            }
-
-            $counts[$key] = $words;
-        }
-
-        return $counts;
-    }
-
-    /**
-     * @phpstan-assert-if-true int $words
-     */
-    private static function isCount(mixed $words): bool
-    {
-        return is_int($words) && $words > 0;
     }
 }
