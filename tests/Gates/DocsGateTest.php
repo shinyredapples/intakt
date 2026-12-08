@@ -665,6 +665,29 @@ final class DocsGateTest extends SandboxTestCase
         self::assertSame(['ratchet/docs.json on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'], $sandbox->gateResult($this->gate(), 'main')->findings);
     }
 
+    public function testAnEmptyFolderInPlaceOfTheLegacyListOnTheTargetBranchFailsAsMalformed(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $setup = $sandbox->runScript(<<<'SH'
+            set -eu
+            empty=$(git mktree </dev/null)
+            ratchet=$(printf '040000 tree %s\tdocs.json\n' "$empty" | git mktree)
+            root=$(printf '040000 tree %s\tratchet\n' "$ratchet" | git mktree)
+            commit=$(git -c user.name=Gate -c user.email=gate@example.test commit-tree "$root" -m 'chore: start with an empty legacy folder')
+            git update-ref refs/heads/main "$commit"
+            SH);
+        self::assertTrue($setup->succeeded(), $setup->output);
+        $sandbox->git('switch', '--quiet', '--create', 'change', 'main');
+        $paragraph = $this->words(81, 'fresh');
+        $sandbox->write('README.md', $paragraph."\n");
+        $sandbox->write('ratchet/docs/cleanup.json', '{"cleanup": "#1"}');
+        $sandbox->write('ratchet/docs/README.md.json', '{"paragraphs": {"'.$this->key($paragraph).'": 81}}');
+        $sandbox->commitAll('docs: list a new exception');
+
+        self::assertSame(['ratchet/docs.json on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
     public function testASplitTreeNeverOpensAnUnreadableLeftoverLegacyFile(): void
     {
         $sandbox = $this->listedTree();
