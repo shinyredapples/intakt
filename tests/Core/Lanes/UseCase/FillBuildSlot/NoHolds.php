@@ -47,6 +47,12 @@ final class NoHolds
             {
                 return [];
             }
+
+            #[Override]
+            public function closesRounds(): bool
+            {
+                return false;
+            }
         }, new NullLogger());
     }
 }

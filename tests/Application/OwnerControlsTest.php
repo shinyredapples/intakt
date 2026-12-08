@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Application;
 
+use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\CeilingOverrides;
 use Intakt\Core\Budget\Contract\Holds;
 use Intakt\Core\Budget\Contract\SharedHold;
+use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\UseCase\Drain\DrainCommand;
 use Intakt\Core\Budget\UseCase\OverrideCeiling\OverrideCeilingCommand;
 use Intakt\Core\Budget\UseCase\Pause\PauseCommand;
@@ -47,7 +51,7 @@ final class OwnerControlsTest extends KernelTestCase
         self::assertSame([], $this->standing());
     }
 
-    public function testADrainedDeployRunsItsCommandWhileDrainedAndUndrainsAfterIt(): void
+    public function testADrainedDeployRunsItsCommandWhileDrainedAndEndsItsDrainAfterIt(): void
     {
         $status = $this->execute('intakt:drain', ['--wait' => true, 'program' => [PHP_BINARY, '-r', 'exit(4);']]);
 
@@ -69,6 +73,11 @@ final class OwnerControlsTest extends KernelTestCase
     public function testAnOverrideIsPlacedForAnAccountAndWindow(): void
     {
         self::assertSame(Command::SUCCESS, $this->execute('intakt:budget:override', ['account' => 'claude_code.team', 'window' => 'five-hour', 'percent' => '95', 'until' => '2099-01-01T00:00']));
+        $overrides = self::getContainer()->get(CeilingOverrides::class);
+        self::assertInstanceOf(CeilingOverrides::class, $overrides);
+
+        self::assertSame(95.0, $overrides->of(new Account(Provider::ClaudeCode, 'team'), UsageWindow::FiveHour));
+        self::assertNull($overrides->of(new Account(Provider::ClaudeCode, 'team'), UsageWindow::Weekly));
     }
 
     public function testAnOverrideOutsideTheScaleIsRefused(): void

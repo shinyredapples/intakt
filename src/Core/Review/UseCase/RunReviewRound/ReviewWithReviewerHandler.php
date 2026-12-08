@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
 use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\AgentSessionNotFound;
+use Intakt\Core\Budget\Contract\BudgetServices;
 use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Outage\Contract\Connectivity;
 use Intakt\Core\Outage\Contract\Reachability;
@@ -35,6 +36,7 @@ use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorAccountOut;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
+use Symfony\Component\Lock\LockFactory;
 use Throwable;
 
 #[AsCommandHandler]
@@ -52,6 +54,7 @@ final readonly class ReviewWithReviewerHandler
         private StartGateWait $wait,
         private JobReviews $jobs,
         private HeadCheckOfRound $checks,
+        private LockFactory $locks,
         private DocsPartOfDiff $docsPart = new DocsPartOfDiff(),
         private OwnerProposals $proposals = new OwnerProposals(),
         private DocsPages $pages = new DocsPages(),
@@ -62,14 +65,13 @@ final readonly class ReviewWithReviewerHandler
 
     public function __invoke(ReviewWithReviewer $command): void
     {
-        // Asked before the lease is taken, so a refused delivery touches only an interrupted reviewer's row and a reviewer another worker runs keeps running.
-        if (!$this->guard->decideRound()->admits()) {
+        $reviewer = $this->admittedReviewer($command);
+        if (!$reviewer instanceof RoundReviewer) {
             $this->wait->waitFor($command);
 
             return;
         }
 
-        $reviewer = $this->leases->take($command->reviewerId);
         $roundId = $reviewer->round()->id();
 
         // Running means this worker holds it now; a finished one still tries to complete the round, because the worker that finished it may have stopped before it did.
@@ -88,6 +90,19 @@ final readonly class ReviewWithReviewerHandler
 
         $this->rounds->completeWhenEveryReviewerIsIn($roundId);
         $this->progress->publishLatest($roundId);
+    }
+
+    // Asked before the lease is taken, so a refused delivery touches only an interrupted reviewer's row and a reviewer another worker runs keeps running; both under the lock a deploy takes to close admission, so a deploy that finds no reviewer running never meets one started after it looked.
+    private function admittedReviewer(ReviewWithReviewer $command): ?RoundReviewer
+    {
+        $lock = $this->locks->createLock(BudgetServices::ADMISSION_LOCK);
+        $lock->acquire(true);
+
+        try {
+            return $this->guard->decideRound()->admits() ? $this->leases->take($command->reviewerId) : null;
+        } finally {
+            $lock->release();
+        }
     }
 
     private function review(RoundReviewer $reviewer): void

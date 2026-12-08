@@ -46,6 +46,7 @@ final class Version20261208100000 extends AbstractMigration
                 Column::editor()->setUnquotedName('hold')->setTypeName(Types::STRING)->setLength(16)->create(),
                 Column::editor()->setUnquotedName('placed_at')->setTypeName(Types::DATETIME_IMMUTABLE)->create(),
                 Column::editor()->setUnquotedName('until')->setTypeName(Types::DATETIME_IMMUTABLE)->setNotNull(false)->create(),
+                Column::editor()->setUnquotedName('for_deploy')->setTypeName(Types::BOOLEAN)->create(),
             )
             ->setPrimaryKeyConstraint($this->positionKey())
             ->create();
@@ -63,6 +64,7 @@ final class Version20261208100000 extends AbstractMigration
                 Column::editor()->setUnquotedName('percent')->setTypeName(Types::FLOAT)->create(),
                 Column::editor()->setUnquotedName('until')->setTypeName(Types::DATETIME_IMMUTABLE)->create(),
                 Column::editor()->setUnquotedName('placed_at')->setTypeName(Types::DATETIME_IMMUTABLE)->create(),
+                Column::editor()->setUnquotedName('lifts_through')->setTypeName(Types::INTEGER)->setNotNull(false)->create(),
             )
             ->setPrimaryKeyConstraint($this->positionKey())
             ->setIndexes(

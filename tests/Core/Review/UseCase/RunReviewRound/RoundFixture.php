@@ -13,6 +13,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
+use Intakt\Core\Budget\Contract\BudgetServices;
 use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\HandBack\Infrastructure\StoredCheckResults;
@@ -183,6 +184,19 @@ final readonly class RoundFixture
         EmptyDatabase::rowsIn($container);
     }
 
+    // Tried without waiting on the workers' own store, so a test sees whether a worker holds it at that moment.
+    public function admissionHeld(): bool
+    {
+        $lock = $this->locks->createLock(BudgetServices::ADMISSION_LOCK);
+        if (!$lock->acquire()) {
+            return true;
+        }
+
+        $lock->release();
+
+        return false;
+    }
+
     public function start(int $reviewers): ReviewRound
     {
         return $this->round($this->startOn($this->bus, $reviewers));
@@ -308,7 +322,7 @@ final readonly class RoundFixture
 
     public function worker(EntityManagerInterface $entities, Vendor $vendor, Ledger $ledger): ReviewWithReviewerHandler
     {
-        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger), $this->connectivity, $this->guard(), new StartGateWait($this->leases($entities, $ledger), $this->bus), new JobReviews($this->engine, $this->jobReviewer ?? $this->container->get(JobReviewer::class)), new HeadCheckOfRound($this->checkResults()));
+        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger), $this->connectivity, $this->guard(), new StartGateWait($this->leases($entities, $ledger), $this->bus), new JobReviews($this->engine, $this->jobReviewer ?? $this->container->get(JobReviewer::class)), new HeadCheckOfRound($this->checkResults()), $this->locks);
     }
 
     // The application's store, so a test records a head's check result where the check job records it.

@@ -78,23 +78,39 @@ final readonly class DoctrineHolds implements Holds
         return $latest instanceof AccountCooldownRecord ? $latest->until : null;
     }
 
-    // A budget back-off placed before the owner's latest override stays out for good, because the override ended it; any other hold, a failure back-off included, keeps its row.
+    // A budget back-off written before the owner's latest override stays out for good, because the override ended it; any other hold, a failure back-off included, keeps its row.
     #[Override]
     public function sharedInEffect(): array
     {
-        $now = $this->clock->now();
-        $ahead = Criteria::create()->where(Criteria::expr()->gt('until', $now));
-        $lifted = $this->latestOverrideAt();
+        $ahead = Criteria::create()->where(Criteria::expr()->gt('until', $this->clock->now()));
+        $liftedThrough = $this->liftedThrough();
         $inEffect = $this->entities->getRepository(SharedHoldRecord::class)->matching($ahead)
-            ->filter(static fn (SharedHoldRecord $record): bool => SharedHold::BudgetBackOff !== $record->hold || !$lifted instanceof DateTimeImmutable || $record->placedAt > $lifted)
+            ->filter(static fn (SharedHoldRecord $record): bool => SharedHold::BudgetBackOff !== $record->hold || null === $liftedThrough || $record->position > $liftedThrough)
             ->map(static fn (SharedHoldRecord $record): SharedHold => $record->hold)
             ->toArray();
-        $byTheOwner = array_map(static fn (OwnerHoldRecord $record): SharedHold => $record->hold, array_filter($this->entities->getRepository(OwnerHoldRecord::class)->findBy(['endedAt' => null]), static fn (OwnerHoldRecord $record): bool => $record->standsAt($now)));
+        $byTheOwner = array_map(static fn (OwnerHoldRecord $record): SharedHold => $record->hold, $this->standingByTheOwner());
 
         return array_values(array_filter(SharedHold::cases(), static fn (SharedHold $hold): bool => in_array($hold, $inEffect, true) || in_array($hold, $byTheOwner, true)));
     }
 
-    private function latestOverrideAt(): ?DateTimeImmutable
+    #[Override]
+    public function closesRounds(): bool
+    {
+        return array_any($this->standingByTheOwner(), static fn (OwnerHoldRecord $record): bool => $record->forDeploy);
+    }
+
+    /**
+     * @return list<OwnerHoldRecord>
+     */
+    private function standingByTheOwner(): array
+    {
+        $now = $this->clock->now();
+
+        return array_values(array_filter($this->entities->getRepository(OwnerHoldRecord::class)->findBy(['endedAt' => null]), static fn (OwnerHoldRecord $record): bool => $record->standsAt($now)));
+    }
+
+    // An override placed before any shared hold was written lifts none.
+    private function liftedThrough(): ?int
     {
         $latest = $this->entities->createQueryBuilder()
             ->select('override')
@@ -104,6 +120,6 @@ final readonly class DoctrineHolds implements Holds
             ->getQuery()
             ->getOneOrNullResult();
 
-        return $latest instanceof CeilingOverrideRecord ? $latest->placedAt : null;
+        return $latest instanceof CeilingOverrideRecord ? $latest->liftsThrough : null;
     }
 }

@@ -36,6 +36,9 @@ final class CeilingOverrideRecord
         public readonly DateTimeImmutable $until,
         #[ORM\Column(type: 'utc_datetime_immutable')]
         public readonly DateTimeImmutable $placedAt,
+        // The position of the last shared hold written before this override, because a timestamp of whole seconds cannot order a back-off placed in the same second.
+        #[ORM\Column(name: 'lifts_through', nullable: true)]
+        public readonly ?int $liftsThrough = null,
     ) {
         $this->provider = $account->provider;
         $this->account = $account->name;

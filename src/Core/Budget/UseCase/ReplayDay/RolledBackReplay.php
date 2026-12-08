@@ -17,6 +17,7 @@ use Intakt\Core\Budget\Infrastructure\AccountReadingLock;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\DoctrineMeasuredUse;
 use Intakt\Core\Budget\Infrastructure\DoctrineOutageNotices;
+use Intakt\Core\Budget\Infrastructure\DoctrineOwnerControls;
 use Intakt\Core\Watchdog\Contract\Halts;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\MockClock;
@@ -70,11 +71,13 @@ final readonly class RolledBackReplay
     {
         $events = new EventDispatcher();
         // Its own store, because the replay holds the database's write lock until it rolls back and must not wait on another worker's account lock, which that worker's reading would in turn wait on; nothing a replay writes is shared.
-        $accountLock = new AccountReadingLock(new LockFactory(new InMemoryStore()));
+        $ownLocks = new LockFactory(new InMemoryStore());
+        $accountLock = new AccountReadingLock($ownLocks);
         $measured = new DoctrineMeasuredUse($this->entities, $clock, $events, $accountLock);
         $holds = new DoctrineHolds($this->entities, $clock);
         $events->addListener(UsageReadingsStayedAway::class, new DoctrineOutageNotices($this->entities, $this->locks, $logger, $accountLock, $events)->noticeOnce(...));
-        $ceilings = new CeilingStartGuard($measured, $clock, $this->ceilings);
+        // The install's overrides on the replay's clock, so the replay's ceilings are the live guard's and an override's expiry falls where the day puts it.
+        $ceilings = new CeilingStartGuard($measured, $clock, $this->ceilings, new DoctrineOwnerControls($this->entities, $clock, $ownLocks));
         $guard = new BudgetGuard($holds, $ceilings, new OutageWatch($measured, $clock, $events), $this->halts, new OnlineThroughTheReplay());
 
         return new DayReplay($measured, $holds, $guard, new MeasuredRoomRanking($holds, $ceilings, $this->picks, $clock));

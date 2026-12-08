@@ -15,11 +15,18 @@ interface OwnerControls
 
     public function resume(): void;
 
-    // True when this call started the drain and false when one already stood, so that a deploy ends only the drain it started.
+    // True when this call started the owner's drain and false when theirs already stood; a deploy's drain is not theirs and does not count.
     #[NoDiscard]
     public function drain(): bool;
 
+    // Ends the owner's drain only, because a deploy's drain belongs to the deploy that waits under it.
     public function undrain(): void;
+
+    // A drain of its own that also closes review admission, so the deploy ends only its own drain and no reviewer starts while it waits; it ends by itself at the given moment, because the deploy may replace the process that placed it.
+    #[NoDiscard]
+    public function drainForDeploy(DateTimeImmutable $until): DeployDrain;
+
+    public function endDeploy(DeployDrain $drain): void;
 
     // Ends the budget back-off placed before it for good, but never a failure back-off; the percent is checked because the owner types it.
     /**
@@ -27,6 +34,6 @@ interface OwnerControls
      */
     public function overrideCeiling(CeilingOverride $override): void;
 
-    // The moment the drain standing now began, null when none stands, because the long-drain notice counts from it.
+    // The moment the oldest drain standing now began, null when none stands, because the long-drain notice counts from it.
     public function drainedSince(): ?DateTimeImmutable;
 }

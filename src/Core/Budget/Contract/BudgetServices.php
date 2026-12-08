@@ -10,4 +10,6 @@ final readonly class BudgetServices
     public const string CEILINGS = 'intakt.budget.ceilings';
     public const string PRICES = 'intakt.budget.prices';
     public const string PRICE_DATE = 'intakt.budget.price_date';
+    // Taken by a reviewer's start around its admission check and its lease, and by a deploy while it closes review admission, so a reviewer admitted before the closure is running before the deploy looks for idle.
+    public const string ADMISSION_LOCK = 'intakt-review-admission';
 }

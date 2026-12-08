@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Budget\UseCase\ReplayDay;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Domain\BudgetGuard;
+use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Domain\MeasuredRoomRanking;
 use Intakt\Core\Budget\Domain\OutageWatch;
@@ -15,6 +20,7 @@ use Intakt\Core\Budget\Infrastructure\AccountReadingLock;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\DoctrineMeasuredUse;
 use Intakt\Core\Budget\Infrastructure\DoctrineOutageNotices;
+use Intakt\Core\Budget\Infrastructure\DoctrineOwnerControls;
 use Intakt\Core\Budget\UseCase\ReplayDay\DayReplay;
 use Intakt\Core\Budget\UseCase\ReplayDay\ReplayDayCommand;
 use Intakt\Core\Budget\UseCase\ReplayDay\RolledBackReplay;
@@ -59,6 +65,8 @@ use Symfony\Component\Lock\LockFactory;
 #[UsesClass(DoctrineHolds::class)]
 #[UsesClass(DoctrineMeasuredUse::class)]
 #[UsesClass(DoctrineOutageNotices::class)]
+#[UsesClass(DoctrineOwnerControls::class)]
+#[UsesClass(CeilingOverrideRecord::class)]
 final class ReplayDayCommandTest extends KernelTestCase
 {
     private CommandTester $command;
@@ -176,6 +184,23 @@ final class ReplayDayCommandTest extends KernelTestCase
             '2026-11-02T08:00 limit claude_code.main 2026-11-02T09:00: recorded',
             '2026-11-02T08:59 start claude_code.main 0: cooling-down',
             '2026-11-02T09:00 start claude_code.main 0: start',
+        ], $this->linesOf($this->command->getDisplay()));
+    }
+
+    public function testTheReplayDecidesWithTheOwnersCeilingOverrideAsTheLiveGuardDoes(): void
+    {
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        $entities->persist(new CeilingOverrideRecord(new Account(Provider::ClaudeCode, 'main'), UsageWindow::FiveHour, 95.0, new DateTimeImmutable('2026-11-02T08:30Z'), new DateTimeImmutable('2026-11-01T08:00Z')));
+        $entities->flush();
+
+        $this->executeScript("2026-11-02T08:00 read claude_code.main five-hour 91 2026-11-02T13:00\n2026-11-02T08:00 read claude_code.main weekly 10 2026-11-08T08:00\n2026-11-02T08:00 start claude_code.main 0\n2026-11-02T08:30 start claude_code.main 0\n");
+
+        self::assertSame([
+            '2026-11-02T08:00 read claude_code.main five-hour 91 2026-11-02T13:00: recorded',
+            '2026-11-02T08:00 read claude_code.main weekly 10 2026-11-08T08:00: recorded',
+            '2026-11-02T08:00 start claude_code.main 0: start',
+            '2026-11-02T08:30 start claude_code.main 0: at-ceiling',
         ], $this->linesOf($this->command->getDisplay()));
     }
 

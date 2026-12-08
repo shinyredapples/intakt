@@ -15,11 +15,12 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
 
-#[AsCommand(name: 'intakt:drain', description: 'Start no new build; with --wait, wait until idle, run the command after -- and undrain')]
+#[AsCommand(name: 'intakt:drain', description: 'Start no new build; with --wait, wait until idle, run the command after -- and end the drain it placed')]
 final readonly class DrainCommand
 {
     public const int POLL_SECONDS = 5;
-    // An hour, because a deploy that has not ended by then is stuck, and a drain left on stops all new work.
+    // An hour each, because a wait or a deploy that has not ended by then is stuck, and a drain left on stops all new work.
+    public const int WAIT_SECONDS = 3600;
     public const int PROGRAM_SECONDS = 3600;
 
     public function __construct(
@@ -39,33 +40,46 @@ final readonly class DrainCommand
             return Command::FAILURE;
         }
 
-        $started = $this->controls->drain();
-        if (!$input->wait) {
-            $io->success('Drained: no new work starts until intakt:undrain.');
-
-            return Command::SUCCESS;
+        if ([] === $program) {
+            return $this->drainForTheOwner($io, $input->wait);
         }
+
+        // Its own drain, ending by itself after the longest wait and run, because the deploy may replace the process running this command.
+        $deploy = $this->controls->drainForDeploy($this->clock->now()->modify(sprintf('+%d seconds', self::WAIT_SECONDS + self::PROGRAM_SECONDS)));
 
         try {
             return $this->runWhenIdle($io, $program);
         } finally {
-            // Only a drain this run started, because one the owner placed earlier is theirs to end.
-            if ($started && [] !== $program) {
-                $this->controls->undrain();
-            }
+            $this->controls->endDeploy($deploy);
         }
     }
 
+    private function drainForTheOwner(SymfonyStyle $io, bool $wait): int
+    {
+        $started = $this->controls->drain();
+        $io->success($started ? 'Drained: no new build starts until intakt:undrain.' : 'Already drained: no new build starts until intakt:undrain.');
+        if (!$wait) {
+            return Command::SUCCESS;
+        }
+
+        if (!$this->waitUntilIdle($io)) {
+            return Command::FAILURE;
+        }
+
+        $io->success('Idle: no build slot holds a task and no reviewer runs.');
+
+        return Command::SUCCESS;
+    }
+
     /**
-     * @param list<string> $program
+     * @param non-empty-list<string> $program
      */
     private function runWhenIdle(SymfonyStyle $io, array $program): int
     {
-        $this->waitUntilIdle($io);
-        if ([] === $program) {
-            $io->success('Idle: drained and nothing runs.');
+        if (!$this->waitUntilIdle($io)) {
+            $io->error('The command did not run.');
 
-            return Command::SUCCESS;
+            return Command::FAILURE;
         }
 
         try {
@@ -77,11 +91,21 @@ final readonly class DrainCommand
         }
     }
 
-    private function waitUntilIdle(SymfonyStyle $io): void
+    // Bounded, because a slot or a reviewer row a crash left occupied would otherwise keep the wait going for good.
+    private function waitUntilIdle(SymfonyStyle $io): bool
     {
+        $deadline = $this->clock->now()->getTimestamp() + self::WAIT_SECONDS;
         while ($this->builds->count() + $this->reviews->count() > 0) {
+            if ($this->clock->now()->getTimestamp() >= $deadline) {
+                $io->error('Still not idle after an hour: a build or a review still runs.');
+
+                return false;
+            }
+
             $io->writeln('Waiting: a build or a review still runs.', SymfonyStyle::VERBOSITY_VERBOSE);
             $this->clock->sleep(self::POLL_SECONDS);
         }
+
+        return true;
     }
 }

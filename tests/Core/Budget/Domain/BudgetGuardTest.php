@@ -213,11 +213,19 @@ final class BudgetGuardTest extends TestCase
         self::assertSame(StartDecision::Start, $this->guard->decideRound());
     }
 
-    public function testARoundStartIsDecidedByTheNetworkAloneAndNotByASharedHold(): void
+    public function testARoundStartIsNotRefusedByASharedHold(): void
     {
         $this->hold(SharedHold::Pause, '+1 hour');
+        $this->hold(SharedHold::Drain, '+1 hour');
 
         self::assertSame(StartDecision::Start, $this->guard->decideRound());
+    }
+
+    public function testARoundStartIsRefusedAsDrainingWhileADeployClosesRounds(): void
+    {
+        $this->holds->closeRounds();
+
+        self::assertSame(StartDecision::Draining, $this->guard->decideRound());
     }
 
     public function testAnOutageLeavesTheMergeDecisionAsItWas(): void

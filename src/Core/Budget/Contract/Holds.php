@@ -26,4 +26,7 @@ interface Holds
      * @return list<SharedHold>
      */
     public function sharedInEffect(): array;
+
+    // True while a deploy's drain stands, because the deploy waits for the running reviewers to finish and none may start under it.
+    public function closesRounds(): bool;
 }

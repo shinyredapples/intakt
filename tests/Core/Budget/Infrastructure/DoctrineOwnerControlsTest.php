@@ -8,8 +8,10 @@ use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\BudgetServices;
 use Intakt\Core\Budget\Contract\CeilingOverride;
 use Intakt\Core\Budget\Contract\CeilingOverrideRefused;
+use Intakt\Core\Budget\Contract\DeployDrain;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
@@ -23,6 +25,10 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Lock\BlockingStoreInterface;
+use Symfony\Component\Lock\Key;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[Group('persistence')]
 #[CoversClass(DoctrineOwnerControls::class)]
@@ -31,12 +37,14 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(CeilingOverrideRefused::class)]
 #[CoversClass(DoctrineHolds::class)]
 #[UsesClass(CeilingOverride::class)]
+#[UsesClass(DeployDrain::class)]
 #[UsesClass(SharedHoldRecord::class)]
 #[UsesClass(SharedHold::class)]
 #[UsesClass(UsageWindow::class)]
 #[UsesClass(Account::class)]
 final class DoctrineOwnerControlsTest extends KernelTestCase
 {
+    private EntityManagerInterface $entities;
     private MockClock $clock;
     private DoctrineOwnerControls $controls;
     private DoctrineHolds $holds;
@@ -136,6 +144,101 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
         self::assertSame([SharedHold::BudgetBackOff], $this->holds->sharedInEffect());
     }
 
+    public function testABudgetBackOffPlacedLaterInTheSameSecondAsTheOverrideHolds(): void
+    {
+        $this->clock = new MockClock('2026-12-08T10:00:00.100000Z');
+        $this->setUpOn($this->clock);
+        $this->controls->overrideCeiling(new CeilingOverride($this->claude('main'), UsageWindow::Weekly, 95.0, $this->later('+1 hour')));
+        $this->clock->sleep(0.5);
+        $this->holds->hold(SharedHold::BudgetBackOff, $this->later('+1 hour'));
+        $this->entities->clear();
+
+        self::assertSame([SharedHold::BudgetBackOff], $this->holds->sharedInEffect());
+    }
+
+    public function testTheConfiguredCeilingReturnsOnceTheReplacingOverrideExpires(): void
+    {
+        $this->controls->overrideCeiling(new CeilingOverride($this->claude('main'), UsageWindow::Weekly, 95.0, $this->later('+2 hours')));
+        $this->controls->overrideCeiling(new CeilingOverride($this->claude('main'), UsageWindow::Weekly, 80.0, $this->later('+1 hour')));
+        $this->clock->sleep(3600);
+
+        self::assertNull($this->controls->of($this->claude('main'), UsageWindow::Weekly));
+    }
+
+    public function testADeploysDrainClosesRoundsAndEndsByItselfAtItsExpiry(): void
+    {
+        $_ = $this->controls->drainForDeploy($this->later('+2 hours'));
+
+        self::assertSame([SharedHold::Drain], $this->holds->sharedInEffect());
+        self::assertTrue($this->holds->closesRounds());
+        $this->clock->sleep(2 * 3600);
+        self::assertSame([], $this->holds->sharedInEffect());
+        self::assertFalse($this->holds->closesRounds());
+    }
+
+    public function testAnOwnersDrainLeavesRoundsOpen(): void
+    {
+        self::assertTrue($this->controls->drain());
+
+        self::assertFalse($this->holds->closesRounds());
+    }
+
+    public function testEndingADeployKeepsTheOwnersDrainThatReplacedOneWhileItWaited(): void
+    {
+        self::assertTrue($this->controls->drain());
+        $deploy = $this->controls->drainForDeploy($this->later('+2 hours'));
+        $this->controls->undrain();
+        self::assertTrue($this->controls->drain());
+        $this->controls->endDeploy($deploy);
+
+        self::assertSame([SharedHold::Drain], $this->holds->sharedInEffect());
+        self::assertFalse($this->holds->closesRounds());
+    }
+
+    public function testTwoOverlappingDeploysEachEndOnlyTheirOwnDrain(): void
+    {
+        $first = $this->controls->drainForDeploy($this->later('+2 hours'));
+        $second = $this->controls->drainForDeploy($this->later('+2 hours'));
+        $this->controls->endDeploy($first);
+
+        self::assertSame([SharedHold::Drain], $this->holds->sharedInEffect());
+        self::assertTrue($this->holds->closesRounds());
+        $this->controls->endDeploy($second);
+        self::assertSame([], $this->holds->sharedInEffect());
+    }
+
+    public function testUndrainLeavesADeploysDrainStanding(): void
+    {
+        $_ = $this->controls->drainForDeploy($this->later('+2 hours'));
+        $this->controls->undrain();
+
+        self::assertTrue($this->holds->closesRounds());
+    }
+
+    public function testADeploysDrainIsNotTheOwnersSoTheirDrainStillStarts(): void
+    {
+        $_ = $this->controls->drainForDeploy($this->later('+2 hours'));
+
+        self::assertTrue($this->controls->drain());
+    }
+
+    public function testADeploysDrainIsWrittenWhileItHoldsTheAdmissionLock(): void
+    {
+        $seen = [];
+        $store = self::createStub(BlockingStoreInterface::class);
+        $store->method('waitAndSave')->willReturnCallback(function (Key $key) use (&$seen): void {
+            $seen[] = [(string) $key, $this->drainRows()];
+        });
+        $store->method('delete')->willReturnCallback(function (Key $key) use (&$seen): void {
+            $seen[] = [(string) $key, $this->drainRows()];
+        });
+        $this->controls = new DoctrineOwnerControls($this->entities, $this->clock, new LockFactory($store));
+
+        $_ = $this->controls->drainForDeploy($this->later('+2 hours'));
+
+        self::assertSame([[BudgetServices::ADMISSION_LOCK, 0], [BudgetServices::ADMISSION_LOCK, 1]], $seen);
+    }
+
     public function testAPercentOutsideTheScaleIsRefused(): void
     {
         $this->expectException(CeilingOverrideRefused::class);
@@ -161,10 +264,23 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
     {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        $this->entities = $entities;
         EmptyDatabase::rowsIn(self::getContainer());
         $this->clock = new MockClock('2026-12-08 08:00:00 UTC');
-        $this->controls = new DoctrineOwnerControls($entities, $this->clock);
-        $this->holds = new DoctrineHolds($entities, $this->clock);
+        $this->setUpOn($this->clock);
+    }
+
+    private function setUpOn(MockClock $clock): void
+    {
+        $this->controls = new DoctrineOwnerControls($this->entities, $clock, new LockFactory(new InMemoryStore()));
+        $this->holds = new DoctrineHolds($this->entities, $clock);
+    }
+
+    private function drainRows(): int
+    {
+        $rows = $this->entities->getConnection()->fetchOne('SELECT COUNT(*) FROM budget_owner_hold');
+
+        return is_numeric($rows) ? (int) $rows : -1;
     }
 
     private function claude(string $name): Account

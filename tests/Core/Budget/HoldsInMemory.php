@@ -21,6 +21,8 @@ final class HoldsInMemory implements Holds
     /** @var list<array{SharedHold, DateTimeImmutable}> */
     private array $shared = [];
 
+    private bool $roundsClosed = false;
+
     public function __construct(
         private readonly ClockInterface $clock,
     ) {
@@ -60,5 +62,16 @@ final class HoldsInMemory implements Holds
         $inEffect = array_map(static fn (array $hold): SharedHold => $hold[0], array_filter($this->shared, fn (array $hold): bool => $hold[1] > $this->clock->now()));
 
         return array_values(array_filter(SharedHold::cases(), static fn (SharedHold $hold): bool => in_array($hold, $inEffect, true)));
+    }
+
+    #[Override]
+    public function closesRounds(): bool
+    {
+        return $this->roundsClosed;
+    }
+
+    public function closeRounds(): void
+    {
+        $this->roundsClosed = true;
     }
 }
