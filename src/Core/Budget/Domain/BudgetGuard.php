@@ -53,13 +53,14 @@ final readonly class BudgetGuard implements StartGuard
         return $holding?->decision() ?? StartDecision::Start;
     }
 
-    // Only the outage and a deploy's drain, because a round has no account whose holds or ceilings could judge it, and the account ranking judges those when a reviewer calls a model; an owner's drain lets the review lane run.
+    // Only the outage, a deploy's drain and a pause, because a round has no account whose holds or ceilings could judge it, and the account ranking judges those when a reviewer calls a model; a pause promises that nothing new starts, and an owner's drain lets the review lane run.
     #[Override]
     public function decideRound(): StartDecision
     {
         return match (true) {
             $this->network->isOffline() => StartDecision::Offline,
             $this->holds->closesRounds() => StartDecision::Draining,
+            in_array(SharedHold::Pause, $this->holds->sharedInEffect(), true) => StartDecision::Paused,
             default => StartDecision::Start,
         };
     }

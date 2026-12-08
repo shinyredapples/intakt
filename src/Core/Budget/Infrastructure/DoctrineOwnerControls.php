@@ -69,14 +69,22 @@ final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOver
     #[Override]
     public function undrain(): void
     {
-        $this->endAll(SharedHold::Drain);
+        $this->endAll(SharedHold::Drain, placedBy: null);
     }
 
-    // Under the lock a reviewer's start takes, so a reviewer admitted before this row is already running once the lock is free again.
+    // Under the lock a reviewer's start takes, so a reviewer admitted before this row is already running once the lock is free again; the end is counted from inside the lock, so a wait for it spends none of the drain's lifetime.
     #[Override]
-    public function drainForDeploy(DateTimeImmutable $until): DeployDrain
+    public function drainForDeploy(int $seconds): ?DeployDrain
     {
-        return $this->underTheLock(fn (): DeployDrain => new DeployDrain($this->place(SharedHold::Drain, $until, PlacedBy::Deploy)));
+        return $this->underTheLock(function () use ($seconds): ?DeployDrain {
+            if ([] !== $this->standing(SharedHold::Drain, PlacedBy::Deploy)) {
+                return null;
+            }
+
+            $until = $this->clock->now()->modify(sprintf('+%d seconds', $seconds));
+
+            return new DeployDrain($this->place(SharedHold::Drain, $until, PlacedBy::Deploy), $until);
+        });
     }
 
     #[Override]
@@ -114,25 +122,28 @@ final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOver
         return array_first($placed);
     }
 
-    // Read each time, never kept, because a worker's process outlives the owner's next command; the newest override decides even once it expired, so an older one with a later expiry never comes back.
+    // Read each time, never kept, because a worker's process outlives the owner's next command; the newest override placed by now decides even once it expired, so an older one with a later expiry never comes back, and a replay of an earlier day never meets one placed after it.
     #[Override]
     public function of(Account $account, UsageWindow $window): ?float
     {
+        $now = $this->clock->now();
         $latest = $this->entities->createQueryBuilder()
             ->select('override')
             ->from(CeilingOverrideRecord::class, 'override')
             ->where('override.provider = :provider')
             ->andWhere('override.account = :account')
             ->andWhere('override.window = :window')
+            ->andWhere('override.placedAt <= :now')
             ->orderBy('override.position', 'DESC')
             ->setMaxResults(1)
             ->setParameter('provider', $account->provider)
             ->setParameter('account', $account->name)
             ->setParameter('window', $window)
+            ->setParameter('now', $now, 'utc_datetime_immutable')
             ->getQuery()
             ->getOneOrNullResult();
 
-        return $latest instanceof CeilingOverrideRecord && $latest->until > $this->clock->now() ? $latest->percent : null;
+        return $latest instanceof CeilingOverrideRecord && $latest->until > $now ? $latest->percent : null;
     }
 
     // A null placer reads the rows of every placer, because the drain's age counts from the first drain whoever placed it.
@@ -176,10 +187,10 @@ final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOver
         }
     }
 
-    private function endAll(SharedHold $hold): void
+    private function endAll(SharedHold $hold, ?PlacedBy $placedBy = PlacedBy::Owner): void
     {
         $now = $this->clock->now();
-        foreach ($this->standing($hold) as $record) {
+        foreach ($this->standing($hold, $placedBy) as $record) {
             $record->end($now);
         }
 

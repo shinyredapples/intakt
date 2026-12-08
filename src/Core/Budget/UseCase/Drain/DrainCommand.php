@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Budget\UseCase\Drain;
 
+use Intakt\Core\Budget\Contract\DeployDrain;
 use Intakt\Core\Budget\Contract\OwnerControls;
 use Intakt\Core\Lanes\Contract\ActiveBuilds;
 use Intakt\Core\Review\Contract\ActiveReviews;
@@ -65,19 +66,25 @@ final readonly class DrainCommand
      */
     private function deploy(SymfonyStyle $io, array $program): int
     {
-        $deploy = $this->controls->drainForDeploy($this->clock->now()->modify(sprintf('+%d seconds', self::WAIT_SECONDS + self::PROGRAM_SECONDS)));
+        $deploy = $this->controls->drainForDeploy(self::WAIT_SECONDS + self::PROGRAM_SECONDS);
+        if (!$deploy instanceof DeployDrain) {
+            $io->error('Another deploy still waits or runs under its own drain, so the command did not run. intakt:undrain ends that drain.');
+
+            return Command::FAILURE;
+        }
 
         try {
-            return $this->runWhenIdle($io, $program);
+            return $this->runWhenIdle($io, $program, $deploy);
         } finally {
             $this->controls->endDeploy($deploy);
         }
     }
 
+    // The command's time limit ends with the drain at the latest, so it never runs once builds and reviewers may start again.
     /**
      * @param non-empty-list<string> $program
      */
-    private function runWhenIdle(SymfonyStyle $io, array $program): int
+    private function runWhenIdle(SymfonyStyle $io, array $program, DeployDrain $deploy): int
     {
         if (!$this->waitUntilIdle($io)) {
             $io->error('The command did not run.');
@@ -85,10 +92,17 @@ final readonly class DrainCommand
             return Command::FAILURE;
         }
 
+        $left = min(self::PROGRAM_SECONDS, $deploy->until->getTimestamp() - $this->clock->now()->getTimestamp());
+        if ($left <= 0) {
+            $io->error('The deploy\'s drain has ended, so the command did not run.');
+
+            return Command::FAILURE;
+        }
+
         try {
-            return new Process($program)->setTimeout(self::PROGRAM_SECONDS)->run(static fn (string $type, string $output) => $io->write($output));
+            return new Process($program)->setTimeout($left)->run(static fn (string $type, string $output) => $io->write($output));
         } catch (ProcessTimedOutException) {
-            $io->error('The command ran longer than an hour and was stopped.');
+            $io->error(sprintf('The command ran past the time left of its drain (%d s) and was stopped.', $left));
 
             return Command::FAILURE;
         }

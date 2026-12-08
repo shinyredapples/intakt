@@ -19,12 +19,12 @@ interface OwnerControls
     #[NoDiscard]
     public function drain(): bool;
 
-    // Ends the owner's drain only, because a deploy's drain belongs to the deploy that waits under it.
+    // Ends every drain, a deploy's too, because a deploy that replaced the process waiting under its drain never ends that drain itself.
     public function undrain(): void;
 
-    // A drain of its own that also closes review admission, so the deploy ends only its own drain and no reviewer starts while it waits; it ends by itself at the given moment, because the deploy may replace the process that placed it.
+    // A drain of its own that also closes review admission, so the deploy ends only its own drain and no reviewer starts while it waits; it ends by itself the given number of seconds after it was placed, because the deploy may replace the process that placed it. Null while another deploy's drain stands, because two deploys at once would replace the same install.
     #[NoDiscard]
-    public function drainForDeploy(DateTimeImmutable $until): DeployDrain;
+    public function drainForDeploy(int $seconds): ?DeployDrain;
 
     public function endDeploy(DeployDrain $drain): void;
 

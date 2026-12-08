@@ -213,10 +213,26 @@ final class BudgetGuardTest extends TestCase
         self::assertSame(StartDecision::Start, $this->guard->decideRound());
     }
 
-    public function testARoundStartIsNotRefusedByASharedHold(): void
+    public function testARoundStartIsNotRefusedByAnOwnersDrainOrABackOff(): void
+    {
+        $this->hold(SharedHold::Drain, '+1 hour');
+        $this->hold(SharedHold::FailureBackOff, '+1 hour');
+        $this->hold(SharedHold::BudgetBackOff, '+1 hour');
+
+        self::assertSame(StartDecision::Start, $this->guard->decideRound());
+    }
+
+    public function testARoundStartIsRefusedAsPausedWhileAPauseStands(): void
     {
         $this->hold(SharedHold::Pause, '+1 hour');
-        $this->hold(SharedHold::Drain, '+1 hour');
+
+        self::assertSame(StartDecision::Paused, $this->guard->decideRound());
+    }
+
+    public function testARoundStartIsAdmittedAgainOnceThePauseEnded(): void
+    {
+        $this->hold(SharedHold::Pause, '+1 hour');
+        $this->clock->sleep(3600);
 
         self::assertSame(StartDecision::Start, $this->guard->decideRound());
     }

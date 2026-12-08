@@ -48,8 +48,8 @@ final class DrainCommandTest extends TestCase
     {
         $order = [];
         $controls = $this->createMock(OwnerControls::class);
-        $controls->method('drainForDeploy')->willReturn(new DeployDrain(7));
-        $controls->expects(self::once())->method('endDeploy')->with(new DeployDrain(7))->willReturnCallback(static function () use (&$order): void {
+        $controls->method('drainForDeploy')->willReturn($this->drainOf(7));
+        $controls->expects(self::once())->method('endDeploy')->with($this->drainOf(7))->willReturnCallback(static function () use (&$order): void {
             $order[] = 'ended';
         });
         $builds = self::createStub(ActiveBuilds::class);
@@ -72,9 +72,52 @@ final class DrainCommandTest extends TestCase
     public function testTheDeploysDrainEndsByItselfAfterTheLongestWaitAndRun(): void
     {
         $controls = $this->createMock(OwnerControls::class);
-        $controls->expects(self::once())->method('drainForDeploy')->with(new DateTimeImmutable('2026-12-08T12:00:00Z'))->willReturn(new DeployDrain(1));
+        $controls->expects(self::once())->method('drainForDeploy')->with(DrainCommand::WAIT_SECONDS + DrainCommand::PROGRAM_SECONDS)->willReturn($this->drainOf(1));
 
         $this->tester($controls, 0, 0)->execute(['--wait' => true, 'program' => [PHP_BINARY, '-r', 'exit(0);']]);
+    }
+
+    public function testASecondDeployWhileAnotherDeploysDrainStandsRunsNothing(): void
+    {
+        $controls = $this->createMock(OwnerControls::class);
+        $controls->method('drainForDeploy')->willReturn(null);
+        $controls->expects(self::never())->method('endDeploy');
+        $marker = $this->marker();
+
+        $tester = $this->tester($controls, 0, 0);
+        $status = $tester->execute(['--wait' => true, 'program' => [PHP_BINARY, '-r', 'touch($argv[1]);', $marker]]);
+
+        self::assertSame(Command::FAILURE, $status);
+        self::assertFileDoesNotExist($marker);
+        self::assertStringContainsString('Another deploy', $tester->getDisplay());
+    }
+
+    public function testACommandWhoseDrainEndedWhileItWaitedRunsNothing(): void
+    {
+        $controls = self::createStub(OwnerControls::class);
+        $controls->method('drainForDeploy')->willReturn(new DeployDrain(1, new DateTimeImmutable('2026-12-08T10:00:05Z')));
+        $builds = self::createStub(ActiveBuilds::class);
+        $builds->method('count')->willReturnOnConsecutiveCalls(1, 0);
+        $marker = $this->marker();
+
+        $tester = new CommandTester($this->command(new DrainCommand($controls, $builds, $this->idleReviews(), new MockClock('2026-12-08 10:00:00 UTC'))));
+        $status = $tester->execute(['--wait' => true, 'program' => [PHP_BINARY, '-r', 'touch($argv[1]);', $marker]]);
+
+        self::assertSame(Command::FAILURE, $status);
+        self::assertFileDoesNotExist($marker);
+        self::assertStringContainsString('drain has ended', $tester->getDisplay());
+    }
+
+    public function testACommandRunningPastTheTimeLeftOfItsDrainIsStopped(): void
+    {
+        $controls = self::createStub(OwnerControls::class);
+        $controls->method('drainForDeploy')->willReturn(new DeployDrain(1, new DateTimeImmutable('2026-12-08T10:00:01Z')));
+
+        $tester = $this->tester($controls, 0, 0);
+        $status = $tester->execute(['--wait' => true, 'program' => [PHP_BINARY, '-r', 'sleep(5);']]);
+
+        self::assertSame(Command::FAILURE, $status);
+        self::assertStringContainsString('past the time left of its drain (1 s)', $tester->getDisplay());
     }
 
     public function testAReviewStillRunningKeepsTheWaitGoing(): void
@@ -94,9 +137,9 @@ final class DrainCommandTest extends TestCase
     public function testAWaitStillBusyAfterAnHourRunsNothingAndEndsTheDeploysDrain(): void
     {
         $controls = $this->createMock(OwnerControls::class);
-        $controls->method('drainForDeploy')->willReturn(new DeployDrain(1));
+        $controls->method('drainForDeploy')->willReturn($this->drainOf(1));
         $controls->expects(self::once())->method('endDeploy');
-        $marker = sys_get_temp_dir().'/intakt-drain-'.bin2hex(random_bytes(4));
+        $marker = $this->marker();
 
         $tester = $this->tester($controls, 1, 0);
         $status = $tester->execute(['--wait' => true, 'program' => [PHP_BINARY, '-r', 'touch($argv[1]);', $marker]]);
@@ -119,7 +162,7 @@ final class DrainCommandTest extends TestCase
     public function testAFailingCommandReturnsItsStatusAfterTheDeploysDrainEnded(): void
     {
         $controls = $this->createMock(OwnerControls::class);
-        $controls->method('drainForDeploy')->willReturn(new DeployDrain(1));
+        $controls->method('drainForDeploy')->willReturn($this->drainOf(1));
         $controls->expects(self::once())->method('endDeploy');
 
         $tester = $this->tester($controls, 0, 0);
@@ -130,7 +173,7 @@ final class DrainCommandTest extends TestCase
     public function testADeployNeverEndsTheOwnersDrain(): void
     {
         $controls = $this->createMock(OwnerControls::class);
-        $controls->method('drainForDeploy')->willReturn(new DeployDrain(1));
+        $controls->method('drainForDeploy')->willReturn($this->drainOf(1));
         $controls->expects(self::never())->method('drain');
         $controls->expects(self::never())->method('undrain');
 
@@ -152,12 +195,23 @@ final class DrainCommandTest extends TestCase
     private function deployBusyFor(int $looks): int
     {
         $controls = self::createStub(OwnerControls::class);
-        $controls->method('drainForDeploy')->willReturn(new DeployDrain(1));
+        $controls->method('drainForDeploy')->willReturn($this->drainOf(1));
         $builds = self::createStub(ActiveBuilds::class);
         $builds->method('count')->willReturnOnConsecutiveCalls(...[...array_fill(0, $looks, 1), 0]);
         $tester = new CommandTester($this->command(new DrainCommand($controls, $builds, $this->idleReviews(), new MockClock('2026-12-08 10:00:00 UTC'))));
 
         return $tester->execute(['--wait' => true, 'program' => [PHP_BINARY, '-r', 'exit(0);']]);
+    }
+
+    // Two hours after the tests' clock starts, as the command asks for.
+    private function drainOf(int $position): DeployDrain
+    {
+        return new DeployDrain($position, new DateTimeImmutable('2026-12-08T12:00:00Z'));
+    }
+
+    private function marker(): string
+    {
+        return sys_get_temp_dir().'/intakt-drain-'.bin2hex(random_bytes(4));
     }
 
     private function idleReviews(): ActiveReviews

@@ -100,18 +100,16 @@ final readonly class DoctrineHolds implements Holds
         return array_any($this->standingByTheOwner(), static fn (OwnerHoldRecord $record): bool => PlacedBy::Deploy === $record->placedBy);
     }
 
-    // Null when an override was placed before any shared hold was written, because no row lay before it to lift.
+    // The highest cutoff of any override, not the newest row's, because two overrides placed at once can commit an older cutoff last, which would bring back a back-off the other one ended. Null while no override lay after a shared hold, because no row lay before one to lift.
     private function liftedThrough(): ?int
     {
-        $latest = $this->entities->createQueryBuilder()
-            ->select('override')
+        $highest = $this->entities->createQueryBuilder()
+            ->select('MAX(override.liftsThrough)')
             ->from(CeilingOverrideRecord::class, 'override')
-            ->orderBy('override.position', 'DESC')
-            ->setMaxResults(1)
             ->getQuery()
-            ->getOneOrNullResult();
+            ->getSingleScalarResult();
 
-        return $latest instanceof CeilingOverrideRecord ? $latest->liftsThrough : null;
+        return is_numeric($highest) ? (int) $highest : null;
     }
 
     /**

@@ -165,9 +165,37 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
         self::assertNull($this->controls->of($this->claude('main'), UsageWindow::Weekly));
     }
 
+    public function testAnOverrideCommittedLastWithAnOlderCutoffKeepsTheLiftedBackOffEnded(): void
+    {
+        $this->holds->hold(SharedHold::BudgetBackOff, $this->later('+10 hours'));
+        $this->controls->overrideCeiling(new CeilingOverride($this->claude('main'), UsageWindow::FiveHour, 95.0, $this->later('+1 hour')));
+        $this->entities->persist(new CeilingOverrideRecord($this->claude('main'), UsageWindow::Weekly, 90.0, $this->later('+1 hour'), $this->clock->now(), null));
+        $this->entities->flush();
+
+        self::assertSame([], $this->holds->sharedInEffect());
+    }
+
+    public function testAReplayOfAnEarlierMomentNeverMeetsAnOverridePlacedAfterIt(): void
+    {
+        $this->controls->overrideCeiling(new CeilingOverride($this->claude('main'), UsageWindow::FiveHour, 95.0, $this->later('+2 hours')));
+        $this->setUpOn(new MockClock('2026-12-08 07:00:00 UTC'));
+
+        self::assertNull($this->controls->of($this->claude('main'), UsageWindow::FiveHour));
+    }
+
+    public function testAReplayMeetsTheOverrideItsMomentFollowsWhileANewerOneWaitsAhead(): void
+    {
+        $this->controls->overrideCeiling(new CeilingOverride($this->claude('main'), UsageWindow::FiveHour, 95.0, $this->later('+3 hours')));
+        $this->clock->sleep(3600);
+        $this->controls->overrideCeiling(new CeilingOverride($this->claude('main'), UsageWindow::FiveHour, 80.0, $this->later('+1 hour')));
+        $this->setUpOn(new MockClock('2026-12-08 08:30:00 UTC'));
+
+        self::assertSame(95.0, $this->controls->of($this->claude('main'), UsageWindow::FiveHour));
+    }
+
     public function testADeploysDrainClosesRoundsAndEndsByItselfAtItsExpiry(): void
     {
-        $this->controls->drainForDeploy($this->later('+2 hours'));
+        self::assertInstanceOf(DeployDrain::class, $this->controls->drainForDeploy(7200));
 
         self::assertSame([SharedHold::Drain], $this->holds->sharedInEffect());
         self::assertTrue($this->holds->closesRounds());
@@ -186,7 +214,8 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
     public function testEndingADeployKeepsTheOwnersDrainThatReplacedOneWhileItWaited(): void
     {
         self::assertTrue($this->controls->drain());
-        $deploy = $this->controls->drainForDeploy($this->later('+2 hours'));
+        $deploy = $this->controls->drainForDeploy(7200);
+        self::assertInstanceOf(DeployDrain::class, $deploy);
         $this->controls->undrain();
         self::assertTrue($this->controls->drain());
         $this->controls->endDeploy($deploy);
@@ -195,31 +224,56 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
         self::assertFalse($this->holds->closesRounds());
     }
 
-    public function testTwoOverlappingDeploysEachEndOnlyTheirOwnDrain(): void
+    public function testASecondDeployIsRefusedWhileTheFirstDeploysDrainStands(): void
     {
-        $first = $this->controls->drainForDeploy($this->later('+2 hours'));
-        $second = $this->controls->drainForDeploy($this->later('+2 hours'));
-        $this->controls->endDeploy($first);
+        $first = $this->controls->drainForDeploy(7200);
+        self::assertInstanceOf(DeployDrain::class, $first);
 
-        self::assertSame([SharedHold::Drain], $this->holds->sharedInEffect());
-        self::assertTrue($this->holds->closesRounds());
-        $this->controls->endDeploy($second);
-        self::assertSame([], $this->holds->sharedInEffect());
+        self::assertNull($this->controls->drainForDeploy(7200));
+        self::assertSame(1, $this->drainRows());
     }
 
-    public function testUndrainLeavesADeploysDrainStanding(): void
+    public function testADeployIsAdmittedAgainOnceTheFirstDeploysDrainEnded(): void
     {
-        $this->controls->drainForDeploy($this->later('+2 hours'));
+        $first = $this->controls->drainForDeploy(7200);
+        self::assertInstanceOf(DeployDrain::class, $first);
+        $this->controls->endDeploy($first);
+
+        self::assertInstanceOf(DeployDrain::class, $this->controls->drainForDeploy(7200));
+    }
+
+    public function testUndrainEndsTheDrainOfADeployWhoseProcessWasReplaced(): void
+    {
+        self::assertInstanceOf(DeployDrain::class, $this->controls->drainForDeploy(7200));
         $this->controls->undrain();
 
-        self::assertTrue($this->holds->closesRounds());
+        self::assertFalse($this->holds->closesRounds());
+        self::assertSame([], $this->holds->sharedInEffect());
+        self::assertInstanceOf(DeployDrain::class, $this->controls->drainForDeploy(7200));
     }
 
     public function testADeploysDrainIsNotTheOwnersSoTheirDrainStillStarts(): void
     {
-        $this->controls->drainForDeploy($this->later('+2 hours'));
+        self::assertInstanceOf(DeployDrain::class, $this->controls->drainForDeploy(7200));
 
         self::assertTrue($this->controls->drain());
+    }
+
+    public function testADeploysDrainLifetimeCountsFromInsideTheAdmissionLock(): void
+    {
+        $clock = $this->clock;
+        $store = self::createStub(BlockingStoreInterface::class);
+        $store->method('waitAndSave')->willReturnCallback(static function () use ($clock): void {
+            $clock->sleep(3600);
+        });
+        $this->controls = new DoctrineOwnerControls($this->entities, $this->clock, new LockFactory($store));
+
+        $deploy = $this->controls->drainForDeploy(7200);
+
+        self::assertInstanceOf(DeployDrain::class, $deploy);
+        self::assertEquals(new DateTimeImmutable('2026-12-08 11:00:00 UTC'), $deploy->until);
+        $this->clock->sleep(7199);
+        self::assertTrue($this->holds->closesRounds());
     }
 
     public function testADeploysDrainIsWrittenWhileItHoldsTheAdmissionLock(): void
@@ -234,7 +288,7 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
         });
         $this->controls = new DoctrineOwnerControls($this->entities, $this->clock, new LockFactory($store));
 
-        $this->controls->drainForDeploy($this->later('+2 hours'));
+        self::assertInstanceOf(DeployDrain::class, $this->controls->drainForDeploy(7200));
 
         self::assertSame([[BudgetServices::ADMISSION_LOCK, 0], [BudgetServices::ADMISSION_LOCK, 1]], $seen);
     }
