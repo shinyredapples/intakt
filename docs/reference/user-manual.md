@@ -1714,7 +1714,7 @@ Besides the ceilings, Intakt can hold work back in these ways (the tables are cr
 - **Drain:** nothing new starts and nothing merges, so work in progress can finish before an update. A free build slot takes no task, while the review lane goes on queuing pushed work.
 - **Watchdog halt:** while any card of the watchdog stands, the decision answers `halted` for every start and every merge, of every project ([Halting the project](#halting-the-project-and-clearing-your-card)). It does not end by itself: only you clear it.
 
-When several are in effect, the strictest wins: a watchdog halt, then drain, then failure back-off, then pause, then budget back-off, then an account's cooldown, then the ceilings. Each one except the watchdog halt ends by itself at the time it was given; your pause can also end earlier, when you resume. A free build slot is the one exception to that order: a pause wins over a drain there, so its log line names `pause` when both are in effect.
+When several are in effect, the strictest wins: a watchdog halt, then drain, then failure back-off, then pause, then budget back-off, then an account's cooldown, then the ceilings. Each one except the watchdog halt ends by itself at the time it was given (your pause also when you resume). A free build slot is the one exception to that order: a pause wins over a drain there, so its log line names `pause` when both are in effect.
 
 When no usage reading of an account has arrived for 3 hours, Intakt writes one warning to its log, for example `No usage of account claude_code.main has been read since 2026-11-02T08:00:00+00:00, so only one call at a time runs on it.` It writes it once for that outage, also with several workers; if writing the warning fails, Intakt tries again at the next decision; after a new reading, a later outage gets its own warning.
 
@@ -1722,7 +1722,9 @@ Intakt also records the outage as a notice, and the dashboard's Waiting on you p
 
 The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs are ([Notices on your phone](#notices-on-your-phone)).
 
-Nothing places a cooldown, a budget back-off or a drain yet: the AI company answers and the controls that place them come in later changes. Only you place a pause, with `intakt:pause` (below). Nothing checks a hold before a call or a merge yet either, the failure back-off and a watchdog halt included: only `intakt:budget:replay` (below) reads them. The replay reads the cards that stand on your install now, not the ones the scripted day had, so while a card stands every start and merge of the replay answers `halted`.
+Only you place a pause, with `intakt:pause` (below).
+
+Nothing places a cooldown, a budget back-off or a drain yet: the AI company answers and the controls that place them come in later changes. Nothing checks a hold before a call or a merge yet either, the failure back-off and a watchdog halt included: only `intakt:budget:replay` (below) reads them. The replay reads the cards that stand on your install now, not the ones the scripted day had, so while a card stands every start and merge of the replay answers `halted`.
 
 The one exception is the build lane: it reads a pause or a drain to keep free slots free.
 
@@ -1743,7 +1745,7 @@ To see what Intakt would decide over a day, write a script and replay it:
 php bin/console intakt:budget:replay my-day.txt
 ```
 
-It prints each line with its outcome (`recorded`, `cooling-down`, `start` and so on), and the outage warnings where they happen. The steps are `read <account> <window> <percent> <reset>`, `limit <account> <reset>`, `hold <drain|failure-back-off|pause|budget-back-off> <until>`, `start <account> <calls running>`, `merge` and `rank <account> ...` (one account or more), which prints the accounts in the order a model call would try them and each left-out account with its cause and when it ends (`tests/Core/Budget/UseCase/ReplayDay/ranked-day.txt` is an example); the replay leaves out a model's pinned-provider cooldowns, so a real call can still wait where the replay ranks an account; an account is written as company and name, such as `claude_code.main`. The replay runs on your database and your ceilings with its own clock, starting at the first line, and undoes everything when it ends, so your install keeps nothing of it. A line it does not understand stops it with the reason. `tests/Core/Budget/UseCase/ReplayDay/scripted-day.txt` is a whole example day. A pause you placed with `intakt:pause` shows in the replay at every step before its end.
+It prints each line with its outcome (`recorded`, `cooling-down`, `start` and so on), and the outage warnings where they happen. The steps are `read <account> <window> <percent> <reset>`, `limit <account> <reset>`, `hold <drain|failure-back-off|pause|budget-back-off> <until>`, `start <account> <calls running>`, `merge` and `rank <account> ...` (one account or more), which prints the accounts in the order a model call would try them and each left-out account with its cause and when it ends (`tests/Core/Budget/UseCase/ReplayDay/ranked-day.txt` is an example); the replay leaves out a model's pinned-provider cooldowns, so a real call can still wait where the replay ranks an account; an account is written as company and name, such as `claude_code.main`. The replay runs on your database and your ceilings with its own clock, starting at the first line, and undoes everything when it ends, so your install keeps nothing of it. A line it does not understand stops it with the reason. `tests/Core/Budget/UseCase/ReplayDay/scripted-day.txt` is a whole example day.
 
 ### Pausing and resuming
 
@@ -1762,7 +1764,7 @@ While the pause holds, a free build slot takes no task, a slot that already hold
 php bin/console intakt:resume
 ```
 
-It says whether a pause was lifted; with none in effect it changes nothing and still succeeds. Resume lifts only your pause, never a drain or a back-off. The pause is stored in the database, so it survives a restart and holds for every worker.
+It says whether a pause was lifted; with none in effect it changes nothing and still succeeds. Resume lifts only your pause, never a drain or a back-off. The pause is stored in the database, so it survives a restart and holds for every worker. It also shows in `intakt:budget:replay` at every step before its end.
 
 ## Summarizing a branch
 
