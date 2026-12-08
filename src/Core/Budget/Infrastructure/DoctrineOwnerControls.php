@@ -142,7 +142,7 @@ final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOver
     private function standing(SharedHold $hold, ?PlacedBy $placedBy = PlacedBy::Owner): array
     {
         $now = $this->clock->now();
-        $criteria = null === $placedBy ? ['hold' => $hold, 'endedAt' => null] : ['hold' => $hold, 'endedAt' => null, 'placedBy' => $placedBy];
+        $criteria = $placedBy instanceof PlacedBy ? ['hold' => $hold, 'endedAt' => null, 'placedBy' => $placedBy] : ['hold' => $hold, 'endedAt' => null];
         $records = $this->entities->getRepository(OwnerHoldRecord::class)->findBy($criteria);
 
         return array_values(array_filter($records, static fn (OwnerHoldRecord $record): bool => $record->standsAt($now)));
