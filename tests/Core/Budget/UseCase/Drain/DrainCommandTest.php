@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain;
 use DateTimeImmutable;
 use Intakt\Core\Budget\Contract\DeployDrain;
 use Intakt\Core\Budget\Contract\OwnerControls;
+use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
 use Intakt\Core\Budget\UseCase\Drain\DrainCommand;
 use Intakt\Core\Lanes\Contract\ActiveBuilds;
 use Intakt\Core\Review\Contract\ActiveReviews;
@@ -20,6 +21,7 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[CoversClass(DrainCommand::class)]
+#[CoversClass(DeployProcesses::class)]
 #[UsesClass(DeployDrain::class)]
 final class DrainCommandTest extends TestCase
 {
@@ -137,6 +139,21 @@ final class DrainCommandTest extends TestCase
         self::assertFileDoesNotExist($marker);
     }
 
+    public function testATimedOutCommandStopsAProcessThatStartedItsOwnSession(): void
+    {
+        $this->assertNothingOutlives('posix_setsid(); sleep(2); touch($argv[1]);', 'sleep(10);', new DateTimeImmutable('2026-12-08T10:00:01Z'));
+    }
+
+    public function testACommandThatEndsStopsTheBackgroundProcessItLeft(): void
+    {
+        $this->assertNothingOutlives('sleep(2); touch($argv[1]);', '', new DateTimeImmutable('2026-12-08T12:00:00Z'));
+    }
+
+    public function testACommandThatEndsStopsAProcessItLeftInItsOwnSession(): void
+    {
+        $this->assertNothingOutlives('posix_setsid(); sleep(2); touch($argv[1]);', '', new DateTimeImmutable('2026-12-08T12:00:00Z'));
+    }
+
     public function testAReviewStillRunningKeepsTheWaitGoing(): void
     {
         $controls = self::createStub(OwnerControls::class);
@@ -223,6 +240,21 @@ final class DrainCommandTest extends TestCase
     private function drainOf(int $position, DateTimeImmutable $until = new DateTimeImmutable('2026-12-08T12:00:00Z')): DeployDrain
     {
         return new DeployDrain($position, $until, new LockFactory(new InMemoryStore())->createLock('deploy'));
+    }
+
+    // The deploy's drain ends, and its lock is released, once the command returns, so a process the command started must be gone by then, whether it touches its marker later or not.
+    private function assertNothingOutlives(string $child, string $parent, DateTimeImmutable $until): void
+    {
+        $controls = $this->createMock(OwnerControls::class);
+        $controls->method('drainForDeploy')->willReturn($this->drainOf(1, $until));
+        $controls->expects(self::once())->method('endDeploy');
+        $marker = $this->marker();
+        $program = 'if (0 === pcntl_fork()) { fclose(STDOUT); fclose(STDERR); '.$child.' exit; } '.$parent;
+
+        $this->tester($controls, 0, 0)->execute(['--wait' => true, 'program' => [PHP_BINARY, '-r', $program, $marker]]);
+        usleep(2_500_000);
+
+        self::assertFileDoesNotExist($marker);
     }
 
     private function marker(): string

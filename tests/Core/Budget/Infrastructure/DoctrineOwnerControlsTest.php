@@ -5,13 +5,17 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Budget\Infrastructure;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Events;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\BudgetServices;
 use Intakt\Core\Budget\Contract\CeilingOverride;
 use Intakt\Core\Budget\Contract\CeilingOverrideRefused;
 use Intakt\Core\Budget\Contract\DeployDrain;
+use Intakt\Core\Budget\Contract\OwnerControls;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
@@ -48,6 +52,7 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
     private MockClock $clock;
     private DoctrineOwnerControls $controls;
     private DoctrineHolds $holds;
+    private LockFactory $deployLocks;
 
     public function testAPauseStandsUntilResume(): void
     {
@@ -285,6 +290,60 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
         self::assertSame([], $this->holds->sharedInEffect());
     }
 
+    public function testTheNewImageCannotEndTheDrainOfADeployTheOldImageStillRuns(): void
+    {
+        $deploy = $this->controls->drainForDeploy(7200);
+        self::assertInstanceOf(DeployDrain::class, $deploy);
+        $newImage = $this->imageOn($this->clock);
+
+        self::assertTrue($newImage->undrain());
+        self::assertTrue($this->holds->closesRounds());
+        self::assertNull($newImage->drainForDeploy(7200));
+    }
+
+    public function testTheContainersControlsTakeTheDeployLockInTheDeployLockFolder(): void
+    {
+        $folder = self::getContainer()->getParameter(BudgetServices::DEPLOY_LOCKS_DIRECTORY);
+        self::assertIsString($folder);
+        $controls = self::getContainer()->get(OwnerControls::class);
+        self::assertInstanceOf(OwnerControls::class, $controls);
+
+        $deploy = $controls->drainForDeploy(7200);
+        self::assertInstanceOf(DeployDrain::class, $deploy);
+        $controls->endDeploy($deploy);
+
+        self::assertNotSame([], glob($folder.'/*.lock'));
+    }
+
+    public function testReplacingADeploysStaleDrainNeverShowsAnotherConnectionTheInstallUndrained(): void
+    {
+        $this->replacedDeploy();
+        $reader = DriverManager::getConnection($this->entities->getConnection()->getParams());
+        $seen = new class($reader) {
+            /** @var list<int> */
+            public array $counts = [];
+
+            public function __construct(private readonly Connection $reader)
+            {
+            }
+
+            public function postFlush(): void
+            {
+                $standing = $this->reader->fetchOne('SELECT COUNT(*) FROM budget_owner_hold WHERE ended_at IS NULL');
+                $this->counts[] = is_numeric($standing) ? (int) $standing : -1;
+            }
+        };
+        $this->entities->getEventManager()->addEventListener([Events::postFlush], $seen);
+
+        self::assertInstanceOf(DeployDrain::class, $this->controls->drainForDeploy(7200));
+
+        $this->entities->getEventManager()->removeEventListener([Events::postFlush], $seen);
+        $reader->close();
+        self::assertNotSame([], $seen->counts);
+        self::assertNotContains(0, $seen->counts);
+        self::assertSame([SharedHold::Drain], $this->holds->sharedInEffect());
+    }
+
     public function testEndingADeployReleasesItsLock(): void
     {
         $deploy = $this->controls->drainForDeploy(7200);
@@ -308,7 +367,7 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
         $store->method('waitAndSave')->willReturnCallback(static function () use ($clock): void {
             $clock->sleep(3600);
         });
-        $this->controls = new DoctrineOwnerControls($this->entities, $this->clock, new LockFactory($store));
+        $this->controls = new DoctrineOwnerControls($this->entities, $this->clock, new LockFactory($store), $this->deployLocks);
 
         $deploy = $this->controls->drainForDeploy(7200);
 
@@ -328,7 +387,7 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
         $store->method('delete')->willReturnCallback(function (Key $key) use (&$seen): void {
             $seen[] = [(string) $key, $this->drainRows()];
         });
-        $this->controls = new DoctrineOwnerControls($this->entities, $this->clock, new LockFactory($store));
+        $this->controls = new DoctrineOwnerControls($this->entities, $this->clock, new LockFactory($store), $this->deployLocks);
 
         self::assertInstanceOf(DeployDrain::class, $this->controls->drainForDeploy(7200));
 
@@ -363,13 +422,20 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
         $this->entities = $entities;
         EmptyDatabase::rowsIn(self::getContainer());
         $this->clock = new MockClock('2026-12-08 08:00:00 UTC');
+        $this->deployLocks = new LockFactory(new InMemoryStore());
         $this->setUpOn($this->clock);
     }
 
     private function setUpOn(MockClock $clock): void
     {
-        $this->controls = new DoctrineOwnerControls($this->entities, $clock, new LockFactory(new InMemoryStore()));
+        $this->controls = $this->imageOn($clock);
         $this->holds = new DoctrineHolds($this->entities, $clock);
+    }
+
+    // One image's controls: its own lock folder, and the deploy lock and the database on the data volume every image of the install shares.
+    private function imageOn(MockClock $clock): DoctrineOwnerControls
+    {
+        return new DoctrineOwnerControls($this->entities, $clock, new LockFactory(new InMemoryStore()), $this->deployLocks);
     }
 
     // Releases the lock and keeps the row, because that is what a deploy whose command replaced the process that placed the drain leaves behind.

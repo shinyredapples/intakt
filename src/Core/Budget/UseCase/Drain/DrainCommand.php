@@ -14,7 +14,6 @@ use Symfony\Component\Console\Attribute\MapInput;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
-use Symfony\Component\Process\Process;
 
 #[AsCommand(name: 'intakt:drain', description: 'Start no new build; with --wait, wait until idle, run the command after -- and end the drain it placed')]
 final readonly class DrainCommand
@@ -99,25 +98,14 @@ final readonly class DrainCommand
             return Command::FAILURE;
         }
 
-        $process = new Process(['setsid', '--wait', ...$program])->setTimeout($left);
-        $process->start(static fn (string $type, string $output) => $io->write($output));
-        $group = $process->getPid();
-
         try {
-            return $process->wait();
+            return new DeployProcesses($program, $left)->run(static function (string $type, string $output) use ($io): void {
+                $io->write($output);
+            });
         } catch (ProcessTimedOutException) {
-            $this->stopGroup($group);
             $io->error(sprintf('The command ran past the time left of its drain (%d s) and was stopped.', $left));
 
             return Command::FAILURE;
-        }
-    }
-
-    // The whole group, because a process the command started outlives the command's own stop and would go on deploying once the drain is released.
-    private function stopGroup(?int $group): void
-    {
-        if (null !== $group) {
-            posix_kill(-$group, SIGKILL);
         }
     }
 

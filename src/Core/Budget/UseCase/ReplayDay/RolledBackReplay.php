@@ -77,7 +77,7 @@ final readonly class RolledBackReplay
         $holds = new DoctrineHolds($this->entities, $clock);
         $events->addListener(UsageReadingsStayedAway::class, new DoctrineOutageNotices($this->entities, $this->locks, $logger, $accountLock, $events)->noticeOnce(...));
         // The install's overrides on the replay's clock, so the replay's ceilings are the live guard's and an override's expiry falls where the day puts it.
-        $ceilings = new CeilingStartGuard($measured, $clock, $this->ceilings, new DoctrineOwnerControls($this->entities, $clock, $ownLocks));
+        $ceilings = new CeilingStartGuard($measured, $clock, $this->ceilings, new DoctrineOwnerControls($this->entities, $clock, $ownLocks, $ownLocks));
         $guard = new BudgetGuard($holds, $ceilings, new OutageWatch($measured, $clock, $events), $this->halts, new OnlineThroughTheReplay());
 
         return new DayReplay($measured, $holds, $guard, new MeasuredRoomRanking($holds, $ceilings, $this->picks, $clock));

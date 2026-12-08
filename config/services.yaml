@@ -40,6 +40,8 @@ parameters:
     !php/const Intakt\Core\Git\Contract\GitServices::BRANCH_ARCHIVE_DIRECTORY: '%kernel.project_dir%/var/data/branch-archive'
     # The orchestrator's own private key, under var/data because that is where the image keeps its volume; it is never mounted into a job.
     !php/const Intakt\Core\Git\Contract\GitServices::SIGNING_KEY: '%kernel.project_dir%/var/data/keys/signing_key'
+    # The deploy lock's folder, under var/data because that is where the image keeps its volume: the old and the new image of a deploy share it with the database.
+    !php/const Intakt\Core\Budget\Contract\BudgetServices::DEPLOY_LOCKS_DIRECTORY: '%kernel.project_dir%/var/data/locks'
     # The port the Caddyfile listens on when SERVER_PORT is unset, so the doctor's web server check asks where the server is.
     env(SERVER_PORT): '7781'
 
@@ -71,6 +73,9 @@ services:
         arguments: ['%kernel.project_dir%/var/locks']
     Symfony\Component\Lock\LockFactory:
         arguments: ['@Symfony\Component\Lock\Store\FlockStore']
+    !php/const Intakt\Core\Budget\Contract\BudgetServices::DEPLOY_LOCKS:
+        class: Symfony\Component\Lock\LockFactory
+        arguments: [!service { class: Symfony\Component\Lock\Store\FlockStore, arguments: ['%intakt.budget.deploy_locks_directory%'] }]
     Symfony\Component\Semaphore\Store\LockStore: ~
     Symfony\Component\Semaphore\SemaphoreFactory:
         arguments: ['@Symfony\Component\Semaphore\Store\LockStore']
@@ -227,6 +232,9 @@ when@test:
         - { resource: '../tests/Core/Disk/services.yaml', ignore_errors: not_found }
         # The Language contract under a public test name, so a test proves the PHP plugin the container wires before a command takes it.
         - { resource: '../tests/Plugin/PhpLanguage/services.yaml', ignore_errors: not_found }
+    parameters:
+        # In the worker's own cache directory, as the locks below, because a deploy one worker runs would refuse another worker's.
+        !php/const Intakt\Core\Budget\Contract\BudgetServices::DEPLOY_LOCKS_DIRECTORY: '%kernel.cache_dir%/deploy-locks'
     services:
         # The development definition above, through its anchor, so an opted-in test profile keeps messenger also with APP_DEBUG=0.
         data_collector.messenger: *messenger_data_collector

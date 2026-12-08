@@ -23,6 +23,7 @@ use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Override;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Lock\LockFactory;
 use Throwable;
 
@@ -34,6 +35,8 @@ final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOver
         private EntityManagerInterface $entities,
         private ClockInterface $clock,
         private LockFactory $locks,
+        #[Autowire(service: BudgetServices::DEPLOY_LOCKS)]
+        private LockFactory $deployLocks,
     ) {
     }
 
@@ -77,7 +80,7 @@ final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOver
                 return false;
             }
 
-            $running = $this->locks->createLock(BudgetServices::DEPLOY_LOCK, null);
+            $running = $this->deployLocks->createLock(BudgetServices::DEPLOY_LOCK, null);
             if (!$running->acquire()) {
                 return true;
             }
@@ -92,22 +95,22 @@ final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOver
         });
     }
 
-    // Under the lock a reviewer's start takes, so a reviewer admitted before this row is already running once the lock is free again; the end is counted from inside the lock, so a wait for it spends none of the drain's lifetime.
+    // Under the lock a reviewer's start takes, so a reviewer admitted before this row is already running once the lock is free again; the end is counted from inside the lock, so a wait for it spends none of the drain's lifetime. One transaction ends a replaced deploy's row and places the new one, so no reader ever sees the install undrained between them.
     #[Override]
     public function drainForDeploy(int $seconds): ?DeployDrain
     {
-        $running = $this->locks->createLock(BudgetServices::DEPLOY_LOCK, null);
+        $running = $this->deployLocks->createLock(BudgetServices::DEPLOY_LOCK, null);
         if (!$running->acquire()) {
             return null;
         }
 
         try {
-            return $this->underTheLock(function () use ($seconds, $running): DeployDrain {
+            return $this->underTheLock(fn (): DeployDrain => $this->entities->wrapInTransaction(function () use ($seconds, $running): DeployDrain {
                 $this->endAll(SharedHold::Drain, PlacedBy::Deploy);
                 $until = $this->clock->now()->modify(sprintf('+%d seconds', $seconds));
 
                 return new DeployDrain($this->place(SharedHold::Drain, $until, PlacedBy::Deploy), $until, $running);
-            });
+            }));
             // Boundary: the deploy lock, released when no drain came of it, so the next deploy is not refused; the failure is rethrown.
         } catch (Throwable $failure) {
             $running->release();
