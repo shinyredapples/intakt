@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Core\Budget\UseCase\Pause;
 
 use Intakt\Core\Budget\Contract\OwnerControls;
-use Intakt\Core\Budget\UseCase\Moment\AheadMoment;
-use Intakt\Core\Budget\UseCase\Moment\MomentNotAccepted;
+use Intakt\Core\Budget\Domain\AheadMoment;
+use Intakt\Core\Budget\Domain\MomentNotAccepted;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
 use Symfony\Component\Console\Command\Command;

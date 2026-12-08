@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Intakt\Tests\Core\Budget\UseCase\Moment;
+namespace Intakt\Tests\Core\Budget\Domain;
 
-use Intakt\Core\Budget\UseCase\Moment\AheadMoment;
-use Intakt\Core\Budget\UseCase\Moment\MomentNotAccepted;
+use Intakt\Core\Budget\Domain\AheadMoment;
+use Intakt\Core\Budget\Domain\MomentNotAccepted;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
