@@ -107,10 +107,10 @@ final readonly class Finding
         return [] !== $this->tags || FindingKind::Security === $this->kind;
     }
 
-    // A repeat keeps every tag it was first stored with, because a reviewer that leaves one out on a later head must not lift the risk.
+    // A repeat keeps every tag it was first stored with, and the security tag an earlier security kind stood for, because a reviewer that leaves one out or names another kind on a later head must not lift the risk.
     public function withTagsOf(self $open): self
     {
-        $tags = [...$open->tags, ...$this->tags];
+        $tags = [...$open->tags, ...(FindingKind::Security === $open->kind ? [FindingTag::Security] : []), ...$this->tags];
 
         return clone ($this, ['tags' => array_values(array_combine(array_map(static fn (FindingTag $tag): string => $tag->value, $tags), $tags))]);
     }

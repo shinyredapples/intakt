@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Review\Domain;
 
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FindingKind;
 use Intakt\Core\Review\Contract\FindingTag;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Severity;
@@ -77,6 +78,16 @@ final class GoalpostRuleTest extends TestCase
         $verdict = new GoalpostRule()->applyToVerdict(2, $this->verdict($repeat), $open);
 
         self::assertSame([FindingTag::DataLoss, FindingTag::Concurrency], $verdict->findings[0]->tags);
+    }
+
+    public function testARepeatThatChangesASecurityKindKeepsTheSecurityTag(): void
+    {
+        $open = [new Finding('F1', Severity::P2, 'src/A.php', 3, null, 'Text', FixableBy::Developer, false, null, null, kind: FindingKind::Security)];
+        $repeat = new Finding('F1', Severity::P2, 'src/A.php', 3, null, 'Text', FixableBy::Developer, true, null, null, kind: FindingKind::Logic);
+
+        $verdict = new GoalpostRule()->applyToVerdict(2, $this->verdict($repeat), $open);
+
+        self::assertSame([[FindingTag::Security], true], [$verdict->findings[0]->tags, $verdict->findings[0]->isTagged()]);
     }
 
     public function testARepeatOfAnIdTheReviewerWasNotShownCountsAsNew(): void

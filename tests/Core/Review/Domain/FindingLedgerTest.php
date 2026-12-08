@@ -80,6 +80,16 @@ final class FindingLedgerTest extends TestCase
         self::assertSame([FindingTag::DataLoss], $ledger->openReportedIn(2)[0]->tags);
     }
 
+    public function testARepeatThatChangesASecurityKindKeepsTheSecurityTagUnderItsLedgerId(): void
+    {
+        $ledger = new FindingLedger();
+        $ledger->recordVerdict(1, new Verdict(Decision::Changes, [new Finding('r1', Severity::P2, 'src/Cart.php', 12, null, 'Open.', FixableBy::Developer, false, null, null, kind: FindingKind::Security)], [], []));
+
+        $ledger->recordVerdict(2, new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, 'src/Cart.php', 12, null, 'Open.', FixableBy::Developer, true, null, null, kind: FindingKind::Logic)], [], []));
+
+        self::assertSame([FindingTag::Security], $ledger->openReportedIn(2)[0]->tags);
+    }
+
     public function testAResolvedFindingClosesAndIsNoLongerOpen(): void
     {
         $ledger = new FindingLedger();
