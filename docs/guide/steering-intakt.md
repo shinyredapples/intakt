@@ -89,13 +89,13 @@ When something needs you, the dashboard's "Waiting on you" column says exactly w
 | a plan, when plan approval is on | approve the plan comment on the issue |
 | a CI change that could reach more than a throwaway machine | on the task's issue, where Intakt shows the whole change (an ordinary image file whose contents match its format, a PNG, JPEG or GIF, appears by its size and the ids of its two versions, not by its contents): a comment `approve <sha>` naming that exact version, before it is pushed (the command that holds such a change and asks you, `intakt:forge:push-approval`, is built, but `intakt:build:task`, which already pushes builds, does not ask it yet) |
 
-An approval names one exact version. A new push asks again (planned: an answer about a package, a protected file or a limit such as secrets carries over while that part stays as you approved it). For a merge, an update from main that leaves the change identical keeps your approval; for a CI change before its push, every new commit (an update from main too) needs a new approval, and allowing the push never approves the merge.
+An approval always names one exact version. If the change itself is pushed again, Intakt asks again (planned: an early answer about a package or a protected file carries over to later versions while that part stays unchanged, so the merge does not ask about it again; likewise, once you approved a merge because the change hit a limit such as secrets, a fix that leaves the same files hitting the same limits exactly as you approved them does not ask you again). For a merge, a clean update from main that leaves the change identical keeps your approval; for a CI change before its push, every new commit (an update from main too) needs a new approval, and allowing the push never approves the merge.
 
 ## Pausing and priorities across projects
 
 - **Pause** everything: `intakt:pause "+2 hours"` keeps free slots empty and new reviews waiting; approved work still merges. `intakt:resume` ends it early. Pausing one project, or from the [dashboard](a-tour-of-the-dashboard.md#pausing), is planned.
 - **Shares:** for now a share only decides which project gets a free build slot, counted in builds started this week; 0 keeps it out of build slots. Reviews and pausing open pull requests are not affected yet. The rest is planned ([several projects](several-projects.md)).
-- **Room on one account:** `php bin/console intakt:budget:override` sets one account's ceiling for one window until a time you give; then your configured ceiling returns. It lifts no pause or back-off.
+- **Room on one account:** `intakt:budget:override` sets one account's ceiling for one window until a given time.
 
 ## Labels on a reviewed pull request
 
