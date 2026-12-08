@@ -1,0 +1,113 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Plugin\GitHubForge;
+
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\GitHubForge\Contract\InstallationToken;
+use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
+use Intakt\Plugin\GitHubForge\Domain\Installation;
+use Intakt\Plugin\GitHubForge\Domain\OpenFindingsSection;
+use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
+use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
+use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReadBack;
+use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReader;
+use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokenMinter;
+use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
+use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
+use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestOpenFindings;
+use Intakt\Plugin\GitHubForge\Infrastructure\RateLimitReadings;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+
+#[CoversClass(PullRequestOpenFindings::class)]
+#[UsesClass(OpenFindingsSection::class)]
+#[UsesClass(ChangeId::class)]
+#[UsesClass(CommitId::class)]
+#[UsesClass(ForgeCredentialsRefused::class)]
+#[UsesClass(ForgeWriteFailed::class)]
+#[UsesClass(PullRequestAddress::class)]
+#[UsesClass(RateLimitReadings::class)]
+#[UsesClass(InstallationToken::class)]
+#[UsesClass(InstallationTokenMinter::class)]
+#[UsesClass(InstallationTokens::class)]
+#[UsesClass(AppJwt::class)]
+#[UsesClass(CheckedInstallationTokens::class)]
+#[UsesClass(InstallationReadBack::class)]
+#[UsesClass(InstallationReader::class)]
+#[UsesClass(GitHubCalls::class)]
+#[UsesClass(ExpectedInstallation::class)]
+#[UsesClass(Installation::class)]
+final class PullRequestOpenFindingsTest extends TestCase
+{
+    private const string PULL = 'https://github.com/acme/widgets/pull/7';
+    private const string HEAD = '1111111111111111111111111111111111111111';
+    private const string SECTION = '- [P2] src/Thing.php:3: The total rounds the discount down.';
+
+    private ScriptedGitHub $github;
+
+    public function testNoSectionLeavesThePullRequestUnread(): void
+    {
+        $this->github->unreachable = true;
+
+        $this->write(null);
+
+        self::assertSame([], $this->github->writes);
+    }
+
+    public function testASectionIsPatchedIntoTheBodyOnly(): void
+    {
+        $this->write(self::SECTION);
+
+        self::assertCount(1, $this->github->writes);
+        self::assertSame('PATCH https://api.github.com/repos/acme/widgets/pulls/7', $this->github->writes[0][0]);
+        self::assertSame(['body'], array_keys($this->github->writes[0][1]));
+        self::assertSame("Adds the thing.\n\n<!-- intakt-open-findings -->\n".self::SECTION."\n<!-- /intakt-open-findings -->", $this->github->writes[0][1]['body']);
+    }
+
+    public function testARefusedPatchFailsWithRefusedCredentialsAsItsCause(): void
+    {
+        $this->github->refuseOnce('/pulls/7', 401);
+
+        $failure = $this->failureOf(self::SECTION);
+
+        self::assertInstanceOf(ForgeCredentialsRefused::class, $failure->getPrevious());
+    }
+
+    public function testAnUnreachableGitHubFailsWithoutChainingTheClientsException(): void
+    {
+        $this->github->unreachable = true;
+
+        $failure = $this->failureOf(self::SECTION);
+
+        self::assertNull($failure->getPrevious());
+    }
+
+    protected function setUp(): void
+    {
+        $this->github = new ScriptedGitHub();
+        $this->github->pull = ['number' => 7, 'body' => 'Adds the thing.', 'head' => ['sha' => self::HEAD]];
+    }
+
+    private function write(?string $section): void
+    {
+        $this->github->openFindings()->write(PullRequestAddress::of(new ChangeId(self::PULL)), new CommitId(self::HEAD), $section);
+    }
+
+    private function failureOf(string $section): ForgeWriteFailed
+    {
+        try {
+            $this->write($section);
+        } catch (ForgeWriteFailed $failure) {
+            return $failure;
+        }
+
+        self::fail('The write was expected to fail.');
+    }
+}

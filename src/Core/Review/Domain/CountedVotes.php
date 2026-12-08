@@ -18,17 +18,18 @@ final readonly class CountedVotes
     private const int FIRST_REVIEWED_HEAD_UNDER_THE_SPLIT = 2;
 
     /**
-     * @param array<string, Decision> $votes by reviewer id
+     * @param array<string, Decision> $votes
      */
     public function __construct(
+        // By reviewer id, because the judge_done row names each vote by the reviewer that gave it.
         public array $votes,
         public FindingIds $openP2s = new FindingIds(),
     ) {
     }
 
-    // From the second reviewed head, one Code reviewer's changes of untagged P2 and P3 findings only, beside a Code reviewer that approved and no other Code vote short of approval, counts as approval and leaves its P2s open (docs/design/05-architecture/07-reviews.md, review convergence); a repeated round on the first head never converges this way.
+    // Approved from the second reviewed head, because a split that holds only untagged P2 and P3 findings would otherwise send the change round after round (docs/design/05-architecture/07-reviews.md#review-convergence); the verdicts are as given, by reviewer id, null where a Code reviewer gave none.
     /**
-     * @param array<string, ?Verdict> $codeVerdicts each Code reviewer's verdict as given, by reviewer id, null for one without a verdict
+     * @param array<string, ?Verdict> $codeVerdicts
      * @param list<Finding>           $actList
      */
     public function withSplitApproval(int $reviewedHead, array $codeVerdicts, array $actList): self
@@ -50,7 +51,7 @@ final readonly class CountedVotes
         return new self([...$this->votes, $dissenter => Decision::Approve], new FindingIds(...array_map(static fn (Finding $finding): string => $finding->id, array_values($open))));
     }
 
-    // A Code reviewer without a counted vote failed or never answered, and a vote that is missing can never help a quorum.
+    // Every Code reviewer must have a counted vote, because a reviewer that failed or never answered can never help a quorum.
     /**
      * @param array<string, ?Verdict> $codeVerdicts
      */

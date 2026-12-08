@@ -161,6 +161,16 @@ final class CountedVotesTest extends TestCase
         self::assertSame([], [...$counted->openP2s]);
     }
 
+    private function finding(string $id, Severity $severity): Finding
+    {
+        return new Finding($id, $severity, 'src/A.php', 1, null, 'Broken.', FixableBy::Developer, false, 'A requirement of the task.', null, kind: FindingKind::Logic);
+    }
+
+    private function changes(Finding ...$findings): Verdict
+    {
+        return new Verdict(Decision::Changes, array_values($findings), [], []);
+    }
+
     /**
      * @param list<Finding> $actList
      */
@@ -171,18 +181,8 @@ final class CountedVotesTest extends TestCase
         return $votes->withSplitApproval($reviewedHead, [self::APPROVER => $this->approval(), self::DISSENTER => $rejection], $actList);
     }
 
-    private function finding(string $id, Severity $severity): Finding
-    {
-        return new Finding($id, $severity, 'src/A.php', 1, null, 'Broken.', FixableBy::Developer, false, 'A requirement of the task.', null, kind: FindingKind::Logic);
-    }
-
     private function approval(): Verdict
     {
         return new Verdict(Decision::Approve, [], [], []);
-    }
-
-    private function changes(Finding ...$findings): Verdict
-    {
-        return new Verdict(Decision::Changes, array_values($findings), [], []);
     }
 }

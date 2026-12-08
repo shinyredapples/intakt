@@ -181,7 +181,7 @@ final readonly class ReviewRounds
     public function reviewedHeadPosition(ReviewRound $round): int
     {
         $earlier = array_filter($this->ofChange($round), static fn (ReviewRound $other): bool => $other->number() < $round->number() && RoundState::Judged === $other->state() && !$other->sharesHeadWith($round));
-        $heads = array_filter(array_map(static fn (ReviewRound $other): ?string => $other->headHash(), $earlier));
+        $heads = array_filter(array_map(static fn (ReviewRound $other): ?string => $other->headHash(), $earlier), static fn (?string $head): bool => null !== $head);
 
         return count(array_unique($heads)) + 1;
     }
