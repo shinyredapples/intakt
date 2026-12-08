@@ -26,19 +26,21 @@ final class WeeklyBuildShareRecord
     #[ORM\Column(length: 255)]
     public readonly string $account;
 
+    #[ORM\Column]
+    public readonly float $share;
+
     /**
      * @throws WeeklyShareOutOfRange
      */
-    public function __construct(
-        Account $account,
-        #[ORM\Column]
-        public readonly float $share,
-    ) {
+    public function __construct(Account $account, float $share)
+    {
         if (!is_finite($share) || $share < 0) {
             throw WeeklyShareOutOfRange::of($share);
         }
 
         $this->provider = $account->provider;
         $this->account = $account->name;
+        // PostgreSQL and MySQL keep the sign of a negative zero that SQLite drops, so every engine stores the same zero.
+        $this->share = $share + 0.0;
     }
 }

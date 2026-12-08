@@ -96,6 +96,14 @@ final class DoctrineWeeklyBuildSharesTest extends KernelTestCase
         self::assertSame('0', (string) $this->freshShares()->medianShareOf($this->claude('main')));
     }
 
+    // Checked on the record, because SQLite drops the sign of a stored zero and would hide a negative zero handed to the database.
+    public function testANegativeZeroShareReachesTheDatabaseAsAPositiveZero(): void
+    {
+        $record = new WeeklyBuildShareRecord($this->claude('main'), -0.0);
+
+        self::assertSame(INF, fdiv(1.0, $record->share));
+    }
+
     #[DataProvider('sharesThatAreNoMeasurement')]
     public function testAShareThatIsNoMeasurementIsRefusedAndStoresNothing(float $share): void
     {
