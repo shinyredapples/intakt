@@ -21,7 +21,7 @@ final readonly class WeeklyRoomForecast
     ) {
     }
 
-    // The percent of the account's weekly window projected to be left unused at its reset, or null while no trusted reading or no measured rate tells it.
+    // Null rather than a guess while no trusted reading or no measured rate tells the room, because no reading is not a free pass (design 06).
     public function roomAtResetOf(Account $account): ?float
     {
         $readings = $this->measuredUse->weeklyReadingsOf($account);
@@ -30,7 +30,7 @@ final readonly class WeeklyRoomForecast
             return null;
         }
 
-        // A reading at or past its reset describes a week that is over.
+        // A reading at or past its reset is no forecast, because it describes a week that is over.
         $resetsAt = $latest->usage->resetsAt;
         if (!$resetsAt instanceof DateTimeImmutable || $resetsAt <= $this->clock->now()) {
             return null;

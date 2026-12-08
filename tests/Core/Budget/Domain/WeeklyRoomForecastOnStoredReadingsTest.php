@@ -46,7 +46,7 @@ final class WeeklyRoomForecastOnStoredReadingsTest extends KernelTestCase
     private MockClock $clock;
     private DoctrineMeasuredUse $measured;
 
-    // 10 points in 12 hours, then 36 hours to the reset at the same rate: 20 + 30 = 50 used, 50 left; the reading between is dropped and changes nothing.
+    // 50 is left, because 10 points in 12 hours, then 36 hours to the reset at the same rate, use 20 + 30 = 50; the reading between changes nothing, because the store drops it.
     public function testStoredReadingsProjectTheWeekToItsResetAtTheMeasuredRate(): void
     {
         $this->readAndWait($this->claude('main'), 10.0, 6 * 3600);
@@ -74,15 +74,15 @@ final class WeeklyRoomForecastOnStoredReadingsTest extends KernelTestCase
         $this->measured = new DoctrineMeasuredUse($entities, $this->clock, new EventDispatcher(), new AccountReadingLock(new LockFactory(new InMemoryStore())));
     }
 
+    private function claude(string $name): Account
+    {
+        return new Account(Provider::ClaudeCode, $name);
+    }
+
     private function readAndWait(Account $account, float $usedPercent, int $seconds): void
     {
         self::assertSame(ReadingOutcome::Recorded, $this->measured->record(new WindowReading($account, UsageWindow::Weekly, new Usage($usedPercent, new DateTimeImmutable('2026-11-03T00:00:00Z')))));
         $this->clock->sleep($seconds);
-    }
-
-    private function claude(string $name): Account
-    {
-        return new Account(Provider::ClaudeCode, $name);
     }
 
     private function roomAtResetOf(Account $account): ?float

@@ -29,12 +29,10 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(WindowUse::class)]
 final class WeeklyRoomForecastTest extends TestCase
 {
-    private const string WEEK_RESETS = '2026-11-03T00:00:00Z';
-
     private MockClock $clock;
     private ReadingsInMemory $readings;
 
-    // 10 points in 12 hours, then 36 hours to the reset at the same rate: 20 + 30 = 50 used, 50 left.
+    // 50 is left, because 10 points in 12 hours, then 36 hours to the reset at the same rate, use 20 + 30 = 50.
     public function testTheWeekIsProjectedToItsResetAtTheRateMeasuredSinceItsFirstReading(): void
     {
         $this->readAndWait(10.0, 6 * 3600);
@@ -132,7 +130,7 @@ final class WeeklyRoomForecastTest extends TestCase
 
     public function testAnotherAccountsReadingsNeverFeedTheForecast(): void
     {
-        self::assertSame(ReadingOutcome::Recorded, $this->readings->record(new WindowReading(new Account(Provider::ClaudeCode, 'second'), UsageWindow::Weekly, new Usage(5.0, new DateTimeImmutable(self::WEEK_RESETS)))));
+        self::assertSame(ReadingOutcome::Recorded, $this->readings->record(new WindowReading(new Account(Provider::ClaudeCode, 'second'), UsageWindow::Weekly, new Usage(5.0, $this->weekResets()))));
         $this->clock->sleep(12 * 3600);
         $this->readAndWait(20.0, 600);
 
@@ -147,8 +145,13 @@ final class WeeklyRoomForecastTest extends TestCase
 
     private function readAndWait(float $usedPercent, int $seconds): void
     {
-        $this->readWithReset($usedPercent, new DateTimeImmutable(self::WEEK_RESETS));
+        $this->readWithReset($usedPercent, $this->weekResets());
         $this->clock->sleep($seconds);
+    }
+
+    private function weekResets(): DateTimeImmutable
+    {
+        return new DateTimeImmutable('2026-11-03T00:00:00Z');
     }
 
     private function readWithReset(float $usedPercent, ?DateTimeImmutable $resetsAt): void

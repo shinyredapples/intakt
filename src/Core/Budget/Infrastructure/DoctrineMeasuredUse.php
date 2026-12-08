@@ -82,7 +82,7 @@ final readonly class DoctrineMeasuredUse implements MeasuredUse
 
         return array_map(
             static fn (WindowReadingRecord $record): WindowUse => new WindowUse($record->usage(), $record->takenAt, max(0, $now - $record->takenAt->getTimestamp())),
-            array_values($records),
+            $records,
         );
     }
 
