@@ -41,7 +41,7 @@ final class ScriptedJourneyVendorTest extends TestCase
     {
         $vendor = new ScriptedJourneyVendor(static fn (): Vendor => throw new LogicException('The wrapped vendor was asked.'), new JourneyVendor(), '');
 
-        self::assertEquals(new VendorReview(new Verdict(Decision::Approve, [], [], [])), $vendor->review('sample', Tier::Standard, $this->request()));
+        self::assertEquals(new JourneyVendor()->review('sample', Tier::Standard, $this->request()), $vendor->review('sample', Tier::Standard, $this->request()));
     }
 
     public function testWithAScriptDirectoryAReviewIsAnsweredByTheWrappedVendor(): void

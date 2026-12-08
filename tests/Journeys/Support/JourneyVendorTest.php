@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Tests\Journeys\Support;
 
 use Intakt\Core\Ai\Contract\Tier;
-use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Git\Contract\Paths;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Decision;
@@ -44,36 +44,24 @@ final class JourneyVendorTest extends TestCase
 {
     public function testEveryReviewApprovesWithoutFindings(): void
     {
-        $request = new ReviewRequest(new Checkout(__DIR__), new ReviewBrief(new ChangeUnderReview('sample', 'Add a cart.', 'diff --git a/a b/a'), [], 1), new ReviewerConversation('You review for correctness.', new UuidV7()));
-
-        $review = new JourneyVendor()->review('sample', Tier::Standard, $request);
+        $review = new JourneyVendor()->review('sample', Tier::Light, $this->request());
 
         self::assertEquals(new VendorReview(new Verdict(Decision::Approve, [], [], [])), $review);
     }
 
-    public function testAnApprovalCarriesTheProofArmedForItsTier(): void
+    public function testAStandardApprovalReadTheCheckout(): void
     {
-        $vendor = new JourneyVendor('standard=checkout-read, strong=change-cited');
-
-        self::assertSame([ApprovalProof::CheckoutRead, ApprovalProof::ChangeCited, null], [
-            $vendor->review('sample', Tier::Standard, $this->request())->verdict->proof(),
-            $vendor->review('sample', Tier::Strong, $this->request())->verdict->proof(),
-            $vendor->review('sample', Tier::Light, $this->request())->verdict->proof(),
-        ]);
+        self::assertSame(ApprovalProof::CheckoutRead, new JourneyVendor()->review('sample', Tier::Standard, $this->request())->verdict->proof());
     }
 
-    public function testAnUnknownProofIsRefused(): void
+    public function testAStrongApprovalCitedTheChange(): void
     {
-        $this->expectExceptionMessage('Unknown proof in the journey proofs: standard=the model said so');
-
-        new JourneyVendor('standard=the model said so');
+        self::assertSame(ApprovalProof::ChangeCited, new JourneyVendor()->review('sample', Tier::Strong, $this->request())->verdict->proof());
     }
 
-    public function testAnUnknownTierIsRefused(): void
+    public function testALightApprovalCarriesNoProof(): void
     {
-        $this->expectExceptionMessage('Unknown tier in the journey proofs: huge=checkout-read');
-
-        new JourneyVendor('huge=checkout-read');
+        self::assertNull(new JourneyVendor()->review('sample', Tier::Light, $this->request())->verdict->proof());
     }
 
     public function testAJudgementActsOnTheBlockingFindingsOnly(): void

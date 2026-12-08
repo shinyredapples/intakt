@@ -1,13 +1,10 @@
 parameters:
     # Empty unless a journey arms a script directory for the process it starts, so every other test-environment process keeps JourneyVendor's answers and the real HTTP client.
     env(INTAKT_JOURNEY_SCRIPTS): ''
-    # Empty unless an install is to show the proofs of its approvals, as "tier=proof" pairs (see JourneyVendor), so every other journey keeps approvals without one.
-    env(INTAKT_JOURNEY_PROOFS): ''
 
 services:
     # Every review in the test environment goes to this vendor, so a journey's round ends without a key or a provider; with a script directory it is SymfonyAiVendor itself, so the account cap applies and AccountLimitedVendor does not.
-    Intakt\Tests\Journeys\Support\JourneyVendor:
-        arguments: ['%env(INTAKT_JOURNEY_PROOFS)%']
+    Intakt\Tests\Journeys\Support\JourneyVendor: ~
     Intakt\Tests\Journeys\Support\ScriptedJourneyVendor:
         arguments:
             - !service_closure '@Intakt\Plugin\SymfonyAiVendor\Infrastructure\SymfonyAiVendor'
