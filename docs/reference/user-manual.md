@@ -1328,9 +1328,11 @@ A project with `mode: reviewer-for-loop` is one whose pull requests a build loop
 
   Intakt writes the section only while the pull request is still at the approved head, and keeps the rest of the text as it is. A plain approval leaves an earlier section in place, since that section names its own head; only a later split approval or a retry replaces it. A retry that finds the verdict comment already posted can still write the section.
 
-  Intakt finds the section only by its start and end markers, each on a line of its own and outside a fenced code block, with the end marker after the last start marker before it; a marker quoted inside other text or shown in a code example is ignored. If the text holds two complete sections, for example one a person copied below, the last one is replaced and the other stays. GitHub cannot update the text conditionally, so an edit made in the moment between Intakt's read of the text and its write can be lost.
+  Intakt finds the section only by its start and end markers, each on a line of its own and outside a fenced code block, with the end marker after the last start marker before it; a marker quoted inside other text or shown in a code example is ignored.
 
-  Right after the write Intakt reads the pull request again: after a push it leaves the text alone, and when the text on the same head no longer holds the section, the publication fails and is tried again later, which writes the section again.
+  If the text holds two complete sections, for example one a person copied below, the last one is replaced and the other stays.
+
+  GitHub cannot update the text conditionally, so an edit made in the moment between Intakt's read of the text and its write can be lost. Right after the write Intakt reads the pull request again: after a push it leaves the text alone, and when the text on the same head no longer holds the section, the publication fails and is tried again later, which writes the section again.
 
 Without a GitHub App, that is with `GITHUB_APP_ID` empty as in the demo, Intakt publishes nothing to GitHub and does not try again; the review page and the MCP tools show the verdict, and Intakt notes this once per start at info level, below the warnings and errors the service output shows by default (see [The log](#the-log)).
 

@@ -24,7 +24,7 @@ final readonly class PullRequestOpenFindings
     ) {
     }
 
-    // A verdict without open findings leaves the pull request text as it is, so a section a person kept is never removed.
+    // A verdict without open findings leaves the pull request text as it is, so a section a person kept is never removed. Read again after the write: a push since leaves the text alone, because the section names the head it belongs to; on the same head a text without the section was overwritten from an older copy, so the publication fails and its retry writes the section again from a fresh read.
     public function write(PullRequestAddress $address, CommitId $head, ?string $section): void
     {
         if (null === $section) {
@@ -32,35 +32,56 @@ final readonly class PullRequestOpenFindings
         }
 
         $own = new OpenFindingsSection($section);
-        $bearer = $this->bearer();
-        $written = $own->bodyFor($this->pullAt($address, $bearer), $head);
+        $authorized = $this->authorized();
+        $path = $address->pullRequestPath();
+        $written = $own->bodyFor($this->pullAt($path, $authorized), $head);
         if (null === $written) {
             return;
         }
 
-        $this->call('PATCH', $address->pullRequestPath(), $bearer, ['body' => $written]);
-        $this->confirm($own, $address, $head, $bearer);
+        $this->call('PATCH', $path, [...$authorized, 'json' => ['body' => $written]]);
+
+        if (null !== $own->bodyFor($this->pullAt($path, $authorized), $head)) {
+            throw new ForgeWriteFailed('The pull request text lost the open findings right after Intakt wrote them; a retry writes them again.');
+        }
     }
 
-    // With the token taken before the read, so no token refresh falls between the read and the write and widens the window.
+    // With the token taken once, before the read, so no token refresh falls between the read and the write and widens the window.
     /**
+     * @return array<string, mixed>
+     */
+    private function authorized(): array
+    {
+        return ['auth_bearer' => $this->bearer(), 'headers' => ['Accept' => 'application/vnd.github+json'], 'max_retries' => 0];
+    }
+
+    private function bearer(): string
+    {
+        try {
+            return $this->tokens->current()->value;
+        } catch (InstallationTokenNotMinted|InstallationNotReadBack|InstallationDoesNotMatchConfiguration $refused) {
+            throw new ForgeWriteFailed('No GitHub write of the open findings before the installation is confirmed: '.$refused->getMessage(), $refused->getCode(), previous: $refused);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $authorized
+     *
      * @return array<mixed>
      */
-    private function pullAt(PullRequestAddress $address, string $bearer): array
+    private function pullAt(string $path, array $authorized): array
     {
-        return $this->pullIn($this->call('GET', $address->pullRequestPath(), $bearer));
+        return $this->pullIn($this->call('GET', $path, $authorized));
     }
 
     // Never retried, because a retry of a write GitHub stored but answered with an error could undo a person's edit made in between.
     /**
-     * @param array<string, string> $payload
+     * @param array<string, mixed> $options
      */
-    private function call(string $method, string $path, string $bearer, array $payload = []): string
+    private function call(string $method, string $path, array $options): string
     {
-        $options = ['auth_bearer' => $bearer, 'headers' => ['Accept' => 'application/vnd.github+json'], 'max_retries' => 0];
-
         try {
-            $response = $this->calls->asInstallation($method, $path, [] === $payload ? $options : [...$options, 'json' => $payload]);
+            $response = $this->calls->asInstallation($method, $path, $options);
             $status = $response->getStatusCode();
             $body = $response->getContent(false);
         } catch (ExceptionInterface $failure) {
@@ -72,15 +93,6 @@ final readonly class PullRequestOpenFindings
         }
 
         return $body;
-    }
-
-    private function bearer(): string
-    {
-        try {
-            return $this->tokens->current()->value;
-        } catch (InstallationTokenNotMinted|InstallationNotReadBack|InstallationDoesNotMatchConfiguration $refused) {
-            throw new ForgeWriteFailed('No GitHub write of the open findings before the installation is confirmed: '.$refused->getMessage(), $refused->getCode(), previous: $refused);
-        }
     }
 
     // Not chained to the client's exception, because its trace holds the request options with the bearer token.
@@ -101,13 +113,5 @@ final readonly class PullRequestOpenFindings
         }
 
         return is_array($pull) ? $pull : throw new ForgeWriteFailed('GitHub answered the pull request with JSON that is not an object.');
-    }
-
-    // Read again after the write: a push since leaves the text alone, because the section names the head it belongs to; on the same head a text without the section was overwritten from an older copy, so the publication fails and its retry writes the section again from a fresh read.
-    private function confirm(OpenFindingsSection $own, PullRequestAddress $address, CommitId $head, string $bearer): void
-    {
-        if (null !== $own->bodyFor($this->pullAt($address, $bearer), $head)) {
-            throw new ForgeWriteFailed('The pull request text lost the open findings right after Intakt wrote them; a retry writes them again.');
-        }
     }
 }

@@ -76,7 +76,7 @@ final readonly class OpenFindingsSection
         return $section;
     }
 
-    // The open fence after this line: CommonMark's backtick or tilde fence of at least three, indented at most three spaces, closed by a bare fence of the same character at least as long.
+    // By CommonMark's fence rules, because GitHub renders the text that way: a marker inside a fence is part of a person's example, never Intakt's section.
     private function fenceAfter(string $line, ?string $open): ?string
     {
         if (1 !== preg_match('/^ {0,3}(`{3,}|~{3,})(.*)$/', $line, $match)) {

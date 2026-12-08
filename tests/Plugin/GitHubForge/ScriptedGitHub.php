@@ -181,14 +181,22 @@ final class ScriptedGitHub
         }
 
         if (null !== $this->pull && 1 === preg_match('~/pulls/\d+$~', $path)) {
-            if ($this->duringPullRead instanceof Closure) {
-                ($this->duringPullRead)();
-            }
-
-            return new MockResponse(json_encode($this->pull, JSON_THROW_ON_ERROR), ['http_code' => 200]);
+            return $this->pullRead($this->pull);
         }
 
         return new MockResponse(json_encode(str_contains($url, 'page=1') ? $this->comments : [], JSON_THROW_ON_ERROR), ['http_code' => 200]);
+    }
+
+    /**
+     * @param array<string, mixed> $pull
+     */
+    private function pullRead(array $pull): ResponseInterface
+    {
+        if ($this->duringPullRead instanceof Closure) {
+            ($this->duringPullRead)();
+        }
+
+        return new MockResponse(json_encode($pull, JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }
 
     private function pulls(string $url): ResponseInterface

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Domain;
 
 use Intakt\Core\Review\Contract\ApprovalProof;
+use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingIds;
@@ -31,10 +32,8 @@ final readonly class CountedVotes
     // Approved from the second reviewed head and only on a dissent with a proof that it read the change, because that dissent stands in for the second approval, and because a split that holds only untagged P2 and P3 findings would otherwise send the change round after round (docs/design/05-architecture/07-reviews.md#review-convergence); the verdicts are as given, by reviewer id, with the proof the ledger recorded, null where a Code reviewer gave none.
     /**
      * @param array<string, ?Verdict> $codeVerdicts
-     * @param list<Finding>           $actList
-     * @param array<string, string>   $sameCause
      */
-    public function withSplitApproval(int $reviewedHead, array $codeVerdicts, array $actList, array $sameCause = []): self
+    public function withSplitApproval(int $reviewedHead, array $codeVerdicts, DecidedFindings $judged): self
     {
         $dissenters = array_keys(array_filter($this->votes, static fn (Decision $vote, string $id): bool => array_key_exists($id, $codeVerdicts) && Decision::Approve !== $vote, ARRAY_FILTER_USE_BOTH));
         $dissenter = 1 === count($dissenters) ? $dissenters[0] : null;
@@ -45,25 +44,13 @@ final readonly class CountedVotes
             || !$this->everyCodeReviewerVoted($codeVerdicts)
             || !$this->asksOnlyForUntaggedP2OrP3($dissenter, $codeVerdicts[$dissenter])
             || !$this->anotherApproved($dissenter, $codeVerdicts)
-            || !$this->onlyUntaggedP2OrP3($actList)) {
+            || !$this->onlyUntaggedP2OrP3($judged->actList)) {
             return $this;
         }
 
-        $open = array_filter($this->entriesOf($actList, $sameCause), static fn (Finding $finding): bool => Severity::P2 === $finding->severity);
+        $open = array_filter($this->entriesOf($judged), static fn (Finding $finding): bool => Severity::P2 === $finding->severity);
 
         return new self([...$this->votes, $dissenter => Decision::Approve], new FindingIds(...array_map(static fn (Finding $finding): string => $finding->id, array_values($open))));
-    }
-
-    // The act list merged one entry per place and cause, as publication reads it (StoredFindings::actListOf()), so an open P2 is the entry the pull request text shows; the guards read every finding unmerged, because a merged entry keeps only its survivor's tags.
-    /**
-     * @param list<Finding>         $actList
-     * @param array<string, string> $sameCause
-     *
-     * @return list<Finding>
-     */
-    private function entriesOf(array $actList, array $sameCause): array
-    {
-        return new OnePerPlace()->actList($actList, array_map(static fn (Finding $finding): string => $finding->id, $actList), $sameCause);
     }
 
     // Every Code reviewer must have a counted vote, because a reviewer that failed or never answered can never help a quorum.
@@ -96,5 +83,14 @@ final readonly class CountedVotes
     private function onlyUntaggedP2OrP3(array $findings): bool
     {
         return array_all($findings, static fn (Finding $finding): bool => Severity::P1 !== $finding->severity && !$finding->isTagged());
+    }
+
+    // The act list merged one entry per place and cause, as publication reads it (StoredFindings::actListOf()), so an open P2 is the entry the pull request text shows; the guards read every finding unmerged, because a merged entry keeps only its survivor's tags.
+    /**
+     * @return list<Finding>
+     */
+    private function entriesOf(DecidedFindings $judged): array
+    {
+        return new OnePerPlace()->actList($judged->actList, array_map(static fn (Finding $finding): string => $finding->id, $judged->actList), iterator_to_array($judged->sameCause));
     }
 }
