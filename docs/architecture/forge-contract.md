@@ -36,7 +36,9 @@ The rest of this page is the detailed reference.
 
 Since #4609, `publishVerdict()` also takes `openFindings`, an optional non-blank text naming the P2s a split approval leaves open; null leaves the pull request text as it is. `GitHubForge` scans it for secrets with the comments. Then, before the status, `PullRequestOpenFindings` reads the pull request and, only while its head is the verdict's head, has `OpenFindingsSection` replace the open section or append it once, so a retry leaves one section.
 
-It sends the body-only `PATCH` only when the text changes. The section is recognized only by its start marker `<!-- intakt-open-findings -->` and its end marker `<!-- /intakt-open-findings -->`, each on a line of its own and outside a fenced code block (backticks or tildes), with the end marker after the last start marker before it. A marker quoted inside other text or shown in a code example is ignored, and the text around the section stays as it is. When the text ends inside a fence that was never closed, a line with the opener's fence closes it before the appended section, so the section never lands inside the fence.
+It sends the body-only `PATCH` only when the text changes. The section is recognized only by its start marker `<!-- intakt-open-findings -->` and its end marker `<!-- /intakt-open-findings -->`, each on a line of its own and outside a fenced code block (backticks or tildes), with the end marker after the last start marker before it. A marker quoted inside other text or shown in a code example is ignored, and the text around the section stays as it is.
+
+When the text ends inside a fence that was never closed, a line with the opener's fence closes it before the appended section, so the section never lands inside the fence.
 
 When the text holds more than one complete section, the last one is replaced; a lone start marker below it changes nothing.
 
