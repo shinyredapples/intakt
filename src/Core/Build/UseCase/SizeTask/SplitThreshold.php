@@ -13,7 +13,7 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 // Plain code and not the model decides this split, because the sizing prompt asks only for the size a task earns by itself (docs/design/05-architecture/03-choosing-work.md, step 3).
 final readonly class SplitThreshold
 {
-    // Measured: builds over 700 changed lines cost about twice the tokens of builds under 300 and are two thirds of the builds that run out of turns (docs/design/05-architecture/03-choosing-work.md, step 3).
+    // Measured, because builds over 700 changed lines cost about twice the tokens of builds under 300 and are two thirds of the builds that run out of turns (docs/design/05-architecture/03-choosing-work.md, step 3).
     public const int DEFAULT_LINES = 700;
 
     // The tier that forces a split is lower when the pool is small, because rework on a large change costs the most (docs/design/05-architecture/03-choosing-work.md, step 3); the top of size M in the plan's size scale (docs/plan.md), and reaching it splits, so a task at that top or above is split on a small pool.
