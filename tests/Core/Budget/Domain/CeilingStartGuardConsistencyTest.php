@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Budget\Domain;
 
-use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\StartDecision;
@@ -42,14 +41,14 @@ final class CeilingStartGuardConsistencyTest extends TestCase
     private MockClock $clock;
     private ReadingsInMemory $readings;
 
-    // Either reading alone refuses: the hour-old 89% leaves the pace to the other account, far ahead, and the 95% is at the weekly ceiling.
+    // Either reading alone refuses, because the hour-old 89% leaves the pace to the other account, far ahead, and the 95% is at the weekly ceiling.
     public function testAWeeklyReadingRecordedDuringADecisionDoesNotSplitItAcrossTwoReadings(): void
     {
         $week = $this->clock->now()->modify('+2 hours');
-        $this->record($this->account(), UsageWindow::Weekly, 89.0, $week);
+        $this->weekly($this->account(), new Usage(89.0, $week));
         $this->clock->sleep(3600);
-        $this->record($this->account(), UsageWindow::FiveHour, 40.0, $this->clock->now()->modify('+3 hours'));
-        $this->record($this->other(), UsageWindow::Weekly, 60.0, $this->clock->now()->modify('+6 days +23 hours'));
+        $this->fiveHour(new Usage(40.0, $this->clock->now()->modify('+3 hours')));
+        $this->weekly($this->other(), new Usage(60.0, $this->clock->now()->modify('+6 days +23 hours')));
         $racing = new ReadingsUpdatedAfterTheFirstWeeklyRead($this->readings, new WindowReading($this->account(), UsageWindow::Weekly, new Usage(95.0, $week)));
 
         $decision = new CeilingStartGuard($racing, $this->clock, self::CEILINGS, $this->pool())->decide($this->account(), 0);
@@ -60,7 +59,7 @@ final class CeilingStartGuardConsistencyTest extends TestCase
     public function testARoomReadsTheAccountsOwnWeekOnce(): void
     {
         $week = $this->clock->now()->modify('+2 hours');
-        $this->record($this->account(), UsageWindow::Weekly, 89.0, $week);
+        $this->weekly($this->account(), new Usage(89.0, $week));
         $racing = new ReadingsUpdatedAfterTheFirstWeeklyRead($this->readings, new WindowReading($this->account(), UsageWindow::Weekly, new Usage(95.0, $week)));
 
         $room = new CeilingStartGuard($racing, $this->clock, self::CEILINGS, $this->pool())->roomOf($this->account());
@@ -71,9 +70,9 @@ final class CeilingStartGuardConsistencyTest extends TestCase
     public function testAHeldAccountIsNotReportedFreeWhileAnOldWeeklyReadingAtTheCeilingStillRefuses(): void
     {
         $weekResets = $this->clock->now()->modify('+6 days');
-        $this->record($this->account(), UsageWindow::Weekly, 95.0, $weekResets);
+        $this->weekly($this->account(), new Usage(95.0, $weekResets));
         $this->clock->modify('+1 hour');
-        $this->record($this->account(), UsageWindow::FiveHour, 95.0, $this->clock->now()->modify('+2 hours'));
+        $this->fiveHour(new Usage(95.0, $this->clock->now()->modify('+2 hours')));
 
         $room = $this->guard()->roomOf($this->account());
 
@@ -84,9 +83,20 @@ final class CeilingStartGuardConsistencyTest extends TestCase
         self::assertSame(StartDecision::Start, $this->guard()->decide($this->account(), 0));
     }
 
+    public function testAnOldWeeklyReadingAtTheCeilingAloneLeavesTheAccountEligible(): void
+    {
+        $this->weekly($this->account(), new Usage(95.0, $this->clock->now()->modify('+6 days')));
+        $this->clock->modify('+1 hour');
+        $this->fiveHour(new Usage(10.0, $this->clock->now()->modify('+2 hours')));
+
+        $room = $this->guard()->roomOf($this->account());
+
+        self::assertSame([null, false], [$room->atCeiling, $room->trusted]);
+    }
+
     public function testAWindowWithoutResetTimeAtItsCeilingIsReportedFreeOnceItsLengthHasPassed(): void
     {
-        $this->record($this->account(), UsageWindow::FiveHour, 95.0, null);
+        $this->fiveHour(new Usage(95.0, null));
 
         $release = $this->guard()->roomOf($this->account())->resetsAt;
 
@@ -112,8 +122,8 @@ final class CeilingStartGuardConsistencyTest extends TestCase
 
     public function testAParallelStartOnAReadingOneSecondPastItsFreshLimitIsRefused(): void
     {
-        $this->record($this->account(), UsageWindow::FiveHour, 0.0, $this->clock->now()->modify('+3 hours'));
-        $this->record($this->account(), UsageWindow::Weekly, 0.0, $this->clock->now()->modify('+6 days'));
+        $this->fiveHour(new Usage(0.0, $this->clock->now()->modify('+3 hours')));
+        $this->weekly($this->account(), new Usage(0.0, $this->clock->now()->modify('+6 days')));
         $this->clock->sleep(CeilingStartGuard::PARALLEL_TRUSTED_FOR_SECONDS + 1);
 
         self::assertSame(StartDecision::ReadingNotFreshEnough, $this->guard()->decide($this->account(), 1));
@@ -125,14 +135,24 @@ final class CeilingStartGuardConsistencyTest extends TestCase
         $this->readings = new ReadingsInMemory($this->clock);
     }
 
-    private function record(Account $account, UsageWindow $window, float $percent, ?DateTimeImmutable $resetsAt): void
+    private function account(): Account
     {
-        $this->readings->record(new WindowReading($account, $window, new Usage($percent, $resetsAt)));
+        return new Account(Provider::ClaudeCode, 'main');
     }
 
-    private function guard(): CeilingStartGuard
+    private function weekly(Account $account, Usage $usage): void
     {
-        return new CeilingStartGuard($this->readings, $this->clock, self::CEILINGS, $this->pool());
+        $this->readings->record(new WindowReading($account, UsageWindow::Weekly, $usage));
+    }
+
+    private function fiveHour(Usage $usage): void
+    {
+        $this->readings->record(new WindowReading($this->account(), UsageWindow::FiveHour, $usage));
+    }
+
+    private function other(): Account
+    {
+        return new Account(Provider::Codex, 'main');
     }
 
     private function pool(): AccountsInMemory
@@ -140,13 +160,8 @@ final class CeilingStartGuardConsistencyTest extends TestCase
         return new AccountsInMemory($this->account(), $this->other());
     }
 
-    private function account(): Account
+    private function guard(): CeilingStartGuard
     {
-        return new Account(Provider::ClaudeCode, 'main');
-    }
-
-    private function other(): Account
-    {
-        return new Account(Provider::Codex, 'main');
+        return new CeilingStartGuard($this->readings, $this->clock, self::CEILINGS, $this->pool());
     }
 }

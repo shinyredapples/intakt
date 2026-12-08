@@ -102,19 +102,6 @@ final readonly class CeilingStartGuard
         return $resetsAt instanceof DateTimeImmutable ? $resetsAt->getTimestamp() + ('000000' === $resetsAt->format('u') ? 0 : 1) : null;
     }
 
-    // The account's own week enters as the reading the ceiling check already used, so only the other accounts are looked up here; a guard built without a pool has none and paces its account alone.
-    /**
-     * @param ?array{used: float, resetsAt: int, trustedUntil: int} $own
-     *
-     * @return list<array{used: float, resetsAt: int, trustedUntil: int}>
-     */
-    private function poolWeeklies(Account $account, ?array $own, int $at): array
-    {
-        $others = array_map(fn (Account $member): ?array => $this->datedWeekly($this->measured->of($member, UsageWindow::Weekly), $at), $this->othersOf($account));
-
-        return array_values(array_filter([$own, ...$others]));
-    }
-
     // Only a reading that names its reset says how far an account is into its own week; its trust ends at a whole second fixed by when it was taken, so every decision and the release search use the same instant.
     /**
      * @return ?array{used: float, resetsAt: int, trustedUntil: int}
@@ -127,6 +114,19 @@ final readonly class CeilingStartGuard
         }
 
         return ['used' => $weekly->usage->usedPercent, 'resetsAt' => $resetsAt, 'trustedUntil' => $weekly->takenAt->getTimestamp() + self::TRUSTED_FOR_SECONDS];
+    }
+
+    // The account's own week enters as the reading the ceiling check already used, so only the other accounts are looked up here; a guard built without a pool has none and paces its account alone.
+    /**
+     * @param ?array{used: float, resetsAt: int, trustedUntil: int} $own
+     *
+     * @return list<array{used: float, resetsAt: int, trustedUntil: int}>
+     */
+    private function poolWeeklies(Account $account, ?array $own, int $at): array
+    {
+        $others = array_map(fn (Account $member): ?array => $this->datedWeekly($this->measured->of($member, UsageWindow::Weekly), $at), $this->othersOf($account));
+
+        return array_values(array_filter([$own, ...$others]));
     }
 
     /**
@@ -142,6 +142,12 @@ final readonly class CeilingStartGuard
         unset($members[$account->key()]);
 
         return array_values($members);
+    }
+
+    // Counted from the second the reading was taken, not from the age the store worked out, because the store reads the clock again and a decision must not age its readings while it runs.
+    private function readWithin(WindowUse $use, int $seconds, int $at): bool
+    {
+        return $at <= $use->takenAt->getTimestamp() + $seconds;
     }
 
     // Between two changes the paced ceiling only rises, so each stretch is searched in turn; the last change is the end of the account's last window, because every window ends at its reset or after its length, so nothing holds from there.
@@ -209,11 +215,5 @@ final readonly class CeilingStartGuard
         }
 
         return true;
-    }
-
-    // Counted from the second the reading was taken, not from the age the store worked out, because the store reads the clock again and a decision must not age its readings while it runs.
-    private function readWithin(WindowUse $use, int $seconds, int $at): bool
-    {
-        return $at <= $use->takenAt->getTimestamp() + $seconds;
     }
 }
