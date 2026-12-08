@@ -384,6 +384,26 @@ final class ProbeRunTest extends TestCase
         self::assertSame("ranexit code: 0\n", $outcome->output);
     }
 
+    // Because Process's own lookup used the system's default path when PATH was unset, and the boot step runs through the same lookup.
+    public function testAStandardToolIsFoundWithPathUnset(): void
+    {
+        $snapshot = $this->repository->path.'-snapshot';
+        new Filesystem()->mkdir([$snapshot, $snapshot.'-home']);
+        $previous = (string) getenv('PATH');
+        putenv('PATH');
+
+        try {
+            $process = new CommitSnapshots()->run(['sh', '-c', 'echo found'], $snapshot, 30);
+        } finally {
+            putenv('PATH='.$previous);
+            new Filesystem()->remove([$snapshot, $snapshot.'-home']);
+        }
+
+        self::assertInstanceOf(Process::class, $process);
+        self::assertTrue($process->isSuccessful(), $process->getErrorOutput());
+        self::assertSame("found\n", $process->getOutput());
+    }
+
     public function testAFailedInstallWithMainsLockFileAndManifestIsTheInstallsFault(): void
     {
         $this->repository->checkout('main');

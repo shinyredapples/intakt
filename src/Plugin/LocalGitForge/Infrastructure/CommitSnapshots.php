@@ -28,6 +28,9 @@ final readonly class CommitSnapshots
 
     private const string SCRATCH_HOME_SUFFIX = '-home';
 
+    // The path a shell uses when none is set, for a PATH that is unset or keeps no absolute entry, because Process's own lookup fell back to the system's default before the lookup moved here.
+    private const string DEFAULT_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
+
     public function forgeFor(ChangeSource $source): LocalGitForge
     {
         return new LocalGitForge(LocalRepository::existingAt($source->repository, $source->base), new NameStatusParser());
@@ -200,16 +203,14 @@ final readonly class CommitSnapshots
             }
         }
 
-        if (isset($environment['PATH'])) {
-            $environment['PATH'] = $this->absoluteEntriesOf((string) $environment['PATH']);
-        }
-
-        return [...$environment, 'HOME' => $home, 'COMPOSER_HOME' => $home];
+        return [...$environment, 'PATH' => $this->absoluteEntriesOf((string) getenv('PATH')), 'HOME' => $home, 'COMPOSER_HOME' => $home];
     }
 
-    // Only absolute entries, because the process starts in the snapshot, where an empty or relative entry would run a file of the commit named unshare, sh or composer before the sandbox.
+    // Only absolute entries, because the process starts in the snapshot, where an empty or relative entry would run a file of the commit named unshare, sh or composer before the sandbox; the default path when none is left.
     private function absoluteEntriesOf(string $path): string
     {
-        return implode(':', array_filter(explode(':', $path), static fn (string $entry): bool => str_starts_with($entry, '/')));
+        $entries = implode(':', array_filter(explode(':', $path), static fn (string $entry): bool => str_starts_with($entry, '/')));
+
+        return '' === $entries ? self::DEFAULT_PATH : $entries;
     }
 }
