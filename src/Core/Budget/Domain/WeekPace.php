@@ -4,26 +4,27 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Budget\Domain;
 
-use DateTimeImmutable;
 use Intakt\Core\Budget\Contract\UsageWindow;
 
-// The pace of the whole pool: one account ahead while another is behind does not slow the lane, so only the mean decides.
+// The pace of the whole pool: one account behind its pace offsets one ahead only by the size of its gap, so only the mean decides.
 final readonly class WeekPace
 {
     // Percentage points the pool's mean may run ahead of its pace before the lane slows; zero keeps the rule "ahead of pace" the guard always had.
     public const float THRESHOLD = 0.0;
 
     /**
-     * @param list<array{used: float, resetsAt: DateTimeImmutable, trustedUntil: ?DateTimeImmutable}> $weeklies
+     * @param list<array{used: float, resetsAt: int, trustedUntil: int}> $weeklies
+     * @param ?array{used: float, resetsAt: int}                         $own
      */
     public function __construct(
         private array $weeklies,
+        private ?array $own,
         private float $weeklyCeiling,
     ) {
     }
 
     // The short window gets the share of its ceiling the pool's pace allows, so the week is not spent by day three.
-    public function allowed(float $ceiling, DateTimeImmutable $at): float
+    public function allowed(float $ceiling, int $at): float
     {
         $counted = $this->countedAt($at);
         if ([] === $counted) {
@@ -39,39 +40,44 @@ final readonly class WeekPace
         return $ceiling * $pace / $used;
     }
 
-    // Between two of these seconds the counted accounts stay the same, so only their weeks advance and the allowed ceiling only rises.
+    // Between two of these seconds the counted readings stay the same, so only their weeks advance and the allowed ceiling only rises.
     /**
      * @return list<int>
      */
-    public function changesAfter(DateTimeImmutable $at): array
+    public function changesAfter(int $at): array
     {
         $changes = [];
         foreach ($this->weeklies as $weekly) {
-            $changes[] = $weekly['resetsAt']->getTimestamp();
-            if ($weekly['trustedUntil'] instanceof DateTimeImmutable) {
-                $changes[] = $weekly['trustedUntil']->getTimestamp() + 1;
-            }
+            $changes[] = $weekly['resetsAt'];
+            $changes[] = $weekly['trustedUntil'] + 1;
         }
 
-        $changes = array_unique(array_filter($changes, static fn (int $change): bool => $change > $at->getTimestamp()));
-        sort($changes);
+        if (null !== $this->own) {
+            $changes[] = $this->own['resetsAt'];
+        }
 
-        return $changes;
+        return array_values(array_filter(array_unique($changes), static fn (int $change): bool => $change > $at));
     }
 
+    // A stale reading is only a lower bound of use, which in a mean could pull an ahead pool behind; with no trusted reading the account is paced alone on its own reading, because a lower bound can show it ahead but never behind.
     /**
-     * @return list<array{used: float, resetsAt: DateTimeImmutable, trustedUntil: ?DateTimeImmutable}>
+     * @return list<array{used: float, resetsAt: int}>
      */
-    private function countedAt(DateTimeImmutable $at): array
+    private function countedAt(int $at): array
     {
-        return array_values(array_filter($this->weeklies, static fn (array $weekly): bool => $weekly['resetsAt'] > $at && (!$weekly['trustedUntil'] instanceof DateTimeImmutable || $at <= $weekly['trustedUntil'])));
+        $trusted = array_values(array_filter($this->weeklies, static fn (array $weekly): bool => $weekly['resetsAt'] > $at && $at <= $weekly['trustedUntil']));
+        if ([] !== $trusted || null === $this->own || $this->own['resetsAt'] <= $at) {
+            return $trusted;
+        }
+
+        return [$this->own];
     }
 
     // The pace counts the current five-hour window as already spent, so a week that just reset is not throttled by its first calls.
-    private function paceOf(DateTimeImmutable $resetsAt, DateTimeImmutable $at): float
+    private function paceOf(int $resetsAt, int $at): float
     {
         $week = UsageWindow::Weekly->seconds();
-        $elapsed = $week - ($resetsAt->getTimestamp() - $at->getTimestamp());
+        $elapsed = $week - ($resetsAt - $at);
 
         return $this->weeklyCeiling * min(1.0, max(0, $elapsed + UsageWindow::FiveHour->seconds()) / $week);
     }

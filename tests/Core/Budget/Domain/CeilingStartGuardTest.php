@@ -17,6 +17,7 @@ use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Domain\CurrentUses;
 use Intakt\Core\Budget\Domain\WeekPace;
 use Intakt\Tests\Core\Budget\AccountsInMemory;
+use Intakt\Tests\Core\Budget\ClockTickingAMillisecondPerRead;
 use Intakt\Tests\Core\Budget\ReadingsInMemory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -254,6 +255,15 @@ final class CeilingStartGuardTest extends TestCase
         self::assertSame([UsageWindow::FiveHour, null], [$room->atCeiling, $room->resetsAt]);
     }
 
+    public function testAResetAFractionIntoASecondIsReportedAtTheNextWholeSecond(): void
+    {
+        $this->readWindow(UsageWindow::Weekly, 95.0, $this->clock->now()->modify('+90 seconds +1 microsecond'));
+
+        self::assertSame(91, $this->secondsUntil($this->guard()->roomOf($this->account())->resetsAt));
+        $this->clock->sleep(90);
+        self::assertSame(StartDecision::AtCeiling, $this->decidePooled());
+    }
+
     public function testOnlyAStartDecisionAdmits(): void
     {
         $admitting = array_filter(StartDecision::cases(), static fn (StartDecision $decision): bool => $decision->admits());
@@ -380,6 +390,59 @@ final class CeilingStartGuardTest extends TestCase
 
         self::assertSame(600, $this->secondsUntil($room->resetsAt));
         $this->clock->modify('-1 second +10 minutes');
+        self::assertSame(StartDecision::AtCeiling, $this->decidePooled());
+        $this->clock->modify('+1 second');
+        self::assertSame(StartDecision::Start, $this->decidePooled());
+    }
+
+    public function testAnHourOldReadingOfTheAccountsOwnWeekDoesNotDiluteAFreshReadingAheadOfPace(): void
+    {
+        $this->readWindow(UsageWindow::Weekly, 0.0, $this->weekResets);
+        $this->clock->modify('+1 hour');
+        $this->readings->record(new WindowReading($this->other(), UsageWindow::Weekly, new Usage(31.0, $this->weekResets)));
+        $this->readWindow(UsageWindow::FiveHour, 80.0, $this->fiveHourReset());
+
+        self::assertSame(StartDecision::AtCeiling, $this->decidePooled());
+    }
+
+    public function testWithNoTrustedReadingInThePoolTheAccountIsPacedAloneOnItsOwnOldReading(): void
+    {
+        $this->readPool(31.0, 0.0, 80.0);
+        $this->clock->modify('+1 hour');
+
+        self::assertSame(StartDecision::AtCeiling, $this->decidePooled());
+    }
+
+    public function testWithNoTrustedReadingInThePoolAnOwnOldReadingBehindPaceRunsToTheCeiling(): void
+    {
+        $this->readPool(10.0, 50.0, 80.0);
+        $this->clock->modify('+1 hour');
+
+        self::assertSame(StartDecision::Start, $this->decidePooled());
+    }
+
+    public function testAReadingExactlyAtTheTrustLimitCountsWhileTheClockTicksDuringTheDecision(): void
+    {
+        $this->readings->record(new WindowReading($this->other(), UsageWindow::Weekly, new Usage(0.0, $this->weekResets)));
+        $this->clock->modify('+'.CeilingStartGuard::TRUSTED_FOR_SECONDS.' seconds');
+        $this->readWindow(UsageWindow::Weekly, 31.0, $this->weekResets);
+        $this->readWindow(UsageWindow::FiveHour, 80.0, $this->fiveHourReset());
+        $guard = new CeilingStartGuard($this->readings, new ClockTickingAMillisecondPerRead($this->clock), ['five-hour' => 90.0, 'weekly' => 90.0], new AccountsInMemory($this->account(), $this->other()));
+
+        self::assertSame(StartDecision::Start, $guard->decide($this->account(), 0));
+    }
+
+    // The own week at its ceiling holds until 08:10; its reset leaves only the other account, far ahead, so the pace hold comes back until that reading leaves trust at 08:30:01.
+    public function testAReleaseAtTheAccountsOwnWeeklyResetIsNotReportedWhileThePaceHoldComesBackThere(): void
+    {
+        $this->readWindow(UsageWindow::Weekly, 90.0, $this->clock->now()->modify('+10 minutes'));
+        $this->readWindow(UsageWindow::FiveHour, 44.42, $this->fiveHourReset());
+        $this->readings->record(new WindowReading($this->other(), UsageWindow::Weekly, new Usage(99.0, $this->clock->now()->modify('+6 days 23 hours'))));
+
+        $room = $this->guard()->roomOf($this->account());
+
+        self::assertSame([UsageWindow::FiveHour, CeilingStartGuard::TRUSTED_FOR_SECONDS + 1], [$room->atCeiling, $this->secondsUntil($room->resetsAt)]);
+        $this->clock->modify('+'.CeilingStartGuard::TRUSTED_FOR_SECONDS.' seconds');
         self::assertSame(StartDecision::AtCeiling, $this->decidePooled());
         $this->clock->modify('+1 second');
         self::assertSame(StartDecision::Start, $this->decidePooled());
