@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Intakt\Core\Budget\UseCase\NoticeLongDrain;
+namespace Intakt\Core\Budget\Contract;
 
 use Intakt\Core\Platform\Contract\CommandMessage;
 

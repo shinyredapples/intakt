@@ -6,12 +6,13 @@ namespace Intakt\Core\Budget\UseCase\OverrideCeiling;
 
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\CeilingOverride;
 use Intakt\Core\Budget\Contract\CeilingOverrideRefused;
 use Intakt\Core\Budget\Contract\OwnerControls;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\UseCase\Moment\AheadMoment;
 use Intakt\Core\Budget\UseCase\Moment\MomentNotAccepted;
-use Symfony\Component\Console\Attribute\Argument;
+use Symfony\Component\Console\Attribute\MapInput;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
@@ -25,30 +26,25 @@ final readonly class OverrideCeilingCommand
     ) {
     }
 
-    public function __invoke(
-        SymfonyStyle $io,
-        #[Argument('The account as provider or provider.name, such as claude or claude.team')] string $account,
-        #[Argument('The window: five-hour or weekly')] string $window,
-        #[Argument('The ceiling in percent, above 0 and at most 100')] float $percent,
-        #[Argument('A UTC moment such as 2026-12-24T18:00 at which the configured ceiling returns')] string $until,
-    ): int {
-        $named = $this->accountOf($account);
-        $of = UsageWindow::tryFrom($window);
-        if (!$named instanceof Account || !$of instanceof UsageWindow) {
+    public function __invoke(SymfonyStyle $io, #[MapInput] OverrideCeilingInput $input): int
+    {
+        $account = $this->accountOf($input->account);
+        $window = UsageWindow::tryFrom($input->window);
+        if (!$account instanceof Account || !$window instanceof UsageWindow) {
             $io->error('Name a known provider (and an account written like a, b_2) and a window: five-hour or weekly.');
 
             return Command::FAILURE;
         }
 
         try {
-            $this->controls->overrideCeiling($named, $of, $percent, $this->moments->parse($until));
+            $this->controls->overrideCeiling(new CeilingOverride($account, $window, $input->percent, $this->moments->parse($input->until)));
         } catch (CeilingOverrideRefused|MomentNotAccepted $refused) {
             $io->error($refused->getMessage());
 
             return Command::FAILURE;
         }
 
-        $io->success(sprintf('The %s ceiling of %s is %s percent until %s.', $of->value, $named->key(), $percent, $until));
+        $io->success(sprintf('The %s ceiling of %s is %s percent until %s.', $window->value, $account->key(), $input->percent, $input->until));
 
         return Command::SUCCESS;
     }

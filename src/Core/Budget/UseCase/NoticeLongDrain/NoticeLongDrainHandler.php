@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Budget\UseCase\NoticeLongDrain;
 
 use DateTimeImmutable;
+use Intakt\Core\Budget\Contract\NoticeLongDrain;
 use Intakt\Core\Budget\Contract\OwnerControls;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Plugin\Notifier\Contract\Notice;
@@ -12,7 +13,7 @@ use Intakt\Plugin\Notifier\Contract\NoticeKind;
 use Intakt\Plugin\Notifier\Contract\Notices;
 use Symfony\Component\Clock\ClockInterface;
 
-// A drain left on stops all new work, and one forgotten after a deploy is the likeliest way to stall an install without a failure to see.
+// A drain left on stops all new work, so one forgotten after a deploy would stall an install with no failure to see.
 #[AsCommandHandler(handles: NoticeLongDrain::class)]
 final readonly class NoticeLongDrainHandler
 {

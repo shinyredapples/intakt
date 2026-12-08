@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Core\Budget\Infrastructure;
 
 use DateTimeImmutable;
-use DateTimeZone;
 use Doctrine\Common\Collections\Criteria;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
@@ -97,12 +96,14 @@ final readonly class DoctrineHolds implements Holds
 
     private function latestOverrideAt(): ?DateTimeImmutable
     {
-        $placedAt = $this->entities->createQueryBuilder()
-            ->select('MAX(override.placedAt)')
+        $latest = $this->entities->createQueryBuilder()
+            ->select('override')
             ->from(CeilingOverrideRecord::class, 'override')
+            ->orderBy('override.position', 'DESC')
+            ->setMaxResults(1)
             ->getQuery()
-            ->getSingleScalarResult();
+            ->getOneOrNullResult();
 
-        return is_string($placedAt) ? new DateTimeImmutable($placedAt, new DateTimeZone('UTC')) : null;
+        return $latest instanceof CeilingOverrideRecord ? $latest->placedAt : null;
     }
 }

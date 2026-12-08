@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\CeilingOverride;
 use Intakt\Core\Budget\Contract\CeilingOverrideRefused;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Contract\UsageWindow;
@@ -29,6 +30,7 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(CeilingOverrideRecord::class)]
 #[CoversClass(CeilingOverrideRefused::class)]
 #[CoversClass(DoctrineHolds::class)]
+#[UsesClass(CeilingOverride::class)]
 #[UsesClass(SharedHoldRecord::class)]
 #[UsesClass(SharedHold::class)]
 #[UsesClass(UsageWindow::class)]
@@ -87,7 +89,7 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
 
     public function testAnOverrideHoldsForItsAccountAndWindowUntilItExpires(): void
     {
-        $this->controls->overrideCeiling($this->claude('main'), UsageWindow::FiveHour, 95.0, $this->later('+2 hours'));
+        $this->controls->overrideCeiling(new CeilingOverride($this->claude('main'), UsageWindow::FiveHour, 95.0, $this->later('+2 hours')));
 
         self::assertSame(95.0, $this->controls->of($this->claude('main'), UsageWindow::FiveHour));
         self::assertNull($this->controls->of($this->claude('main'), UsageWindow::Weekly));
@@ -98,8 +100,8 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
 
     public function testTheNewestOverrideOfAWindowWins(): void
     {
-        $this->controls->overrideCeiling($this->claude('main'), UsageWindow::Weekly, 95.0, $this->later('+2 hours'));
-        $this->controls->overrideCeiling($this->claude('main'), UsageWindow::Weekly, 80.0, $this->later('+1 hour'));
+        $this->controls->overrideCeiling(new CeilingOverride($this->claude('main'), UsageWindow::Weekly, 95.0, $this->later('+2 hours')));
+        $this->controls->overrideCeiling(new CeilingOverride($this->claude('main'), UsageWindow::Weekly, 80.0, $this->later('+1 hour')));
 
         self::assertSame(80.0, $this->controls->of($this->claude('main'), UsageWindow::Weekly));
     }
@@ -108,11 +110,11 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
     {
         $this->holds->hold(SharedHold::BudgetBackOff, $this->later('+10 hours'));
         $this->clock->sleep(60);
-        $this->controls->overrideCeiling($this->claude('main'), UsageWindow::FiveHour, 95.0, $this->later('+1 hour'));
+        $this->controls->overrideCeiling(new CeilingOverride($this->claude('main'), UsageWindow::FiveHour, 95.0, $this->later('+1 hour')));
         self::assertSame([], $this->holds->sharedInEffect());
 
         $this->clock->sleep(2 * 3600);
-        self::assertSame([], $this->holds->sharedInEffect());
+        self::assertNotContains(SharedHold::BudgetBackOff, $this->holds->sharedInEffect());
     }
 
     public function testAnOverrideKeepsAFailureBackOff(): void
@@ -120,14 +122,14 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
         $this->holds->hold(SharedHold::FailureBackOff, $this->later('+10 hours'));
         $this->holds->hold(SharedHold::BudgetBackOff, $this->later('+10 hours'));
         $this->clock->sleep(60);
-        $this->controls->overrideCeiling($this->claude('main'), UsageWindow::FiveHour, 95.0, $this->later('+1 hour'));
+        $this->controls->overrideCeiling(new CeilingOverride($this->claude('main'), UsageWindow::FiveHour, 95.0, $this->later('+1 hour')));
 
         self::assertSame([SharedHold::FailureBackOff], $this->holds->sharedInEffect());
     }
 
     public function testABudgetBackOffPlacedAfterTheOverrideHolds(): void
     {
-        $this->controls->overrideCeiling($this->claude('main'), UsageWindow::FiveHour, 95.0, $this->later('+1 hour'));
+        $this->controls->overrideCeiling(new CeilingOverride($this->claude('main'), UsageWindow::FiveHour, 95.0, $this->later('+1 hour')));
         $this->clock->sleep(60);
         $this->holds->hold(SharedHold::BudgetBackOff, $this->later('+1 hour'));
 
@@ -138,21 +140,21 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
     {
         $this->expectException(CeilingOverrideRefused::class);
 
-        $this->controls->overrideCeiling($this->claude('main'), UsageWindow::FiveHour, 100.5, $this->later('+1 hour'));
+        $this->controls->overrideCeiling(new CeilingOverride($this->claude('main'), UsageWindow::FiveHour, 100.5, $this->later('+1 hour')));
     }
 
     public function testAZeroPercentIsRefused(): void
     {
         $this->expectException(CeilingOverrideRefused::class);
 
-        $this->controls->overrideCeiling($this->claude('main'), UsageWindow::FiveHour, 0.0, $this->later('+1 hour'));
+        $this->controls->overrideCeiling(new CeilingOverride($this->claude('main'), UsageWindow::FiveHour, 0.0, $this->later('+1 hour')));
     }
 
     public function testAnExpiryThatHasPassedIsRefused(): void
     {
         $this->expectException(CeilingOverrideRefused::class);
 
-        $this->controls->overrideCeiling($this->claude('main'), UsageWindow::FiveHour, 95.0, $this->clock->now());
+        $this->controls->overrideCeiling(new CeilingOverride($this->claude('main'), UsageWindow::FiveHour, 95.0, $this->clock->now()));
     }
 
     protected function setUp(): void

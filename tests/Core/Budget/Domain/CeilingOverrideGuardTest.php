@@ -75,18 +75,18 @@ final class CeilingOverrideGuardTest extends TestCase
         $this->readings = new ReadingsInMemory($this->clock);
     }
 
-    private function guard(?float $percent, string $name = 'main', UsageWindow $window = UsageWindow::FiveHour): CeilingStartGuard
-    {
-        $overrides = $this->createStub(CeilingOverrides::class);
-        $overrides->method('of')->willReturnCallback(static fn (Account $account, UsageWindow $asked): ?float => null !== $percent && $account->name === $name && $asked === $window ? $percent : null);
-
-        return new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0], $overrides);
-    }
-
     private function read(string $name, float $fiveHour): void
     {
         $this->readings->record(new WindowReading($this->account($name), UsageWindow::FiveHour, new Usage($fiveHour, $this->clock->now()->modify('+3 hours'))));
         $this->readings->record(new WindowReading($this->account($name), UsageWindow::Weekly, new Usage(10.0, $this->clock->now()->modify('+6 days'))));
+    }
+
+    private function guard(?float $percent, string $name = 'main', UsageWindow $window = UsageWindow::FiveHour): CeilingStartGuard
+    {
+        $overrides = self::createStub(CeilingOverrides::class);
+        $overrides->method('of')->willReturnCallback(static fn (Account $account, UsageWindow $asked): ?float => null !== $percent && $account->name === $name && $asked === $window ? $percent : null);
+
+        return new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0], $overrides);
     }
 
     private function account(string $name): Account

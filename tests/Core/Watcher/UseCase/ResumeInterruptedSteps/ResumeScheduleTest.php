@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Watcher\UseCase\ResumeInterruptedSteps;
 
 use DateTimeImmutable;
-use Intakt\Core\Budget\UseCase\NoticeLongDrain\NoticeLongDrain;
+use Intakt\Core\Budget\Contract\NoticeLongDrain;
 use Intakt\Core\Watcher\UseCase\ResumeInterruptedSteps\ResumeInterruptedSteps;
 use Intakt\Core\Watcher\UseCase\ResumeInterruptedSteps\ResumeSchedule;
 use PHPUnit\Framework\Attributes\CoversClass;

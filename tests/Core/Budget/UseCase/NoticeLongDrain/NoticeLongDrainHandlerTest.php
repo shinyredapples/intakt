@@ -62,9 +62,9 @@ final class NoticeLongDrainHandlerTest extends TestCase
      */
     private function handler(?DateTimeImmutable $since, string $now, array &$sent): NoticeLongDrainHandler
     {
-        $controls = $this->createStub(OwnerControls::class);
+        $controls = self::createStub(OwnerControls::class);
         $controls->method('drainedSince')->willReturn($since);
-        $notices = $this->createStub(Notices::class);
+        $notices = self::createStub(Notices::class);
         $notices->method('send')->willReturnCallback(static function (Notice $notice) use (&$sent) {
             $sent[] = $notice;
 

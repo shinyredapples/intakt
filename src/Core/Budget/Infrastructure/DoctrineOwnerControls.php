@@ -7,6 +7,7 @@ namespace Intakt\Core\Budget\Infrastructure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Budget\Contract\CeilingOverride;
 use Intakt\Core\Budget\Contract\CeilingOverrideRefused;
 use Intakt\Core\Budget\Contract\CeilingOverrides;
 use Intakt\Core\Budget\Contract\OwnerControls;
@@ -63,18 +64,18 @@ final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOver
     }
 
     #[Override]
-    public function overrideCeiling(Account $account, UsageWindow $window, float $percent, DateTimeImmutable $until): void
+    public function overrideCeiling(CeilingOverride $override): void
     {
         $now = $this->clock->now();
-        if ($percent <= 0.0 || $percent > 100.0) {
-            throw CeilingOverrideRefused::percent($percent);
+        if ($override->percent <= 0.0 || $override->percent > 100.0) {
+            throw CeilingOverrideRefused::percent($override->percent);
         }
 
-        if ($until <= $now) {
+        if ($override->until <= $now) {
             throw CeilingOverrideRefused::expiry();
         }
 
-        $this->entities->persist(new CeilingOverrideRecord($account, $window, $percent, $until, $now));
+        $this->entities->persist(new CeilingOverrideRecord($override->account, $override->window, $override->percent, $override->until, $now));
         $this->entities->flush();
     }
 
@@ -110,6 +111,17 @@ final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOver
         return $latest instanceof CeilingOverrideRecord ? $latest->percent : null;
     }
 
+    /**
+     * @return list<OwnerHoldRecord>
+     */
+    private function standing(SharedHold $hold): array
+    {
+        $now = $this->clock->now();
+        $records = $this->entities->getRepository(OwnerHoldRecord::class)->findBy(['hold' => $hold, 'endedAt' => null]);
+
+        return array_values(array_filter($records, static fn (OwnerHoldRecord $record): bool => $record->standsAt($now)));
+    }
+
     private function place(SharedHold $hold, ?DateTimeImmutable $until): void
     {
         $this->entities->persist(new OwnerHoldRecord($hold, $this->clock->now(), $until));
@@ -124,16 +136,5 @@ final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOver
         }
 
         $this->entities->flush();
-    }
-
-    /**
-     * @return list<OwnerHoldRecord>
-     */
-    private function standing(SharedHold $hold): array
-    {
-        $now = $this->clock->now();
-        $records = $this->entities->getRepository(OwnerHoldRecord::class)->findBy(['hold' => $hold, 'endedAt' => null]);
-
-        return array_values(array_filter($records, static fn (OwnerHoldRecord $record): bool => $record->standsAt($now)));
     }
 }

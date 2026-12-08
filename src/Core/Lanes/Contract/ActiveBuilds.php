@@ -6,6 +6,6 @@ namespace Intakt\Core\Lanes\Contract;
 
 interface ActiveBuilds
 {
-    // The build slots that hold a task now, whichever project it belongs to.
+    // Counted over every project, because a deploy waits for the whole install to be idle.
     public function count(): int;
 }

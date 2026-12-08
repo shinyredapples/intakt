@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\ResumeInterruptedSteps;
 
-use Intakt\Core\Budget\UseCase\NoticeLongDrain\NoticeLongDrain;
+use Intakt\Core\Budget\Contract\NoticeLongDrain;
 use Override;
 use Symfony\Component\Scheduler\Attribute\AsSchedule;
 use Symfony\Component\Scheduler\RecurringMessage;

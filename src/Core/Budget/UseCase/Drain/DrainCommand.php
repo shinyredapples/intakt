@@ -8,9 +8,8 @@ use Intakt\Core\Budget\Contract\OwnerControls;
 use Intakt\Core\Lanes\Contract\ActiveBuilds;
 use Intakt\Core\Review\Contract\ActiveReviews;
 use Symfony\Component\Clock\ClockInterface;
-use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
-use Symfony\Component\Console\Attribute\Option;
+use Symfony\Component\Console\Attribute\MapInput;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
@@ -31,22 +30,17 @@ final readonly class DrainCommand
     ) {
     }
 
-    /**
-     * @param list<string> $program
-     */
-    public function __invoke(
-        SymfonyStyle $io,
-        #[Option('Wait until no build or review runs')] bool $wait = false,
-        #[Argument('The command to run once idle, after --')] array $program = [],
-    ): int {
-        if ([] !== $program && !$wait) {
+    public function __invoke(SymfonyStyle $io, #[MapInput] DrainInput $input): int
+    {
+        $program = $input->program;
+        if ([] !== $program && !$input->wait) {
             $io->error('A command runs only once idle: add --wait.');
 
             return Command::FAILURE;
         }
 
         $started = $this->controls->drain();
-        if (!$wait) {
+        if (!$input->wait) {
             $io->success('Drained: no new work starts until intakt:undrain.');
 
             return Command::SUCCESS;

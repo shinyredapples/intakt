@@ -47,7 +47,7 @@ final class DrainCommandTest extends TestCase
         $controls->expects(self::once())->method('undrain')->willReturnCallback(static function () use (&$order): void {
             $order[] = 'undrained';
         });
-        $builds = $this->createStub(ActiveBuilds::class);
+        $builds = self::createStub(ActiveBuilds::class);
         $builds->method('count')->willReturnCallback(static function () use (&$order): int {
             $order[] = 'looked';
 
@@ -66,13 +66,13 @@ final class DrainCommandTest extends TestCase
 
     public function testAReviewStillRunningKeepsTheWaitGoing(): void
     {
-        $controls = $this->createStub(OwnerControls::class);
+        $controls = self::createStub(OwnerControls::class);
         $controls->method('drain')->willReturn(true);
-        $reviews = $this->createStub(ActiveReviews::class);
+        $reviews = self::createStub(ActiveReviews::class);
         $reviews->method('count')->willReturnOnConsecutiveCalls(2, 1, 0);
         $clock = new MockClock('2026-12-08 10:00:00 UTC');
 
-        $tester = new CommandTester($this->command(new DrainCommand($controls, $this->createStub(ActiveBuilds::class), $reviews, $clock)));
+        $tester = new CommandTester($this->command(new DrainCommand($controls, self::createStub(ActiveBuilds::class), $reviews, $clock)));
         $tester->execute(['--wait' => true]);
 
         self::assertSame('2026-12-08 10:00:10', $clock->now()->format('Y-m-d H:i:s'));
@@ -102,9 +102,9 @@ final class DrainCommandTest extends TestCase
 
     private function tester(OwnerControls $controls, int $builds, int $reviews): CommandTester
     {
-        $active = $this->createStub(ActiveBuilds::class);
+        $active = self::createStub(ActiveBuilds::class);
         $active->method('count')->willReturn($builds);
-        $running = $this->createStub(ActiveReviews::class);
+        $running = self::createStub(ActiveReviews::class);
         $running->method('count')->willReturn($reviews);
 
         return new CommandTester($this->command(new DrainCommand($controls, $active, $running, new MockClock('2026-12-08 10:00:00 UTC'))));
@@ -112,7 +112,7 @@ final class DrainCommandTest extends TestCase
 
     private function idleReviews(): ActiveReviews
     {
-        return $this->createStub(ActiveReviews::class);
+        return self::createStub(ActiveReviews::class);
     }
 
     private function command(DrainCommand $drain): Command
