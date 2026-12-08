@@ -563,11 +563,11 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $rounds = new StartedRounds($manager, new PendingHeads($manager, $this->clock), new DiscardedRounds(new RecordingCommandBus(), new NullLogger()));
         $change = new OpenChange(new ChangeId($admitted->head->change), $admitted->head->commitId(), new DateTimeImmutable('2026-12-06T09:00:00Z'));
 
-        $rounds->startOnce($admitted->head->project, $change, $start, function () use ($admitted): void {
+        $rounds->takingAfterStart(function () use ($admitted): void {
             if (!$this->heads()->takeAdmitted($admitted)) {
                 throw new LogicException('The admitted head was not taken.');
             }
-        });
+        })->startOnce($admitted->head->project, $change, $start);
     }
 
     private function storedRounds(): int

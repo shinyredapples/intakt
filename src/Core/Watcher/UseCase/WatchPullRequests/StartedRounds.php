@@ -21,15 +21,24 @@ final readonly class StartedRounds
         private EntityManagerInterface $entities,
         private PendingHeads $pending,
         private DiscardedRounds $discarded,
+        private ?Closure $take = null,
     ) {
+    }
+
+    // The take runs once the start returned and the transaction is confirmed, so a head taken from a queue is never lost to a transaction that ended during the start.
+    /**
+     * @param Closure(): void $take
+     */
+    public function takingAfterStart(Closure $take): self
+    {
+        return new self($this->entities, $this->pending, $this->discarded, $take);
     }
 
     // One transaction for the round, its record and the end of the wait, so a crash or a failed start leaves the head due and nothing half done; a round queued before the rollback is discarded even when the rollback fails, because its checkout lives outside the database.
     /**
      * @param Closure(): QueuedRound $start
-     * @param ?Closure(): void       $take  runs once the start returned and the transaction is confirmed, so a head taken from a queue is never lost to a transaction that ended during the start
      */
-    public function startOnce(string $project, OpenChange $change, Closure $start, ?Closure $take = null): void
+    public function startOnce(string $project, OpenChange $change, Closure $start): void
     {
         $connection = $this->entities->getConnection();
         $connection->beginTransaction();
@@ -40,8 +49,8 @@ final readonly class StartedRounds
             $queued = $this->startUnlessStarted($stored, $start);
             $this->ensureStillInTransaction($connection, $queued);
 
-            if ($take instanceof Closure) {
-                $take();
+            if ($this->take instanceof Closure) {
+                ($this->take)();
             }
 
             $this->record($project, $change, $queued);

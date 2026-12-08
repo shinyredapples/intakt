@@ -68,14 +68,14 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
         $rounds = new StartedRounds($this->manager(), new PendingHeads($this->manager(), $this->clock), new DiscardedRounds(new RecordingCommandBus(), new NullLogger()));
 
         try {
-            $rounds->startOnce('demo', $this->change(), static function () use ($native): QueuedRound {
-                $native->rollBack();
-
-                return RecordingCommandBus::queued(1);
-            }, static function () use ($heads, $admitted): void {
+            $rounds->takingAfterStart(static function () use ($heads, $admitted): void {
                 if (!$heads->takeAdmitted($admitted)) {
                     throw new LogicException('The take matched no head.');
                 }
+            })->startOnce('demo', $this->change(), static function () use ($native): QueuedRound {
+                $native->rollBack();
+
+                return RecordingCommandBus::queued(1);
             });
             self::fail('Expected the start to notice the lost transaction.');
         } catch (RoundTransactionLost) {
@@ -93,14 +93,14 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
         $rounds = new StartedRounds($this->manager(), new PendingHeads($this->manager(), $this->clock), new DiscardedRounds(new RecordingCommandBus(), new NullLogger()));
 
         try {
-            $rounds->startOnce('demo', $this->change(), static function () use ($native): QueuedRound {
-                $native->commit();
-
-                return RecordingCommandBus::queued(1);
-            }, static function () use ($heads, $admitted): void {
+            $rounds->takingAfterStart(static function () use ($heads, $admitted): void {
                 if (!$heads->takeAdmitted($admitted)) {
                     throw new LogicException('The take matched no head.');
                 }
+            })->startOnce('demo', $this->change(), static function () use ($native): QueuedRound {
+                $native->commit();
+
+                return RecordingCommandBus::queued(1);
             });
             self::fail('Expected the start to notice the lost transaction.');
         } catch (RoundTransactionLost) {
