@@ -392,7 +392,7 @@ It reads each candidate again and keeps it only while it is still queued under t
 
 Nothing removes a chosen head: it stays queued with its `look_again_at`, so it is due again on the next turn and a round start that is deferred or fails before it commits loses nothing. Removing it in the round start's transaction is part 2 of #4586.
 
-Then, in one transaction, the pending heads that were not chosen are postponed, all or none, so a pending backup that fills a slot is never written to; then it releases the lock. Busy, it chooses nothing and writes nothing for the chosen heads, so they stay due for the next turn.
+Then, in one transaction, the pending heads that were not chosen are postponed, all or none, so a pending backup that fills a slot is never postponed; each chosen pending head then takes the next look number as its CI mark (`looks` and `ci_mark_look` move up by one, `look_again_at` stays), so a turn that read the head earlier finds its mark changed and neither postpones nor chooses it (`ReviewLaneHeadsChosenPendingOverlapTest`); then it releases the lock. Busy, it chooses nothing and writes nothing for the chosen heads, so they stay due for the next turn.
 
 Every head the look found `Pending` that the lane did not choose gets `look_again_at` set 60 seconds after `now`: under the lock after the choice, or without the lock when nothing was chosen or the lock was busy. The write (`lookAgainAtWhileUnmarked()`) applies only while no look has marked the head's CI since it was read, so an older pending look never hides a head a newer look found finished or red.
 
