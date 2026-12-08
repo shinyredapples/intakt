@@ -19,10 +19,10 @@ use Intakt\Core\Build\Contract\SplitUmbrellas;
 use Intakt\Core\Build\Contract\TierChoice;
 use Intakt\Core\Build\Contract\TierReason;
 use Intakt\Core\Build\Contract\UmbrellaTasks;
-use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildStopRule;
 use Intakt\Core\Build\Domain\BuildUsage;
+use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\GatesByDefault;
 use Intakt\Core\Build\Domain\SessionLog;
@@ -50,6 +50,15 @@ use Intakt\Core\Build\UseCase\BuildTask\PullRequestTextCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PushRemoteCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PushStep;
 use Intakt\Core\Build\UseCase\BuildTask\TaskAdmission;
+use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\AssembleReworkInput;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\BranchOfChange;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\DecideRework;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\OpenedByThisInstall;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRun;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRuns;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\SentBackHead;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\TaskOfChange;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
@@ -90,30 +99,30 @@ use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Contract\JobWatcher;
 use Intakt\Core\Lanes\Contract\HeldClaims;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\Fence;
+use Intakt\Core\Review\Contract\HeadActList;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeText;
+use Intakt\Plugin\Forge\Contract\ChangeTexts;
+use Intakt\Plugin\Forge\Contract\CiRun;
+use Intakt\Plugin\Forge\Contract\CiRunOrigin;
+use Intakt\Plugin\Forge\Contract\CiRunState;
+use Intakt\Plugin\Forge\Contract\CiState;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\HeadChecks;
+use Intakt\Plugin\Forge\Contract\HeadReviews;
 use Intakt\Plugin\Forge\Contract\JobCredentials;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChangeListing;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Intakt\Plugin\Forge\Contract\OpenedChange;
+use Intakt\Plugin\Forge\Contract\Opening;
 use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\IssueReads;
-use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
-use Intakt\Core\Build\UseCase\ReworkPullRequest\AssembleReworkInput;
-use Intakt\Core\Build\UseCase\ReworkPullRequest\BranchOfChange;
-use Intakt\Core\Build\UseCase\ReworkPullRequest\DecideRework;
-use Intakt\Core\Build\UseCase\ReworkPullRequest\OpenedByThisInstall;
-use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRun;
-use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRuns;
-use Intakt\Core\Build\UseCase\ReworkPullRequest\SentBackHead;
-use Intakt\Core\Build\UseCase\ReworkPullRequest\TaskOfChange;
-use Intakt\Core\Review\Contract\ChangeRequests;
-use Intakt\Core\Review\Contract\HeadActList;
-use Intakt\Plugin\Forge\Contract\ChangeTexts;
-use Intakt\Plugin\Forge\Contract\HeadChecks;
-use Intakt\Plugin\Forge\Contract\HeadReviews;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
 use Intakt\Tests\Core\Build\ParkedTaskTable;
 use Intakt\Tests\Core\Build\ReadBackLedger;
@@ -216,7 +225,13 @@ final class BuildClaimedTaskHandlerTest extends TestCase
     private const string SCRIPT = __DIR__.'/../../../../../docker/job/build.sh';
     private const string PRECHECK = __DIR__.'/../../../../../docker/job/precheck.sh';
 
+    private const string PULL = 'https://github.com/acme/alpha/pull/1';
+    private const string HEAD = 'cccccccccccccccccccccccccccccccccccccccc';
+
     private string $folder = '';
+
+    /** @var list<OpenChange> */
+    private array $openChanges = [];
 
     private ?string $configuredRepository = 'acme/alpha';
 
@@ -261,10 +276,23 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertSame(['intakt-job/alpha:review'], $this->jobImages->getArrayCopy());
     }
 
-    // Interim: the forge lists no open pull request, so the rework path refuses it (not_open) before any clone, which a fresh run's admission never reaches for a claim with a pull request. The test of decision 2 (an open pull request this install opened, build job reached) replaces it.
-    public function testAClaimedReworkGoesThroughTheReworkDecision(): void
+    public function testAClaimedReworkOfAPullRequestThisInstallOpenedIsBuiltOnItsBranch(): void
     {
         $ledger = new InMemoryLedger();
+        $this->openedHere($ledger);
+
+        $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 1, 'feat/7-first-issue', 1, $this->claimedAt()));
+
+        self::assertSame([['feat/7-first-issue', $this->clonedInto[0][1] ?? '']], $this->clonedInto);
+        self::assertContains('build_job', array_column($ledger->payloads(), 'step'));
+    }
+
+    public function testAClaimedReworkOfAPullRequestThatIsNoLongerOpenBuildsNothing(): void
+    {
+        $ledger = new InMemoryLedger();
+        $this->openedHere($ledger);
+        $this->openChanges = [];
+
         $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 1, 'feat/7-first-issue', 1, $this->claimedAt()));
 
         self::assertSame([], $this->clonedInto);
@@ -454,11 +482,29 @@ final class BuildClaimedTaskHandlerTest extends TestCase
 
     private function reworkRun(InMemoryLedger $ledger, ConfiguredRepositories $repositories): ReworkRun
     {
-        $tasks = new TaskOfChange($ledger, self::createStub(IssueReads::class));
-        $decide = new DecideRework(self::createStub(OpenChanges::class), new OpenedByThisInstall($ledger), new SentBackHead(self::createStub(HeadChecks::class), self::createStub(ChangeRequests::class)), new ReworkRuns($ledger), $this->locks);
-        $input = new AssembleReworkInput($tasks, new BranchOfChange($ledger), self::createStub(HeadActList::class), self::createStub(HeadReviews::class), self::createStub(ChangeTexts::class), $ledger);
+        $issues = self::createStub(IssueReads::class);
+        $issues->method('readOpen')->willReturn(Issues::task(7));
+        $tasks = new TaskOfChange($ledger, $issues);
+        $forge = self::createStub(OpenChanges::class);
+        $forge->method('listOpen')->willReturnCallback(fn (): OpenChangeListing => OpenChangeListing::listed($this->openChanges, null));
+        $checks = self::createStub(HeadChecks::class);
+        $checks->method('ciStateOf')->willReturnCallback(static fn (string $project, CommitId $head): CiState => new CiState($head, [new CiRun(new CiRunOrigin('ci', 'pull_request', new ChangeId(self::PULL)), CiRunState::Failed, new DateTimeImmutable('2026-12-07T09:30:00Z'))]));
+        $decide = new DecideRework($forge, new OpenedByThisInstall($ledger), new SentBackHead($checks, self::createStub(ChangeRequests::class)), new ReworkRuns($ledger), $this->locks);
+        $texts = self::createStub(ChangeTexts::class);
+        $texts->method('publishedOf')->willReturn(new ChangeText('feat: task 7', 'Published body.'));
+        $input = new AssembleReworkInput($tasks, new BranchOfChange($ledger), self::createStub(HeadActList::class), self::createStub(HeadReviews::class), $texts, $ledger);
 
         return new ReworkRun($decide, $input, $this->buildTask($ledger, $repositories), new PushRemoteCheck($repositories), $tasks, new NewestBuildStep($ledger));
+    }
+
+    // The state TaskAdmissionTest refuses a fresh build in: the forge lists the pull request, this install recorded its opening and the step that opened it, and its CI is red, so the rework decision accepts it.
+    private function openedHere(InMemoryLedger $ledger): void
+    {
+        $this->openChanges = [new OpenChange(new ChangeId(self::PULL), new CommitId(self::HEAD), new DateTimeImmutable('2026-12-07T09:00:00Z'))];
+        $opening = ['project' => 'alpha', 'branch' => 'feat/7-first-issue', 'head' => self::HEAD, 'change' => self::PULL, 'opening' => Opening::Created->value];
+        $step = ['project' => 'alpha', 'task' => '7', 'run' => 'run-1', 'step' => 'pull_request', 'outcome' => 'passed', 'change' => self::PULL];
+        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode($opening, JSON_THROW_ON_ERROR)))->succeeded());
+        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($step, JSON_THROW_ON_ERROR)))->succeeded());
     }
 
     private function claimedAt(): DateTimeImmutable
