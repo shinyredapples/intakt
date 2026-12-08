@@ -168,13 +168,13 @@ final class SizingASampleTaskTest extends KernelTestCase
     }
 
     /**
-     * @return iterable<string, array{array<string, int>, list<string>, int, string}>
+     * @return iterable<string, array{array<string, int>, list<string>, int}>
      */
     public static function splitTiers(): iterable
     {
-        yield 'the measured default' => [[], ['first', 'second'], SplitThreshold::DEFAULT_LINES, 'large'];
-        yield 'a project override' => [['sample' => 850], ['first', 'second'], 850, 'large'];
-        yield 'the lower tier of a one-account pool' => [['sample' => 850], ['only'], SplitThreshold::SMALL_POOL_LINES, 'medium'];
+        yield 'the measured default' => [[], ['first', 'second'], SplitThreshold::DEFAULT_LINES];
+        yield 'a project override' => [['sample' => 850], ['first', 'second'], 850];
+        yield 'the lower tier of a one-account pool' => [['sample' => 850], ['only'], SplitThreshold::SMALL_POOL_LINES];
     }
 
     // On the persistent ledger with scripted answers, so a sizing at each tier reads back from the database as kept whole one line below it and split at it.
@@ -184,13 +184,20 @@ final class SizingASampleTaskTest extends KernelTestCase
      */
     #[DataProvider('splitTiers')]
     #[Group('persistence')]
-    public function testASampleTaskIsKeptWholeOneLineBelowItsSplitTierAndSplitAtIt(array $splitLines, array $accounts, int $tier, string $size): void
+    public function testASampleTaskIsKeptWholeOneLineBelowItsSplitTierAndSplitAtIt(array $splitLines, array $accounts, int $tier): void
     {
-        $below = $this->sizedOnTheDatabase($splitLines, $accounts, $this->answer($size, $tier - 1));
-        $at = $this->sizedOnTheDatabase($splitLines, $accounts, $this->answer($size, $tier), $this->answer('split', $tier));
+        $below = $this->sizedOnTheDatabase($splitLines, $accounts, $this->answer('large', $tier - 1));
+        $at = $this->sizedOnTheDatabase($splitLines, $accounts, $this->answer('large', $tier), $this->answer('split', $tier));
 
         self::assertSame([SizingOutcome::Ready, ['task_sized', 'ready', $tier - 1]], $below);
         self::assertSame([SizingOutcome::Split, ['task_split', null, null]], $at);
+    }
+
+    private function answer(string $size, int $lines): string
+    {
+        $parts = 'split' === $size ? array_map(static fn (string $line): array => ['line' => $line], self::PARTS) : [];
+
+        return json_encode(['ready' => true, 'missing' => [], 'size' => $size, 'estimated_lines' => $lines, 'reason' => 'One change.', 'parts' => $parts], JSON_THROW_ON_ERROR);
     }
 
     /**
@@ -214,13 +221,6 @@ final class SizingASampleTaskTest extends KernelTestCase
         $payload = self::payloadOf($last);
 
         return [$outcome, [$last->event->kind->value, $payload['outcome'] ?? null, $payload['estimated_lines'] ?? null]];
-    }
-
-    private function answer(string $size, int $lines): string
-    {
-        $parts = 'split' === $size ? array_map(static fn (string $line): array => ['line' => $line], self::PARTS) : [];
-
-        return json_encode(['ready' => true, 'missing' => [], 'size' => $size, 'estimated_lines' => $lines, 'reason' => 'One change.', 'parts' => $parts], JSON_THROW_ON_ERROR);
     }
 
     /**
