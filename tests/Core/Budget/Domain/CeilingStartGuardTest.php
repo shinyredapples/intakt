@@ -14,6 +14,9 @@ use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Budget\Contract\WindowUse;
 use Intakt\Core\Budget\Domain\AccountRoom;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
+use Intakt\Core\Budget\Domain\CurrentUses;
+use Intakt\Core\Budget\Domain\WeekPace;
+use Intakt\Tests\Core\Budget\AccountsInMemory;
 use Intakt\Tests\Core\Budget\ReadingsInMemory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -24,6 +27,8 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(StartDecision::class)]
 #[UsesClass(Account::class)]
 #[UsesClass(AccountRoom::class)]
+#[UsesClass(CurrentUses::class)]
+#[UsesClass(WeekPace::class)]
 #[UsesClass(Usage::class)]
 #[UsesClass(UsageWindow::class)]
 #[UsesClass(WindowReading::class)]
@@ -269,6 +274,101 @@ final class CeilingStartGuardTest extends TestCase
         $this->readWindow(UsageWindow::Weekly, $weekly, $this->weekResets);
     }
 
+    public function testOneAccountAheadOfItsPaceDoesNotSlowThePoolWhileAnotherIsFarBehind(): void
+    {
+        $this->readPool(31.0, 0.0, 80.0);
+
+        self::assertSame(StartDecision::Start, $this->decidePooled());
+    }
+
+    public function testAPoolWhoseMeanIsAheadOfItsPaceDropsTheFiveHourCeiling(): void
+    {
+        $this->readPool(31.0, 20.0, 80.0);
+
+        self::assertSame(StartDecision::AtCeiling, $this->decidePooled());
+    }
+
+    public function testAPoolWhoseMeanIsExactlyOnItsPaceRunsToTheCeiling(): void
+    {
+        $this->clock->modify('+55 hours');
+        $this->readPool(55.0, 35.0, 89.9);
+
+        self::assertSame(StartDecision::Start, $this->decidePooled());
+    }
+
+    public function testAPoolJustAboveItsPaceDropsTheCeiling(): void
+    {
+        $this->clock->modify('+55 hours');
+        $this->readPool(55.0, 35.2, 89.9);
+
+        self::assertSame(StartDecision::AtCeiling, $this->decidePooled());
+    }
+
+    public function testEachAccountIsJudgedAgainstTheElapsedShareOfItsOwnWeek(): void
+    {
+        $this->readings->record(new WindowReading($this->account(), UsageWindow::Weekly, new Usage(31.0, $this->weekResets)));
+        $this->readings->record(new WindowReading($this->account(), UsageWindow::FiveHour, new Usage(80.0, $this->fiveHourReset())));
+        $this->readings->record(new WindowReading($this->other(), UsageWindow::Weekly, new Usage(31.0, $this->clock->now()->modify('+2 days'))));
+
+        self::assertSame(StartDecision::Start, $this->decidePooled());
+    }
+
+    public function testAnAccountWhoseWeekHasResetLeavesThePool(): void
+    {
+        $this->readPool(31.0, 5.0, 80.0);
+        $this->readings->record(new WindowReading($this->other(), UsageWindow::Weekly, new Usage(5.0, $this->clock->now()->modify('-1 hour'))));
+
+        self::assertSame(StartDecision::AtCeiling, $this->decidePooled());
+    }
+
+    public function testAnAccountWithoutAResetTimeLeavesThePool(): void
+    {
+        $this->readPool(31.0, 5.0, 80.0);
+        $this->readings->record(new WindowReading($this->other(), UsageWindow::Weekly, new Usage(5.0, null)));
+
+        self::assertSame(StartDecision::AtCeiling, $this->decidePooled());
+    }
+
+    public function testAnAccountWithoutAWeeklyReadingLeavesThePool(): void
+    {
+        $this->readWindow(UsageWindow::Weekly, 31.0, $this->weekResets);
+        $this->readWindow(UsageWindow::FiveHour, 80.0, $this->fiveHourReset());
+
+        self::assertSame(StartDecision::AtCeiling, $this->decidePooled());
+    }
+
+    public function testThePoolsPaceReleasesAHeldWindowWhenItsMeanFallsBehindThePace(): void
+    {
+        $this->readPool(31.0, 20.0, 80.0);
+
+        $room = $this->guard()->roomOf($this->account());
+
+        self::assertSame(UsageWindow::FiveHour, $room->atCeiling);
+        $release = $room->resetsAt;
+        self::assertInstanceOf(DateTimeImmutable::class, $release);
+        $this->clock->modify('@'.($release->getTimestamp() - 1));
+        self::assertSame(StartDecision::AtCeiling, $this->decidePooled());
+        $this->clock->modify('@'.$release->getTimestamp());
+        self::assertSame(StartDecision::Start, $this->decidePooled());
+    }
+
+    private function readPool(float $own, float $other, float $fiveHour): void
+    {
+        $this->readWindow(UsageWindow::Weekly, $own, $this->weekResets);
+        $this->readWindow(UsageWindow::FiveHour, $fiveHour, $this->fiveHourReset());
+        $this->readings->record(new WindowReading($this->other(), UsageWindow::Weekly, new Usage($other, $this->weekResets)));
+    }
+
+    private function decidePooled(): StartDecision
+    {
+        return $this->guard()->decide($this->account(), 0);
+    }
+
+    private function other(): Account
+    {
+        return new Account(Provider::Codex, 'main');
+    }
+
     /**
      * @param array<string, float> $ceilings
      */
@@ -289,7 +389,7 @@ final class CeilingStartGuardTest extends TestCase
      */
     private function guard(array $ceilings = ['five-hour' => 90.0, 'weekly' => 90.0]): CeilingStartGuard
     {
-        return new CeilingStartGuard($this->readings, $this->clock, $ceilings);
+        return new CeilingStartGuard($this->readings, $this->clock, $ceilings, new AccountsInMemory($this->account(), $this->other()));
     }
 
     private function readWindow(UsageWindow $window, float $percent, ?DateTimeImmutable $resetsAt): void

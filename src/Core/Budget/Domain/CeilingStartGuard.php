@@ -6,6 +6,8 @@ namespace Intakt\Core\Budget\Domain;
 
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\EnabledAccounts;
+use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\MeasuredUse;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\UsageWindow;
@@ -18,8 +20,6 @@ final readonly class CeilingStartGuard
     public const int TRUSTED_FOR_SECONDS = 1800;
     public const int PARALLEL_TRUSTED_FOR_SECONDS = 300;
     public const float PARALLEL_MARGIN = 10.0;
-    // Bounds the correction of the closed form, because its float error is far below one second and the stepping must never run without end.
-    private const int PACE_CORRECTION_SECONDS = 3;
 
     /**
      * @param array<string, float> $ceilings
@@ -28,6 +28,7 @@ final readonly class CeilingStartGuard
         private MeasuredUse $measured,
         private ClockInterface $clock,
         private array $ceilings,
+        private ?EnabledAccounts $pool = null,
     ) {
     }
 
@@ -49,23 +50,20 @@ final readonly class CeilingStartGuard
     public function roomOf(Account $account): AccountRoom
     {
         $uses = $this->currentUsesOf($account);
-        $fresh = array_filter($uses, static fn (WindowUse $use): bool => $use->ageInSeconds <= self::TRUSTED_FOR_SECONDS);
-        $trusted = [] !== $uses && count($fresh) === count($uses);
-        $holding = $this->lastToStopHolding($fresh);
+        $fresh = array_filter($uses->byWindow, static fn (WindowUse $use): bool => $use->ageInSeconds <= self::TRUSTED_FOR_SECONDS);
+        $trusted = [] !== $uses->byWindow && count($fresh) === count($uses->byWindow);
+        $holding = $this->lastToStopHolding(new CurrentUses($fresh, $uses->pace));
         if ($holding instanceof UsageWindow) {
-            return new AccountRoom($holding, $this->holdsUntil($holding, $fresh), $trusted);
+            return new AccountRoom($holding, $this->holdsUntil($holding, new CurrentUses($fresh, $uses->pace)), $trusted);
         }
 
-        $known = array_filter(array_map(static fn (WindowUse $use): ?DateTimeImmutable => $use->usage->resetsAt, $uses), static fn (?DateTimeImmutable $resetsAt): bool => $resetsAt instanceof DateTimeImmutable);
+        $known = array_filter(array_map(static fn (WindowUse $use): ?DateTimeImmutable => $use->usage->resetsAt, $uses->byWindow), static fn (?DateTimeImmutable $resetsAt): bool => $resetsAt instanceof DateTimeImmutable);
         usort($known, static fn (DateTimeImmutable $one, DateTimeImmutable $other): int => $one <=> $other);
 
         return new AccountRoom(null, array_first($known), $trusted);
     }
 
-    /**
-     * @return array<string, WindowUse>
-     */
-    private function currentUsesOf(Account $account): array
+    private function currentUsesOf(Account $account): CurrentUses
     {
         $uses = [];
         foreach (UsageWindow::cases() as $window) {
@@ -75,84 +73,90 @@ final readonly class CeilingStartGuard
             }
         }
 
-        return $uses;
+        return new CurrentUses($uses, new WeekPace($this->poolWeeklies($account), $this->ceilings[UsageWindow::Weekly->value]));
+    }
+
+    // A reading that has not reset and names its reset says how far an account is into its own week, however old, because use only grows until the reset; a guard built without a pool paces its account alone.
+    /**
+     * @return list<array{used: float, resetsAt: DateTimeImmutable}>
+     */
+    private function poolWeeklies(Account $account): array
+    {
+        $weeklies = [];
+        foreach ($this->poolOf($account) as $member) {
+            $weekly = $this->measured->of($member, UsageWindow::Weekly);
+            $resetsAt = $weekly?->usage->resetsAt;
+            if ($weekly instanceof WindowUse && $resetsAt instanceof DateTimeImmutable && !$this->hasReset($weekly, UsageWindow::Weekly)) {
+                $weeklies[] = ['used' => $weekly->usage->usedPercent, 'resetsAt' => $resetsAt];
+            }
+        }
+
+        return $weeklies;
+    }
+
+    /**
+     * @return list<Account>
+     */
+    private function poolOf(Account $account): array
+    {
+        if (!$this->pool instanceof EnabledAccounts) {
+            return [$account];
+        }
+
+        return array_merge(...array_map($this->pool->of(...), Provider::cases()));
     }
 
     // With both windows at their ceiling the account is free only once the last of them stops holding it, and a window whose end is unknown holds it longest; the weekly window comes first, so it is the cause named when both end together.
-    /**
-     * @param array<string, WindowUse> $uses
-     */
-    private function lastToStopHolding(array $uses): ?UsageWindow
+    private function lastToStopHolding(CurrentUses $uses): ?UsageWindow
     {
-        $atCeiling = array_filter([UsageWindow::Weekly, UsageWindow::FiveHour], fn (UsageWindow $window): bool => isset($uses[$window->value]) && $uses[$window->value]->usage->usedPercent >= $this->ceilingOf($window, $uses, 0.0));
+        $atCeiling = array_filter([UsageWindow::Weekly, UsageWindow::FiveHour], fn (UsageWindow $window): bool => $uses->of($window) instanceof WindowUse && $uses->of($window)->usage->usedPercent >= $this->ceilingOf($window, $uses, 0.0));
         usort($atCeiling, fn (UsageWindow $one, UsageWindow $other): int => ($this->holdsUntil($other, $uses)?->getTimestamp() ?? PHP_INT_MAX) <=> ($this->holdsUntil($one, $uses)?->getTimestamp() ?? PHP_INT_MAX));
 
         return array_first($atCeiling);
     }
 
     // A short window below its configured ceiling is held only by the weekly pace, so it frees at the first of its own reset, the weekly reset that ends the week's reading, and the moment the rising pace lifts its ceiling above its use.
-    /**
-     * @param array<string, WindowUse> $uses
-     */
-    private function holdsUntil(UsageWindow $window, array $uses): ?DateTimeImmutable
+    private function holdsUntil(UsageWindow $window, CurrentUses $uses): ?DateTimeImmutable
     {
-        $use = $uses[$window->value];
-        $resetsAt = $use->usage->resetsAt;
-        $weekly = $uses[UsageWindow::Weekly->value] ?? null;
-        $weekResetsAt = $weekly?->usage->resetsAt;
-        if (UsageWindow::Weekly === $window || !$weekly instanceof WindowUse || $use->usage->usedPercent >= $this->ceilings[$window->value] || !$weekResetsAt instanceof DateTimeImmutable) {
+        $use = $uses->of($window);
+        $resetsAt = $use?->usage->resetsAt;
+        $weekResetsAt = $uses->of(UsageWindow::Weekly)?->usage->resetsAt;
+        if (UsageWindow::Weekly === $window || !$use instanceof WindowUse || $use->usage->usedPercent >= $this->ceilings[$window->value] || !$weekResetsAt instanceof DateTimeImmutable) {
             return $resetsAt;
         }
 
-        $ends = array_filter([$resetsAt, $weekResetsAt, $this->paceReleases($use, $weekly, $weekResetsAt)], static fn (?DateTimeImmutable $end): bool => $end instanceof DateTimeImmutable);
+        $ends = array_filter([$resetsAt, $weekResetsAt, $this->paceReleases($use, $uses->pace, $weekResetsAt)], static fn (?DateTimeImmutable $end): bool => $end instanceof DateTimeImmutable);
 
         return min($ends);
     }
 
-    // The readings stand still until the next probe, so only the elapsed week moves the paced ceiling; the closed form is only a candidate, because its float rounding can miss the guard's own comparison by a second at an exact boundary, so the same comparison corrects it to the first free second.
-    private function paceReleases(WindowUse $short, WindowUse $weekly, DateTimeImmutable $weekResetsAt): ?DateTimeImmutable
+    // The readings stand still until the next probe, so only the elapsed weeks move the paced ceiling, which only rises; the first second the same comparison as decide() admits is found by halving, because the pool's mean has no closed form.
+    private function paceReleases(WindowUse $short, WeekPace $pace, DateTimeImmutable $weekResetsAt): ?DateTimeImmutable
     {
-        $now = $this->clock->now();
-        $release = $this->closedFormPaceRelease($short, $weekly, $weekResetsAt);
-        if (!$release instanceof DateTimeImmutable) {
+        $low = $this->clock->now()->getTimestamp();
+        $high = $weekResetsAt->getTimestamp();
+        if ($high <= $low || $this->heldByPaceAt($short, $pace, $weekResetsAt)) {
             return null;
         }
 
-        for ($step = 0; $step < self::PACE_CORRECTION_SECONDS && $this->heldByPaceAt($short, $weekly, $release); ++$step) {
-            $release = $release->modify('+1 second');
+        while ($high - $low > 1) {
+            $middle = intdiv($low + $high, 2);
+            if ($this->heldByPaceAt($short, $pace, new DateTimeImmutable('@'.$middle))) {
+                $low = $middle;
+
+                continue;
+            }
+
+            $high = $middle;
         }
 
-        for ($step = 0; $step < self::PACE_CORRECTION_SECONDS && $release->modify('-1 second') > $now && !$this->heldByPaceAt($short, $weekly, $release->modify('-1 second')); ++$step) {
-            $release = $release->modify('-1 second');
-        }
-
-        return $release;
-    }
-
-    private function closedFormPaceRelease(WindowUse $short, WindowUse $weekly, DateTimeImmutable $weekResetsAt): ?DateTimeImmutable
-    {
-        $weeklyCeiling = $this->ceilings[UsageWindow::Weekly->value];
-        if ($weeklyCeiling <= 0.0) {
-            return null;
-        }
-
-        $neededShare = $short->usage->usedPercent * $weekly->usage->usedPercent / $this->ceilings[UsageWindow::FiveHour->value] / $weeklyCeiling;
-        if ($neededShare >= 1.0) {
-            return null;
-        }
-
-        $week = UsageWindow::Weekly->seconds();
-        $now = $this->clock->now();
-        $elapsed = $week - ($weekResetsAt->getTimestamp() - $now->getTimestamp());
-        $seconds = (int) floor($neededShare * $week - $elapsed - UsageWindow::FiveHour->seconds()) + 1;
-
-        return $now->modify(sprintf('+%d seconds', max(1, $seconds)));
+        return new DateTimeImmutable('@'.$high);
     }
 
     // Same comparison as windowAtCeiling() with no margin, so the reported release is the second decide() first admits.
-    private function heldByPaceAt(WindowUse $short, WindowUse $weekly, DateTimeImmutable $at): bool
+    private function heldByPaceAt(WindowUse $short, WeekPace $pace, DateTimeImmutable $at): bool
     {
-        return $short->usage->usedPercent >= $this->pacedByWeek($this->ceilings[UsageWindow::FiveHour->value], $weekly, $at);
+        return $short->usage->usedPercent >= $pace->allowed($this->ceilings[UsageWindow::FiveHour->value], $at);
     }
 
     // A reset window starts empty, so its reading says nothing any more; without a reset time, one window's length is when it reset at the latest.
@@ -167,65 +171,28 @@ final readonly class CeilingStartGuard
     }
 
     // Any age short of the reset counts here, because use only grows until the reset, so an old reading at the ceiling is still at it.
-    /**
-     * @param array<string, WindowUse> $uses
-     */
-    private function reachesCeiling(array $uses, float $margin): bool
+    private function reachesCeiling(CurrentUses $uses, float $margin): bool
     {
         return $this->windowAtCeiling($uses, $margin) instanceof UsageWindow;
     }
 
-    /**
-     * @param array<string, WindowUse> $uses
-     */
-    private function windowAtCeiling(array $uses, float $margin): ?UsageWindow
+    private function windowAtCeiling(CurrentUses $uses, float $margin): ?UsageWindow
     {
-        return array_find([UsageWindow::Weekly, UsageWindow::FiveHour], fn (UsageWindow $window): bool => isset($uses[$window->value]) && $uses[$window->value]->usage->usedPercent >= $this->ceilingOf($window, $uses, $margin));
+        return array_find([UsageWindow::Weekly, UsageWindow::FiveHour], fn (UsageWindow $window): bool => $uses->of($window) instanceof WindowUse && $uses->of($window)->usage->usedPercent >= $this->ceilingOf($window, $uses, $margin));
     }
 
-    /**
-     * @param array<string, WindowUse> $uses
-     */
-    private function ceilingOf(UsageWindow $window, array $uses, float $margin): float
+    private function ceilingOf(UsageWindow $window, CurrentUses $uses, float $margin): float
     {
         return $this->ceilings[$window->value]
-            |> (fn (float $ceiling): float => UsageWindow::FiveHour === $window ? $this->pacedByWeek($ceiling, $uses[UsageWindow::Weekly->value] ?? null, $this->clock->now()) : $ceiling)
+            |> (fn (float $ceiling): float => UsageWindow::FiveHour === $window ? $uses->pace->allowed($ceiling, $this->clock->now()) : $ceiling)
             |> (static fn (float $ceiling): float => $ceiling - $margin);
     }
 
-    // Ahead of the weekly pace the short window gets the share of its ceiling the pace allows, so the week is not spent by day three.
-    private function pacedByWeek(float $ceiling, ?WindowUse $weekly, DateTimeImmutable $at): float
-    {
-        $pace = $this->weeklyPace($weekly, $at);
-        if (null === $pace || !$weekly instanceof WindowUse || $weekly->usage->usedPercent <= $pace) {
-            return $ceiling;
-        }
-
-        return $ceiling * $pace / $weekly->usage->usedPercent;
-    }
-
-    // The pace counts the current five-hour window as already spent, so a week that just reset is not throttled by its first calls.
-    private function weeklyPace(?WindowUse $weekly, DateTimeImmutable $at): ?float
-    {
-        $resetsAt = $weekly?->usage->resetsAt;
-        if (!$resetsAt instanceof DateTimeImmutable) {
-            return null;
-        }
-
-        $week = UsageWindow::Weekly->seconds();
-        $elapsed = $week - ($resetsAt->getTimestamp() - $at->getTimestamp());
-
-        return $this->ceilings[UsageWindow::Weekly->value] * min(1.0, max(0, $elapsed + UsageWindow::FiveHour->seconds()) / $week);
-    }
-
-    /**
-     * @param array<string, WindowUse> $uses
-     */
-    private function everyWindowReadWithin(array $uses, int $seconds): bool
+    private function everyWindowReadWithin(CurrentUses $uses, int $seconds): bool
     {
         foreach (UsageWindow::cases() as $window) {
-            $use = $uses[$window->value] ?? null;
-            if (null === $use || $use->ageInSeconds > $seconds) {
+            $use = $uses->of($window);
+            if (!$use instanceof WindowUse || $use->ageInSeconds > $seconds) {
                 return false;
             }
         }

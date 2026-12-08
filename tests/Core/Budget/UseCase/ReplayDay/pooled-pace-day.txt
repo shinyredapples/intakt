@@ -1,0 +1,6 @@
+2026-11-02T08:00 read claude_code.main weekly 31 2026-11-08T08:00
+2026-11-02T08:00 read claude_code.main five-hour 80 2026-11-02T11:00
+2026-11-02T08:00 read codex.main weekly 0 2026-11-08T08:00
+2026-11-02T08:00 start claude_code.main 0
+2026-11-02T08:01 read codex.main weekly 20 2026-11-08T08:00
+2026-11-02T08:01 start claude_code.main 0

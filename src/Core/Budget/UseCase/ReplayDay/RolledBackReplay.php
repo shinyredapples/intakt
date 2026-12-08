@@ -6,6 +6,7 @@ namespace Intakt\Core\Budget\UseCase\ReplayDay;
 
 use Closure;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Ai\Contract\EnabledAccounts;
 use Intakt\Core\Budget\Contract\AccountPicks;
 use Intakt\Core\Budget\Contract\BudgetServices;
 use Intakt\Core\Budget\Domain\BudgetGuard;
@@ -51,7 +52,7 @@ final readonly class RolledBackReplay
     public function replay(array $steps, LoggerInterface $logger, Closure $print): void
     {
         $clock = new MockClock($steps[0]->at);
-        $day = $this->dayReplayOn($clock, $logger);
+        $day = $this->dayReplayOn($clock, $logger, ScriptedAccounts::readBy($steps));
         $connection = $this->entities->getConnection();
         $connection->beginTransaction();
 
@@ -66,7 +67,7 @@ final readonly class RolledBackReplay
         }
     }
 
-    private function dayReplayOn(MockClock $clock, LoggerInterface $logger): DayReplay
+    private function dayReplayOn(MockClock $clock, LoggerInterface $logger, EnabledAccounts $pool): DayReplay
     {
         $events = new EventDispatcher();
         // Its own store, because the replay holds the database's write lock until it rolls back and must not wait on another worker's account lock, which that worker's reading would in turn wait on; nothing a replay writes is shared.
@@ -74,7 +75,7 @@ final readonly class RolledBackReplay
         $measured = new DoctrineMeasuredUse($this->entities, $clock, $events, $accountLock);
         $holds = new DoctrineHolds($this->entities, $clock);
         $events->addListener(UsageReadingsStayedAway::class, new DoctrineOutageNotices($this->entities, $this->locks, $logger, $accountLock, $events)->noticeOnce(...));
-        $ceilings = new CeilingStartGuard($measured, $clock, $this->ceilings);
+        $ceilings = new CeilingStartGuard($measured, $clock, $this->ceilings, $pool);
         $guard = new BudgetGuard($holds, $ceilings, new OutageWatch($measured, $clock, $events), $this->halts, new OnlineThroughTheReplay());
 
         return new DayReplay($measured, $holds, $guard, new MeasuredRoomRanking($holds, $ceilings, $this->picks, $clock));

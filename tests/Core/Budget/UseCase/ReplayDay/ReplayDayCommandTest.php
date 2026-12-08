@@ -18,6 +18,9 @@ use Intakt\Core\Budget\Infrastructure\DoctrineOutageNotices;
 use Intakt\Core\Budget\UseCase\ReplayDay\DayReplay;
 use Intakt\Core\Budget\UseCase\ReplayDay\ReplayDayCommand;
 use Intakt\Core\Budget\UseCase\ReplayDay\RolledBackReplay;
+use Intakt\Core\Budget\Domain\CurrentUses;
+use Intakt\Core\Budget\Domain\WeekPace;
+use Intakt\Core\Budget\UseCase\ReplayDay\ScriptedAccounts;
 use Intakt\Core\Budget\UseCase\ReplayDay\ScriptedStep;
 use Intakt\Core\Budget\UseCase\ReplayDay\ScriptHoldsNoStep;
 use Intakt\Core\Budget\UseCase\ReplayDay\ScriptLineNotUnderstood;
@@ -50,6 +53,9 @@ use Symfony\Component\Lock\LockFactory;
 #[UsesClass(UsageReadingsStayedAway::class)]
 #[UsesClass(DayReplay::class)]
 #[UsesClass(ScriptedStep::class)]
+#[UsesClass(ScriptedAccounts::class)]
+#[UsesClass(CurrentUses::class)]
+#[UsesClass(WeekPace::class)]
 #[UsesClass(ScriptLineNotUnderstood::class)]
 #[UsesClass(ScriptHoldsNoStep::class)]
 #[UsesClass(BudgetGuard::class)]
@@ -185,6 +191,21 @@ final class ReplayDayCommandTest extends KernelTestCase
 
         self::assertSame(Command::FAILURE, $this->command->getStatusCode());
         self::assertStringContainsString('The script holds no step.', $this->command->getDisplay());
+    }
+
+    public function testAReplayJudgesTheWeeklyPaceOverTheAccountsItsScriptReads(): void
+    {
+        $this->command->execute(['script' => __DIR__.'/pooled-pace-day.txt']);
+
+        self::assertStringContainsString('2026-11-02T08:00 start claude_code.main 0: start', $this->command->getDisplay());
+        self::assertStringContainsString('2026-11-02T08:01 start claude_code.main 0: at-ceiling', $this->command->getDisplay());
+    }
+
+    public function testAMalformedAccountKeyInAReadStepIsLeftOutOfThePoolAndRefusedWithItsLine(): void
+    {
+        $this->executeScript("2026-11-02T08:00 read claude_code.Bad five-hour 10 2026-11-02T13:00\n");
+
+        self::assertSame(Command::FAILURE, $this->command->getStatusCode());
     }
 
     public function testAUsedPercentTooLargeToBeAReadingIsRefused(): void
