@@ -181,7 +181,7 @@ With a work source whose `queue()` is incomplete, the same file covers an urgent
 
 With a complete `queue()`, an urgent task behind two normal tasks starts after two picks in all.
 
-`UrgentWorkTest` covers a walk within the cap or with an urgent pick that reads nothing more, a complete listing passing over every normal task with one more pick, and the incomplete-listing search stopping at an urgent pick, a task offered again and no task.
+`UrgentWorkTest` covers a walk within the cap or with an urgent pick that reads nothing more, a complete listing passing over every normal task with one more pick, and the incomplete-listing search stopping at an urgent pick, a task offered again and no task. A pause or a drain placed during the first pick, while the listing is read or during a further pick stops the search with `BuildsHeld` before the next read.
 
 ## Weekly shares and the build-start ledger
 
