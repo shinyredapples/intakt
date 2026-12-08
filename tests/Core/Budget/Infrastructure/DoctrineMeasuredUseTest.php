@@ -233,6 +233,119 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
         self::assertSame(44.0, $this->measured->of($this->claude('main'), UsageWindow::FiveHour)?->usage->usedPercent);
     }
 
+    public function testASameWeekReadingKeepsTheWeeksFirstAndLatestReadingsAndDropsTheMiddleOne(): void
+    {
+        foreach ([10.0, 20.0, 30.0] as $percent) {
+            $this->record($this->weekly($percent, '2026-11-05T00:00:00Z'));
+            $this->clock->sleep(3600);
+        }
+
+        self::assertSame([10.0, 30.0], $this->keptWeeklyPercents());
+        self::assertSame(30.0, $this->measured->of($this->claude('main'), UsageWindow::Weekly)?->usage->usedPercent);
+    }
+
+    public function testAResetExactlyOneHourFromTheFirstReadingsIsTheSameWeek(): void
+    {
+        $this->record($this->weekly(10.0, '2026-11-05T00:00:00Z'));
+        $this->clock->sleep(60);
+        $this->record($this->weekly(20.0, '2026-11-05T01:00:00Z'));
+        $this->clock->sleep(60);
+
+        $this->record($this->weekly(30.0, '2026-11-04T23:00:00Z'));
+
+        self::assertSame([10.0, 30.0], $this->keptWeeklyPercents());
+    }
+
+    public function testAResetMoreThanOneHourLaterStartsANewWeekAndDropsTheEarlierWeeksReadings(): void
+    {
+        $this->record($this->weekly(10.0, '2026-11-05T00:00:00Z'));
+        $this->clock->sleep(60);
+
+        $this->record($this->weekly(1.0, '2026-11-05T01:00:01Z'));
+
+        self::assertSame([1.0], $this->keptWeeklyPercents());
+    }
+
+    public function testAnEarlyVendorResetStartsANewWeekAndDropsTheEarlierWeeksReadings(): void
+    {
+        $this->record($this->weekly(10.0, '2026-11-05T00:00:00Z'));
+        $this->clock->sleep(60);
+
+        $this->record($this->weekly(1.0, '2026-11-03T00:00:00Z'));
+
+        self::assertSame([1.0], $this->keptWeeklyPercents());
+    }
+
+    public function testAWeeklyReadingWithoutAResetKeepsNoEarlierReading(): void
+    {
+        $this->record($this->weekly(10.0, '2026-11-05T00:00:00Z'));
+        $this->clock->sleep(60);
+
+        $this->record(new WindowReading($this->claude('main'), UsageWindow::Weekly, new Usage(20.0, null)));
+
+        self::assertSame([20.0], $this->keptWeeklyPercents());
+    }
+
+    public function testAFirstReadingWhoseResetHasPassedIsDroppedEvenWhenTheNewResetIsWithinAnHourOfIt(): void
+    {
+        $this->record($this->weekly(10.0, '2026-11-01T09:00:00Z'));
+        $this->clock->sleep(5400);
+
+        $this->record($this->weekly(1.0, '2026-11-01T09:45:00Z'));
+
+        self::assertSame([1.0], $this->keptWeeklyPercents());
+    }
+
+    public function testTheFiveHourWindowStillKeepsOnlyItsLatestReading(): void
+    {
+        $this->record($this->reading($this->claude('main'), UsageWindow::FiveHour, 10.0));
+        $this->clock->sleep(60);
+
+        $this->record($this->reading($this->claude('main'), UsageWindow::FiveHour, 20.0));
+
+        self::assertSame(1, $this->entities->getRepository(WindowReadingRecord::class)->count(['usageWindow' => UsageWindow::FiveHour]));
+    }
+
+    public function testTheFirstReadingOfAnotherAccountsWeekIsNotKeptAsThisAccountsFirst(): void
+    {
+        $this->record(new WindowReading($this->claude('second'), UsageWindow::Weekly, new Usage(5.0, new DateTimeImmutable('2026-11-05T00:00:00Z'))));
+        $this->record($this->weekly(10.0, '2026-11-05T00:00:00Z'));
+        $this->clock->sleep(60);
+        $this->record($this->weekly(20.0, '2026-11-05T00:00:00Z'));
+        $this->clock->sleep(60);
+
+        $this->record($this->weekly(30.0, '2026-11-05T00:00:00Z'));
+
+        self::assertSame([10.0, 30.0], $this->keptWeeklyPercents());
+    }
+
+    // The other worker, on its own connection, commits a fresher reading after this worker read its clock, so this worker's same-week reading is stored last and is the week's first.
+    public function testAnEarlierSameWeekReadingStoredAfterAFresherOneBecomesTheWeeksFirstAndTheFresherStaysTheLatest(): void
+    {
+        $delayed = $this->workerOvertakenBy($this->weekly(20.0, '2026-11-05T00:00:00Z'));
+        self::assertSame(ReadingOutcome::Recorded, $delayed->record($this->weekly(10.0, '2026-11-05T00:00:00Z')));
+
+        self::assertSame([10.0, 20.0], $this->keptWeeklyPercents());
+        self::assertSame(20.0, $this->measured->of($this->claude('main'), UsageWindow::Weekly)?->usage->usedPercent);
+
+        $this->clock->sleep(60);
+        $this->record($this->weekly(30.0, '2026-11-05T00:00:00Z'));
+
+        self::assertSame([10.0, 30.0], $this->keptWeeklyPercents());
+    }
+
+    public function testASameWeekReadingStoredAfterAFresherOneDeletesNeitherTheWeeksFirstNorTheFresherOne(): void
+    {
+        $this->record($this->weekly(10.0, '2026-11-05T00:00:00Z'));
+        $this->clock->sleep(60);
+        $delayed = $this->workerOvertakenBy($this->weekly(30.0, '2026-11-05T00:00:00Z'));
+
+        self::assertSame(ReadingOutcome::Recorded, $delayed->record($this->weekly(20.0, '2026-11-05T00:00:00Z')));
+
+        self::assertSame([10.0, 20.0, 30.0], $this->keptWeeklyPercents());
+        self::assertSame(30.0, $this->measured->of($this->claude('main'), UsageWindow::Weekly)?->usage->usedPercent);
+    }
+
     protected function setUp(): void
     {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
@@ -251,6 +364,22 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
             $stampedAt = $this->clock->now();
             $this->clock->sleep(60);
             $this->record($fresher);
+
+            return $stampedAt;
+        });
+
+        return new DoctrineMeasuredUse($this->entities, $slowClock, new EventDispatcher(), $this->accountLock());
+    }
+
+    // Its clock is read before another worker on its own connection commits a fresher reading a minute later.
+    private function workerOvertakenBy(WindowReading $fresher): DoctrineMeasuredUse
+    {
+        $other = $this->worker(new EventManager());
+        $slowClock = self::createStub(ClockInterface::class);
+        $slowClock->method('now')->willReturnCallback(function () use ($other, $fresher): DateTimeImmutable {
+            $stampedAt = $this->clock->now();
+            $this->clock->sleep(60);
+            self::assertSame(ReadingOutcome::Recorded, $other->record($fresher));
 
             return $stampedAt;
         });
@@ -287,8 +416,24 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
         return new WindowReading($account, $window, new Usage($usedPercent, $resetsAt));
     }
 
+    private function weekly(float $usedPercent, string $resetsAt): WindowReading
+    {
+        return new WindowReading($this->claude('main'), UsageWindow::Weekly, new Usage($usedPercent, new DateTimeImmutable($resetsAt)));
+    }
+
     private function record(WindowReading $reading): void
     {
         self::assertSame(ReadingOutcome::Recorded, $this->measured->record($reading));
+    }
+
+    /** @return list<float> */
+    private function keptWeeklyPercents(): array
+    {
+        $kept = $this->entities->getRepository(WindowReadingRecord::class)->findBy(
+            ['provider' => Provider::ClaudeCode, 'account' => 'main', 'usageWindow' => UsageWindow::Weekly],
+            ['takenAt' => 'ASC', 'position' => 'ASC'],
+        );
+
+        return array_map(static fn (WindowReadingRecord $reading): float => $reading->usage()->usedPercent, $kept);
     }
 }
