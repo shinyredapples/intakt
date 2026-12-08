@@ -231,7 +231,7 @@ final class AccountFailoverPlatformRankingTest extends TestCase
         $this->both(Account::DEFAULT, $this->usage(10.0, 5), $this->usage(95.0, 30));
         $this->readings->record(new WindowReading(new Account(Provider::ClaudeCode, 'team'), UsageWindow::FiveHour, new Usage(95.0, null)));
 
-        self::assertSame(UsageWindow::FiveHour->seconds(),$this->waitOf($this->platform($this->teamCoolingFor(60))));
+        self::assertSame(UsageWindow::FiveHour->seconds(), $this->waitOf($this->platform($this->teamCoolingFor(60))));
     }
 
     public function testAHoldWithAnHourLeftMakesTheCallWaitAnHourNotADay(): void
