@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
-use RuntimeException;
-
 // Since 2.9.0 Rector also hands the paths of its configuration to each parallel worker inside one shell command string, which Linux caps at 128 KiB, so one run takes no more paths than fit there.
 final readonly class RectorPathBatches
 {
@@ -50,17 +48,12 @@ final readonly class RectorPathBatches
         return [] === $batch ? $batches : [...$batches, $batch];
     }
 
-    // Because Rector clears its whole cache when the configured paths differ from those of the run before, each batch keeps a cache of its own, and because Rector misses a changed configuration that moved, each configuration too.
-    public static function cacheDirectory(string $configuration): string
+    // Because Rector clears its whole cache when the configured paths differ from those of the run before, each batch keeps a cache of its own.
+    public static function cacheDirectory(): string
     {
         $batch = getenv(self::VARIABLE);
-        $hash = @hash_file('xxh128', $configuration);
 
-        if (false === $hash) {
-            throw new RuntimeException('Cannot read '.$configuration);
-        }
-
-        return GatesCache::directory().'/rector'.(is_string($batch) && ctype_digit($batch) && (int) $batch > 1 ? '-'.(int) $batch : '').'/'.$hash;
+        return GatesCache::directory().'/rector'.(is_string($batch) && ctype_digit($batch) && (int) $batch > 1 ? '-'.(int) $batch : '');
     }
 
     // Because Rector quotes each path with escapeshellarg(), which adds a space before it here, two quotes and three more bytes for each quote in it; the function itself is not called because it drops bytes by locale.

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Intakt\Gates\GatesCache;
 use Intakt\Gates\RectorPathBatches;
 use Intakt\Gates\RectorPathsFile;
 use Rector\Config\RectorConfig;
@@ -17,7 +18,8 @@ return RectorConfig::configure()
     ->withPaths($paths)
     // Because a batch must resolve the classes of the other batches as a run over every file does, and Rector keeps these paths off the workers' command lines
     ->withAutoloadPaths(is_string($everyFile) ? $pathsIn($everyFile) : [])
-    ->withCache(RectorPathBatches::cacheDirectory(__FILE__))
+    // Because Rector misses a changed configuration that moved
+    ->withCache(RectorPathBatches::cacheDirectory().'/'.GatesCache::hashOf(__FILE__))
     // As many workers as the CI runner's 4 vCPUs and 300 s each, so concurrent checks stop timing each other out
     ->withParallel(
         timeoutSeconds: 300,

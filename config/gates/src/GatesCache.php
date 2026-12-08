@@ -20,19 +20,19 @@ final readonly class GatesCache
     // Because PHPStan's result cache misses changes to its rules' helpers.
     public static function folderNamedAfterCode(string $analyser, string $sources): string
     {
-        $context = hash_init('xxh128');
         $files = glob($sources.'/*.php');
 
-        foreach (false === $files ? [] : $files as $file) {
-            $hash = @hash_file('xxh128', $file);
-
-            if (false === $hash) {
-                throw new RuntimeException('Cannot read '.$file);
-            }
-
-            hash_update($context, $hash.basename($file)."\0");
+        if (false === $files || [] === $files) {
+            throw new RuntimeException('No PHP file in '.$sources);
         }
 
-        return self::directory().'/'.$analyser.'-'.hash_final($context);
+        return self::directory().'/'.$analyser.'-'.hash('xxh128', implode(array_map(self::hashOf(...), $files)));
+    }
+
+    public static function hashOf(string $file): string
+    {
+        $hash = @hash_file('xxh128', $file);
+
+        return false === $hash ? throw new RuntimeException('Cannot read '.$file) : $hash;
     }
 }
