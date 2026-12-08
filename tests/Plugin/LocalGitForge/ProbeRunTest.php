@@ -293,6 +293,31 @@ final class ProbeRunTest extends TestCase
         self::assertFalse($created);
     }
 
+    // A cache folder that holds a hidden folder (here the cache is the live repository's parent) is not bound back, because the bind would show the hidden folder's real contents again; the install falls back to the scratch home's cache.
+    public function testTheInstallDoesNotGetACacheFolderThatHoldsAHiddenFolder(): void
+    {
+        $cache = dirname($this->repository->path);
+        new Filesystem()->dumpFile($this->repository->path.'/marker', 'secret');
+        $snapshot = $this->repository->path.'-snapshot';
+        new Filesystem()->mkdir([$snapshot, $snapshot.'-home']);
+        $marker = escapeshellarg($this->repository->path.'/marker');
+        $previous = getenv('COMPOSER_CACHE_DIR');
+        putenv('COMPOSER_CACHE_DIR='.$cache.'/');
+
+        try {
+            $sandbox = new CommitSnapshots()->sandboxOf($snapshot, [$this->repository->path]);
+            $process = new CommitSnapshots()->run($sandbox->around(['sh', '-c', 'if [ -e '.$marker.' ]; then echo visible; else echo hidden; fi; echo "${COMPOSER_CACHE_DIR-unset}"']), $snapshot, 30);
+        } finally {
+            putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
+        }
+
+        new Filesystem()->remove([$this->repository->path.'/marker', $snapshot, $snapshot.'-home']);
+
+        self::assertInstanceOf(Process::class, $process);
+        self::assertTrue(ProbeSandbox::started($process));
+        self::assertSame("hidden\nunset\n", $process->getOutput());
+    }
+
     public function testAProbeCannotSeeOrWriteIntoTheSharedPackageCache(): void
     {
         $cache = $this->repository->path.'-cache';

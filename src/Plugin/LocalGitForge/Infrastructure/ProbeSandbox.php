@@ -70,7 +70,7 @@ final readonly class ProbeSandbox
      */
     public function around(array $command): array
     {
-        return [...self::NAMESPACES, ...$this->setUpThen($command, $this->cache(), $this->hidden)];
+        return [...self::NAMESPACES, ...$this->setUpThen($command, $this->cacheHidingNothing(), $this->hidden)];
     }
 
     // Without the package cache, hidden like the other folders, because the probe needs no package and must change none, with the runtime folders hidden too, and without the proxy variables.
@@ -105,6 +105,29 @@ final readonly class ProbeSandbox
         $cache = getenv('COMPOSER_CACHE_DIR');
 
         return false === $cache ? '' : $cache;
+    }
+
+    // No shared cache when a hidden folder lies in it or is the cache itself, because binding the cache back would show that folder's real contents under it again; Composer then caches in the scratch home, as without COMPOSER_CACHE_DIR. Compared resolved, because a link or a trailing slash in either path would hide the overlap.
+    private function cacheHidingNothing(): string
+    {
+        $cache = $this->cache();
+        $resolved = '' === $cache ? false : realpath($cache);
+
+        if (false === $resolved) {
+            return $cache;
+        }
+
+        $prefix = rtrim($resolved, '/').'/';
+
+        foreach ($this->hidden as $folder) {
+            $hidden = realpath($folder);
+
+            if (false !== $hidden && ($hidden === $resolved || str_starts_with($hidden.'/', $prefix))) {
+                return '';
+            }
+        }
+
+        return $cache;
     }
 
     /**
