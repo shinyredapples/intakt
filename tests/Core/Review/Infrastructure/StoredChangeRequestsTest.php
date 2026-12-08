@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Review\Contract\ChangeDecision;
+use Intakt\Core\Review\Contract\MarkVerdictsStale;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
@@ -13,6 +14,7 @@ use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\StoredChangeRequests;
+use Intakt\Core\Review\UseCase\MarkVerdictsStale\MarkVerdictsStaleHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
@@ -25,6 +27,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Messenger\MessageBusInterface;
 
 #[Group('persistence')]
 #[CoversClass(StoredChangeRequests::class)]
@@ -127,6 +130,25 @@ final class StoredChangeRequestsTest extends KernelTestCase
         $this->judgedAt(SampleIdentity::NEW_HEAD, new Verdict(Decision::Approve, [], [], []));
 
         self::assertSame(1, $this->requests()->completedCycles('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testAPublishedWithdrawalWithoutACommentCompletesNoCycle(): void
+    {
+        $this->judgedAt(SampleIdentity::HEAD, new Verdict(Decision::Approve, [], [], []));
+        $round = $this->fixture->transactions()->latestJudgedAt('alpha', RoundFixture::CHANGE, SampleIdentity::HEAD);
+        self::assertInstanceOf(ReviewRound::class, $round);
+        $commands = self::getContainer()->get('command.bus');
+        self::assertInstanceOf(MessageBusInterface::class, $commands);
+        new MarkVerdictsStaleHandler($this->fixture->transactions(), $commands)(new MarkVerdictsStale($round->id()->toRfc4122()));
+
+        self::assertSame(0, $this->requests()->completedCycles('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testABlockedRoundCompletesNoCycle(): void
+    {
+        $this->judgedAt(SampleIdentity::HEAD, new Verdict(Decision::Blocked, [], [], []));
+
+        self::assertSame(0, $this->requests()->completedCycles('alpha', RoundFixture::CHANGE));
     }
 
     public function testASendBackOfAnotherProjectCompletesNoCycleHere(): void
