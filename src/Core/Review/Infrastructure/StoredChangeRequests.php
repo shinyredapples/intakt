@@ -33,9 +33,22 @@ final readonly class StoredChangeRequests implements ChangeRequests
             return false;
         }
 
+        // With a comment only, because the loop also publishes a failure without one when it withdraws its review of a head that no longer boots, which asks for no change.
+        return $this->asksForChanges($round);
+    }
+
+    public function completedCycles(string $project, string $change): int
+    {
+        return count(array_filter(
+            $this->rounds->ofEverySpelling($project, $change),
+            fn (ReviewRound $round): bool => RoundState::Judged === $round->state() && $round->publishedAt() instanceof DateTimeImmutable && $this->asksForChanges($round),
+        ));
+    }
+
+    private function asksForChanges(ReviewRound $round): bool
+    {
         $verdict = $this->verdicts->of($round);
 
-        // With a comment only, because the loop also publishes a failure without one when it withdraws its review of a head that no longer boots, which asks for no change.
         return HeadStatus::Failure === $verdict->status && null !== $verdict->comment;
     }
 }
