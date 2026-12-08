@@ -82,7 +82,7 @@ final readonly class ProbeSandbox
      */
     public function offlineAround(array $command): array
     {
-        $cache = self::resolvedOr($this->cache());
+        $cache = $this->resolvedOr($this->cache());
         $runtime = array_values(array_filter(self::RUNTIME_FOLDERS, static fn (string $folder): bool => is_dir($folder) && !is_link($folder)));
 
         return [...self::NAMESPACES, self::WITHOUT_NETWORK, ...$this->setUpThen([...self::WITHOUT_PROXY, ...$command], '', [...$this->hidden, ...$runtime, ...('' === $cache ? [] : [$cache])])];
@@ -131,8 +131,8 @@ final readonly class ProbeSandbox
         return $resolved;
     }
 
-    // The path as the kernel resolves it, or the path as given when it does not exist (the setup then skips it).
-    private static function resolvedOr(string $path): string
+    // As given when it does not exist, because the setup then skips a missing cache folder, and resolving would turn it into an empty path.
+    private function resolvedOr(string $path): string
     {
         $resolved = '' === $path ? false : realpath($path);
 
@@ -147,6 +147,6 @@ final readonly class ProbeSandbox
      */
     private function setUpThen(array $command, string $cache, array $hidden): array
     {
-        return ['sh', '-c', self::SETUP, 'sh', self::resolvedOr($this->snapshot), self::resolvedOr($this->home), $cache, ...$hidden, '--', ...$command];
+        return ['sh', '-c', self::SETUP, 'sh', $this->resolvedOr($this->snapshot), $this->resolvedOr($this->home), $cache, ...$hidden, '--', ...$command];
     }
 }
