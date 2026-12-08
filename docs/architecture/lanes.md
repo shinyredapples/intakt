@@ -20,7 +20,7 @@ The build slots on Messenger are built (plan T56, issue #4167, part 2 of #1568),
 
 The fill holds new tasks at the in-flight limit (issue #4460, part 2 of #4417, [In-flight limit](#in-flight-limit)), and lets expiring room lift it (issue #4544, part 3 of #4417).
 
-The `urgent` exception to the review cap is built (issue #4547, part 1 of #4498), and so are pause and drain in the fill (issue #4499, part 3 of #1570, [Pause and drain in the fill](#pause-and-drain-in-the-fill)); nothing places either hold yet (T69). The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
+The `urgent` exception to the review cap is built (issue #4547, part 1 of #4498), and so are pause and drain in the fill (issue #4499, part 3 of #1570, [Pause and drain in the fill](#pause-and-drain-in-the-fill)); the owner places a pause with `intakt:pause` (issue #4637, part of T69), and nothing places a drain yet. The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
 
 ## The task's state machine
 
@@ -110,6 +110,8 @@ PostgreSQL waits for the admission lock without limit by default. With a `lock_t
 ## Pause and drain in the fill
 
 Built in issue #4499 (part 3 of #1570). `UseCase\FillBuildSlot\BuildHolds` reads the install-wide holds through the Budget module's `Holds::sharedInEffect()` and keeps only `pause` and `drain`. A back-off is left to the call a build makes, not to the slot.
+
+**Where the pause comes from.** `intakt:pause <until>` writes the owner's pause to Budget's `budget_owner_hold` table and `intakt:resume` deletes it (issue #4637, [Measured use](measured-use.md#cooldowns-shared-holds-and-outage-notices)). `sharedInEffect()` reads that table beside the appended `budget_shared_hold` on every call, so each of the reads below sees a pause or a resume committed before it, with no change in Lanes.
 
 **Pause wins over drain.** Both stop admission the same way; `BuildHolds` names `pause` when both are in effect, whichever was placed first, as the reference loop does. The start guard keeps its own order (drain first, because a drain also stops merges).
 
@@ -315,7 +317,9 @@ The expiring room tests are listed under T56 in `docs/plan.md`.
 
 Pause and drain, on SQLite: `tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotOnHoldTest.php` (a pause or a drain leaves a free slot free without asking for work; a drain leaves slot 2 free while slot 1 keeps the task it took before; a pause wins over a drain placed before or after it; an ended hold admits again; a hold placed during the first project's lookup, or during the lookup before a lost claim, leaves one lookup and no start).
 
-In forced order on two connections, `FillBuildSlotOnTwoConnectionsTest.php`: a hold committed after an urgent pick leaves no claim and no start, and a pause placed while a claim holds the write lock leaves that slot occupied. `WatchPullRequestsHandlerTest::testAGreenHeadQueuesItsRoundWhileADrainStopsNewBuilds` shows the review lane going on.
+The same file covers the owner's pause (`intakt:pause`): it leaves a free slot free until it is lifted, and lapses at its end.
+
+In forced order on two connections, `FillBuildSlotOnTwoConnectionsTest.php`: a hold, or the owner's pause, committed after an urgent pick leaves no claim and no start, and a pause placed while a claim holds the write lock leaves that slot occupied. `WatchPullRequestsHandlerTest::testAGreenHeadQueuesItsRoundWhileADrainStopsNewBuilds` shows the review lane going on.
 
 `FillBuildSlotAtTheHeadsInFlightLimitTest.php` also shows that a pull request opened while a later project is counted holds the earlier project's new task.
 
