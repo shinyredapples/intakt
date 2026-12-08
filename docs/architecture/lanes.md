@@ -474,7 +474,7 @@ With `<project> <change>` it calls `returnHandedOver(project, change, now)`, whi
 
 A turn that read the entry before the hand-over gets no look number at the new id, so it never hands the head over again. A head not handed over, or a project without a change, fails with an error and changes nothing.
 
-The command first checks that the change has a handed-over head, so a queued or unknown change is told that no head of it is handed over, whatever its count. A change at or past the review cycle limit (`ChangeRequests::completedCycles()` against `Domain\ReviewCycleLimit`) is refused with an error naming its count and the limit, and its head stays handed over, because its count stays and the next turn would hand it over again; the hand-back that gives a person's head one full review is not built yet.
+The command first checks that the change has a handed-over head, so a queued or unknown change is told that no head of it is handed over, whatever its count. A change at or past the review cycle limit (`ChangeRequests::completedCycles()` against `Domain\ReviewCycleLimit`) is refused with an error naming its count and the limit. Its head stays handed over: the next turn would hand it over again; the hand-back that gives a person's head one full review is not built yet.
 
 Nothing notifies the Maintainer: the notice and Needs-you item come with the other hand-overs (T67).
 
@@ -492,7 +492,9 @@ Also by forced order: a newer `Pending` look during the pull request's read stop
 
 Also there: a turn that died after claiming the read leaves nothing nudged, and the read is taken again once its claim lapsed; a newer look that also found no runs during the read does not stop the nudge; an entry read before a hand-over does not hand the returned head over again.
 
-The command's tests, on SQLite: `tests/Core/Lanes/UseCase/ReturnHandedOverHead/HandedOverHeadsCommandTest.php`. Only handed-over heads are listed, an empty list says so, a head put back is due at once with empty missed-start times, and a queued head, another project's change, an unknown change or a missing change is refused. A change at or past the review cycle limit is refused and stays handed over; one a cycle below it is put back. A queued or unknown change out of cycles is told that no head of it is handed over.
+The command's tests, on SQLite: `tests/Core/Lanes/UseCase/ReturnHandedOverHead/HandedOverHeadsCommandTest.php`. Only handed-over heads are listed, an empty list says so, a head put back is due at once with empty missed-start times, and a queued head, another project's change, an unknown change or a missing change is refused.
+
+A change at or past the review cycle limit is refused and stays handed over; one a cycle below it is put back. A queued or unknown change out of cycles is told that no head of it is handed over.
 
 Tests, on SQLite:
 
