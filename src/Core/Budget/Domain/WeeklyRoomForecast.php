@@ -55,11 +55,13 @@ final readonly class WeeklyRoomForecast
      */
     private function firstOfTheWeekOf(WindowUse $latest, array $readings): ?WindowUse
     {
+        // A reset that had passed when the latest reading was taken ended its week, however close it is to the latest reset.
         return array_find(
             $readings,
             static fn (WindowUse $reading): bool => $reading->takenAt < $latest->takenAt
                 && $reading->usage->resetsAt instanceof DateTimeImmutable
                 && $latest->usage->resetsAt instanceof DateTimeImmutable
+                && $reading->usage->resetsAt > $latest->takenAt
                 && abs($reading->usage->resetsAt->getTimestamp() - $latest->usage->resetsAt->getTimestamp()) <= self::SAME_RESET_WITHIN_SECONDS,
         );
     }

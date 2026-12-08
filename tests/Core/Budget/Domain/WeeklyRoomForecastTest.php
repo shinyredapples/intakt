@@ -104,6 +104,24 @@ final class WeeklyRoomForecastTest extends TestCase
         self::assertNull($this->roomAtReset());
     }
 
+    public function testAFirstReadingWhoseResetPassedBeforeTheLatestWasTakenGivesNoMeasuredRate(): void
+    {
+        $this->readWithReset(10.0, new DateTimeImmutable('2026-11-01T00:20:00Z'));
+        $this->clock->sleep(1800);
+        $this->readWithReset(15.0, new DateTimeImmutable('2026-11-01T01:10:00Z'));
+
+        self::assertNull($this->roomAtReset());
+    }
+
+    public function testAFirstReadingWhoseResetIsStillAheadOfTheLatestMeasuresTheRate(): void
+    {
+        $this->readWithReset(10.0, new DateTimeImmutable('2026-11-01T01:00:00Z'));
+        $this->clock->sleep(1800);
+        $this->readWithReset(15.0, new DateTimeImmutable('2026-11-01T01:10:00Z'));
+
+        self::assertEqualsWithDelta(85.0 - 5.0 / 1800 * 2400, $this->roomAtReset(), 1e-9);
+    }
+
     public function testALatestReadingBelowTheWeeksFirstGivesNoForecast(): void
     {
         $this->readAndWait(20.0, 12 * 3600);

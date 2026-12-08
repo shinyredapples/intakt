@@ -65,6 +65,19 @@ final class WeeklyRoomForecastOnStoredReadingsTest extends KernelTestCase
         self::assertNull($this->roomAtResetOf($this->claude('second')));
     }
 
+    // 60 is left, because 10 points in two days from the 5 the reading without a reset left stored, then five days to the reset at the same rate, use 15 + 25 = 40.
+    public function testAReadingWithoutAResetLeavesTheWeeksRateToTheNextReading(): void
+    {
+        $this->readWithReset(5.0, new DateTimeImmutable('2026-11-08T00:00:00Z'), 86400);
+        $this->readWithReset(10.0, null, 0);
+        self::assertNull($this->roomAtResetOf($this->claude('main')));
+        $this->clock->sleep(86400);
+
+        $this->readWithReset(15.0, new DateTimeImmutable('2026-11-08T00:00:00Z'), 0);
+
+        self::assertEqualsWithDelta(60.0, $this->roomAtResetOf($this->claude('main')), 1e-9);
+    }
+
     protected function setUp(): void
     {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
@@ -82,6 +95,12 @@ final class WeeklyRoomForecastOnStoredReadingsTest extends KernelTestCase
     private function readAndWait(Account $account, float $usedPercent, int $seconds): void
     {
         self::assertSame(ReadingOutcome::Recorded, $this->measured->record(new WindowReading($account, UsageWindow::Weekly, new Usage($usedPercent, new DateTimeImmutable('2026-11-03T00:00:00Z')))));
+        $this->clock->sleep($seconds);
+    }
+
+    private function readWithReset(float $usedPercent, ?DateTimeImmutable $resetsAt, int $seconds): void
+    {
+        self::assertSame(ReadingOutcome::Recorded, $this->measured->record(new WindowReading($this->claude('main'), UsageWindow::Weekly, new Usage($usedPercent, $resetsAt))));
         $this->clock->sleep($seconds);
     }
 

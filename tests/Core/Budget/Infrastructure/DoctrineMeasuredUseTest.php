@@ -272,7 +272,41 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
             self::assertSame(ReadingOutcome::Recorded, $worker->record($this->reading($this->claude('main'), UsageWindow::Weekly, 30.0)));
         });
 
-        self::assertSame([5.0, 30.0], $this->weeklyPercentsOf($this->claude('main')));
+        // The 20 stays beside it, because the delete spares the week up to the first reading it chose before; the forecast measures from the 5.
+        self::assertSame([5.0, 20.0, 30.0], $this->weeklyPercentsOf($this->claude('main')));
+    }
+
+    public function testAWeeklyReadingWithoutAResetTimeKeepsTheWeeksFirst(): void
+    {
+        $this->record($this->reading($this->claude('main'), UsageWindow::Weekly, 5.0));
+        $this->clock->sleep(86400);
+        $this->record(new WindowReading($this->claude('main'), UsageWindow::Weekly, new Usage(10.0, null)));
+        $this->clock->sleep(86400);
+
+        $this->record($this->reading($this->claude('main'), UsageWindow::Weekly, 15.0));
+
+        self::assertSame([5.0, 15.0], $this->weeklyPercentsOf($this->claude('main')));
+    }
+
+    public function testAWeeklyReadingWithoutAResetTimeReplacesAnOlderOneWithoutOne(): void
+    {
+        $this->record(new WindowReading($this->claude('main'), UsageWindow::Weekly, new Usage(10.0, null)));
+        $this->clock->sleep(600);
+
+        $this->record(new WindowReading($this->claude('main'), UsageWindow::Weekly, new Usage(20.0, null)));
+
+        self::assertSame([20.0], $this->weeklyPercentsOf($this->claude('main')));
+    }
+
+    public function testAReadingWhoseResetHadPassedIsNotTheBaselineOfAWeekResettingCloseAfterIt(): void
+    {
+        $this->clock->modify('2026-11-04 23:00:00 UTC');
+        $this->record(new WindowReading($this->claude('main'), UsageWindow::Weekly, new Usage(10.0, new DateTimeImmutable('2026-11-04T23:20:00Z'))));
+        $this->clock->sleep(1800);
+
+        $this->record(new WindowReading($this->claude('main'), UsageWindow::Weekly, new Usage(15.0, new DateTimeImmutable('2026-11-05T00:10:00Z'))));
+
+        self::assertSame([15.0], $this->weeklyPercentsOf($this->claude('main')));
     }
 
     public function testAReadingIsVisibleToAnotherWorker(): void
