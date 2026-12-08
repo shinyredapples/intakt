@@ -522,6 +522,14 @@ final class DocsGateTest extends SandboxTestCase
         self::assertSame([], $sandbox->gateResult($this->gate())->findings);
     }
 
+    public function testASplitTreeNeverReadsAnInvalidLeftoverLegacyFile(): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write('ratchet/docs.json', '{}');
+
+        self::assertSame([], $sandbox->gateResult($this->gate())->findings);
+    }
+
     public function testAPageFileWithNoEntriesLeftFailsAskingToDeleteIt(): void
     {
         $sandbox = $this->listedTree();
