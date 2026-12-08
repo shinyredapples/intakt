@@ -246,7 +246,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
         $taken = $this->admit(['finished' => self::GREEN, 'aged' => self::PENDING], 1);
 
-        self::assertSame([['finished'], ['aged', 'finished'], '10:31:01'],[$this->projectsOf($taken), $this->stillQueued(), $this->queued('aged')->lookAgainAt->format('H:i:s')]);
+        self::assertSame([['finished'], ['aged', 'finished'], '10:31:01'], [$this->projectsOf($taken), $this->stillQueued(), $this->queued('aged')->lookAgainAt->format('H:i:s')]);
     }
 
     public function testAPendingBackupThatFillsAStaleChoicesSlotIsNeverPostponedAndStaysDue(): void
