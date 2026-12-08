@@ -49,7 +49,10 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
         $change = RecordedForge::change('7', 'b', '2026-12-06T09:00:00Z');
         $heads->queue(new PushedHead('demo', new ChangeId('7'), new CommitId($change->head->hash)), $clock->now());
         $head = $heads->queued('demo', $change->id);
-        $heads->recordFinished($head, $clock->now(), $heads->startLook($head));
+        self::assertInstanceOf(ReviewLaneHead::class, $head);
+        $look = $heads->startLook($head);
+        self::assertNotNull($look);
+        $heads->recordFinished($head, $clock->now(), $look);
         $choice = new ReviewLaneChoice([new LookedHead($head, HeadLook::Finished)], [], []);
         [$admitted] = $heads->admitAllForReview($choice, $clock->now());
         $rounds = new StartedRounds($manager, new PendingHeads($manager, $clock), new DiscardedRounds(new RecordingCommandBus(), new NullLogger()));

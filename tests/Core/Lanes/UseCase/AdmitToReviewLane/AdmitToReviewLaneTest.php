@@ -39,7 +39,6 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
 use Intakt\Tests\Application\EmptyDatabase;
-use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
 use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\RecordingCommandBus;
 use Intakt\Tests\Support\KernelTestCase;
 use LogicException;
@@ -567,6 +566,13 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $rounds->startOnce($admitted->head->project, new OpenChange(new ChangeId('7'), new CommitId($admitted->head->head), new DateTimeImmutable('2026-12-06T09:00:00Z')), fn (): QueuedRound => $this->heads()->takeAdmitted($admitted) ? $start() : throw new LogicException('The admitted head was not taken.'));
     }
 
+    private function storedRounds(): int
+    {
+        $this->manager()->clear();
+
+        return $this->manager()->getRepository(StartedRound::class)->count([]);
+    }
+
     /**
      * @return list<string>
      */
@@ -574,14 +580,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     {
         $this->manager()->clear();
 
-        return array_values(array_map(static fn (StartedRound $round): string => $round->head(), $this->manager()->getRepository(StartedRound::class)->findAll()));
-    }
-
-    private function storedRounds(): int
-    {
-        $this->manager()->clear();
-
-        return $this->manager()->getRepository(StartedRound::class)->count([]);
+        return array_map(static fn (StartedRound $round): string => $round->head(), $this->manager()->getRepository(StartedRound::class)->findAll());
     }
 
     // Reset, because a failed flush closes the entity manager and a worker resets it before its next message.
