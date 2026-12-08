@@ -30,7 +30,7 @@ final readonly class LoopReviewComment
         private Decision $decision,
         private array $findings,
         private string $summary,
-        // The P2s the judge step recorded as left open by a split approval, as their reviewers reported them, so only those are named, never another approval's act items, and a P2 that an act entry of a P3 at its place absorbed keeps its own text.
+        // The P2 entries of the merged act list (one per place and cause) that the judge step recorded as left open by a split approval, so only those are named, never another approval's act items, and an entry that merged a P2 with a P3 shows the P2's id and text.
         private array $openP2s = [],
     ) {
     }

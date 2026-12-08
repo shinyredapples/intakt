@@ -37,18 +37,18 @@ final readonly class OpenFindingsSection
     private function withSection(string $body): string
     {
         $marked = self::START."\n".$this->section."\n".self::END;
-        [$start, $end] = $this->ownSection($body);
+        [$start, $end, $open] = $this->ownSection($body);
 
         if (null === $start || null === $end) {
-            return '' === trim($body) ? $marked : rtrim($body)."\n\n".$marked;
+            return '' === trim($body) ? $marked : rtrim($body).(null === $open ? '' : "\n".$open)."\n\n".$marked;
         }
 
         return substr($body, 0, $start).$marked.substr($body, $end);
     }
 
-    // Byte offsets of the last complete section: markers each on a line of their own and outside a fenced code block, the end after the last start before it, so a marker quoted inside a person's text or shown in a code example is never taken for the section, and a lone start a person wrote below it leaves the section where it is.
+    // Byte offsets of the last complete section: markers each on a line of their own and outside a fenced code block, the end after the last start before it, so a marker quoted inside a person's text or shown in a code example is never taken for the section, and a lone start a person wrote below it leaves the section where it is. The fence still open at the end is closed before an appended section, which would otherwise land inside it and never be found again.
     /**
-     * @return array{?int, ?int}
+     * @return array{?int, ?int, ?string}
      */
     private function ownSection(string $body): array
     {
@@ -73,7 +73,7 @@ final readonly class OpenFindingsSection
             $offset += strlen($line) + 1;
         }
 
-        return $section;
+        return [...$section, $fence];
     }
 
     // By CommonMark's fence rules, because GitHub renders the text that way: a marker inside a fence is part of a person's example, never Intakt's section.

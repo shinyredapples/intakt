@@ -91,7 +91,7 @@
   So a round that ends as `changes` always names what to change and the Developer is never sent back with nothing to act on. Only the counted vote changes: the reviewer's verdict is shown and stored as it gave it. A round judged before votes were counted keeps the verdicts as given.
 - <a id="review-convergence"></a>**Reviews converge on a split vote.** From the second reviewed head of a change, one Code reviewer that approved and one that asked for changes only with P2 and P3 findings, none tagged `security`, `data loss` or `concurrency`, count as approved, and the open P2s go into the pull request text.
 
-  A reviewed head is a head on which an earlier judged round got at least one counted Code vote that is not blocked: a second round on the same head, a retry or a round never judged is not one. The approval is a reviewer's own `approve`, never a P3-only `changes` counted as one, and every other Code reviewer must have approved.
+  A reviewed head is a head on which an earlier judged round got at least one counted Code vote that is not blocked: a second round on the same head, a retry or a round never judged is not one. Every Code reviewer must have a counted vote, the dissent must be the only one that does not count as approval, and another Code reviewer's own verdict must be `approve`, never a P3-only `changes` counted as one.
 
   The dissenting `changes` must meet the same guards as an approval: a confirmed read, complete input and no cut input. A dissent that fails any of them never converges.
 

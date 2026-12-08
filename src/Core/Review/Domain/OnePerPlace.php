@@ -130,7 +130,7 @@ final readonly class OnePerPlace
         return array_values($entries);
     }
 
-    // A P3 entry hands over to the first P1 or P2 it merges, so the entry's id and text are a finding of the severity it carries and a P3's text never shows as a P2 in the act list or the open P2s. The kept finding's own note first, then the other's, because a P1 the judge rejected may be reported second at a place and its reason must not be lost.
+    // Only a P3 entry hands over, to the first P1 or P2 it merges; a P1 or P2 entry keeps its own finding. So the entry's id and text are a finding of the severity it carries and a P3's text never shows as a P2 in the act list or the open P2s. The kept finding's own note first, then the other's, because a P1 the judge rejected may be reported second at a place and its reason must not be lost.
     private function merged(Finding $entry, Finding $finding): Finding
     {
         [$kept, $other] = Severity::P3 === $entry->severity && Severity::P3 !== $finding->severity ? [$finding, $entry] : [$entry, $finding];

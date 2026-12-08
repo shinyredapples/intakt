@@ -82,6 +82,27 @@ final class OpenFindingsSectionTest extends TestCase
         self::assertSame($example."\n\n".self::MARKED, $this->bodyFor($example."\n\n<!-- intakt-open-findings -->\nOld list.\n<!-- /intakt-open-findings -->"));
     }
 
+    public function testAnUnclosedBacktickFenceIsClosedBeforeTheAppendedSection(): void
+    {
+        $body = "Example:\n\n````php\n<!-- intakt-open-findings -->\n\$total = 1;\n<!-- /intakt-open-findings -->\n";
+
+        self::assertSame("Example:\n\n````php\n<!-- intakt-open-findings -->\n\$total = 1;\n<!-- /intakt-open-findings -->\n````\n\n".self::MARKED, $this->bodyFor($body));
+    }
+
+    public function testAnUnclosedTildeFenceIsClosedBeforeTheAppendedSection(): void
+    {
+        $body = "Notes:\n~~~\nStill typing";
+
+        self::assertSame("Notes:\n~~~\nStill typing\n~~~\n\n".self::MARKED, $this->bodyFor($body));
+    }
+
+    public function testARetryAfterClosingAnUnclosedFenceWritesNothing(): void
+    {
+        foreach (["Example:\n\n````php\n\$total = 1;", "Notes:\n~~~\nStill typing"] as $body) {
+            self::assertNull($this->bodyFor((string) $this->bodyFor($body)));
+        }
+    }
+
     public function testAnInlineCodeSpanOfThreeBackticksOpensNoFence(): void
     {
         $body = "Run ```make``` first.\n<!-- intakt-open-findings -->\nOld list.\n<!-- /intakt-open-findings -->";

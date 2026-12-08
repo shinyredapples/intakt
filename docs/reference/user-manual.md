@@ -1328,7 +1328,7 @@ A project with `mode: reviewer-for-loop` is one whose pull requests a build loop
 
   Intakt writes the section only while the pull request is still at the approved head, and keeps the rest of the text as it is. A plain approval leaves an earlier section in place, since that section names its own head; only a later split approval or a retry replaces it. A retry that finds the verdict comment already posted can still write the section.
 
-  Intakt finds the section only by its start and end markers, each on a line of its own and outside a fenced code block, with the end marker after the last start marker before it; a marker quoted inside other text or shown in a code example is ignored.
+  Intakt finds the section only by its start and end markers, each on a line of its own and outside a fenced code block, with the end marker after the last start marker before it; a marker quoted inside other text or shown in a code example is ignored. When your text ends inside a code block you never closed, Intakt closes it with the same fence before adding the section.
 
   If the text holds two complete sections, for example one a person copied below, the last one is replaced and the other stays.
 
