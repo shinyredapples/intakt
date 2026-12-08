@@ -84,25 +84,6 @@ final readonly class CeilingStartGuard
         return new AccountRoom($after->atCeiling, $afterRelease instanceof DateTimeImmutable ? max($firstEnd, $afterRelease) : null, $room->trusted);
     }
 
-    // Under an override a hold without a reset time ends when its reading ages out of its window, because the override's end would otherwise be reported though decide() admits the start before it; without one, such a hold keeps no known end, as the ranking reports it.
-    private function releaseOf(AccountRoom $room, Account $account): ?DateTimeImmutable
-    {
-        if ($room->resetsAt instanceof DateTimeImmutable) {
-            return $room->resetsAt;
-        }
-
-        $fresh = $this->freshOf($this->currentUsesOf($account));
-        $ends = array_map(fn (UsageWindow $window): DateTimeImmutable => $this->holdsUntil($window, $fresh) ?? $this->agesOutAt($window, $fresh[$window->value]), $this->windowsHolding($fresh));
-
-        return [] === $ends ? null : max($ends);
-    }
-
-    // At this second hasReset() first counts the reading as reset, so it is the second decide() first admits.
-    private function agesOutAt(UsageWindow $window, WindowUse $use): DateTimeImmutable
-    {
-        return $this->clock->now()->modify(sprintf('+%d seconds', $window->seconds() - $use->ageInSeconds));
-    }
-
     /**
      * @param array<string, ActiveCeiling> $active
      */
@@ -142,16 +123,6 @@ final readonly class CeilingStartGuard
     }
 
     /**
-     * @param array<string, WindowUse> $uses
-     *
-     * @return array<string, WindowUse>
-     */
-    private function freshOf(array $uses): array
-    {
-        return array_filter($uses, static fn (WindowUse $use): bool => $use->ageInSeconds <= self::TRUSTED_FOR_SECONDS);
-    }
-
-    /**
      * @return array<string, WindowUse>
      */
     private function currentUsesOf(Account $account): array
@@ -165,6 +136,16 @@ final readonly class CeilingStartGuard
         }
 
         return $uses;
+    }
+
+    /**
+     * @param array<string, WindowUse> $uses
+     *
+     * @return array<string, WindowUse>
+     */
+    private function freshOf(array $uses): array
+    {
+        return array_filter($uses, static fn (WindowUse $use): bool => $use->ageInSeconds <= self::TRUSTED_FOR_SECONDS);
     }
 
     // With both windows at their ceiling the account is free only once the last of them stops holding it, and a window whose end is unknown holds it longest; the weekly window comes first, so it is the cause named when both end together.
@@ -330,5 +311,24 @@ final readonly class CeilingStartGuard
         }
 
         return true;
+    }
+
+    // Under an override a hold without a reset time ends when its reading ages out of its window, because the override's end would otherwise be reported though decide() admits the start before it; without one, such a hold keeps no known end, as the ranking reports it.
+    private function releaseOf(AccountRoom $room, Account $account): ?DateTimeImmutable
+    {
+        if ($room->resetsAt instanceof DateTimeImmutable) {
+            return $room->resetsAt;
+        }
+
+        $fresh = $this->freshOf($this->currentUsesOf($account));
+        $ends = array_map(fn (UsageWindow $window): DateTimeImmutable => $this->holdsUntil($window, $fresh) ?? $this->agesOutAt($window, $fresh[$window->value]), $this->windowsHolding($fresh));
+
+        return [] === $ends ? null : max($ends);
+    }
+
+    // At this second hasReset() first counts the reading as reset, so it is the second decide() first admits.
+    private function agesOutAt(UsageWindow $window, WindowUse $use): DateTimeImmutable
+    {
+        return $this->clock->now()->modify(sprintf('+%d seconds', $window->seconds() - $use->ageInSeconds));
     }
 }
