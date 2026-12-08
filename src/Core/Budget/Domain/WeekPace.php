@@ -14,7 +14,7 @@ final readonly class WeekPace
     public const float THRESHOLD = 0.0;
 
     /**
-     * @param list<array{used: float, resetsAt: DateTimeImmutable, trustedUntil: ?DateTimeImmutable}> $weeklies a null trustedUntil counts the reading until its reset
+     * @param list<array{used: float, resetsAt: DateTimeImmutable, trustedUntil: ?DateTimeImmutable}> $weeklies
      */
     public function __construct(
         private array $weeklies,

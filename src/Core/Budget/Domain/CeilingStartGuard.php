@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Budget\Domain;
 
+use Closure;
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\EnabledAccounts;
@@ -144,6 +145,7 @@ final readonly class CeilingStartGuard
     // The readings stand still until the next probe, so the pace changes only as the weeks advance and as accounts leave the pool (a week resets, another account's reading grows too old); an account leaving can hold the window again, so each stretch between two leavings is searched in turn, and after the last one no account counts and nothing holds.
     private function paceReleases(WindowUse $short, WeekPace $pace): ?DateTimeImmutable
     {
+        $held = fn (int $second): bool => $this->heldByPaceAt($short, $pace, $this->second($second));
         $now = $this->clock->now();
         if (!$this->heldByPaceAt($short, $pace, $now)) {
             return null;
@@ -151,42 +153,15 @@ final readonly class CeilingStartGuard
 
         $from = $now->getTimestamp();
         foreach ($pace->changesAfter($now) as $change) {
-            $release = $this->firstFreeSecond($short, $pace, $from, $change);
-            if ($release instanceof DateTimeImmutable) {
-                return $release;
+            $release = $this->firstFreeSecond($held, $from, $change);
+            if (null !== $release) {
+                return $this->second($release);
             }
 
             $from = $change;
         }
 
-        return $this->heldByPaceAt($short, $pace, $this->second($from)) ? null : $this->second($from);
-    }
-
-    // Within one stretch only the elapsed weeks move the paced ceiling, which only rises, so the first second the same comparison as decide() admits is found by halving, because the pool's mean has no closed form.
-    private function firstFreeSecond(WindowUse $short, WeekPace $pace, int $from, int $until): ?DateTimeImmutable
-    {
-        if (!$this->heldByPaceAt($short, $pace, $this->second($from))) {
-            return $this->second($from);
-        }
-
-        $low = $from;
-        $high = $until - 1;
-        if ($high <= $low || $this->heldByPaceAt($short, $pace, $this->second($high))) {
-            return null;
-        }
-
-        while ($high - $low > 1) {
-            $middle = intdiv($low + $high, 2);
-            if ($this->heldByPaceAt($short, $pace, $this->second($middle))) {
-                $low = $middle;
-
-                continue;
-            }
-
-            $high = $middle;
-        }
-
-        return $this->second($high);
+        return $held($from) ? null : $this->second($from);
     }
 
     private function second(int $timestamp): DateTimeImmutable
@@ -198,6 +173,36 @@ final readonly class CeilingStartGuard
     private function heldByPaceAt(WindowUse $short, WeekPace $pace, DateTimeImmutable $at): bool
     {
         return $short->usage->usedPercent >= $pace->allowed($this->ceilings[UsageWindow::FiveHour->value], $at);
+    }
+
+    // Within one stretch only the elapsed weeks move the paced ceiling, which only rises, so the first second the same comparison as decide() admits is found by halving, because the pool's mean has no closed form.
+    /**
+     * @param Closure(int): bool $held
+     */
+    private function firstFreeSecond(Closure $held, int $from, int $until): ?int
+    {
+        if (!$held($from)) {
+            return $from;
+        }
+
+        $low = $from;
+        $high = $until - 1;
+        if ($high <= $low || $held($high)) {
+            return null;
+        }
+
+        while ($high - $low > 1) {
+            $middle = intdiv($low + $high, 2);
+            if ($held($middle)) {
+                $low = $middle;
+
+                continue;
+            }
+
+            $high = $middle;
+        }
+
+        return $high;
     }
 
     // Any age short of the reset counts here, because use only grows until the reset, so an old reading at the ceiling is still at it.
