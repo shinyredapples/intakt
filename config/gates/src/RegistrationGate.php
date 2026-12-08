@@ -36,9 +36,14 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             if ($router instanceof BaseRouter && !new ReflectionProperty(BaseRouter::class, 'collection')->isInitialized($router)) {
                 $loads = new ArrayObject();
                 $wrappers = new SplObjectStorage();
-                // Because a subclass may merge any route into what it returns, and an anonymous class takes its parent's name, only a named attribute loader of Symfony's own is wrapped; another one records nothing, so its routes count as configured.
-                $wrap = static function (AttributeClassLoader $inner) use ($loads, $wrappers): AttributeClassLoader {
-                    if (!str_starts_with($inner::class, 'Symfony\\') || new ReflectionClass($inner)->isAnonymous()) {
+                // Because a subclass may merge any route into what it returns, and an application may declare a class under any namespace or an anonymous one under its parent's name, only a named attribute loader whose class a file of Symfony's installed routing package declares is wrapped; another one records nothing, so its routes count as configured.
+                $shipped = new ReflectionClass(AttributeClassLoader::class)->getFileName();
+                $shipped = false === $shipped ? false : realpath($shipped);
+                $package = false === $shipped ? null : dirname($shipped, 2).DIRECTORY_SEPARATOR;
+                $wrap = static function (AttributeClassLoader $inner) use ($loads, $wrappers, $package): AttributeClassLoader {
+                    $class = new ReflectionClass($inner);
+                    $declared = false === $class->getFileName() ? false : realpath($class->getFileName());
+                    if (null === $package || false === $declared || !str_starts_with($declared, $package) || $class->isAnonymous()) {
                         return $inner;
                     }
                     $wrappers[$inner] ??= new class($inner, $loads) extends AttributeClassLoader {

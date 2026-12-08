@@ -255,7 +255,7 @@ The hook boots the kernel untouched. When the router (Symfony's own or the routi
 
 Each wrapped load records its route names, its route objects (held until the end) and its class, from the `ReflectionClassResource` Symfony's loader adds.
 
-Only a named class in the `Symfony\` namespace is wrapped, so neither an `AttributeClassLoader` subclass of the application (which may merge any route into its load) nor an anonymous one (named after its Symfony parent) is. A route a loader outside Symfony returns never counts as recorded, so one under a name a wrapped load recorded is a replacement.
+Only a named class that a file of Symfony's installed routing package declares is wrapped (the package directory holding `AttributeClassLoader` itself, compared by real path). So neither an `AttributeClassLoader` subclass of the application (which may merge any route into its load), under whatever namespace, also `Symfony\`, nor an anonymous one (named after its Symfony parent) is. A route a loader outside Symfony returns never counts as recorded, so one under a name a wrapped load recorded is a replacement.
 
 The imported classes are those whose `ReflectionClassResource` both a wrapped load recorded and the final collection holds, so a loader that drops a class resource leaves that class unverified, as on a router boot already loaded. An attribute import that reaches no wrapped `AttributeClassLoader` (a loader that makes its own) records nothing, so its routes count as configured and the gate refuses them: it fails closed.
 

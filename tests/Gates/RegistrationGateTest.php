@@ -190,10 +190,13 @@ final class RegistrationGateTest extends SandboxTestCase
     }
 
     #[DataProvider('attributeLoaderSubclassesThatMerge')]
-    public function testAConfigRouteAnAttributeLoaderSubclassMergesIntoItsImportChangingOnlyADefaultFailsTheGate(string $service, string $declaration): void
+    public function testAConfigRouteAnAttributeLoaderSubclassMergesIntoItsImportChangingOnlyADefaultFailsTheGate(string $service, string $declaration, ?string $loaderFile = null): void
     {
         $sandbox = $this->attributeSandbox();
         $kernel = $sandbox->root.'/src/Kernel.php';
+        if (null !== $loaderFile) {
+            $sandbox->write('src/MergingLoader.php', $loaderFile);
+        }
         $this->importControllerWith($sandbox, "\$routes->import('".self::CONTROLLER."', 'attribute');");
         $this->replaceIn($kernel, '->public();', "->public();\n        ".$service);
         $this->replaceIn($kernel, 'final class Kernel', $declaration."\n\nfinal class Kernel");
@@ -205,7 +208,7 @@ final class RegistrationGateTest extends SandboxTestCase
     }
 
     /**
-     * @return iterable<string, array{string, string}>
+     * @return iterable<string, array{0: string, 1: string, 2?: string}>
      */
     public static function attributeLoaderSubclassesThatMerge(): iterable
     {
@@ -213,6 +216,7 @@ final class RegistrationGateTest extends SandboxTestCase
 
         yield 'a named class' => ["\$container->services()->set(MergingLoader::class)->tag('routing.loader', ['priority' => 100]);", 'final class MergingLoader '.$body];
         yield 'an anonymous class under its Symfony parent\'s name' => ["\$container->services()->set('fixture.merging_loader', \\Symfony\\Component\\Routing\\Loader\\AttributeClassLoader::class)->factory([MergingLoader::class, 'create'])->tag('routing.loader', ['priority' => 100]);", "final class MergingLoader\n{\n    public static function create(): \\Symfony\\Component\\Routing\\Loader\\AttributeClassLoader\n    {\n        return new class ".str_replace("\n", "\n        ", $body).";\n    }\n}"];
+        yield 'a named class the application declares under the Symfony namespace' => ["\$container->services()->set(\\Symfony\\Fixture\\MergingLoader::class)->tag('routing.loader', ['priority' => 100]);", "require_once __DIR__.'/MergingLoader.php';", "<?php\n\nnamespace Symfony\\Fixture;\n\nfinal class MergingLoader ".$body."\n"];
     }
 
     public function testAVendorRouteALoaderOutsideSymfonyLoadedThatNoConfigRouteReplacesPassesTheGate(): void
