@@ -132,6 +132,11 @@ final class OwnerHoldsTest extends KernelTestCase
         $this->holds = new DoctrineHolds($entities, $this->clock);
     }
 
+    private function later(string $modifier): DateTimeImmutable
+    {
+        return $this->clock->now()->modify($modifier);
+    }
+
     /**
      * @return list<SharedHold>
      */
@@ -153,10 +158,5 @@ final class OwnerHoldsTest extends KernelTestCase
     private function connection(): Connection
     {
         return $this->entities->getConnection();
-    }
-
-    private function later(string $modifier): DateTimeImmutable
-    {
-        return $this->clock->now()->modify($modifier);
     }
 }

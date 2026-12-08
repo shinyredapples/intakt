@@ -131,6 +131,13 @@ final class OwnerPauseCommandsTest extends KernelTestCase
         );
     }
 
+    private function decide(): StartDecision
+    {
+        $this->entities->clear();
+
+        return $this->guard->decide($this->account(), 0);
+    }
+
     /**
      * @param array<string, string> $input
      */
@@ -142,13 +149,6 @@ final class OwnerPauseCommandsTest extends KernelTestCase
         $tester->execute($input);
 
         return $tester;
-    }
-
-    private function decide(): StartDecision
-    {
-        $this->entities->clear();
-
-        return $this->guard->decide($this->account(), 0);
     }
 
     private function account(): Account
