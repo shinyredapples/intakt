@@ -734,7 +734,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The sample comes from `Infrastructure/SampleChangeSource::source()`. It is a `ChangeSource` of the `INTAKT_SAMPLE_REPOSITORY` variable (the folder the compose demo's seed builds the sample repository in) and `SampleChange::BASE`. It exists only when the variable is set and `TierResolver::projects()` lists `SampleChange::PROJECT`; else it is null.
 
-  The variable is read when the container is built: `config/packages/dashboard.php` sets the parameter `DashboardServices::SAMPLE_REPOSITORY`, as the project file is read in `ai.php`. The sample project it goes with lives in the compiled container too. `SampleChangeSource::hasRepository()` is true whenever the variable is set, also before a key lets the seed write the sample project.
+  The variable is read when the container is built: `config/packages/dashboard.php` sets the parameter `DashboardServices::SAMPLE_REPOSITORY`, as the project file is read in `ai.php`. It is read then because the sample project it goes with lives in the compiled container too. `SampleChangeSource::hasRepository()` is true whenever the variable is set, also before a key lets the seed write the sample project.
 
   `Review\Contract\SampleChange` names the sample's project, change, base and task. The seed's `SampleProject` and `SampleRepository` take their constants from it.
 
@@ -1096,7 +1096,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   A quote whose recorded form differs from the counted one, because the recording redacted it, shows no lines. The recording keeps the quote whole and never cuts it.
 
-  Next comes `p.fc-unchecked` "File names, numbers and suggested-fix blocks are not checked." It and the `details` show only when the check counted a quote. Last is `p.fc-reason` `Dropped before the verdict step: <reason>`. All of it is autoescaped. The template never reads the quotes from the text itself, neither through `finding_spans()` nor otherwise.
+  Next comes `p.fc-unchecked` "File names, numbers and suggested-fix blocks are not checked." It and the quote list show only when the check counted a quote. The `details` always shows, and its last line, also shown every time, is `p.fc-reason` `Dropped before the verdict step: <reason>`. All of it is autoescaped. The template never reads the quotes from the text itself, neither through `finding_spans()` nor otherwise.
 
   `assets/styles/components.css` styles the summary as a link-colored control with the shared chevron, at least 44 px tall at 760 px wide or narrower. It styles the quotes as wrapping code chips that keep a quote's line breaks and indentation (`white-space: pre-wrap`). The demo recording's captured judged update holds the same row, see [Demo recording](demo-recording.md).
 
