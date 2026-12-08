@@ -15,7 +15,11 @@ final readonly class ProbeSandbox
     // --mount-proc, because the host's /proc would hand over the folders of every process of the same user through their cwd and root links.
     private const array NAMESPACES = ['unshare', '--map-root-user', '--mount', '--pid', '--fork', '--kill-child', '--mount-proc'];
 
+    // --net cuts IP networking and abstract Unix sockets, not a socket bound to a path, so the probe also gets the runtime folders covered, where the install's user and its services (a container engine, a database) keep theirs.
     private const string WITHOUT_NETWORK = '--net';
+
+    // /var/run only when it is a folder of its own, because as a link to /run the cover over /run hides it already.
+    private const array RUNTIME_FOLDERS = ['/run', '/var/run'];
 
     // Unset for the probe, because without network a proxy does nothing there except hand its URL, and any credentials in it, to the commit's code; the install keeps them to download packages.
     private const array WITHOUT_PROXY = ['env', '-u', 'HTTP_PROXY', '-u', 'HTTPS_PROXY', '-u', 'NO_PROXY', '-u', 'http_proxy', '-u', 'https_proxy', '-u', 'no_proxy', '--'];
@@ -69,7 +73,7 @@ final readonly class ProbeSandbox
         return [...self::NAMESPACES, ...$this->setUpThen($command, $this->cache(), $this->hidden)];
     }
 
-    // Without the package cache, hidden like the other folders, because the probe needs no package and must change none, and without the proxy variables.
+    // Without the package cache, hidden like the other folders, because the probe needs no package and must change none, with the runtime folders hidden too, and without the proxy variables.
     /**
      * @param list<string> $command
      *
@@ -78,8 +82,9 @@ final readonly class ProbeSandbox
     public function offlineAround(array $command): array
     {
         $cache = $this->cache();
+        $runtime = array_values(array_filter(self::RUNTIME_FOLDERS, static fn (string $folder): bool => is_dir($folder) && !is_link($folder)));
 
-        return [...self::NAMESPACES, self::WITHOUT_NETWORK, ...$this->setUpThen([...self::WITHOUT_PROXY, ...$command], '', '' === $cache ? $this->hidden : [...$this->hidden, $cache])];
+        return [...self::NAMESPACES, self::WITHOUT_NETWORK, ...$this->setUpThen([...self::WITHOUT_PROXY, ...$command], '', [...$this->hidden, ...$runtime, ...('' === $cache ? [] : [$cache])])];
     }
 
     public static function started(Process $process): bool

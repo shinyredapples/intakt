@@ -125,6 +125,16 @@ final class ProbeRunTest extends TestCase
     }
 
     // The namespace's root may unmount what the sandbox mounted itself unless its capabilities are gone, and then the cover over the repository is lifted.
+    // A network namespace leaves a socket bound to a path reachable, so the probe must find /run covered by the sandbox's own empty folder, not the host's runtime folder with its service sockets.
+    public function testAProbeFindsTheRuntimeFolderCoveredByTheSandbox(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->probeAt($head, "<?php\n\$found = 'not mounted';\nforeach ((array) file('/proc/self/mounts') as \$line) { \$fields = explode(' ', (string) \$line); if ('/run' === (\$fields[1] ?? '')) { \$found = \$fields[0].' '.\$fields[2]; } }\necho \$found, \"\\n\";\n");
+
+        self::assertSame("intakt-hidden tmpfs\nexit code: 0\n", $outcome->output);
+    }
+
     public function testAProbeCannotUnmountTheCoverOverTheLiveRepository(): void
     {
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
