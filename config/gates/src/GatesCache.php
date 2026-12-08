@@ -17,7 +17,7 @@ final readonly class GatesCache
         return is_string($named) && '' !== $named ? $named : sys_get_temp_dir().'/intakt-gates';
     }
 
-    // Because PHPStan's result cache misses changes to helpers of Intakt's rules, and CI may restore a cache built by other gate code.
+    // Because PHPStan's result cache misses changes to its rules' helpers.
     public static function folderNamedAfterCode(string $analyser, string $sources): string
     {
         $context = hash_init('xxh128');
