@@ -11,6 +11,8 @@ use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Lanes\Contract\HeadWait;
+use Intakt\Core\Lanes\Domain\AdmittedHead;
+use Intakt\Core\Lanes\Domain\AdmittedHeadTakenOutsideRoundTransaction;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\MissedCiStart;
@@ -18,6 +20,8 @@ use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use NoDiscard;
+use PDO;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
 use Throwable;
@@ -273,41 +277,83 @@ final readonly class ReviewLaneHeads
         }
     }
 
-    // Chosen heads stay queued and due, so a deferred or failed round start (the handoff of part 2 of #4586) leaves the head for the next turn. A head whose CI a newer look changed since it was looked at is left out, checked by the very write that chooses it: a finished head must still be finished, a pending one must still be unmarked. Each such head leaves a slot that the next candidates fill, in order. The write also requires the due time the turn read, so a second choice from an old read, or one from a read a postponement already moved, is refused like any stale choice. A chosen head moves its due time one second back, still due, so a turn that read it earlier cannot postpone it; only the pending heads not chosen are postponed, all or none in one transaction. The CI mark is left alone, so a look in flight still records its result.
+    // Chosen heads stay queued and due, so a deferred or failed round start leaves the head for the next turn; takeAdmitted() removes it in the round start's transaction. A head whose CI a newer look changed since it was looked at is left out, checked by the very write that chooses it: a finished head must still be finished, a pending one must still be unmarked. Each such head leaves a slot that the next candidates fill, in order. The write also requires the due time the turn read, so a second choice from an old read, or one from a read a postponement already moved, is refused like any stale choice. A chosen head moves its due time one second back, still due, so a turn that read it earlier cannot postpone it; only the pending heads not chosen are postponed, all or none in one transaction. The CI mark is left alone, so a look in flight still records its result.
     /**
-     * @return list<ReviewLaneHead>
+     * @return list<AdmittedHead>
      */
     public function chooseAllForReview(ReviewLaneChoice $choice, DateTimeImmutable $lookAgainAt): array
     {
         return $this->connection()->transactional(function () use ($choice, $lookAgainAt): array {
-            $heads = [];
+            $admitted = [];
             foreach ([...$choice->chosen, ...$choice->backups] as $looked) {
-                if (count($heads) === count($choice->chosen)) {
+                if (count($admitted) === count($choice->chosen)) {
                     break;
                 }
 
-                if ($this->choose($looked)) {
-                    $heads[] = $looked->head;
+                $chosen = $this->choose($looked);
+                if ($chosen instanceof AdmittedHead) {
+                    $admitted[] = $chosen;
                 }
             }
 
+            $heads = array_map(static fn (AdmittedHead $head): ReviewLaneHead => $head->head, $admitted);
             $this->lookAgainAtAllWhileUnmarked(array_values(array_filter($choice->pending, static fn (ReviewLaneHead $head): bool => !in_array($head, $heads, true))), $lookAgainAt);
 
-            return $heads;
+            return $admitted;
         });
     }
 
-    private function choose(LookedHead $looked): bool
+    // Called inside the round start's transaction on the same connection, so the head leaves the queue only when its round commits and a deferred or failed start leaves it due. Guarded like the choice, at the due time the choice wrote, so an admission for an entry a push replaced, a hand-over holds, a newer look changed or a later turn chose again takes nothing.
+    #[NoDiscard]
+    public function takeAdmitted(AdmittedHead $admitted): bool
+    {
+        if (!$this->isInTransaction()) {
+            throw AdmittedHeadTakenOutsideRoundTransaction::of($admitted->head);
+        }
+
+        [$eligible, $parameters, $types] = $this->eligibility($admitted->head, $admitted->look, $admitted->dueAt);
+
+        return 1 === $this->connection()->executeStatement('DELETE FROM review_lane_head WHERE '.$eligible, $parameters, $types);
+    }
+
+    private function choose(LookedHead $looked): ?AdmittedHead
     {
         $head = $looked->head;
-        $finished = HeadLook::Finished === $looked->look;
-
         // One second back keeps the head due and only changes its order among due heads.
-        return 1 === $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET look_again_at = ? WHERE id = ? AND look_again_at = ? AND handed_over_at IS NULL AND '.($finished ? 'ci_finished_at IS NOT NULL' : $this->markUnchanged($head)),
-            [$head->lookAgainAt->modify('-1 second'), $head->id, $head->lookAgainAt, ...($finished ? [] : $this->markParameters($head))],
-            [self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT, ...($finished ? [] : $this->markTypes($head))],
+        $dueAt = $head->lookAgainAt->modify('-1 second');
+        [$eligible, $parameters, $types] = $this->eligibility($head, $looked->look, $head->lookAgainAt);
+
+        $chosen = 1 === $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET look_again_at = ? WHERE '.$eligible,
+            [$dueAt, ...$parameters],
+            [self::UTC_INSTANT, ...$types],
         );
+
+        return $chosen ? new AdmittedHead($head, $looked->look, $dueAt) : null;
+    }
+
+    // One home for what keeps a head eligible, shared by the choice and the take: the same entry, at the due time last written for it, not handed over, and the CI it was chosen on.
+    /**
+     * @return array{string, list<mixed>, list<string>}
+     */
+    private function eligibility(ReviewLaneHead $head, HeadLook $look, DateTimeImmutable $dueAt): array
+    {
+        $finished = HeadLook::Finished === $look;
+
+        return [
+            'id = ? AND look_again_at = ? AND handed_over_at IS NULL AND '.($finished ? 'ci_finished_at IS NOT NULL' : $this->markUnchanged($head)),
+            [$head->id, $dueAt, ...($finished ? [] : $this->markParameters($head))],
+            [UuidType::NAME, self::UTC_INSTANT, ...($finished ? [] : $this->markTypes($head))],
+        ];
+    }
+
+    // DBAL counts only the transactions it began and ended, so a commit or rollback past it is seen only on the driver's own connection; a driver that cannot say confirms nothing, because a take in autocommit would remove the head even when its round start fails.
+    private function isInTransaction(): bool
+    {
+        $connection = $this->connection();
+        $native = $connection->getNativeConnection();
+
+        return $connection->isTransactionActive() && $native instanceof PDO && $native->inTransaction();
     }
 
     private function markUnchanged(ReviewLaneHead $read): string

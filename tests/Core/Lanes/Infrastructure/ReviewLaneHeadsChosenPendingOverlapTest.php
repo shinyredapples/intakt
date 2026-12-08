@@ -6,10 +6,12 @@ namespace Intakt\Tests\Core\Lanes\Infrastructure;
 
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
+use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -25,6 +27,7 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(ReviewLaneChoice::class)]
 #[UsesClass(LookedHead::class)]
 #[UsesClass(PushedHead::class)]
+#[UsesClass(AdmittedHead::class)]
 final class ReviewLaneHeadsChosenPendingOverlapTest extends KernelTestCase
 {
     public function testAnOverlappingTurnLeavesPreviouslyChosenHeadsDue(): void
@@ -47,7 +50,7 @@ final class ReviewLaneHeadsChosenPendingOverlapTest extends KernelTestCase
         $narrow = new ReviewLaneChoice([new LookedHead($olderFirst, HeadLook::Pending)], [new LookedHead($olderSecond, HeadLook::Pending)], [$olderSecond]);
         $later = $clock->now()->modify('+60 seconds');
 
-        self::assertSame([$first, $second], $store->chooseAllForReview($wide, $later));
+        self::assertSame([$first, $second], $this->headsOf($store->chooseAllForReview($wide, $later)));
         $store->chooseAllForReview($narrow, $later);
         self::assertContains('second', array_column($store->due($clock->now()), 'project'));
     }
@@ -71,7 +74,7 @@ final class ReviewLaneHeadsChosenPendingOverlapTest extends KernelTestCase
         [$read] = $store->due($clock->now());
         $later = $clock->now()->modify('+60 seconds');
 
-        self::assertSame([$read], $store->chooseAllForReview(new ReviewLaneChoice([new LookedHead($read, HeadLook::Pending)], [], []), $later));
+        self::assertSame([$read], $this->headsOf($store->chooseAllForReview(new ReviewLaneChoice([new LookedHead($read, HeadLook::Pending)], [], []), $later)));
         $store->lookAgainAtWhileUnmarked($read, $later);
 
         self::assertCount(1, $store->due($clock->now()));
@@ -117,7 +120,7 @@ final class ReviewLaneHeadsChosenPendingOverlapTest extends KernelTestCase
 
         $later = $clock->now()->modify('+60 seconds');
 
-        self::assertSame([$readByFirstTurn], $store->chooseAllForReview(new ReviewLaneChoice([new LookedHead($readByFirstTurn, $look)], [], []), $later));
+        self::assertSame([$readByFirstTurn], $this->headsOf($store->chooseAllForReview(new ReviewLaneChoice([new LookedHead($readByFirstTurn, $look)], [], []), $later)));
         self::assertSame([], $store->chooseAllForReview(new ReviewLaneChoice([new LookedHead($readBySecondTurn, $look)], [], []), $later));
         $store->lookAgainAtWhileUnmarked($readByThirdTurn, $later);
 
@@ -156,7 +159,7 @@ final class ReviewLaneHeadsChosenPendingOverlapTest extends KernelTestCase
         $choice = new ReviewLaneChoice([new LookedHead($read, HeadLook::Pending)], [], []);
 
         $inFlightLook = $store->startLook($read) ?? throw new LogicException('The look started.');
-        self::assertSame([$read], $store->chooseAllForReview($choice, $clock->now()->modify('+60 seconds')));
+        self::assertSame([$read], $this->headsOf($store->chooseAllForReview($choice, $clock->now()->modify('+60 seconds'))));
         $store->recordFinished($read, $clock->now(), $inFlightLook);
 
         self::assertNotNull($store->queued('example', $change)?->ciFinishedAt);
@@ -182,5 +185,15 @@ final class ReviewLaneHeadsChosenPendingOverlapTest extends KernelTestCase
         EmptyDatabase::in(self::getContainer());
         $manager = self::getContainer()->get(EntityManagerInterface::class);
         new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
+    }
+
+    /**
+     * @param list<AdmittedHead> $admitted
+     *
+     * @return list<ReviewLaneHead>
+     */
+    private function headsOf(array $admitted): array
+    {
+        return array_map(static fn (AdmittedHead $head): ReviewLaneHead => $head->head, $admitted);
     }
 }
