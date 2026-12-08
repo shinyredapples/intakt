@@ -90,14 +90,14 @@ final readonly class CeilingStartGuard
     {
         $resetsAt = $use->usage->resetsAt;
         if ($resetsAt instanceof DateTimeImmutable) {
-            return self::firstWholeSecondFrom($resetsAt);
+            return $this->firstWholeSecondFrom($resetsAt);
         }
 
         return $forecast ? null : $use->takenAt->getTimestamp() + $window->seconds();
     }
 
     // A reset a fraction into a second has not happened at the start of that second.
-    private static function firstWholeSecondFrom(DateTimeImmutable $moment): int
+    private function firstWholeSecondFrom(DateTimeImmutable $moment): int
     {
         return $moment->getTimestamp() + ('000000' === $moment->format('u') ? 0 : 1);
     }
@@ -118,11 +118,11 @@ final readonly class CeilingStartGuard
     {
         $weekly = $this->measured->of($account, UsageWindow::Weekly);
         $resetsAt = $weekly?->usage->resetsAt;
-        if (!$weekly instanceof WindowUse || !$resetsAt instanceof DateTimeImmutable || self::firstWholeSecondFrom($resetsAt) <= $at) {
+        if (!$weekly instanceof WindowUse || !$resetsAt instanceof DateTimeImmutable || $this->firstWholeSecondFrom($resetsAt) <= $at) {
             return null;
         }
 
-        return ['used' => $weekly->usage->usedPercent, 'resetsAt' => self::firstWholeSecondFrom($resetsAt),'trustedUntil' => $weekly->takenAt->getTimestamp() + self::TRUSTED_FOR_SECONDS];
+        return ['used' => $weekly->usage->usedPercent, 'resetsAt' => $this->firstWholeSecondFrom($resetsAt), 'trustedUntil' => $weekly->takenAt->getTimestamp() + self::TRUSTED_FOR_SECONDS];
     }
 
     /**
