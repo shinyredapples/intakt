@@ -14,15 +14,55 @@ final readonly class CurrentUses
 {
     /**
      * @param array<string, WindowUse> $byWindow
+     * @param array<string, ?int>      $ends     the whole second each window resets, null when it is not known
+     * @param array<string, float>     $ceilings
      */
     public function __construct(
         public array $byWindow,
-        public WeekPace $pace,
+        private array $ends,
+        private WeekPace $pace,
+        private array $ceilings,
     ) {
+    }
+
+    /**
+     * @param array<string, WindowUse> $byWindow
+     * @param array<string, ?int>      $ends
+     */
+    public function withWindows(array $byWindow, array $ends): self
+    {
+        return new self($byWindow, $ends, $this->pace, $this->ceilings);
     }
 
     public function of(UsageWindow $window): ?WindowUse
     {
         return $this->byWindow[$window->value] ?? null;
+    }
+
+    // The weekly window comes first, so it is the cause named when both hold the same second; a window whose end is not known holds on, because nothing says it has reset.
+    public function windowAtCeiling(float $margin, int $at): ?UsageWindow
+    {
+        return array_find([UsageWindow::Weekly, UsageWindow::FiveHour], fn (UsageWindow $window): bool => $this->of($window) instanceof WindowUse
+            && ($this->ends[$window->value] ?? PHP_INT_MAX) > $at
+            && $this->of($window)->usage->usedPercent >= $this->ceilingOf($window, $margin, $at));
+    }
+
+    // The decision changes only where a window of the account resets, another week resets or a reading leaves trust.
+    /**
+     * @return list<int>
+     */
+    public function changesAfter(int $at): array
+    {
+        $changes = array_unique([...array_filter($this->ends, static fn (?int $end): bool => null !== $end && $end > $at), ...$this->pace->changesAfter($at)]);
+        sort($changes);
+
+        return $changes;
+    }
+
+    private function ceilingOf(UsageWindow $window, float $margin, int $at): float
+    {
+        return $this->ceilings[$window->value]
+            |> (fn (float $ceiling): float => UsageWindow::FiveHour === $window ? $this->pace->allowed($ceiling, $at) : $ceiling)
+            |> (static fn (float $ceiling): float => $ceiling - $margin);
     }
 }

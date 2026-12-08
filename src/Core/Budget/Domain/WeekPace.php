@@ -14,7 +14,7 @@ final readonly class WeekPace
 
     /**
      * @param list<array{used: float, resetsAt: int, trustedUntil: int}> $weeklies
-     * @param ?array{used: float, resetsAt: int}                         $own
+     * @param ?array{used: float, resetsAt: int, trustedUntil: int}      $own
      */
     public function __construct(
         private array $weeklies,
@@ -61,7 +61,7 @@ final readonly class WeekPace
 
     // A stale reading is only a lower bound of use, which in a mean could pull an ahead pool behind; with no trusted reading the account is paced alone on its own reading, because a lower bound can show it ahead but never behind.
     /**
-     * @return list<array{used: float, resetsAt: int}>
+     * @return list<array{used: float, resetsAt: int, trustedUntil: int}>
      */
     private function countedAt(int $at): array
     {
