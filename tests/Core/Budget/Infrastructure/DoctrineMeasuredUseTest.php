@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Budget\Infrastructure;
 
 use DateTimeImmutable;
 use DateTimeInterface;
+use DateTimeZone;
 use Doctrine\Common\EventManager;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\DriverManager;
@@ -31,7 +32,6 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
-use UnexpectedValueException;
 
 #[Group('persistence')]
 #[CoversClass(DoctrineMeasuredUse::class)]
@@ -420,7 +420,10 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
 
     private function weekly(float $usedPercent, string $resetsAt): WindowReading
     {
-        return new WindowReading($this->claude('main'), UsageWindow::Weekly, new Usage($usedPercent, DateTimeImmutable::createFromFormat(DateTimeInterface::ATOM, $resetsAt) ?: throw new UnexpectedValueException($resetsAt)));
+        $moment = DateTimeImmutable::createFromFormat(DateTimeInterface::ATOM, $resetsAt, new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $moment);
+
+        return new WindowReading($this->claude('main'), UsageWindow::Weekly, new Usage($usedPercent, $moment));
     }
 
     private function record(WindowReading $reading): void
