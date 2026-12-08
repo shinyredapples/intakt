@@ -59,7 +59,7 @@ When Intakt builds a task, these inputs decide its tier, the first that applies 
 
 `intakt.build.slots` sets the build slots. `intakt:lanes:fill <project>` queues fills; a worker gives free slots to urgent tasks, else to the project furthest behind its share, one per branch, no new task past its `heads_in_flight` limit. `intakt:lanes:release <project> <task> <reason>` frees a stuck slot. Planned: starting the build, then freeing the slot ([details](../reference/user-manual.md#running-a-build)).
 
-`intakt:lanes:handed-over` lists or requeues heads whose CI never started ([details](../architecture/lanes.md#a-missed-ci-start)).
+`intakt:lanes:handed-over` lists or requeues heads the review queue handed over: their CI never started, or their review cycles ran out ([details](../architecture/lanes.md#a-missed-ci-start)).
 
 Before a build's pull request goes out, you can check its text yourself: `intakt:check:pull-request-text` takes the task and the pull request text, and says which Evidence items the text does not name and whether the body is too long; it records nothing. A build runs the same check before its push: a first miss stops the build before its push, with nothing pushed and the commits kept in the build folder, and a second in a row goes on to the reviewers. Planned: the build lane hands a first miss back to the Developer to redo only the text ([the command and an example](../reference/user-manual.md#the-check-before-a-push)).
 

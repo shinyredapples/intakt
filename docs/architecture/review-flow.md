@@ -387,7 +387,7 @@ A round records when the forge took its verdict (issue #3899, part 1 of #3879). 
 
 `StoredChangeRequests` reads every round of the change in the project through `ReviewRounds::ofEverySpelling()`, on any head and under any spelling of the change address. It counts each round that is judged, has a `published_at` and whose `VerdictForTheLoop` verdict is `Failure` with a comment: the same test `areAskedOn()` applies.
 
-An open or unpublished round, an approval, the withdrawal of a head that does not boot (no comment), a blocked, replayed or unreviewed round, and a round of another change or project count zero. Nothing reads the count yet: admission is unchanged.
+An open or unpublished round, an approval, the withdrawal of a head that does not boot (no comment), a blocked, replayed or unreviewed round, and a round of another change or project count zero. The review lane's admission reads the count to hand a head over at the configured limit ([The review cycle limit](lanes.md#the-review-cycle-limit), issue #4590); the rework run limit still counts its own runs.
 
 ## A rate-limited demo reviewer
 

@@ -13,8 +13,8 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
-// The Maintainer's way to pick up a head whose CI never started: see it, start its CI by hand, and put it back, because the lane no longer looks at a head it handed over.
-#[AsCommand(name: 'intakt:lanes:handed-over', description: 'List the heads the review lane handed over because their CI never started, or put the head of one change back in the queue')]
+// The Maintainer's way to pick up a head the lane handed over (its CI never started, or its review cycles ran out): see it, deal with it by hand, and put it back, because the lane no longer looks at a head it handed over.
+#[AsCommand(name: 'intakt:lanes:handed-over', description: 'List the heads the review lane handed over because their CI never started or their review cycles ran out, or put the head of one change back in the queue')]
 final readonly class HandedOverHeadsCommand
 {
     public function __construct(
