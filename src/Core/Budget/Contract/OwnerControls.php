@@ -7,7 +7,7 @@ namespace Intakt\Core\Budget\Contract;
 use DateTimeImmutable;
 use NoDiscard;
 
-// What only the owner places, and ends by hand: unlike a shared hold, which only ever lasts until a moment, a pause or a drain stays until resume or undrain.
+// Kept apart from the shared holds because only the owner ends a pause or a drain, so no moment given in advance may end it for them.
 interface OwnerControls
 {
     // A pause ends at its expiry when the owner chose one, and a second pause while one stands changes nothing, because the first one's end must not move.
