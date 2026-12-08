@@ -28,6 +28,7 @@ final readonly class AdmitToReviewLane
         private LookAtQueuedHead $look,
         private ReviewLaneHeads $heads,
         private ReviewAdmission $admission,
+        private ReviewCycles $cycles,
         private LockFactory $locks,
         private ClockInterface $clock,
     ) {
@@ -122,8 +123,8 @@ final readonly class AdmitToReviewLane
         }
 
         try {
-            // Checked again by id and by the CI each was chosen on, because a push that replaced it, a hand-over or a newer look may have come first; the backups fill the slots such a head leaves, and only the pending heads not chosen are postponed. The chosen heads stay queued, so a round start that is deferred or fails before it commits leaves them due for the next turn.
-            return $this->heads->chooseAllForReview($choice, $later);
+            // Checked again by id and by the CI each was chosen on, because a push that replaced it, a hand-over or a newer look may have come first; the backups fill the slots such a head leaves, and only the pending heads not chosen are postponed. The chosen heads stay queued, so a round start that is deferred or fails before it commits leaves them due for the next turn. A head whose review cycles ran out is handed over first and leaves its slot to the next candidate.
+            return $this->heads->chooseAllForReview($this->cycles->withCyclesLeft($choice, $this->clock->now()), $later);
         } finally {
             $lock->release();
         }

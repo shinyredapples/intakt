@@ -15,10 +15,14 @@ use Intakt\Core\Lanes\Domain\ReviewAdmission;
 use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\Domain\ReviewCycleLimit;
 use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\AdmitToReviewLane;
+use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\ReviewCycles;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CiState;
@@ -28,6 +32,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -38,6 +43,8 @@ use Symfony\Component\Lock\LockFactory;
 
 #[Group('persistence')]
 #[CoversClass(AdmitToReviewLane::class)]
+#[CoversClass(ReviewCycles::class)]
+#[UsesClass(ReviewCycleLimit::class)]
 #[UsesClass(LookAtQueuedHead::class)]
 #[UsesClass(ReviewAdmission::class)]
 #[UsesClass(ReviewLaneHeads::class)]
@@ -57,8 +64,13 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     private const string HEAD = '1111111111111111111111111111111111111111';
     private const string PENDING = 'runs_in_progress.json';
     private const string GREEN = 'runs_green.json';
+    private const string REPLACEMENT = '2222222222222222222222222222222222222222';
+    // Not the shipped default, so a test passes only when the configured number is the one applied.
+    private const int CYCLE_LIMIT = 2;
 
     private MockClock $clock;
+    private ChangeRequests $requests;
+    private Ledger $ledger;
 
     public function testAHeadWhoseCiFinishedIsChosenBeforeAnOlderHeadWhoseCiIsPendingAndStaysQueued(): void
     {
@@ -312,6 +324,101 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame(['first', 'second'], $this->stillQueued());
     }
 
+    public function testAHeadAtTheConfiguredCycleLimitIsHandedOverWithTheReviewCyclesCauseInsteadOfStartingAnotherCycle(): void
+    {
+        $this->queue('spent');
+        $this->cyclesCompleted(['spent' => self::CYCLE_LIMIT]);
+        $ledger = self::getContainer()->get(Ledger::class);
+        $this->ledger = $ledger;
+        $this->clock->sleep(5);
+
+        $taken = $this->admit(['spent' => self::GREEN], 1);
+
+        self::assertSame([[], '10:00:05', ['spent']], [$taken, $this->queued('spent')->handedOverAt?->format('H:i:s'), $this->stillQueued()]);
+        self::assertSame(['project' => 'spent', 'change' => '7', 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => self::CYCLE_LIMIT], json_decode((string) $ledger->newestOfKind(LedgerEventKind::ReviewCyclesHandedOver)?->event->payload, true, flags: JSON_THROW_ON_ERROR));
+        self::assertSame([], $this->admit(['spent' => self::GREEN], 1), 'A head handed over is no longer due.');
+    }
+
+    public function testAHeadOneCycleBelowTheConfiguredLimitIsChosenForItsNextCycle(): void
+    {
+        $this->queue('fresh');
+        $this->cyclesCompleted(['fresh' => self::CYCLE_LIMIT - 1]);
+
+        $chosen = $this->admit(['fresh' => self::GREEN], 1);
+
+        self::assertSame([['fresh'], null, 0], [$this->projectsOf($chosen), $this->queued('fresh')->handedOverAt, $this->ledger->count()]);
+    }
+
+    public function testAHeadBeyondTheConfiguredLimitIsHandedOverToo(): void
+    {
+        $this->queue('spent');
+        $this->cyclesCompleted(['spent' => self::CYCLE_LIMIT + 1]);
+
+        self::assertSame([[], [LedgerEventKind::ReviewCyclesHandedOver]], [$this->admit(['spent' => self::GREEN], 1), $this->ledger->kinds()]);
+    }
+
+    public function testAnEligibleBackupFillsTheSlotOfAHeadThatRanOutOfCycles(): void
+    {
+        $this->queue('spent');
+        $this->clock->sleep(1);
+        $this->queue('fresh');
+        $this->cyclesCompleted(['spent' => self::CYCLE_LIMIT]);
+
+        $chosen = $this->admit(['spent' => self::GREEN, 'fresh' => self::GREEN], 1);
+
+        self::assertSame([['fresh'], '10:00:01', null], [$this->projectsOf($chosen), $this->queued('spent')->handedOverAt?->format('H:i:s'), $this->queued('fresh')->handedOverAt]);
+    }
+
+    public function testAnAgedPendingHeadAtTheLimitIsHandedOverAndNotPostponed(): void
+    {
+        $this->queue('slow');
+        $this->admitNothing(['slow' => self::PENDING]);
+        $this->clock->sleep(30 * 60);
+        $this->cyclesCompleted(['slow' => self::CYCLE_LIMIT]);
+
+        $taken = $this->admit(['slow' => self::PENDING], 1);
+
+        self::assertSame([[], '10:30:00', '10:01:00'], [$taken, $this->queued('slow')->handedOverAt?->format('H:i:s'), $this->queued('slow')->lookAgainAt->format('H:i:s')]);
+    }
+
+    public function testAReplacementPushedBeforeTheHandOverStaysQueuedAndNothingIsRecordedForTheOldHead(): void
+    {
+        $this->queue('spent');
+        $requests = self::createStub(ChangeRequests::class);
+        $requests->method('completedCycles')->willReturnCallback(function (string $project): int {
+            $this->heads()->queue(new PushedHead($project, new ChangeId('7'), new CommitId(self::REPLACEMENT)), $this->clock->now());
+
+            return self::CYCLE_LIMIT;
+        });
+        $this->requests = $requests;
+
+        $taken = $this->admit(['spent' => self::GREEN], 1);
+
+        self::assertSame([[], self::REPLACEMENT, null, 0], [$taken, $this->queued('spent')->head, $this->queued('spent')->handedOverAt, $this->ledger->count()]);
+    }
+
+    public function testARefusedRecordLeavesTheHeadQueuedUnchosenAndHandsItOverOnTheNextTurn(): void
+    {
+        $this->queue('spent');
+        $this->cyclesCompleted(['spent' => self::CYCLE_LIMIT]);
+        $this->ledger = new InMemoryLedger(0);
+
+        $taken = $this->admit(['spent' => self::GREEN], 1);
+
+        self::assertSame([[], null, ['spent']], [$taken, $this->queued('spent')->handedOverAt, $this->projectsOf($this->heads()->due($this->clock->now()))]);
+        $this->ledger = new InMemoryLedger();
+        $this->clock->sleep(60);
+        self::assertSame([[], '10:01:00'], [$this->admit(['spent' => self::GREEN], 1), $this->queued('spent')->handedOverAt?->format('H:i:s')]);
+    }
+
+    public function testAHeadAtTheLimitIsLeftAloneWhenNoSlotIsFree(): void
+    {
+        $this->queue('spent');
+        $this->cyclesCompleted(['spent' => self::CYCLE_LIMIT]);
+
+        self::assertSame([[], null, 0], [$this->admit(['spent' => self::GREEN], 0), $this->queued('spent')->handedOverAt, $this->ledger->count()]);
+    }
+
     public function testAnOlderPendingLookNeverPostponesAHeadANewerLookFoundFinished(): void
     {
         $this->queue('first');
@@ -336,6 +443,18 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         EmptyDatabase::in(self::getContainer());
         new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
         $this->clock = new MockClock('2026-12-06 10:00:00 UTC');
+        $this->ledger = new InMemoryLedger();
+        $this->cyclesCompleted([]);
+    }
+
+    /**
+     * @param array<string, int> $cycles
+     */
+    private function cyclesCompleted(array $cycles): void
+    {
+        $requests = self::createStub(ChangeRequests::class);
+        $requests->method('completedCycles')->willReturnCallback(static fn (string $project): int => $cycles[$project] ?? 0);
+        $this->requests = $requests;
     }
 
     private function ciOf(string $fixture): CiState
@@ -350,7 +469,12 @@ final class AdmitToReviewLaneTest extends KernelTestCase
      */
     private function admitWith(HeadChecks $forge, int $freeSlots): array
     {
-        return new AdmitToReviewLane($this->lookingThrough($forge), $this->heads(), new ReviewAdmission(), self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
+        return new AdmitToReviewLane($this->lookingThrough($forge), $this->heads(), new ReviewAdmission(), $this->cycles(), self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
+    }
+
+    private function cycles(): ReviewCycles
+    {
+        return new ReviewCycles($this->requests, $this->heads(), $this->ledger, new NullLogger(), self::CYCLE_LIMIT);
     }
 
     private function lookingThrough(HeadChecks $forge): LookAtQueuedHead
@@ -370,7 +494,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
      */
     private function admit(array $answers, int $freeSlots): array
     {
-        return new AdmitToReviewLane($this->lookingThrough($this->recorded($answers)), $this->heads(), new ReviewAdmission(), self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
+        return $this->admitWith($this->recorded($answers), $freeSlots);
     }
 
     /**

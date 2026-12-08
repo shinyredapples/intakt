@@ -273,6 +273,12 @@ final readonly class ReviewLaneHeads
         }
     }
 
+    // Guarded like a choice, so a head a push replaced, another turn handed over or a newer look marked since this turn looked at it is not handed over from this turn's old read.
+    public function handOverInsteadOfChoosing(LookedHead $looked, DateTimeImmutable $at): bool
+    {
+        return $this->whileAsLooked($looked, 'handed_over_at', $at);
+    }
+
     // Chosen heads stay queued and due, so a deferred or failed round start (the handoff of part 2 of #4586) leaves the head for the next turn. A head whose CI a newer look changed since it was looked at is left out, checked by the very write that chooses it: a finished head must still be finished, a pending one must still be unmarked. Each such head leaves a slot that the next candidates fill, in order. The write also requires the due time the turn read, so a second choice from an old read, or one from a read a postponement already moved, is refused like any stale choice. A chosen head moves its due time one second back, still due, so a turn that read it earlier cannot postpone it; only the pending heads not chosen are postponed, all or none in one transaction. The CI mark is left alone, so a look in flight still records its result.
     /**
      * @return list<ReviewLaneHead>
@@ -297,15 +303,21 @@ final readonly class ReviewLaneHeads
         });
     }
 
+    // One second back keeps the head due and only changes its order among due heads.
     private function choose(LookedHead $looked): bool
+    {
+        return $this->whileAsLooked($looked, 'look_again_at', $looked->head->lookAgainAt->modify('-1 second'));
+    }
+
+    // The guards of a choice: the entry the turn read (its id and due time), not handed over, and its CI as the turn looked at it.
+    private function whileAsLooked(LookedHead $looked, string $column, DateTimeImmutable $value): bool
     {
         $head = $looked->head;
         $finished = HeadLook::Finished === $looked->look;
 
-        // One second back keeps the head due and only changes its order among due heads.
         return 1 === $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET look_again_at = ? WHERE id = ? AND look_again_at = ? AND handed_over_at IS NULL AND '.($finished ? 'ci_finished_at IS NOT NULL' : $this->markUnchanged($head)),
-            [$head->lookAgainAt->modify('-1 second'), $head->id, $head->lookAgainAt, ...($finished ? [] : $this->markParameters($head))],
+            'UPDATE review_lane_head SET '.$column.' = ? WHERE id = ? AND look_again_at = ? AND handed_over_at IS NULL AND '.($finished ? 'ci_finished_at IS NOT NULL' : $this->markUnchanged($head)),
+            [$value, $head->id, $head->lookAgainAt, ...($finished ? [] : $this->markParameters($head))],
             [self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT, ...($finished ? [] : $this->markTypes($head))],
         );
     }
