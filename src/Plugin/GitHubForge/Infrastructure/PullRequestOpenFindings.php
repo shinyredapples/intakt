@@ -31,11 +31,30 @@ final readonly class PullRequestOpenFindings
             return;
         }
 
-        $written = new OpenFindingsSection($section)->bodyFor($this->pullIn($this->call('GET', $address->pullRequestPath())), $head);
-        // Written once and never again after the answer, even when a push moved the head meanwhile, because the section names the head it belongs to.
-        if (null !== $written) {
-            $this->call('PATCH', $address->pullRequestPath(), ['body' => $written]);
+        $own = new OpenFindingsSection($section);
+        $written = $own->bodyFor($this->pullAt($address), $head);
+        if (null === $written) {
+            return;
         }
+
+        $this->call('PATCH', $address->pullRequestPath(), ['body' => $written]);
+        $this->confirm($own, $address, $head);
+    }
+
+    // Read again after the write: a push since leaves the text alone, because the section names the head it belongs to; on the same head a text without the section was overwritten from an older copy, so the publication fails and its retry writes the section again from a fresh read.
+    private function confirm(OpenFindingsSection $own, PullRequestAddress $address, CommitId $head): void
+    {
+        if (null !== $own->bodyFor($this->pullAt($address), $head)) {
+            throw new ForgeWriteFailed('The pull request text lost the open findings right after Intakt wrote them; a retry writes them again.');
+        }
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function pullAt(PullRequestAddress $address): array
+    {
+        return $this->pullIn($this->call('GET', $address->pullRequestPath()));
     }
 
     // Never retried, because a retry of a write GitHub stored but answered with an error could undo a person's edit made in between.

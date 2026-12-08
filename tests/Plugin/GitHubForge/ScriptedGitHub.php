@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use Closure;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
@@ -60,6 +61,10 @@ final class ScriptedGitHub
     // The pull request one number's read answers with, its body changed by each PATCH of it, so a test reads back the text a publication left; null answers that read as before.
     /** @var ?array<string, mixed> */
     public ?array $pull = null;
+
+    // Changes the pull request right after a PATCH of it, so a test can push or overwrite the text between a write and the read that confirms it.
+    /** @var ?Closure(array<string, mixed>): array<string, mixed> */
+    public ?Closure $afterPatch = null;
 
     // Null refuses `/app`, because a retry must fail when it cannot check the author of an open pull request against the App.
     public ?string $appSlug = 'intakt';
@@ -206,6 +211,7 @@ final class ScriptedGitHub
 
         if ('PATCH' === $method && null !== $this->pull && isset($payload['body'])) {
             $this->pull['body'] = $payload['body'];
+            $this->pull = null === $this->afterPatch ? $this->pull : ($this->afterPatch)($this->pull);
         }
 
         return $this->created($method, $url);

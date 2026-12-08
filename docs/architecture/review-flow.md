@@ -86,7 +86,7 @@ The dissenting `changes` must meet the same guards as an approval: a confirmed r
 
 The P2 ids of the act list are recorded as `open_p2s` in `judge_done` beside `votes`, so the console, the page and the loop count the same approval. The Technical writer's vote is left to `ChangeDecision`. `VerdictForTheLoop` hands the P2s to `LoopReviewComment::openP2Section()`, which `GitHubForge` writes into the pull request text through `PullRequestOpenFindings` (see [Forge contract](forge-contract.md)).
 
-Tests: `CountedVotesTest` covers both sides of each condition, each tag and the `security` kind. `OpenFindingsSectionTest` and `PullRequestOpenFindingsTest` cover the section appended, replaced or left alone, and a refused or unreachable write that fails.
+Tests: `CountedVotesTest` covers both sides of each condition, each tag and the `security` kind. `OpenFindingsSectionTest` and `PullRequestOpenFindingsTest` cover the section appended, replaced or left alone, a push right after the write that leaves the text alone, a text overwritten right after the write on the same head that fails, and a refused or unreachable write that fails.
 
 `PublishVerdictTest` covers the split asking for changes on the first head and approving on the second, with the P2 in the text read back through `ChangeTexts`. It also shows that a second round on one head does not converge, that a retry replaces its section and that a head the pull request moved past leaves the text alone.
 

@@ -71,6 +71,26 @@ final class PullRequestOpenFindingsTest extends TestCase
         self::assertSame("Adds the thing.\n\n<!-- intakt-open-findings -->\n".self::SECTION."\n<!-- /intakt-open-findings -->", $this->github->writes[0][1]['body']);
     }
 
+    public function testAPushRightAfterTheWriteLeavesTheWrittenBodyAlone(): void
+    {
+        $this->github->afterPatch = static fn (array $pull): array => [...$pull, 'head' => ['sha' => str_repeat('2', 40)]];
+
+        $this->write(self::SECTION);
+
+        self::assertCount(1, $this->github->writes);
+        self::assertSame($this->github->writes[0][1]['body'], $this->github->pull['body'] ?? null);
+    }
+
+    public function testATextOverwrittenRightAfterTheWriteOnTheSameHeadFailsSoARetryWritesItAgain(): void
+    {
+        $this->github->afterPatch = static fn (array $pull): array => [...$pull, 'body' => 'Adds the thing, edited from an older copy.'];
+
+        $failure = $this->failureOf(self::SECTION);
+
+        self::assertCount(1, $this->github->writes);
+        self::assertStringContainsString('lost the open findings', $failure->getMessage());
+    }
+
     public function testARefusedPatchFailsWithRefusedCredentialsAsItsCause(): void
     {
         $this->github->refuseOnce('/pulls/7', 401);
