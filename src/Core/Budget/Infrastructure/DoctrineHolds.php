@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Budget\Infrastructure;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Doctrine\Common\Collections\Criteria;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
@@ -13,6 +14,8 @@ use Intakt\Core\Budget\Contract\ReadingOutcome;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Domain\AccountCooldownRecord;
+use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
+use Intakt\Core\Budget\Domain\OwnerHoldRecord;
 use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Override;
 use Symfony\Component\Clock\ClockInterface;
@@ -76,14 +79,30 @@ final readonly class DoctrineHolds implements Holds
         return $latest instanceof AccountCooldownRecord ? $latest->until : null;
     }
 
+    // A budget back-off placed before the owner's latest override stays out for good, because the override ended it; any other hold, a failure back-off included, keeps its row.
     #[Override]
     public function sharedInEffect(): array
     {
-        $ahead = Criteria::create()->where(Criteria::expr()->gt('until', $this->clock->now()));
+        $now = $this->clock->now();
+        $ahead = Criteria::create()->where(Criteria::expr()->gt('until', $now));
+        $lifted = $this->latestOverrideAt();
         $inEffect = $this->entities->getRepository(SharedHoldRecord::class)->matching($ahead)
+            ->filter(static fn (SharedHoldRecord $record): bool => SharedHold::BudgetBackOff !== $record->hold || !$lifted instanceof DateTimeImmutable || $record->placedAt > $lifted)
             ->map(static fn (SharedHoldRecord $record): SharedHold => $record->hold)
             ->toArray();
+        $byTheOwner = array_map(static fn (OwnerHoldRecord $record): SharedHold => $record->hold, array_filter($this->entities->getRepository(OwnerHoldRecord::class)->findBy(['endedAt' => null]), static fn (OwnerHoldRecord $record): bool => $record->standsAt($now)));
 
-        return array_values(array_filter(SharedHold::cases(), static fn (SharedHold $hold): bool => in_array($hold, $inEffect, true)));
+        return array_values(array_filter(SharedHold::cases(), static fn (SharedHold $hold): bool => in_array($hold, $inEffect, true) || in_array($hold, $byTheOwner, true)));
+    }
+
+    private function latestOverrideAt(): ?DateTimeImmutable
+    {
+        $placedAt = $this->entities->createQueryBuilder()
+            ->select('MAX(override.placedAt)')
+            ->from(CeilingOverrideRecord::class, 'override')
+            ->getQuery()
+            ->getSingleScalarResult();
+
+        return is_string($placedAt) ? new DateTimeImmutable($placedAt, new DateTimeZone('UTC')) : null;
     }
 }

@@ -6,6 +6,7 @@ namespace Intakt\Core\Budget\Domain;
 
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Budget\Contract\CeilingOverrides;
 use Intakt\Core\Budget\Contract\MeasuredUse;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\UsageWindow;
@@ -28,10 +29,16 @@ final readonly class CeilingStartGuard
         private MeasuredUse $measured,
         private ClockInterface $clock,
         private array $ceilings,
+        private ?CeilingOverrides $overrides = null,
     ) {
     }
 
     public function decide(Account $account, int $callsRunning): StartDecision
+    {
+        return $this->withOverridesOf($account)->decideWithin($account, $callsRunning);
+    }
+
+    private function decideWithin(Account $account, int $callsRunning): StartDecision
     {
         $uses = $this->currentUsesOf($account);
 
@@ -48,6 +55,11 @@ final readonly class CeilingStartGuard
     // A reading older than the probe interval counts as unknown, and so does an account without a current reading; unlike decide(), an old reading at the ceiling leaves no account out, because an unknown account must stay eligible when no trusted one has room.
     public function roomOf(Account $account): AccountRoom
     {
+        return $this->withOverridesOf($account)->roomWithin($account);
+    }
+
+    private function roomWithin(Account $account): AccountRoom
+    {
         $uses = $this->currentUsesOf($account);
         $fresh = array_filter($uses, static fn (WindowUse $use): bool => $use->ageInSeconds <= self::TRUSTED_FOR_SECONDS);
         $trusted = [] !== $uses && count($fresh) === count($uses);
@@ -60,6 +72,21 @@ final readonly class CeilingStartGuard
         usort($known, static fn (DateTimeImmutable $one, DateTimeImmutable $other): int => $one <=> $other);
 
         return new AccountRoom(null, array_first($known), $trusted);
+    }
+
+    // The owner's percent replaces the configured ceiling of that window for this account only, until it expires; the copy has no overrides left, so it asks nothing twice.
+    private function withOverridesOf(Account $account): self
+    {
+        if (!$this->overrides instanceof CeilingOverrides) {
+            return $this;
+        }
+
+        $ceilings = $this->ceilings;
+        foreach (UsageWindow::cases() as $window) {
+            $ceilings[$window->value] = $this->overrides->of($account, $window) ?? $ceilings[$window->value];
+        }
+
+        return clone($this, ['ceilings' => $ceilings, 'overrides' => null]);
     }
 
     /**
