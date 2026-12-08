@@ -19,6 +19,6 @@ final class GuardOverTheNetwork
     {
         $readings = new ReadingsInMemory($clock);
 
-        return new BudgetGuard($holds ?? new HoldsInMemory($clock),new CeilingStartGuard($readings, $clock, ['five-hour' => 90.0, 'weekly' => 90.0]), new OutageWatch($readings, $clock, new EventDispatcher()), new HaltsInMemory(), $network);
+        return new BudgetGuard($holds ?? new HoldsInMemory($clock), new CeilingStartGuard($readings, $clock, ['five-hour' => 90.0, 'weekly' => 90.0]), new OutageWatch($readings, $clock, new EventDispatcher()), new HaltsInMemory(), $network);
     }
 }
