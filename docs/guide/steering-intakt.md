@@ -94,7 +94,7 @@ An approval always names one exact version. If the change itself is pushed again
 ## Pausing and priorities across projects
 
 - **Pause** a project or the whole install from the dashboard's [admin area](a-tour-of-the-dashboard.md#pausing): running jobs finish, nothing new starts. Every pause ends at a time you choose, or when you resume.
-- **Pause or drain from the console:** `bin/console intakt:pause` and `intakt:resume`; `intakt:drain` stops new work and `intakt:undrain` lets it go on. To deploy, run `intakt:drain --wait -- <your deploy command>`: Intakt stops new builds and new reviewers, waits until nothing runs (at most an hour), runs your command and lets work go on again. A drain left on for two hours sends you a notice.
+- **Pause or drain from the console:** `bin/console intakt:pause` (new builds and new reviews wait, running ones finish) and `intakt:resume`; `intakt:drain` stops new builds and `intakt:undrain` lets them go on. To deploy, run `intakt:drain --wait -- <your deploy command>`: Intakt stops new builds and new reviewers, waits until nothing runs (at most an hour), runs your command and lets work go on again. One deploy runs at a time. A drain left on for two hours sends you a notice.
 - **Shares:** for now a share only decides which project gets a free build slot, counted in builds started this week; 0 keeps it out of build slots. Reviews and pausing open pull requests are not affected yet. The rest is planned ([several projects](several-projects.md)).
 
 ## Labels on a reviewed pull request

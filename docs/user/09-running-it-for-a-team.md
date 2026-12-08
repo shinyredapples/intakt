@@ -90,9 +90,9 @@ Steps: [Running Intakt's CI on your own runner](../reference/self-hosted-ci.md).
 
 You steer the whole install from its console:
 
-- `bin/console intakt:pause` stops new work until `intakt:resume`; add `--until=2026-12-24T18:00` (UTC) and it ends by itself then.
+- `bin/console intakt:pause` stops new builds and new reviews until `intakt:resume` (running ones finish); add `--until=2026-12-24T18:00` (UTC) and it ends by itself then.
 - `bin/console intakt:drain` stops new builds until `intakt:undrain`; reviews go on. A drain left on for two hours sends you a notice.
-- `bin/console intakt:drain --wait -- <your deploy command>` deploys safely: Intakt stops new builds and new reviewers, waits until nothing runs (at most an hour), runs your command once and lets work go on again. If something still runs after an hour, your command does not run.
+- `bin/console intakt:drain --wait -- <your deploy command>` deploys safely: Intakt stops new builds and new reviewers, waits until nothing runs (at most an hour), runs your command once and lets work go on again. If something still runs after an hour, your command does not run. Only one deploy runs at a time: a second one is refused. If your deploy replaces the process that started it, `intakt:undrain` lets work go on at once instead of two hours later.
 - `bin/console intakt:budget:override <account> <window> <percent> <until>` lets one account use more (or less) of a window until the moment you give, for example `intakt:budget:override claude_code five-hour 95 2026-12-24T18:00`.
 
 Details: [the complete reference](../reference/user-manual.md).
