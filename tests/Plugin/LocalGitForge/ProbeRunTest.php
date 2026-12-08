@@ -318,6 +318,37 @@ final class ProbeRunTest extends TestCase
         self::assertSame("hidden\nunset\n", $process->getOutput());
     }
 
+    // A cache and a snapshot reached through links that point into a hidden folder: the links dangle once the folder is covered, so the setup binds both back at their resolved paths and hands the install the resolved cache path.
+    public function testACacheAndSnapshotLinkedIntoAHiddenFolderStillStartTheInstall(): void
+    {
+        $covered = $this->repository->path.'-covered';
+        $filesystem = new Filesystem();
+        $filesystem->dumpFile($covered.'/packages/package.zip', 'package');
+        $filesystem->mkdir($covered.'/snapshot');
+        $cacheLink = $this->repository->path.'-cache-link';
+        $snapshotLink = $this->repository->path.'-snapshot-link';
+        $filesystem->symlink($covered.'/packages', $cacheLink);
+        $filesystem->symlink($covered.'/snapshot', $snapshotLink);
+        $filesystem->mkdir($snapshotLink.'-home');
+        $resolvedCache = (string) realpath($covered.'/packages');
+        $previous = getenv('COMPOSER_CACHE_DIR');
+        putenv('COMPOSER_CACHE_DIR='.$cacheLink);
+
+        try {
+            $sandbox = new CommitSnapshots()->sandboxOf($snapshotLink, [$covered]);
+            $process = new CommitSnapshots()->run($sandbox->around(['sh', '-c', 'echo "$COMPOSER_CACHE_DIR"; cat "$COMPOSER_CACHE_DIR/package.zip"; echo; pwd -P']), $snapshotLink, 30);
+        } finally {
+            putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
+        }
+
+        $resolvedSnapshot = (string) realpath($covered.'/snapshot');
+        $filesystem->remove([$cacheLink, $snapshotLink, $snapshotLink.'-home', $covered]);
+
+        self::assertInstanceOf(Process::class, $process);
+        self::assertTrue(ProbeSandbox::started($process), ProbeSandbox::errorOutputOf($process));
+        self::assertSame($resolvedCache."\npackage\n".$resolvedSnapshot."\n", $process->getOutput());
+    }
+
     public function testAProbeCannotSeeOrWriteIntoTheSharedPackageCache(): void
     {
         $cache = $this->repository->path.'-cache';
