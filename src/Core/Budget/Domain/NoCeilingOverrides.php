@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Budget\Domain;
 
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Override;
 
@@ -19,7 +20,7 @@ final readonly class NoCeilingOverrides implements CeilingOverrides
      * @return array<string, ActiveCeiling>
      */
     #[Override]
-    public function activeFor(Account $account): array
+    public function activeFor(Account $account, DateTimeImmutable $at): array
     {
         return [];
     }

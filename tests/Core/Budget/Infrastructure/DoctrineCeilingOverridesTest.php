@@ -24,7 +24,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
-use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 
 #[Group('persistence')]
@@ -46,8 +45,8 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
         $this->entities->clear();
 
         self::assertSame(['weekly' => 95.0], $this->ceilingsOf($this->claude('main')));
-        self::assertSame([], $this->overrides->activeFor($this->claude('spare')));
-        self::assertSame([], $this->overrides->activeFor(new Account(Provider::Codex, 'main')));
+        self::assertSame([], $this->ceilingsOf($this->claude('spare')));
+        self::assertSame([], $this->ceilingsOf(new Account(Provider::Codex, 'main')));
     }
 
     public function testAnOverrideEndsAtItsExactExpiry(): void
@@ -83,33 +82,31 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
         $this->place(UsageWindow::Weekly, 70.0, '+1 hour');
         $this->entities->clear();
 
-        self::assertEquals(new DateTimeImmutable('2026-12-08T09:00:00Z'), $this->overrides->activeFor($this->claude('main'))['weekly']->until);
+        self::assertEquals(new DateTimeImmutable('2026-12-08T09:00:00Z'), $this->overrides->activeFor($this->claude('main'), $this->clock->now())['weekly']->until);
     }
 
-    public function testBothWindowsAreJudgedAtOneMomentWhenTheClockCrossesTheirSharedExpiryDuringTheCall(): void
+    public function testBothWindowsAreJudgedAtTheMomentTheCallerGives(): void
     {
-        $expiry = new DateTimeImmutable('2026-12-08T08:01:00Z');
-        $clock = self::createStub(ClockInterface::class);
-        $clock->method('now')->willReturnOnConsecutiveCalls($expiry->modify('-1 second'), $expiry);
-        $overrides = new DoctrineCeilingOverrides($this->entities, $clock);
-        $overrides->place(new CeilingOverrideRecord($this->claude('main'), UsageWindow::FiveHour, 50.0, $expiry));
-        $overrides->place(new CeilingOverrideRecord($this->claude('main'), UsageWindow::Weekly, 60.0, $expiry));
+        $expiry = $this->clock->now()->modify('+1 minute');
+        $this->overrides->place(new CeilingOverrideRecord($this->claude('main'), UsageWindow::FiveHour, 50.0, $expiry));
+        $this->overrides->place(new CeilingOverrideRecord($this->claude('main'), UsageWindow::Weekly, 60.0, $expiry));
 
-        self::assertCount(2, $overrides->activeFor($this->claude('main')));
+        self::assertCount(2, $this->overrides->activeFor($this->claude('main'), $expiry->modify('-1 second')));
+        self::assertSame([], $this->overrides->activeFor($this->claude('main'), $expiry));
     }
 
-    public function testAWriteBetweenTwoQueriesNeverMixesTheCeilingsOfTwoPlacements(): void
+    public function testEveryWindowIsReadFromTheNewestWholePlacementWhileOthersAreWritten(): void
     {
         $this->place(UsageWindow::FiveHour, 95.0, '+1 hour');
         $this->place(UsageWindow::Weekly, 70.0, '+1 hour');
         $writer = $this->overrides;
         $account = $this->claude('main');
-        $interleaved = new class($this->entities, static function () use ($writer, $account): void {
-            $writer->place(new CeilingOverrideRecord($account, UsageWindow::FiveHour, 40.0, new DateTimeImmutable('2026-12-08T09:00:00Z')));
-            $writer->place(new CeilingOverrideRecord($account, UsageWindow::Weekly, 30.0, new DateTimeImmutable('2026-12-08T09:00:00Z')));
+        $placements = [[40.0, 30.0], [20.0, 10.0]];
+        $interleaved = new class($this->entities, static function () use ($writer, $account, &$placements): void {
+            [$fiveHour, $weekly] = array_shift($placements) ?? [1.0, 1.0];
+            $writer->place(new CeilingOverrideRecord($account, UsageWindow::FiveHour, $fiveHour, new DateTimeImmutable('2026-12-08T09:00:00Z')));
+            $writer->place(new CeilingOverrideRecord($account, UsageWindow::Weekly, $weekly, new DateTimeImmutable('2026-12-08T09:00:00Z')));
         }) extends EntityManagerDecorator {
-            private int $queries = 0;
-
             public function __construct(EntityManagerInterface $wrapped, private readonly Closure $write)
             {
                 parent::__construct($wrapped);
@@ -118,30 +115,25 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
             #[Override]
             public function createQueryBuilder(): QueryBuilder
             {
-                $this->writeBeforeTheSecondQuery();
+                $query = parent::createQueryBuilder();
+                ($this->write)();
 
-                return parent::createQueryBuilder();
+                return $query;
             }
 
             #[Override]
             public function createQuery(string $dql = ''): Query
             {
-                $this->writeBeforeTheSecondQuery();
+                $query = parent::createQuery($dql);
+                ($this->write)();
 
-                return parent::createQuery($dql);
-            }
-
-            private function writeBeforeTheSecondQuery(): void
-            {
-                if (2 === ++$this->queries) {
-                    ($this->write)();
-                }
+                return $query;
             }
         };
 
-        $ceilings = array_map(static fn (ActiveCeiling $ceiling): float => $ceiling->ceiling, new DoctrineCeilingOverrides($interleaved, $this->clock)->activeFor($account));
+        $ceilings = array_map(static fn (ActiveCeiling $ceiling): float => $ceiling->ceiling, new DoctrineCeilingOverrides($interleaved)->activeFor($account, $this->clock->now()));
 
-        self::assertContains($ceilings, [['five-hour' => 95.0, 'weekly' => 70.0], ['five-hour' => 40.0, 'weekly' => 30.0]]);
+        self::assertSame(['five-hour' => 40.0, 'weekly' => 30.0], $ceilings);
     }
 
     #[DataProvider('ceilingsThatAreNoPercentOfARange')]
@@ -178,7 +170,7 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
         $this->entities = $entities;
         EmptyDatabase::rowsIn(self::getContainer());
         $this->clock = new MockClock(new DateTimeImmutable('2026-12-08T08:00:00Z'));
-        $this->overrides = new DoctrineCeilingOverrides($entities, $this->clock);
+        $this->overrides = new DoctrineCeilingOverrides($entities);
     }
 
     private function place(UsageWindow $window, float $ceiling, string $until): void
@@ -196,6 +188,6 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
      */
     private function ceilingsOf(Account $account): array
     {
-        return array_map(static fn (ActiveCeiling $ceiling): float => $ceiling->ceiling, $this->overrides->activeFor($account));
+        return array_map(static fn (ActiveCeiling $ceiling): float => $ceiling->ceiling, $this->overrides->activeFor($account, $this->clock->now()));
     }
 }

@@ -12,7 +12,6 @@ use Intakt\Core\Budget\Domain\ActiveCeiling;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Domain\CeilingOverrides;
 use Override;
-use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 
 #[AsAlias(CeilingOverrides::class)]
@@ -20,7 +19,6 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
 {
     public function __construct(
         private EntityManagerInterface $entities,
-        private ClockInterface $clock,
     ) {
     }
 
@@ -34,9 +32,8 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
 
     // One statement reads the newest row of every window, so a write committed by another process can never pair one window's old ceiling with another's new one; the newest row decides even when an older one outlasts it.
     #[Override]
-    public function activeFor(Account $account): array
+    public function activeFor(Account $account, DateTimeImmutable $at): array
     {
-        $now = $this->clock->now();
         /** @var list<array{usageWindow: UsageWindow|string, ceiling: float|int|string, until: DateTimeImmutable}> $rows */
         $rows = $this->entities->createQuery(sprintf(
             'SELECT o.window AS usageWindow, o.ceiling AS ceiling, o.until AS until FROM %1$s o WHERE o.provider = :provider AND o.account = :account'
@@ -50,7 +47,7 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
         $active = [];
         foreach (UsageWindow::cases() as $window) {
             $row = $latest[$window->value] ?? null;
-            if (null !== $row && $row['until'] > $now) {
+            if (null !== $row && $row['until'] > $at) {
                 $active[$window->value] = new ActiveCeiling((float) $row['ceiling'], $row['until']);
             }
         }

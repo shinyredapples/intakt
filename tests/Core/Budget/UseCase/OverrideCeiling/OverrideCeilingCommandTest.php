@@ -130,7 +130,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $this->override(['account' => 'claude_code.'.$name]);
 
         $this->command->assertCommandIsSuccessful();
-        self::assertArrayHasKey('five-hour', new DoctrineCeilingOverrides($this->entities, $this->clock)->activeFor(new Account(Provider::ClaudeCode, $name)));
+        self::assertArrayHasKey('five-hour', new DoctrineCeilingOverrides($this->entities)->activeFor(new Account(Provider::ClaudeCode, $name), $this->clock->now()));
     }
 
     public function testAShortResetAtARaisedLongOverridesExpiryReportsTheLongWindowsReset(): void
@@ -146,6 +146,37 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         self::assertSame(UsageWindow::Weekly, $room->atCeiling);
         self::assertEquals(new DateTimeImmutable('2026-12-09T08:00:00Z'), $room->resetsAt);
         self::assertSame(StartDecision::AtCeiling, $guard->decide($account, 0));
+    }
+
+    public function testADecisionWhileTheShortResetAndTheRaisedLongOverridesExpiryPassJudgesBothAtOneInstant(): void
+    {
+        $account = new Account(Provider::ClaudeCode, 'main');
+        $this->read($account, 95.0, 92.0);
+        $this->override(['window' => 'weekly', 'ceiling' => '95', 'until' => '2026-12-08T11:00:00Z']);
+        $expiry = new DateTimeImmutable('2026-12-08T11:00:00Z');
+        $crossing = self::createStub(ClockInterface::class);
+        $reads = 0;
+        $crossing->method('now')->willReturnCallback(static function () use (&$reads, $expiry): DateTimeImmutable {
+            return 0 === $reads++ ? $expiry->modify('-1 second') : $expiry;
+        });
+
+        self::assertSame(StartDecision::AtCeiling, $this->guard($crossing)->decide($account, 0));
+    }
+
+    public function testAReadingWithoutAResetIsReleasedWhenItAgesOutBeforeALoweredOverrideEnds(): void
+    {
+        $account = new Account(Provider::ClaudeCode, 'main');
+        $this->readings->record(new WindowReading($account, UsageWindow::FiveHour, new Usage(70.0, null)));
+        $this->override(['ceiling' => '50', 'until' => '2026-12-08T14:00:00Z']);
+        $guard = $this->guard();
+
+        $room = $guard->roomOf($account);
+        $this->clock->sleep(5 * 3600 - 1);
+        $heldUntilTheLastSecond = $guard->decide($account, 0);
+        $this->clock->sleep(1);
+
+        self::assertEquals(new DateTimeImmutable('2026-12-08T13:00:00Z'), $room->resetsAt);
+        self::assertSame([StartDecision::AtCeiling, StartDecision::Start], [$heldUntilTheLastSecond, $guard->decide($account, 0)]);
     }
 
     public function testTheGuardOfTheContainerUsesTheStoredOverrides(): void
@@ -173,7 +204,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $this->override(['until' => '9999-12-31T23:59:59Z']);
 
         $this->command->assertCommandIsSuccessful();
-        self::assertArrayHasKey('five-hour', new DoctrineCeilingOverrides($this->entities, $this->clock)->activeFor(new Account(Provider::ClaudeCode, 'main')));
+        self::assertArrayHasKey('five-hour', new DoctrineCeilingOverrides($this->entities)->activeFor(new Account(Provider::ClaudeCode, 'main'), $this->clock->now()));
     }
 
     public function testALoweredCeilingReportsTheAccountFreeAtTheOverridesExpiry(): void
@@ -264,7 +295,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $this->clock = new MockClock(new DateTimeImmutable('2026-12-08T08:00:00Z'));
         $this->readings = new ReadingsInMemory($this->clock);
         $application = new Application();
-        $application->addCommand(new OverrideCeilingCommand(new DoctrineCeilingOverrides($entities, $this->clock), $this->clock));
+        $application->addCommand(new OverrideCeilingCommand(new DoctrineCeilingOverrides($entities), $this->clock));
         $this->command = new CommandTester($application->find('intakt:budget:override'));
     }
 
@@ -282,9 +313,9 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $this->readings->record(new WindowReading($account, UsageWindow::Weekly, new Usage($weekly, $this->clock->now()->modify('+1 day'))));
     }
 
-    private function guard(): CeilingStartGuard
+    private function guard(?ClockInterface $clock = null): CeilingStartGuard
     {
-        return new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0], new DoctrineCeilingOverrides($this->entities, $this->clock));
+        return new CeilingStartGuard($this->readings, $clock ?? $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0], new DoctrineCeilingOverrides($this->entities));
     }
 
     private function flat(): string
