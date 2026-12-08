@@ -9,8 +9,6 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
-use Intakt\Core\Review\Contract\Judgement;
-use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\Panel;
 use Intakt\Core\Review\Contract\PanelReviewer;
 use Intakt\Core\Review\Contract\QuorumPolicy;
@@ -21,6 +19,8 @@ use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Domain\OwnerProposals;
 use Intakt\Core\Review\Domain\RoundReviewer;
@@ -276,9 +276,9 @@ final class TechnicalWriterLaneTest extends KernelTestCase
             }
 
             #[Override]
-            public function judge(string $project, JudgeRequest $request): Judgement
+            public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
             {
-                return Judgement::everyBlockingFindingActs($request->findings);
+                return VerdictStepCall::everyBlockingFindingActs($request->findings);
             }
 
             #[Override]

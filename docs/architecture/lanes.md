@@ -273,7 +273,7 @@ A refused append is logged. With the limit above 0 it holds new tasks, logged as
 
 **The lift.** At the limit a fresh build may still start on the pool's expiring room (issue #4544, decision 3 of the [budget design](../design/05-architecture/06-budget-and-model-planner.md)). `Contract\ExpiringRoom::typicalBuilds()` answers the room in typical builds, or null when unknown.
 
-The wired `Infrastructure\UnmeasuredExpiringRoom` always answers null, because the pool's room is not measured yet (#4539 replaces it), so today the limit always holds. Budget already projects one account's weekly room at its reset (`Budget\Domain\WeeklyRoomForecast`, [Measured use](measured-use.md#weekly-room-forecast)), but nothing sums it over the pool or wires it here.
+The wired `Infrastructure\UnmeasuredExpiringRoom` always answers null, because the pool's room is not measured yet (#4539 replaces it), so today the limit always holds. Budget already projects one account's weekly room at its reset (`Budget\Domain\WeeklyRoomForecast`, [Measured use](measured-use.md#weekly-room-forecast)) and stores each build's share of its account's week, answering its median per account ([Weekly build shares](measured-use.md#weekly-build-shares)), but nothing records shares, sums the room over the pool or wires either here.
 
 `Domain\ExpiringRoomLift` admits a fresh build while the room is above one typical build for each fresh build started past the limit and still running, plus one; null never admits. Builds started below the limit, reworks, merges of main and open pull requests above the limit spend no room.
 
