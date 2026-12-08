@@ -76,6 +76,17 @@ final readonly class CeilingStartGuard
         return new CurrentUses($uses, new WeekPace($this->poolWeeklies($account), $this->ceilings[UsageWindow::Weekly->value]));
     }
 
+    // A reset window starts empty, so its reading says nothing any more; without a reset time, one window's length is when it reset at the latest.
+    private function hasReset(WindowUse $use, UsageWindow $window): bool
+    {
+        $resetsAt = $use->usage->resetsAt;
+        if (!$resetsAt instanceof DateTimeImmutable) {
+            return $use->ageInSeconds >= $window->seconds();
+        }
+
+        return $resetsAt <= $this->clock->now();
+    }
+
     // A reading that has not reset and names its reset says how far an account is into its own week, however old, because use only grows until the reset; a guard built without a pool paces its account alone.
     /**
      * @return list<array{used: float, resetsAt: DateTimeImmutable}>
@@ -141,7 +152,7 @@ final readonly class CeilingStartGuard
 
         while ($high - $low > 1) {
             $middle = intdiv($low + $high, 2);
-            if ($this->heldByPaceAt($short, $pace, new DateTimeImmutable('@'.$middle))) {
+            if ($this->heldByPaceAt($short, $pace, $this->clock->now()->setTimestamp($middle))) {
                 $low = $middle;
 
                 continue;
@@ -150,24 +161,13 @@ final readonly class CeilingStartGuard
             $high = $middle;
         }
 
-        return new DateTimeImmutable('@'.$high);
+        return $this->clock->now()->setTimestamp($high);
     }
 
     // Same comparison as windowAtCeiling() with no margin, so the reported release is the second decide() first admits.
     private function heldByPaceAt(WindowUse $short, WeekPace $pace, DateTimeImmutable $at): bool
     {
         return $short->usage->usedPercent >= $pace->allowed($this->ceilings[UsageWindow::FiveHour->value], $at);
-    }
-
-    // A reset window starts empty, so its reading says nothing any more; without a reset time, one window's length is when it reset at the latest.
-    private function hasReset(WindowUse $use, UsageWindow $window): bool
-    {
-        $resetsAt = $use->usage->resetsAt;
-        if (!$resetsAt instanceof DateTimeImmutable) {
-            return $use->ageInSeconds >= $window->seconds();
-        }
-
-        return $resetsAt <= $this->clock->now();
     }
 
     // Any age short of the reset counts here, because use only grows until the reset, so an old reading at the ceiling is still at it.

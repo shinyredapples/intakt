@@ -261,19 +261,6 @@ final class CeilingStartGuardTest extends TestCase
         self::assertSame([StartDecision::Start], array_values($admitting));
     }
 
-    protected function setUp(): void
-    {
-        $this->clock = new MockClock('2026-11-02 08:00:00 UTC');
-        $this->readings = new ReadingsInMemory($this->clock);
-        $this->weekResets = $this->clock->now()->modify('+6 days');
-    }
-
-    private function read(float $fiveHour, float $weekly): void
-    {
-        $this->readWindow(UsageWindow::FiveHour, $fiveHour, $this->fiveHourReset());
-        $this->readWindow(UsageWindow::Weekly, $weekly, $this->weekResets);
-    }
-
     public function testOneAccountAheadOfItsPaceDoesNotSlowThePoolWhileAnotherIsFarBehind(): void
     {
         $this->readPool(31.0, 0.0, 80.0);
@@ -350,6 +337,19 @@ final class CeilingStartGuardTest extends TestCase
         self::assertSame(StartDecision::AtCeiling, $this->decidePooled());
         $this->clock->modify('@'.$release->getTimestamp());
         self::assertSame(StartDecision::Start, $this->decidePooled());
+    }
+
+    protected function setUp(): void
+    {
+        $this->clock = new MockClock('2026-11-02 08:00:00 UTC');
+        $this->readings = new ReadingsInMemory($this->clock);
+        $this->weekResets = $this->clock->now()->modify('+6 days');
+    }
+
+    private function read(float $fiveHour, float $weekly): void
+    {
+        $this->readWindow(UsageWindow::FiveHour, $fiveHour, $this->fiveHourReset());
+        $this->readWindow(UsageWindow::Weekly, $weekly, $this->weekResets);
     }
 
     private function readPool(float $own, float $other, float $fiveHour): void

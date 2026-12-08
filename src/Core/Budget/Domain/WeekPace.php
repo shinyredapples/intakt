@@ -14,7 +14,7 @@ final readonly class WeekPace
     public const float THRESHOLD = 0.0;
 
     /**
-     * @param list<array{used: float, resetsAt: DateTimeImmutable}> $weeklies the trusted weekly readings of the pool, each with a known reset
+     * @param list<array{used: float, resetsAt: DateTimeImmutable}> $weeklies
      */
     public function __construct(
         private array $weeklies,

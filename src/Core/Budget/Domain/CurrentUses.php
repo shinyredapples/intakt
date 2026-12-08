@@ -8,7 +8,7 @@ use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WindowUse;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// The readings of one account that still say something, with the pace of the pool they are judged against.
+// Kept together because every ceiling of an account is judged against the pool's pace of the same moment.
 #[Exclude]
 final readonly class CurrentUses
 {

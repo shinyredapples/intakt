@@ -44,7 +44,7 @@ final readonly class ScriptedAccounts implements EnabledAccounts
         return array_values(array_filter($this->accounts, static fn (Account $account): bool => $account->provider === $provider));
     }
 
-    // A malformed key is left out here and refused with its line when the step runs.
+    // A malformed key is left out here because DayReplay refuses it with its line when the step runs.
     private static function accountOf(string $key): ?Account
     {
         $provider = Account::providerOfKey($key);
