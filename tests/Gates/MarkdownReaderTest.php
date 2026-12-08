@@ -6,6 +6,7 @@ namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\FencedCodeBlocks;
 use Intakt\Gates\MarkdownCodeBlocks;
+use Intakt\Gates\MarkdownCommentReading;
 use Intakt\Gates\MarkdownComments;
 use Intakt\Gates\MarkdownContainers;
 use Intakt\Gates\MarkdownDelimiterRow;
@@ -32,6 +33,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(MarkdownReader::class)]
 #[CoversClass(MarkdownReadFailure::class)]
 #[CoversClass(MarkdownCodeBlocks::class)]
+#[CoversClass(MarkdownCommentReading::class)]
 #[CoversClass(MarkdownTextLines::class)]
 #[CoversClass(MarkdownFencePosition::class)]
 #[CoversClass(MarkdownListIndents::class)]

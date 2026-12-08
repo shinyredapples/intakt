@@ -10,6 +10,7 @@ use Intakt\Gates\DocsListGrowth;
 use Intakt\Gates\DocsRatchetList;
 use Intakt\Gates\FencedCodeBlocks;
 use Intakt\Gates\MarkdownCodeBlocks;
+use Intakt\Gates\MarkdownCommentReading;
 use Intakt\Gates\MarkdownComments;
 use Intakt\Gates\MarkdownContainers;
 use Intakt\Gates\MarkdownDelimiterRow;
@@ -40,6 +41,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(DocsListGrowth::class)]
 #[UsesClass(MarkdownReader::class)]
 #[UsesClass(MarkdownCodeBlocks::class)]
+#[UsesClass(MarkdownCommentReading::class)]
 #[UsesClass(MarkdownTextLines::class)]
 #[UsesClass(MarkdownFencePosition::class)]
 #[UsesClass(FencedCodeBlocks::class)]

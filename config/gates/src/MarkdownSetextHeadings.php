@@ -24,30 +24,16 @@ final readonly class MarkdownSetextHeadings
         private array $kinds,
         private MarkdownComments $comments,
     ) {
-        $containers = new MarkdownContainers();
         $text = [];
         $levels = [];
         $open = [];
         $start = null;
 
-        foreach ($lines as $index => $line) {
-            $level = null === $start ? null : $this->underlineLevel($index, $open);
-
-            if (null !== $start && null !== $level) {
-                $text += array_fill($start, $index - $start, true);
-                $levels += [] === $open ? [$index => $level] : [];
-                $start = null;
-
-                continue;
-            }
-
-            if (null !== $start && $this->continuesParagraph($index, $open)) {
-                continue;
-            }
-
-            // Because a comment holds no Markdown, its lines open and close no quote or item.
-            [$open, $content] = $comments->hides($index) ? [$open, ''] : $containers->entered($line, $open);
-            $start = $this->isParagraphText($index, $content) ? $index : null;
+        foreach (array_keys($lines) as $index) {
+            $level = $this->underlineLevel($index, $open, $start);
+            $text += $this->headingLines($start, $index, $level);
+            $levels += [] === $open && null !== $level ? [$index => $level] : [];
+            [$open, $start] = null === $level ? $this->paragraphAfter($index, $open, $start) : [$open, null];
         }
 
         $this->text = $text;
@@ -68,9 +54,9 @@ final readonly class MarkdownSetextHeadings
     /**
      * @param list<int|null> $open
      */
-    private function underlineLevel(int $index, array $open): ?int
+    private function underlineLevel(int $index, array $open, ?int $start): ?int
     {
-        if ($this->comments->hides($index) || MarkdownLineKind::Code === $this->kinds[$index]) {
+        if (null === $start || $this->comments->hides($index) || MarkdownLineKind::Code === $this->kinds[$index]) {
             return null;
         }
 
@@ -82,6 +68,31 @@ final readonly class MarkdownSetextHeadings
         }
 
         return '=' === $underline[1][0] ? 1 : 2;
+    }
+
+    /**
+     * @return array<int, true>
+     */
+    private function headingLines(?int $start, int $underline, ?int $level): array
+    {
+        return null === $start || null === $level ? [] : array_fill($start, $underline - $start, true);
+    }
+
+    /**
+     * @param list<int|null> $open
+     *
+     * @return array{list<int|null>, int|null}
+     */
+    private function paragraphAfter(int $index, array $open, ?int $start): array
+    {
+        if (null !== $start && $this->continuesParagraph($index, $open)) {
+            return [$open, $start];
+        }
+
+        // Because a comment holds no Markdown, its lines open and close no quote or item.
+        [$open, $content] = $this->comments->hides($index) ? [$open, ''] : new MarkdownContainers()->entered($this->lines[$index], $open);
+
+        return [$open, $this->isParagraphText($index, $content) ? $index : null];
     }
 
     // Because CommonMark lets a plain line continue a paragraph also from outside its quote or item, only a new quote or another kind of line ends it.

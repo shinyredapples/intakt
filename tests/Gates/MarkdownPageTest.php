@@ -541,7 +541,7 @@ final class MarkdownPageTest extends TestCase
             $seconds[] = (hrtime(true) - $start) / 1e9;
         }
 
-        // Eight times the lines take about eight times as long when each line is read once, and about 64 times as long when each line copies the paragraph before it.
+        // Because eight times the lines take about eight times as long when each line is read once and about 64 times as long when each line copies the paragraph before it, 24 times tells the two apart.
         self::assertLessThan(24 * max($seconds[0], 0.01), $seconds[1]);
     }
 
