@@ -130,7 +130,9 @@ A comment block opened in a list item ends earlier, with the item, at a line ind
 
 The summary (`MarkdownSummary`, read by `MarkdownSummaryReader`) holds the visible words of the "In short" section and whether it opens the page. Visible words leave out headings, code and HTML comments (`MarkdownComments`), also over several lines.
 
-For the summary only, a `<!--` left open hides the lines up to its `-->`, also when it opens after a list marker or on the line that closes another comment. One that opens after text hides nothing when a blank line comes before its `-->`. A line of `===` or `---` right under a paragraph of the page makes that paragraph a heading: it adds no summary words, and when its level (1 for `===`, 2 for `---`) is the summary's or higher it ends the section.
+For the summary only, a `<!--` left open hides the lines up to its `-->`, also when it opens after a list marker or on the line that closes another comment. One that opens after text hides nothing when a blank line comes before its `-->`.
+
+A line of `===` or `---` right under a paragraph of the page makes that paragraph a heading: it adds no summary words, and when its level (1 for `===`, 2 for `---`) is the summary's or higher it ends the section.
 
 One that opens inside a quote or a list item stops hiding where the quote or the item ends (after `- - <!--`, where the inner item ends; after `- > <!--`, at the first line that leaves the item or lacks the `>`, also when the list itself sits in a quote, as in `> - > <!--`).
 
