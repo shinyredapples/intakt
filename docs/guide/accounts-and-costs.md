@@ -110,4 +110,4 @@ To grow, add an account; Intakt picks it up on its own at the next start, and yo
 | a hard ceiling | keep only as much money on an API key as Intakt may spend, since the balance is the limit; planned: an optional weekly spending cap. Fewer build slots slow spending down but do not cap it |
 | focus on one project | raise its share, or set the others to 0 |
 | cheaper runs | map the tiers to cheaper models, or label routine tasks `model:light` |
-| more or less for a while | raise or lower a ceiling, or pause, in the [admin area](a-tour-of-the-dashboard.md#steering-budgets-and-pauses); each change ends by itself |
+| more or less for a while | `intakt:budget:override` sets one account's ceiling, `intakt:pause` pauses ([admin area](a-tour-of-the-dashboard.md#steering-budgets-and-pauses) planned); each ends by itself |
