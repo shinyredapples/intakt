@@ -4,16 +4,20 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Gates;
 
+use Intakt\Gates\GatesCache;
 use Intakt\Gates\RectorPathBatches;
 use PHPUnit\Framework\Attributes\BackupGlobals;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use Rector\FileSystem\FilePathHelper;
 use Rector\Parallel\Command\WorkerCommandLineFactory;
 use Rector\ValueObject\Configuration;
 use ReflectionClass;
 use ReflectionNamedType;
+use RuntimeException;
 
 #[CoversClass(RectorPathBatches::class)]
+#[UsesClass(GatesCache::class)]
 final class RectorPathBatchesTest extends SandboxTestCase
 {
     private const string ROOT = '/no/such/root';
@@ -114,6 +118,25 @@ final class RectorPathBatchesTest extends SandboxTestCase
     /**
      * @return non-empty-list<string>
      */
+    public function testAChangedConfigurationPicksADifferentCacheFolder(): void
+    {
+        $configuration = $this->emptySandbox();
+        $configuration->write('rector.php', '<?php');
+        $before = RectorPathBatches::cacheDirectory($configuration->root.'/rector.php');
+
+        $configuration->write('rector.php', "<?php\n");
+
+        self::assertStringStartsWith(GatesCache::directory().'/rector/', $before);
+        self::assertNotSame($before, RectorPathBatches::cacheDirectory($configuration->root.'/rector.php'));
+    }
+
+    public function testAnUnreadableConfigurationFailsInsteadOfNamingAFolder(): void
+    {
+        $this->expectException(RuntimeException::class);
+
+        RectorPathBatches::cacheDirectory('/no/such/rector.php');
+    }
+
     private function filesOfExactly(int $bytes, string $root): array
     {
         $each = 512;
