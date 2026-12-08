@@ -181,7 +181,7 @@ final class ScriptedGitHub
         }
 
         if (null !== $this->pull && 1 === preg_match('~/pulls/\d+$~', $path)) {
-            if (null !== $this->duringPullRead) {
+            if ($this->duringPullRead instanceof Closure) {
                 ($this->duringPullRead)();
             }
 

@@ -1093,7 +1093,7 @@ final class PublishVerdictTest extends KernelTestCase
         $this->publishedRoundAt(SampleIdentity::NEW_HEAD, ['Look at part 2.' => $this->changes($first, $second)->provedBy(ApprovalProof::CheckoutRead)]);
 
         self::assertSame(['success'], array_column($this->statusesOn(SampleIdentity::NEW_HEAD), 'state'));
-        self::assertSame("Adds the thing.\n\n".$this->openP2Section('- [P2] src/Thing.php:3: The total is not named.'),$this->github->changeTexts()->publishedOf('alpha', new ChangeId(self::PULL))->body);
+        self::assertSame("Adds the thing.\n\n".$this->openP2Section('- [P2] src/Thing.php:3: The total is not named.'), $this->github->changeTexts()->publishedOf('alpha', new ChangeId(self::PULL))->body);
     }
 
     public function testAnOpenP2ReportedAfterAP3AtItsPlaceKeepsItsTextInThePullRequestText(): void
