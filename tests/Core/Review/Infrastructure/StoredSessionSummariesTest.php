@@ -8,11 +8,10 @@ use Doctrine\DBAL\Types\Types;
 use Intakt\Core\Budget\Contract\Cost;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Platform\Contract\Redaction;
+use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
-use Intakt\Core\Review\Contract\JudgedFinding;
-use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\ResolvedFinding;
 use Intakt\Core\Review\Contract\RoundCosts;
@@ -21,6 +20,7 @@ use Intakt\Core\Review\Contract\SessionSummary;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\ToolCallCount;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Domain\RoundToolCall;
 use Intakt\Core\Review\Infrastructure\RoundToolCalls;
 use Intakt\Core\Review\Infrastructure\StoredSessionSummaries;
@@ -298,7 +298,7 @@ final class StoredSessionSummariesTest extends KernelTestCase
     public function testTheSummaryOfAJudgedRoundIsJudged(): void
     {
         $round = $this->completedRound(new Verdict(Decision::Changes, [$this->finding('a')], [], []));
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act)])))(new JudgeRound($round));
+        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Act)])))(new JudgeRound($round));
 
         self::assertTrue($this->summaryOf($round)->judged);
     }

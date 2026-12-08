@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
+use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\TierInvoker;
@@ -18,10 +19,10 @@ use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Outage\Contract\Reachability;
-use Intakt\Core\Review\Contract\Judge;
 use Intakt\Core\Review\Contract\Reviewer;
 use Intakt\Core\Review\Contract\ReviewServerAccesses;
 use Intakt\Core\Review\Contract\VerdictParser;
+use Intakt\Core\Review\Contract\VerdictStep;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundReviewer;
@@ -243,7 +244,7 @@ final class FailedReviewJobTest extends KernelTestCase
             RemembersNothing::prompt(),
             new JobPrompt(new ResponseFormatFactory()),
             new HeadClones(new Filesystem(), $this->folder.'/clones'),
-            new ReviewJob(new ReviewJobImages(['alpha' => 'intakt-job/alpha:review']), $runner, new Filesystem(), new MockClock('2026-12-06 10:00:00'), __DIR__.'/../../../../../docker/job/review.sh', $this->folder.'/prompts'),
+            new ReviewJob(new ReviewJobImages(['alpha' => 'intakt-job/alpha:review']), $runner, new Filesystem(), new MockClock('2026-12-06 10:00:00'), self::createStub(CodexAccountErrors::class), __DIR__.'/../../../../../docker/job/review.sh', $this->folder.'/prompts'),
             $logins,
             new VerdictParser(),
             Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator(),
@@ -260,6 +261,6 @@ final class FailedReviewJobTest extends KernelTestCase
         $usage = new UsageLedger(new InMemoryLedger(), $clock, new NullLogger(), StoredSerializerFactory::create());
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 1);
 
-        return new SymfonyAiVendor($tiers, $resolver, self::createStub(Reviewer::class), self::createStub(Judge::class), $usage, $limit, $clock, self::createStub(ReviewServerAccesses::class));
+        return new SymfonyAiVendor($tiers, $resolver, self::createStub(Reviewer::class), self::createStub(VerdictStep::class), $usage, $limit, $clock, self::createStub(ReviewServerAccesses::class));
     }
 }

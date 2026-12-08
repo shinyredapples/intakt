@@ -18,13 +18,11 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierInvoker;
 use Intakt\Core\Ai\Contract\TierNotMapped;
 use Intakt\Core\Ai\Contract\TierResolver;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\ChangesWithoutFindings;
 use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\JobVerdict;
-use Intakt\Core\Review\Contract\Judge;
-use Intakt\Core\Review\Contract\Judgement;
-use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\NoReviewServerAccess;
 use Intakt\Core\Review\Contract\ReviewCeiling;
 use Intakt\Core\Review\Contract\Reviewer;
@@ -34,6 +32,9 @@ use Intakt\Core\Review\Contract\ReviewServerAccesses;
 use Intakt\Core\Review\Contract\StreamCutBy;
 use Intakt\Core\Review\Contract\StreamEndedEarly;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStep;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Plugin\Vendor\Contract\ProviderUnreachable;
 use Intakt\Plugin\Vendor\Contract\Vendor;
@@ -59,11 +60,14 @@ final readonly class SymfonyAiVendor implements Vendor
     // Kept free beside a job's own limit, because cloning the head and the work before and after the job take time too.
     private const int JOB_SETUP_SECONDS = 300;
 
+    // The one switch for where a subscription CLI reviews, when the install has a container engine; Codex is here only together with the citation rule of jobReadOrRefused(), because its job reads no file its events show. An API-key provider has no CLI in the review image.
+    private const array ROUTED_TO_JOBS = [Provider::ClaudeCode, Provider::Codex];
+
     public function __construct(
         private TierInvoker $tiers,
         private TierResolver $resolver,
         private Reviewer $reviewer,
-        private Judge $judge,
+        private VerdictStep $judge,
         private UsageLedger $usage,
         private VendorAccountLimit $accounts,
         private ClockInterface $clock,
@@ -110,11 +114,11 @@ final readonly class SymfonyAiVendor implements Vendor
      * @throws VendorAccountBusy
      */
     #[Override]
-    public function judge(string $project, JudgeRequest $request): Judgement
+    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
     {
         $answering = $this->answering($project, self::JUDGE_TIER);
 
-        return $this->accounts->run($answering->provider, fn (): Judgement => $this->judgementOn($answering, $this->usage->reserve($project, new AnsweringTier(self::JUDGE_TIER, $answering), $request->round), $request));
+        return $this->accounts->run($answering->provider, fn (): VerdictStepCall => $this->judgementOn($answering, $this->usage->reserve($project, new AnsweringTier(self::JUDGE_TIER, $answering), $request->round), $request));
     }
 
     // Read from the mapping that throws TierNotMapped on a call, so the answer and the call never disagree; it covers only the mapping, not whether a provider is available, so a tier whose provider is disabled still counts even when no substitute answers for it.
@@ -143,7 +147,7 @@ final readonly class SymfonyAiVendor implements Vendor
     {
         $job = $request->job;
         if ($job instanceof JobReview && $this->runsInAJob($answering, $request)) {
-            return $this->jobVerdictOn($reservation, fn (): JobVerdict => $job->answerTo($request, $answering));
+            return $this->jobVerdictOn($answering, $reservation, fn (): JobVerdict => $job->answerTo($request, $answering));
         }
 
         try {
@@ -181,10 +185,9 @@ final readonly class SymfonyAiVendor implements Vendor
         return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $request->agentSession, $job->within($seconds));
     }
 
-    // Only Claude Code, because the job's Codex has no tool that reads a file, so every approval of it would be unread, and an API-key provider has no CLI in the review image.
     private function runsInAJob(ResolvedModel $answering, ReviewRequest $request): bool
     {
-        return $request->job instanceof JobReview && Provider::ClaudeCode === $answering->provider;
+        return $request->job instanceof JobReview && in_array($answering->provider, self::ROUTED_TO_JOBS, true);
     }
 
     // Null when a job would have no time of its own; a review outside a job is never short of time here.
@@ -308,7 +311,7 @@ final readonly class SymfonyAiVendor implements Vendor
     /**
      * @param Closure(): JobVerdict $review
      */
-    private function jobVerdictOn(UsageReservation $reservation, Closure $review): Verdict
+    private function jobVerdictOn(ResolvedModel $answering, UsageReservation $reservation, Closure $review): Verdict
     {
         try {
             $answer = $review();
@@ -325,7 +328,7 @@ final readonly class SymfonyAiVendor implements Vendor
             $this->usage->settleReported($reservation, $answer->usage, $answer->account);
         }
 
-        return $this->jobReadOrRefused($answer, $this->namingAFinding($answer->verdict()));
+        return $this->jobReadOrRefused($answering, $answer, $this->namingAFinding($answer->verdict()));
     }
 
     // Only a subscription CLI in the app's own process is given the review server, because every other provider reaches it through the reviewer's own toolbox and a review job's CLI reads its checkout directly; the judge reads no repository.
@@ -382,23 +385,23 @@ final readonly class SymfonyAiVendor implements Vendor
         return $verdict->withholdsApprovalWithoutFinding() ? throw ChangesWithoutFindings::fromTheReviewer() : $verdict;
     }
 
-    // Decided here in plain code like readOrRefused(), because a mounted checkout is no read: the approve counts only when the job CLI's own events show a file of the checkout read.
-    private function jobReadOrRefused(JobVerdict $answer, Verdict $verdict): Verdict
+    // Decided in plain code like readOrRefused(), because a mounted checkout is no read: a Claude Code job's approve counts only when its CLI's own events show a file of the checkout read, a Codex job's only when its typed citations name a line the diff in its prompt adds (JobVerdict::counted()).
+    private function jobReadOrRefused(ResolvedModel $answering, JobVerdict $answer, Verdict $verdict): Verdict
     {
-        return !$verdict->mayCountAsApproval() || $answer->readTheCheckout ? $verdict : Verdict::unreadApproval();
+        return $answer->counted($verdict, $answering->provider);
     }
 
-    private function judgementOn(ResolvedModel $answering, UsageReservation $reservation, JudgeRequest $request): Judgement
+    private function judgementOn(ResolvedModel $answering, UsageReservation $reservation, VerdictStepRequest $request): VerdictStepCall
     {
         $platform = new TierRoutedPlatform($this->tiers, $answering);
 
         try {
-            $judgement = $this->judge->judge($request, $platform, $answering->model);
+            $judgement = $this->judge->decide($request, $platform, $answering->model);
         } catch (IncompleteStreamException $incomplete) {
             // A cut-off stream is an answer that cannot be read, so every blocking finding acts.
             $this->usage->leaveUnsettled($reservation, $incomplete, ...$platform->rounds());
 
-            return Judgement::everyBlockingFindingActs($request->findings);
+            return VerdictStepCall::everyBlockingFindingActs($request->findings);
             // Boundary: leaves the call unsettled and rethrows it typed, because any provider failure must reach the callers as a vendor failure.
         } catch (Throwable $failure) {
             $this->usage->leaveUnsettled($reservation, $failure, ...$platform->rounds());
@@ -420,7 +423,7 @@ final readonly class SymfonyAiVendor implements Vendor
 
         $access = $platform->options[ReviewServerAccess::OPTION] ?? null;
 
-        return $access instanceof ReviewServerAccess && $this->readInThisCall($access, ...$platform->rounds()) ? $verdict : Verdict::unreadApproval();
+        return $access instanceof ReviewServerAccess && $this->readInThisCall($access, ...$platform->rounds()) ? $verdict->provedBy(ApprovalProof::CheckoutRead) : Verdict::unreadApproval();
     }
 
     // The call must show a read in its own events, because being given the server does not make the CLI use it.

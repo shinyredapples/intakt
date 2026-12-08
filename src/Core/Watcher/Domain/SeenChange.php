@@ -25,6 +25,10 @@ final class SeenChange
     #[ORM\Column(length: 26)]
     private string $updatedAt;
 
+    // The head the review lane took, kept apart from the listing's record so a head the lane could not take stays pending across ticks and restarts.
+    #[ORM\Column(length: 64, nullable: true)]
+    private ?string $queuedHead = null;
+
     public function __construct(
         #[ORM\Id]
         #[ORM\Column(length: 255)]
@@ -45,8 +49,24 @@ final class SeenChange
 
     public function see(OpenChange $open): void
     {
+        // A new head drops the acknowledgement, because the lane may hold a head between the acknowledged one and this one, and a push back to the acknowledged head must still replace it.
+        if ($this->head !== $open->head->hash) {
+            $this->queuedHead = null;
+        }
+
         $this->head = $open->head->hash;
         $this->updatedAt = $this->momentOf($open);
+    }
+
+    public function isQueued(): bool
+    {
+        return $this->head === $this->queuedHead;
+    }
+
+    // Never called by the watcher, whose only acknowledgement is SeenListings' guarded statement; kept because without a string write static analysis narrows the mapped column to null.
+    public function markQueued(string $head): void
+    {
+        $this->queuedHead = $head;
     }
 
     public function asOpenChange(): OpenChange

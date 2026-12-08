@@ -89,10 +89,9 @@ final class ParityRecordTest extends TestCase
             'Merge and protection, line 83: Anyone else\'s oversized pull request is not split: it gets one comment saying it is past the size limit and asking the author to split it; once a person with write access sets `take-over`, it is split like the owner\'s.',
             'Merge and protection, line 84: Main is watched by how a commit arrived, never by its signature.',
             'Operations, line 87: Every non-merge outcome records a cause.',
-            'Operations, line 88: Every notice has a kind; only owner actions push; a failed push is reported, not raised.',
             'Operations, line 89: A crash between a step\'s end and its hand-over only completes the hand-over.',
             'Operations, line 90: Status shows pause, drain, parked items and steps.',
-            'Operations, line 91: Drain stops build admission on every slot while the review lane runs; unlike the reference, drain wins over pause, because a drain also stops merges and the strictest hold decides.',
+            'Operations, line 91: Drain stops build admission on every slot while the review lane runs; in build admission a pause wins over a drain, as in the reference, while the start guard lets a drain win, because a drain also stops merges and the strictest hold decides.',
             'Operations, line 93: Each project\'s prompts and posted text name only that project.',
         ], array_keys(self::notBuiltItemsOfTheRecord()));
     }

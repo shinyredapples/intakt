@@ -14,13 +14,13 @@ use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\JobReviewer;
 use Intakt\Core\Review\Contract\JobVerdict;
-use Intakt\Core\Review\Contract\Judge;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewCeiling;
 use Intakt\Core\Review\Contract\Reviewer;
@@ -28,6 +28,7 @@ use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Core\Review\Contract\ReviewServerAccesses;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStep;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenUsageRow;
@@ -70,7 +71,7 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(TokenUsageRow::class)]
 #[UsesClass(VendorAccountLimit::class)]
 #[UsesClass(JobReview::class)]
-#[UsesClass(JobVerdict::class)]
+#[CoversClass(JobVerdict::class)]
 #[UsesClass(Verdict::class)]
 #[UsesClass(CommitId::class)]
 #[UsesClass(Account::class)]
@@ -100,6 +101,94 @@ final class JobReviewVendorTest extends TestCase
         $verdict = $this->reviewed(new JobVerdict($this->approve(), true, [$this->spent()], null));
 
         self::assertSame(Decision::Approve, $verdict->verdict);
+    }
+
+    // Refused, because a Claude Code job keeps its own proof and a citation is no read (#3401 D3).
+    public function testAClaudeCodeJobsCitationAloneDoesNotCountItsApproval(): void
+    {
+        $verdict = $this->reviewed(new JobVerdict($this->approve(), false, [$this->spent()], null, citedAChangedLine: true));
+
+        self::assertEquals(Verdict::unreadApproval(), $verdict);
+    }
+
+    public function testACodexJobApproveThatCitesAChangedLineCounts(): void
+    {
+        $verdict = $this->reviewedAs(Provider::Codex, new JobVerdict($this->approve(), false, [$this->spent()], null, citedAChangedLine: true));
+
+        self::assertSame(Decision::Approve, $verdict->verdict);
+    }
+
+    public function testACodexJobApproveWithoutACitedChangedLineIsBlockedAsAnUnreadApprovalForThatReason(): void
+    {
+        $verdict = $this->reviewedAs(Provider::Codex, new JobVerdict($this->approve(), false, [$this->spent()], null));
+
+        self::assertEquals(Verdict::uncitedApproval(), $verdict);
+        self::assertSame(Verdict::UNREAD_APPROVAL, $verdict->findings[0]->id);
+        self::assertStringContainsString('cited no line the change adds or removes', (string) $verdict->blockedReason());
+    }
+
+    // The read is the Claude Code proof; a Codex job is held to its own, so a reported read alone counts nothing.
+    public function testACodexJobsReadOfTheCheckoutAloneDoesNotCountItsApproval(): void
+    {
+        $verdict = $this->reviewedAs(Provider::Codex, new JobVerdict($this->approve(), true, [$this->spent()], null));
+
+        self::assertEquals(Verdict::uncitedApproval(), $verdict);
+    }
+
+    public function testAClaudeCodeJobApproveAfterAReadCarriesTheReadOfTheCheckoutAsItsProof(): void
+    {
+        $verdict = $this->reviewed(new JobVerdict($this->approve(), true, [$this->spent()], null));
+
+        self::assertSame(ApprovalProof::CheckoutRead, $verdict->proof());
+    }
+
+    public function testACodexJobApproveThatCitesAChangedLineCarriesTheCitationAsItsProof(): void
+    {
+        $verdict = $this->reviewedAs(Provider::Codex, new JobVerdict($this->approve(), false, [$this->spent()], null, citedAChangedLine: true));
+
+        self::assertSame(ApprovalProof::ChangeCited, $verdict->proof());
+    }
+
+    public function testARefusedJobApproveCarriesNoProof(): void
+    {
+        $verdict = $this->reviewedAs(Provider::Codex, new JobVerdict($this->approve(), true, [$this->spent()], null));
+
+        self::assertNull($verdict->proof());
+    }
+
+    public function testAJobsChangesVerdictCarriesNoProof(): void
+    {
+        $changes = new Verdict(Decision::Changes, [Verdict::noTools()->findings[0]], [], []);
+
+        self::assertNull($this->reviewed(new JobVerdict($changes, true, [$this->spent()], null))->proof());
+    }
+
+    public function testACodexJobsChangesVerdictIsKeptWithoutACitation(): void
+    {
+        $changes = new Verdict(Decision::Changes, [Verdict::noTools()->findings[0]], [], []);
+
+        $verdict = $this->reviewedAs(Provider::Codex, new JobVerdict($changes, false, [$this->spent()], null));
+
+        self::assertSame($changes, $verdict);
+    }
+
+    public function testWithAContainerEngineACodexReviewerRunsInAReviewJob(): void
+    {
+        $jobs = $this->createMock(JobReviewer::class);
+        $jobs->expects(self::once())->method('review')->willReturn(new JobVerdict($this->approve(), false, [$this->spent()], null, citedAChangedLine: true));
+        $reviewer = $this->createMock(Reviewer::class);
+        $reviewer->expects(self::never())->method('review');
+
+        self::assertSame(Decision::Approve, $this->reviewedOn(Provider::Codex, $jobs, $reviewer)->verdict);
+    }
+
+    // Unread, because without a container engine the review server's read rule still decides its approval and this call read nothing through it.
+    public function testWithoutAContainerEngineACodexReviewerRunsInTheAppsOwnProcess(): void
+    {
+        $reviewer = $this->createMock(Reviewer::class);
+        $reviewer->expects(self::once())->method('review')->willReturn($this->approve());
+
+        self::assertEquals(Verdict::unreadApproval(), $this->reviewedWithoutAnEngine(Provider::Codex, $reviewer));
     }
 
     public function testAJobsReportedUsageSettlesTheCall(): void
@@ -272,24 +361,14 @@ final class JobReviewVendorTest extends TestCase
         self::assertSame([], $this->ledger->payloads()[3]['usages']);
     }
 
-    /**
-     * @return iterable<string, array{Provider}>
-     */
-    public static function providersWithoutAJob(): iterable
-    {
-        yield 'an API key' => [Provider::Anthropic];
-        yield 'Codex' => [Provider::Codex];
-    }
-
-    #[DataProvider('providersWithoutAJob')]
-    public function testAnotherProviderReviewsInTheAppsOwnProcess(Provider $provider): void
+    public function testAnApiKeyProviderReviewsInTheAppsOwnProcess(): void
     {
         $jobs = $this->createMock(JobReviewer::class);
         $jobs->expects(self::never())->method('review');
         $reviewer = $this->createMock(Reviewer::class);
         $reviewer->expects(self::once())->method('review')->willReturn(Verdict::unreadApproval());
 
-        $this->reviewedOn($provider, $jobs, $reviewer);
+        $this->reviewedOn(Provider::Anthropic, $jobs, $reviewer);
     }
 
     protected function setUp(): void
@@ -338,13 +417,29 @@ final class JobReviewVendorTest extends TestCase
 
     private function reviewed(JobVerdict $answer): Verdict
     {
+        return $this->reviewedAs(Provider::ClaudeCode, $answer);
+    }
+
+    private function reviewedAs(Provider $provider, JobVerdict $answer): Verdict
+    {
         $jobs = self::createStub(JobReviewer::class);
         $jobs->method('review')->willReturn($answer);
 
-        return $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class));
+        return $this->reviewedOn($provider, $jobs, self::createStub(Reviewer::class));
     }
 
     private function reviewedOn(Provider $provider, JobReviewer $jobs, Reviewer $reviewer): Verdict
+    {
+        return $this->vendorFor($provider, $reviewer)->review('alpha', Tier::Strong, $this->request(new JobReview(new CommitId(str_repeat('a', 40)), 'correctness', $jobs)))->verdict;
+    }
+
+    // Without a job, because an install without a container engine sends its requests so.
+    private function reviewedWithoutAnEngine(Provider $provider, Reviewer $reviewer): Verdict
+    {
+        return $this->vendorFor($provider, $reviewer)->review('alpha', Tier::Strong, $this->request(null))->verdict;
+    }
+
+    private function vendorFor(Provider $provider, Reviewer $reviewer): SymfonyAiVendor
     {
         $answering = new ResolvedModel($provider, 'review-model');
         $tiers = self::createStub(TierInvoker::class);
@@ -353,14 +448,17 @@ final class JobReviewVendorTest extends TestCase
         $clock = $this->clock;
         $usage = new UsageLedger($this->written, $clock, new NullLogger(), StoredSerializerFactory::create());
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 1);
-        $vendor = new SymfonyAiVendor($tiers, $resolver, $reviewer, self::createStub(Judge::class), $usage, $limit, $clock, self::createStub(ReviewServerAccesses::class));
-        $request = new ReviewRequest(
+
+        return new SymfonyAiVendor($tiers, $resolver, $reviewer, self::createStub(VerdictStep::class), $usage, $limit, $clock, self::createStub(ReviewServerAccesses::class));
+    }
+
+    private function request(?JobReview $job): ReviewRequest
+    {
+        return new ReviewRequest(
             new Checkout(sys_get_temp_dir()),
             new ReviewBrief(new ChangeUnderReview('alpha', 'Task', 'Diff'), [], 1),
             new ReviewerConversation('Review correctness', new UuidV7()),
-            job: new JobReview(new CommitId(str_repeat('a', 40)), 'correctness', $jobs),
+            job: $job,
         );
-
-        return $vendor->review('alpha', Tier::Strong, $request)->verdict;
     }
 }

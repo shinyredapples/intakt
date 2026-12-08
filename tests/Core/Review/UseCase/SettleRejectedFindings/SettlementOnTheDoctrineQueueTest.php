@@ -5,14 +5,14 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\SettleRejectedFindings;
 
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
-use Intakt\Core\Review\Contract\JudgedFinding;
-use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\UseCase\JudgeRound\JudgedRounds;
 use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
 use Intakt\Core\Review\UseCase\JudgeRound\JudgeRoundHandler;
@@ -53,9 +53,9 @@ final class SettlementOnTheDoctrineQueueTest extends KernelTestCase
     public function testAnInsertTheDatabaseRefusesInTheJudgingRollsBackTheJudgementAndEarlierSettlementsAndTheRedeliveredRoundQueuesEachOnce(): void
     {
         $round = $this->roundReportingTwoP3s();
-        $judge = $this->fixture->judgeSettlingOn(new ScriptedJudgement(new Judgement([
-            new JudgedFinding('F1', Mark::Reject, null, 'On purpose.'),
-            new JudgedFinding('F2', Mark::Reject, null, self::REFUSED_ONCE),
+        $judge = $this->fixture->judgeSettlingOn(new ScriptedJudgement(new VerdictStepCall([
+            new DecidedFinding('F1', Mark::Reject, null, 'On purpose.'),
+            new DecidedFinding('F2', Mark::Reject, null, self::REFUSED_ONCE),
         ])), $this->queueRefusingOnce());
 
         try {

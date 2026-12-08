@@ -33,6 +33,9 @@ final readonly class Verdict
         // Ignored by the serializer and the schema, so neither a model's answer nor its finding ids can claim Intakt's origin; only the failure constructors below set it.
         #[Ignore]
         private VerdictOrigin $origin = VerdictOrigin::Reviewer,
+        // Ignored like the origin, so no answer can claim a proof; only the vendor's check that counted the approval sets it.
+        #[Ignore]
+        private ?ApprovalProof $proof = null,
     ) {
     }
 
@@ -42,6 +45,18 @@ final readonly class Verdict
     public function withFindings(array $findings): self
     {
         return clone ($this, ['findings' => $findings]);
+    }
+
+    public function provedBy(ApprovalProof $proof): self
+    {
+        return clone ($this, ['proof' => $proof]);
+    }
+
+    // Null for a verdict no proof counted (an approval of a reviewer that reads the checkout through its own tools, or no approval at all); like isIntakts(), only on a fresh verdict, because a stored one reads back without it.
+    #[Ignore]
+    public function proof(): ?ApprovalProof
+    {
+        return $this->proof;
     }
 
     // By the finding ids the failure verdicts carry, because stored verdicts hold no origin; a reviewer's answer naming one never gets here, since the reviewer refuses it (claimedFailureIds()).
@@ -153,6 +168,27 @@ final readonly class Verdict
             requirement: 'An approval counts only from a reviewer that could read the change.',
             evidence: null,
             title: 'Approval without reading the change',
+            kind: FindingKind::Other,
+        );
+
+        return self::raisedByIntakt($finding);
+    }
+
+    // The unread approval of a review job whose CLI has no tool that reads a file, under the same id so it counts and shows as one, with the reason its own proof failed.
+    public static function uncitedApproval(): self
+    {
+        $finding = new Finding(
+            id: self::UNREAD_APPROVAL,
+            severity: Severity::P1,
+            file: null,
+            line: null,
+            symbol: null,
+            text: 'The reviewer approved, or asked only for P3 changes, which can count as approval, but cited no line the change adds or removes: its review job has no tool that reads a file, so only a cited changed line of the diff it was given shows that it read the change, and the approval is refused and the review is blocked.',
+            fixable_by: FixableBy::Owner,
+            repeat: false,
+            requirement: 'An approval from a reviewer without a file tool counts only when it cites a line the change adds or removes.',
+            evidence: null,
+            title: 'Approval without a cited line',
             kind: FindingKind::Other,
         );
 

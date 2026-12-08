@@ -4,17 +4,23 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Infrastructure;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Lanes\Contract\HeadWait;
+use Intakt\Core\Lanes\Domain\HeadLook;
+use Intakt\Core\Lanes\Domain\LookedHead;
+use Intakt\Core\Lanes\Domain\MissedCiStart;
 use Intakt\Core\Lanes\Domain\PushedHead;
+use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
+use Throwable;
 
 // Every write is one plain conditional statement, so two turns that read the same row never overwrite each other's facts, on SQLite, PostgreSQL, MySQL and MariaDB alike.
 final readonly class ReviewLaneHeads
@@ -22,6 +28,11 @@ final readonly class ReviewLaneHeads
     private const string UTC_INSTANT = 'utc_datetime_immutable';
     // Each lost attempt means a competing turn inserted or took the change's head meanwhile, so a few attempts cover every real interleaving and an endless race still fails loudly.
     private const int QUEUE_ATTEMPTS = 3;
+    // Only ever raised, like ci_mark_look, because two looks can write in the other order than they read; look numbers start at 1, so 0 means no look found a run.
+    private const string RUN_SEEN = 'run_seen_look = CASE WHEN run_seen_look < ? THEN ? ELSE run_seen_look END';
+    // Every pending, finished or red look raises run_seen_look, so a look that found a run since the entry was read always changes it.
+    private const string NO_RUN_SEEN_SINCE = 'run_seen_look = ?';
+    private const string COLUMNS = 'id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look';
 
     public function __construct(
         private EntityManagerInterface $manager,
@@ -40,20 +51,35 @@ final readonly class ReviewLaneHeads
     public function queued(string $project, ChangeId $change): ?ReviewLaneHead
     {
         $row = $this->connection()->fetchAssociative(
-            'SELECT id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look FROM review_lane_head WHERE project = ? AND change_id = ?',
+            'SELECT '.self::COLUMNS.' FROM review_lane_head WHERE project = ? AND change_id = ?',
             [$project, $change->value],
         );
 
         return false === $row ? null : $this->headOf($row);
     }
 
-    // Written only while empty, so a later turn, whatever its read found, never moves the first pending read.
-    public function recordPending(ReviewLaneHead $queued, DateTimeImmutable $at): void
+    // Earliest first, so a head that has waited longest for its look is looked at first; a head handed over waits for the Maintainer or a new head, not for a look.
+    /**
+     * @return list<ReviewLaneHead>
+     */
+    public function due(DateTimeImmutable $now): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            'SELECT '.self::COLUMNS.' FROM review_lane_head WHERE look_again_at <= ? AND handed_over_at IS NULL ORDER BY look_again_at, id',
+            [$now],
+            [self::UTC_INSTANT],
+        );
+
+        return array_map($this->headOf(...), $rows);
+    }
+
+    // pending_since is written only while empty, so a later turn, whatever its read found, never moves the first pending read; the look's number moves on every time, so a missed-start guard sees each pending look.
+    public function recordPending(ReviewLaneHead $queued, DateTimeImmutable $at, int $look): void
     {
         $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET pending_since = ? WHERE id = ? AND pending_since IS NULL',
-            [$at, $queued->id],
-            [self::UTC_INSTANT, UuidType::NAME],
+            'UPDATE review_lane_head SET pending_since = COALESCE(pending_since, ?), '.self::RUN_SEEN.' WHERE id = ?',
+            [$at, $look, $look, $queued->id],
+            [self::UTC_INSTANT, Types::INTEGER, Types::INTEGER, UuidType::NAME],
         );
     }
 
@@ -75,9 +101,9 @@ final readonly class ReviewLaneHeads
     public function recordFinished(ReviewLaneHead $queued, DateTimeImmutable $at, int $look): void
     {
         $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_finished_at = COALESCE(ci_finished_at, ?), ci_mark_look = ? WHERE id = ? AND (ci_mark_look IS NULL OR ci_mark_look < ?)',
-            [$at, $look, $queued->id, $look],
-            [self::UTC_INSTANT, Types::INTEGER, UuidType::NAME, Types::INTEGER],
+            'UPDATE review_lane_head SET ci_finished_at = COALESCE(ci_finished_at, ?), ci_mark_look = ?, '.self::RUN_SEEN.' WHERE id = ? AND (ci_mark_look IS NULL OR ci_mark_look < ?)',
+            [$at, $look, $look, $look, $queued->id, $look],
+            [self::UTC_INSTANT, Types::INTEGER, Types::INTEGER, Types::INTEGER, UuidType::NAME, Types::INTEGER],
         );
     }
 
@@ -85,13 +111,117 @@ final readonly class ReviewLaneHeads
     public function recordFailed(ReviewLaneHead $queued, int $look): void
     {
         $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_finished_at = NULL, ci_mark_look = ? WHERE id = ? AND (ci_mark_look IS NULL OR ci_mark_look < ?)',
-            [$look, $queued->id, $look],
-            [Types::INTEGER, UuidType::NAME, Types::INTEGER],
+            'UPDATE review_lane_head SET ci_finished_at = NULL, ci_mark_look = ?, '.self::RUN_SEEN.' WHERE id = ? AND (ci_mark_look IS NULL OR ci_mark_look < ?)',
+            [$look, $look, $look, $queued->id, $look],
+            [Types::INTEGER, Types::INTEGER, Types::INTEGER, UuidType::NAME, Types::INTEGER],
         );
     }
 
-    // Install-wide, because the reviewers the review cap protects review the heads of every project.
+    // Written only while empty, like recordPending(), so the missed-start time counts from the first look that found no run.
+    public function recordNoRuns(ReviewLaneHead $queued, DateTimeImmutable $at): void
+    {
+        $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET no_runs_since = ? WHERE id = ? AND no_runs_since IS NULL',
+            [$at, $queued->id],
+            [self::UTC_INSTANT, UuidType::NAME],
+        );
+    }
+
+    // Taken before the pull request is read, only while the head is not handed over, no later look started and no turn nudged or holds a claim younger than MissedCiStart::READ_CLAIM_LAPSES_AFTER_SECONDS, so of two turns that found the head without runs only one reads, an older look never reads after a newer one, and a turn that died while reading holds the read up only until its claim lapses.
+    public function claimRead(ReviewLaneHead $queued, int $look, DateTimeImmutable $at): bool
+    {
+        return 1 === $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET ci_read_at = ? WHERE id = ? AND looks = ? AND handed_over_at IS NULL AND ci_nudged_at IS NULL AND (ci_read_at IS NULL OR ci_read_at <= ?)',
+            [$at, $queued->id, $look, $at->modify(sprintf('-%d seconds', MissedCiStart::READ_CLAIM_LAPSES_AFTER_SECONDS))],
+            [self::UTC_INSTANT, UuidType::NAME, Types::INTEGER, self::UTC_INSTANT],
+        );
+    }
+
+    // Given back only while it is still this turn's claim, because a read that failed is no read, and the next turn reads again.
+    public function releaseRead(ReviewLaneHead $queued, DateTimeImmutable $claimedAt): void
+    {
+        $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET ci_read_at = NULL WHERE id = ? AND ci_read_at = ?',
+            [$queued->id, $claimedAt],
+            [UuidType::NAME, self::UTC_INSTANT],
+        );
+    }
+
+    // Set right before the nudge, after the read, so a turn that dies while reading never counts as having nudged; only while this turn still holds the read and no look found a run since the entry was read, because that look decides. A newer look that also found no runs does not stop it.
+    public function claimNudge(ReviewLaneHead $read, DateTimeImmutable $claimedAt, DateTimeImmutable $at): bool
+    {
+        return 1 === $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET ci_nudged_at = ? WHERE id = ? AND ci_nudged_at IS NULL AND ci_read_at = ? AND '.self::NO_RUN_SEEN_SINCE,
+            [$at, $read->id, $claimedAt, $read->runSeenLook],
+            [self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT, Types::INTEGER],
+        );
+    }
+
+    // Guarded like claimNudge(), because a look that found a run decides about a merged, closed or unread pull request too.
+    public function handOverAfterRead(ReviewLaneHead $read, DateTimeImmutable $claimedAt, DateTimeImmutable $at): bool
+    {
+        return 1 === $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET handed_over_at = ? WHERE id = ? AND handed_over_at IS NULL AND ci_read_at = ? AND '.self::NO_RUN_SEEN_SINCE,
+            [$at, $read->id, $claimedAt, $read->runSeenLook],
+            [self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT, Types::INTEGER],
+        );
+    }
+
+    // Only while no later look started at the entry, because a later look may have found the run the nudge started, and that look decides.
+    public function handOver(ReviewLaneHead $queued, int $look, DateTimeImmutable $at): bool
+    {
+        return 1 === $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET handed_over_at = ? WHERE id = ? AND looks = ? AND handed_over_at IS NULL',
+            [$at, $queued->id, $look],
+            [self::UTC_INSTANT, UuidType::NAME, Types::INTEGER],
+        );
+    }
+
+    // Oldest hand-over first, so the head that has waited longest for the Maintainer is listed first.
+    /**
+     * @return list<ReviewLaneHead>
+     */
+    public function handedOver(): array
+    {
+        $rows = $this->connection()->fetchAllAssociative('SELECT '.self::COLUMNS.' FROM review_lane_head WHERE handed_over_at IS NOT NULL ORDER BY handed_over_at, id');
+
+        return array_map($this->headOf(...), $rows);
+    }
+
+    // Empties the missed-start times with the hand-over, so the returned head gets a fresh ten minutes, one read and one nudge, and is due at once; a new id, as a replacement gets, so a turn that read the entry before the hand-over starts no look at it and never hands it over again from its old nudge time.
+    public function returnHandedOver(string $project, ChangeId $change, DateTimeImmutable $at): bool
+    {
+        return 1 === $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET id = ?, handed_over_at = NULL, no_runs_since = NULL, ci_read_at = NULL, ci_nudged_at = NULL, look_again_at = ? WHERE project = ? AND change_id = ? AND handed_over_at IS NOT NULL',
+            [Uuid::v7(), $at, $project, $change->value],
+            [UuidType::NAME, self::UTC_INSTANT, Types::STRING, Types::STRING],
+        );
+    }
+
+    // Commits only when the work says it is done, so a hand-over whose record the ledger refused, or that an exception cut off, never leaves the head out of the queue without its record.
+    /**
+     * @param Closure(): bool $work
+     */
+    public function atomically(Closure $work): bool
+    {
+        $connection = $this->connection();
+        $connection->beginTransaction();
+
+        try {
+            $done = $work();
+            // Boundary: rolls back the transaction this method opened and rethrows, because no failure may leave it open.
+        } catch (Throwable $failure) {
+            $connection->rollBack();
+
+            throw $failure;
+        }
+
+        $done ? $connection->commit() : $connection->rollBack();
+
+        return $done;
+    }
+
+    // Install-wide, because the reviewers the review cap protects review the heads of every project; a head handed over waits for the Maintainer, for neither CI nor a reviewer.
     /**
      * @return list<HeadWait>
      */
@@ -99,7 +229,7 @@ final readonly class ReviewLaneHeads
     {
         return array_map(
             static fn (mixed $finishedAt): HeadWait => null === $finishedAt ? HeadWait::ForCi : HeadWait::ForReviewer,
-            $this->connection()->fetchFirstColumn('SELECT ci_finished_at FROM review_lane_head'),
+            $this->connection()->fetchFirstColumn('SELECT ci_finished_at FROM review_lane_head WHERE handed_over_at IS NULL'),
         );
     }
 
@@ -113,14 +243,92 @@ final readonly class ReviewLaneHeads
         );
     }
 
-    // Removes the entry only while it is still the queued one, so a newer head queued meanwhile stays for the next turn.
+    // Removes the entry only while it is still the queued one and not handed over, so a newer head queued meanwhile stays for the next turn, and a head another turn handed over after this one read it waits for the Maintainer.
     public function takeForReview(ReviewLaneHead $queued): bool
     {
         return 1 === $this->connection()->executeStatement(
-            'DELETE FROM review_lane_head WHERE id = ?',
+            'DELETE FROM review_lane_head WHERE id = ? AND handed_over_at IS NULL',
             [$queued->id],
             [UuidType::NAME],
         );
+    }
+
+    // Postpones only while no look has marked the entry's CI since it was read and nothing moved its due time, so an older pending look never hides a head a newer look found finished or red, nor one a turn chose after this one read it.
+    public function lookAgainAtWhileUnmarked(ReviewLaneHead $read, DateTimeImmutable $at): void
+    {
+        $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET look_again_at = ? WHERE id = ? AND look_again_at = ? AND '.$this->markUnchanged($read),
+            [$at, $read->id, $read->lookAgainAt, ...$this->markParameters($read)],
+            [self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT, ...$this->markTypes($read)],
+        );
+    }
+
+    /**
+     * @param list<ReviewLaneHead> $read
+     */
+    public function lookAgainAtAllWhileUnmarked(array $read, DateTimeImmutable $at): void
+    {
+        foreach ($read as $head) {
+            $this->lookAgainAtWhileUnmarked($head, $at);
+        }
+    }
+
+    // Chosen heads stay queued and due, so a deferred or failed round start (the handoff of part 2 of #4586) leaves the head for the next turn. A head whose CI a newer look changed since it was looked at is left out, checked by the very write that chooses it: a finished head must still be finished, a pending one must still be unmarked. Each such head leaves a slot that the next candidates fill, in order. The write also requires the due time the turn read, so a second choice from an old read, or one from a read a postponement already moved, is refused like any stale choice. A chosen head moves its due time one second back, still due, so a turn that read it earlier cannot postpone it; only the pending heads not chosen are postponed, all or none in one transaction. The CI mark is left alone, so a look in flight still records its result.
+    /**
+     * @return list<ReviewLaneHead>
+     */
+    public function chooseAllForReview(ReviewLaneChoice $choice, DateTimeImmutable $lookAgainAt): array
+    {
+        return $this->connection()->transactional(function () use ($choice, $lookAgainAt): array {
+            $heads = [];
+            foreach ([...$choice->chosen, ...$choice->backups] as $looked) {
+                if (count($heads) === count($choice->chosen)) {
+                    break;
+                }
+
+                if ($this->choose($looked)) {
+                    $heads[] = $looked->head;
+                }
+            }
+
+            $this->lookAgainAtAllWhileUnmarked(array_values(array_filter($choice->pending, static fn (ReviewLaneHead $head): bool => !in_array($head, $heads, true))), $lookAgainAt);
+
+            return $heads;
+        });
+    }
+
+    private function choose(LookedHead $looked): bool
+    {
+        $head = $looked->head;
+        $finished = HeadLook::Finished === $looked->look;
+
+        // One second back keeps the head due and only changes its order among due heads.
+        return 1 === $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET look_again_at = ? WHERE id = ? AND look_again_at = ? AND handed_over_at IS NULL AND '.($finished ? 'ci_finished_at IS NOT NULL' : $this->markUnchanged($head)),
+            [$head->lookAgainAt->modify('-1 second'), $head->id, $head->lookAgainAt, ...($finished ? [] : $this->markParameters($head))],
+            [self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT, ...($finished ? [] : $this->markTypes($head))],
+        );
+    }
+
+    private function markUnchanged(ReviewLaneHead $read): string
+    {
+        return null === $read->ciMarkLook ? 'ci_mark_look IS NULL' : 'ci_mark_look = ?';
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function markParameters(ReviewLaneHead $read): array
+    {
+        return null === $read->ciMarkLook ? [] : [$read->ciMarkLook];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function markTypes(ReviewLaneHead $read): array
+    {
+        return null === $read->ciMarkLook ? [] : [Types::INTEGER];
     }
 
     private function tryToQueue(PushedHead $pushed, DateTimeImmutable $at, int $attempt): bool
@@ -143,7 +351,7 @@ final readonly class ReviewLaneHeads
     private function replace(PushedHead $pushed, DateTimeImmutable $at): bool
     {
         return 0 < $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET id = ?, head = ?, look_again_at = ?, pending_since = NULL, ci_finished_at = NULL, looks = 0, ci_mark_look = NULL WHERE project = ? AND change_id = ? AND head <> ?',
+            'UPDATE review_lane_head SET id = ?, head = ?, look_again_at = ?, pending_since = NULL, ci_finished_at = NULL, looks = 0, ci_mark_look = NULL, no_runs_since = NULL, ci_read_at = NULL, ci_nudged_at = NULL, handed_over_at = NULL, run_seen_look = 0 WHERE project = ? AND change_id = ? AND head <> ?',
             [Uuid::v7(), $pushed->head->hash, $at, $pushed->project, $pushed->change->value, $pushed->head->hash],
             [UuidType::NAME, Types::STRING, self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
         );
@@ -161,8 +369,8 @@ final readonly class ReviewLaneHeads
     {
         $this->connection()->insert(
             'review_lane_head',
-            ['id' => Uuid::v7(), 'project' => $pushed->project, 'change_id' => $pushed->change->value, 'head' => $pushed->head->hash, 'look_again_at' => $at, 'pending_since' => null, 'ci_finished_at' => null, 'looks' => 0, 'ci_mark_look' => null],
-            ['id' => UuidType::NAME, 'project' => Types::STRING, 'change_id' => Types::STRING, 'head' => Types::STRING, 'look_again_at' => self::UTC_INSTANT, 'pending_since' => self::UTC_INSTANT, 'ci_finished_at' => self::UTC_INSTANT, 'looks' => Types::INTEGER, 'ci_mark_look' => Types::INTEGER],
+            ['id' => Uuid::v7(), 'project' => $pushed->project, 'change_id' => $pushed->change->value, 'head' => $pushed->head->hash, 'look_again_at' => $at, 'pending_since' => null, 'ci_finished_at' => null, 'looks' => 0, 'ci_mark_look' => null, 'no_runs_since' => null, 'ci_read_at' => null, 'ci_nudged_at' => null, 'handed_over_at' => null, 'run_seen_look' => 0],
+            ['id' => UuidType::NAME, 'project' => Types::STRING, 'change_id' => Types::STRING, 'head' => Types::STRING, 'look_again_at' => self::UTC_INSTANT, 'pending_since' => self::UTC_INSTANT, 'ci_finished_at' => self::UTC_INSTANT, 'looks' => Types::INTEGER, 'ci_mark_look' => Types::INTEGER, 'no_runs_since' => self::UTC_INSTANT, 'ci_read_at' => self::UTC_INSTANT, 'ci_nudged_at' => self::UTC_INSTANT, 'handed_over_at' => self::UTC_INSTANT, 'run_seen_look' => Types::INTEGER],
         );
     }
 
@@ -183,8 +391,16 @@ final readonly class ReviewLaneHeads
         $ciFinishedAt = $connection->convertToPHPValue($row['ci_finished_at'], self::UTC_INSTANT);
         assert($id instanceof Uuid && $lookAgainAt instanceof DateTimeImmutable && (null === $pendingSince || $pendingSince instanceof DateTimeImmutable));
         assert((null === $ciFinishedAt || $ciFinishedAt instanceof DateTimeImmutable) && is_numeric($row['looks']) && (null === $row['ci_mark_look'] || is_numeric($row['ci_mark_look'])));
-        assert(is_string($row['project']) && is_string($row['change_id']) && is_string($row['head']));
+        assert(is_string($row['project']) && is_string($row['change_id']) && is_string($row['head']) && is_numeric($row['run_seen_look']));
 
-        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, (int) $row['looks'], null === $row['ci_mark_look'] ? null : (int) $row['ci_mark_look']);
+        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, (int) $row['looks'], null === $row['ci_mark_look'] ? null : (int) $row['ci_mark_look'], $this->instantOrNull($row['no_runs_since']), $this->instantOrNull($row['ci_read_at']), $this->instantOrNull($row['ci_nudged_at']), $this->instantOrNull($row['handed_over_at']), (int) $row['run_seen_look']);
+    }
+
+    private function instantOrNull(mixed $stored): ?DateTimeImmutable
+    {
+        $instant = $this->connection()->convertToPHPValue($stored, self::UTC_INSTANT);
+        assert(null === $instant || $instant instanceof DateTimeImmutable);
+
+        return $instant;
     }
 }

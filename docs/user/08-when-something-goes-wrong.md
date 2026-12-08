@@ -4,7 +4,7 @@
 
 ## A review that will not finish
 
-It is Friday afternoon. A review started half an hour ago, and one reviewer still shows as running. This chapter lists common surprises: what you see, why, and what to do.
+It is Friday afternoon. A review started half an hour ago, and one reviewer still shows as running. This chapter lists common surprises.
 
 ## First steps
 
@@ -23,7 +23,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 ## Intakt stops at start with "not a log level"
 
 - **What you see:** Intakt does not start; the output says "INTAKT_LOG_LEVEL is set to a value that is not a log level: use one of emergency, alert, critical, error, warning, notice, info, debug."
-- **Why:** `INTAKT_LOG_LEVEL` holds something other than one of those levels in lower case, or is empty. The message does not repeat the value, so a key set there by mistake is not printed.
+- **Why:** `INTAKT_LOG_LEVEL` holds something other than one of those levels in lower case, or is empty. The message omits the value, so a key set there by mistake is not printed.
 - **What to do:** set `INTAKT_LOG_LEVEL` to one of the listed levels (`warning` is the usual one, `info` shows more), or remove it from `.env.local` and your environment to get `warning`, then start Intakt again.
 
 ## The setup wizard says no provider has a key
@@ -41,8 +41,8 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 ## A reviewer reads Blocked
 
 - **What you see:** **Blocked** beside a reviewer, with a reason such as "Every provider of the tier is out: anthropic for 300 s."
-- **Why:** every account of that provider is cooling down after a rate limit, and the tier has no substitute.
-- **What to do:** wait for the time it names, or add a second account or a substitute ([chapter 7](07-keys-providers-and-costs.md)).
+- **Why:** every account of that provider cools down after a rate limit or failed calls, and the tier has no substitute.
+- **What to do:** wait, or add a second account or a substitute ([chapter 7](07-keys-providers-and-costs.md)). The demo instead fails at once: "The AI provider is busy", exit 1.
 
 ## A reviewer reads Failed
 
@@ -125,11 +125,11 @@ On another device, the server's address shows a page asking you to open the dash
 
 With another published port, say 8080, use it in all three places: `http://localhost:8080` and `ssh -L 8080:localhost:8080 you@your-server`.
 
-## A button says "Connecting to live updates…"
+## The page waits for live updates
 
-- **What you see:** a button stays disabled with that line below it, and after a few seconds "No live connection, so this waits."
-- **Why:** the page has no live connection to Intakt, and actions wait for it.
-- **What to do:** open the dashboard on `http://localhost:7781` (or your published port) as above, then reload the page.
+- **What you see:** a held button notes "Connecting to live updates…", then "No live connection, so this waits."; or a red line "Live updates can't connect."
+- **Why:** the page has no live connection.
+- **What to do:** follow it, then reload: open `http://localhost:7781`, or set `MERCURE_PUBLIC_URL` as it says and restart Intakt.
 
 ## The demo run did not play
 

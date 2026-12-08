@@ -16,9 +16,12 @@ use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
 use Intakt\Plugin\GitHubForge\Contract\TaskComments;
 use Intakt\Plugin\GitHubForge\Contract\TaskLabels;
+use Intakt\Plugin\Notifier\Contract\Notice;
+use Intakt\Plugin\Notifier\Contract\NoticeKind;
+use Intakt\Plugin\Notifier\Contract\Notices;
 use Symfony\Component\Lock\LockFactory;
 
-// The Needs-you item is the first record and every step after it is found again on a retry, so a hand-over interrupted anywhere ends with one item, one label and one comment, and never builds the task again.
+// The Needs-you item is the first record and every step after it is found again on a retry, so a hand-over interrupted anywhere ends with one item, one label, one comment and at most one confirmed push, and never builds the task again.
 final readonly class HandOverTask
 {
     public const string LABEL = 'intakt:needs-you';
@@ -31,6 +34,7 @@ final readonly class HandOverTask
         private ConfiguredRepositories $repositories,
         private CurrentHandOver $current,
         private NewestBuildStep $buildSteps,
+        private Notices $notices,
     ) {
     }
 
@@ -92,34 +96,22 @@ final readonly class HandOverTask
      */
     private function finished(HandedOverTask $task): void
     {
+        // No push on a completed hand-over, not even after a failed one, because build steps are recorded without this lock: one landing after the last check clears the item, and a retried push would announce it after the new build. The failure stays recorded, and the Needs-you item still shows the owner the task.
         if ($this->isCompleted($task)) {
+            $this->confirmStillCurrent($task);
+
             return;
         }
 
-        $this->itemRecorded($task);
+        $this->recordedAndWritten($task);
         $this->confirmStillCurrent($task);
-        $this->confirmRepository($task);
-        $this->labelled($task);
-        $this->commented($task);
+        $this->ownerNotified($task);
         $this->completed($task);
     }
 
     private function isCompleted(HandedOverTask $task): bool
     {
         return $this->ledger->newestOfKindAbout(LedgerEventKind::HandOverCompleted, $task->key()) instanceof RecordedEvent;
-    }
-
-    // Not again when a row of the hand-over exists, because a second row would show the owner a second item for one outcome.
-    /**
-     * @throws TaskNotHandedOver
-     */
-    private function itemRecorded(HandedOverTask $task): void
-    {
-        if ($this->ledger->newestOfKindAbout(LedgerEventKind::TaskHandedOver, $task->key()) instanceof RecordedEvent) {
-            return;
-        }
-
-        $this->appended(LedgerEventKind::TaskHandedOver, $task, ['cause' => $task->cause->value, 'change' => $task->change, 'head' => $task->head, 'build_step' => $task->buildStep]);
     }
 
     // Read again after the item and before any forge write, because build steps are recorded without this lock: one recorded while the decision read the ledger clears the card, and labelling or commenting on that obsolete hand-over would reach the owner after the new build.
@@ -134,6 +126,31 @@ final readonly class HandOverTask
         if ($overtaken || $this->current->of($task->project, $task->task)?->key() !== $task->key()) {
             throw TaskNotHandedOver::superseded($task->project, $task->task);
         }
+    }
+
+    /**
+     * @throws TaskNotHandedOver
+     */
+    private function recordedAndWritten(HandedOverTask $task): void
+    {
+        $this->itemRecorded($task);
+        $this->confirmStillCurrent($task);
+        $this->confirmRepository($task);
+        $this->labelled($task);
+        $this->commented($task);
+    }
+
+    // Not again when a row of the hand-over exists, because a second row would show the owner a second item for one outcome.
+    /**
+     * @throws TaskNotHandedOver
+     */
+    private function itemRecorded(HandedOverTask $task): void
+    {
+        if ($this->ledger->newestOfKindAbout(LedgerEventKind::TaskHandedOver, $task->key()) instanceof RecordedEvent) {
+            return;
+        }
+
+        $this->appended(LedgerEventKind::TaskHandedOver, $task, ['cause' => $task->cause->value, 'change' => $task->change, 'head' => $task->head, 'build_step' => $task->buildStep]);
     }
 
     // Before either write, because the forge writes to the repository the project names now, and a project pointed elsewhere since the item would get the old issue number labelled and commented on in an unrelated repository. A project naming no repository is left to the label write, which then has nowhere to go and fails.
@@ -174,6 +191,13 @@ final readonly class HandOverTask
         } catch (ForgeReadFailed|ForgeWriteFailed|ForgeRateLimited $failure) {
             throw TaskNotHandedOver::notFinished($task->project, $task->task, 'the comment was not posted: '.$failure->getMessage());
         }
+    }
+
+    // Keyed by the hand-over, so a retry sends no second push once one was attempted; a failed push is recorded by Notices and not raised, because the Needs-you item already shows the owner the task.
+    private function ownerNotified(HandedOverTask $task): void
+    {
+        $message = sprintf('Task #%d of %s needs you: %s.', $task->task, $task->project, $task->cause->value);
+        $this->notices->send(new Notice(NoticeKind::Owner, $task->project, '#'.$task->task, $task->key(), $message));
     }
 
     /**

@@ -26,40 +26,45 @@ final readonly class LedgerOpenPullRequestCounts implements OpenPullRequestCount
      */
     public function __construct(
         private Ledger $ledger,
+        private BuildSlots $slots,
         private LoggerInterface $logger,
         #[Autowire(param: LanesServices::HEADS_IN_FLIGHT)]
         private array $limits,
         #[Autowire(param: BuildServices::SLOTS)]
-        private int $slots,
+        private int $slotCount,
     ) {
     }
 
     public function of(string $project): OpenPullRequests
     {
         $limit = $this->limitOf($project)->heads;
+        // The marks are read before and after the shown count, and only a build marked in both lifts it: that build ran while the count was read, so a build marked after that read or ended before it never pairs with it.
+        $before = $this->slots->startedOnExpiringRoomFor($project);
         $newest = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadsInFlightCounted, $project);
-        if (!$newest instanceof RecordedEvent) {
+        $open = $newest instanceof RecordedEvent ? PayloadFields::of($newest)->number('open') : null;
+        if (null === $open) {
             return new OpenPullRequests($limit);
         }
+        $after = $this->slots->startedOnExpiringRoomFor($project);
 
-        $open = PayloadFields::of($newest)->number('open');
-
-        return null === $open ? new OpenPullRequests($limit) : new OpenPullRequests($limit, $open, $newest->recordedAt);
+        return new OpenPullRequests($limit, $open, $newest->recordedAt, count(array_intersect($before, $after)));
     }
 
     // The build slots where the project sets no limit, because every slot may build for one project and a limit below them would leave builders idle.
     public function limitOf(string $project): HeadsInFlightLimit
     {
-        return new HeadsInFlightLimit($this->limits[$project] ?? $this->slots);
+        return new HeadsInFlightLimit($this->limits[$project] ?? $this->slotCount);
     }
 
-    // A refused append is only logged, because the count still decides this fill; only the project page misses it.
-    public function record(string $project, OpenPullRequests $counted): void
+    // A refused append is logged and answered false, because the count still decides this fill's hold, while a lift of the limit needs the count it was lifted from on record.
+    public function record(string $project, OpenPullRequests $counted): bool
     {
         $payload = json_encode(['project' => $project, 'open' => $counted->open, 'limit' => $counted->limit, 'held' => $counted->holdsNewTasks()], JSON_THROW_ON_ERROR);
         $appended = $this->ledger->append(new LedgerEvent(LedgerEventKind::HeadsInFlightCounted, $payload, $project));
         if (!$appended->succeeded()) {
             $this->logger->warning('The count of open pull requests of project {project} was not recorded: {reason}', ['project' => $project, 'reason' => $appended->failure]);
         }
+
+        return $appended->succeeded();
     }
 }

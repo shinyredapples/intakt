@@ -18,6 +18,11 @@ final readonly class RoundEndReasons
         return self::JUDGING_FAILED;
     }
 
+    public function providerBusy(): string
+    {
+        return self::NO_OUTCOME_IN_TIME.': the provider limited a demo reviewer\'s calls, so the judging was not waited for';
+    }
+
     public function replay(): string
     {
         return self::REPLAY;

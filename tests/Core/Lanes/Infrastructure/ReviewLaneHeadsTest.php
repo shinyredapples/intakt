@@ -39,22 +39,33 @@ final class ReviewLaneHeadsTest extends KernelTestCase
         self::assertSame([self::FIRST, '10:00', null], [$queued->head, $queued->lookAgainAt->format('H:i'), $queued->pendingSince]);
     }
 
+    public function testDueGivesOnlyTheHeadsWhoseLookAgainTimeHasComeEarliestFirst(): void
+    {
+        $this->heads()->queue(new PushedHead('late', new ChangeId('7'), new CommitId(self::FIRST)), $this->at('10:05'));
+        $this->heads()->queue(new PushedHead('early', new ChangeId('7'), new CommitId(self::FIRST)), $this->at('10:00'));
+        $this->heads()->queue(new PushedHead('later', new ChangeId('7'), new CommitId(self::FIRST)), $this->at('10:06'));
+
+        $due = $this->heads()->due($this->at('10:05'));
+
+        self::assertSame(['early', 'late'], array_map(static fn (ReviewLaneHead $head): string => $head->project, $due));
+    }
+
     public function testQueuingASecondHeadForAQueuedChangeKeepsOnlyTheSecondWithItsTimesReset(): void
     {
         $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
-        $this->heads()->recordPending($this->queued(), $this->at('10:01'));
+        $this->heads()->recordPending($this->queued(), $this->at('10:01'), 1);
         $this->heads()->lookAgainAt($this->queued(), $this->at('10:05'));
 
         $this->heads()->queue($this->pushed(self::SECOND), $this->at('10:10'));
 
         $queued = $this->queued();
-        self::assertSame([self::SECOND, '10:10', null, 1], [$queued->head, $queued->lookAgainAt->format('H:i'), $queued->pendingSince, $this->rows()]);
+        self::assertSame([self::SECOND, '10:10', null, 0, 1], [$queued->head, $queued->lookAgainAt->format('H:i'), $queued->pendingSince, $queued->runSeenLook, $this->rows()]);
     }
 
     public function testTheSameHeadQueuedAgainKeepsItsTimes(): void
     {
         $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
-        $this->heads()->recordPending($this->queued(), $this->at('10:01'));
+        $this->heads()->recordPending($this->queued(), $this->at('10:01'), 1);
 
         $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:10'));
 
@@ -85,11 +96,36 @@ final class ReviewLaneHeadsTest extends KernelTestCase
     public function testPendingSinceIsWrittenOnlyWhileItIsEmpty(): void
     {
         $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
-        $this->heads()->recordPending($this->queued(), $this->at('10:01'));
+        $this->heads()->recordPending($this->queued(), $this->at('10:01'), 1);
 
-        $this->heads()->recordPending($this->queued(), $this->at('10:30'));
+        $this->heads()->recordPending($this->queued(), $this->at('10:30'), 2);
 
         self::assertSame('10:01', $this->queued()->pendingSince?->format('H:i'));
+    }
+
+    public function testEveryLookThatFoundARunRaisesTheRunSeenLookEvenWithPendingSinceSet(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $this->heads()->recordPending($this->queued(), $this->at('10:01'), 1);
+        $this->heads()->recordPending($this->queued(), $this->at('10:02'), 2);
+        $afterPending = $this->queued()->runSeenLook;
+        $this->heads()->recordFailed($this->queued(), 3);
+        $afterRed = $this->queued()->runSeenLook;
+
+        $this->heads()->recordFinished($this->queued(), $this->at('10:04'), 4);
+
+        self::assertSame([2, 3, 4], [$afterPending, $afterRed, $this->queued()->runSeenLook]);
+    }
+
+    public function testAnOlderLookThatFoundARunNeverLowersTheRunSeenLook(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $this->heads()->recordPending($this->queued(), $this->at('10:01'), 5);
+
+        $this->heads()->recordPending($this->queued(), $this->at('10:02'), 4);
+        $this->heads()->recordFinished($this->queued(), $this->at('10:03'), 3);
+
+        self::assertSame(5, $this->queued()->runSeenLook);
     }
 
     public function testATurnThatReadAReplacedHeadLeavesTheNewerHeadsTimesAlone(): void
@@ -98,7 +134,7 @@ final class ReviewLaneHeadsTest extends KernelTestCase
         $read = $this->queued();
         $this->heads()->queue($this->pushed(self::SECOND), $this->at('10:10'));
 
-        $this->heads()->recordPending($read, $this->at('10:11'));
+        $this->heads()->recordPending($read, $this->at('10:11'), 1);
         $this->heads()->lookAgainAt($read, $this->at('10:12'));
 
         $queued = $this->queued();
@@ -112,7 +148,7 @@ final class ReviewLaneHeadsTest extends KernelTestCase
         $this->heads()->queue($this->pushed(self::SECOND), $this->at('10:00'));
         $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:01'));
 
-        $this->heads()->recordPending($read, $this->at('10:02'));
+        $this->heads()->recordPending($read, $this->at('10:02'), 1);
         $this->heads()->lookAgainAt($read, $this->at('10:03'));
         $taken = $this->heads()->takeForReview($read);
 
@@ -126,7 +162,7 @@ final class ReviewLaneHeadsTest extends KernelTestCase
         $this->heads()->queue($this->pushed(self::SECOND), $this->at('10:00'));
         $read = $this->queued();
 
-        $this->heads()->recordPending($read, $this->at('10:02'));
+        $this->heads()->recordPending($read, $this->at('10:02'), 1);
         $this->heads()->lookAgainAt($read, $this->at('10:03'));
 
         $queued = $this->queued();

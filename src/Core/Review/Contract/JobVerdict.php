@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Contract;
 
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\Provider;
 use RuntimeException;
 use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
@@ -24,6 +25,8 @@ final readonly class JobVerdict
         // Empty when the CLI reported none, so the vendor can leave the call unsettled instead of settling zero.
         public array $usage,
         public ?Account $account,
+        // Whether the answer's typed citations name a line the diff it was given adds or removes, the proof of a job whose CLI has no tool that reads a file; false when nothing shows it, so a caller that leaves it out proves nothing.
+        public bool $citedAChangedLine = false,
     ) {
     }
 
@@ -33,5 +36,19 @@ final readonly class JobVerdict
     public function verdict(): Verdict
     {
         return $this->answer instanceof Verdict ? $this->answer : throw $this->answer;
+    }
+
+    // By the provider that answered, because each kind of job shows another proof that it read the change: a Claude Code job's CLI reads files and its events show it, a Codex job has no file tool and gets the diff in its prompt, so only its citation of a line that diff adds shows it.
+    public function counted(Verdict $verdict, Provider $provider): Verdict
+    {
+        if (!$verdict->mayCountAsApproval()) {
+            return $verdict;
+        }
+
+        if (Provider::Codex === $provider) {
+            return $this->citedAChangedLine ? $verdict->provedBy(ApprovalProof::ChangeCited) : Verdict::uncitedApproval();
+        }
+
+        return $this->readTheCheckout ? $verdict->provedBy(ApprovalProof::CheckoutRead) : Verdict::unreadApproval();
     }
 }
