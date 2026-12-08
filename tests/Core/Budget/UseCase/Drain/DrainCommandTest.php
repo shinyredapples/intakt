@@ -16,6 +16,8 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[CoversClass(DrainCommand::class)]
 #[UsesClass(DeployDrain::class)]
@@ -47,9 +49,10 @@ final class DrainCommandTest extends TestCase
     public function testTheCommandRunsOnlyOnceNothingRunsAndTheDeploysDrainEndsAfterIt(): void
     {
         $order = [];
+        $drain = $this->drainOf(7);
         $controls = $this->createMock(OwnerControls::class);
-        $controls->method('drainForDeploy')->willReturn($this->drainOf(7));
-        $controls->expects(self::once())->method('endDeploy')->with($this->drainOf(7))->willReturnCallback(static function () use (&$order): void {
+        $controls->method('drainForDeploy')->willReturn($drain);
+        $controls->expects(self::once())->method('endDeploy')->with($drain)->willReturnCallback(static function () use (&$order): void {
             $order[] = 'ended';
         });
         $builds = self::createStub(ActiveBuilds::class);
@@ -95,7 +98,7 @@ final class DrainCommandTest extends TestCase
     public function testACommandWhoseDrainEndedWhileItWaitedRunsNothing(): void
     {
         $controls = self::createStub(OwnerControls::class);
-        $controls->method('drainForDeploy')->willReturn(new DeployDrain(1, new DateTimeImmutable('2026-12-08T10:00:05Z')));
+        $controls->method('drainForDeploy')->willReturn($this->drainOf(1, '2026-12-08T10:00:05Z'));
         $builds = self::createStub(ActiveBuilds::class);
         $builds->method('count')->willReturnOnConsecutiveCalls(1, 0);
         $marker = $this->marker();
@@ -111,13 +114,27 @@ final class DrainCommandTest extends TestCase
     public function testACommandRunningPastTheTimeLeftOfItsDrainIsStopped(): void
     {
         $controls = self::createStub(OwnerControls::class);
-        $controls->method('drainForDeploy')->willReturn(new DeployDrain(1, new DateTimeImmutable('2026-12-08T10:00:01Z')));
+        $controls->method('drainForDeploy')->willReturn($this->drainOf(1, '2026-12-08T10:00:01Z'));
 
         $tester = $this->tester($controls, 0, 0);
         $status = $tester->execute(['--wait' => true, 'program' => [PHP_BINARY, '-r', 'sleep(5);']]);
 
         self::assertSame(Command::FAILURE, $status);
         self::assertStringContainsString('past the time left of its drain (1 s)', $tester->getDisplay());
+    }
+
+    public function testATimedOutCommandStopsTheProcessesItStartedBeforeItsDrainEnds(): void
+    {
+        $controls = self::createStub(OwnerControls::class);
+        $controls->method('drainForDeploy')->willReturn($this->drainOf(1, '2026-12-08T10:00:01Z'));
+        $marker = $this->marker();
+
+        $tester = $this->tester($controls, 0, 0);
+        $status = $tester->execute(['--wait' => true, 'program' => [PHP_BINARY, '-r', 'if (0 === pcntl_fork()) { sleep(2); touch($argv[1]); exit; } sleep(10);', $marker]]);
+        usleep(2_500_000);
+
+        self::assertSame(Command::FAILURE, $status);
+        self::assertFileDoesNotExist($marker);
     }
 
     public function testAReviewStillRunningKeepsTheWaitGoing(): void
@@ -203,9 +220,9 @@ final class DrainCommandTest extends TestCase
         return $tester->execute(['--wait' => true, 'program' => [PHP_BINARY, '-r', 'exit(0);']]);
     }
 
-    private function drainOf(int $position): DeployDrain
+    private function drainOf(int $position, string $until = '2026-12-08T12:00:00Z'): DeployDrain
     {
-        return new DeployDrain($position, new DateTimeImmutable('2026-12-08T12:00:00Z'));
+        return new DeployDrain($position, new DateTimeImmutable($until), new LockFactory(new InMemoryStore())->createLock('deploy'));
     }
 
     private function marker(): string

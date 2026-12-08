@@ -24,11 +24,15 @@ use Override;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\Lock\LockFactory;
+use Throwable;
 
 #[AsAlias(OwnerControls::class)]
 #[AsAlias(CeilingOverrides::class)]
 final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOverrides
 {
+    // Held by one deploy from its drain to its end, so a second deploy is refused while the first one runs.
+    private const string DEPLOY_LOCK = 'intakt.budget.deploy';
+
     public function __construct(
         private EntityManagerInterface $entities,
         private ClockInterface $clock,
@@ -66,34 +70,65 @@ final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOver
         });
     }
 
+    // A deploy's drain whose lock is free belongs to a process that is gone, because the lock is a file lock its processes hold until the last of them ends.
     #[Override]
-    public function undrain(): void
+    public function undrain(): bool
     {
-        $this->endAll(SharedHold::Drain, placedBy: null);
+        return $this->underTheLock(function (): bool {
+            $this->endAll(SharedHold::Drain);
+            if ([] === $this->standing(SharedHold::Drain, PlacedBy::Deploy)) {
+                return false;
+            }
+
+            $running = $this->locks->createLock(self::DEPLOY_LOCK, null);
+            if (!$running->acquire()) {
+                return true;
+            }
+
+            try {
+                $this->endAll(SharedHold::Drain, PlacedBy::Deploy);
+            } finally {
+                $running->release();
+            }
+
+            return false;
+        });
     }
 
     // Under the lock a reviewer's start takes, so a reviewer admitted before this row is already running once the lock is free again; the end is counted from inside the lock, so a wait for it spends none of the drain's lifetime.
     #[Override]
     public function drainForDeploy(int $seconds): ?DeployDrain
     {
-        return $this->underTheLock(function () use ($seconds): ?DeployDrain {
-            if ([] !== $this->standing(SharedHold::Drain, PlacedBy::Deploy)) {
-                return null;
-            }
+        $running = $this->locks->createLock(self::DEPLOY_LOCK, null);
+        if (!$running->acquire()) {
+            return null;
+        }
 
-            $until = $this->clock->now()->modify(sprintf('+%d seconds', $seconds));
+        try {
+            return $this->underTheLock(function () use ($seconds, $running): DeployDrain {
+                $this->endAll(SharedHold::Drain, PlacedBy::Deploy);
+                $until = $this->clock->now()->modify(sprintf('+%d seconds', $seconds));
 
-            return new DeployDrain($this->place(SharedHold::Drain, $until, PlacedBy::Deploy), $until);
-        });
+                return new DeployDrain($this->place(SharedHold::Drain, $until, PlacedBy::Deploy), $until, $running);
+            });
+        } catch (Throwable $failure) {
+            $running->release();
+
+            throw $failure;
+        }
     }
 
     #[Override]
     public function endDeploy(DeployDrain $drain): void
     {
-        $record = $this->entities->find(OwnerHoldRecord::class, $drain->position);
-        if ($record instanceof OwnerHoldRecord && !$record->endedAt instanceof DateTimeImmutable) {
-            $record->end($this->clock->now());
-            $this->entities->flush();
+        try {
+            $record = $this->entities->find(OwnerHoldRecord::class, $drain->position);
+            if ($record instanceof OwnerHoldRecord && !$record->endedAt instanceof DateTimeImmutable) {
+                $record->end($this->clock->now());
+                $this->entities->flush();
+            }
+        } finally {
+            $drain->running->release();
         }
     }
 

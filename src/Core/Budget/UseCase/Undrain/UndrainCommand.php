@@ -19,7 +19,12 @@ final readonly class UndrainCommand
 
     public function __invoke(SymfonyStyle $io): int
     {
-        $this->controls->undrain();
+        if ($this->controls->undrain()) {
+            $io->warning('A deploy still runs under its own drain, so no new build starts until that deploy ends.');
+
+            return Command::SUCCESS;
+        }
+
         $io->success('Undrained: new work may start again.');
 
         return Command::SUCCESS;

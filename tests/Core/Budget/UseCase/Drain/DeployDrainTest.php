@@ -46,7 +46,7 @@ final class DeployDrainTest extends KernelTestCase
         $controls = $this->controls();
         $builds = self::createStub(ActiveBuilds::class);
         $builds->method('count')->willReturnCallback(static function () use ($controls): int {
-            $controls->undrain();
+            self::assertTrue($controls->undrain());
             self::assertTrue($controls->drain());
 
             return 0;
@@ -56,6 +56,32 @@ final class DeployDrainTest extends KernelTestCase
 
         self::assertSame(Command::SUCCESS, $status);
         self::assertNotNull($controls->drainedSince());
+    }
+
+    public function testAnUndrainWhileTheDeployRunsKeepsItsDrainSoASecondDeployRunsNothing(): void
+    {
+        $guard = self::getContainer()->get(StartGuard::class);
+        self::assertInstanceOf(StartGuard::class, $guard);
+        $second = null;
+        $kept = null;
+        $roundsAfterUndrain = null;
+        $builds = self::createStub(ActiveBuilds::class);
+        $builds->method('count')->willReturnCallback(function () use ($guard, &$second, &$kept, &$roundsAfterUndrain): int {
+            if (null === $second) {
+                $kept = $this->controls()->undrain();
+                $roundsAfterUndrain = $guard->decideRound()->admits();
+                $second = $this->deploy(self::createStub(ActiveBuilds::class), self::createStub(ActiveReviews::class));
+            }
+
+            return 0;
+        });
+
+        $status = $this->deploy($builds, self::createStub(ActiveReviews::class));
+
+        self::assertSame(Command::SUCCESS, $status);
+        self::assertTrue($kept);
+        self::assertFalse($roundsAfterUndrain);
+        self::assertSame(Command::FAILURE, $second);
     }
 
     protected function setUp(): void

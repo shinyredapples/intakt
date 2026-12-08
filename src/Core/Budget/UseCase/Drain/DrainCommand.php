@@ -68,7 +68,7 @@ final readonly class DrainCommand
     {
         $deploy = $this->controls->drainForDeploy(self::WAIT_SECONDS + self::PROGRAM_SECONDS);
         if (!$deploy instanceof DeployDrain) {
-            $io->error('Another deploy still waits or runs under its own drain, so the command did not run. intakt:undrain ends that drain.');
+            $io->error('Another deploy still waits or runs, so the command did not run.');
 
             return Command::FAILURE;
         }
@@ -99,12 +99,25 @@ final readonly class DrainCommand
             return Command::FAILURE;
         }
 
+        $process = new Process(['setsid', '--wait', ...$program])->setTimeout($left);
+        $process->start(static fn (string $type, string $output) => $io->write($output));
+        $group = $process->getPid();
+
         try {
-            return new Process($program)->setTimeout($left)->run(static fn (string $type, string $output) => $io->write($output));
+            return $process->wait();
         } catch (ProcessTimedOutException) {
+            $this->stopGroup($group);
             $io->error(sprintf('The command ran past the time left of its drain (%d s) and was stopped.', $left));
 
             return Command::FAILURE;
+        }
+    }
+
+    // The whole group, because a process the command started outlives the command's own stop and would go on deploying once the drain is released.
+    private function stopGroup(?int $group): void
+    {
+        if (null !== $group) {
+            posix_kill(-$group, SIGKILL);
         }
     }
 

@@ -75,7 +75,7 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
 
         self::assertSame([SharedHold::Drain], $this->holds->sharedInEffect());
         self::assertEquals($since, $this->controls->drainedSince());
-        $this->controls->undrain();
+        self::assertFalse($this->controls->undrain());
         self::assertSame([], $this->holds->sharedInEffect());
         self::assertNull($this->controls->drainedSince());
     }
@@ -183,6 +183,16 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
         self::assertNull($this->controls->of($this->claude('main'), UsageWindow::FiveHour));
     }
 
+    public function testAReplayOfAnEarlierMomentKeepsTheBudgetBackOffAnOverridePlacedAfterItLifted(): void
+    {
+        $this->holds->hold(SharedHold::BudgetBackOff, $this->later('+4 hours'));
+        $this->clock->sleep(3600);
+        $this->controls->overrideCeiling(new CeilingOverride($this->claude('main'), UsageWindow::FiveHour, 95.0, $this->later('+1 hour')));
+        $this->setUpOn(new MockClock('2026-12-08 08:00:00 UTC'));
+
+        self::assertSame([SharedHold::BudgetBackOff], $this->holds->sharedInEffect());
+    }
+
     public function testAReplayMeetsTheOverrideItsMomentFollowsWhileANewerOneWaitsAhead(): void
     {
         $this->controls->overrideCeiling(new CeilingOverride($this->claude('main'), UsageWindow::FiveHour, 95.0, $this->later('+3 hours')));
@@ -216,7 +226,7 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
         self::assertTrue($this->controls->drain());
         $deploy = $this->controls->drainForDeploy(7200);
         self::assertInstanceOf(DeployDrain::class, $deploy);
-        $this->controls->undrain();
+        self::assertTrue($this->controls->undrain());
         self::assertTrue($this->controls->drain());
         $this->controls->endDeploy($deploy);
 
@@ -244,12 +254,44 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
 
     public function testUndrainEndsTheDrainOfADeployWhoseProcessWasReplaced(): void
     {
-        self::assertInstanceOf(DeployDrain::class, $this->controls->drainForDeploy(7200));
-        $this->controls->undrain();
+        $this->replacedDeploy();
 
+        self::assertFalse($this->controls->undrain());
         self::assertFalse($this->holds->closesRounds());
         self::assertSame([], $this->holds->sharedInEffect());
         self::assertInstanceOf(DeployDrain::class, $this->controls->drainForDeploy(7200));
+    }
+
+    public function testUndrainKeepsTheDrainOfADeployStillRunning(): void
+    {
+        self::assertTrue($this->controls->drain());
+        $deploy = $this->controls->drainForDeploy(7200);
+        self::assertInstanceOf(DeployDrain::class, $deploy);
+
+        self::assertTrue($this->controls->undrain());
+        self::assertTrue($this->holds->closesRounds());
+        self::assertNull($this->controls->drainForDeploy(7200));
+        self::assertTrue($this->controls->drain());
+    }
+
+    public function testANewDeployReplacesTheDrainOfADeployWhoseProcessWasReplaced(): void
+    {
+        $this->replacedDeploy();
+        $deploy = $this->controls->drainForDeploy(7200);
+        self::assertInstanceOf(DeployDrain::class, $deploy);
+        $this->controls->endDeploy($deploy);
+
+        self::assertFalse($this->holds->closesRounds());
+        self::assertSame([], $this->holds->sharedInEffect());
+    }
+
+    public function testEndingADeployReleasesItsLock(): void
+    {
+        $deploy = $this->controls->drainForDeploy(7200);
+        self::assertInstanceOf(DeployDrain::class, $deploy);
+        $this->controls->endDeploy($deploy);
+
+        self::assertFalse($deploy->running->isAcquired());
     }
 
     public function testADeploysDrainIsNotTheOwnersSoTheirDrainStillStarts(): void
@@ -328,6 +370,15 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
     {
         $this->controls = new DoctrineOwnerControls($this->entities, $clock, new LockFactory(new InMemoryStore()));
         $this->holds = new DoctrineHolds($this->entities, $clock);
+    }
+
+    // Its lock released and its row left standing, as when the deploy's command replaced the process that placed the drain.
+    private function replacedDeploy(): void
+    {
+        $deploy = $this->controls->drainForDeploy(7200);
+        self::assertInstanceOf(DeployDrain::class, $deploy);
+        $deploy->running->release();
+        self::assertTrue($this->holds->closesRounds());
     }
 
     private function drainRows(): int

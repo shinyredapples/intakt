@@ -7,7 +7,9 @@ namespace Intakt\Tests\Application;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\CeilingOverrides;
+use Intakt\Core\Budget\Contract\DeployDrain;
 use Intakt\Core\Budget\Contract\Holds;
+use Intakt\Core\Budget\Contract\OwnerControls;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\UseCase\Drain\DrainCommand;
@@ -31,6 +33,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 #[CoversClass(DrainCommand::class)]
 #[CoversClass(OverrideCeilingCommand::class)]
 #[UsesClass(SharedHold::class)]
+#[UsesClass(DeployDrain::class)]
 final class OwnerControlsTest extends KernelTestCase
 {
     public function testPauseHoldsNewWorkAndResumeEndsIt(): void
@@ -57,6 +60,21 @@ final class OwnerControlsTest extends KernelTestCase
 
         self::assertSame(4, $status);
         self::assertSame([], $this->standing());
+    }
+
+    public function testUndrainWhileADeployRunsSaysItsDrainStays(): void
+    {
+        $controls = self::getContainer()->get(OwnerControls::class);
+        self::assertInstanceOf(OwnerControls::class, $controls);
+        $deploy = $controls->drainForDeploy(60);
+        self::assertInstanceOf(DeployDrain::class, $deploy);
+        $application = new Application(self::$kernel ?? self::bootKernel());
+        $undrain = new CommandTester($application->find('intakt:undrain'));
+
+        self::assertSame(Command::SUCCESS, $undrain->execute([]));
+        self::assertStringContainsString('A deploy still runs under its own drain', $undrain->getDisplay());
+        self::assertSame([SharedHold::Drain], $this->standing());
+        $controls->endDeploy($deploy);
     }
 
     public function testAPauseWithAnExpiryInThePastIsRefused(): void

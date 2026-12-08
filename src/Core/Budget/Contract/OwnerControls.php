@@ -19,10 +19,11 @@ interface OwnerControls
     #[NoDiscard]
     public function drain(): bool;
 
-    // Ends every drain, a deploy's too, because a deploy that replaced the process waiting under its drain never ends that drain itself.
-    public function undrain(): void;
+    // Ends the owner's drain and the drain of a deploy whose process was replaced, because that deploy never ends its drain itself; true when a running deploy's drain stays, because new work during its image swap would start on the install it replaces.
+    #[NoDiscard]
+    public function undrain(): bool;
 
-    // A drain of its own that also closes review admission, so the deploy ends only its own drain and no reviewer starts while it waits; it ends by itself the given number of seconds after it was placed, because the deploy may replace the process that placed it. Null while another deploy's drain stands, because two deploys at once would replace the same install.
+    // A drain of its own that also closes review admission, so the deploy ends only its own drain and no reviewer starts while it waits; it ends by itself the given number of seconds after it was placed, because the deploy may replace the process that placed it. Null while another deploy runs, because two deploys at once would replace the same install; the drain of a deploy whose process was replaced gives way to the new one.
     #[NoDiscard]
     public function drainForDeploy(int $seconds): ?DeployDrain;
 
