@@ -251,7 +251,7 @@ For each class it answers the class the name reflects to, so a class alias outsi
 
 Only a class an attribute import loaded counts as declaring its routes. A run of its own before the attribute run answers those classes: `debug:router --help` with the hook `RegistrationGate::READ_IMPORTS` loads the routes once, in the hook, so a PHP route file may declare a function or class.
 
-The hook boots the kernel untouched. When the router (Symfony's own or the routing component's `Router`) holds no collection yet, it then wraps each `AttributeClassLoader` of every `LoaderResolver` behind the container's public `routing.loader` service and the router's loader, also the one inside each `AttributeFileLoader` and `AttributeDirectoryLoader`, and loads the routes. Each wrapped load records its route names, its route objects (held until the end) and its class, from the `ReflectionClassResource` Symfony's loader adds.
+The hook boots the kernel untouched. When the router (Symfony's own or the routing component's `Router`) holds no collection yet, it then wraps each `AttributeClassLoader` of every `LoaderResolver` behind the container's public `routing.loader` service and the router's loader, also the one inside each `AttributeFileLoader` and `AttributeDirectoryLoader`, and loads the routes. Each wrapped load records its route names, its route objects (held until the end) and its class, from the `ReflectionClassResource` Symfony's loader adds. Every other loader of those resolvers whose class is outside the `Symfony\` namespace is wrapped too, and each of its loads that returns a `RouteCollection` records its route names and objects but no class: such a loader may make its own `AttributeClassLoader` and return the routes with only a `FileResource`, so a config route that replaces one of them is refused as below.
 
 The imported classes are then those the wrapped loads recorded. An attribute import that reaches no wrapped `AttributeClassLoader` (a loader that makes its own) records nothing, so its routes count as configured and the gate refuses them: it fails closed. Because a config route could replace such a route under a name no wrapped load recorded, the hook also answers each class whose `ReflectionClassResource` the final collection holds but no wrapped load recorded, and the gate refuses each with `Routes of <class> were loaded past the attribute loaders the gate watches, so a config route that replaces one of them cannot be told apart: import the class with the "attribute" type.`
 
@@ -261,7 +261,7 @@ A final route under a recorded name whose object is none of the recorded ones, a
 Route "x" replaces an attribute route of the same name: a route registered in config may not replace one an attribute import loaded, whatever it repeats or changes. Remove the route from config, or give it a name of its own and declare #[Route] on its controller method.
 ```
 
-When boot already loaded a collection, or the router is not Symfony's `Router` of the `DependencyInjection` namespace, nothing is wrapped: the imported classes come from the collection's `ReflectionClassResource`s and no replacement is answered.
+When boot already loaded a collection, or the router is no routing component's `Router` (Symfony's own extends it), nothing is wrapped: the imported classes come from the collection's `ReflectionClassResource`s and no replacement is answered.
 
 A class that is not among them, such as an abstract one, is answered with no routes, so a config route that copies an attribute nobody imports is a finding.
 
@@ -308,7 +308,7 @@ These fail the gate:
 - a service run that fails, such as a factory that throws, named by the error's class alone: never by a message, which may hold a password, and never by the service ID, which the console resolved from the route's controller, or answers no class for each service, or a service list without a `kernel` class while a route names a class or service;
 - an attribute run that fails, named by its exit code alone (nothing the console printed in that run is repeated, as the change's code may write a configuration value to the error output) or names no kernel class, or one that writes no `classes` list or no `routes` object;
 - a route name or controller that is no UTF-8, because the console prints no JSON then;
-- a run that answers the imported classes without an `unnamed` or a `replaced` list.
+- a run that answers the imported classes without an `unnamed`, a `replaced` or an `unobserved` list.
 
 Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`):
 
@@ -320,8 +320,8 @@ Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fix
 - rejected: a copy of an attribute that no import, another environment's import, an import that leaves the class out or an import of only the file's first class loads, and an abstract application class;
 - rejected: a config route whose path is the raw text of an attribute path with a parameter, also one the router cannot resolve;
 - rejected without repeating a parameter's value: a resolved path, method or class name;
-- rejected as a replacement: a YAML or PHP config route under an attribute route's name that changes only a default, one that repeats the attribute exactly, one with a vendor controller, and one at the attribute's bare path that replaces a route of a `prefix` import; rejected as configured: the routes of an import whose own loader makes its `AttributeClassLoader`;
-- passing: a second import of the same class by file or by class, also after a config route of the same name that it replaces;
+- rejected as a replacement: a YAML or PHP config route under an attribute route's name that changes only a default, one that repeats the attribute exactly, one with a vendor controller, one at the attribute's bare path that replaces a route of a `prefix` import, and one with a vendor controller that replaces a route a loader outside Symfony returned with only a `FileResource`; rejected as configured: the routes of an import whose own loader makes its `AttributeClassLoader`;
+- passing: a second import of the same class by file or by class, also after a config route of the same name that it replaces, and a vendor route of a loader outside Symfony that no config route replaces;
 - passing: attribute routes only, a numeric attribute route name `123`, an attribute path with a parameter or `%%`, a vendor controller in config, also from an unlisted `container.excluded` service, and one that the factory of a service declared with an application class returns;
 - passing: attributes imported by service, class, folder, symlink, PSR-4, config file and environment, and a vendor controller from the factory of a service declared with an abstract application class;
 - passing: a function that shares no name, and a PHP route file that declares a function or a class, also imported for one environment;
