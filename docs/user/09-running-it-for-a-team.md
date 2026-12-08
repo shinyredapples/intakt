@@ -92,17 +92,11 @@ A runbook moves a project from an earlier build loop to Intakt, and back. It nee
 
 ## Pausing for the evening
 
-Your team leaves at six, and nobody should come back to a pile of new builds. You pause Intakt until the morning, and resume early if plans change.
-
-1. Pause until a time in UTC, or for a span: `php bin/console intakt:pause "tomorrow 08:00"`.
-2. Read the answer: it names the end. Free build slots stay empty and new reviews wait, while approved pull requests still merge.
-3. To start again before then: `php bin/console intakt:resume`.
-
-The pause ends by itself at the time you gave. The [reference](../reference/user-manual.md#pausing-and-resuming) has the details.
+`intakt:pause "tomorrow 08:00"` (UTC) holds new builds and reviews until then, while approved work merges; `intakt:resume` ends it early ([details](../reference/user-manual.md#pausing-and-resuming)).
 
 ## What comes next
 
-Reviewing and posting on GitHub are planned, and so is Intakt building tasks itself. Part of the build lane is in place: Intakt saves where each task stands, so a restart does not lose it, and gives each free build slot its next task. A pause or a drain stops new slot assignments; a slot already occupied stays occupied until its build ends. Nothing runs a build yet. [The plan](../plan.md) shows the order.
+Reviewing and posting on GitHub are planned, and so is Intakt building tasks itself. Part of the build lane is in place: Intakt saves where each task stands across restarts and gives each free build slot its next task. Nothing runs a build yet. [The plan](../plan.md) shows the order.
 
 ## The end of the day
 
