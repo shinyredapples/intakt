@@ -410,7 +410,7 @@ So the head leaves the queue only when its round commits, and a start that commi
 
 The take refuses with `Domain\AdmittedHeadTakenOutsideRoundTransaction`, deleting nothing, unless DBAL counts a transaction and the driver's own connection is PDO and confirms one (`PDO::inTransaction()`): a delete in autocommit would remove the head although its round start fails.
 
-The delete uses the guard of the choice (one home, `eligibility()`): the same id, not handed over, the CI the head was chosen on, and the due time the choice wrote. An admission whose entry a push replaced, a hand-over holds, a newer look found red, or a later turn chose again deletes nothing and returns false, and the caller must not start the round.
+The delete uses the guard of the choice and the review-cycle hand-over (one home, `eligibility()`): the same id, not handed over, the CI the head was chosen on, and the due time the choice wrote. An admission whose entry a push replaced, a hand-over holds, a newer look found red, or a later turn chose again deletes nothing and returns false, and the caller must not start the round.
 
 Then, in one transaction, the pending heads that were not chosen are postponed, all or none, so a pending backup that fills a slot is never postponed.
 
@@ -430,7 +430,7 @@ Built in issue #4590 (part 2 of #4427). A round runs at most the configured revi
 
 Under the lane lock, before `chooseAllForReview()`, `UseCase\AdmitToReviewLane\ReviewCycles::withCyclesLeft()` asks `Review/Contract/ChangeRequests::completedCycles(project, change)` for every chosen head and backup. The count is the change's, over every head it pushed ([Review flow](review-flow.md#a-published-verdict)). A change at or past the limit has run out: its head is handed over instead of starting another cycle.
 
-The hand-over (`ReviewLaneHeads::handOverInsteadOfChoosing()`) sets `handed_over_at` under the guards of a choice: the same id and `look_again_at` the turn read, not handed over, and the CI it was chosen on. In the same transaction (`atomically()`) it appends `review_cycles_handed_over` (project, change, head, `cause` `review_cycles`, `cycles`; [Ledger](ledger.md)).
+The hand-over (`ReviewLaneHeads::handOverInsteadOfChoosing()`) sets `handed_over_at` under the guards of a choice (the shared `eligibility()`): the same id and `look_again_at` the turn read, not handed over, and the CI it was chosen on. In the same transaction (`atomically()`) it appends `review_cycles_handed_over` (project, change, head, `cause` `review_cycles`, `cycles`; [Ledger](ledger.md)).
 
 A head out of cycles leaves the choice whether or not its hand-over happened, so no turn starts a cycle past the limit: `ReviewLaneChoice::without()` keeps the number of slots, so the next backup fills the slot, and the head is not postponed as a pending one. A replaced head fails the guard and records nothing; a record the ledger refuses is logged and rolls the hand-over back, so the next turn tries again.
 
