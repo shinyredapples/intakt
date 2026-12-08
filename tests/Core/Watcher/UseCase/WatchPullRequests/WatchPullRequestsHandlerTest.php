@@ -31,6 +31,7 @@ use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\AdmitToReviewLane;
+use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\ReviewCycles;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
@@ -49,6 +50,7 @@ use Intakt\Core\Review\Contract\BootAt;
 use Intakt\Core\Review\Contract\BootHarness;
 use Intakt\Core\Review\Contract\BootHarnessAtMain;
 use Intakt\Core\Review\Contract\BootOutcome;
+use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
@@ -202,6 +204,7 @@ use Symfony\Component\Messenger\Exception\HandlerFailedException;
 #[UsesClass(ReviewLaneHeads::class)]
 #[UsesClass(ReviewLaneHead::class)]
 #[UsesClass(AdmitToReviewLane::class)]
+#[UsesClass(ReviewCycles::class)]
 #[UsesClass(LookAtQueuedHead::class)]
 #[UsesClass(ReviewAdmission::class)]
 #[UsesClass(ReviewLaneChoice::class)]
@@ -2075,7 +2078,9 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $look = new LookAtQueuedHead($this->checks, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger));
 
-        return new AdmitToReviewLane($look, $this->reviewLaneHeads(), new ReviewAdmission(), self::getContainer()->get(LockFactory::class), $this->clock)(1);
+        $cycles = new ReviewCycles(self::createStub(ChangeRequests::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger, 3);
+
+        return new AdmitToReviewLane($look, $this->reviewLaneHeads(), new ReviewAdmission(), $cycles, self::getContainer()->get(LockFactory::class), $this->clock)(1);
     }
 
     private function queuedInTheReviewLane(string $change): ReviewLaneHead

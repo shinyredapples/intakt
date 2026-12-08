@@ -7,9 +7,11 @@ namespace Intakt\Tests\Core\Lanes\UseCase\ReturnHandedOverHead;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\PushedHead;
+use Intakt\Core\Lanes\Domain\ReviewCycleLimit;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\ReturnHandedOverHead\HandedOverHeadsCommand;
+use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -29,11 +31,14 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 #[CoversClass(ReviewLaneHeads::class)]
 #[UsesClass(ReviewLaneHead::class)]
 #[UsesClass(PushedHead::class)]
+#[UsesClass(ReviewCycleLimit::class)]
 final class HandedOverHeadsCommandTest extends KernelTestCase
 {
     private const string HANDED_OVER = 'https://github.com/acme/widgets/pull/7';
     private const string QUEUED = 'https://github.com/acme/widgets/pull/8';
+    private const int CYCLE_LIMIT = 3;
 
+    private int $completedCycles = 0;
     private MockClock $clock;
     private BufferedOutput $output;
 
@@ -82,6 +87,29 @@ final class HandedOverHeadsCommandTest extends KernelTestCase
         self::assertNotNull($this->heads()->queued('alpha', new ChangeId(self::HANDED_OVER))?->handedOverAt);
     }
 
+    #[TestWith([self::CYCLE_LIMIT], 'at the limit')]
+    #[TestWith([self::CYCLE_LIMIT + 1], 'past the limit')]
+    public function testAHeadWhoseChangeRanOutOfReviewCyclesIsNotPutBack(int $cycles): void
+    {
+        $this->completedCycles = $cycles;
+
+        $exit = $this->command('alpha', self::HANDED_OVER);
+
+        self::assertSame(Command::FAILURE, $exit);
+        self::assertStringContainsString(sprintf('completed %d review cycles (limit 3)', $cycles), $this->output->fetch());
+        self::assertNotNull($this->heads()->queued('alpha', new ChangeId(self::HANDED_OVER))?->handedOverAt);
+    }
+
+    public function testAHeadWhoseChangeHasOneReviewCycleLeftIsPutBack(): void
+    {
+        $this->completedCycles = self::CYCLE_LIMIT - 1;
+
+        $exit = $this->command('alpha', self::HANDED_OVER);
+
+        self::assertSame(Command::SUCCESS, $exit);
+        self::assertNull($this->heads()->queued('alpha', new ChangeId(self::HANDED_OVER))?->handedOverAt);
+    }
+
     #[TestWith(['alpha', null], 'no change')]
     #[TestWith(['alpha', '  '], 'a blank change')]
     public function testAProjectWithoutAChangePutsNothingBack(string $project, ?string $change): void
@@ -114,7 +142,9 @@ final class HandedOverHeadsCommandTest extends KernelTestCase
 
     private function command(?string $project = null, ?string $change = null): int
     {
-        $command = new HandedOverHeadsCommand($this->heads(), $this->clock);
+        $requests = self::createStub(ChangeRequests::class);
+        $requests->method('completedCycles')->willReturn($this->completedCycles);
+        $command = new HandedOverHeadsCommand($this->heads(), $requests, $this->clock, self::CYCLE_LIMIT);
 
         return $command(new SymfonyStyle(new ArrayInput([]), $this->output), $project, $change);
     }
