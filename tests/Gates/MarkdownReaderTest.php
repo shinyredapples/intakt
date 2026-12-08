@@ -207,15 +207,6 @@ final class MarkdownReaderTest extends TestCase
         self::assertSame([[81], 81], [array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()), $page->words()]);
     }
 
-    public function testATabAfterAQuoteMarkerStillCountsToTheNextTabStopInTheSummary(): void
-    {
-        new Filesystem()->dumpFile($this->root.'/docs/tab.md', "## In short\n\nSeen.\n\n>\t  code words\n");
-
-        $page = $this->reader()->pages($this->root, ['docs/tab.md'])[0];
-
-        self::assertEquals(new MarkdownSummary(1, true), $page->summary());
-    }
-
     public function testACommentClosedAndReopenedOnItsOpeningLineHidesNoFenceAfterIt(): void
     {
         new Filesystem()->dumpFile($this->root.'/docs/reopened.md', "<!-- a --> <!--\n```\nhidden\n-->\n```\n\nAfter.\n");

@@ -14,7 +14,7 @@ final readonly class MarkdownSetextHeadings
     /** @var array<int, int> */
     private array $levels;
 
-    // Because a "===" or "---" right under a paragraph makes it a heading only in the quote or list item that holds the paragraph, each paragraph remembers its containers and the underline is read inside them.
+    // Because a "===" or "---" under a paragraph makes it a heading only in the quote or list item that holds the paragraph, the underline is read inside the paragraph's containers.
     /**
      * @param list<string>                 $lines
      * @param array<int, MarkdownLineKind> $kinds
@@ -62,7 +62,7 @@ final readonly class MarkdownSetextHeadings
 
         [$kept, $content] = new MarkdownContainers()->kept($this->lines[$index], $open);
 
-        // An underline that leaves a quote or an item of its paragraph is lazy text or a thematic break, so only one inside all of them counts.
+        // An underline outside a quote or an item of its paragraph is lazy text or a thematic break, so it makes no heading.
         if (count($kept) !== count($open) || 1 !== preg_match(self::UNDERLINE, $content, $underline)) {
             return null;
         }
