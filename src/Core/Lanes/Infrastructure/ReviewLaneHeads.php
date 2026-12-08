@@ -309,7 +309,7 @@ final readonly class ReviewLaneHeads
         return $this->whileAsLooked($looked, 'look_again_at', $looked->head->lookAgainAt->modify('-1 second'));
     }
 
-    // The guards of a choice: the entry the turn read (its id and due time), not handed over, and its CI as the turn looked at it.
+    // One guard for choosing and handing over, because both must refuse a head a push replaced, another turn handed over or a newer look marked since the turn read it.
     private function whileAsLooked(LookedHead $looked, string $column, DateTimeImmutable $value): bool
     {
         $head = $looked->head;

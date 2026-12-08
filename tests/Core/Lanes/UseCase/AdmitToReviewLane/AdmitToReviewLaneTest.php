@@ -70,7 +70,9 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
     private MockClock $clock;
     private ChangeRequests $requests;
-    private Ledger $ledger;
+    private InMemoryLedger $ledger;
+    // Kept apart from the in-memory ledger, because one test records into the install's own.
+    private Ledger $recordsTo;
 
     public function testAHeadWhoseCiFinishedIsChosenBeforeAnOlderHeadWhoseCiIsPendingAndStaysQueued(): void
     {
@@ -329,7 +331,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->queue('spent');
         $this->cyclesCompleted(['spent' => self::CYCLE_LIMIT]);
         $ledger = self::getContainer()->get(Ledger::class);
-        $this->ledger = $ledger;
+        $this->recordsTo = $ledger;
         $this->clock->sleep(5);
 
         $taken = $this->admit(['spent' => self::GREEN], 1);
@@ -401,12 +403,12 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     {
         $this->queue('spent');
         $this->cyclesCompleted(['spent' => self::CYCLE_LIMIT]);
-        $this->ledger = new InMemoryLedger(0);
+        $this->recordInMemory(0);
 
         $taken = $this->admit(['spent' => self::GREEN], 1);
 
         self::assertSame([[], null, ['spent']], [$taken, $this->queued('spent')->handedOverAt, $this->projectsOf($this->heads()->due($this->clock->now()))]);
-        $this->ledger = new InMemoryLedger();
+        $this->recordInMemory(PHP_INT_MAX);
         $this->clock->sleep(60);
         self::assertSame([[], '10:01:00'], [$this->admit(['spent' => self::GREEN], 1), $this->queued('spent')->handedOverAt?->format('H:i:s')]);
     }
@@ -443,8 +445,14 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         EmptyDatabase::in(self::getContainer());
         new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
         $this->clock = new MockClock('2026-12-06 10:00:00 UTC');
-        $this->ledger = new InMemoryLedger();
+        $this->recordInMemory(PHP_INT_MAX);
         $this->cyclesCompleted([]);
+    }
+
+    private function recordInMemory(int $accepted): void
+    {
+        $this->ledger = new InMemoryLedger($accepted);
+        $this->recordsTo = $this->ledger;
     }
 
     /**
@@ -472,14 +480,14 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         return new AdmitToReviewLane($this->lookingThrough($forge), $this->heads(), new ReviewAdmission(), $this->cycles(), self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
     }
 
-    private function cycles(): ReviewCycles
-    {
-        return new ReviewCycles($this->requests, $this->heads(), $this->ledger, new NullLogger(), self::CYCLE_LIMIT);
-    }
-
     private function lookingThrough(HeadChecks $forge): LookAtQueuedHead
     {
         return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), self::createStub(Ledger::class), new NullLogger()));
+    }
+
+    private function cycles(): ReviewCycles
+    {
+        return new ReviewCycles($this->requests, $this->heads(), $this->recordsTo, new NullLogger(), self::CYCLE_LIMIT);
     }
 
     private function queue(string $project): void
