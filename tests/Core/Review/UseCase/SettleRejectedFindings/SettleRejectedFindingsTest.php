@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\SettleRejectedFindings;
 
+use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
+use Intakt\Core\Review\UseCase\DecideRound\RecordRecurringP1s;
+use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Memory\Contract\CodeSnapshot;
 use Intakt\Core\Memory\Contract\MemoryIndex;
 use Intakt\Core\Memory\Contract\ProjectMemoryNeedsEmbeddingModel;
@@ -28,15 +32,11 @@ use Intakt\Core\Review\Infrastructure\CheckedOutFile;
 use Intakt\Core\Review\Infrastructure\SettledCode;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1Handler;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRoundHandler;
-use Intakt\Core\Review\UseCase\JudgeRound\RecordRecurringP1s;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\SettleRejectedFinding;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\SettleRejectedFindingHandler;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1\ScriptedEscalations;
-use Intakt\Tests\Core\Review\UseCase\JudgeRound\ScriptedJudgement;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
@@ -60,7 +60,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(SettleRejectedFinding::class)]
 #[CoversClass(SettleRejectedFindingHandler::class)]
 #[CoversClass(SettledCode::class)]
-#[CoversClass(JudgeRoundHandler::class)]
+#[CoversClass(DecideRoundHandler::class)]
 #[CoversClass(EscalateRecurringP1Handler::class)]
 #[CoversClass(RecordRecurringP1s::class)]
 #[UsesClass(CheckedOutFile::class)]
@@ -159,17 +159,17 @@ final class SettleRejectedFindingsTest extends KernelTestCase
             throw new RuntimeException('Announcing failed.');
         };
         $this->fixture->events->addListener(RoundDecided::class, $fail);
-        $judge = $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Reject, null, 'On purpose.')])));
+        $judge = $this->fixture->judge(new ScriptedDecision(new VerdictStepCall([new DecidedFinding('F1', Mark::Reject, null, 'On purpose.')])));
 
         try {
-            $judge(new JudgeRound($round));
+            $judge(new DecideRound($round));
             self::fail('The failing listener must propagate.');
         } catch (RuntimeException $failure) {
             self::assertSame('Announcing failed.', $failure->getMessage());
         }
 
         $this->fixture->events->removeListener(RoundDecided::class, $fail);
-        $judge(new JudgeRound($round));
+        $judge(new DecideRound($round));
 
         self::assertSame(['On purpose.'], array_column($this->fixture->settlements->messages, 'reason'));
     }
@@ -276,7 +276,7 @@ final class SettleRejectedFindingsTest extends KernelTestCase
 
     private function judgedWith(string $round, DecidedFinding ...$marks): void
     {
-        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall(array_values($marks))))(new JudgeRound($round));
+        $this->fixture->judge(new ScriptedDecision(new VerdictStepCall(array_values($marks))))(new DecideRound($round));
     }
 
     private function hashOf(string $file): string
@@ -317,7 +317,7 @@ final class SettleRejectedFindingsTest extends KernelTestCase
 
     private function judgedWithoutMarks(string $round): void
     {
-        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))(new JudgeRound($round));
+        $this->fixture->judge(new ScriptedDecision(new VerdictStepCall([])))(new DecideRound($round));
     }
 
     /**

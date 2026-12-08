@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Probe;
 
+use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Memory\Contract\CodeSnapshot;
 use Intakt\Core\Memory\Contract\SettledFinding;
 use Intakt\Core\Memory\Contract\SettledMemory;
@@ -28,10 +30,8 @@ use Intakt\Core\Review\Infrastructure\OptionalProjectMemory;
 use Intakt\Core\Review\Infrastructure\ReviewerMemory;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
 use Intakt\Core\Review\Infrastructure\SettledCode;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\SettleRejectedFindingHandler;
-use Intakt\Tests\Core\Review\UseCase\JudgeRound\ScriptedJudgement;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
@@ -72,7 +72,7 @@ final class SettledFindingBriefingTest extends KernelTestCase
         $fixture = new RoundFixture(self::getContainer(), checkoutRoot: $this->checkout);
         $first = $this->roundReporting($fixture, new Finding('A', Severity::P3, self::FILE, 2, null, 'run() catches every Throwable.', FixableBy::Builder, false, null, null));
 
-        $fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Reject, null, 'The worker boundary must survive any failure.')])))(new JudgeRound($first));
+        $fixture->judge(new ScriptedDecision(new VerdictStepCall([new DecidedFinding('F1', Mark::Reject, null, 'The worker boundary must survive any failure.')])))(new DecideRound($first));
         foreach ($fixture->settlements->messages as $settle) {
             self::getContainer()->get(SettleRejectedFindingHandler::class)($settle);
         }

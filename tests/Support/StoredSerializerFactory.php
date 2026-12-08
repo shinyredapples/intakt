@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Support;
 
+use Intakt\Core\Review\Infrastructure\StoredVerdictStepDoneFindingNormalizer;
 use Intakt\Core\Review\Infrastructure\StoredFindingIdsNormalizer;
 use Intakt\Core\Review\Infrastructure\StoredFindingNormalizer;
 use Intakt\Core\Review\Infrastructure\StoredJsonEncoder;
-use Intakt\Core\Review\Infrastructure\StoredJudgeDoneFindingNormalizer;
 use Intakt\Core\Review\Infrastructure\StoredLabelsNormalizer;
 use Intakt\Core\Review\Infrastructure\StoredP1KeysNormalizer;
 use Symfony\Component\PropertyInfo\Extractor\PhpDocExtractor;
@@ -36,6 +36,6 @@ final class StoredSerializerFactory
             propertyTypeExtractor: $types,
         );
 
-        return new Serializer([new DateTimeNormalizer(), new BackedEnumNormalizer(), new ArrayDenormalizer(), new StoredFindingNormalizer(), new StoredJudgeDoneFindingNormalizer(), new StoredFindingIdsNormalizer(), new StoredP1KeysNormalizer(), new StoredLabelsNormalizer(), $objects], [new StoredJsonEncoder(), new JsonEncoder()]);
+        return new Serializer([new DateTimeNormalizer(), new BackedEnumNormalizer(), new ArrayDenormalizer(), new StoredFindingNormalizer(), new StoredVerdictStepDoneFindingNormalizer(), new StoredFindingIdsNormalizer(), new StoredP1KeysNormalizer(), new StoredLabelsNormalizer(), $objects], [new StoredJsonEncoder(), new JsonEncoder()]);
     }
 }

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
+use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Dashboard\Domain\JudgeOutcomes;
 use Intakt\Core\Dashboard\Domain\ReviewerCatches;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
@@ -16,8 +18,6 @@ use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
-use Intakt\Tests\Core\Review\UseCase\JudgeRound\ScriptedJudgement;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RecordingBus;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
@@ -94,7 +94,7 @@ final class TrendsFromAReviewRoundTest extends DashboardPageTestCase
 
     private function judged(string $round, VerdictStepCall $judgement): void
     {
-        $this->fixture->judge(new ScriptedJudgement($judgement))(new JudgeRound($round));
+        $this->fixture->judge(new ScriptedDecision($judgement))(new DecideRound($round));
     }
 
     private function changes(Finding ...$findings): Verdict

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\ReviewChange;
 
+use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Review\Contract\BlockReasons;
 use Intakt\Core\Review\Contract\ChangeDecision;
@@ -31,7 +32,6 @@ use Intakt\Core\Review\Domain\ReviewSubject;
 use Intakt\Core\Review\Domain\ReviewTarget;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
-use Intakt\Core\Review\UseCase\JudgeRound\FailedJudgings;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRound;
@@ -56,7 +56,7 @@ final readonly class ReviewChange implements ChangeReviews
         private ClockInterface $clock,
         private FailureInWords $failures,
         private Vendor $vendor,
-        private FailedJudgings $failedJudgings,
+        private FailedVerdictSteps $failedJudgings,
         private UpperWait $upperWait = new UpperWait(),
         private RoundEndReasons $reasons = new RoundEndReasons(),
     ) {

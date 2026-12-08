@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1;
 
+use Intakt\Core\Review\UseCase\DecideRound\RecordRecurringP1s;
+use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
@@ -59,8 +62,6 @@ use Intakt\Core\Review\UseCase\EscalateRecurringP1\HolderReReviews;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\RecordFailedEscalation;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\RecordFailedEscalationHandler;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\TransientEscalationFailures;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
-use Intakt\Core\Review\UseCase\JudgeRound\RecordRecurringP1s;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -70,7 +71,6 @@ use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
 use Intakt\Plugin\Vendor\Contract\ProviderRejectedTheKey;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
-use Intakt\Tests\Core\Review\UseCase\JudgeRound\ScriptedJudgement;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
@@ -1208,7 +1208,7 @@ final class EscalateRecurringP1Test extends KernelTestCase
     // An empty answer, so the fallback puts every P1 on the act list whatever ids the round gave it.
     private function judged(string $round): string
     {
-        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))(new JudgeRound($round));
+        $this->fixture->judge(new ScriptedDecision(new VerdictStepCall([])))(new DecideRound($round));
 
         return $round;
     }

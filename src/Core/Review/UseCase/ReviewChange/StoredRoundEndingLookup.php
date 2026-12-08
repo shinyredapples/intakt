@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\ReviewChange;
 
+use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
 use DateTimeImmutable;
 use Intakt\Core\Review\Contract\RoundEnding;
 use Intakt\Core\Review\Contract\RoundEndingLookup;
 use Intakt\Core\Review\Contract\RoundEnds;
-use Intakt\Core\Review\UseCase\JudgeRound\FailedJudgings;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
@@ -24,7 +24,7 @@ final class StoredRoundEndingLookup implements RoundEndingLookup
      */
     public function __construct(
         private readonly array $failedAt,
-        private readonly FailedJudgings $failedJudgings,
+        private readonly FailedVerdictSteps $failedJudgings,
         private readonly ClockInterface $clock,
         private readonly UpperWait $upperWait,
         private readonly RoundEndReasons $reasons,

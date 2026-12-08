@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\ReviewChange;
 
+use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
+use Intakt\Core\Review\Contract\VerdictStepFailed;
 use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -11,13 +14,10 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
-use Intakt\Core\Review\Contract\JudgingFailed;
 use Intakt\Core\Review\Contract\RoundEnding;
 use Intakt\Core\Review\Contract\RoundEndingLookup;
 use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Core\Review\Domain\RoundReviewer;
-use Intakt\Core\Review\UseCase\JudgeRound\FailedJudgings;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundEndReasons;
 use Intakt\Core\Review\UseCase\ReviewChange\StoredRoundEndingLookup;
 use Intakt\Core\Review\UseCase\ReviewChange\StoredRoundEndings;
@@ -36,9 +36,9 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(RoundEnding::class)]
 #[UsesClass(RoundEndReasons::class)]
 #[UsesClass(UpperWait::class)]
-#[UsesClass(FailedJudgings::class)]
-#[UsesClass(JudgeRound::class)]
-#[UsesClass(JudgingFailed::class)]
+#[UsesClass(FailedVerdictSteps::class)]
+#[UsesClass(DecideRound::class)]
+#[UsesClass(VerdictStepFailed::class)]
 #[UsesClass(LedgerPayloads::class)]
 final class StoredRoundEndingsTest extends TestCase
 {
@@ -90,14 +90,14 @@ final class StoredRoundEndingsTest extends TestCase
 
     public function testAJudgingParkedInTheFailureTransportWithoutALedgerRecordEndedWithJudgingFailedEvenPastItsWait(): void
     {
-        $ending = $this->endingsAt('2026-10-29T12:00:00+00:00', parked: [new Envelope(new JudgeRound('round-1'))])->ofUnjudged('round-1', 2, new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
+        $ending = $this->endingsAt('2026-10-29T12:00:00+00:00', parked: [new Envelope(new DecideRound('round-1'))])->ofUnjudged('round-1', 2, new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
 
         self::assertSame(RoundEnds::JudgingFailed, $ending?->end);
     }
 
     public function testAJudgingParkedWithoutALedgerRecordHasNoTimeItEnded(): void
     {
-        $ending = $this->endingsAt('2026-10-28T12:00:00+00:00', parked: [new Envelope(new JudgeRound('round-1'))])->ofUnjudged('round-1', 2, new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
+        $ending = $this->endingsAt('2026-10-28T12:00:00+00:00', parked: [new Envelope(new DecideRound('round-1'))])->ofUnjudged('round-1', 2, new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
 
         self::assertInstanceOf(RoundEnding::class, $ending);
         self::assertNull($ending->endedAt);
@@ -118,7 +118,7 @@ final class StoredRoundEndingsTest extends TestCase
         $ledger = $this->createMock(Ledger::class);
         $ledger->expects(self::once())->method('readOfKind')->with(LedgerEventKind::JudgingFailed)->willReturn($this->judgingFailuresOf([]));
 
-        $ending = $this->endingsReading($ledger, '2026-10-28T12:00:00+00:00', [new Envelope(new JudgeRound('round-1'))])->ofUnjudged('round-1', 2, new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
+        $ending = $this->endingsReading($ledger, '2026-10-28T12:00:00+00:00', [new Envelope(new DecideRound('round-1'))])->ofUnjudged('round-1', 2, new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
 
         self::assertInstanceOf(RoundEnding::class, $ending);
         self::assertSame(RoundEnds::JudgingFailed, $ending->end);
@@ -128,7 +128,7 @@ final class StoredRoundEndingsTest extends TestCase
     public function testTheEndingsOfManyUnjudgedRoundsListTheFailureTransportAndTheLedgerOnce(): void
     {
         $transport = $this->createMock(ListableReceiverInterface::class);
-        $transport->expects(self::once())->method('all')->willReturn([new Envelope(new JudgeRound('round-3'))]);
+        $transport->expects(self::once())->method('all')->willReturn([new Envelope(new DecideRound('round-3'))]);
         $ledger = $this->createMock(Ledger::class);
         $ledger->expects(self::once())->method('readOfKind')->with(LedgerEventKind::JudgingFailed)->willReturn($this->judgingFailuresOf(['round-2']));
         $lookup = $this->lookupOn($transport, $ledger, '2026-10-28T12:00:00+00:00');
@@ -188,6 +188,6 @@ final class StoredRoundEndingsTest extends TestCase
 
     private function lookupOn(ListableReceiverInterface $transport, Ledger $ledger, string $now): RoundEndingLookup
     {
-        return new StoredRoundEndings(new FailedJudgings($transport, $ledger, new LedgerPayloads(StoredSerializerFactory::create())), new MockClock($now), new UpperWait())->lookup();
+        return new StoredRoundEndings(new FailedVerdictSteps($transport, $ledger, new LedgerPayloads(StoredSerializerFactory::create())), new MockClock($now), new UpperWait())->lookup();
     }
 }

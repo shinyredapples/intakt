@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\PublishVerdict;
 
+use Intakt\Core\Review\UseCase\PublishVerdict\QueuePublicationOfDecidedRound;
+use Intakt\Tests\Core\Review\UseCase\ReviewChange\DeferringVerdictStep;
 use DateTimeImmutable;
 use DateTimeZone;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
@@ -41,7 +43,6 @@ use Intakt\Core\Review\UseCase\PublishVerdict\PublicationBusy;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishHandedOverChangeHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdictHandler;
-use Intakt\Core\Review\UseCase\PublishVerdict\QueuePublicationOfJudgedRound;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
@@ -68,7 +69,6 @@ use Intakt\Plugin\GitHubForge\Infrastructure\PostedComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\VerdictLocks;
 use Intakt\Tests\Core\Dashboard\UseCase\AppendRefusingLedger;
 use Intakt\Tests\Core\Review\SampleIdentity;
-use Intakt\Tests\Core\Review\UseCase\ReviewChange\DeferringJudge;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Plugin\Forge\RecordingStatusLabels;
@@ -92,7 +92,7 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 #[CoversClass(PublishVerdict::class)]
 #[CoversClass(ChangePublications::class)]
 #[CoversClass(PublicationBusy::class)]
-#[CoversClass(QueuePublicationOfJudgedRound::class)]
+#[CoversClass(QueuePublicationOfDecidedRound::class)]
 #[CoversClass(VerdictForTheLoop::class)]
 #[CoversClass(LoopReviewComment::class)]
 #[CoversClass(OwnerAsks::class)]
@@ -1368,7 +1368,7 @@ final class PublishVerdictTest extends KernelTestCase
     {
         $roundId = $this->reviewedRound(self::PULL, $verdicts);
         foreach ($this->fixture->judgings() as $judging) {
-            $this->fixture->judge(new DeferringJudge(new VerdictPerRole($verdicts)))($judging);
+            $this->fixture->judge(new DeferringVerdictStep(new VerdictPerRole($verdicts)))($judging);
         }
 
         foreach ($this->publicationsOf($roundId) as $publication) {
