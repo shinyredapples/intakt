@@ -78,6 +78,15 @@ final class WeeklyRoomForecastOnStoredReadingsTest extends KernelTestCase
         self::assertEqualsWithDelta(60.0, $this->roomAtResetOf($this->claude('main')), 1e-9);
     }
 
+    public function testAReadingWhoseResetHadPassedGivesNoRateToAWeekResettingCloseAfterIt(): void
+    {
+        $this->readWithReset(10.0, new DateTimeImmutable('2026-11-01T00:20:00Z'), 1800);
+
+        $this->readWithReset(15.0, new DateTimeImmutable('2026-11-01T01:10:00Z'), 0);
+
+        self::assertNull($this->roomAtResetOf($this->claude('main')));
+    }
+
     protected function setUp(): void
     {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');

@@ -17,6 +17,8 @@ use Intakt\Core\Budget\Contract\Usage;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Budget\Contract\WindowUse;
+use Intakt\Core\Budget\Domain\CeilingStartGuard;
+use Intakt\Core\Budget\Domain\WeeklyRoomForecast;
 use Intakt\Core\Budget\Domain\WindowReadingRecord;
 use Intakt\Core\Budget\Infrastructure\AccountReadingLock;
 use Intakt\Core\Budget\Infrastructure\DoctrineMeasuredUse;
@@ -41,6 +43,8 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(WindowReading::class)]
 #[UsesClass(Usage::class)]
 #[UsesClass(Account::class)]
+#[UsesClass(WeeklyRoomForecast::class)]
+#[UsesClass(CeilingStartGuard::class)]
 final class DoctrineMeasuredUseTest extends KernelTestCase
 {
     private EntityManagerInterface $entities;
@@ -309,6 +313,31 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
         self::assertSame([15.0], $this->weeklyPercentsOf($this->claude('main')));
     }
 
+    // Decided as fail-closed: the late reading of another reset drops the week's first, so the room is unknown until the next reading of the week measures from the latest.
+    public function testAReadingOfAnotherResetStoredLateLeavesTheRoomUnknownUntilTheNextReadingOfTheWeek(): void
+    {
+        $this->record($this->reading($this->claude('main'), UsageWindow::Weekly, 10.0));
+        $this->clock->sleep(60);
+        $slowClock = self::createStub(ClockInterface::class);
+        $slowClock->method('now')->willReturnCallback(function (): DateTimeImmutable {
+            $stampedAt = $this->clock->now();
+            foreach ([20.0, 30.0] as $percent) {
+                $this->clock->sleep(60);
+                $this->record($this->reading($this->claude('main'), UsageWindow::Weekly, $percent));
+            }
+
+            return $stampedAt;
+        });
+        $late = new WindowReading($this->claude('main'), UsageWindow::Weekly, new Usage(25.0, new DateTimeImmutable('2026-11-05T02:00:00Z')));
+
+        self::assertSame(ReadingOutcome::Recorded, new DoctrineMeasuredUse($this->entities, $slowClock, new EventDispatcher(), $this->accountLock())->record($late));
+        self::assertNull($this->roomAtResetOf($this->claude('main')));
+
+        $this->clock->sleep(60);
+        $this->record($this->reading($this->claude('main'), UsageWindow::Weekly, 30.0));
+        self::assertSame(70.0, $this->roomAtResetOf($this->claude('main')));
+    }
+
     public function testAReadingIsVisibleToAnotherWorker(): void
     {
         $this->record($this->reading($this->claude('main'), UsageWindow::FiveHour, 61.0));
@@ -427,6 +456,13 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
     private function record(WindowReading $reading): void
     {
         self::assertSame(ReadingOutcome::Recorded, $this->measured->record($reading));
+    }
+
+    private function roomAtResetOf(Account $account): ?float
+    {
+        $this->entities->clear();
+
+        return new WeeklyRoomForecast($this->measured, $this->clock)->roomAtResetOf($account);
     }
 
     /**
