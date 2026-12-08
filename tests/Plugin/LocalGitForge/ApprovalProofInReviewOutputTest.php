@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Plugin\LocalGitForge;
 
 use Closure;
-use JsonSchema\Validator;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
@@ -38,6 +37,7 @@ use Intakt\Tests\Core\Review\UseCase\ReviewChange\WorkerOnSleep;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
+use JsonSchema\Validator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -138,7 +138,7 @@ final class ApprovalProofInReviewOutputTest extends KernelTestCase
     {
         $approval = new Verdict(Decision::Approve, [], [], []);
 
-        return null === $proof ? $approval : $approval->provedBy($proof);
+        return $proof instanceof ApprovalProof ? $approval->provedBy($proof) : $approval;
     }
 
     /**
