@@ -13,6 +13,7 @@ use Intakt\Gates\MarkdownLineKinds;
 use Intakt\Gates\MarkdownListIndents;
 use Intakt\Gates\MarkdownPage;
 use Intakt\Gates\MarkdownParagraph;
+use Intakt\Gates\MarkdownSetextHeadings;
 use Intakt\Gates\MarkdownSummary;
 use Intakt\Gates\MarkdownSummaryReader;
 use Intakt\Gates\MarkdownWords;
@@ -30,6 +31,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(MarkdownComments::class)]
 #[CoversClass(MarkdownContainers::class)]
 #[CoversClass(MarkdownSummaryReader::class)]
+#[CoversClass(MarkdownSetextHeadings::class)]
 #[CoversClass(MarkdownWords::class)]
 #[UsesClass(MarkdownParagraph::class)]
 #[UsesClass(MarkdownSummary::class)]

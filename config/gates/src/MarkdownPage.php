@@ -43,14 +43,13 @@ final readonly class MarkdownPage
     public function __construct(
         public string $path,
         array $blankedLines,
-        array $fencedLines = [],
+        private array $fencedLines = [],
+        private ?self $shown = null,
     ) {
         $depths = [];
         $contents = [];
         $quoteIndents = [];
         $indents = new MarkdownListIndents();
-        // Because a tab after "> -" advances to a column counted from the start of the line, tabs are expanded before any ">" is stripped.
-        $blankedLines = array_map($indents->expanded(...), $blankedLines);
 
         foreach ($blankedLines as $line) {
             [$depths[], $contents[]] = $this->unquoted($line);
@@ -107,6 +106,18 @@ final readonly class MarkdownPage
     }
 
     public function summary(): ?MarkdownSummary
+    {
+        // Because a tab after "> -" advances to a column counted from the start of the line, the summary expands tabs before any ">" is stripped; the limits read the lines as they are, so they measure no less than before the summary rule.
+        $expanded = array_map(new MarkdownListIndents()->expanded(...), $this->lines);
+
+        return match (true) {
+            $this->shown instanceof self => $this->shown->summary(),
+            $expanded !== $this->lines => new self($this->path, $expanded, $this->fencedLines)->summary(),
+            default => $this->summaryOfLines(),
+        };
+    }
+
+    private function summaryOfLines(): ?MarkdownSummary
     {
         $comments = new MarkdownComments($this->contents, $this->kindsOf($this->contents), $this->depths, $this->lineKinds()->itemColumns($this->depths, $this->contents, $this->tableRows($this->contents)), $this->lines);
         // Because a comment holds no Markdown, a list marker inside it opens no item that would take in the heading below it.

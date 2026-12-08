@@ -116,7 +116,9 @@ A list marker right after a paragraph line, also after a quoted one, continues t
 
 A marker starts an item only when it sits at most three columns past the content of the innermost item the line stays in (column 0 outside a list). A marker four or more columns past it is indented code or, right after a paragraph line, lazy text of that paragraph: it opens no item, so a `<!--` after it opens no comment.
 
-A tab in the indent, after a marker or between the markers of one line advances to the next multiple of four columns from the start of the line (`-` and a tab put the content at column 4), also on a quoted line, where tabs are expanded before the `>` is stripped (`> -` and a tab put it at column 4 of the line, two columns into the quote).
+A tab in the indent, after a marker or between the markers of one line advances to the next multiple of four columns from the start of the line (`-` and a tab put the content at column 4).
+
+For the summary this also holds on a quoted line, where tabs are expanded before the `>` is stripped (`> -` and a tab put it at column 4 of the line, two columns into the quote). The paragraph and page limits strip the `>` from the line as it is, as before the summary rule, so they measure no fewer words.
 
 A marker with nothing after it puts the content one column past the marker, whatever the gap (`-` and a tab alone put it at column 2).
 
@@ -124,15 +126,19 @@ A fence indented less than an item's content ends that item; a fence on a list m
 
 A list inside a block quote ends where the quote ends, while a list around the quote stays open past it when the quote's `>` is indented to the item's content; a quote indented less ends that item, also for the fences. Lists are kept per quote depth, so a quote reads none of the items open outside it. A line without the `>` right after quoted prose or a quoted item's text is lazy text of that paragraph, never indented code.
 
-A line opening with `<!--`, also right after one or more list markers (`- - <!--` opens it in the inner item), starts a comment block up to the line holding `-->`, searched from the `<!`, so `<!-->` and `<!--->` close on their own line: a fence in it opens no code block, and for the summary a list marker in it opens no item. The line after the `-->` is read as Markdown, so a `<!--` later on the closing line hides no fence.
+For the summary, a line opening with `<!--`, also right after one or more list markers (`- - <!--` opens it in the inner item), starts a comment block up to the line holding `-->`, searched from the `<!`, so `<!-->` and `<!--->` close on their own line: a fence in it opens no code block and a list marker in it opens no item. The line after the `-->` is read as Markdown, so a `<!--` later on the closing line hides no fence.
+
+The paragraph and page limits find fences without reading comments (`MarkdownCodeBlocks::ignoringComments`), as before the summary rule, so they measure no fewer words. `MarkdownReader` reads a page whose comments hide a fence a second time, for its summary only.
 
 A comment block opened in a list item ends earlier, with the item, at a line indented less than the item's content.
 
 The summary (`MarkdownSummary`, read by `MarkdownSummaryReader`) holds the visible words of the "In short" section and whether it opens the page. Visible words leave out headings, code and HTML comments (`MarkdownComments`), also over several lines.
 
-For the summary only, a `<!--` left open hides the lines up to its `-->`, also when it opens after a list marker or on the line that closes another comment. One that opens after text hides nothing when a blank line comes before its `-->`.
+For the summary only, a `<!--` left open hides the lines up to its `-->`, also when it opens after a list marker or on the line that closes another comment. One that opens after text hides nothing when its paragraph ends before its `-->`: at a blank line, a heading, a line of `===` or `---`, a thematic break, a list item with text or a new quote.
 
-A line of `===` or `---` right under a paragraph of the page makes that paragraph a heading: it adds no summary words, and when its level (1 for `===`, 2 for `---`) is the summary's or higher it ends the section.
+A line of `===` or `---` right under a paragraph makes that paragraph a heading (`MarkdownSetextHeadings`), on the page and inside a quote or a list item: none of its lines adds summary words. The underline counts only inside every quote and item that holds the paragraph's first line, so `> Details` and then `---` without the `>`, or `- Details` and then `---` at column 0, stays text above a thematic break.
+
+Only such a heading of the page itself ends the section, when its level (1 for `===`, 2 for `---`) is the summary's or higher.
 
 One that opens inside a quote or a list item stops hiding where the quote or the item ends (after `- - <!--`, where the inner item ends; after `- > <!--`, at the first line that leaves the item or lacks the `>`, also when the list itself sits in a quote, as in `> - > <!--`).
 

@@ -46,9 +46,11 @@ final readonly class MarkdownReader
         if (false === $lines) {
             throw new MarkdownReadFailure('cannot split '.$path.' into lines');
         }
-        $blanked = $this->codeBlocks->blanked($lines);
 
-        // The lines the blanking changed are the fenced code lines, so fences are found only once.
-        return new MarkdownPage($path, $blanked, array_diff_assoc($lines, $blanked));
+        $measured = $this->codeBlocks->ignoringComments()->blanked($lines);
+        $shown = $this->codeBlocks->blanked($lines);
+
+        // The lines the blanking changed are the fenced code lines. A page whose comments hide a fence is read a second time for its summary only, so the limits measure it as before.
+        return new MarkdownPage($path, $measured, array_diff_assoc($lines, $measured), $shown === $measured ? null : new MarkdownPage($path, $shown, array_diff_assoc($lines, $shown)));
     }
 }

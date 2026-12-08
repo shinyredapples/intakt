@@ -15,7 +15,14 @@ final readonly class MarkdownCodeBlocks
     public function __construct(
         private FencedCodeBlocks $fences,
         private MarkdownListIndents $indents,
+        private bool $readsComments = true,
     ) {
+    }
+
+    // Because the paragraph and page limits may never measure less than before the summary rule, they find fences without reading comments; only the summary reads a fence inside a comment block as hidden.
+    public function ignoringComments(): self
+    {
+        return new self($this->fences, $this->indents, false);
     }
 
     /**
@@ -93,7 +100,7 @@ final readonly class MarkdownCodeBlocks
             return $this->item(str_repeat(' ', array_last($lists)).$content, $lists);
         }
 
-        if (1 === preg_match(self::COMMENT_START, $content, $start)) {
+        if ($this->readsComments && 1 === preg_match(self::COMMENT_START, $content, $start)) {
             return $this->inComment($lists, MarkdownLineKind::ListItem, $start[1]);
         }
 
@@ -124,7 +131,7 @@ final readonly class MarkdownCodeBlocks
             return new MarkdownFencePosition($open, $fence, MarkdownLineKind::Code);
         }
 
-        if (1 === preg_match(self::COMMENT_START, $content, $start)) {
+        if ($this->readsComments && 1 === preg_match(self::COMMENT_START, $content, $start)) {
             return $this->inComment($open, MarkdownLineKind::Blank, $start[1]);
         }
 

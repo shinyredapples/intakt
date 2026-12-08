@@ -19,6 +19,7 @@ use Intakt\Gates\MarkdownParagraph;
 use Intakt\Gates\MarkdownReader;
 use Intakt\Gates\MarkdownReadFailure;
 use Intakt\Gates\MarkdownSummary;
+use Intakt\Gates\MarkdownSetextHeadings;
 use Intakt\Gates\MarkdownSummaryReader;
 use Intakt\Gates\MarkdownTextLines;
 use Intakt\Gates\MarkdownWords;
@@ -45,6 +46,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(MarkdownContainers::class)]
 #[UsesClass(MarkdownSummary::class)]
 #[UsesClass(MarkdownSummaryReader::class)]
+#[UsesClass(MarkdownSetextHeadings::class)]
 #[UsesClass(MarkdownWords::class)]
 final class MarkdownReaderTest extends TestCase
 {
@@ -178,13 +180,38 @@ final class MarkdownReaderTest extends TestCase
         self::assertEquals(new MarkdownSummary(1, true), $page->summary());
     }
 
-    public function testAFenceAfterTheLineThatClosesACommentOpensACodeBlockAsOnMain(): void
+    public function testAFenceAfterTheLineThatClosesACommentOpensACodeBlockForTheSummary(): void
     {
-        new Filesystem()->dumpFile($this->root.'/docs/second.md', "# Title\n\n<!--\n```\nfirst\n--> <!--\n```\nsecond\n-->\n```\n\n## In short\n\nSummary.\n\n## Details\n\n".trim(str_repeat('body ', 81))."\n");
+        $blanked = new MarkdownCodeBlocks(new FencedCodeBlocks(), new MarkdownListIndents())->blanked(['<!--', '```', 'first', '--> <!--', '```', 'second', '-->', '```', '', 'After.']);
 
-        $page = $this->reader()->pages($this->root, ['docs/second.md'])[0];
+        self::assertSame(['<!--', '```', 'first', '--> <!--', '', '', '', '', '', 'After.'], $blanked);
+    }
 
-        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    public function testAFenceInsideACommentIsMeasuredByTheLimitsAsBeforeTheSummaryRule(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/commented.md', "<!--\n```\n-->\n```\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/commented.md'])[0];
+
+        self::assertSame([[0, 81], 81], [array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()), $page->words()]);
+    }
+
+    public function testATabAfterAQuoteMarkerIsMeasuredByTheLimitsAsBeforeTheSummaryRule(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/tab.md', ">\t  ".trim(str_repeat('body ', 81))."");
+
+        $page = $this->reader()->pages($this->root, ['docs/tab.md'])[0];
+
+        self::assertSame([[81], 81], [array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()), $page->words()]);
+    }
+
+    public function testATabAfterAQuoteMarkerStillCountsToTheNextTabStopInTheSummary(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/tab.md', "## In short\n\nSeen.\n\n>\t  code words\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/tab.md'])[0];
+
+        self::assertEquals(new MarkdownSummary(1, true), $page->summary());
     }
 
     public function testACommentClosedAndReopenedOnItsOpeningLineHidesNoFenceAfterIt(): void
@@ -298,11 +325,11 @@ final class MarkdownReaderTest extends TestCase
 
     public function testAMarkerAtTheWideItemsContentStillStartsAnItemThatOpensAComment(): void
     {
-        new Filesystem()->dumpFile($this->root.'/docs/wide.md', "12345. Item.\n\n       - <!--\n\n         ```\n         -->\n\nAfter.\n");
+        new Filesystem()->dumpFile($this->root.'/docs/wide.md', "## In short\n\n12345. Item.\n\n       - <!--\n\n         ```\n         -->\n         Seen.\n\nAfter.\n");
 
         $page = $this->reader()->pages($this->root, ['docs/wide.md'])[0];
 
-        self::assertSame(['Item.', '<!--', '``` -->', 'After.'], array_map(static fn (MarkdownParagraph $paragraph): string => $paragraph->text, $page->paragraphs()));
+        self::assertEquals(new MarkdownSummary(3, true), $page->summary());
     }
 
     public function testACommentOpenedOnAListMarkerEndsWithItsItemSoATopLevelFenceAfterItOpensACodeBlock(): void
@@ -343,11 +370,11 @@ final class MarkdownReaderTest extends TestCase
 
     public function testACommentAfterNestedMarkersOpensInTheInnermostItemSoAFenceInsideItOpensNoCodeBlock(): void
     {
-        new Filesystem()->dumpFile($this->root.'/docs/nested.md', "- - <!--\n    ```\n    -->\n\n    ".trim(str_repeat('body ', 81))."\n");
+        new Filesystem()->dumpFile($this->root.'/docs/nested.md', "## In short\n\n- - <!--\n    ```\n    -->\n\n    ".trim(str_repeat('body ', 81))."\n");
 
         $page = $this->reader()->pages($this->root, ['docs/nested.md'])[0];
 
-        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+        self::assertEquals(new MarkdownSummary(81, true), $page->summary());
     }
 
     public function testACommentAfterNestedMarkersIsABlockCommentSoItHidesItsLinesFromTheSummary(): void
