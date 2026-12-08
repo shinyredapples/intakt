@@ -57,7 +57,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
 
     public function testTheOwnerSetsACeilingAndTheCommandReportsItsScopeAndExpiry(): void
     {
-        $this->override('claude_code.main', 'five-hour', '95', '2026-12-08T09:00:00Z');
+        $this->override(['window' => 'five-hour', 'ceiling' => '95', 'until' => '2026-12-08T09:00:00Z']);
 
         $this->command->assertCommandIsSuccessful();
         self::assertStringContainsString('The five-hour ceiling of claude_code.main is 95% until 2026-12-08T09:00:00Z.', $this->flat());
@@ -66,15 +66,18 @@ final class OverrideCeilingCommandTest extends KernelTestCase
 
     public function testAnExpiryWithAnOffsetIsStoredAsUtc(): void
     {
-        $this->override('claude_code.main', 'weekly', '80', '2026-12-08T11:00:00+02:00');
+        $this->override(['window' => 'weekly', 'ceiling' => '80', 'until' => '2026-12-08T11:00:00+02:00']);
 
         self::assertStringContainsString('until 2026-12-08T09:00:00Z', $this->flat());
     }
 
+    /**
+     * @param array<string, string> $change
+     */
     #[DataProvider('refusedInputs')]
-    public function testInputTheRuleRefusesFailsAndStoresNothing(string $account, string $window, string $ceiling, string $until, string $reason): void
+    public function testInputTheRuleRefusesFailsAndStoresNothing(array $change, string $reason): void
     {
-        $this->override($account, $window, $ceiling, $until);
+        $this->override($change);
 
         self::assertSame(Command::FAILURE, $this->command->getStatusCode());
         self::assertStringContainsString($reason, $this->flat());
@@ -82,21 +85,22 @@ final class OverrideCeilingCommandTest extends KernelTestCase
     }
 
     /**
-     * @return iterable<string, array{string, string, string, string, string}>
+     * @return iterable<string, array{array<string, string>, string}>
      */
     public static function refusedInputs(): iterable
     {
-        yield 'no provider' => ['main', 'weekly', '90', '2026-12-09T00:00:00Z', 'is not an account key'];
-        yield 'unknown provider' => ['nobody.main', 'weekly', '90', '2026-12-09T00:00:00Z', 'is not an account key'];
-        yield 'bad account name' => ['claude_code.Main', 'weekly', '90', '2026-12-09T00:00:00Z', 'is not an account key'];
-        yield 'unknown window' => ['claude_code.main', 'daily', '90', '2026-12-09T00:00:00Z', 'is not a usage window'];
-        yield 'zero percent' => ['claude_code.main', 'weekly', '0', '2026-12-09T00:00:00Z', 'is not a ceiling'];
-        yield 'over one hundred' => ['claude_code.main', 'weekly', '101', '2026-12-09T00:00:00Z', 'is not a ceiling'];
-        yield 'not a number' => ['claude_code.main', 'weekly', 'high', '2026-12-09T00:00:00Z', 'is not a ceiling'];
-        yield 'infinite' => ['claude_code.main', 'weekly', '1e999', '2026-12-09T00:00:00Z', 'is not a ceiling'];
-        yield 'malformed expiry' => ['claude_code.main', 'weekly', '90', 'tomorrow-ish', 'is not a time in the future'];
-        yield 'expiry now' => ['claude_code.main', 'weekly', '90', '2026-12-08T08:00:00Z', 'is not a time in the future'];
-        yield 'expiry in the past' => ['claude_code.main', 'weekly', '90', '2026-12-08T07:59:59Z', 'is not a time in the future'];
+        yield 'no provider' => [['account' => 'main'], 'is not an account key'];
+        yield 'unknown provider' => [['account' => 'nobody.main'], 'is not an account key'];
+        yield 'bad account name' => [['account' => 'claude_code.Main'], 'is not an account key'];
+        yield 'unknown window' => [['window' => 'daily'], 'is not a usage window'];
+        yield 'zero percent' => [['ceiling' => '0'], 'is not a ceiling'];
+        yield 'over one hundred' => [['ceiling' => '101'], 'is not a ceiling'];
+        yield 'not a number' => [['ceiling' => 'high'], 'is not a ceiling'];
+        yield 'infinite' => [['ceiling' => '1e999'], 'is not a ceiling'];
+        yield 'malformed expiry' => [['until' => 'tomorrow-ish'], 'is not a time in the future'];
+        yield 'impossible date' => [['until' => '2026-12-32T00:00:00Z'], 'is not a time in the future'];
+        yield 'expiry now' => [['until' => '2026-12-08T08:00:00Z'], 'is not a time in the future'];
+        yield 'expiry in the past' => [['until' => '2026-12-08T07:59:59Z'], 'is not a time in the future'];
     }
 
     public function testAStoredOverrideChangesStartAdmissionUntilTheExactInstantItExpires(): void
@@ -106,7 +110,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $guard = $this->guard();
         self::assertSame(StartDecision::AtCeiling, $guard->decide($account, 0));
 
-        $this->override('claude_code.main', 'five-hour', '95', '2026-12-08T09:00:00Z');
+        $this->override(['window' => 'five-hour', 'ceiling' => '95', 'until' => '2026-12-08T09:00:00Z']);
         self::assertSame(StartDecision::Start, $guard->decide($account, 0));
 
         $this->clock->sleep(3599);
@@ -121,7 +125,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
     {
         $account = new Account(Provider::ClaudeCode, 'main');
         $this->read($account, 60.0, 10.0);
-        $this->override('claude_code.main', 'five-hour', '50', '2026-12-08T09:00:00Z');
+        $this->override(['window' => 'five-hour', 'ceiling' => '50', 'until' => '2026-12-08T09:00:00Z']);
 
         self::assertSame(StartDecision::AtCeiling, $this->guard()->decide($account, 0));
         self::assertSame(StartDecision::Start, $this->guard()->decide(new Account(Provider::ClaudeCode, 'spare'), 0));
@@ -134,7 +138,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $guard = $this->guard();
         self::assertSame(UsageWindow::Weekly, $guard->roomOf($account)->atCeiling);
 
-        $this->override('claude_code.main', 'weekly', '100', '2026-12-08T09:00:00Z');
+        $this->override(['window' => 'weekly', 'ceiling' => '100', 'until' => '2026-12-08T09:00:00Z']);
         self::assertNull($guard->roomOf($account)->atCeiling);
 
         $this->clock->sleep(3600);
@@ -155,9 +159,18 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $this->command = new CommandTester($application->find('intakt:budget:override'));
     }
 
-    private function override(string $account, string $window, string $ceiling, string $until): void
+    /**
+     * @param array<string, string> $change
+     */
+    private function override(array $change): void
     {
-        $this->command->execute(['account' => $account, 'window' => $window, 'ceiling' => $ceiling, 'until' => $until]);
+        $this->command->execute([...['account' => 'claude_code.main', 'window' => 'five-hour', 'ceiling' => '90', 'until' => '2026-12-09T00:00:00Z'], ...$change]);
+    }
+
+    private function read(Account $account, float $fiveHour, float $weekly): void
+    {
+        $this->readings->record(new WindowReading($account, UsageWindow::FiveHour, new Usage($fiveHour, $this->clock->now()->modify('+3 hours'))));
+        $this->readings->record(new WindowReading($account, UsageWindow::Weekly, new Usage($weekly, $this->clock->now()->modify('+1 day'))));
     }
 
     private function guard(): CeilingStartGuard
@@ -165,23 +178,18 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         return new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0], new DoctrineCeilingOverrides($this->entities, $this->clock));
     }
 
-    // A week that has just begun leaves the weekly pace above the use, so only the ceilings decide.
-    private function read(Account $account, float $fiveHour, float $weekly): void
+    private function flat(): string
     {
-        $this->readings->record(new WindowReading($account, UsageWindow::FiveHour, new Usage($fiveHour, $this->clock->now()->modify('+3 hours'))));
-        $this->readings->record(new WindowReading($account, UsageWindow::Weekly, new Usage($weekly, $this->clock->now()->modify('+1 day'))));
+        return (string) preg_replace('/\s+/', ' ', $this->command->getDisplay());
     }
 
     private function rows(): int
     {
         $connection = self::getContainer()->get('doctrine.dbal.default_connection');
         self::assertInstanceOf(Connection::class, $connection);
+        $count = $connection->fetchOne('SELECT COUNT(*) FROM budget_ceiling_override');
+        self::assertIsNumeric($count);
 
-        return (int) $connection->fetchOne('SELECT COUNT(*) FROM budget_ceiling_override');
-    }
-
-    private function flat(): string
-    {
-        return (string) preg_replace('/\s+/', ' ', $this->command->getDisplay());
+        return (int) $count;
     }
 }

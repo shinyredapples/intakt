@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Budget\UseCase\OverrideCeiling;
 
-use DateMalformedStringException;
 use DateTimeImmutable;
 use DateTimeZone;
 use Intakt\Core\Ai\Contract\Account;
@@ -23,6 +22,8 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 #[AsCommand(name: 'intakt:budget:override', description: 'Set a ceiling for one account and window until a time, after which the configured ceiling applies again')]
 final readonly class OverrideCeilingCommand
 {
+    private const array FORMATS = ['Y-m-d\TH:i:sP', 'Y-m-d\TH:i:s', 'Y-m-d\TH:iP', 'Y-m-d\TH:i'];
+
     public function __construct(
         private CeilingOverrides $overrides,
         private ClockInterface $clock,
@@ -77,16 +78,25 @@ final readonly class OverrideCeilingCommand
 
     private function futureMomentOf(string $text): DateTimeImmutable
     {
-        try {
-            $moment = new DateTimeImmutable($text, new DateTimeZone('UTC'));
-        } catch (DateMalformedStringException) {
-            throw CeilingOverrideRefused::expiry($text);
-        }
-
-        if ($moment <= $this->clock->now()) {
+        $moment = $this->momentOf($text);
+        if (!$moment instanceof DateTimeImmutable || $moment <= $this->clock->now()) {
             throw CeilingOverrideRefused::expiry($text);
         }
 
         return $moment->setTimezone(new DateTimeZone('UTC'));
+    }
+
+    // A moment without an offset counts as UTC, and one the calendar would roll over (a 31st of June) is refused instead of moved.
+    private function momentOf(string $text): ?DateTimeImmutable
+    {
+        foreach (self::FORMATS as $format) {
+            $moment = DateTimeImmutable::createFromFormat('!'.$format, $text, new DateTimeZone('UTC'));
+            $problems = DateTimeImmutable::getLastErrors();
+            if ($moment instanceof DateTimeImmutable && (false === $problems || 0 === $problems['warning_count'])) {
+                return $moment;
+            }
+        }
+
+        return null;
     }
 }
