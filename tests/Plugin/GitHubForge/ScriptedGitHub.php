@@ -66,6 +66,10 @@ final class ScriptedGitHub
     /** @var ?Closure(array<string, mixed>): array<string, mixed> */
     public ?Closure $afterPatch = null;
 
+    // Runs during a read of the pull request, so a test can let time pass between the read and the write that follows it.
+    /** @var ?Closure(): void */
+    public ?Closure $duringPullRead = null;
+
     // Null refuses `/app`, because a retry must fail when it cannot check the author of an open pull request against the App.
     public ?string $appSlug = 'intakt';
 
@@ -75,10 +79,27 @@ final class ScriptedGitHub
     /** @var array<string, int> */
     private array $refusals = [];
 
+    // One for every stack it builds, so a test that lets time pass moves the token's expiry and the readings together.
+    private readonly MockClock $clock;
+
+    private ?MockHttpClient $identity = null;
+
     // Shared by every forge it builds, so a retry meets the lock an earlier delivery took, as the workers share one lock store.
     public function __construct(
         private readonly LockFactory $locks = new LockFactory(new InMemoryStore()),
     ) {
+        $this->clock = new MockClock('2026-11-25 10:00:00 UTC');
+    }
+
+    public function passTime(int $seconds): void
+    {
+        $this->clock->sleep($seconds);
+    }
+
+    // Every request of the last stack built to mint or read back the installation token, so a test sees when a token was minted again.
+    public function identityRequests(): int
+    {
+        return $this->identity?->getRequestsCount() ?? 0;
     }
 
     public function refuseOnce(string $pathEnding, int $status): void
@@ -120,8 +141,9 @@ final class ScriptedGitHub
      */
     private function stack(): array
     {
-        $clock = new MockClock('2026-11-25 10:00:00 UTC');
+        $clock = $this->clock;
         $identity = new RecordedInstallation($clock, 'installation-secret')->client();
+        $this->identity = $identity;
         $jwt = new AppJwt(self::APP_ID, AppKey::generate()->private, $clock);
         $tokens = new InstallationTokens(new InstallationTokenMinter($jwt, $identity, new NullLogger()), '678', $clock);
         $expected = ExpectedInstallation::fromSettings('contents:write,pull_requests:write,workflows:write', 'acme/widget,acme/gadget');
@@ -159,6 +181,10 @@ final class ScriptedGitHub
         }
 
         if (null !== $this->pull && 1 === preg_match('~/pulls/\d+$~', $path)) {
+            if (null !== $this->duringPullRead) {
+                ($this->duringPullRead)();
+            }
+
             return new MockResponse(json_encode($this->pull, JSON_THROW_ON_ERROR), ['http_code' => 200]);
         }
 

@@ -91,6 +91,20 @@ final class PullRequestOpenFindingsTest extends TestCase
         self::assertStringContainsString('lost the open findings', $failure->getMessage());
     }
 
+    public function testATokenThatExpiresDuringTheReadIsNotMintedAgainBeforeTheWrite(): void
+    {
+        $mintedBefore = null;
+        $this->github->duringPullRead = function () use (&$mintedBefore): void {
+            $this->github->duringPullRead = null;
+            $mintedBefore = $this->github->identityRequests();
+            $this->github->passTime(7200);
+        };
+
+        $this->write(self::SECTION);
+
+        self::assertSame([1, $mintedBefore], [count($this->github->writes), $this->github->identityRequests()]);
+    }
+
     public function testARefusedPatchFailsWithRefusedCredentialsAsItsCause(): void
     {
         $this->github->refuseOnce('/pulls/7', 401);
