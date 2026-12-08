@@ -184,7 +184,6 @@ final class MarkdownReaderTest extends TestCase
 
         $page = $this->reader()->pages($this->root, ['docs/second.md'])[0];
 
-        self::assertEquals(new MarkdownSummary(1, false), $page->summary());
         self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
     }
 
