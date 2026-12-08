@@ -9,7 +9,7 @@ use Symfony\Component\Validator\Constraints\Valid;
 
 // Property names are the JSON field names because Symfony AI's structured output ignores serializer name mapping; excluded because that output builds it, not the container.
 #[Exclude]
-final readonly class Judgement
+final readonly class VerdictStepCall
 {
     // Private and set only by the fallback, so the answer schema (public properties) and the deserializer leave it out and a model can never claim it.
     private bool $fallback;
@@ -18,7 +18,7 @@ final readonly class Judgement
     private VerdictPath $path;
 
     /**
-     * @param list<JudgedFinding> $marks
+     * @param list<DecidedFinding> $marks
      */
     public function __construct(
         #[Valid]
@@ -28,7 +28,7 @@ final readonly class Judgement
         $this->path = VerdictPath::Model;
     }
 
-    // Every blocking finding is act, because a judge that cannot be read must never drop one; a P3 gets no mark and so never reaches the builder.
+    // Every blocking finding is act, because a verdict step answer that cannot be read must never drop one; a P3 gets no mark and so never reaches the builder.
     /**
      * @param list<Finding> $findings
      */
@@ -36,7 +36,7 @@ final readonly class Judgement
     {
         $blocking = array_filter($findings, static fn (Finding $finding): bool => Severity::P3 !== $finding->severity);
 
-        return clone (new self(array_values(array_map(static fn (Finding $finding): JudgedFinding => new JudgedFinding($finding->id, Mark::Act), $blocking))), ['fallback' => true]);
+        return clone (new self(array_values(array_map(static fn (Finding $finding): DecidedFinding => new DecidedFinding($finding->id, Mark::Act), $blocking))), ['fallback' => true]);
     }
 
     // Every finding is act and the fallback flag stays off, because agreeing reviewers hand plain code only P1 and P2 findings the model would have nothing to sort in; the same causes name the finding each is one defect with.
@@ -45,7 +45,7 @@ final readonly class Judgement
      */
     public static function agreed(array $findings, SameCause $sameCauses): self
     {
-        return clone (new self(array_map(static fn (Finding $finding): JudgedFinding => new JudgedFinding($finding->id, Mark::Act, $sameCauses->causeOf($finding->id)), $findings)), ['path' => VerdictPath::PlainCode]);
+        return clone (new self(array_map(static fn (Finding $finding): DecidedFinding => new DecidedFinding($finding->id, Mark::Act, $sameCauses->causeOf($finding->id)), $findings)), ['path' => VerdictPath::PlainCode]);
     }
 
     // True for the fallback for an answer that cannot be read, whatever it marks, because a fallback over P1 and P2 findings alone marks every one of them.
@@ -59,9 +59,9 @@ final readonly class Judgement
         return $this->path;
     }
 
-    // Keeps whether this is the fallback, because a check that rewrites the marks must not turn the fallback into the judge's answer.
+    // Keeps whether this is the fallback, because a check that rewrites the marks must not turn the fallback into the verdict step's answer.
     /**
-     * @param list<JudgedFinding> $marks
+     * @param list<DecidedFinding> $marks
      */
     public function withMarks(array $marks): self
     {

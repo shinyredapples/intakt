@@ -61,8 +61,9 @@ final readonly class FillBuildSlotHandler
         private HeadsInFlightCheck $headsInFlight,
         private MessageBusInterface $bus,
         private RolledBackClaim $rolledBack,
+        private BuildHolds $holds,
     ) {
-        $this->urgentWork = new UrgentWork($workSource);
+        $this->urgentWork = new UrgentWork($workSource, $holds);
     }
 
     // Each pick comes from nextWork(), so the work source's checks before a pick (write access, a changed item, a failure) hold for every task a slot takes. The message's project does not choose the work: every project with a share is asked, urgent work goes first and the week's standing orders the rest.
@@ -108,7 +109,7 @@ final readonly class FillBuildSlotHandler
         }
     }
 
-    // A slot already filled asks no project, so the extra fills queued for one slot (one per project) cost nothing once one of them took it; a full review cap with a live mark asks none either, since every pick would be refused. With the cap full and no mark, only urgent work may start, so the walk asks the projects and keeps only those offering it. An outranked claim keeps the projects not found empty, because they still have work and the next walk orders them again by the starts committed since.
+    // A slot already filled asks no project, so the extra fills queued for one slot (one per project) cost nothing once one of them took it; a pause or a drain asks none either, also for urgent work.
     /**
      * @param list<string> $contenders
      *
@@ -120,6 +121,17 @@ final readonly class FillBuildSlotHandler
             return [];
         }
 
+        return $this->holds->contendersUnlessHeld($slot, fn (): array => $this->contendersLeftAfterAWalkTheHoldsAdmit($slot, $contenders));
+    }
+
+    // A full review cap with a live mark asks no project, since every pick would be refused. With the cap full and no mark, only urgent work may start, so the walk asks the projects and keeps only those offering it. An outranked claim keeps the projects not found empty, because they still have work and the next walk orders them again by the starts committed since.
+    /**
+     * @param list<string> $contenders
+     *
+     * @return list<string>
+     */
+    private function contendersLeftAfterAWalkTheHoldsAdmit(int $slot, array $contenders): array
+    {
         $admission = $this->reviewCap->admissionBeside($this->slots);
         if (CapAdmission::Full === $admission) {
             $this->reviewCap->staysFree($slot);
@@ -140,7 +152,7 @@ final readonly class FillBuildSlotHandler
         return $this->reviewCap->contendersLeftAfter($walk, $contenders);
     }
 
-    // Every contender is asked before any claim, because only its pick tells whether it offers urgent work. The contenders stay whole, because a claim that finds the cap open again hands them all to a normal walk.
+    // Every contender is asked before any claim, because only its pick tells whether it offers urgent work. The contenders stay whole, because a claim that finds the cap open again hands them all to a normal walk. The holds are read before each lookup, so a pause or a drain committed while an earlier project was asked stops the next lookup and ends the walk.
     /**
      * @param list<string> $order
      */
@@ -149,6 +161,7 @@ final readonly class FillBuildSlotHandler
         $walk = new Walk($slot, $order, [], [], [], $admission);
 
         foreach ($order as $project) {
+            $this->holds->stopIfHeld();
             $passedOver = new PassedOverTasks(...$this->tasks->notWaiting($project));
             $walk = $this->urgentWork->pastNormalWorkIn($walk->picking($project, $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task, $passedOver), $project);
         }
@@ -170,7 +183,7 @@ final readonly class FillBuildSlotHandler
         return $heldAtTheLimit;
     }
 
-    // An outranked claim hands every contender still in the walk to the next walk, because each of them still has work that the newer standing must order again. A claim held under the lock, by the room another slot took meanwhile or by a lift the ledger refused to record, ends the project's turn, because behind its held new task only new tasks wait.
+    // An outranked claim hands every contender still in the walk to the next walk, because each of them still has work that the newer standing must order again; so does a claim that met a pause or a drain, because the next walk reads the hold again before it asks anyone and logs why the slot stays free. A claim held under the lock, by the room another slot took meanwhile or by a lift the ledger refused to record, ends the project's turn, because behind its held new task only new tasks wait.
     /**
      * @return Walk|list<string>
      */
@@ -182,7 +195,7 @@ final readonly class FillBuildSlotHandler
             $claim instanceof Walk => $claim,
             Claim::Lost === $claim, Claim::Held === $claim => $walk->without($project),
             Claim::Taken === $claim, Claim::TakenOnExpiringRoom === $claim => [],
-            Claim::Outranked === $claim => $walk->contenders,
+            Claim::Outranked === $claim, Claim::OnHold === $claim => $walk->contenders,
             Claim::CapFull === $claim => $this->refusedByTheCap($walk->slot),
             Claim::CapOpened === $claim, Claim::CapClosed === $claim => $walk->contenders,
         };
@@ -209,6 +222,8 @@ final readonly class FillBuildSlotHandler
                 return $claim;
             }
 
+            // A hold committed since the last lookup ends the walk before the work source is asked again.
+            $this->holds->stopIfHeld();
             $passedOver = $passedOver->with($task->number);
             $walk = $this->urgentWork->pastNormalWorkIn($walk->picking($project, $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task, $passedOver), $project);
         }
@@ -261,7 +276,7 @@ final readonly class FillBuildSlotHandler
         return $claim;
     }
 
-    // The admission lock comes first, so a claim never holds a branch's unique index entry while it waits for the admission row: otherwise slot 1, whose own row is the admission row, could wait on that entry while its holder waits on slot 1, a deadlock. On SQLite the lock writes nothing, so the claim is still the first statement and takes the write lock that keeps another slot's commit from landing between the read of the task and the claim. Both come before any plain read, so the standing is read after the claim before it committed, and so is the review lane, whose head may have finished its CI since the walk. The lift by expiring room is recorded after the last check that can roll the claim back, so the ledger and the slot commit it together or not at all. Anything but a take rolls the slot's claim back.
+    // The admission lock comes first, so a claim never holds a branch's unique index entry while it waits for the admission row: otherwise slot 1, whose own row is the admission row, could wait on that entry while its holder waits on slot 1, a deadlock. On SQLite the lock writes nothing, so the claim is still the first statement and takes the write lock that keeps another slot's commit from landing between the read of the task and the claim. Both come before any plain read, so the standing is read after the claim before it committed, and so are the install's holds, so a pause or a drain committed after the walk's check rolls the claim back, and the review lane, whose head may have finished its CI since the walk. The lift by expiring room is recorded after the last check that can roll the claim back, so the ledger and the slot commit it together or not at all. Anything but a take rolls the slot's claim back.
     private function startHoldingTheSlot(FillBuildSlot $fill, Task $task, Walk $walk): Claim
     {
         $this->slots->lockAdmission();
@@ -270,7 +285,7 @@ final readonly class FillBuildSlotHandler
         }
 
         $admission = $this->reviewCap->admissionBeside($this->slots);
-        $refusal = $admission->refusalOf($task, $walk);
+        $refusal = $this->holds->refusal() ?? $admission->refusalOf($task, $walk);
         if ($refusal instanceof Claim) {
             return $refusal;
         }

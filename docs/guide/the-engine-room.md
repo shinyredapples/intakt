@@ -33,7 +33,11 @@ Developers on one machine share its processors. What keeps them apart today is e
 
 To try slots yourself, run `bin/console intakt:lanes:fill <project>` (one message per slot and project with a share), then a worker with `bin/console messenger:consume async`: urgent tasks first, else the project furthest behind its weekly share, never two slots per branch. The worker then builds each slot's task.
 
-When a task cannot start for a reason of its own, `bin/console intakt:lanes:release <project> <task> <reason>` gives its slot to the next task: the task is parked, and the reason stays with it. If a queue worker is killed halfway, nothing is lost: the job the killed worker was handling can be handed out again once the queue's redelivery wait (90 minutes today) has passed, and the running worker that then takes it reads the slots from the database and finishes it. A slot whose task was built keeps that task for now, because freeing a slot after its build is not built yet.
+A pause or a drain stops new slot assignments, urgent ones too; an occupied slot keeps its task until its build ends.
+
+When a task cannot start for a reason of its own, `bin/console intakt:lanes:release <project> <task> <reason>` gives its slot to the next task: the task is parked, and the reason stays with it.
+
+If a queue worker is killed halfway, nothing is lost: after the redelivery wait (90 minutes today), another worker takes its job, reads the slots from the database and finishes it. A built task keeps its slot for now: freeing a slot after its build is not built yet.
 
 ## Time limits: one command and the whole session
 
@@ -60,7 +64,7 @@ There are two queues: tasks **waiting to be built** and finished work **waiting 
 
 Planned: within one priority and milestone, a task that more other tasks wait on, counted down the whole chain, goes before an older one; among finished changes waiting for review, the same holds within one priority (the review queue does not look at milestones). For builds it never moves a task ahead of a higher priority or an earlier milestone; for reviews it never moves one ahead of a higher priority. A follow-up made from a reviewer's nice-to-have note joins the next milestone instead of its original's, unless it fixes something that blocked the original or no later milestone is open. That is the default: you can put it on the list of settings the Maintainer may try out within limits you set ([a weekly look at speed and quality](how-intakt-works.md#a-weekly-look-at-speed-and-quality-planned)).
 
-**The review cap** (partly built: the build lane leaves a slot free while it is full, but nothing puts finished work in the review lane yet) stops the Developers from running too far ahead: when a few pieces of finished work with passing checks wait for a reviewer (2 by default), the Developers pause. Waiting work goes stale (main moves on), so building more only creates waste.
+**The review cap** (partly built: the build lane leaves a slot free while it is full; new work joins the review line, not yet the cap) stops the Developers from running too far ahead: when a few pieces of finished work with passing checks wait for a reviewer (2 by default), the Developers pause. Waiting work goes stale (main moves on), so building more only creates waste.
 
 An `urgent` task still starts while it is full, one at a time.
 

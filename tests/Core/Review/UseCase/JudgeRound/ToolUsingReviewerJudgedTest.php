@@ -9,11 +9,11 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\Finding;
-use Intakt\Core\Review\Contract\Judgement;
-use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\VerdictParser;
 use Intakt\Core\Review\Contract\VerdictReceived;
+use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Core\Review\Infrastructure\FencedToolbox;
 use Intakt\Core\Review\Infrastructure\LiveProgress;
 use Intakt\Core\Review\Infrastructure\ReviewerAgent;
@@ -86,12 +86,12 @@ final class ToolUsingReviewerJudgedTest extends KernelTestCase
         $answer = $document->decoded();
         $answer['findings'] = [$document->finding(), [...$document->finding(), 'id' => 'F4', 'line' => 30, 'text' => self::SECOND_FINDING]];
         $this->fixture->deliver($this->fixture->bus->messages[0], $this->reviewerAnswering(json_encode($answer, JSON_THROW_ON_ERROR)));
-        $judge = new ScriptedJudgement(new Judgement([]));
+        $judge = new ScriptedJudgement(new VerdictStepCall([]));
 
         $this->fixture->judge($judge)(new JudgeRound($round->id()->toRfc4122()));
 
         $asked = $judge->asked;
-        self::assertInstanceOf(JudgeRequest::class, $asked);
+        self::assertInstanceOf(VerdictStepRequest::class, $asked);
         self::assertSame([['F1', 'P3', self::FINDING], ['F2', 'P3', self::SECOND_FINDING]], array_map(static fn (Finding $finding): array => [$finding->id, $finding->severity->value, $finding->text], $asked->findings));
         self::assertSame([Decision::Changes], $this->recordedDecisions());
     }
@@ -113,7 +113,7 @@ final class ToolUsingReviewerJudgedTest extends KernelTestCase
     {
         $round = $this->fixture->start(1);
         $this->fixture->deliver($this->fixture->bus->messages[0], $this->reviewerAnswering('{"verdict":"approve","findings":[],"resolved":[],"follow_ups":[]}'));
-        $judge = new ScriptedJudgement(new Judgement([]));
+        $judge = new ScriptedJudgement(new VerdictStepCall([]));
 
         $this->fixture->judge($judge)(new JudgeRound($round->id()->toRfc4122()));
 

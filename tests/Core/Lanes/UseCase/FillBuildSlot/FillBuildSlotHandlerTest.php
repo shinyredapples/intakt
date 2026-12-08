@@ -285,6 +285,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             HeadsInFlightChecks::off($source, ['demo' => 100]),
             $this->builds,
             new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
+            NoHolds::forBuilds(),
         );
 
         $handler(new FillBuildSlot('demo', 32768));
@@ -886,6 +887,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             HeadsInFlightChecks::off($source, $shares),
             $this->builds,
             new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
+            NoHolds::forBuilds(),
         );
     }
 

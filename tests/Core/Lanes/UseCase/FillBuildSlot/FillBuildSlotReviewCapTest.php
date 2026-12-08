@@ -415,6 +415,7 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
             HeadsInFlightChecks::off($source, $this->shares),
             new QueuedBuilds($this->connection()),
             new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
+            NoHolds::forBuilds(),
         )(new FillBuildSlot('alpha', $slot));
     }
 

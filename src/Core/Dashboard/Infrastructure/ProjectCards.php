@@ -24,7 +24,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Platform\Contract\Redactor;
-use Intakt\Core\Review\Contract\JudgeDone;
+use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 
 // Every figure comes from one read of the ledger, so one head never counts as both running and failing and a cost never holds a call its tokens lack; the replay marks, how an unjudged round ended and the tiers are read apart. A configured project the ledger never named still gets its card.
@@ -87,7 +87,7 @@ final readonly class ProjectCards
         foreach ($events as $recorded) {
             $judge = LedgerEventKind::JudgeDone === $recorded->event->kind ? $this->payloads->judgeOf($recorded) : null;
 
-            if ($judge instanceof JudgeDone) {
+            if ($judge instanceof VerdictStepDone) {
                 $order[$judge->round] ??= $place;
             }
 
