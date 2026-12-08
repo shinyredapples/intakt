@@ -764,7 +764,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The flag is set where that fallback is chosen and never derived from the marks, because a fallback over P1 and P2 findings alone marks every one of them. It is a private property of `Judgement`, outside the answer schema, so a model cannot set it, and `Judgement::withMarks()` keeps it through `CausesInOneHunk`.
 
-  Every fallback round, and a row written before the key (`judgeFellBack` null), is left out, because its marks are not the verdict step's calls: an unmarked P3 is no rejection, and its act list is no kept finding. Its takeaway is `The Code reviewers' verdict step kept %d of %d findings and rejected %d.`.
+  Every fallback round, and a row written before the key (`judgeFellBack` null), is left out, because its marks are not the verdict step's calls: an unmarked P3 is no rejection, and its act list is no kept finding. The verdict-step chart's takeaway is `The Code reviewers' verdict step kept %d of %d findings and rejected %d.`.
 
   Either result is null with no round to count, and the section is then left out. The recorded demo (`fixtures/demo/sample-change-review.json`) holds both keys, so a replay alone fills both charts (#3053, [The demo recording](demo-recording.md#the-demo-page-and-the-tour-caption)).
 
