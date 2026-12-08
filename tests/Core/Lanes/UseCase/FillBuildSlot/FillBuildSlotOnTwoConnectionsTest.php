@@ -13,6 +13,8 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Budget\Contract\SharedHold;
+use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
+use Intakt\Core\Budget\Domain\OwnerHoldRecord;
 use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Lanes\Domain\Branch;
@@ -347,7 +349,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $this->first->executeStatement('PRAGMA busy_timeout=0');
         $this->second->executeStatement('PRAGMA busy_timeout=0');
         $manager = $this->managerOn($this->first);
-        new SchemaTool($manager)->createSchema([$manager->getClassMetadata(LaneTask::class), $manager->getClassMetadata(BuildSlot::class), $manager->getClassMetadata(BuildStart::class), $manager->getClassMetadata(ReviewLaneHead::class), $manager->getClassMetadata(SharedHoldRecord::class)]);
+        new SchemaTool($manager)->createSchema([$manager->getClassMetadata(LaneTask::class), $manager->getClassMetadata(BuildSlot::class), $manager->getClassMetadata(BuildStart::class), $manager->getClassMetadata(ReviewLaneHead::class), $manager->getClassMetadata(SharedHoldRecord::class), $manager->getClassMetadata(OwnerHoldRecord::class), $manager->getClassMetadata(CeilingOverrideRecord::class)]);
     }
 
     private function alwaysPicking(Task $task): WorkSource

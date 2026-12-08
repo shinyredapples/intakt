@@ -28,7 +28,7 @@ final class CeilingOverrideRecord
 
     public function __construct(
         Account $account,
-        #[ORM\Column(length: 16, enumType: UsageWindow::class)]
+        #[ORM\Column(name: 'usage_window', length: 16, enumType: UsageWindow::class)]
         public readonly UsageWindow $window,
         #[ORM\Column(type: 'float')]
         public readonly float $percent,

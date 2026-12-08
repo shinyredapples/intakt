@@ -60,7 +60,7 @@ final class Version20261208110000 extends AbstractMigration
                 $this->position(),
                 Column::editor()->setUnquotedName('provider')->setTypeName(Types::STRING)->setLength(32)->create(),
                 Column::editor()->setUnquotedName('account')->setTypeName(Types::STRING)->setLength(255)->create(),
-                Column::editor()->setUnquotedName('window')->setTypeName(Types::STRING)->setLength(16)->create(),
+                Column::editor()->setUnquotedName('usage_window')->setTypeName(Types::STRING)->setLength(16)->create(),
                 Column::editor()->setUnquotedName('percent')->setTypeName(Types::FLOAT)->create(),
                 Column::editor()->setUnquotedName('until')->setTypeName(Types::DATETIME_IMMUTABLE)->create(),
                 Column::editor()->setUnquotedName('placed_at')->setTypeName(Types::DATETIME_IMMUTABLE)->create(),
