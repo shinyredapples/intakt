@@ -1168,7 +1168,11 @@ A new PHPStan rule can be switched on before the code is clean: the violations i
 
 The `docs` gate keeps the documentation readable. A paragraph in `README.md` or under `docs/` may hold at most 80 words, and a page under `docs/user/` or `docs/guide/` at most 1500 words. A finding names the file, the line for a paragraph, and the limit, and says how to fix it: split the paragraph or page, or cut words.
 
-Paragraphs and pages that were already too long are listed in `ratchet/docs.json`, a list apart from the PHPStan ratchet lists above. It names its cleanup issue in a required `cleanup` key, such as `"cleanup": "#4053"`, and it may only shrink: a new entry, a higher count or another cleanup issue fails. Deleting the list fails; an empty list is valid.
+Paragraphs and pages that were already too long are listed under `ratchet/docs/`, a list apart from the PHPStan ratchet lists above: one JSON file per listed page, at the page's path plus `.json`, and `ratchet/docs/cleanup.json`, which names the cleanup issue, such as `{"cleanup": "#4053"}`.
+
+The list may only shrink: a new entry, a new file, a higher count or another cleanup issue fails, and a page with no entries left has its file deleted. Two changes that shorten different pages touch different files and do not conflict. Deleting the list fails; a list of only `cleanup.json` is valid. While the list is not yet split, the single file `ratchet/docs.json` is read the same way.
+
+Once `ratchet/docs/` holds a file, `ratchet/docs.json` is no longer read, and a change that deletes `ratchet/docs/` after the target branch split the list fails.
 
 A paragraph is listed by a hash of its text after each run of whitespace is collapsed to one space. Rewrapping its lines or changing its spacing keeps its allowance. Changing its words makes it new, so it must then meet the limit, and so does a second copy of a listed paragraph on the same page.
 
@@ -1717,12 +1721,12 @@ Besides the ceilings, Intakt can hold work back in these ways (the tables are cr
 
 - **Cooldown of one account:** when the AI company answers that an account's usage limit is reached, that account gets no new call until the reset time the answer gave, even if that is days away. Other accounts, of the same company or another, keep working. An answer whose reset time has already passed, or lies more than a week ahead, cools nothing down.
 - **Budget back-off:** no new call starts on any account, but pull requests that are already approved still merge, since merging calls no model.
-- **Pause:** the same as a budget back-off: nothing new starts, approved pull requests still merge. A free build slot takes no task ([Running a build](#running-a-build)).
+- **Pause:** the same as a budget back-off: nothing new starts, approved pull requests still merge. A free build slot takes no task ([Running a build](#running-a-build)), and unlike a back-off it also keeps new review rounds and queued reviewers waiting. You place it with `intakt:pause` and lift it with `intakt:resume` ([Pausing and resuming](#pausing-and-resuming)).
 - **Failure back-off:** no new call starts on any account and nothing merges (once holds are checked, see below). Intakt starts it by itself for 15 minutes, and only for a fault no single item causes. Today these come from the pull requests Intakt watches: GitHub refuses Intakt's credentials (an answer of 401; a rate limit does not count), the disk is full, the lock store fails while a pull request is being locked or unlocked, two different pull requests fail with the same error within an hour, or handing a pull request over to the Maintainer itself fails. The log gets an error naming the reason.
 - **Drain:** nothing new starts and nothing merges, so work in progress can finish before an update. A free build slot takes no task, while the review lane goes on queuing pushed work.
 - **Watchdog halt:** while any card of the watchdog stands, the decision answers `halted` for every start and every merge, of every project ([Halting the project](#halting-the-project-and-clearing-your-card)). It does not end by itself: only you clear it.
 
-When several are in effect, the strictest wins: a watchdog halt, then drain, then failure back-off, then pause, then budget back-off, then an account's cooldown, then the ceilings (as overridden for the account). Each one except the watchdog halt ends by itself at the time it was given. A free build slot is the one exception to that order: a pause wins over a drain there, so its log line names `pause` when both are in effect.
+When several are in effect, the strictest wins: a watchdog halt, then drain, then failure back-off, then pause, then budget back-off, then an account's cooldown, then the ceilings (as overridden for the account). Each one except the watchdog halt ends by itself at the time it was given (your pause also when you resume). A free build slot is the one exception to that order: a pause wins over a drain there, so its log line names `pause` when both are in effect.
 
 When no usage reading of an account has arrived for 3 hours, Intakt writes one warning to its log, for example `No usage of account claude_code.main has been read since 2026-11-02T08:00:00+00:00, so only one call at a time runs on it.` It writes it once for that outage, also with several workers; if writing the warning fails, Intakt tries again at the next decision; after a new reading, a later outage gets its own warning.
 
@@ -1730,9 +1734,13 @@ Intakt also records the outage as a notice, and the dashboard's Waiting on you p
 
 The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs are ([Notices on your phone](#notices-on-your-phone)).
 
-Nothing places a cooldown, a budget back-off, a pause or a drain yet: the AI company answers and the admin controls that place them come in later changes. Nothing checks a hold before a call or a merge yet either, the failure back-off and a watchdog halt included: only `intakt:budget:replay` (below) reads them. The replay reads the cards that stand on your install now, not the ones the scripted day had, so while a card stands every start and merge of the replay answers `halted`.
+Only you place a pause, with `intakt:pause` (below).
 
-The one exception is the build lane: it reads a pause or a drain to keep free slots free.
+Nothing places a cooldown, a budget back-off or a drain yet: the AI company answers and the controls that place them come in later changes.
+
+Nothing checks a hold before a call or a merge yet either, the failure back-off and a watchdog halt included: only `intakt:budget:replay` (below) reads them. The replay reads the cards that stand on your install now, not the ones the scripted day had, so while a card stands every start and merge of the replay answers `halted`.
+
+The exceptions are the build lane, which reads a pause or a drain to keep free slots free, and the review lane, which reads a pause: during one, no new review round opens and a queued reviewer waits, asking again every minute.
 
 To see what Intakt would decide over a day, write a script and replay it:
 
@@ -1752,6 +1760,25 @@ php bin/console intakt:budget:replay my-day.txt
 ```
 
 It prints each line with its outcome (`recorded`, `cooling-down`, `start` and so on), and the outage warnings where they happen. The steps are `read <account> <window> <percent> <reset>`, `limit <account> <reset>`, `hold <drain|failure-back-off|pause|budget-back-off> <until>`, `start <account> <calls running>`, `merge` and `rank <account> ...` (one account or more), which prints the accounts in the order a model call would try them and each left-out account with its cause and when it ends (`tests/Core/Budget/UseCase/ReplayDay/ranked-day.txt` is an example); the replay leaves out a model's pinned-provider cooldowns, so a real call can still wait where the replay ranks an account; an account is written as company and name, such as `claude_code.main`. The replay runs on your database and your ceilings with its own clock, starting at the first line, and undoes everything when it ends, so your install keeps nothing of it. A line it does not understand stops it with the reason. `tests/Core/Budget/UseCase/ReplayDay/scripted-day.txt` is a whole example day.
+
+### Pausing and resuming
+
+Pause the whole install until a time you choose:
+
+```bash
+php bin/console intakt:pause "+2 hours"
+php bin/console intakt:pause 2026-12-09T08:00
+```
+
+The end is required: a time in UTC (`Z`, `+00:00` and `UTC` are accepted, any other zone or offset is refused), or a span from now such as `+2 hours` or `tomorrow 08:00`. An end Intakt cannot read, one that is not ahead of now, or one after 9999-12-31 23:59:59 UTC is refused and nothing is paused. Pausing again sets the new end, also when it is sooner.
+
+While the pause holds, a free build slot takes no task, a slot that already holds one keeps it, no new review round opens and a queued reviewer waits, while approved pull requests still merge. The start decision (above) answers `paused` for every account, but nothing else asks it before a call yet, so the other model calls are not held back. The pause ends by itself at its end, or when you lift it:
+
+```bash
+php bin/console intakt:resume
+```
+
+It says whether a pause was lifted; with none in effect it changes nothing and still succeeds. Resume lifts only your pause, never a drain or a back-off. The pause is stored in the database, so it survives a restart and holds for every worker. It also shows in `intakt:budget:replay` at every step before its end.
 
 ## Summarizing a branch
 
