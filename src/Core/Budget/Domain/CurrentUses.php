@@ -12,9 +12,10 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final readonly class CurrentUses
 {
+    // An end is the whole second the window resets, null when that is not known, because a forecast does not count on a window without a reset time to reset.
     /**
      * @param array<string, WindowUse> $byWindow
-     * @param array<string, ?int>      $ends     the whole second each window resets, null when it is not known
+     * @param array<string, ?int>      $ends
      * @param array<string, float>     $ceilings
      */
     public function __construct(
@@ -47,7 +48,7 @@ final readonly class CurrentUses
             && $this->of($window)->usage->usedPercent >= $this->ceilingOf($window, $margin, $at));
     }
 
-    // The decision changes only where a window of the account resets, another week resets or a reading leaves trust.
+    // Only these seconds split the release search, because the decision changes only where a window of the account resets, another week resets or a reading leaves trust.
     /**
      * @return list<int>
      */

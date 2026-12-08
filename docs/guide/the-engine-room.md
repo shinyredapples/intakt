@@ -195,7 +195,7 @@ AI subscriptions come with allowances that refill over time, usually a **five-ho
 
 Today Intakt keeps each window's latest reading per account and starts a job there only below each ceiling (90% by default), a second only on a fresh reading with room to spare.
 
-While your accounts together run ahead of the week's pace, the five-hour ceiling drops. One behind offsets one ahead only by its gap; the ceiling stays only when those behind fully offset those ahead. A weekly reading counts for 30 minutes; with none that recent, an account is paced alone on its own last reading.
+While your accounts together run ahead of the week's pace, the five-hour ceiling drops. One behind offsets one ahead only by its gap; the ceiling stays only when those behind fully offset those ahead. A weekly reading counts for 30 minutes; with none that recent, an account is paced on its own last reading.
 
 The same decision also knows an account's **cooldown** (after the AI company says its limit is reached, that account waits for the named reset; others carry on) and holds that stop every account: a budget back-off and a pause still let approved work merge, while a failure back-off and a drain stop merges too.
 
