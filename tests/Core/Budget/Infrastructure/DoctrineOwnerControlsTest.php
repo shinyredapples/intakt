@@ -372,7 +372,7 @@ final class DoctrineOwnerControlsTest extends KernelTestCase
         $this->holds = new DoctrineHolds($this->entities, $clock);
     }
 
-    // Its lock released and its row left standing, as when the deploy's command replaced the process that placed the drain.
+    // Releases the lock and keeps the row, because that is what a deploy whose command replaced the process that placed the drain leaves behind.
     private function replacedDeploy(): void
     {
         $deploy = $this->controls->drainForDeploy(7200);

@@ -98,7 +98,7 @@ final class DrainCommandTest extends TestCase
     public function testACommandWhoseDrainEndedWhileItWaitedRunsNothing(): void
     {
         $controls = self::createStub(OwnerControls::class);
-        $controls->method('drainForDeploy')->willReturn($this->drainOf(1, '2026-12-08T10:00:05Z'));
+        $controls->method('drainForDeploy')->willReturn($this->drainOf(1, new DateTimeImmutable('2026-12-08T10:00:05Z')));
         $builds = self::createStub(ActiveBuilds::class);
         $builds->method('count')->willReturnOnConsecutiveCalls(1, 0);
         $marker = $this->marker();
@@ -114,7 +114,7 @@ final class DrainCommandTest extends TestCase
     public function testACommandRunningPastTheTimeLeftOfItsDrainIsStopped(): void
     {
         $controls = self::createStub(OwnerControls::class);
-        $controls->method('drainForDeploy')->willReturn($this->drainOf(1, '2026-12-08T10:00:01Z'));
+        $controls->method('drainForDeploy')->willReturn($this->drainOf(1, new DateTimeImmutable('2026-12-08T10:00:01Z')));
 
         $tester = $this->tester($controls, 0, 0);
         $status = $tester->execute(['--wait' => true, 'program' => [PHP_BINARY, '-r', 'sleep(5);']]);
@@ -126,7 +126,7 @@ final class DrainCommandTest extends TestCase
     public function testATimedOutCommandStopsTheProcessesItStartedBeforeItsDrainEnds(): void
     {
         $controls = self::createStub(OwnerControls::class);
-        $controls->method('drainForDeploy')->willReturn($this->drainOf(1, '2026-12-08T10:00:01Z'));
+        $controls->method('drainForDeploy')->willReturn($this->drainOf(1, new DateTimeImmutable('2026-12-08T10:00:01Z')));
         $marker = $this->marker();
 
         $tester = $this->tester($controls, 0, 0);
@@ -220,9 +220,9 @@ final class DrainCommandTest extends TestCase
         return $tester->execute(['--wait' => true, 'program' => [PHP_BINARY, '-r', 'exit(0);']]);
     }
 
-    private function drainOf(int $position, string $until = '2026-12-08T12:00:00Z'): DeployDrain
+    private function drainOf(int $position, DateTimeImmutable $until = new DateTimeImmutable('2026-12-08T12:00:00Z')): DeployDrain
     {
-        return new DeployDrain($position, new DateTimeImmutable($until), new LockFactory(new InMemoryStore())->createLock('deploy'));
+        return new DeployDrain($position, $until, new LockFactory(new InMemoryStore())->createLock('deploy'));
     }
 
     private function marker(): string

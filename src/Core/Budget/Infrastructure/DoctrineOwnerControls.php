@@ -30,9 +30,6 @@ use Throwable;
 #[AsAlias(CeilingOverrides::class)]
 final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOverrides
 {
-    // Held by one deploy from its drain to its end, so a second deploy is refused while the first one runs.
-    private const string DEPLOY_LOCK = 'intakt.budget.deploy';
-
     public function __construct(
         private EntityManagerInterface $entities,
         private ClockInterface $clock,
@@ -80,7 +77,7 @@ final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOver
                 return false;
             }
 
-            $running = $this->locks->createLock(self::DEPLOY_LOCK, null);
+            $running = $this->locks->createLock(BudgetServices::DEPLOY_LOCK, null);
             if (!$running->acquire()) {
                 return true;
             }
@@ -99,7 +96,7 @@ final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOver
     #[Override]
     public function drainForDeploy(int $seconds): ?DeployDrain
     {
-        $running = $this->locks->createLock(self::DEPLOY_LOCK, null);
+        $running = $this->locks->createLock(BudgetServices::DEPLOY_LOCK, null);
         if (!$running->acquire()) {
             return null;
         }
@@ -111,6 +108,7 @@ final readonly class DoctrineOwnerControls implements OwnerControls, CeilingOver
 
                 return new DeployDrain($this->place(SharedHold::Drain, $until, PlacedBy::Deploy), $until, $running);
             });
+            // Boundary: the deploy lock, released when no drain came of it, so the next deploy is not refused; the failure is rethrown.
         } catch (Throwable $failure) {
             $running->release();
 
