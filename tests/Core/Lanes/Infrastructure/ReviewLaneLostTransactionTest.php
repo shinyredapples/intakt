@@ -26,6 +26,7 @@ use Intakt\Core\Review\Contract\QueuedRound;
 use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\DiscardedRounds;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PendingHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\RoundTransactionLost;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -49,6 +50,7 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(LookedHead::class)]
 #[UsesClass(ReviewLaneChoice::class)]
 #[UsesClass(StartedRounds::class)]
+#[UsesClass(RoundTransactionLost::class)]
 #[UsesClass(StartedRound::class)]
 #[UsesClass(PendingHeads::class)]
 #[UsesClass(DiscardedRounds::class)]
@@ -66,13 +68,42 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
         $rounds = new StartedRounds($this->manager(), new PendingHeads($this->manager(), $this->clock), new DiscardedRounds(new RecordingCommandBus(), new NullLogger()));
 
         try {
-            $rounds->startOnce('demo', $this->change(), static function () use ($native, $heads, $admitted): QueuedRound {
+            $rounds->startOnce('demo', $this->change(), static function () use ($native): QueuedRound {
                 $native->rollBack();
 
-                return $heads->takeAdmitted($admitted) ? RecordingCommandBus::queued(1) : throw new LogicException('The take matched no head.');
+                return RecordingCommandBus::queued(1);
+            }, static function () use ($heads, $admitted): void {
+                if (!$heads->takeAdmitted($admitted)) {
+                    throw new LogicException('The take matched no head.');
+                }
             });
-            self::fail('Expected the take to be refused.');
-        } catch (AdmittedHeadTakenOutsideRoundTransaction) {
+            self::fail('Expected the start to notice the lost transaction.');
+        } catch (RoundTransactionLost) {
+        }
+
+        self::assertSame([0, true], [$this->manager()->getRepository(StartedRound::class)->count([]), $heads->queued('demo', new ChangeId('7')) instanceof ReviewLaneHead]);
+    }
+
+    public function testTheHeadStaysDueWhenTheStartCommitsPastDoctrineBeforeTheTake(): void
+    {
+        $heads = new ReviewLaneHeads($this->manager());
+        $admitted = $this->admitted($heads);
+        $native = $this->manager()->getConnection()->getNativeConnection();
+        self::assertInstanceOf(PDO::class, $native);
+        $rounds = new StartedRounds($this->manager(), new PendingHeads($this->manager(), $this->clock), new DiscardedRounds(new RecordingCommandBus(), new NullLogger()));
+
+        try {
+            $rounds->startOnce('demo', $this->change(), static function () use ($native): QueuedRound {
+                $native->commit();
+
+                return RecordingCommandBus::queued(1);
+            }, static function () use ($heads, $admitted): void {
+                if (!$heads->takeAdmitted($admitted)) {
+                    throw new LogicException('The take matched no head.');
+                }
+            });
+            self::fail('Expected the start to notice the lost transaction.');
+        } catch (RoundTransactionLost) {
         }
 
         self::assertSame([0, true], [$this->manager()->getRepository(StartedRound::class)->count([]), $heads->queued('demo', new ChangeId('7')) instanceof ReviewLaneHead]);
