@@ -973,13 +973,13 @@ The gate builds the kernel in a new temporary cache folder on each run, so a war
 
 ## When `bin/check` reports a registration finding
 
-The `registration` gate checks that application code is registered with Symfony's attributes, not in YAML or PHP config. It boots your tree's console in the `prod` environment, in a temporary cache, and reads what Symfony resolved, never the config files. Only classes in the `Intakt\` namespace are judged; a vendor class set up in config is never a finding.
+The `registration` gate checks that application code is registered with Symfony's attributes, not in YAML or PHP config. It boots your tree's console in the `prod` environment, in a temporary cache, and reads what Symfony resolved, never the config files. Command checks and controller verification judge only classes in the `Intakt\` namespace, so they never refuse a vendor class set up in config; the replacement check below still refuses a route it serves.
 
-A route finding names the route and its controller class. Remove the route from config and declare `#[Route(name: '<name>')]` on the controller method. A controller named by service ID counts as its class.
+A controller verification finding names the route and its controller class. Remove the route from config and declare `#[Route(name: '<name>')]` on the controller method. A controller named by service ID counts as its class.
 
-A config route under an attribute route's name replaces it, and the finding says `replaces an attribute route of the same name`, whatever the route repeats or changes, a vendor controller or a function included.
+A config route under an attribute route's name replaces it, and the finding says `replaces an attribute route of the same name`, whatever the route repeats or changes, a vendor controller or a function included. This finding names only the route and appears only when no other finding names it.
 
-A route a loader of your own (one outside Symfony) returns under an attribute route's name gets it too. That finding names only the route and appears only when no other finding names it. Remove the route, or give it a name of its own. Where the kernel already loads its routes while it boots, an exact repeat still passes.
+A route a loader of your own (one outside Symfony) returns under an attribute route's name gets it too. Remove the route, or give it a name of its own. Where the kernel already loads its routes while it boots, an exact repeat still passes.
 
 A class whose attribute routes a loader of your own loaded (also your own `AttributeClassLoader` subclass) fails with `were loaded past the attribute loaders the gate watches`: import it with `type: attribute` through Symfony's own loaders. An attribute import with `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own.
 
