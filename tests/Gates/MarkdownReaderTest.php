@@ -18,8 +18,8 @@ use Intakt\Gates\MarkdownPage;
 use Intakt\Gates\MarkdownParagraph;
 use Intakt\Gates\MarkdownReader;
 use Intakt\Gates\MarkdownReadFailure;
-use Intakt\Gates\MarkdownSummary;
 use Intakt\Gates\MarkdownSetextHeadings;
+use Intakt\Gates\MarkdownSummary;
 use Intakt\Gates\MarkdownSummaryReader;
 use Intakt\Gates\MarkdownTextLines;
 use Intakt\Gates\MarkdownWords;
@@ -198,7 +198,7 @@ final class MarkdownReaderTest extends TestCase
 
     public function testATabAfterAQuoteMarkerIsMeasuredByTheLimitsAsBeforeTheSummaryRule(): void
     {
-        new Filesystem()->dumpFile($this->root.'/docs/tab.md', ">\t  ".trim(str_repeat('body ', 81))."");
+        new Filesystem()->dumpFile($this->root.'/docs/tab.md', ">\t  ".trim(str_repeat('body ', 81)).'');
 
         $page = $this->reader()->pages($this->root, ['docs/tab.md'])[0];
 
