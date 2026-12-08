@@ -268,6 +268,31 @@ final class ProbeRunTest extends TestCase
         self::assertFalse($written);
     }
 
+    // A cache folder that does not exist yet is not bound back read-only, so the install must not get its path either: a Composer plugin of the commit could otherwise create the shared cache there for later installs to reuse.
+    public function testTheInstallDoesNotGetACacheFolderThatDoesNotExist(): void
+    {
+        $cache = $this->repository->path.'-absent-cache';
+        $snapshot = $this->repository->path.'-snapshot';
+        new Filesystem()->mkdir([$snapshot, $snapshot.'-home']);
+        $previous = getenv('COMPOSER_CACHE_DIR');
+        putenv('COMPOSER_CACHE_DIR='.$cache);
+
+        try {
+            $sandbox = new CommitSnapshots()->sandboxOf($snapshot, []);
+            $process = new CommitSnapshots()->run($sandbox->around(['sh', '-c', 'if [ -n "${COMPOSER_CACHE_DIR+set}" ]; then mkdir -p "$COMPOSER_CACHE_DIR"; echo set; else echo unset; fi']), $snapshot, 30);
+        } finally {
+            putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
+        }
+
+        $created = file_exists($cache);
+        new Filesystem()->remove([$cache, $snapshot, $snapshot.'-home']);
+
+        self::assertInstanceOf(Process::class, $process);
+        self::assertTrue(ProbeSandbox::started($process));
+        self::assertSame("unset\n", $process->getOutput());
+        self::assertFalse($created);
+    }
+
     public function testAProbeCannotSeeOrWriteIntoTheSharedPackageCache(): void
     {
         $cache = $this->repository->path.'-cache';
