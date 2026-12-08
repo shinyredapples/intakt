@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Budget\Infrastructure;
 
+use Closure;
 use DateTimeImmutable;
+use Doctrine\ORM\Decorator\EntityManagerDecorator;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Query;
+use Doctrine\ORM\QueryBuilder;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\CeilingOverrideRefused;
@@ -15,6 +19,7 @@ use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Infrastructure\DoctrineCeilingOverrides;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
+use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -91,6 +96,52 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
         $overrides->place(new CeilingOverrideRecord($this->claude('main'), UsageWindow::Weekly, 60.0, $expiry));
 
         self::assertCount(2, $overrides->activeFor($this->claude('main')));
+    }
+
+    public function testAWriteBetweenTwoQueriesNeverMixesTheCeilingsOfTwoPlacements(): void
+    {
+        $this->place(UsageWindow::FiveHour, 95.0, '+1 hour');
+        $this->place(UsageWindow::Weekly, 70.0, '+1 hour');
+        $writer = $this->overrides;
+        $account = $this->claude('main');
+        $interleaved = new class($this->entities, static function () use ($writer, $account): void {
+            $writer->place(new CeilingOverrideRecord($account, UsageWindow::FiveHour, 40.0, new DateTimeImmutable('2026-12-08T09:00:00Z')));
+            $writer->place(new CeilingOverrideRecord($account, UsageWindow::Weekly, 30.0, new DateTimeImmutable('2026-12-08T09:00:00Z')));
+        }) extends EntityManagerDecorator {
+            private int $queries = 0;
+
+            public function __construct(EntityManagerInterface $wrapped, private readonly Closure $write)
+            {
+                parent::__construct($wrapped);
+            }
+
+            #[Override]
+            public function createQueryBuilder(): QueryBuilder
+            {
+                $this->writeBeforeTheSecondQuery();
+
+                return parent::createQueryBuilder();
+            }
+
+            #[Override]
+            public function createQuery(string $dql = ''): Query
+            {
+                $this->writeBeforeTheSecondQuery();
+
+                return parent::createQuery($dql);
+            }
+
+            private function writeBeforeTheSecondQuery(): void
+            {
+                if (2 === ++$this->queries) {
+                    ($this->write)();
+                }
+            }
+        };
+
+        $ceilings = array_map(static fn (ActiveCeiling $ceiling): float => $ceiling->ceiling, new DoctrineCeilingOverrides($interleaved, $this->clock)->activeFor($account));
+
+        self::assertContains($ceilings, [['five-hour' => 95.0, 'weekly' => 70.0], ['five-hour' => 40.0, 'weekly' => 30.0]]);
     }
 
     #[DataProvider('ceilingsThatAreNoPercentOfARange')]

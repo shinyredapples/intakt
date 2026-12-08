@@ -10,6 +10,8 @@ use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\CeilingOverrideRefused;
+use Intakt\Core\Budget\Contract\MeasuredUse;
+use Intakt\Core\Budget\Contract\ReadingOutcome;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\Usage;
 use Intakt\Core\Budget\Contract\UsageWindow;
@@ -18,6 +20,7 @@ use Intakt\Core\Budget\Contract\WindowUse;
 use Intakt\Core\Budget\Domain\AccountRoom;
 use Intakt\Core\Budget\Domain\ActiveCeiling;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
+use Intakt\Core\Budget\Domain\CeilingOverrides;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Domain\NoCeilingOverrides;
 use Intakt\Core\Budget\Infrastructure\DoctrineCeilingOverrides;
@@ -30,6 +33,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
@@ -109,6 +113,59 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         yield 'space before the zone' => [['until' => '2030-01-01T00:00:00 Z'], 'is not a time in the future'];
         yield 'past year 9999 in UTC' => [['until' => '9999-12-31T23:59:59-01:00'], 'is not a time in the future'];
         yield 'space before the percent' => [['ceiling' => ' 95'], 'is not a ceiling'];
+    }
+
+    public function testAnAccountNameLongerThanItsColumnIsRefusedAndNothingIsStored(): void
+    {
+        $this->override(['account' => 'claude_code.'.str_repeat('a', CeilingOverrideRecord::ACCOUNT_LENGTH + 1)]);
+
+        self::assertSame(Command::FAILURE, $this->command->getStatusCode());
+        self::assertStringContainsString('The account name is 256 characters long: write one of at most 255 characters.', $this->flat());
+        self::assertSame(0, $this->rows());
+    }
+
+    public function testAnAccountNameAsLongAsItsColumnIsStoredWhole(): void
+    {
+        $name = str_repeat('a', CeilingOverrideRecord::ACCOUNT_LENGTH);
+        $this->override(['account' => 'claude_code.'.$name]);
+
+        $this->command->assertCommandIsSuccessful();
+        self::assertArrayHasKey('five-hour', new DoctrineCeilingOverrides($this->entities, $this->clock)->activeFor(new Account(Provider::ClaudeCode, $name)));
+    }
+
+    public function testAShortResetAtARaisedLongOverridesExpiryReportsTheLongWindowsReset(): void
+    {
+        $account = new Account(Provider::ClaudeCode, 'main');
+        $this->read($account, 95.0, 92.0);
+        $this->override(['window' => 'weekly', 'ceiling' => '95', 'until' => '2026-12-08T11:00:00Z']);
+        $guard = $this->guard();
+
+        $room = $guard->roomOf($account);
+        $this->clock->sleep(3 * 3600);
+
+        self::assertSame(UsageWindow::Weekly, $room->atCeiling);
+        self::assertEquals(new DateTimeImmutable('2026-12-09T08:00:00Z'), $room->resetsAt);
+        self::assertSame(StartDecision::AtCeiling, $guard->decide($account, 0));
+    }
+
+    public function testTheGuardOfTheContainerUsesTheStoredOverrides(): void
+    {
+        $guard = self::getContainer()->get(CeilingStartGuard::class);
+        self::assertInstanceOf(CeilingStartGuard::class, $guard);
+        $measured = self::getContainer()->get(MeasuredUse::class);
+        self::assertInstanceOf(MeasuredUse::class, $measured);
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(ClockInterface::class, $clock);
+        $account = new Account(Provider::ClaudeCode, 'main');
+        foreach (UsageWindow::cases() as $window) {
+            self::assertSame(ReadingOutcome::Recorded, $measured->record(new WindowReading($account, $window, new Usage(30.0, $clock->now()->modify('+2 hours')))));
+        }
+
+        self::assertSame(StartDecision::Start, $guard->decide($account, 0));
+        $overrides = self::getContainer()->get(CeilingOverrides::class);
+        self::assertInstanceOf(CeilingOverrides::class, $overrides);
+        $overrides->place(new CeilingOverrideRecord($account, UsageWindow::FiveHour, 20.0, $clock->now()->modify('+1 hour')));
+        self::assertSame(StartDecision::AtCeiling, $guard->decide($account, 0));
     }
 
     public function testTheLastSecondOfYear9999IsAccepted(): void

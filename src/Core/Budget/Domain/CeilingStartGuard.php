@@ -56,7 +56,8 @@ final readonly class CeilingStartGuard
         }
 
         $firstEnd = min(array_map(static fn (ActiveCeiling $ceiling): DateTimeImmutable => $ceiling->until, $active));
-        if ($room->resetsAt instanceof DateTimeImmutable && $room->resetsAt <= $firstEnd) {
+        // Strictly before, because at the expiry itself the configured ceilings already apply and may still hold the account after the reset.
+        if ($room->resetsAt instanceof DateTimeImmutable && $room->resetsAt < $firstEnd) {
             return $room;
         }
 

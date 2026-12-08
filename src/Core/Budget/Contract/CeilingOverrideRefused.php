@@ -15,6 +15,11 @@ final class CeilingOverrideRefused extends InvalidArgumentException implements R
         return new self(sprintf('"%s" is not an account key: write the provider and the account name joined by a dot, such as claude_code.main.', $key));
     }
 
+    public static function accountLength(string $name, int $length): self
+    {
+        return new self(sprintf('The account name is %d characters long: write one of at most %d characters.', strlen($name), $length));
+    }
+
     public static function window(string $window): self
     {
         $names = implode(' or ', array_map(static fn (UsageWindow $case): string => $case->value, UsageWindow::cases()));

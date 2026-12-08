@@ -17,6 +17,8 @@ use Intakt\Core\Budget\Contract\UsageWindow;
 #[ORM\Index(name: 'budget_ceiling_override_scope', columns: ['provider', 'account', 'usage_window'])]
 final class CeilingOverrideRecord
 {
+    public const int ACCOUNT_LENGTH = 255;
+
     #[ORM\Id]
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]
     #[ORM\Column]
@@ -25,7 +27,7 @@ final class CeilingOverrideRecord
     #[ORM\Column(length: 32, enumType: Provider::class)]
     public readonly Provider $provider;
 
-    #[ORM\Column(length: 255)]
+    #[ORM\Column(length: self::ACCOUNT_LENGTH)]
     public readonly string $account;
 
     /**
@@ -41,6 +43,11 @@ final class CeilingOverrideRecord
         #[ORM\Column(type: 'utc_datetime_immutable')]
         public readonly DateTimeImmutable $until,
     ) {
+        // Refused here, because SQLite would store a longer name that MySQL and PostgreSQL refuse or cut.
+        if (strlen($account->name) > self::ACCOUNT_LENGTH) {
+            throw CeilingOverrideRefused::accountLength($account->name, self::ACCOUNT_LENGTH);
+        }
+
         if (!is_finite($ceiling) || $ceiling < 1.0 || $ceiling > 100.0) {
             throw CeilingOverrideRefused::ceiling(var_export($ceiling, true));
         }

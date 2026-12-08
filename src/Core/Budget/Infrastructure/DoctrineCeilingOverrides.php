@@ -32,40 +32,29 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
         $this->entities->detach($override);
     }
 
+    // One statement reads the newest row of every window, so a write committed by another process can never pair one window's old ceiling with another's new one; the newest row decides even when an older one outlasts it.
     #[Override]
     public function activeFor(Account $account): array
     {
         $now = $this->clock->now();
+        /** @var list<array{usageWindow: UsageWindow|string, ceiling: float|int|string, until: DateTimeImmutable}> $rows */
+        $rows = $this->entities->createQuery(sprintf(
+            'SELECT o.window AS usageWindow, o.ceiling AS ceiling, o.until AS until FROM %1$s o WHERE o.provider = :provider AND o.account = :account'
+            .' AND o.position = (SELECT MAX(p.position) FROM %1$s p WHERE p.provider = o.provider AND p.account = o.account AND p.window = o.window)',
+            CeilingOverrideRecord::class,
+        ))
+            ->setParameter('provider', $account->provider)
+            ->setParameter('account', $account->name)
+            ->getResult();
+        $latest = array_column(array_map(static fn (array $row): array => [...$row, 'usageWindow' => UsageWindow::from($row['usageWindow'] instanceof UsageWindow ? $row['usageWindow']->value : $row['usageWindow'])->value], $rows), null, 'usageWindow');
         $active = [];
         foreach (UsageWindow::cases() as $window) {
-            $ceiling = $this->latestCeilingOf($account, $window, $now);
-            if ($ceiling instanceof ActiveCeiling) {
-                $active[$window->value] = $ceiling;
+            $row = $latest[$window->value] ?? null;
+            if (null !== $row && $row['until'] > $now) {
+                $active[$window->value] = new ActiveCeiling((float) $row['ceiling'], $row['until']);
             }
         }
 
         return $active;
-    }
-
-    // The newest row decides even when an older one outlasts it, and the database is asked each time so a long-lived worker sees a write made by another process.
-    private function latestCeilingOf(Account $account, UsageWindow $window, DateTimeImmutable $now): ?ActiveCeiling
-    {
-        /** @var list<array{ceiling: float|int|string, until: DateTimeImmutable}> $rows */
-        $rows = $this->entities->createQueryBuilder()
-            ->select('o.ceiling AS ceiling', 'o.until AS until')
-            ->from(CeilingOverrideRecord::class, 'o')
-            ->where('o.provider = :provider')
-            ->andWhere('o.account = :account')
-            ->andWhere('o.window = :window')
-            ->orderBy('o.position', 'DESC')
-            ->setMaxResults(1)
-            ->setParameter('provider', $account->provider)
-            ->setParameter('account', $account->name)
-            ->setParameter('window', $window)
-            ->getQuery()
-            ->getResult();
-        $latest = array_first($rows);
-
-        return null !== $latest && $latest['until'] > $now ? new ActiveCeiling((float) $latest['ceiling'], $latest['until']) : null;
     }
 }
