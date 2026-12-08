@@ -55,7 +55,14 @@ final readonly class DocsListFiles
             throw new ScopeFailure($listed->firstErrorLine());
         }
 
-        $modes = $this->modesOf($listed->output, $folder);
+        // Because a recursive listing never names an empty folder, the legacy path is also listed on its own: a folder there is no list file.
+        $legacy = $workspace->git(['ls-tree', '-z', $mergeBase, '--', DocsRatchetList::PATH]);
+
+        if (!$legacy->succeeded()) {
+            throw new ScopeFailure($legacy->firstErrorLine());
+        }
+
+        $modes = $this->modesOf($listed->output, $folder) + $this->modesOf($legacy->output, $folder);
 
         // Because a recursive listing names a folder only by its files, an entry at a folder's own path is no folder, and like a linked folder in the working tree it is malformed.
         if (isset($modes[$parent])) {
