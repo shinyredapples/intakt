@@ -280,35 +280,17 @@ final readonly class ReviewLaneHeads
     public function chooseAllForReview(ReviewLaneChoice $choice, DateTimeImmutable $lookAgainAt): array
     {
         return $this->connection()->transactional(function () use ($choice, $lookAgainAt): array {
-            $chosen = [];
-            foreach ([...$choice->chosen, ...$choice->backups] as $looked) {
-                if (count($chosen) === count($choice->chosen)) {
-                    break;
-                }
+            $chosen = array_slice(array_values(array_filter(
+                [...$choice->chosen, ...$choice->backups],
+                $this->ciHolds(...),
+            )), 0, count($choice->chosen));
+            $heads = array_map(static fn (LookedHead $looked): ReviewLaneHead => $looked->head, $chosen);
 
-                if ($this->ciHolds($looked)) {
-                    $chosen[] = $looked->head;
-                }
-            }
+            $this->lookAgainAtAllWhileUnmarked(array_values(array_filter($choice->pending, static fn (ReviewLaneHead $head): bool => !in_array($head, $heads, true))), $lookAgainAt);
+            array_walk($heads, $this->markChosen(...));
 
-            $this->lookAgainAtAllWhileUnmarked(array_values(array_filter($choice->pending, static fn (ReviewLaneHead $head): bool => !in_array($head, $chosen, true))), $lookAgainAt);
-
-            foreach ($chosen as $head) {
-                $this->markChosen($head);
-            }
-
-            return $chosen;
+            return $heads;
         });
-    }
-
-    // A chosen pending head takes the next look number as its mark, so a turn that read the head earlier finds its mark changed and neither postpones nor chooses it; the mark comes first in the statement because some databases read an updated column from left to right.
-    private function markChosen(ReviewLaneHead $head): void
-    {
-        $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_mark_look = looks + 1, looks = looks + 1 WHERE id = ? AND ci_finished_at IS NULL',
-            [$head->id],
-            [UuidType::NAME],
-        );
     }
 
     private function ciHolds(LookedHead $looked): bool
@@ -322,6 +304,16 @@ final readonly class ReviewLaneHeads
             'SELECT 1 FROM review_lane_head WHERE id = ? AND handed_over_at IS NULL AND '.$holds,
             [$head->id, ...$parameters],
             [UuidType::NAME, ...$types],
+        );
+    }
+
+    // A chosen pending head takes the next look number as its mark, so a turn that read the head earlier finds its mark changed and neither postpones nor chooses it; the mark comes first in the statement because some databases read an updated column from left to right.
+    private function markChosen(ReviewLaneHead $head): void
+    {
+        $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET ci_mark_look = looks + 1, looks = looks + 1 WHERE id = ? AND ci_finished_at IS NULL',
+            [$head->id],
+            [UuidType::NAME],
         );
     }
 

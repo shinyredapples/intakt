@@ -15,19 +15,13 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
+use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Component\Clock\MockClock;
 
 #[CoversClass(ReviewLaneHeads::class)]
 final class ReviewLaneHeadsChosenPendingOverlapTest extends KernelTestCase
 {
-    protected function setUp(): void
-    {
-        EmptyDatabase::in(self::getContainer());
-        $manager = self::getContainer()->get(EntityManagerInterface::class);
-        new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
-    }
-
     public function testAnOverlappingTurnLeavesPreviouslyChosenHeadsDue(): void
     {
         $store = new ReviewLaneHeads(self::getContainer()->get(EntityManagerInterface::class));
@@ -36,7 +30,7 @@ final class ReviewLaneHeadsChosenPendingOverlapTest extends KernelTestCase
         $commit = new CommitId(str_repeat('a', 40));
         foreach (['first', 'second'] as $project) {
             $store->queue(new PushedHead($project, $change, $commit), $clock->now());
-            $head = $store->queued($project, $change);
+            $head = $store->queued($project, $change) ?? throw new LogicException('The head was queued.');
             $store->recordPending($head, $clock->now(), (int) $store->startLook($head));
             $clock->sleep(1);
         }
@@ -51,5 +45,12 @@ final class ReviewLaneHeadsChosenPendingOverlapTest extends KernelTestCase
         self::assertSame([$first, $second], $store->chooseAllForReview($wide, $later));
         $store->chooseAllForReview($narrow, $later);
         self::assertContains('second', array_column($store->due($clock->now()), 'project'));
+    }
+
+    protected function setUp(): void
+    {
+        EmptyDatabase::in(self::getContainer());
+        $manager = self::getContainer()->get(EntityManagerInterface::class);
+        new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
     }
 }
