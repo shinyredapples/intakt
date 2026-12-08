@@ -304,7 +304,7 @@ final readonly class ReviewLaneHeads
 
         $row = $this->connection()->fetchOne('SELECT look_again_at FROM review_lane_head WHERE id = ?', [$head->id], [UuidType::NAME]);
         $stored = false === $row ? null : $this->instantOrNull($row);
-        if (null === $stored) {
+        if (!$stored instanceof DateTimeImmutable) {
             return false;
         }
 

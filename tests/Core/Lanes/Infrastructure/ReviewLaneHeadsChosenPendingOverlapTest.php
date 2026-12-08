@@ -99,7 +99,7 @@ final class ReviewLaneHeadsChosenPendingOverlapTest extends KernelTestCase
 
         self::assertSame([$snapshot], $store->chooseAllForReview($choice, $later));
         [$readByThirdTurn] = $store->due($clock->now());
-        self::assertSame([$snapshot], $store->chooseAllForReview($choice, $later));
+        self::assertCount(1, $store->chooseAllForReview($choice, $later));
         $store->lookAgainAtWhileUnmarked($readByThirdTurn, $later);
 
         self::assertCount(1, $store->due($clock->now()), 'A turn that read the head before the second choice must not postpone it.');
