@@ -22,8 +22,7 @@ final readonly class StartGateWait
 
     public function waitFor(ReviewWithReviewer $command, StartDecision $refusal): void
     {
-        // Counted as a new interruption and not queued, because the resume poll sends one resume per interruption on its next passing check, and a delayed copy per refusal would pile up while the network flaps.
-        // Only offline: during a pause the check passes every few seconds, so each refused resume would record another outage that never happened.
+        // Offline, counted as a new interruption and not queued, because the resume poll sends one resume per interruption on its next passing check and a delayed copy per refusal would pile up while the network flaps; a pause is queued, because its check keeps passing and each refused resume would record an outage that never happened.
         if (StartDecision::Offline === $refusal && $this->leases->recordInterruptedAgain($command->reviewerId)) {
             return;
         }

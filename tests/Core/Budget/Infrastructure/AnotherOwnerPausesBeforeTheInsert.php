@@ -12,8 +12,7 @@ use Doctrine\DBAL\Driver\Middleware\AbstractDriverMiddleware;
 use Doctrine\DBAL\Driver\Statement;
 use SensitiveParameter;
 
-// Runs the other owner's insert on the same connection just before this one's, which is what a read-committed engine shows when the other command commits between this one's update and its insert; SQLite's single writer would otherwise keep that interleaving from happening.
-// The optional second write runs before the update that follows the lost insert, as a resume committing in that gap would.
+// Runs the other owner's insert on the same connection just before this one's, which is what a read-committed engine shows when the other command commits between this one's update and its insert; SQLite's single writer would otherwise keep that interleaving from happening; the optional second write runs before the update that follows the lost insert, as a resume committing in that gap would.
 final readonly class AnotherOwnerPausesBeforeTheInsert implements Middleware
 {
     public function __construct(private string $write, private ?string $beforeTheNextUpdate = null)
