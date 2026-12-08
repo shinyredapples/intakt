@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Lanes\Domain\AdmittedHeadTakenOutsideRoundTransaction;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\PushedHead;
@@ -25,15 +26,14 @@ use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
 use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\RecordingCommandBus;
 use Intakt\Tests\Support\KernelTestCase;
-use Intakt\Core\Lanes\Domain\AdmittedHeadTakenOutsideRoundTransaction;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
-use Symfony\Component\Clock\MockClock;
 use RuntimeException;
 use stdClass;
+use Symfony\Component\Clock\MockClock;
 use Throwable;
 
 #[Group('persistence')]
@@ -93,12 +93,14 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
         $id = new ChangeId('7');
         $heads = new ReviewLaneHeads($manager);
         $heads->queue(new PushedHead('demo', $id, new CommitId(str_repeat('b', 40))), $at);
-        $looked = new LookedHead($heads->queued('demo', $id), HeadLook::Pending);
+        $queued = $heads->queued('demo', $id);
+        self::assertInstanceOf(ReviewLaneHead::class, $queued);
+        $looked = new LookedHead($queued, HeadLook::Pending);
 
         $parameters = $manager->getConnection()->getParams();
         $parameters['wrapperClass'] = UnaskableNativeConnection::class;
         $connection = DriverManager::getConnection($parameters);
-        $other = $this->createStub(EntityManagerInterface::class);
+        $other = self::createStub(EntityManagerInterface::class);
         $other->method('getConnection')->willReturn($connection);
         $connection->beginTransaction();
         self::assertTrue($connection->isTransactionActive());
