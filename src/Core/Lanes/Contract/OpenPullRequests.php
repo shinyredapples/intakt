@@ -16,6 +16,7 @@ final readonly class OpenPullRequests
         public int $limit,
         public ?int $open = null,
         public ?DateTimeImmutable $countedAt = null,
+        public int $buildsOnExpiringRoom = 0,
     ) {
     }
 
@@ -27,5 +28,11 @@ final readonly class OpenPullRequests
     public function holdsNewTasks(): bool
     {
         return null !== $this->open && !new HeadsInFlightLimit($this->limit)->admitsABuildBeside($this->open);
+    }
+
+    // Read from the builds still running and the newest count, not from the latest walk, so a walk that starts nothing past the limit leaves the notice in place.
+    public function expiringRoomLiftedTheLimit(): bool
+    {
+        return $this->holdsNewTasks() && $this->buildsOnExpiringRoom > 0;
     }
 }

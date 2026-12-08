@@ -6,6 +6,8 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Closure;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception;
+use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
@@ -19,6 +21,7 @@ final readonly class ChangedHeads
         private WatcherLedger $ledger,
         private Connection $connection,
         private ChangesHandedToIntakt $handedToIntakt,
+        private ReviewLaneQueue $reviewLane,
     ) {
     }
 
@@ -29,13 +32,23 @@ final readonly class ChangedHeads
      */
     public function enqueue(string $project): void
     {
-        $this->find->whileListing($project, fn (Closure $listChanged) => $this->connection->transactional(function () use ($project, $listChanged): void {
-            $changed = $listChanged();
-            // Every open pull request, not only the changed ones, because one listed before its opening record was written may never change again.
-            $this->handedToIntakt->recognizeAmong($project, $this->find->openOf($project));
-            $this->pending->enqueue($project, $changed);
-            $this->recordForgotten($project, $this->pending->forgetClosed($project));
-        }));
+        $this->find->whileListing($project, function (Closure $listChanged) use ($project): void {
+            $this->connection->transactional(fn () => $this->recordListing($project, $listChanged));
+            // After the commit, because the lane's queue must run outside a caller's transaction; still under the listing's lock, because an overlapping tick that listed a newer head must not queue it before this tick queues the older one.
+            $this->queueInTheReviewLane($project);
+        });
+    }
+
+    /**
+     * @param Closure(): list<OpenChange> $listChanged
+     */
+    private function recordListing(string $project, Closure $listChanged): void
+    {
+        $changed = $listChanged();
+        // Every open pull request, not only the changed ones, because one listed before its opening record was written may never change again.
+        $this->handedToIntakt->recognizeAmong($project, $this->find->openOf($project));
+        $this->pending->enqueue($project, $changed);
+        $this->recordForgotten($project, $this->pending->forgetClosed($project));
     }
 
     // Recorded inside that transaction, so a line the ledger refuses brings the rows and the listing's record back, and the next tick forgets them again; without the line, the card of a failed head would promise a try that never comes.
@@ -46,6 +59,22 @@ final readonly class ChangedHeads
     {
         foreach ($closed as $head) {
             $this->ledger->headForgotten($project, $head);
+        }
+    }
+
+    // Every head the lane has not taken, not only this listing's, so a head whose queue write failed or whose worker stopped is queued by a later tick; a title or label edit leaves the head as queued and is not a push.
+    private function queueInTheReviewLane(string $project): void
+    {
+        foreach ($this->find->unqueued($project) as $open) {
+            try {
+                $this->reviewLane->queue($project, $open->id, $open->head);
+            } catch (Exception) {
+                // The lane logged the failure; the head stays unqueued, so the next tick tries again and logs again while the failure lasts, on purpose: each line is one failed try.
+                continue;
+            }
+
+            // Never throws, because a refused acknowledgement must not stop the heads after this one; a later tick queues that head again and logs again while refusals last, on purpose: each retry can fail on its own, and each line is one failed try.
+            $this->find->markQueued($project, $open);
         }
     }
 }

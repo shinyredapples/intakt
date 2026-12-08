@@ -14,4 +14,5 @@ enum Claim: string
     case CapFull = 'cap_full';
     case CapOpened = 'cap_opened';
     case CapClosed = 'cap_closed';
+    case OnHold = 'on_hold';
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\FindChangedPullRequests;
 
 use Closure;
+use Doctrine\DBAL\Exception;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
@@ -55,6 +56,25 @@ final readonly class FindChangedPullRequests
     public function openOf(string $project): array
     {
         return $this->seen->openOf($project);
+    }
+
+    // The heads the review lane has not taken yet, recorded with the listing so a restart or a failed queue write leaves them pending.
+    /**
+     * @return list<OpenChange>
+     */
+    public function unqueued(string $project): array
+    {
+        return $this->seen->unqueued($project);
+    }
+
+    // Logged rather than thrown, because the lane holds the head already: an unacknowledged head is only queued again by a later tick, while a thrown failure would stop the tick before the heads after it.
+    public function markQueued(string $project, OpenChange $queued): void
+    {
+        try {
+            $this->seen->markQueued($project, $queued);
+        } catch (Exception $failure) {
+            $this->logger->error('Could not record the head the review lane took; a later tick queues it again.', ['project' => $project, 'change' => $queued->id->value, 'head' => $queued->head->hash, 'exception' => $failure]);
+        }
     }
 
     /**

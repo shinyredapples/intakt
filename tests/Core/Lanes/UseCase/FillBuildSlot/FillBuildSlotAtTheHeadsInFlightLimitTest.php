@@ -746,6 +746,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
             new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger()),
             new HeadsInFlightCheck($source, $this->counts($limits, $this->slots), $this->logger, $this->expiringRoom(), $this->ledger, new BuildSlots($this->connection())),
             new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
+            NoHolds::forBuilds(),
         )(new FillBuildSlot('demo', $slot));
     }
 
@@ -791,7 +792,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
      */
     private function counts(array $limits, int $slots): LedgerOpenPullRequestCounts
     {
-        return new LedgerOpenPullRequestCounts($this->ledger, $this->logger, $limits, $slots);
+        return new LedgerOpenPullRequestCounts($this->ledger, new BuildSlots($this->connection()), $this->logger, $limits, $slots);
     }
 
     /**

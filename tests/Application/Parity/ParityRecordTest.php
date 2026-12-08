@@ -91,7 +91,7 @@ final class ParityRecordTest extends TestCase
             'Operations, line 87: Every non-merge outcome records a cause.',
             'Operations, line 89: A crash between a step\'s end and its hand-over only completes the hand-over.',
             'Operations, line 90: Status shows pause, drain, parked items and steps.',
-            'Operations, line 91: Drain stops build admission on every slot while the review lane runs; unlike the reference, drain wins over pause, because a drain also stops merges and the strictest hold decides.',
+            'Operations, line 91: Drain stops build admission on every slot while the review lane runs; in build admission a pause wins over a drain, as in the reference, while the start guard lets a drain win, because a drain also stops merges and the strictest hold decides.',
             'Operations, line 93: Each project\'s prompts and posted text name only that project.',
         ], array_keys(self::notBuiltItemsOfTheRecord()));
     }
