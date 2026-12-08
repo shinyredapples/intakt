@@ -96,6 +96,8 @@ An approval always names one exact version. If the change itself is pushed again
 - **Pause** a project or the whole install from the dashboard's [admin area](a-tour-of-the-dashboard.md#pausing): running jobs finish, nothing new starts. Every pause ends at a time you choose, or when you resume.
 - **Shares:** for now a share only decides which project gets a free build slot, counted in builds started this week; 0 keeps it out of build slots. Reviews and pausing open pull requests are not affected yet. The rest is planned ([several projects](several-projects.md)).
 
+- **Room on one account:** to give one account more or less of its usage window for a set time, run `php bin/console intakt:budget:override` with the account, the window, a percent and the end time. Intakt returns to your normal ceiling at that time on its own. It does not lift a pause or a back-off.
+
 ## Labels on a reviewed pull request
 
 On GitHub, three labels steer a review. `review:full` asks for every Code reviewer the change could get, `review:technical_writer` asks for the Technical writer when your project has one and the change touches a docs page, and `model:<tier>` (`strong`, `standard` or `light`) sets the tier the reviewers start on. Code reviewers that need one strong reviewer keeps that reviewer strong. A reviewer also keeps its configured tier when your project maps the labeled tier to another provider than the reviewer's, or to no model, so a label never moves a reviewer to another provider. Only labels a person with write access applied, and still on the pull request, count. If Intakt cannot read the labels, none counts and the review runs with the configured Code reviewers. A review keeps the labels it started with.
