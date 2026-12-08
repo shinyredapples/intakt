@@ -14,7 +14,7 @@ final class GatesCacheWorkflowTest extends TestCase
 {
     private const string WORKFLOW = __DIR__.'/../../.github/workflows/ci.yml';
 
-    public function testTheCheckJobRestoresTheGatesCacheFromMainsLatestEntryWithTheSameConfigurationHashFirst(): void
+    public function testTheCheckJobRestoresTheGatesCacheWithOnlyMainsLatestAsTheFallback(): void
     {
         $restore = $this->step('Restore the gates cache');
 
@@ -22,21 +22,7 @@ final class GatesCacheWorkflowTest extends TestCase
         self::assertSame('${{ runner.temp }}/gates-cache', $restore['with']['path'] ?? null);
         self::assertSame('${{ steps.gates-cache-name.outputs.name }}', $restore['with']['key'] ?? null);
         // Because a pull request's own ref names no saved entry: only main's runs save.
-        self::assertSame('gates-${{ runner.os }}-main-${{ hashFiles(\'composer.lock\', \'config/gates/**\') }}-', $this->restoreKeys()[0] ?? null);
-    }
-
-    // Because a pull request that changes config/gates/ has a hash no main entry carries, and starting every analyser cold ran into the job's limit.
-    public function testAChangedGatesConfigurationFallsBackToMainsLatestEntryOfAnyHash(): void
-    {
-        self::assertSame(['gates-${{ runner.os }}-main-'], array_slice($this->restoreKeys(), 1));
-    }
-
-    // Because the job may only restore what a push to main saved, never another branch's entry.
-    public function testEveryRestorePrefixNamesMain(): void
-    {
-        foreach ($this->restoreKeys() as $prefix) {
-            self::assertStringStartsWith('gates-${{ runner.os }}-main-', $prefix);
-        }
+        self::assertSame("gates-\${{ runner.os }}-main-\${{ hashFiles('composer.lock', 'config/gates/**') }}-\ngates-\${{ runner.os }}-main-\n", $restore['with']['restore-keys'] ?? null);
     }
 
     public function testTheGatesCacheKeyHashesTheLockAndEverythingUnderTheGatesConfiguration(): void
@@ -47,7 +33,7 @@ final class GatesCacheWorkflowTest extends TestCase
         self::assertStringContainsString('$GITHUB_REF_NAME-$CONFIG_HASH-$GITHUB_SHA', $name['run'] ?? '');
     }
 
-    // Because PHP CS Fixer's own cache signature ignores the code of Intakt's fixers: the first restore prefix must never match an entry built by other fixers, and the fallback relies on the cs gate's cache file named after them.
+    // Because PHP CS Fixer's own cache signature ignores the code of Intakt's fixers, a key that missed them would let a changed fixer skip files.
     public function testTheGatesCacheKeyCoversTheSourcesUnderConfigGatesSrc(): void
     {
         $pattern = 'config/gates/**';
@@ -98,15 +84,5 @@ final class GatesCacheWorkflowTest extends TestCase
         self::assertIsArray($step, 'The check job of ci.yml has no step named '.$name.'.');
 
         return $step;
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function restoreKeys(): array
-    {
-        $keys = $this->step('Restore the gates cache')['with']['restore-keys'] ?? '';
-
-        return array_values(array_filter(array_map(trim(...), explode("\n", $keys)), static fn (string $key): bool => '' !== $key));
     }
 }

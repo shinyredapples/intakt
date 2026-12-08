@@ -168,12 +168,8 @@ jobs:
           key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
           restore-keys: composer-${{ runner.os }}-
       # The analysers' result caches (INTAKT_GATES_CACHE), so a run analyses only what changed. The key hashes composer.lock
-      # and everything under config/gates/. Only a push to main saves them, under a key with its commit. A run restores
-      # main's latest entry with the same hash, else main's latest entry of any hash, so a change to config/gates/ does not
-      # start every analyser cold: PHPStan drops its result cache when a rule or extension file, its configuration or
-      # composer.lock changed, Rector when an option or its version changed, a rule or set was added or a skip
-      # removed (Intakt has no Rector rule of its own), and the cs gate names its PHP CS Fixer
-      # cache file after the code of Intakt's fixers, which PHP CS Fixer's own cache signature ignores.
+      # and everything under config/gates/, Intakt's fixers included, since PHP CS Fixer's own cache signature ignores
+      # their code. Only a push to main saves them, under a key with its commit; every run restores main's latest.
       - name: Name the gates cache
         id: gates-cache-name
         env:
