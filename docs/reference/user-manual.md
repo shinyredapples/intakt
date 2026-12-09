@@ -1843,6 +1843,18 @@ php bin/console intakt:resume
 
 It says whether a pause was lifted; with none in effect it changes nothing and still succeeds. Resume lifts only your pause, never a drain or a back-off. The pause is stored in the database, so it survives a restart and holds for every worker. It also shows in `intakt:budget:replay` at every step before its end.
 
+### Overriding a ceiling
+
+Record a ceiling for one window of one account until a time you choose:
+
+```bash
+php bin/console intakt:budget:override claude_code.main five-hour 95 2026-12-09T08:00:00Z
+```
+
+The account is written as company and name, the window is `five-hour` or `weekly`, and the ceiling is a percent from 1 to 100 written in digits (`95` or `92.5`). The expiry is required and must be a UTC time written exactly as `YYYY-MM-DDTHH:MM:SSZ`, ahead of now. Anything else, an impossible date such as February 30 included, is refused and nothing is recorded. So is an account name longer than 255 characters.
+
+On success the command prints what it recorded and until when. Each override is stored in the database (the table comes with `doctrine:migrations:migrate`); a newer one for the same window counts first, and an older one still before its expiry counts again once the newer one expires. Recording is all it does so far: the start decisions and the account ranking still use the configured ceilings above, and reading the overrides there comes in a later change.
+
 ## Summarizing a branch
 
 `php bin/console intakt:change:summarize <branch> [--repository=.] [--base=main]` prints the change summary of a branch of a local repository against its base branch: the short base and head commits, the number of changed files with the added and removed lines, and one line per file (`added`, `modified` or `deleted`). A control character in a file name is shown in a visible form such as `\x1b`, and a backslash as `\\`. A `--repository` that is not a directory, an empty branch or `--base`, a branch the repository does not have, a repository git cannot read, or a repository whose `.git/info/attributes` file exists, prints an error and exits with 1. The summary is what the branch has gained since it was cut from the base branch, not what the base branch gained afterwards.
