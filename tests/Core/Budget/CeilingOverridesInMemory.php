@@ -6,7 +6,6 @@ namespace Intakt\Tests\Core\Budget;
 
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
-use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Domain\ActiveCeilingOverrides;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Domain\CeilingOverrides;
