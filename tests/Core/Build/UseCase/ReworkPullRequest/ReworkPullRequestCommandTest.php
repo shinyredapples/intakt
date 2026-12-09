@@ -87,6 +87,7 @@ use Intakt\Core\HandBack\Contract\PullRequestTextVerdict;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -100,6 +101,7 @@ use Intakt\Core\Review\Contract\HeadActList;
 use Intakt\Core\Review\Contract\PromptAssembly;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\PromptPart;
+use Intakt\Core\Review\Contract\RedCiSentBack;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeText;
@@ -132,6 +134,7 @@ use Intakt\Tests\Core\Build\UseCase\HandOverTask\PostedTaskLabels;
 use Intakt\Tests\Core\Build\UseCase\SizeTask\PostedTaskComments;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -145,6 +148,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Serializer\Encoder\JsonEncoder;
 
 #[Group('persistence')]
 #[CoversClass(ReworkPullRequestCommand::class)]
@@ -378,6 +382,28 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $prompt = new Filesystem()->readFile($this->folder.'/received/prompt.md');
         self::assertMatchesRegularExpression('/<<<UNTRUSTED other reviews (fence-[0-9a-f]{16})>>>\ncarol wrote:\nPlease rename the class\.\n<<<END \1>>>/', $prompt);
         self::assertStringContainsString('Add the thing', $prompt);
+    }
+
+    public function testTheBuildJobOfAHeadTheReviewLaneSentBackForRedCiGetsItsFailedJobCount(): void
+    {
+        $this->openedHere();
+        $this->sentBackForRedCi('0000000000000000000000000000000000000000', 5);
+        $this->sentBackForRedCi(self::HEAD, 2);
+
+        $this->rework();
+
+        $prompt = new Filesystem()->readFile($this->folder.'/received/prompt.md');
+        self::assertSame(1, preg_match_all("/the number of CI jobs that failed:\n\n<<<UNTRUSTED check result fence-\\S+\n2\n/", $prompt));
+    }
+
+    public function testTheBuildJobGetsNoFailedJobCountTheLaneRecordedForAnOlderHead(): void
+    {
+        $this->openedHere();
+        $this->sentBackForRedCi('0000000000000000000000000000000000000000', 5);
+
+        $this->rework();
+
+        self::assertStringNotContainsString('sent this head back for red CI', new Filesystem()->readFile($this->folder.'/received/prompt.md'));
     }
 
     public function testThePreviewOfABugTasksReworkIsThePromptItsBuildJobGets(): void
@@ -1061,7 +1087,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $this->openedHere();
         $failing = new InMemoryLedger(0);
-        $input = new AssembleReworkInput(new TaskOfChange($this->ledger, $this->issues()), new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $failing);
+        $input = new AssembleReworkInput(new TaskOfChange($this->ledger, $this->issues()), new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $failing, new LedgerPayloads(StoredSerializerFactory::create()));
 
         $change = $this->change(self::PULL, self::HEAD);
 
@@ -1159,6 +1185,13 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $this->opened(self::PULL, Opening::Created);
     }
 
+    // Shaped as the review lane's SendBackRedCi records it, because the rework input reads only those rows.
+    private function sentBackForRedCi(string $head, int $failedJobs): void
+    {
+        $payload = StoredSerializerFactory::create()->serialize(new RedCiSentBack('acme', self::PULL, $head, $failedJobs, 0), JsonEncoder::FORMAT);
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, $payload, 'acme'))->succeeded());
+    }
+
     // Shaped as PushRecords records an opening, because the opening check reads only those rows.
     private function opened(string $change, Opening $opening, string $project = 'acme'): void
     {
@@ -1207,7 +1240,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), new SentBackHead($this->headChecks(), $this->changeRequests()), new ReworkRuns($this->runsLedger), $this->locks);
         $application = new Application();
         $tasks = new TaskOfChange($this->ledger, $this->issues());
-        $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger);
+        $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger, new LedgerPayloads(StoredSerializerFactory::create()));
         $build = $this->buildTask();
         $handOverLedger = $this->handOverLedger ?? $this->ledger;
         $current = new CurrentHandOver($handOverLedger);

@@ -42,7 +42,8 @@ What the guide covers today, feature by feature; the parts marked planned arrive
   A picked head stays queued and is picked again next turn until a review start that is saved takes it out with the same save, so a start that is put off or fails leaves it queued, also when the database ended that save on its own. Nothing calls either step yet: reviews start once CI is green (see [The review lane's queue](../architecture/lanes.md#the-review-lanes-queue)).
 - The same queue's step for a missed CI start exists as code too, and nothing calls it yet either: a head with no CI run for 10 minutes has its pull request read once. A closed or merged one is handed over; an open one is closed and reopened once, and is handed over if still no run started 10 minutes later.
 - A pull request that step cannot read is read again on each look, and handed over once the head has had no run for 30 minutes. A head it hands over leaves the queue and the hand-over is written to the ledger.
-- The same step hands a head over, instead of picking it, once its change has used its review cycles: the reviews of the loop that asked for changes, counted as in [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request). The limit is 4, the `intakt.lanes.review_cycle_limit` parameter in `config/services.yaml` (at least 1). The ledger row `review_cycles_handed_over` names the cause `review_cycles`.
+- The same step sends a head with red CI back to the builder before any reviewer, with one line giving its number of failed jobs; the ledger row `red_ci_sent_back` records it. A head whose count cannot be read stays queued for the next look.
+- The same step hands a head over, instead of picking it, once its change has used its review cycles: the reviews of the loop that asked for changes and every third red-CI send-back in a row, counted as in [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request). The limit is 4, the `intakt.lanes.review_cycle_limit` parameter in `config/services.yaml` (at least 1). The ledger row `review_cycles_handed_over` names the cause `review_cycles`.
 - `php bin/console intakt:lanes:handed-over` lists such heads, whichever step handed them over; `php bin/console intakt:ledger:events` shows why; once you started CI by hand, `php bin/console intakt:lanes:handed-over <project> <change>` puts the head back in the queue, unless its change has used its review cycles: then it fails and the head stays handed over. No notice tells you yet (planned with the other hand-overs, T67) (see [A missed CI start](../architecture/lanes.md#a-missed-ci-start)).
 - Looking at projects, reviews, the page of one review and the steps of one task in the browser (see [below](#the-dashboard)); the button that starts the next round of a change is described [below](#the-dashboard)
 - Connecting an agent through MCP: the owner's server answers `list_projects`, `review_status`, `review_verdicts` and `review_act_list`, serves a round's findings, and starts a review of a branch with `start_review` when the owner's token is sent and writes are allowed (see [Connecting an agent through MCP](mcp.md)); starting a review of a pull request is planned
@@ -862,7 +863,7 @@ When the `tests` gate of `bin/check` runs, its line also lists the ten slowest t
 
 The time of every test file, not only the ten slowest, is kept in `tests/durations.json` in the gates cache: the folder `INTAKT_GATES_CACHE` names, or `intakt-gates` in the system temp folder when it is not set. Each run replaces the file. A test file outside the project folder is left out of both the file and the `slowest` list, so no path of your machine shows up in them. The times never change whether the gate passes; when the cache folder cannot be written, the file is simply not written. The gates cache also holds file selections: the `rector` gate's list of the files it checks, in `rector-paths/` (a relative `INTAKT_GATES_CACHE` is taken from the folder you run `bin/check` in); a run that cannot write that list fails the `rector` gate.
 
-In CI, the `check` job restores the analyser caches (PHPStan, PHP CS Fixer and Rector) from the latest matching full run on main, so the analysers check only what changed since then. Only full runs on main save them (a push that skips the full run saves none); a pull request run uses them but never saves its own. A change to `composer.lock` or to anything under `config/gates/` starts from empty caches.
+In CI, the `check` job restores the analyser caches (PHPStan, PHP CS Fixer and Rector) from the latest matching full run on main, so the analysers check only what changed since then. Only full runs on main save them: the nightly and manual runs and a push that runs in full. A pull request run uses them but never saves its own. A change to `composer.lock` or to anything under `config/gates/` starts from empty caches.
 
 Each analyser keeps its cache in a folder named after its own code (Rector's also after `composer.lock`), so a cache built by other gate code is never reused. The caches hold analysis results, test durations and the lists of files a Rector run checked, no secret and no token.
 
@@ -1320,7 +1321,11 @@ accounts:
 
 Before each model call Intakt ranks the provider's accounts by measured room: an account that a reading from the last 30 minutes shows at its five-hour or weekly ceiling (or that is cooling down) is left out, the others rank by the window that resets soonest, an account whose last reading is older than 30 minutes or missing (even one that showed a ceiling) after every account with a recent reading, and a paid account (an API key) after every subscription account; your order breaks a tie. When every account is left out, no call is sent and the reviewer waits until the first account can start again (at most one day): for each account that is the reset of its ceiling or the end of its cooldown, the later of the two when both apply (and for an account at both its five-hour and weekly ceilings, the later of the two resets; a five-hour window below its configured ceiling and held only by the weekly pace is free at the earliest of its own reset, the weekly reset and the moment the pace, which rises as the week goes on, lifts its ceiling above its use), and the wait is the earliest of those across the accounts. A reviewer tier with substitutes moves to its first substitute with room instead of waiting. A call refused after it started still moves on to the next ranked account.
 
-**The recorded pick.** Each model call writes its pick to the ledger as an `account_picked` event about each provider it reaches: the account the call starts on (`picked`, `null` when no account could start) and each account left out (`left_out`), with its cause (`short-window-ceiling`, `weekly-ceiling` or `cooling-down`) and when it ends (`resets_at`; for a window at its ceiling whose reading names no reset, the reading's time plus the window's length, and `null` only when no reading gives an end).
+With an [override](#overriding-a-ceiling) of yours in force, its ceiling takes the configured one's place in this ranking, and the expiry of an override that lowered a ceiling is also a moment the account can start again.
+
+**The recorded pick.** Each model call writes its pick to the ledger as an `account_picked` event about each provider it reaches: the account the call starts on (`picked`, `null` when no account could start) and each account left out (`left_out`), with its cause (`short-window-ceiling`, `weekly-ceiling` or `cooling-down`) and when it ends (`resets_at`).
+
+`resets_at` is the first moment the account can start again: a window's reset or the expiry of an override that lowered its ceiling. For a window at its ceiling whose reading names no reset, its reset is the reading's time plus the window's length. It is `null` only when no reading gives an end.
 
 A review that makes several model calls writes several rows. A call refused because every account of the provider is left out is recorded too, also when the reviewer then moves to a substitute, whose provider then gets a row of its own. A provider whose every key is rejected, or that is switched off, writes no row. `php bin/console intakt:ledger:events` lists these events.
 
@@ -1820,7 +1825,10 @@ The one-hour comparison is against the earlier reading that would become the wee
 From these readings Intakt can decide whether one more call may start on an account:
 
 - No call starts while a window is at or above its ceiling. An old reading still counts until its window resets, since use only grows until then; once the reset time has passed, the reading no longer counts. A reading without a reset time is treated as resetting one window length (five hours or a week) after it was taken: it stops counting then.
-- The start decision itself is only a status; the release moment is reported by the account ranking (the wait when every account is left out, and the recorded pick), which uses that same reset.
+- The ceiling of a window is your override in force for that account ([Overriding a ceiling](#overriding-a-ceiling)), else the configured one.
+- The start decision itself is only a status; the release moment is reported by the account ranking (the wait when every account is left out, and the recorded pick).
+- The release is the first moment no window holds the account under the ceilings in force then: a window's reset (that same inferred reset for a reading without one), the expiry of an override that lowered a ceiling, or the moment the rising pace lifts the short ceiling.
+- A reset in the same second as a raised override's expiry is no release while the configured ceiling of the other window still holds the account.
 - A window held only by the weekly pace is released at the earliest of that reset, the weekly reset and the moment the rising pace lifts its ceiling.
 - The weekly window is paced: the pace is the weekly ceiling times the share of the week that has passed, counting the current five hours as passed. While the weekly use is ahead of the pace, the five-hour ceiling shrinks in the same proportion (for example, a weekly use of twice the pace halves it).
 - With no call running, one call starts below the ceilings, even with no reading or an old one.
@@ -1836,7 +1844,9 @@ budget:
         weekly: 90
 ```
 
-Both default to 90; a window you leave out keeps it. A value outside 1 to 100 (`.NaN` included), a window name other than `five-hour` and `weekly`, or another key under `budget` than `ceilings` and `prices` (such as the former `shadow_ceilings`, see [Project mode](#project-mode)) stops Intakt from starting and names the key. The ceilings apply to every account. Nothing records readings or asks this decision before a call yet: reading the windows from Claude and Codex and holding back new work by this decision come in later changes.
+Both default to 90; a window you leave out keeps it. A value outside 1 to 100 (`.NaN` included), a window name other than `five-hour` and `weekly`, or another key under `budget` than `ceilings` and `prices` (such as the former `shadow_ceilings`, see [Project mode](#project-mode)) stops Intakt from starting and names the key.
+
+The ceilings apply to every account, except where an override of yours is in force. Before each model call the account ranking applies them to the account's readings ([More than one account of a provider](#more-than-one-account-of-a-provider)). Only `intakt:budget:replay` records readings so far; reading the windows from Claude and Codex comes in a later change.
 
 ### Cooldowns, pauses and outage notices
 
@@ -1934,7 +1944,11 @@ The account is written as company and name, the window is `five-hour` or `weekly
 
 The expiry is required and must be a UTC time written exactly as `YYYY-MM-DDTHH:MM:SSZ`, ahead of now. Anything else, an impossible date such as February 30 included, is refused and nothing is recorded. So is an account name longer than 255 characters.
 
-On success the command prints what it recorded and until when. Each override is stored in the database (the table comes with `doctrine:migrations:migrate`); a newer one for the same window counts first, and an older one still before its expiry counts again once the newer one expires. Recording is all it does so far: the start decisions and the account ranking still use the configured ceilings above, and reading the overrides there comes in a later change.
+On success the command prints what it recorded and until when. Each override is stored in the database (the table comes with `doctrine:migrations:migrate`); a newer one for the same window counts first, and an older one still before its expiry counts again once the newer one expires.
+
+From the second it is recorded until its expiry, the override replaces the configured ceiling of that window for that account, in the start decision, the account ranking and `intakt:budget:replay` (a replay step before that second does not see it); a weekly override also sets the weekly pace.
+
+From the expiry second an older override of that window still before its own expiry applies, or else the configured ceiling. A lowered override's expiry can free the account, and a raised one's expiry can hold it back again.
 
 ## Summarizing a branch
 
@@ -2538,6 +2552,8 @@ A CI run counts when it names this pull request, or when it names none and is no
 The review is the latest one the loop published for that head: a newer verdict still waiting to be published changes nothing yet.
 
 Separately from that exact-head test, Intakt can count a change's completed review cycles from its stored review history: every published review of the loop that asked for changes with a comment, on any pushed head of the change. A review still open or waiting to be published, an approval and a withdrawal count none.
+
+The review lane's red-CI send-backs of the change count too: two in a row are free, the third counts as one cycle, and after every counted cycle two are free again.
 
 The review lane's queue hands a change at its review cycle limit to the Maintainer with this count ([the review cycle limit](../architecture/lanes.md#the-review-cycle-limit)); whether a rework runs is still decided by the run limit above. `intakt:lanes:handed-over` refuses to put back the head of such a change, since its count stays and the queue would hand it over again.
 

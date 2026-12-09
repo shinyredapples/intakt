@@ -9,6 +9,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Budget\Contract\AccountPicks;
 use Intakt\Core\Budget\Contract\BudgetServices;
 use Intakt\Core\Budget\Domain\BudgetGuard;
+use Intakt\Core\Budget\Domain\CeilingOverrides;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Domain\MeasuredRoomRanking;
 use Intakt\Core\Budget\Domain\OutageWatch;
@@ -39,6 +40,8 @@ final readonly class RolledBackReplay
         private Halts $halts,
         // Never written to, because DayReplay only ranks and never records, so a replay leaves no pick on the install.
         private AccountPicks $picks,
+        // The owner's stored overrides, read at the scripted clock, so a replay shows an override in force and the configured ceiling again from its expiry.
+        private CeilingOverrides $overrides,
     ) {
     }
 
@@ -74,7 +77,7 @@ final readonly class RolledBackReplay
         $measured = new DoctrineMeasuredUse($this->entities, $clock, $events, $accountLock);
         $holds = new DoctrineHolds($this->entities, $clock);
         $events->addListener(UsageReadingsStayedAway::class, new DoctrineOutageNotices($this->entities, $this->locks, $logger, $accountLock, $events)->noticeOnce(...));
-        $ceilings = new CeilingStartGuard($measured, $clock, $this->ceilings);
+        $ceilings = new CeilingStartGuard($measured, $clock, $this->ceilings, $this->overrides);
         $guard = new BudgetGuard($holds, $ceilings, new OutageWatch($measured, $clock, $events), $this->halts, new OnlineThroughTheReplay());
 
         return new DayReplay($measured, $holds, $guard, new MeasuredRoomRanking($holds, $ceilings, $this->picks, $clock));
