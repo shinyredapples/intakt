@@ -18,6 +18,9 @@ RUN set -eu; \
 WORKDIR /app
 
 FROM composer:2.11.1@sha256:8de2184c6de224f4689e8f80ed5f5edaf0030b6b8b7839a22a2bcb6722ac87d0 AS composer
+# Same tag and digest as .github/ci/Dockerfile (GitleaksDockerfileTest), because a verdict is published only after a gitleaks scan;
+# the digest pin is the checksum check, and a FROM stage because Dependabot's docker updater reads only FROM lines.
+FROM ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f AS gitleaks
 
 FROM base AS vendor
 
@@ -56,6 +59,7 @@ ENV APP_ENV=prod \
 COPY --from=vendor /app /app
 COPY docker/entrypoint.sh /usr/local/bin/intakt-entrypoint
 COPY docker/healthcheck.sh /usr/local/bin/intakt-healthcheck
+COPY --from=gitleaks /usr/bin/gitleaks /usr/local/bin/gitleaks
 
 # One fixed user id, so a volume can be chowned to it from the host.
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin intakt \
@@ -64,6 +68,11 @@ RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin intakt \
     && chmod 755 /usr/local/bin/intakt-entrypoint /usr/local/bin/intakt-healthcheck
 
 USER intakt
+# As the image user, so a binary intakt cannot run, or one of another version than the secrets gate pins, fails the build.
+RUN set -eu; \
+    pinned="$(php -r 'require "/app/config/gates/src/Gate.php"; require "/app/config/gates/src/GitleaksGate.php"; echo Intakt\Gates\GitleaksGate::PINNED_VERSION;')"; \
+    shipped="$(gitleaks version)"; \
+    test "${shipped#v}" = "$pinned" || { echo "gitleaks $shipped is not the pinned $pinned" >&2; exit 1; }
 # No VOLUME: this is also Intakt's own job image, and the job runner refuses an image that declares one. Mount /app/var/data when running it.
 EXPOSE 7781
 
