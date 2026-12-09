@@ -198,6 +198,17 @@ final class GitHubFailedJobsTest extends TestCase
         $this->countOfPullRequestSeven();
     }
 
+    public function testADecidingFailedRunOnItsSecondAttemptCountsTheFailedJobsOfThatAttempt(): void
+    {
+        $job = ['run_id' => 702, 'run_attempt' => 2, 'status' => 'completed'];
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [array_replace($this->workflowRun(702, 8, 'failure'), ['run_attempt' => 2])]),
+            'jobs/702' => $this->listing('jobs', [['id' => 1, 'conclusion' => 'failure', ...$job], ['id' => 2, 'conclusion' => 'success', ...$job], ['id' => 3, 'conclusion' => 'timed_out', ...$job]]),
+        ];
+
+        self::assertSame(2, $this->countOfPullRequestSeven());
+    }
+
     public function testACompleteListingOfExactlyOnePageIsRead(): void
     {
         $runs = $this->decodedRuns('runs_other_pull_request_newer.json');
