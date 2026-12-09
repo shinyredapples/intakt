@@ -76,7 +76,9 @@ final class DeployDrainTest extends KernelTestCase
         self::assertSame(1, $second->getExitCode());
         self::assertStringStartsWith('refused:', $second->getOutput());
         self::assertSame(self::OWNER_UNTIL, $this->drainUntil());
-        self::assertCount(1, glob($this->lockDirectory().'/sf.intakt-deploy.*.lock') ?: []);
+        $lockFiles = glob($this->lockDirectory().'/sf.intakt-deploy.*.lock');
+        self::assertIsArray($lockFiles);
+        self::assertCount(1, $lockFiles);
     }
 
     public function testUndrainLeavesTheDrainOfALiveDeployInPlace(): void
@@ -119,7 +121,7 @@ final class DeployDrainTest extends KernelTestCase
 
     public function testUndrainLeavesTheDrainInPlaceWhenTheDeployLockCannotBeRead(): void
     {
-        $this->holds()->place(SharedHold::Drain, new DateTimeImmutable(self::OWNER_UNTIL.'Z'));
+        $this->holds()->place(SharedHold::Drain, new DateTimeImmutable('2999-01-01T00:00Z'));
         $directory = $this->scratchDirectory();
         $locks = new LockFactory(new FlockStore($directory));
         // A file where the directory was, so opening the lock file fails for any user, root included.
@@ -140,7 +142,7 @@ final class DeployDrainTest extends KernelTestCase
         $tableless = new OwnerHolds(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]), new MockClock());
 
         try {
-            $placed = new DeployDrain($ownership, $tableless)->place(new DateTimeImmutable(self::OWNER_UNTIL.'Z'));
+            $placed = new DeployDrain($ownership, $tableless)->place(new DateTimeImmutable('2999-01-01T00:00Z'));
             $placed->release();
             self::fail('The drain was placed without its table.');
         } catch (TableNotFoundException) {
@@ -163,7 +165,7 @@ final class DeployDrainTest extends KernelTestCase
         parent::tearDown();
     }
 
-    // Returns once the owner printed its line, which it does only after its drain committed under the lock.
+    // Waits for the owner's line, because it prints it only after its drain committed under the lock, which forces every order below.
     private function ownerStarted(): Process
     {
         $owner = new Process([PHP_BINARY, self::FIXTURE, 'own', '2999-01-01T00:00Z']);
@@ -189,7 +191,13 @@ final class DeployDrainTest extends KernelTestCase
     {
         $until = $this->connection()->fetchOne('SELECT until FROM budget_owner_hold WHERE hold = ?', [SharedHold::Drain->value]);
 
-        return false === $until ? null : (string) $until;
+        if (false === $until) {
+            return null;
+        }
+
+        self::assertIsString($until);
+
+        return $until;
     }
 
     private function console(string $command): CommandTester
@@ -204,10 +212,7 @@ final class DeployDrainTest extends KernelTestCase
 
     private function lockDirectory(): string
     {
-        $directory = self::getContainer()->getParameter(BudgetServices::DEPLOY_LOCK_DIRECTORY);
-        self::assertIsString($directory);
-
-        return $directory;
+        return self::getContainer()->getParameter(BudgetServices::DEPLOY_LOCK_DIRECTORY);
     }
 
     private function holds(): OwnerHolds

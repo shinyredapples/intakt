@@ -21,7 +21,7 @@ final readonly class DeployOwnership
     ) {
     }
 
-    // Null while another process owns it, without waiting; the caller owns the install until it releases the lock or exits.
+    // Not waited for, because a second deploy or an undrain must be refused at once rather than queue behind a deploy that runs for minutes.
     #[NoDiscard]
     public function claim(): ?LockInterface
     {
