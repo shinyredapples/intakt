@@ -335,7 +335,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
         self::assertEquals([7], $this->heldBySlots());
         self::assertSame(['{"project":"demo","task":7,"slot":1}'], $this->startsOnExpiringRoom());
         self::assertSame(1, new BuildSlots($this->connection())->startedOnExpiringRoom());
-        self::assertSame([['demo', 7, 1, null]], $this->builds?->claims());
+        self::assertSame([['demo', 7, 1]], $this->builds?->claims());
         self::assertSame([
             ['info', 'Task {task} of project {project} starts in build slot {slot} on expiring room, past its limit on heads in flight.', ['project' => 'demo', 'task' => 7, 'slot' => 1]],
         ], $this->logger->cleanLogs());
