@@ -79,8 +79,24 @@ $files = [
     'journey/index.md' => (string) preg_replace(MermaidTimeline::BLOCK, '![Timeline](timeline.svg)', str_replace('](journey/', '](', $journey)),
 ];
 
+// Lists from the literal folder, not by glob, so brackets or stars in the checkout path are not read as a pattern.
+/** @return list<string> */
+$listed = static function (string $folder, string $extension): array {
+    $found = [];
+
+    foreach (is_dir($folder) ? new FilesystemIterator($folder, FilesystemIterator::SKIP_DOTS) : [] as $file) {
+        if ($file->isFile() && $extension === $file->getExtension()) {
+            $found[] = $file->getPathname();
+        }
+    }
+
+    sort($found);
+
+    return $found;
+};
+
 // The front page, the other pages beside it and their assets have no front matter, so Jekyll copies them unchanged and runs no Liquid on them.
-$sources = array_values(array_unique([$root.'/docs/pages/index.html', ...(glob($root.'/docs/pages/*.html') ?: [])]));
+$sources = array_values(array_unique([$root.'/docs/pages/index.html', ...$listed($root.'/docs/pages', 'html')]));
 
 if (is_dir($root.'/docs/pages/assets')) {
     // Walks every subfolder of assets/, so each file keeps its relative path under the site's assets/.
@@ -93,7 +109,7 @@ foreach ($sources as $file) {
     $files[substr($file, strlen($root.'/docs/pages/'))] = $readSource($file);
 }
 
-foreach (glob($root.'/docs/journey/*.svg') ?: [] as $drawing) {
+foreach ($listed($root.'/docs/journey', 'svg') as $drawing) {
     $files['journey/'.basename($drawing)] = $readSource($drawing);
 }
 
