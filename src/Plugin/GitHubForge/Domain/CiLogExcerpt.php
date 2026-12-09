@@ -102,7 +102,7 @@ final readonly class CiLogExcerpt
     {
         $utc = $moment?->setTimezone(new DateTimeZone('UTC'));
 
-        return null === $utc ? null : $utc->format(self::SECOND).'.'.$this->fraction($utc->format('u'));
+        return $utc instanceof DateTimeImmutable ? $utc->format(self::SECOND).'.'.$this->fraction($utc->format('u')) : null;
     }
 
     private function fraction(string $digits): string
