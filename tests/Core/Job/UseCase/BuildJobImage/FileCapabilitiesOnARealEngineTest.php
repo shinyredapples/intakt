@@ -80,7 +80,7 @@ final class FileCapabilitiesOnARealEngineTest extends TestCase
     {
         $matched = preg_match('/^FROM (\S+) AS base$/m', new Filesystem()->readFile(self::ROOT.'/Dockerfile'), $from);
 
-        return 1 === $matched && isset($from[1]) ? $from[1] : self::fail('The release Dockerfile names no base stage.');
+        return 1 === $matched ? $from[1] : self::fail('The release Dockerfile names no base stage.');
     }
 
     private function build(string $dockerfile): void
