@@ -184,8 +184,8 @@ final readonly class CeilingStartGuard
             }
 
             $cause = $holding;
-            $paced = $this->paceFreesBefore($change, $uses, $overrides, $from);
-            if ($paced instanceof DateTimeImmutable) {
+            $paced = $this->paceFreesFrom($uses, $overrides, $from);
+            if ($paced instanceof DateTimeImmutable && $paced < $change) {
                 return [$cause, $paced];
             }
 
@@ -193,16 +193,6 @@ final readonly class CeilingStartGuard
         }
 
         return [$cause, $from];
-    }
-
-    /**
-     * @param array<string, WindowUse> $uses
-     */
-    private function paceFreesBefore(DateTimeImmutable $change, array $uses, ActiveCeilingOverrides $overrides, DateTimeImmutable $from): ?DateTimeImmutable
-    {
-        $paced = $this->paceRelease($uses, $overrides, $from);
-
-        return $paced instanceof DateTimeImmutable && $paced < $change && !$this->holdingAt($uses, $overrides, $paced) instanceof UsageWindow ? $paced : null;
     }
 
     // Every reset and override expiry after the instant, once each and in order, since the readings and ceilings change only there.
@@ -234,6 +224,16 @@ final readonly class CeilingStartGuard
         $running = $this->stillRunningAt($uses, $at);
 
         return $this->windowAtCeiling($running, $this->limitsAt($running, $overrides, $at), 0.0);
+    }
+
+    /**
+     * @param array<string, WindowUse> $uses
+     */
+    private function paceFreesFrom(array $uses, ActiveCeilingOverrides $overrides, DateTimeImmutable $from): ?DateTimeImmutable
+    {
+        $paced = $this->paceRelease($uses, $overrides, $from);
+
+        return $paced instanceof DateTimeImmutable && !$this->holdingAt($uses, $overrides, $paced) instanceof UsageWindow ? $paced : null;
     }
 
     // The readings stand still until the next probe, so only the elapsed week moves the paced ceiling; the closed form is only a candidate, because its float rounding can miss the guard's own comparison by a second at an exact boundary, so the same comparison corrects it to the first free second.
