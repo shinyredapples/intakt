@@ -1668,7 +1668,6 @@
     "docs/reference/takeover.md": {
       "0b0c25405cda087f": 193,
       "2456fdc439953634": 124,
-      "277d68167b99873f": 141,
       "3f063c32e95693d7": 93,
       "5758ce8add6897cd": 81,
       "76201e564df901f8": 89,
@@ -1985,7 +1984,7 @@
     "docs/guide/demo-walkthrough.md": 1980,
     "docs/guide/glossary.md": 2239,
     "docs/guide/how-intakt-works.md": 4438,
-    "docs/guide/steering-intakt.md": 2379,
+    "docs/guide/steering-intakt.md": 2377,
     "docs/guide/symfony-in-intakt.md": 2648,
     "docs/guide/the-engine-room.md": 6127,
     "docs/guide/the-journey-of-a-task.md": 5347,

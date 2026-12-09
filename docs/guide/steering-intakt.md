@@ -93,7 +93,7 @@ An approval always names one exact version. If the change itself is pushed again
 
 ## Pausing and priorities across projects
 
-- **Pause** (`intakt:pause`) keeps free slots empty and reviews waiting, not merges; a **drain** (`intakt:drain`) also keeps free slots empty and holds merges in the Budget guard, not reviews. `intakt:resume` and `intakt:undrain` end each. Per-project or [dashboard](a-tour-of-the-dashboard.md#pausing) pausing is planned.
+- **Pause** (`intakt:pause`) and **drain** (`intakt:drain`) keep free slots empty; a pause holds reviews, a drain merges. `intakt:resume` and `intakt:undrain` end each. Per-project or [dashboard](a-tour-of-the-dashboard.md#pausing) pausing is planned.
 - **Shares:** for now a share only decides which project gets a free build slot, counted in builds started this week; 0 keeps it out of build slots. Reviews and pausing open pull requests are not affected yet. The rest is planned ([several projects](several-projects.md)).
 
 ## Labels on a reviewed pull request
