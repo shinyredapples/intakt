@@ -12,7 +12,9 @@ A project's new tasks wait while its open pull requests reach its in-flight limi
 
 The review lane keeps pushed heads in a queue, one per change; a head whose CI is pending stays there and holds nothing. The watcher queues each pushed head.
 
-Each watcher tick asks an admission step which of its heads may start a review round: it chooses under one lane lock (finished CI first, a head pending for 30 minutes by age) and leaves them queued until the round start's transaction takes them, so a start that never commits leaves them for the next turn. Green CI alone starts no round. A head with no CI run for 10 minutes has its pull request read once, nudged once, then handed to the Maintainer ([The review lane's queue](#the-review-lanes-queue)).
+Each watcher tick asks an admission step which of its heads may start a review round: it chooses under one lane lock (finished CI first, a head pending for 30 minutes by age) and leaves them queued until the round start's transaction takes them, so a start that never commits leaves them for the next turn.
+
+Green CI alone starts no round. A head with no CI run for 10 minutes has its pull request read once, nudged once, then handed to the Maintainer ([The review lane's queue](#the-review-lanes-queue)).
 
 A head whose change used its review cycles (`intakt.lanes.review_cycle_limit`, 4 by default) is handed to the Maintainer instead of chosen.
 

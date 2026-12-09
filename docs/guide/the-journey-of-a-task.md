@@ -123,11 +123,11 @@ One special case: if the change edits the **CI setup itself** and the new setup 
 
 ## 5. Reviewing
 
-Once CI is green, or has run for 30 minutes, the **Code reviewers** read the change: a fixed core panel for every change, plus specialists the change calls for ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
+Once CI passes or has run 30 minutes, the **Code reviewers** read the change: a fixed core panel, plus specialists it calls for ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
 
 ```mermaid
 flowchart TD
-  pr[Pull request, CI green<br/>or running for 30 minutes] --> panel[Each reviewer reads it,<br/>on its own]
+  pr[Pull request, CI green<br/>or 30 minutes] --> panel[Each reviewer reads it,<br/>on its own]
   panel --> probes[Planned: reviewers may run small tests<br/>in a sealed sandbox]
   probes --> verdicts[Each returns a verdict:<br/>approve, or changes with findings;<br/>blocked only when Intakt holds it back]
   verdicts --> judge[A quick judge step sorts the findings:<br/>serious findings it is given stay on the to-fix list,<br/>a small one is fixed now, later, or not at all;<br/>a reviewer with only small points set aside counts as approving]

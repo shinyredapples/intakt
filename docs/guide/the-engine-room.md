@@ -83,7 +83,7 @@ Some loops run on a **tick**: a clock that wakes every lane every few minutes ("
 | Event | What follows |
 |---|---|
 | a Developer finishes | its work is checked and pushed |
-| GitHub reports CI is green, or still running after 30 minutes | the review lane picks the work and its review starts |
+| CI is green, or has run 30 minutes | the review lane starts its review |
 | a reviewer finishes | the verdicts are judged; merge or back to the Developer |
 | you approve something | it moves on |
 
@@ -107,9 +107,11 @@ The database tests and the slow gate tests that a pull request's own filters lef
 
 The upgrade check of that later run starts from the version just before it, so once main has moved on, the upgrade across the skipped change is not checked on main.
 
-The review lane decides which reviews start: finished CI first, then CI pending for 30 minutes, runner wait included. Green CI alone starts nothing. A picked head stays queued until its review start is saved.
+The review lane starts reviews: finished CI first, then CI pending for 30 minutes, runner wait included. A picked head stays queued until its review start is saved.
 
-*(Planned; this is the decided design:)* CI is the project's full check, tests included, run on the pushed version after every push: by default a fresh container that Intakt starts itself, or the forge's CI (GitHub's machines) where the project sets it, or both. That run is the Developer's check. It is a second, independent opinion, and the reviewers start once it is green, or once it has run for 30 minutes. While it runs, the build slot is already free for the next task. For Intakt's own repository it is GitHub's CI, and the checks before the push are only the quick ones that do not run the change's code. Another project runs before the push whatever pre-push command it configures, and its whole check when it configures none.
+*(Planned; this is the decided design:)* CI is the project's full check, tests included, run on the pushed version after every push: by default a fresh container that Intakt starts itself, or the forge's CI (GitHub's machines) where the project sets it, or both. That run is the Developer's check. It is a second, independent opinion, and the reviewers start once it is green or has run 30 minutes.
+
+While it runs, the build slot is already free for the next task. For Intakt's own repository it is GitHub's CI, and the checks before the push are only the quick ones that do not run the change's code. Another project runs before the push whatever pre-push command it configures, and its whole check when it configures none.
 
 Intakt's own checks run on GitHub's machines by default.
 
