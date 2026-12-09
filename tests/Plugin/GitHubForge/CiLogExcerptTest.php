@@ -9,6 +9,7 @@ use Intakt\Plugin\GitHubForge\Domain\FailedStepExcerpt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CiLogExcerpt;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\LogMoment;
+use Intakt\Plugin\GitHubForge\Infrastructure\StepLineSelection;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -17,6 +18,7 @@ use PHPUnit\Framework\TestCase;
 
 #[CoversClass(CiLogExcerpt::class)]
 #[CoversClass(LogMoment::class)]
+#[CoversClass(StepLineSelection::class)]
 #[UsesClass(FailedStepExcerpt::class)]
 #[UsesClass(GitHubMoments::class)]
 final class CiLogExcerptTest extends TestCase
@@ -121,7 +123,7 @@ final class CiLogExcerptTest extends TestCase
 
         $excerpt = new CiLogExcerpt(new GitHubMoments())->of(['steps' => [self::step(1, 'failure', '10:00:04Z', '10:00:07Z')]], $log);
 
-        self::assertCount(20, $excerpt?->lines ?? []);
+        self::assertCount(20, $excerpt->lines ?? []);
     }
 
     public function testALongStepWithoutAFailureLineIsReadWithinBoundedMemory(): void
@@ -136,7 +138,7 @@ final class CiLogExcerptTest extends TestCase
 
         $excerpt = new CiLogExcerpt(new GitHubMoments())->of(['steps' => [self::step(1, 'failure', '10:00:04Z', '10:00:07Z')]], $log);
 
-        self::assertCount(20, $excerpt?->lines ?? []);
+        self::assertCount(20, $excerpt->lines ?? []);
         self::assertLessThan(16 * 1024 * 1024, memory_get_peak_usage() - $baseline);
     }
 

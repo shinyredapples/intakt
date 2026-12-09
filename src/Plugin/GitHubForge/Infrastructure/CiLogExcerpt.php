@@ -9,18 +9,9 @@ use Intakt\Plugin\GitHubForge\Domain\FailedStepExcerpt;
 
 final readonly class CiLogExcerpt
 {
-    // Enough for the line that names a failure and the trace under it, because the cap on characters comes with delivery.
-    private const int MAX_LINES = 20;
     private const string MOMENT = '/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/';
     // GitHub writes whole-second step moments with this fraction, so it says no more than a moment without one.
     private const string WHOLE_SECOND_FRACTION = '000';
-    private const string FAILURE = '/\b(?:errors?|fail(?:ed|ures?)?|fatal|expected|exception)\b|AssertionError/i';
-    // A count of none, as in `0 errors` or `Failures: 0`, reports that nothing failed.
-    private const string NONE_COUNTED = '/\b(?:0|no)\s+(?:errors?|fail(?:ed|ures?)|exceptions?)\b|\b(?:errors?|failures?|exceptions?)\s*[:=]\s*0(?!\.?\d)/i';
-    private const string MARKER = '##[';
-    private const string ERROR_MARKER = '##[error]';
-    private const string COMMAND_ECHO = '##[group]Run ';
-    private const string GROUP_END = '##[endgroup]';
     private const string BOM = "\u{FEFF}";
 
     public function __construct(private GitHubMoments $moments)
@@ -132,8 +123,6 @@ final readonly class CiLogExcerpt
     }
 
     /**
-     * Keeps at most twice the excerpt's lines, because a step's log can be far longer than its excerpt.
-     *
      * @param iterable<string> $log
      *
      * @return list<string>
@@ -142,32 +131,16 @@ final readonly class CiLogExcerpt
      */
     private function linesOfStep(iterable $log, LogMoment $start, LogMoment $end): array
     {
-        $last = [];
-        $excerpt = null;
-        $inCommandEcho = false;
+        $selection = new StepLineSelection($start);
         foreach ($this->window($log, $start, $end) as [$moment, $text]) {
-            $mayBeTheStepBefore = $moment->sharesTheWholeSecondOf($start);
-            if (null !== $excerpt && self::MAX_LINES === count($excerpt) && !$mayBeTheStepBefore) {
-                return $excerpt;
+            if ($selection->isCompleteBefore($moment)) {
+                break;
             }
 
-            $inCommandEcho = str_starts_with($text, self::COMMAND_ECHO) || ($inCommandEcho && !str_starts_with($text, self::GROUP_END));
-            // The step's own command echo in its first second shows that every line before it there was the step before's.
-            if ($mayBeTheStepBefore && str_starts_with($text, self::COMMAND_ECHO)) {
-                [$last, $excerpt] = [[], null];
-            }
-
-            $last = array_slice([...$last, $text], -self::MAX_LINES);
-            if (null === $excerpt && !$inCommandEcho && $this->namesAFailure($text)) {
-                $excerpt = [];
-            }
-
-            if (null !== $excerpt && count($excerpt) < self::MAX_LINES) {
-                $excerpt[] = $text;
-            }
+            $selection->take($moment, $text);
         }
 
-        return $excerpt ?? $last;
+        return $selection->lines();
     }
 
     /**
@@ -211,14 +184,5 @@ final readonly class CiLogExcerpt
 
         // GitHub stamps every line it writes, so a line without a stamp continues the output of the line before.
         return 1 === preg_match(self::MOMENT, $stamp) ? [$this->moment($stamp), $text] : [$previous, $line];
-    }
-
-    private function namesAFailure(string $text): bool
-    {
-        if (str_starts_with($text, self::ERROR_MARKER)) {
-            return true;
-        }
-
-        return !str_starts_with($text, self::MARKER) && 1 === preg_match(self::FAILURE, (string) preg_replace(self::NONE_COUNTED, '', $text));
     }
 }
