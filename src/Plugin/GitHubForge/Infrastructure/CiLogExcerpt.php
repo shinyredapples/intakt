@@ -132,12 +132,12 @@ final readonly class CiLogExcerpt
     private function linesOfStep(iterable $log, LogMoment $start, LogMoment $end): array
     {
         $selection = new StepLineSelection($start);
+        // Stops right after the line that completes the excerpt, because reading one line more can fail or wait on the forge.
         foreach ($this->window($log, $start, $end) as [$moment, $text]) {
-            if ($selection->isCompleteBefore($moment)) {
+            $selection->take($moment, $text);
+            if ($selection->isComplete()) {
                 break;
             }
-
-            $selection->take($moment, $text);
         }
 
         return $selection->lines();

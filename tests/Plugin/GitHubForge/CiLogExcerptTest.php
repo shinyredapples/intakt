@@ -99,6 +99,73 @@ final class CiLogExcerptTest extends TestCase
         self::assertSame(['There was 1 failure:', 'Failed asserting that 1 is identical to 2.'], $excerpt?->lines);
     }
 
+    public function testACleanupEchoLaterInTheWholeSecondOfTheStartKeepsTheFailureBeforeIt(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            '10:00:04.1000000Z ##[group]Run make test',
+            '10:00:04.1100000Z ##[endgroup]',
+            '10:00:04.2000000Z Fatal error: boom',
+            '10:00:04.3000000Z ##[group]Run cleanup',
+            '10:00:04.3100000Z ##[endgroup]',
+            '10:00:05.0000000Z done',
+        ]);
+
+        self::assertSame(['Fatal error: boom', '##[group]Run cleanup', '##[endgroup]', 'done'], $excerpt?->lines);
+    }
+
+    public function testAnAssertionBeforeACleanupEchoInAOneSecondStepIsKeptBeforeTheCleanupError(): void
+    {
+        $excerpt = $this->excerpt('10:00:07Z', '10:00:07Z', [
+            '10:00:07.1000000Z ##[group]Run tests',
+            '10:00:07.1100000Z ##[endgroup]',
+            '10:00:07.2000000Z Expected 2, got 1',
+            '10:00:07.3000000Z ##[group]Run cleanup',
+            '10:00:07.3100000Z ##[endgroup]',
+            '10:00:07.8000000Z ##[error]Cleanup failed',
+        ]);
+
+        self::assertSame('Expected 2, got 1', $excerpt?->lines[0] ?? null);
+    }
+
+    public function testTheStepsOwnEchoAfterTheEchoOfAFastStepBeforeInTheStartSecondStillStartsOver(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            '10:00:04.1000000Z ##[group]Run echo ready',
+            '10:00:04.1100000Z ##[endgroup]',
+            '10:00:04.1200000Z ready',
+            '10:00:04.2000000Z ##[group]Run vendor/bin/phpunit',
+            '10:00:04.2100000Z ##[endgroup]',
+        ]);
+
+        self::assertSame(['##[group]Run vendor/bin/phpunit', '##[endgroup]'], $excerpt?->lines);
+    }
+
+    public function testAnErrorCodeThatStartsWithZeroNamesAFailure(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            '10:00:06.1000000Z Error: 0x80004005',
+            '10:00:07.8000000Z ##[error]Cleanup failed',
+        ]);
+
+        self::assertSame(['Error: 0x80004005', '##[error]Cleanup failed'], $excerpt?->lines);
+    }
+
+    public function testTheLineThatFillsTheExcerptIsTheLastOneRead(): void
+    {
+        $log = (static function (): iterable {
+            yield '2026-12-01T10:00:05.0000000Z Error: boom';
+            for ($n = 1; $n < 20; ++$n) {
+                yield '2026-12-01T10:00:05.1000000Z trace '.$n;
+            }
+
+            throw new LogicException('The log was read past a full excerpt.');
+        })();
+
+        $excerpt = new CiLogExcerpt(new GitHubMoments())->of(['steps' => [self::step(1, 'failure', '10:00:04Z', '10:00:07Z')]], $log);
+
+        self::assertCount(20, $excerpt->lines ?? []);
+    }
+
     public function testACommandEchoAfterTheWholeSecondOfTheStartLeavesTheExcerptAsItIs(): void
     {
         $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [

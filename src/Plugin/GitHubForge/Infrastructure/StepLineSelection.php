@@ -14,7 +14,7 @@ final class StepLineSelection
     private const int MAX_LINES = 20;
     private const string FAILURE = '/\b(?:errors?|fail(?:ed|ures?)?|fatal|expected|exception)\b|AssertionError/i';
     // Set aside before looking for a failure, because a count of none such as `0 errors` or `Failures: 0` reports that nothing failed.
-    private const string NONE_COUNTED = '/\b(?:0|no)\s+(?:errors?|fail(?:ed|ures?)|exceptions?)\b|\b(?:errors?|failures?|exceptions?)\s*[:=]\s*0(?!\.?\d)/i';
+    private const string NONE_COUNTED = '/\b(?:0|no)\s+(?:errors?|fail(?:ed|ures?)|exceptions?)\b|\b(?:errors?|failures?|exceptions?)\s*[:=]\s*0(?!\.?\w)/i';
     private const string MARKER = '##[';
     private const string ERROR_MARKER = '##[error]';
     private const string COMMAND_ECHO = '##[group]Run ';
@@ -25,23 +25,25 @@ final class StepLineSelection
     /** @var list<string>|null */
     private ?array $excerpt = null;
     private bool $inCommandEcho = false;
+    private bool $echoedInTheStartSecond = false;
+    private bool $inTheStartSecond = false;
 
     public function __construct(private readonly LogMoment $start)
     {
     }
 
-    // A full excerpt can still be dropped within a whole-second start, because the step's own command echo may come later in that second.
-    public function isCompleteBefore(LogMoment $moment): bool
+    // A full excerpt can still be dropped while the step's own command echo may come later in a whole-second start.
+    public function isComplete(): bool
     {
-        return self::MAX_LINES === count($this->excerpt ?? []) && !$moment->sharesTheWholeSecondOf($this->start);
+        return self::MAX_LINES === count($this->excerpt ?? []) && ($this->echoedInTheStartSecond || !$this->inTheStartSecond);
     }
 
     public function take(LogMoment $moment, string $text): void
     {
         $echo = str_starts_with($text, self::COMMAND_ECHO);
         $this->inCommandEcho = $echo || ($this->inCommandEcho && !str_starts_with($text, self::GROUP_END));
-        // Starts over at the step's own command echo in its first whole second, because every line before it there was the step before's.
-        if ($echo && $moment->sharesTheWholeSecondOf($this->start)) {
+        $this->inTheStartSecond = $moment->sharesTheWholeSecondOf($this->start);
+        if ($echo && $this->inTheStartSecond && $this->startsTheStep()) {
             [$this->last, $this->excerpt] = [[], null];
         }
 
@@ -55,6 +57,17 @@ final class StepLineSelection
     public function lines(): array
     {
         return $this->excerpt ?? $this->last;
+    }
+
+    // In a whole-second start the step's own command echo drops the step before's lines of that second. Only its first echo
+    // there, or a later one while nothing named a failure (a fast step before echoed first), can be that echo: a later
+    // echo of a composite step's cleanup must not drop the failure above it.
+    private function startsTheStep(): bool
+    {
+        $first = !$this->echoedInTheStartSecond;
+        $this->echoedInTheStartSecond = true;
+
+        return $first || null === $this->excerpt;
     }
 
     /**
