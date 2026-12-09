@@ -12,14 +12,17 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\HeadActList;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
+use Intakt\Plugin\Forge\Contract\FailedCiFeedback;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadReviews;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 
-// Reads and records only, because the rework run builds and pushes (#4396); the input is the task, the head's act list, other reviews, failed check names (#4395, D2) and the branch.
+// Reads and records only, because the rework run builds and pushes (#4396); the input is the task, the head's act list, other reviews, failed check names (#4395, D2), the CI feedback of red CI (T57) and the branch.
 final readonly class AssembleReworkInput
 {
+    public const string UNREAD_CI = 'CI failed; its failed jobs could not be read, so the log is withheld.';
+
     public function __construct(
         private TaskOfChange $tasks,
         private BranchOfChange $branches,
@@ -27,6 +30,7 @@ final readonly class AssembleReworkInput
         private HeadReviews $reviews,
         private ChangeTexts $texts,
         private Ledger $ledger,
+        private FailedCiFeedback $ciFeedback,
     ) {
     }
 
@@ -61,11 +65,21 @@ final readonly class AssembleReworkInput
 
         return new Rework(
             $this->actLists->of($request->project, $change->id->value, $change->head),
-            null,
+            [] === $failedChecks ? null : $this->ciFeedbackOn($request, $change),
             $published->title."\n\n".$published->body,
             $failedChecks,
             $this->reviews->writtenOn($request->project, $change->id, $change->head),
         );
+    }
+
+    // A log that cannot be read gives one line, because the send-back never waits for it: see docs/design/05-architecture/14-threat-model.md#ci-log-excerpts.
+    private function ciFeedbackOn(ReworkRequest $request, OpenChange $change): string
+    {
+        try {
+            return $this->ciFeedback->of($request->project, $change->head)->text();
+        } catch (ForgeReadFailed) {
+            return self::UNREAD_CI;
+        }
     }
 
     // Counts only, because the texts are outside text and the ledger rows are read by people and models later.
