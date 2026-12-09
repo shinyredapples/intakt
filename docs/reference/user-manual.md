@@ -1626,7 +1626,7 @@ The image a project's jobs will run in comes from the project's last commit (fil
 
 A job never gets another PHP: when `composer.json` names no PHP version at all, no image is built, whatever else the project has. The build itself is not network-free: steps that come from the project (its Dockerfile, or the base image a devcontainer names) run on the engine's host with the engine's default network, without Intakt's egress controls (see the [threat model](../design/05-architecture/14-threat-model.md#job-image-build-inputs)). After the build, when the project has a PHP profile, Intakt starts the image once without network and asks its PHP for its version and extensions; an image whose PHP does not match `composer.json`, or that lacks an extension, is refused with the version or the extension's name. An extension that cannot be installed fails the build with `missing PHP extension: <name>`.
 
-An image whose check job failed its start check (for example `work`, when the job could not write its work area) is refused too, because that check job's answer cannot be trusted. The error names the failed checks.
+An image whose check job failed its start check (for example `work`, when the job could not write its work area) is refused too, because that check job's answer cannot be trusted. The error names the failed checks, also when the check job then failed. When the check's lines in the job's log are missing or damaged (`log`), the error says the result could not be verified instead.
 
 ```
 php bin/console intakt:job:build-image path/to/checkout intakt-job/my-project:main
