@@ -10,6 +10,7 @@ use Symfony\Component\DependencyInjection\Attribute\Target;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\HttpClient\ResponseInterface;
+use Symfony\Contracts\HttpClient\ResponseStreamInterface;
 
 // Every call with the installation's token passes here, so none skips the installation's pause or leaves its budget unrecorded.
 final readonly class GitHubCalls
@@ -45,6 +46,12 @@ final readonly class GitHubCalls
     public function query(#[SensitiveParameter] array $options): ResponseInterface
     {
         return $this->counted('POST', self::GRAPHQL_PATH, $options);
+    }
+
+    // The client's own stream of an answer this class sent, so a caller can stop reading a long answer before it holds it whole.
+    public function stream(ResponseInterface $response, float $timeout): ResponseStreamInterface
+    {
+        return $this->http->stream($response, $timeout);
     }
 
     // Outside the installation's pause, because a call with the App's own proof spends the App's budget, not the installation's.
