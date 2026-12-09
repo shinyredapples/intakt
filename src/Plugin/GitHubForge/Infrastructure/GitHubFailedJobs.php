@@ -24,6 +24,7 @@ final readonly class GitHubFailedJobs
 {
     public const int LOG_BYTES = 1_048_576;
     private const int LOG_SECONDS = 30;
+    private const string CUT_LINE = '/[^\r\n]*\z/';
     private const int UNAUTHORIZED = 401;
     // Not failed, because a rerun that passed or was cancelled is no failure to report, and a skipped job did nothing.
     private const array NOT_FAILED = ['success', 'neutral', 'skipped', 'cancelled'];
@@ -69,7 +70,8 @@ final readonly class GitHubFailedJobs
                 if (strlen($log) >= self::LOG_BYTES) {
                     $response->cancel();
 
-                    return $this->wholeLinesOf(substr($log, 0, self::LOG_BYTES));
+                    // Back to the last whole line, because a credential cut in two leaves a fragment neither redaction nor the secret scan recognises.
+                    return (string) preg_replace(self::CUT_LINE, '', substr($log, 0, self::LOG_BYTES));
                 }
             }
         } catch (ExceptionInterface $failure) {
@@ -77,14 +79,6 @@ final readonly class GitHubFailedJobs
         }
 
         return $log;
-    }
-
-    // The line the limit cut through is dropped, because a credential cut in two leaves a fragment neither redaction nor the secret scan recognises.
-    private function wholeLinesOf(string $cut): string
-    {
-        $ends = array_filter([strrpos($cut, "\n"), strrpos($cut, "\r")], static fn (int|false $end): bool => false !== $end);
-
-        return [] === $ends ? '' : substr($cut, 0, max($ends) + 1);
     }
 
     /**
@@ -161,27 +155,13 @@ final readonly class GitHubFailedJobs
             }
 
             // Per workflow, event and the pull requests the run names, so a passed rerun replaces the failure it reran, and a passed run of another pull request of the same head does not.
-            $key = json_encode([$this->positive($run, 'workflow_id'), $this->text($run, 'event'), $this->pullNumbersOf($run)], JSON_THROW_ON_ERROR);
+            $key = json_encode([$this->positive($run, 'workflow_id'), $this->text($run, 'event'), $this->revisions->pullNumbersOf($run)], JSON_THROW_ON_ERROR);
             if (!isset($newest[$key]) || $this->positive($run, 'id') > $this->positive($newest[$key], 'id')) {
                 $newest[$key] = $run;
             }
         }
 
         return array_values($newest);
-    }
-
-    /**
-     * @param array<mixed> $run
-     *
-     * @return list<mixed>
-     */
-    private function pullNumbersOf(array $run): array
-    {
-        $pulls = is_array($run['pull_requests'] ?? null) ? $run['pull_requests'] : [];
-        $numbers = array_map(static fn (mixed $pull): mixed => is_array($pull) ? ($pull['number'] ?? null) : null, array_values($pulls));
-        sort($numbers);
-
-        return $numbers;
     }
 
     /**

@@ -259,7 +259,7 @@ final class GitHubFailedCiFeedbackTest extends TestCase
         $this->headWith(self::CLEAN);
         // Built at run time, so the repository holds no credential-shaped text.
         $line = self::STEP_LINE.'error: the install used npm_'.str_repeat('aB3dE', 7).'x';
-        // The limit falls eleven bytes into the credential, a fragment no redaction pattern recognises.
+        // Eleven bytes into the credential, because such a fragment is too short for any redaction pattern to recognise.
         $this->log = str_repeat("x\n", intdiv(GitHubFailedJobs::LOG_BYTES - strlen($line) + 25, 2)).$line."\n";
 
         self::assertStringNotContainsString('npm_', (string) $this->feedback()->excerpt);

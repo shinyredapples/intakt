@@ -30,6 +30,21 @@ final readonly class GitHubRunRevisions
         return [] !== $named && is_string($base) ? RunRevision::mergedInto($base) : null;
     }
 
+    // Sorted, so the same pull requests listed in another order name the same run group.
+    /**
+     * @param array<mixed> $run
+     *
+     * @return list<mixed>
+     */
+    public function pullNumbersOf(array $run): array
+    {
+        $pulls = is_array($run['pull_requests'] ?? null) ? array_values($run['pull_requests']) : [];
+        $numbers = array_map(static fn (mixed $pull): mixed => is_array($pull) ? ($pull['number'] ?? null) : null, $pulls);
+        sort($numbers);
+
+        return $numbers;
+    }
+
     private function baseOf(mixed $pull): ?string
     {
         $base = is_array($pull) && is_array($pull['base'] ?? null) ? ($pull['base']['sha'] ?? null) : null;
