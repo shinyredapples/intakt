@@ -452,7 +452,7 @@ It reads the count with the Forge contract `FailedJobs::countOf()` for the exact
 
 Then, in one transaction (`atomically()`), `ReviewLaneHeads::sendBack(entry, look)` deletes the row only while it has the entry's id, `looks` still equals the look's number and it is not handed over, and the step appends `red_ci_sent_back` (project, change, head, `failed_jobs`; [Ledger](ledger.md)). A later look that started during the count read (a rerun found green or running), a replacement or a hand-over refuses the delete and nothing is recorded; a refused append is logged and rolls the delete back, so the next turn sends the head back once.
 
-The builder gets the count through the existing rework path: `Build/UseCase/ReworkPullRequest/AssembleReworkInput` reads the newest `red_ci_sent_back` row of the pull request's exact head into `Rework::$failedJobs`, and `BuilderPrompt` adds one line, "The review lane sent this head back for red CI: N CI jobs failed." ([Build rework](build-rework.md)).
+The builder gets the count through the existing rework path: `Build/UseCase/ReworkPullRequest/AssembleReworkInput` reads the newest `red_ci_sent_back` row of the pull request's exact head into `Rework::$failedJobs`, and `BuilderPrompt` adds one part, "The review lane sent this head back for red CI before any review; the number of CI jobs that failed:", with the number fenced ([Build rework](build-rework.md)).
 
 The cycle count reads the same rows ([Review flow](review-flow.md#a-published-verdict)): two red-CI send-backs in a row are free, the third counts as one cycle against the [review cycle limit](#the-review-cycle-limit), and every counted cycle starts a new row. As for admission, nothing calls the step outside its tests yet (#4475).
 

@@ -174,7 +174,7 @@ final readonly class BuilderPrompt
         return [new PromptPart('The checks that failed on this head:', $this->cut->fenced(UntrustedSource::CheckNames, implode("\n", $names)))];
     }
 
-    // A number the code counted, not outside text, so it needs no fence.
+    // Fenced although it is a number, because a prompt lead stays Intakt's own literal: docs/design/05-architecture/14-threat-model.md#third-party-text
     /**
      * @return list<PromptPart>
      */
@@ -184,7 +184,7 @@ final readonly class BuilderPrompt
             return [];
         }
 
-        return [new PromptPart(sprintf('The review lane sent this head back for red CI: %d CI jobs failed.', $rework->failedJobs))];
+        return [new PromptPart('The review lane sent this head back for red CI before any review; the number of CI jobs that failed:', $this->cut->fenced(UntrustedSource::CheckResult, (string) $rework->failedJobs))];
     }
 
     /**

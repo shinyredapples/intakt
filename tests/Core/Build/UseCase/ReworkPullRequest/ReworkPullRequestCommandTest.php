@@ -389,7 +389,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $this->rework();
 
         $prompt = new Filesystem()->readFile($this->folder.'/received/prompt.md');
-        self::assertSame(1, substr_count($prompt, 'The review lane sent this head back for red CI: 2 CI jobs failed.'));
+        self::assertSame(1, preg_match_all("/the number of CI jobs that failed:\n\n<<<UNTRUSTED check result fence-\\S+\n2\n/", $prompt));
     }
 
     public function testTheBuildJobGetsNoFailedJobCountTheLaneRecordedForAnOlderHead(): void
@@ -1181,7 +1181,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $this->opened(self::PULL, Opening::Created);
     }
 
-    // Shaped as the review lane's SendBackRedCi records it.
+    // Shaped as the review lane's SendBackRedCi records it, because the rework input reads only those rows.
     private function sentBackForRedCi(string $head, int $failedJobs): void
     {
         $payload = ['project' => 'acme', 'change' => self::PULL, 'head' => $head, 'failed_jobs' => $failedJobs];

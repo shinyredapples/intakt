@@ -172,19 +172,9 @@ final class RedCiSendBackTest extends KernelTestCase
         $this->jobs = $jobs;
     }
 
-    private function head(string $digit): string
-    {
-        return str_repeat($digit, 40);
-    }
-
     private function push(string $digit): void
     {
         $this->heads()->queue(new PushedHead('widgets', new ChangeId(self::CHANGE), new CommitId($this->head($digit))), $this->clock->now());
-    }
-
-    private function queued(): ?ReviewLaneHead
-    {
-        return $this->heads()->queued('widgets', new ChangeId(self::CHANGE));
     }
 
     /**
@@ -239,6 +229,16 @@ final class RedCiSendBackTest extends KernelTestCase
         self::assertIsArray($answer);
 
         return $answer;
+    }
+
+    private function queued(): ?ReviewLaneHead
+    {
+        return $this->heads()->queued('widgets', new ChangeId(self::CHANGE));
+    }
+
+    private function head(string $digit): string
+    {
+        return str_repeat($digit, 40);
     }
 
     /**

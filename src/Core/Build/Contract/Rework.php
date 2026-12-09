@@ -20,7 +20,7 @@ final readonly class Rework
         public string $publishedText,
         public array $failedChecks = [],
         public array $otherReviews = [],
-        // The number of failed CI jobs the review lane sent this head back with, null when the lane did not send it back for red CI.
+        // Null when the review lane did not send this head back for red CI, because only that send-back carries a failed-job count (docs/plan.md, T57).
         public ?int $failedJobs = null,
     ) {
     }
