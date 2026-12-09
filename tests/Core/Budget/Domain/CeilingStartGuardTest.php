@@ -186,15 +186,15 @@ final class CeilingStartGuardTest extends TestCase
         self::assertSame(StartDecision::Start, $this->decide(1));
     }
 
-    // 44934 s, because the pace needs 50 * 40 / (90 * 90) of the week elapsed, counting the current five hours: 149333.3 s against 104400 s now.
-    public function testAShortWindowWithoutResetTimeHeldOnlyByTheWeeklyPaceIsFreeOnceThePaceCatchesUp(): void
+    // 18000 s, because the reading without a reset time ages out of its window before the pace catches up after 44934 s (50 * 40 / (90 * 90) of the week elapsed, counting the current five hours: 149333.3 s against 104400 s now).
+    public function testAShortWindowWithoutResetTimeHeldOnlyByTheWeeklyPaceIsFreeOnceItsReadingAgesOutBeforeThePaceCatchesUp(): void
     {
         $this->readWindow(UsageWindow::Weekly, 40.0, $this->weekResets);
         $this->readWindow(UsageWindow::FiveHour, 50.0, null);
 
         $room = $this->guard()->roomOf($this->account());
 
-        self::assertSame([UsageWindow::FiveHour, 44934], [$room->atCeiling, $this->secondsUntil($room->resetsAt)]);
+        self::assertSame([UsageWindow::FiveHour, 18000], [$room->atCeiling, $this->secondsUntil($room->resetsAt)]);
     }
 
     // 601 s, because at 81% of the week with 47 h 10 min left the pace lifts the short ceiling to exactly 75% after 600 s, and a use at the ceiling still holds the account.
@@ -239,14 +239,14 @@ final class CeilingStartGuardTest extends TestCase
         self::assertSame([UsageWindow::FiveHour, null], [$oneSecondBefore, $this->guard()->roomOf($this->account())->atCeiling]);
     }
 
-    public function testAShortWindowWithoutResetTimeAtItsOwnCeilingIsFreeAtAnUnknownTime(): void
+    public function testAShortWindowWithoutResetTimeAtItsOwnCeilingIsFreeOnceItsReadingAgesOut(): void
     {
         $this->readWindow(UsageWindow::Weekly, 40.0, $this->weekResets);
         $this->readWindow(UsageWindow::FiveHour, 95.0, null);
 
         $room = $this->guard()->roomOf($this->account());
 
-        self::assertSame([UsageWindow::FiveHour, null], [$room->atCeiling, $room->resetsAt]);
+        self::assertSame([UsageWindow::FiveHour, 18000], [$room->atCeiling, $this->secondsUntil($room->resetsAt)]);
     }
 
     public function testOnlyAStartDecisionAdmits(): void

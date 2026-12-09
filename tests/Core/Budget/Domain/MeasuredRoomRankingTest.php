@@ -101,7 +101,7 @@ final class MeasuredRoomRankingTest extends TestCase
         self::assertEquals($this->clock->now()->modify('+3 hours'), $ranked->leftOut[0]->resetsAt);
     }
 
-    public function testAnAccountCoolingDownAtAFreshCeilingWithoutAResetIsLeftOutAtTheCeilingWithNoKnownEnd(): void
+    public function testAnAccountCoolingDownAtAFreshCeilingWithoutAResetIsLeftOutAtTheCeilingUntilTheReadingAgesOut(): void
     {
         $account = new Account(Provider::ClaudeCode, 'first');
         $this->readings->record(new WindowReading($account, UsageWindow::FiveHour, new Usage(95.0, null)));
@@ -110,7 +110,7 @@ final class MeasuredRoomRankingTest extends TestCase
         $ranked = $this->rank('first');
 
         self::assertSame(LeftOutCause::AtShortWindowCeiling, $ranked->leftOut[0]->cause);
-        self::assertNull($ranked->leftOut[0]->resetsAt);
+        self::assertEquals($this->clock->now()->modify('+5 hours'), $ranked->leftOut[0]->resetsAt);
     }
 
     public function testAHoldOverAStaleCeilingReadingEndsWithTheHold(): void

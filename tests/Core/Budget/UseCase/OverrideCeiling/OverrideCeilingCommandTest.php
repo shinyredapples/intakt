@@ -192,7 +192,10 @@ final class OverrideCeilingCommandTest extends KernelTestCase
     public function testRoomOfOnAClockThatMovesDuringTheCallJudgesItsFirstInstant(): void
     {
         $account = new Account(Provider::ClaudeCode, 'main');
-        $this->read($account, 95.0, 92.0);
+        // A fresh reading, because roomOf() trusts only readings of the last half hour.
+        $this->clock->modify('2026-12-08T10:59:00Z');
+        $this->readings->record(new WindowReading($account, UsageWindow::FiveHour, new Usage(95.0, new DateTimeImmutable('2026-12-08T11:00:00Z'))));
+        $this->readings->record(new WindowReading($account, UsageWindow::Weekly, new Usage(92.0, new DateTimeImmutable('2026-12-09T08:00:00Z'))));
         $this->override(['window' => 'weekly', 'ceiling' => '95', 'until' => '2026-12-08T11:00:00Z']);
 
         $room = $this->guard($this->crossing(new DateTimeImmutable('2026-12-08T11:00:00Z')))->roomOf($account);
