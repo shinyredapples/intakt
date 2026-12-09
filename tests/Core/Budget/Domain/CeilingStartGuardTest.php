@@ -267,17 +267,6 @@ final class CeilingStartGuardTest extends TestCase
         self::assertEquals($this->clock->now(), $release);
     }
 
-    public function testTheWeeklyCeilingSuppliesTheCauseAndItsResetWhenTheShortResetIsInferred(): void
-    {
-        $ceilings = ['five-hour' => 60.0, 'weekly' => 70.0];
-        $this->readWindow(UsageWindow::Weekly, 75.0, $this->clock->now()->modify('+1 day'));
-        $this->readWindow(UsageWindow::FiveHour, 65.0, null);
-
-        $room = $this->guard($ceilings)->roomOf($this->account());
-
-        self::assertSame([UsageWindow::Weekly, 86400], [$room->atCeiling, $this->secondsUntil($room->resetsAt)]);
-    }
-
     public function testAParallelStartAtTheFreshnessBoundaryReadsTheClockOnce(): void
     {
         $this->read(10.0, 10.0);

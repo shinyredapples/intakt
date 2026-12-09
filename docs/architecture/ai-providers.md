@@ -170,7 +170,7 @@ The `resetsAt` is the reset of the window at the ceiling, and for an account at 
 
 A five-hour window below its configured ceiling and held only by the weekly pace stops holding the account at the earliest of its own reset, the weekly reset (the pace ends with the weekly reading) and the first second the pace, rising with the elapsed week on the same readings, lifts the five-hour ceiling above its use (`CeilingStartGuard::holdsUntil()`, `paceReleases()`).
 
-For a cooldown it is the end of the latest hold still ahead. A Budget hold gives `cooling-down` only when the hold ends last: when a window read within the probe interval is also at its ceiling and resets later, or resets later (a reading without a reset resets at its time plus the window's length), the entry is that ceiling's own cause (`weekly-ceiling` or `short-window-ceiling`) and reset, because the account starts again only once both have ended.
+For a cooldown it is the end of the latest hold still ahead. A Budget hold gives `cooling-down` only when the hold ends last: when a window read within the probe interval is also at its ceiling and resets later (a reading without a reset resets at its time plus the window's length), the entry is that ceiling's own cause (`weekly-ceiling` or `short-window-ceiling`) and reset, because the account starts again only once both have ended.
 
 `CeilingStartGuard::roomOf()` reads each account's own `MeasuredUse` readings, so a window read within `CeilingStartGuard::TRUSTED_FOR_SECONDS` (1800 seconds, the probe interval) and at its ceiling (the same ceilings and weekly pacing as the start guard) leaves the account out, and a reading that has reset counts as none.
 
