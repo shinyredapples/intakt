@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\LocalGitForge;
 
+use Closure;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Review\Contract\BootAt;
@@ -611,6 +612,31 @@ final class ProbeRunTest extends TestCase
         self::assertStringStartsWith('composer install failed: ', $outcome->output);
     }
 
+    // The install's error output is the commit's text, so one byte that is no UTF-8 must not stop its outcome from encoding.
+    #[TestWith(['src/Feature.php', "<?php\n", ProbeState::MainLockFailed])]
+    #[TestWith(['composer.json', '{"name": "intakt-test/head"}', ProbeState::HeadLockFailed])]
+    public function testAnInstallWhoseErrorOutputIsNoUtf8GivesAnOutcomeThatEncodesAsJson(string $path, string $content, ProbeState $state): void
+    {
+        $head = $this->repository->commitFile($path, $content);
+        $outcome = $this->withStandInUnshare("#!/bin/sh\nprintf 'intakt probe sandbox ready\\n\\377diagnostic\\n' >&2\nexit 1\n", fn (): ProbeOutcome => $this->probeAt($head, "<?php\n"));
+
+        self::assertSame($state, $outcome->state);
+        self::assertStringStartsWith('composer install failed: ', $outcome->output);
+        self::assertStringEndsWith('diagnostic', $outcome->output);
+        self::assertTrue(mb_check_encoding($outcome->output, 'UTF-8'));
+        self::assertJson(json_encode($outcome, JSON_THROW_ON_ERROR));
+    }
+
+    // Kept as a tail like the probe's output, because an install that fails loudly must not fill the ledger or a prompt.
+    public function testOnlyTheTailOfALongInstallErrorOutputIsKept(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $outcome = $this->withStandInUnshare("#!/bin/sh\nprintf 'intakt probe sandbox ready\\n' >&2\nhead -c 20000 /dev/zero | tr '\\0' x >&2\nprintf end >&2\nexit 1\n", fn (): ProbeOutcome => $this->probeAt($head, "<?php\n"));
+
+        self::assertSame(ProbeState::MainLockFailed, $outcome->state);
+        self::assertSame('composer install failed: ...'.str_repeat('x', 8189).'end', $outcome->output);
+    }
+
     public function testAHeadThatBreaksItsManifestWithoutALockFileIsNotMainsInstallFailing(): void
     {
         $head = $this->repository->commitFile('composer.json', '{"name": ');
@@ -798,6 +824,30 @@ final class ProbeRunTest extends TestCase
     private function probeAt(string $head, string $probe): ProbeOutcome
     {
         return new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Probe.php', $probe), ProbeBudget::forOneReview()));
+    }
+
+    // A stand-in unshare first on PATH, removed after the work, so a test can make the sandbox answer what a real one rarely does.
+    /**
+     * @template T
+     *
+     * @param Closure(): T $work
+     *
+     * @return T
+     */
+    private function withStandInUnshare(string $script, Closure $work): mixed
+    {
+        $tools = $this->repository->path.'-tools';
+        new Filesystem()->dumpFile($tools.'/unshare', $script);
+        new Filesystem()->chmod($tools.'/unshare', 0o755);
+        $previous = (string) getenv('PATH');
+        putenv('PATH='.$tools.':'.$previous);
+
+        try {
+            return $work();
+        } finally {
+            putenv('PATH='.$previous);
+            new Filesystem()->remove($tools);
+        }
     }
 
     private function gitMetadata(): string

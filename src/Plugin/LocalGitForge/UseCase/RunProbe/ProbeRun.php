@@ -156,16 +156,16 @@ final readonly class ProbeRun
         return null;
     }
 
-    // A composer that cannot run is the step's fault whatever the lock; a failed install is told apart by whose lock it used.
+    // A composer that cannot run is the step's fault whatever the lock; a failed install is told apart by whose lock it used. Its error output as a tail like the probe's, because a long install log must not fill the ledger or a prompt either.
     private function installFailureIn(ProbeSandbox $sandbox, ProbeState $lockFailure): ?ProbeOutcome
     {
         $install = $this->snapshots->installIn($sandbox, self::INSTALL_SECONDS);
 
         return match ($install->end) {
             InstallEnd::Installed => null,
-            InstallEnd::CouldNotRun => ProbeOutcome::pathBroken('composer could not run: '.$install->errorOutput),
+            InstallEnd::CouldNotRun => ProbeOutcome::pathBroken('composer could not run: '.$this->tailOf($install->errorOutput)),
             InstallEnd::TimedOut => $this->lockFailed($lockFailure, sprintf('composer install passed its time limit of %d seconds.', self::INSTALL_SECONDS)),
-            InstallEnd::Failed => $this->lockFailed($lockFailure, 'composer install failed: '.$install->errorOutput),
+            InstallEnd::Failed => $this->lockFailed($lockFailure, 'composer install failed: '.$this->tailOf($install->errorOutput)),
         };
     }
 
@@ -218,7 +218,7 @@ final readonly class ProbeRun
         return ProbeOutcome::ran((int) $process->getExitCode(), $this->tailOf($tail), $seconds);
     }
 
-    // Of the last bytes the run kept (a few more than are shown, so a cut is told apart), starting at a whole UTF-8 character, because a cut through one would leave bytes that the review's prompt cannot encode. Scrubbed, because a probe that prints binary data writes bytes that are no UTF-8 at all.
+    // Of the last bytes kept (for a run, a few more than are shown, so a cut is told apart), starting at a whole UTF-8 character, because a cut through one would leave bytes that the review's prompt cannot encode. Scrubbed, because a probe that prints binary data writes bytes that are no UTF-8 at all.
     private function tailOf(string $kept): string
     {
         return mb_scrub(strlen($kept) > self::KEPT_OUTPUT_BYTES ? '...'.mb_strcut($kept, strlen($kept) - self::KEPT_OUTPUT_BYTES, null, 'UTF-8') : $kept, 'UTF-8');
