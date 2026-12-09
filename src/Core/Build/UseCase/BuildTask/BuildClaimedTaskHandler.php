@@ -15,6 +15,7 @@ use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 use Throwable;
@@ -39,6 +40,7 @@ final readonly class BuildClaimedTaskHandler
         private HeldClaims $claims,
         private FinishedClaims $finished,
         private NewestBuildStep $steps,
+        private Filesystem $files = new Filesystem(),
     ) {
     }
 
@@ -150,11 +152,20 @@ final readonly class BuildClaimedTaskHandler
 
             throw ClaimedTaskNotBuilt::stopped($claimed, $failure);
         } finally {
-            // The clone is the build's scratch copy: the pushed branch and the ledger keep what the build made, so nothing reads the folder after the run.
-            new Filesystem()->remove($request->directory);
+            $this->removeClone($request);
         }
 
         $this->markFinished($claimed, null);
+    }
+
+    // The clone is the build's scratch copy: the pushed branch and the ledger keep what the build made, so nothing reads the folder after the run. A folder that cannot be removed is only logged, because a throw here would skip the finished mark and the queue would build the task again.
+    private function removeClone(BuildTaskRequest $request): void
+    {
+        try {
+            $this->files->remove($request->directory);
+        } catch (IOException $failure) {
+            $this->logger->warning('The clone folder {folder} of the build of issue {issue} of project "{project}" could not be removed: {reason}', ['folder' => $request->directory, 'issue' => $request->issue, 'project' => $request->project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+        }
     }
 
     // A mark that cannot be written fails for good with the reason, so the message goes to the failed queue and is not retried: a retry would build the task again.

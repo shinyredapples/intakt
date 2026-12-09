@@ -120,6 +120,7 @@ use Psr\Log\NullLogger;
 use RuntimeException;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\ErrorHandler\BufferingLogger;
+use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
@@ -231,6 +232,8 @@ final class BuildClaimedTaskHandlerTest extends TestCase
 
     private BufferingLogger $log;
 
+    private Filesystem $files;
+
     /** @var list<string> */
     private array $mirroredFrom = [];
 
@@ -278,6 +281,27 @@ final class BuildClaimedTaskHandlerTest extends TestCase
 
         self::assertCount(1, $this->clonedInto);
         self::assertDirectoryDoesNotExist($this->clonedInto[0][1]);
+    }
+
+    public function testABuildWhoseCloneFolderCannotBeRemovedStaysFinished(): void
+    {
+        $this->files = new class extends Filesystem {
+            #[Override]
+            public function remove(string|iterable $files): void
+            {
+                throw new IOException('Permission denied');
+            }
+        };
+        $claimed = new BuildClaimedTask('alpha', 7, 1, $this->claimedAt());
+        $ledger = new InMemoryLedger();
+        $handler = $this->handler($ledger);
+
+        $handler($claimed);
+        $steps = count($ledger->payloads());
+        $handler($claimed);
+
+        self::assertSame($steps, count($ledger->payloads()));
+        self::assertStringContainsString('could not be removed', implode("\n", array_column($this->log->cleanLogs(), 1)));
     }
 
     public function testTheCloneFolderIsRemovedWhenAStepStopsTheRun(): void
@@ -500,6 +524,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
     protected function setUp(): void
     {
         $this->folder = sys_get_temp_dir().'/intakt-build-claimed-task-'.bin2hex(random_bytes(6));
+        $this->files = new Filesystem();
         new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::BUNDLE, 'BUNDLE');
         new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::PULL_REQUEST_TEXT, "feat: task 7\n");
         $this->locks = new LockFactory(new InMemoryStore());
@@ -533,7 +558,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $claims = self::createStub(HeldClaims::class);
         $claims->method('standingOf')->willReturnCallback(fn (): ClaimStanding => 1 < count($this->standings) ? array_shift($this->standings) : $this->standings[0]);
 
-        return new BuildClaimedTaskHandler($this->buildTask($ledger, $repositories), $repositories, $this->images, $this->folder.'/builds', $this->locks, $this->log, $claims, new FinishedClaims($this->finishedClaims, new MockClock()), new NewestBuildStep($ledger));
+        return new BuildClaimedTaskHandler($this->buildTask($ledger, $repositories), $repositories, $this->images, $this->folder.'/builds', $this->locks, $this->log, $claims, new FinishedClaims($this->finishedClaims, new MockClock()), new NewestBuildStep($ledger), $this->files);
     }
 
     private function claimedAt(): DateTimeImmutable
