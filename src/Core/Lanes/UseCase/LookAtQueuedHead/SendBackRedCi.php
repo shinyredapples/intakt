@@ -50,23 +50,6 @@ final readonly class SendBackRedCi
         $this->withPublicationsHeld($red, fn (): bool => $this->heads->atomically(fn (): bool => $this->heads->sendBack($red, $look) && $this->recorded($red, $failedJobs, $this->requests->publishedRequests($red->project, $red->change))));
     }
 
-    // Held from the read of the published requests for changes through the commit, because a request published in between would reset the free send-backs before this one while the row places it after; not waited for, so a head whose publication is on the way stays queued and due, and the next turn counts that request.
-    private function withPublicationsHeld(ReviewLaneHead $red, Closure $sendBack): void
-    {
-        $lock = $this->publications->tryToHold($red->project, $red->change);
-        if (!$lock instanceof LockInterface) {
-            $this->logger->info('A verdict of the change is being published, so its red head stays queued and the next turn sends it back.', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head]);
-
-            return;
-        }
-
-        try {
-            $sendBack();
-        } finally {
-            $lock->release();
-        }
-    }
-
     private function failedJobsOf(ReviewLaneHead $red): ?int
     {
         try {
@@ -88,5 +71,22 @@ final readonly class SendBackRedCi
         }
 
         return $recorded->succeeded();
+    }
+
+    // Held from the read of the published requests for changes through the commit, because a request published in between would reset the free send-backs before this one while the row places it after; not waited for, so a head whose publication is on the way stays queued and due, and the next turn counts that request.
+    private function withPublicationsHeld(ReviewLaneHead $red, Closure $sendBack): void
+    {
+        $lock = $this->publications->tryToHold($red->project, $red->change);
+        if (!$lock instanceof LockInterface) {
+            $this->logger->info('A verdict of the change is being published, so its red head stays queued and the next turn sends it back.', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head]);
+
+            return;
+        }
+
+        try {
+            $sendBack();
+        } finally {
+            $lock->release();
+        }
     }
 }
