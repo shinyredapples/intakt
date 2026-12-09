@@ -21,7 +21,7 @@ if ('demo' === ($argv[1] ?? null)) {
         echo '$ bin/console ', implode(' ', $arguments), PHP_EOL, trim($run->getOutput().$run->getErrorOutput()), PHP_EOL, 'exit status ', $run->getExitCode(), PHP_EOL;
     };
     $console('doctrine:migrations:migrate', '--no-interaction', '--quiet');
-    $owner = new Process([PHP_BINARY, __FILE__, 'own', '2999-01-01T00:00Z']);
+    $owner = new Process([PHP_BINARY, __FILE__, 'own', '2999-01-01T00:00Z', 'child']);
     $owner->setInput(new InputStream());
     $owner->start();
     $owner->waitUntil(static fn (string $type, string $output): bool => str_contains($output, "\n"));
@@ -34,8 +34,10 @@ if ('demo' === ($argv[1] ?? null)) {
     $undrain();
     $owner->signal(SIGKILL);
     $owner->wait();
-    echo '$ kill -KILL ', $pid, ': owner ended by signal ', $owner->getTermSignal(), PHP_EOL;
+    $child = (int) preg_replace('/\D/', '', $owner->getOutput());
+    echo '$ kill -KILL ', $pid, ': owner ended by signal ', $owner->getTermSignal(), ', its child ', $child, ' alive: ', posix_kill($child, 0) ? 'yes' : 'no', PHP_EOL;
     $undrain();
+    posix_kill($child, SIGKILL);
 
     exit(0);
 }
