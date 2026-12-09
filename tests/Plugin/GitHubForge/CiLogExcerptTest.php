@@ -234,7 +234,7 @@ final class CiLogExcerptTest extends TestCase
         $job = json_decode((string) file_get_contents(__DIR__.'/Fixtures/'.$name.'.json'), true, flags: JSON_THROW_ON_ERROR);
         self::assertIsArray($job);
 
-        return new CiLogExcerpt(new GitHubMoments())->of($job, (array) file(__DIR__.'/Fixtures/'.$name.'.log'));
+        return new CiLogExcerpt(new GitHubMoments())->of($job, explode("\n", (string) file_get_contents(__DIR__.'/Fixtures/'.$name.'.log')));
     }
 
     /**

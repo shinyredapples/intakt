@@ -9,7 +9,7 @@ use Intakt\Plugin\GitHubForge\Domain\FailedStepExcerpt;
 
 final readonly class CiLogExcerpt
 {
-    // The lines that name a failure and the trace under it; redaction and the cap on characters come with delivery.
+    // Enough for the line that names a failure and the trace under it, because the cap on characters comes with delivery.
     private const int MAX_LINES = 20;
     private const string MOMENT = '/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/';
     private const string FAILURE = '/\b(?:errors?|fail(?:ed|ures?)?|fatal|expected|exception)\b|AssertionError/i';
@@ -24,8 +24,8 @@ final readonly class CiLogExcerpt
     }
 
     /**
-     * @param array<mixed>     $job the answer of `GET /repos/{owner}/{repo}/actions/jobs/{job_id}`
-     * @param iterable<string> $log the lines of that job's `logs` answer, in order
+     * @param array<mixed>     $job
+     * @param iterable<string> $log
      *
      * @throws ForgeReadFailed
      */
@@ -130,7 +130,7 @@ final readonly class CiLogExcerpt
 
         $fraction = rtrim($parts[2], '0');
 
-        // A fraction of only zeros (GitHub's `.000`) is a whole second written longer, not a moment exact to the millisecond.
+        // Read as a whole second when only zeros, because GitHub writes whole-second step moments as `.000`.
         return new LogMoment($this->moments->parse($parts[1].$parts[3])->getTimestamp(), (int) str_pad($fraction, 9, '0'), '' === $fraction);
     }
 
@@ -144,23 +144,35 @@ final readonly class CiLogExcerpt
     private function linesOfStep(iterable $log, LogMoment $start, LogMoment $end): array
     {
         $lines = [];
-        $moment = null;
         $inCommandEcho = false;
-        foreach ($log as $raw) {
-            [$moment, $text] = $this->stamped($this->clean($raw), $moment);
-            if (null === $moment || $moment->isBefore($start)) {
-                continue;
-            }
-
-            if ($moment->isPast($end)) {
-                break;
-            }
-
+        foreach ($this->window($log, $start, $end) as $text) {
             $inCommandEcho = str_starts_with($text, self::COMMAND_ECHO) || ($inCommandEcho && !str_starts_with($text, self::GROUP_END));
             $lines[] = ['text' => $text, 'candidate' => !$inCommandEcho && $this->namesAFailure($text)];
         }
 
         return $lines;
+    }
+
+    /**
+     * @param iterable<string> $log
+     *
+     * @return iterable<string>
+     *
+     * @throws ForgeReadFailed
+     */
+    private function window(iterable $log, LogMoment $start, LogMoment $end): iterable
+    {
+        $moment = null;
+        foreach ($log as $raw) {
+            [$moment, $text] = $this->stamped($this->clean($raw), $moment);
+            if (true === $moment?->isPast($end)) {
+                return;
+            }
+
+            if (null !== $moment && !$moment->isBefore($start)) {
+                yield $text;
+            }
+        }
     }
 
     // GitHub opens a job's log with a byte order mark, which would hide the stamp of its first line.

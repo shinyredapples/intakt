@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
+
 // Apart from DateTimeImmutable, because a log line's moment has seven fractional digits and PHP keeps only six.
+#[Exclude]
 final readonly class LogMoment
 {
     public function __construct(private int $second, private int $nanosecond, private bool $wholeSecond)
