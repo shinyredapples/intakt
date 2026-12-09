@@ -105,16 +105,7 @@ final readonly class CommitSnapshots
         return $this->installEnd($install);
     }
 
-    // On a limit the sandbox's first process is killed at once, which takes its PID namespace and so every process the step started down with it.
-    /**
-     * @param list<string> $command
-     */
-    public function runOfflineIn(ProbeSandbox $sandbox, array $command, int $seconds): ?Process
-    {
-        return $this->finished($this->offlineStepIn($sandbox, $command, $seconds));
-    }
-
-    // Not started yet, so the caller can hand finished() a listener for the step's output.
+    // Not started yet, so the caller can hand finished() a listener for the step's output. On a limit the sandbox's first process is killed at once, which takes its PID namespace and so every process the step started down with it.
     /**
      * @param list<string> $command
      */

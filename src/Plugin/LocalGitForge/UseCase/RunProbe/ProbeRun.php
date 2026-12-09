@@ -38,8 +38,9 @@ final readonly class ProbeRun
     // Kept beyond the tail, so the cut can move back to the first byte of the character it falls in and still lies in what was kept.
     private const int UTF8_LONGEST = 4;
 
+    private const int INSTALL_SECONDS = 600;
+
     public function __construct(
-        private int $installSeconds = 600,
         // Above the 60 seconds bin/instance gives the probe, so its own kill with 124 comes first, and below the boot limit plus that, so a hanging boot ends too.
         private int $probeSeconds = 240,
         private CommitSnapshots $snapshots = new CommitSnapshots(),
@@ -71,7 +72,7 @@ final readonly class ProbeRun
                 function (string $snapshot) use ($hidden, $harness, $run, $lockFailure): ProbeOutcome {
                     $sandbox = $this->snapshots->sandboxOf($snapshot, $hidden);
 
-                    return $this->installFailureIn($sandbox, $lockFailure) ?? $this->placedAndRunIn($sandbox, $harness, $run);
+                    return $this->linkedFolderIn($sandbox) ?? $this->installFailureIn($sandbox, $lockFailure) ?? $this->placedAndRunIn($sandbox, $harness, $run);
                 },
             );
             // Boundary: turns any failure of the probe step into a broken path, so the caller records it instead of failing with it.
@@ -141,12 +142,12 @@ final readonly class ProbeRun
     // A composer that cannot run is the step's fault whatever the lock; a failed install is told apart by whose lock it used.
     private function installFailureIn(ProbeSandbox $sandbox, ProbeState $lockFailure): ?ProbeOutcome
     {
-        $install = $this->snapshots->installIn($sandbox, $this->installSeconds);
+        $install = $this->snapshots->installIn($sandbox, self::INSTALL_SECONDS);
 
         return match ($install->end) {
             InstallEnd::Installed => null,
             InstallEnd::CouldNotRun => ProbeOutcome::pathBroken('composer could not run: '.$install->errorOutput),
-            InstallEnd::TimedOut => $this->lockFailed($lockFailure, sprintf('composer install passed its time limit of %d seconds.', $this->installSeconds)),
+            InstallEnd::TimedOut => $this->lockFailed($lockFailure, sprintf('composer install passed its time limit of %d seconds.', self::INSTALL_SECONDS)),
             InstallEnd::Failed => $this->lockFailed($lockFailure, 'composer install failed: '.$install->errorOutput),
         };
     }
@@ -156,17 +157,28 @@ final readonly class ProbeRun
         return ProbeState::MainLockFailed === $lockFailure ? ProbeOutcome::mainLockFailed($reason) : ProbeOutcome::headLockFailed($reason);
     }
 
+    // Before the install, so a linked folder is a broken path whatever the lock and costs no install, and again after it, because the install runs the commit's Composer plugins, which can replace a folder with a link.
+    private function linkedFolderIn(ProbeSandbox $sandbox): ?ProbeOutcome
+    {
+        foreach ([dirname(self::HARNESS[0]), ProbeFile::FOLDER] as $folder) {
+            if (!$this->snapshots->hasPlainFolder($sandbox->snapshot, $folder)) {
+                return ProbeOutcome::pathBroken(sprintf('The commit has a %s that is not a plain folder, so the probe cannot be placed in it.', $folder));
+            }
+        }
+
+        return null;
+    }
+
     /**
      * @param array<string, string> $harness
      */
     private function placedAndRunIn(ProbeSandbox $sandbox, array $harness, RunProbe $run): ProbeOutcome
     {
         $probe = $run->probe;
+        $linked = $this->linkedFolderIn($sandbox);
 
-        foreach ([dirname(self::HARNESS[0]), ProbeFile::FOLDER] as $folder) {
-            if (!$this->snapshots->hasPlainFolder($sandbox->snapshot, $folder)) {
-                return ProbeOutcome::pathBroken(sprintf('The commit has a %s that is not a plain folder, so the probe cannot be placed in it.', $folder));
-            }
+        if ($linked instanceof ProbeOutcome) {
+            return $linked;
         }
 
         foreach ($harness as $path => $content) {
@@ -201,9 +213,9 @@ final readonly class ProbeRun
         return ProbeOutcome::ran((int) $process->getExitCode(), $this->tailOf($tail), $seconds);
     }
 
-    // Of the last bytes the run kept (a few more than are shown, so a cut is told apart), starting at a whole UTF-8 character, because a cut through one would leave bytes that the review's prompt cannot encode.
+    // Of the last bytes the run kept (a few more than are shown, so a cut is told apart), starting at a whole UTF-8 character, because a cut through one would leave bytes that the review's prompt cannot encode. Scrubbed, because a probe that prints binary data writes bytes that are no UTF-8 at all.
     private function tailOf(string $kept): string
     {
-        return strlen($kept) > self::KEPT_OUTPUT_BYTES ? '...'.mb_strcut($kept, strlen($kept) - self::KEPT_OUTPUT_BYTES, null, 'UTF-8') : $kept;
+        return mb_scrub(strlen($kept) > self::KEPT_OUTPUT_BYTES ? '...'.mb_strcut($kept, strlen($kept) - self::KEPT_OUTPUT_BYTES, null, 'UTF-8') : $kept, 'UTF-8');
     }
 }

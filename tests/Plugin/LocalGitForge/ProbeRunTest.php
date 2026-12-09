@@ -175,19 +175,19 @@ final class ProbeRunTest extends TestCase
         self::assertSame("no token\nexit code: 0\n", $outcome->output);
     }
 
+    // Looked for by a word on the child's command line, because the sandbox covers every folder the test could read a marker from, while its processes stay visible from outside its PID namespace.
     public function testAProbeThatPassesItsLimitLeavesNoProcessOfItsRunBehind(): void
     {
-        $marker = $this->repository->path.'-marker';
+        $token = 'intakt-deadline-'.bin2hex(random_bytes(8));
         $this->repository->checkout('main');
         $this->main = new CommitId($this->repository->commitFile('bin/probe', "<?php\n\$child = proc_open([PHP_BINARY, \$argv[1]], [], \$pipes);\nexit(proc_close(\$child));\n"));
         $this->repository->checkoutNewBranch('deadline');
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
 
-        $outcome = new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Deadline.php', '<?php usleep(3000000); file_put_contents('.var_export($marker, true).', "finished");'), new ProbeBudget(1, 1)));
-        sleep(4);
+        $outcome = new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Deadline.php', '<?php exec(escapeshellarg(PHP_BINARY)." -r \'sleep(30);\' '.$token.'");'), new ProbeBudget(1, 2)));
 
         self::assertSame(ProbeState::TimedOut, $outcome->state);
-        self::assertFileDoesNotExist($marker);
+        self::assertSame([], $this->processesNamed($token));
     }
 
     public function testAHeadWhoseTestsFolderIsALinkCannotMakeTheProbeWriteOutsideItsSnapshot(): void
@@ -382,7 +382,7 @@ final class ProbeRunTest extends TestCase
         putenv('COMPOSER_CACHE_DIR='.$cache);
 
         try {
-            $process = new CommitSnapshots()->runOfflineIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['echo', 'probe ran'], 30);
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->offlineStepIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['echo', 'probe ran'], 30));
         } finally {
             putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
             new Filesystem()->remove([$snapshot, $snapshot.'-home']);
@@ -473,6 +473,32 @@ final class ProbeRunTest extends TestCase
         self::assertSame(ProbeState::HeadLockFailed, $outcome->state);
     }
 
+    // A linked folder is checked before the install, so it is a broken path whatever the install would have said about the lock.
+    public function testAHeadWithALinkedTestsFolderAndABrokenManifestIsABrokenPath(): void
+    {
+        symlink('missing', $this->repository->path.'/tests');
+        $head = $this->repository->commitFile('composer.json', '{"name":');
+
+        $outcome = $this->probeAt($head, "<?php\n");
+
+        self::assertSame(ProbeState::PathBroken, $outcome->state);
+        self::assertStringContainsString('tests that is not a plain folder', $outcome->output);
+    }
+
+    #[TestWith([0])]
+    #[TestWith([8192])]
+    public function testAProbeThatPrintsBinaryDataAnswersOutputThatEncodesAsJson(int $before): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $printed = (0 === $before ? 'start' : str_repeat('a', $before))."\xffend";
+
+        $outcome = $this->probeAt($head, '<?php echo base64_decode('.var_export(base64_encode($printed), true).');');
+
+        self::assertSame(ProbeState::Ran, $outcome->state);
+        self::assertNotFalse(json_encode($outcome->output));
+        self::assertStringContainsString('end', $outcome->output);
+    }
+
     // The commit's own .gitattributes must not change the export, because git archive would leave out an export-ignore file (the lock file the install is judged by) and rewrite an export-subst one.
     public function testTheExportKeepsEveryCommittedFileWithItsCommittedBytesWhateverItsAttributesSay(): void
     {
@@ -496,7 +522,7 @@ final class ProbeRunTest extends TestCase
         putenv('PATH='.$tools.':'.$previous);
 
         try {
-            $process = new CommitSnapshots()->runOfflineIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['echo', 'ran'], 30);
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->offlineStepIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['echo', 'ran'], 30));
         } finally {
             putenv('PATH='.$previous);
             new Filesystem()->remove([$tools, $snapshot, $snapshot.'-home']);
@@ -757,6 +783,25 @@ final class ProbeRunTest extends TestCase
     private function probeAt(string $head, string $probe): ProbeOutcome
     {
         return new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Probe.php', $probe), ProbeBudget::forOneReview()));
+    }
+
+    // Retried for a moment, because the kernel ends a PID namespace's processes shortly after its first one.
+    /**
+     * @return list<string>
+     */
+    private function processesNamed(string $token): array
+    {
+        for ($attempt = 0; $attempt < 30; ++$attempt) {
+            $found = array_values(array_filter((array) glob('/proc/[0-9]*/cmdline'), static fn (string $file): bool => str_contains((string) @file_get_contents($file), $token)));
+
+            if ([] === $found) {
+                return [];
+            }
+
+            usleep(100_000);
+        }
+
+        return $found;
     }
 
     private function gitMetadata(): string
