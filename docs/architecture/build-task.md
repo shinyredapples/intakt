@@ -173,7 +173,7 @@ Tests: `ParkedTasksOnSqliteTest` (`persistence` group, the install's database, t
 
 ## Started by the build lane
 
-Issue #4501. Once a build slot's claim committed, the fill dispatches `Build\Contract\BuildClaimedTask` (project, issue, slot, `pullRequestBranch`) to the `async` transport ([The build lane](lanes.md#the-build-of-a-taken-claim)). `UseCase/BuildTask/BuildClaimedTaskHandler` builds the `BuildTaskRequest` and calls `BuildTask::run()`, so the steps and the ledger rows are those of `intakt:build:task`, and the handler writes no row of its own. Builder's choices, from the project's configuration:
+Issue #4501. Once a build slot's claim committed, the fill dispatches `Build\Contract\BuildClaimedTask` (project, issue, slot, `pullRequestBranch`, `pullRequest`, `claimedAt`) to the `async` transport ([The build lane](lanes.md#the-build-of-a-taken-claim)). `UseCase/BuildTask/BuildClaimedTaskHandler` builds the `BuildTaskRequest` and calls `BuildTask::run()`, so the steps and the ledger rows are those of `intakt:build:task`, and the handler writes no row of its own. Builder's choices, from the project's configuration:
 
 - The remote is `https://github.com/<owner>/<name>` of the project's `watch.github` entry (`ConfiguredRepositories::nameOf()`), the address `PushRemoteCheck` accepts.
 - The image is the project's `review_job.image` (`ReviewServices::JOB_IMAGES`), because a build job, like a review job, needs the project image with the job tools.
@@ -188,15 +188,17 @@ So the handler holds the `LockFactory` lock `build-claimed-task-<sha256 of the l
 
 A copy handed out while the build still runs finds it held and throws `ClaimedBuildStillRunning` (recoverable, retried after ten minutes), so the transport row is not acknowledged as done.
 
-A run that ends is marked in `FinishedClaims` (the `intakt.build.finished_claims` pool) before the lock is freed, so a copy handed out after it builds nothing. A worker that died marks nothing and frees its lock, so the copy that comes back builds the task once.
+A run that returns or stops is marked in `FinishedClaims` (the `build_finished_claim` table, which a cleared cache leaves in place) before the lock is freed, so a copy handed out after it builds nothing. A worker that died marks nothing and frees its lock, so the copy that comes back builds the task once. A failure before the first step leaves no mark and is retried.
 
-Before all this, the handler asks `Lanes\Contract\HeldClaims` whether the slot still holds the task; a claim released while the message waited builds nothing.
+Before all this, and again under the lock, the handler asks `Lanes\Contract\HeldClaims::standingOf()` whether the slot still holds the claim taken at `claimedAt` and the work source still lists the task; a released claim builds nothing, and a task no longer listed gives its slot back.
 
-A rework task goes through `run()` as well, not `rework()`, so a pull request this install opened makes its admission fail at the `task` step; routing a rework through `rework()` is not built yet.
+A claim with a pull request goes through `ReworkPullRequest\ReworkRun`, which `intakt:build:rework` calls too: it decides, assembles and calls `BuildTask::rework()`. A refused rework builds nothing and logs the refusal.
 
 Tests: `tests/Core/Build/UseCase/BuildTask/BuildClaimedTaskHandlerTest.php` covers the same eight passed step rows as a run of the command, the remote, branch, folder and image, a rework's branch, two claims of one task built in two new folders, and a folder removed after a run and after a stopped one.
 
-They also cover a copy handed out while the build runs (comes back later), after the run (builds nothing) and after a worker died (builds once), a released claim, another project's lock on the same issue number, a missing repository, a missing image and an unrecorded step that frees the lock.
+They also cover a copy handed out while the build runs (comes back later), after the run (builds nothing) and after a worker died (builds once), a released claim, a release during the setup, a task no longer listed, a short listing, a copy after a new handler, a failure before the first step retried and a rework of a pull request this install opened.
+
+They also cover another project's lock on the same issue number, a missing repository, a missing image and an unrecorded step that frees the lock.
 
 ## The door
 
