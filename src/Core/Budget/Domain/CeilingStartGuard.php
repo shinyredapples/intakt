@@ -87,7 +87,7 @@ final readonly class CeilingStartGuard
     private function lastToStopHolding(array $uses, DateTimeImmutable $at): ?UsageWindow
     {
         $atCeiling = array_filter([UsageWindow::Weekly, UsageWindow::FiveHour], fn (UsageWindow $window): bool => isset($uses[$window->value]) && $uses[$window->value]->usage->usedPercent >= $this->ceilingOf($window, $uses, $at));
-        usort($atCeiling, fn (UsageWindow $one, UsageWindow $other): int => $this->holdsUntil($other, $uses, $at)->getTimestamp() <=> $this->holdsUntil($one, $uses, $at)->getTimestamp());
+        usort($atCeiling, fn (UsageWindow $one, UsageWindow $other): int => $this->holdsUntil($other, $uses, $at) <=> $this->holdsUntil($one, $uses, $at));
 
         return array_first($atCeiling);
     }
@@ -114,7 +114,7 @@ final readonly class CeilingStartGuard
     // A window whose reset the vendor did not name has reset one window's length after the reading at the latest, so admission, hold release and the ordering of the windows share this one instant and agree on when the account is free.
     private function resetOf(WindowUse $use, UsageWindow $window): DateTimeImmutable
     {
-        return $use->usage->resetsAt ?? $use->takenAt->modify(sprintf('+%d seconds', $window->seconds()));
+        return $use->usage->resetsAt ?? $use->takenAt->setTimestamp($use->takenAt->getTimestamp())->modify(sprintf('+%d seconds', $window->seconds()));
     }
 
     // The readings stand still until the next probe, so only the elapsed week moves the paced ceiling; the closed form is only a candidate, because its float rounding can miss the guard's own comparison by a second at an exact boundary, so the same comparison corrects it to the first free second.
