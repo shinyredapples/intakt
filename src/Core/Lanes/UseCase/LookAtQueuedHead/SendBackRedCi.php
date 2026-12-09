@@ -9,12 +9,17 @@ use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\ChangeRequests;
+use Intakt\Core\Review\Contract\RedCiSentBack;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\FailedJobs;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\DependencyInjection\Attribute\Target;
+use Symfony\Component\Serializer\Encoder\JsonEncoder;
+use Symfony\Component\Serializer\SerializerInterface;
 
 // Red CI goes back to the builder before any reviewer, with one line giving the number of failed jobs: see docs/plan.md, T57. The excerpt the workflow scan may allow is a later part of #4428, so this step always sends the count.
 final readonly class SendBackRedCi
@@ -23,6 +28,9 @@ final readonly class SendBackRedCi
         private FailedJobs $jobs,
         private ReviewLaneHeads $heads,
         private Ledger $ledger,
+        private ChangeRequests $requests,
+        #[Target('stored')]
+        private SerializerInterface $serializer,
         private LoggerInterface $logger,
     ) {
     }
@@ -35,7 +43,7 @@ final readonly class SendBackRedCi
             return;
         }
 
-        $this->heads->atomically(fn (): bool => $this->heads->sendBack($red, $look) && $this->recorded($red, $failedJobs));
+        $this->heads->atomically(fn (): bool => $this->heads->sendBack($red, $look) && $this->recorded($red, $failedJobs, $this->requests->publishedRequests($red->project, $red->change)));
     }
 
     private function failedJobsOf(ReviewLaneHead $red): ?int
@@ -49,9 +57,10 @@ final readonly class SendBackRedCi
         }
     }
 
-    private function recorded(ReviewLaneHead $red, int $failedJobs): bool
+    // With the requests for changes published so far, read in the transaction that writes the row, so the cycle count places the send-back after exactly those.
+    private function recorded(ReviewLaneHead $red, int $failedJobs, int $requestsBefore): bool
     {
-        $payload = json_encode(['project' => $red->project, 'change' => $red->change, 'head' => $red->head, 'failed_jobs' => $failedJobs], JSON_THROW_ON_ERROR);
+        $payload = $this->serializer->serialize(new RedCiSentBack($red->project, $red->change, $red->head, $failedJobs, $requestsBefore), JsonEncoder::FORMAT);
         $recorded = $this->ledger->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, $payload, $red->project));
         if (!$recorded->succeeded()) {
             $this->logger->warning('The send-back of a red head was not recorded, so the head stays queued and the next turn sends it back.', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head, 'reason' => $recorded->failure]);

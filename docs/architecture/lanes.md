@@ -450,7 +450,7 @@ Built in issue #4672 (part 2 of #4428). After a `Failed` look records its mark, 
 
 It reads the count with the Forge contract `FailedJobs::countOf()` for the exact project, change and head. `ChangeNotFound`, `ForgeReadFailed` or `ForgeRateLimited` is logged as a warning and the head stays queued and due, so the next turn tries again.
 
-Then, in one transaction (`atomically()`), `ReviewLaneHeads::sendBack(entry, look)` deletes the row only while it has the entry's id, `looks` still equals the look's number and it is not handed over, and the step appends `red_ci_sent_back` (project, change, head, `failed_jobs`; [Ledger](ledger.md)).
+Then, in one transaction (`atomically()`), `ReviewLaneHeads::sendBack(entry, look)` deletes the row only while it has the entry's id, `looks` still equals the look's number and it is not handed over, and the step appends `red_ci_sent_back` ([Ledger](ledger.md)). The row is `Review/Contract/RedCiSentBack` serialized: project, change, head, `failed_jobs`, and `requests_before`, the change's published requests for changes (`ChangeRequests::publishedRequests()`) read in that transaction.
 
 A later look that started during the count read (a rerun found green or running), a replacement or a hand-over refuses the delete and nothing is recorded; a refused append is logged and rolls the delete back, so the next turn sends the head back once.
 

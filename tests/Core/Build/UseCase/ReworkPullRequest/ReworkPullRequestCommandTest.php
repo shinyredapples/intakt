@@ -87,6 +87,10 @@ use Intakt\Core\HandBack\Contract\PullRequestTextVerdict;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\LedgerPayloads;
+use Intakt\Core\Review\Contract\RedCiSentBack;
+use Intakt\Tests\Support\StoredSerializerFactory;
+use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -1083,7 +1087,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $this->openedHere();
         $failing = new InMemoryLedger(0);
-        $input = new AssembleReworkInput(new TaskOfChange($this->ledger, $this->issues()), new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $failing);
+        $input = new AssembleReworkInput(new TaskOfChange($this->ledger, $this->issues()), new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $failing, new LedgerPayloads(StoredSerializerFactory::create()));
 
         $change = $this->change(self::PULL, self::HEAD);
 
@@ -1184,8 +1188,8 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     // Shaped as the review lane's SendBackRedCi records it, because the rework input reads only those rows.
     private function sentBackForRedCi(string $head, int $failedJobs): void
     {
-        $payload = ['project' => 'acme', 'change' => self::PULL, 'head' => $head, 'failed_jobs' => $failedJobs];
-        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, json_encode($payload, JSON_THROW_ON_ERROR), 'acme'))->succeeded());
+        $payload = StoredSerializerFactory::create()->serialize(new RedCiSentBack('acme', self::PULL, $head, $failedJobs, 0), JsonEncoder::FORMAT);
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, $payload, 'acme'))->succeeded());
     }
 
     // Shaped as PushRecords records an opening, because the opening check reads only those rows.
@@ -1236,7 +1240,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), new SentBackHead($this->headChecks(), $this->changeRequests()), new ReworkRuns($this->runsLedger), $this->locks);
         $application = new Application();
         $tasks = new TaskOfChange($this->ledger, $this->issues());
-        $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger);
+        $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger, new LedgerPayloads(StoredSerializerFactory::create()));
         $build = $this->buildTask();
         $handOverLedger = $this->handOverLedger ?? $this->ledger;
         $current = new CurrentHandOver($handOverLedger);

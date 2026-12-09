@@ -9,8 +9,9 @@ use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
-use Intakt\Core\Review\Contract\ChangeAddress;
+use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Review\Contract\HeadActList;
+use Intakt\Core\Review\Contract\RedCiSentBack;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
@@ -28,6 +29,7 @@ final readonly class AssembleReworkInput
         private HeadReviews $reviews,
         private ChangeTexts $texts,
         private Ledger $ledger,
+        private LedgerPayloads $payloads,
     ) {
     }
 
@@ -75,9 +77,9 @@ final readonly class AssembleReworkInput
     {
         $failedJobs = null;
         foreach ($this->ledger->readOfKindAbout(LedgerEventKind::RedCiSentBack, $request->project) as $recorded) {
-            $payload = json_decode($recorded->event->payload, true);
-            if (is_array($payload) && $change->head->hash === ($payload['head'] ?? null) && is_string($payload['change'] ?? null) && ChangeAddress::sameChange($payload['change'], $change->id->value) && is_int($payload['failed_jobs'] ?? null)) {
-                $failedJobs = $payload['failed_jobs'];
+            $payload = $this->payloads->of($recorded, RedCiSentBack::class);
+            if ($payload instanceof RedCiSentBack && $payload->isOfHead($change->id->value, $change->head->hash)) {
+                $failedJobs = $payload->failedJobs;
             }
         }
 

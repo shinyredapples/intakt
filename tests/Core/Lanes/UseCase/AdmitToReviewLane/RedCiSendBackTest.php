@@ -21,6 +21,7 @@ use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\SendBackRedCi;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Tests\Support\StoredSerializerFactory;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Domain\CycleTally;
@@ -78,13 +79,14 @@ final class RedCiSendBackTest extends KernelTestCase
     private MockClock $clock;
     private Ledger $ledger;
     private FailedJobs $jobs;
+    private ?ChangeRequests $requestsSeen = null;
 
     public function testARedHeadWithAFreeReviewSlotIsSentBackWithItsFailedJobCountAndNoReviewerStarts(): void
     {
         $this->push('1');
 
         self::assertSame([[], null], [$this->admit(self::RED, 1), $this->queued()]);
-        self::assertSame([['project' => 'widgets', 'change' => self::CHANGE, 'head' => $this->head('1'), 'failed_jobs' => self::FAILED_JOBS]], $this->sendBacks());
+        self::assertSame([['project' => 'widgets', 'change' => self::CHANGE, 'head' => $this->head('1'), 'failed_jobs' => self::FAILED_JOBS, 'requests_before' => 0]], $this->sendBacks());
     }
 
     public function testTwoRedCiSendBacksInARowUseNoCycleAndTheThirdCountsAgainstTheCap(): void
@@ -160,6 +162,18 @@ final class RedCiSendBackTest extends KernelTestCase
         self::assertSame([null, 0], [$this->queued(), $this->sendBacks()[0]['failed_jobs'] ?? null]);
     }
 
+    public function testASendBackRecordsTheRequestsForChangesPublishedBeforeIt(): void
+    {
+        $this->push('1');
+        $requests = self::createStub(ChangeRequests::class);
+        $requests->method('publishedRequests')->willReturn(2);
+        $this->requestsSeen = $requests;
+
+        $this->admit(self::RED, 1);
+
+        self::assertSame(2, $this->sendBacks()[0]['requests_before'] ?? null);
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
@@ -182,7 +196,7 @@ final class RedCiSendBackTest extends KernelTestCase
      */
     private function admit(string $runs, int $freeSlots): array
     {
-        $look = new LookAtQueuedHead($this->recorded($runs), $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), $this->ledger, new NullLogger()), new SendBackRedCi($this->jobs, $this->heads(), $this->ledger, new NullLogger()));
+        $look = new LookAtQueuedHead($this->recorded($runs), $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), $this->ledger, new NullLogger()), new SendBackRedCi($this->jobs, $this->heads(), $this->ledger, $this->requestsSeen ?? $this->changeRequests(), StoredSerializerFactory::create(), new NullLogger()));
         // The install's stored change requests, so the red-CI send-backs count against the cap as the shipped count reads them; a limit of one makes the third send-back's cycle the last.
         $cycles = new ReviewCycles($this->changeRequests(), new ChangePublications(self::getContainer()->get(LockFactory::class)), $this->heads(), $this->ledger, new NullLogger(), 1);
 
