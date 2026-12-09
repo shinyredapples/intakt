@@ -2180,11 +2180,6 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         ($this->handler)(new WatchPullRequests('alpha'));
     }
 
-    private function installedReviewLane(): InstalledReviewLane
-    {
-        return new InstalledReviewLane($this->entities, $this->checks, $this->clock, $this->logger, self::getContainer()->get(LockFactory::class), self::getContainer()->get(PublicationHolds::class), self::createStub(ChangeRequests::class), self::createStub(CiStartNudges::class));
-    }
-
     private function queuedInTheReviewLane(string $change): ReviewLaneHead
     {
         $queued = $this->reviewLaneHeads()->queued('alpha', new ChangeId($change));
@@ -2311,6 +2306,11 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), $logger);
 
         return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $queue), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle, $this->admission ?? $lane->admission(), $logger), $statuses, $this->connectivity);
+    }
+
+    private function installedReviewLane(): InstalledReviewLane
+    {
+        return new InstalledReviewLane($this->entities, $this->checks, $this->clock, $this->logger, self::getContainer()->get(LockFactory::class), self::getContainer()->get(PublicationHolds::class), self::createStub(ChangeRequests::class), self::createStub(CiStartNudges::class));
     }
 
     // Each lookup goes to the stored rounds except one of a change the test made unreadable, because the decisions need one pull request's lookup to fail alone.

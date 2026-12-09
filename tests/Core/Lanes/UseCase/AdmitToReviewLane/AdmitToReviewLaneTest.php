@@ -663,31 +663,6 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         return $this->admissionWith($forge)($freeSlots);
     }
 
-    private function admissionWith(HeadChecks $forge): AdmitToReviewLane
-    {
-        return new AdmitToReviewLane($this->lookingThrough($forge), $this->heads(), new ReviewAdmission(), $this->cycles(), self::getContainer()->get(LockFactory::class), $this->clock);
-    }
-
-    private function candidate(string $head): OpenChange
-    {
-        return new OpenChange(new ChangeId('7'), new CommitId($head), $this->clock->now());
-    }
-
-    private function lookingThrough(HeadChecks $forge): LookAtQueuedHead
-    {
-        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), self::createStub(Ledger::class), new NullLogger()));
-    }
-
-    private function cycles(): ReviewCycles
-    {
-        return new ReviewCycles($this->requests, $this->publications(), $this->heads(), $this->recordsTo, new NullLogger(), self::CYCLE_LIMIT);
-    }
-
-    private function publications(): ChangePublications
-    {
-        return new ChangePublications(self::getContainer()->get(LockFactory::class));
-    }
-
     private function queue(string $project): void
     {
         $this->heads()->queue(new PushedHead($project, new ChangeId('7'), new CommitId(self::HEAD)), $this->clock->now());
@@ -725,6 +700,31 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         ));
 
         return $forge;
+    }
+
+    private function admissionWith(HeadChecks $forge): AdmitToReviewLane
+    {
+        return new AdmitToReviewLane($this->lookingThrough($forge), $this->heads(), new ReviewAdmission(), $this->cycles(), self::getContainer()->get(LockFactory::class), $this->clock);
+    }
+
+    private function lookingThrough(HeadChecks $forge): LookAtQueuedHead
+    {
+        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), self::createStub(Ledger::class), new NullLogger()));
+    }
+
+    private function cycles(): ReviewCycles
+    {
+        return new ReviewCycles($this->requests, $this->publications(), $this->heads(), $this->recordsTo, new NullLogger(), self::CYCLE_LIMIT);
+    }
+
+    private function publications(): ChangePublications
+    {
+        return new ChangePublications(self::getContainer()->get(LockFactory::class));
+    }
+
+    private function candidate(string $head): OpenChange
+    {
+        return new OpenChange(new ChangeId('7'), new CommitId($head), $this->clock->now());
     }
 
     /**
