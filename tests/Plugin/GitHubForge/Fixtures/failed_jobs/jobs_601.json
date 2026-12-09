@@ -1,9 +1,9 @@
 {
  "total_count": 4,
  "jobs": [
-  {"id": 9101, "run_id": 601, "name": "unit", "status": "completed", "conclusion": "failure"},
-  {"id": 9102, "run_id": 601, "name": "static", "status": "completed", "conclusion": "success"},
-  {"id": 9103, "run_id": 601, "name": "e2e", "status": "completed", "conclusion": "timed_out"},
-  {"id": 9104, "run_id": 601, "name": "deploy", "status": "completed", "conclusion": "cancelled"}
+  {"id": 9101, "run_id": 601, "run_attempt": 1, "name": "unit", "status": "completed", "conclusion": "failure"},
+  {"id": 9102, "run_id": 601, "run_attempt": 1, "name": "static", "status": "completed", "conclusion": "success"},
+  {"id": 9103, "run_id": 601, "run_attempt": 1, "name": "e2e", "status": "completed", "conclusion": "timed_out"},
+  {"id": 9104, "run_id": 601, "run_attempt": 1, "name": "deploy", "status": "completed", "conclusion": "cancelled"}
  ]
 }

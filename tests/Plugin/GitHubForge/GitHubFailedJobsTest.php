@@ -107,7 +107,7 @@ final class GitHubFailedJobsTest extends TestCase
     {
         $this->answers = [
             'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, $failedNumber, 'failure'), $this->workflowRun(701, $passedNumber, 'success')]),
-            'jobs/702' => $this->listing('jobs', [['id' => 1, 'run_id' => 702, 'status' => 'completed', 'conclusion' => 'failure']]),
+            'jobs/702' => $this->listing('jobs', [['id' => 1, 'run_id' => 702, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'failure']]),
         ];
 
         self::assertSame($count, $this->countOfPullRequestSeven());
@@ -168,7 +168,7 @@ final class GitHubFailedJobsTest extends TestCase
 
     public function testAJobListedForAnotherRunFailsTheRead(): void
     {
-        $this->answers = ['runs' => $this->fixture('runs_other_pull_request_newer.json'), 'jobs/511' => $this->listing('jobs', [['id' => 1, 'run_id' => 512, 'status' => 'completed', 'conclusion' => 'failure']])];
+        $this->answers = ['runs' => $this->fixture('runs_other_pull_request_newer.json'), 'jobs/511' => $this->listing('jobs', [['id' => 1, 'run_id' => 512, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'failure']])];
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub listed a job of another run for run 511.'));
         $this->countOfPullRequestSeven();
@@ -177,6 +177,57 @@ final class GitHubFailedJobsTest extends TestCase
     public function testAJobListingWithMoreJobsThanListedFailsTheRead(): void
     {
         $this->answers = ['runs' => $this->fixture('runs_other_pull_request_newer.json'), 'jobs/511' => '{"total_count":101,"jobs":[]}'];
+
+        $this->expectException(ForgeReadFailed::class);
+        $this->countOfPullRequestSeven();
+    }
+
+    public function testANewerCancelledRunOfTheSameWorkflowAndEventReplacesAnOlderFailure(): void
+    {
+        $this->answers = ['runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled'), $this->workflowRun(701, 7, 'failure')])];
+
+        self::assertSame(0, $this->countOfPullRequestSeven());
+    }
+
+    public function testARerunStartedAfterTheRunWasReadFailsTheReadInsteadOfDroppingTheCount(): void
+    {
+        $queued = '{"total_count":1,"jobs":[{"id":9999,"run_id":511,"run_attempt":2,"status":"queued","conclusion":null}]}';
+        $this->answers = ['runs' => $this->fixture('runs_other_pull_request_newer.json'), 'jobs/511' => $queued];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed a job of another attempt than 1 for run 511.'));
+        $this->countOfPullRequestSeven();
+    }
+
+    public function testACompleteListingOfExactlyOnePageIsRead(): void
+    {
+        $listing = json_decode($this->fixture('runs_other_pull_request_newer.json'), true, flags: JSON_THROW_ON_ERROR);
+        for ($index = 0; $index < 98; ++$index) {
+            $listing['workflow_runs'][] = array_replace($listing['workflow_runs'][0], ['id' => 1000 + $index, 'run_number' => 100 + $index]);
+        }
+        $listing['total_count'] = 100;
+        $this->answers = ['runs' => json_encode($listing, JSON_THROW_ON_ERROR), 'jobs/511' => $this->fixture('jobs_511.json')];
+
+        self::assertSame(2, $this->countOfPullRequestSeven());
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function malformedNewestRuns(): iterable
+    {
+        yield 'an unknown status' => [['status' => 'unrecognized']];
+        yield 'pull requests that are an object' => [['pull_requests' => ['entry' => ['number' => 7]]]];
+    }
+
+    /**
+     * @param array<string, mixed> $patch
+     */
+    #[DataProvider('malformedNewestRuns')]
+    public function testAMalformedNewestRunFailsTheReadInsteadOfHidingAnOlderFailure(array $patch): void
+    {
+        $listing = json_decode($this->fixture('runs_shared_success_newer.json'), true, flags: JSON_THROW_ON_ERROR);
+        $listing['workflow_runs'][0] = array_replace($listing['workflow_runs'][0], $patch);
+        $this->answers = ['runs' => json_encode($listing, JSON_THROW_ON_ERROR)];
 
         $this->expectException(ForgeReadFailed::class);
         $this->countOfPullRequestSeven();
@@ -224,7 +275,7 @@ final class GitHubFailedJobsTest extends TestCase
      */
     private function workflowRun(int $id, int $number, string $conclusion): array
     {
-        return ['id' => $id, 'workflow_id' => 10, 'run_number' => $number, 'event' => 'pull_request', 'head_sha' => self::HEAD, 'status' => 'completed', 'conclusion' => $conclusion, 'created_at' => '2026-11-02T09:00:00Z', 'pull_requests' => [['number' => 7]]];
+        return ['id' => $id, 'workflow_id' => 10, 'run_number' => $number, 'run_attempt' => 1, 'event' => 'pull_request', 'head_sha' => self::HEAD, 'status' => 'completed', 'conclusion' => $conclusion, 'created_at' => '2026-11-02T09:00:00Z', 'pull_requests' => [['number' => 7]]];
     }
 
     /**

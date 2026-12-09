@@ -17,6 +17,7 @@ use Override;
 final readonly class GitHubFailedJobs implements FailedJobs
 {
     private const array PASSED = ['success', 'neutral', 'skipped', 'cancelled'];
+    private const array STATUSES = ['queued', 'in_progress', 'completed', 'waiting', 'requested', 'pending'];
 
     public function __construct(
         private PartIssueCalls $calls,
@@ -63,8 +64,8 @@ final readonly class GitHubFailedJobs implements FailedJobs
         }
 
         // A count from the first page alone would leave failed jobs out, so a listing GitHub pages is no read.
-        if ($read->hasNextPage || count($entries) >= GitHubWatchReads::PAGE_SIZE || (is_int($answer['total_count'] ?? null) && $answer['total_count'] > count($entries))) {
-            throw new ForgeReadFailed(sprintf('GitHub listed 100 or more "%s" for one head.', $key));
+        if ($read->hasNextPage || (is_int($answer['total_count'] ?? null) && $answer['total_count'] > count($entries))) {
+            throw new ForgeReadFailed(sprintf('GitHub listed more "%s" than one page for one head.', $key));
         }
 
         return array_map(static fn (mixed $entry): array => is_array($entry) ? $entry : throw new ForgeReadFailed(sprintf('GitHub listed a "%s" entry that is not an object.', $key)), $entries);
@@ -105,7 +106,12 @@ final readonly class GitHubFailedJobs implements FailedJobs
      */
     private function failed(array $entry): bool
     {
-        return 'completed' === $this->text($entry, 'status') && !in_array($this->text($entry, 'conclusion'), self::PASSED, true);
+        $status = $this->text($entry, 'status');
+        if (!in_array($status, self::STATUSES, true)) {
+            throw new ForgeReadFailed(sprintf('GitHub answered with the unknown status "%s".', $status));
+        }
+
+        return 'completed' === $status && !in_array($this->text($entry, 'conclusion'), self::PASSED, true);
     }
 
     /**
@@ -116,9 +122,14 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $id = $this->positive($run, 'id');
         // Only the latest attempt, because a rerun that passed must not count the jobs its earlier attempt failed.
         $jobs = $this->listed($repository->path().'/actions/runs/'.$id.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
+        $attempt = $this->positive($run, 'run_attempt');
         foreach ($jobs as $job) {
             if ($id !== $this->positive($job, 'run_id')) {
                 throw new ForgeReadFailed(sprintf('GitHub listed a job of another run for run %d.', $id));
+            }
+            // A rerun started after the run was read would list its queued jobs as the latest attempt, so the count would silently drop.
+            if ($attempt !== $this->positive($job, 'run_attempt')) {
+                throw new ForgeReadFailed(sprintf('GitHub listed a job of another attempt than %d for run %d.', $attempt, $id));
             }
         }
 
@@ -158,7 +169,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
     private function pullRequestsOf(array $run): array
     {
         $pulls = $run['pull_requests'] ?? null;
-        if (!is_array($pulls)) {
+        if (!is_array($pulls) || !array_is_list($pulls)) {
             throw new ForgeReadFailed('GitHub listed a run without its pull requests.');
         }
 
