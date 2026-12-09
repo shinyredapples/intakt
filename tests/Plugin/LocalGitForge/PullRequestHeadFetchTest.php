@@ -97,7 +97,7 @@ final class PullRequestHeadFetchTest extends TestCase
         $this->author->commitFile('src/OnMain.php', "<?php\n");
         $this->push('refs/heads/main');
         $head = $this->pushPullRequestHead();
-        // Fetched as a job outside Intakt does, because that moves origin/main but never local main, which is how the live instance diffed against the clone's first commit.
+        // Fetched by hand, because a fetch outside Intakt brings the head but never moves local main, which is how the live instance diffed against the clone's first commit.
         $this->git($this->clone, 'fetch', '--quiet', 'origin', '+refs/pull/7/head:refs/remotes/origin/pull/7');
         $seen = null;
         $reviews = self::createStub(ChangeReviews::class);
