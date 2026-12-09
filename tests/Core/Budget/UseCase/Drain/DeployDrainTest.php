@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Budget\UseCase\Drain;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\TableNotFoundException;
@@ -160,6 +161,29 @@ final class DeployDrainTest extends KernelTestCase
         $placed->release();
 
         self::assertNull($undrainHolding);
+        self::assertSame('2999-06-01 00:00:00', $this->drainUntil());
+    }
+
+    public function testAnUndrainKeepsTheDeployLockUntilItsDeleteOfTheDrainFinishes(): void
+    {
+        $this->holds()->place(SharedHold::Drain, new DateTimeImmutable('2999-01-01T00:00Z'));
+        $directory = $this->scratchDirectory();
+        $refusedDuringTheDelete = false;
+        $duringTheDelete = function () use ($directory, &$refusedDuringTheDelete): void {
+            try {
+                new DeployDrain($this->ownership($directory), $this->holds())->place(new DateTimeImmutable('2999-06-01T00:00Z'))->release();
+            } catch (OneDeployAtATime) {
+                $refusedDuringTheDelete = true;
+            }
+        };
+        $connection = DriverManager::getConnection($this->connection()->getParams(), new Configuration()->setMiddlewares([new ADeployStartsDuringTheLift($duringTheDelete)]));
+        $output = new BufferedOutput();
+
+        $status = new UndrainCommand(new OwnerHolds($connection, new MockClock()), $this->ownership($directory))(new SymfonyStyle(new ArrayInput([]), $output));
+        new DeployDrain($this->ownership($directory), $this->holds())->place(new DateTimeImmutable('2999-06-01T00:00Z'))->release();
+
+        self::assertSame(Command::SUCCESS, $status, $output->fetch());
+        self::assertTrue($refusedDuringTheDelete, 'A deploy took the lock while the undrain was still deleting the drain.');
         self::assertSame('2999-06-01 00:00:00', $this->drainUntil());
     }
 

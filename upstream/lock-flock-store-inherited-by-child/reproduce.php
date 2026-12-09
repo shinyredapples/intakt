@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 // Run from the repository root: php upstream/lock-flock-store-inherited-by-child/reproduce.php
-// Exits 1 while FlockStore's lock outlives its killed owner in the owner's child process.
 
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\FlockStore;
