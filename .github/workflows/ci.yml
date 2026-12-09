@@ -169,7 +169,7 @@ jobs:
           restore-keys: composer-${{ runner.os }}-
       # The analysers' result caches (INTAKT_GATES_CACHE), so a run analyses only what changed. The key hashes composer.lock
       # and everything under config/gates/, Intakt's fixers included, since PHP CS Fixer's own cache signature ignores
-      # their code. Only a push to main saves them, under a key with its commit; every run restores main's latest.
+      # their code. Only runs on main (push, nightly, manual) save them, keyed by commit; every run restores main's latest.
       - name: Name the gates cache
         id: gates-cache-name
         env:
@@ -206,13 +206,13 @@ jobs:
           if [ "$RUNNER_ENVIRONMENT" = github-hosted ] || [ "$DISPOSABLE_RUNNER" = true ]; then apparmor='--security-opt apparmor=unconfined'; fi
           # The home directory (the working copy, vendor/) and /tmp are tmpfs: the copy and the tests' files never touch the
           # runner's disk. Composer's cache (COMPOSER_CACHE_DIR) is the directory restored from GitHub's Actions cache. Only a
-          # run on main (push, nightly or manual) mounts it writable and saves it afterwards: no locked package carries a checksum, so an archive a
+          # push to main mounts it writable and saves it afterwards: no locked package carries a checksum, so an archive a
           # pull request planted would be installed unchecked by a later main run. A pull request gets it read-only
           # (COMPOSER_CACHE_READ_ONLY) and never saves; GitHub also keeps a pull request's saves out of main's scope.
           cache="$RUNNER_TEMP/composer-cache"
           mkdir -p "$cache"
           cache_mode=:ro read_only=1
-          if [ "$EVENT" != pull_request ] && [ "$GITHUB_REF" = refs/heads/main ]; then cache_mode= read_only=0; fi
+          if [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then cache_mode= read_only=0; fi
           chmod -R a+rX "$cache"
           if [ "$read_only" = 0 ]; then chmod -R a+w "$cache"; fi
           gates_cache="$RUNNER_TEMP/gates-cache"
@@ -229,7 +229,7 @@ jobs:
             --volume "$GITHUB_WORKSPACE:/workspace:ro" \
             "$CI_IMAGE" sh /workspace/.github/ci/run-on-copy.sh bin/check "$@"
       - name: Save Composer's cache
-        if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') && steps.composer-cache.outputs.cache-hit != 'true' }}
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.composer-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/composer-cache

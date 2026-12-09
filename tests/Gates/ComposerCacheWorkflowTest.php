@@ -49,7 +49,7 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
         $save = $this->step("Save Composer's cache");
 
         self::assertSame('actions/cache/save', strstr($save['uses'] ?? '', '@', true));
-        self::assertSame("\${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') && steps.composer-cache.outputs.cache-hit != 'true' }}", $save['if'] ?? null);
+        self::assertSame("github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.composer-cache.outputs.cache-hit != 'true'", $save['if'] ?? null);
         self::assertSame('${{ steps.composer-cache.outputs.cache-primary-key }}', $save['with']['key'] ?? null);
         self::assertSame([], array_values(array_filter($this->steps(), static fn (array $step): bool => str_starts_with($step['uses'] ?? '', 'actions/cache@'))), 'The check job must not use actions/cache, which saves on every event.');
     }
@@ -76,16 +76,6 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
         self::assertContains('COMPOSER_CACHE_READ_ONLY=1', $arguments);
         self::assertContains('COMPOSER_CACHE_DIR=/composer-cache', $arguments);
         self::assertSame(0o755, $this->mode($sandbox));
-    }
-
-    public function testANightlyRunOnMainGetsComposersCacheWritable(): void
-    {
-        $sandbox = $this->emptySandbox();
-
-        $result = $this->runGates($sandbox, 'schedule', 'refs/heads/main');
-
-        self::assertTrue($result->succeeded(), $result->errors);
-        self::assertContains('COMPOSER_CACHE_READ_ONLY=0', $this->dockerArguments($sandbox));
     }
 
     public function testAPushToMainGetsComposersCacheWritableByTheContainersUser(): void
