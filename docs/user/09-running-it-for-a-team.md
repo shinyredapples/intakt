@@ -8,11 +8,11 @@ Your team saw the Trends page and wants Intakt on its own repository, with its o
 
 ## Your project and its panel
 
-Your own project lives in the project file: the file `INTAKT_CONFIG` names, or `config/intakt.yaml` when that variable is not set. Under `docker compose`, `INTAKT_CONFIG` names `/app/var/data/intakt.yaml` on the data volume, so editing `config/intakt.yaml` in your clone changes nothing there.
+The demo's sample project was set up for you. Your own project lives in the project file: the file `INTAKT_CONFIG` names, or `config/intakt.yaml` when that variable is not set. Under `docker compose`, `INTAKT_CONFIG` names `/app/var/data/intakt.yaml` on the data volume, so editing `config/intakt.yaml` in your clone changes nothing there.
 
 The dashboard's **Add a project** (on the Projects page, or "add" in the search) walks through the same steps by mouse or keyboard: it checks the repository address, shows which watched projects fail to boot, and checks a weekly share and an issue label. It keeps nothing yet, so a project and its `weekly_share` ([orders build slots](../reference/user-manual.md#the-weekly-share)) go in the project file below.
 
-This chapter's commands run on an install from a clone with PHP, not in the demo container, which sees only its data volume and so cannot read your repository.
+This chapter's commands run on an install started from a clone with PHP, not in the demo container: the container sees only its data volume, never a repository on your machine, and Intakt must be able to read the repository it reviews.
 
 1. Copy `config/intakt.example.yaml` to `config/intakt.yaml`, or to the file `INTAKT_CONFIG` names.
 2. Under `projects:`, give your project a name and map its three tiers to models ([chapter 7](07-keys-providers-and-costs.md#tiers-how-a-project-picks-its-models)).
@@ -25,7 +25,7 @@ This chapter's commands run on an install from a clone with PHP, not in the demo
 
 Optional `rules` add reviewers to a bigger change or to sensitive paths, for example a security reviewer for anything under `config/`.
 
-To have the Technical writer read your documentation, add a `technical_writer` entry under `review:` ([user manual](../reference/user-manual.md)). Once it joins a change, the change also needs its approval.
+To have the Technical writer read your documentation, add a `technical_writer` entry under `review:` ([user manual](../reference/user-manual.md)). Once it joins a change, that change needs its approval as well as the reviewers' quorum.
 
 Step 4 of the setup wizard, **Check the project** (<http://localhost:7781/setup?step=4>), shows each project Intakt has read with its reviewers, and whether its main branch failed to boot.
 
@@ -66,9 +66,9 @@ accounts:
     anthropic: [default, team]
 ```
 
-The `team` account reads `ANTHROPIC_API_KEY_TEAM`. Before each model call Intakt looks at how much room each subscription account has left, from the usage it last measured for that account alone. An account that a recent reading shows at its five-hour or weekly ceiling, or that is cooling down, is left out, and the call goes to the account whose window resets soonest. An account without a recent reading (older than 30 minutes, or none) is tried only after every account with a recent reading, even if its old reading showed a ceiling, and an API-key account only after every subscription account with room. Your order breaks a tie. When every account is left out, no call starts: the reviewer moves to a substitute you listed for its tier, or else waits until the first account can start again: its reset (the later reset when both its five-hour and weekly windows are at their ceiling; a five-hour window that is below its own ceiling and held back only because the week is being used up too fast is free again as soon as the week has gone on far enough to allow its use, or at the weekly reset or its own reset if one of those comes first) or the end of its cooldown, and the later of the two for an account that is both at a ceiling and cooling down. To see the order Intakt would pick on a given day, add `rank` steps to a day replay (`intakt:budget:replay`, see the user manual). When a call is refused after it started, for example by a rate limit, the reviewer moves to the next account as before.
+The `team` account reads `ANTHROPIC_API_KEY_TEAM`. Before each model call Intakt looks at how much room each subscription account has left, from the usage it last measured for that account alone. An account that a recent reading shows at its five-hour or weekly ceiling, or that is cooling down, is left out, and the call goes to the account whose window resets soonest. An account without a recent reading (older than 30 minutes, or none) is tried only after every account with a recent reading, even if its old reading showed a ceiling, and an API-key account only after every subscription account with room. Your order breaks a tie. When every account is left out, no call starts: the reviewer moves to a substitute you listed for its tier, or else waits until the first account can start again: its reset (the later reset when both its five-hour and weekly windows are at their ceiling; a five-hour window that is below its own ceiling and held back only because the week is being used up too fast is free again as soon as the week has gone on far enough to allow its use, or at the weekly reset or its own reset if one of those comes first) or the end of its cooldown, and the later of the two for an account that is both at a ceiling and cooling down. A reading that names no reset counts until it is a window old (five hours or a week). To see the order Intakt would pick on a given day, add `rank` steps to a day replay (`intakt:budget:replay`, see the user manual). When a call is refused after it started, for example by a rate limit, the reviewer moves to the next account as before.
 
-`php bin/console intakt:budget:override claude_code.main five-hour 95 2026-12-10T08:00:00Z` sets a subscription account's five-hour ceiling to 95% until then; an API-key account has no window to override.
+`php bin/console intakt:budget:override claude_code.main five-hour 95 2026-12-10T08:00:00Z` sets a subscription account's five-hour ceiling to 95% until then, and that end is when the account can start again if the usual ceiling no longer holds it; an API-key account has no window to override.
 
 Open **Team** in the dashboard's menu (in the bottom bar on a phone) to see each account once with its state and the roles it serves, as Developer or reviewer. Each measured window shows as a bar; an API key shows its estimated cost today and this week, or "unknown".
 
