@@ -75,10 +75,10 @@ final readonly class PendingHeads
         $this->waitUntil($project, $decision->change, $decision->readAgainAt ?? throw new LogicException('Only a pending head is kept.'));
     }
 
-    // Only while the row still holds this head, in one statement, because a newer head the listing queued meanwhile is due now and must not wait for this one's time; the failures stay, because a wait is no failure.
-    public function waitUntil(string $project, OpenChange $head, DateTimeImmutable $until): void
+    // Only while the row still holds this head, in one statement, because a newer head the listing queued meanwhile is due now and must not wait for this one's time; the failures stay, because a wait is no failure; true only when the row changed, because a wait for a head a listing closed meanwhile must write no line.
+    public function waitUntil(string $project, OpenChange $head, DateTimeImmutable $until): bool
     {
-        $this->entities->createQueryBuilder()
+        $changed = $this->entities->createQueryBuilder()
             ->update(PendingHead::class, 'p')
             ->set('p.readAgainAt', ':readAgainAt')
             ->where('p.project = :project AND p.change = :change AND p.head = :head')
@@ -89,6 +89,8 @@ final readonly class PendingHeads
             ->getQuery()
             ->execute();
         $this->dropLoaded($this->keyOf($project, $head));
+
+        return 1 === $changed;
     }
 
     public function failuresOf(string $project, OpenChange $head): int

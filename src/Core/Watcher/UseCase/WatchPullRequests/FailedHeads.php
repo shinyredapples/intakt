@@ -16,6 +16,7 @@ use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Psr\Log\LoggerInterface;
+use Psr\Log\LogLevel;
 use Symfony\Component\Clock\ClockInterface;
 use Throwable;
 
@@ -94,11 +95,17 @@ final readonly class FailedHeads
     // No failure and no install-wide report, because the clone fetches the head itself on the next try; the line shows the pull request as waiting for its head instead of failed (#4724).
     private function waitForTheHead(string $project, OpenChange $head, Throwable $missing): void
     {
-        $until = $this->clock->now()->modify(sprintf('+%d seconds', self::FIRST_WAIT_SECONDS));
-        // With the exception, because a fetch that keeps failing (a remote without credentials) shows only here.
-        $this->logger->info('A head waits until the clone can fetch it.', ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash, 'exception' => $missing]);
-        $this->pending->waitUntil($project, $head, $until);
-        $this->ledger->headAwaited($project, $head, $until);
+        $now = $this->clock->now();
+        $until = $now->modify(sprintf('+%d seconds', self::FIRST_WAIT_SECONDS));
+        // With the exception, because a fetch that keeps failing (a remote without credentials) shows only here; a warning once the head has waited longer than a failing head ever would, counted from its listing, so a wait that never ends is not lost among info lines.
+        $longOverdue = $now->getTimestamp() - $head->updatedAt->getTimestamp() > self::LONGEST_WAIT_SECONDS;
+        $this->logger->log($longOverdue ? LogLevel::WARNING : LogLevel::INFO, 'A head waits until the clone can fetch it.', ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash, 'waitingSince' => $head->updatedAt->format(DATE_ATOM), 'exception' => $missing]);
+        // One transaction, and the line only when the row still held the head, because a pull request closed during the fetch must not wait again after its head_forgotten line.
+        $this->connection->transactional(function () use ($project, $head, $until): void {
+            if ($this->pending->waitUntil($project, $head, $until)) {
+                $this->ledger->headAwaited($project, $head, $until);
+            }
+        });
     }
 
     // Scrubbed first, because a message may carry bytes of a path or a tool's output that are not UTF-8, and the ledger line must still be written; redacted as a log line is, because the cause is stored and shown on a card.

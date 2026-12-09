@@ -8,6 +8,8 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Git\Contract\NetworkGit;
 use Intakt\Core\Git\Contract\NetworkGitFailed;
+use Intakt\Core\Review\Contract\BootAt;
+use Intakt\Core\Review\Contract\BootState;
 use Intakt\Core\Review\Contract\ChangeReviewRequest;
 use Intakt\Core\Review\Contract\ChangeReviews;
 use Intakt\Core\Review\Contract\ChangeSource;
@@ -21,13 +23,16 @@ use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Review\Contract\StartReview;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\HeadMoveKind;
 use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
 use Intakt\Plugin\LocalGitForge\Infrastructure\PullRequestHeadFetch;
+use Intakt\Plugin\LocalGitForge\UseCase\BootHead\InstanceBoot;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\IdentityAtHeadHandler;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\LocalChangeReview;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\StartReviewAtHeadHandler;
@@ -45,6 +50,8 @@ use Symfony\Component\Process\Process;
 #[CoversClass(LocalGitForge::class)]
 #[CoversClass(HeadNotFetched::class)]
 #[UsesClass(LocalChangeReview::class)]
+#[UsesClass(InstanceBoot::class)]
+#[UsesClass(RecordingBootJobs::class)]
 #[UsesClass(StartReviewAtHeadHandler::class)]
 #[UsesClass(IdentityAtHeadHandler::class)]
 #[UsesClass(NetworkGit::class)]
@@ -125,7 +132,81 @@ final class PullRequestHeadFetchTest extends TestCase
 
         $failure = $this->failureOf(fn () => new StartReviewAtHeadHandler($this->review($reviews))($this->startAt($head)));
 
-        self::assertInstanceOf(NetworkGitFailed::class, $failure->getPrevious());
+        // A wait like a head not fetched, so the watcher counts no failure for it.
+        self::assertInstanceOf(HeadNotFetched::class, $failure->getPrevious());
+        self::assertInstanceOf(NetworkGitFailed::class, $failure->getPrevious()->getPrevious());
+    }
+
+    public function testATrustedHeadThatReachesTheCloneOnlyThroughTheFetchIsBooted(): void
+    {
+        $this->author->commitFile('bin/instance', "#!/bin/sh\n");
+        $main = $this->push('refs/heads/main');
+        $this->git($this->clone, 'pull', '--quiet', '--ff-only');
+        $head = $this->pushPullRequestHead();
+        $inputs = sys_get_temp_dir().'/intakt-boot-inputs-'.bin2hex(random_bytes(6));
+        mkdir($inputs);
+        $boot = new InstanceBoot(RecordingBootJobs::booted('{"status":"ready"}'), new Filesystem(), dirname(__DIR__, 3).'/docker/job/boot.sh', $inputs, fetch: new PullRequestHeadFetch(new NetworkGit(new MockClock(), new NullLogger())));
+
+        try {
+            $outcome = $boot->of(new BootAt('alpha', new ChangeSource($this->clone, 'main'), new CommitId($head), 'sha256:'.str_repeat('1', 64), new ChangeId(self::PULL_REQUEST)), new CommitId($main));
+        } finally {
+            new Filesystem()->remove($inputs);
+        }
+
+        self::assertSame(BootState::Booted, $outcome->state, $outcome->reason);
+    }
+
+    public function testAnSshOriginIsNeverFetchedAndAHeadAlreadyLocalStartsTheRound(): void
+    {
+        $head = $this->pushPullRequestHead();
+        $this->git($this->clone, 'fetch', '--quiet', 'origin', '+refs/pull/7/head:refs/remotes/origin/pull/7');
+        // Unreachable and refused by NetworkGit's protocol list, so any fetch would fail the start.
+        $this->git($this->clone, 'remote', 'set-url', 'origin', 'git@github.com:acme/shop.git');
+        $reviews = $this->createMock(ChangeReviews::class);
+        $reviews->expects(self::once())->method('start')->willReturn('round-1');
+
+        $queued = new StartReviewAtHeadHandler($this->review($reviews))($this->startAt($head));
+
+        self::assertSame('round-1', $queued->roundId);
+        self::assertSame('', $this->git($this->clone, 'for-each-ref', 'refs/intakt/pull'));
+        $this->removeSnapshot($queued->checkoutRoot);
+    }
+
+    public function testATrackedBranchNamedPullDoesNotBlockTheFetchOfThePullRequestsHead(): void
+    {
+        $this->push('refs/heads/pull');
+        $this->git($this->clone, 'fetch', '--quiet', 'origin');
+        $head = $this->pushPullRequestHead();
+        $reviews = $this->createMock(ChangeReviews::class);
+        $reviews->expects(self::once())->method('start')->willReturn('round-1');
+
+        $queued = new StartReviewAtHeadHandler($this->review($reviews))($this->startAt($head));
+
+        self::assertSame($head, $this->git($this->clone, 'rev-parse', 'refs/intakt/pull/7'));
+        self::assertNotSame('', $this->git($this->clone, 'rev-parse', 'refs/remotes/origin/pull'));
+        $this->removeSnapshot($queued->checkoutRoot);
+    }
+
+    public function testACleanMergeOfTheBaseKeepsItsKindWhenTheRemotesBaseMovesBetweenTheReadAndTheCheck(): void
+    {
+        $root = $this->git($this->author->path, 'rev-parse', 'HEAD');
+        $this->author->commitFile('src/OnMain.php', "<?php\n");
+        $onMain = $this->push('refs/heads/main');
+        $this->author->checkoutNewBranch('feature');
+        $this->git($this->author->path, 'reset', '--quiet', '--hard', $root);
+        $this->author->commitFile('src/Feature.php', "<?php\n");
+        $earlier = $this->git($this->author->path, 'rev-parse', 'HEAD');
+        $this->git($this->author->path, '-c', 'user.name=Tester', '-c', 'user.email=test@localhost', '-c', 'commit.gpgsign=false', 'merge', '--quiet', '--no-edit', $onMain);
+        $head = $this->push('refs/pull/7/head');
+        $repository = LocalRepository::existingAt($this->clone, 'main');
+        $fetch = new PullRequestHeadFetch(new NetworkGit(new MockClock(), new NullLogger()));
+        $forge = new LocalGitForge($repository, new NameStatusParser(), fetch: $fetch);
+        $change = $forge->changeAt(new ChangeId(self::PULL_REQUEST), new CommitId($head));
+        $this->git($this->author->path, 'push', '--quiet', '--force', $this->remote, $root.':refs/heads/main');
+
+        $fetch->fetchBase($repository, new ChangeId(self::PULL_REQUEST));
+
+        self::assertSame(HeadMoveKind::CleanMergeOfBase, $forge->headMoveSince(new CommitId($earlier), $change)->kind);
     }
 
     public function testAHeadTheRemoteDoesNotHoldIsAWaitForTheHeadAndStartsNoRound(): void
@@ -159,7 +240,7 @@ final class PullRequestHeadFetchTest extends TestCase
         $failure = $this->failureOf(fn () => new StartReviewAtHeadHandler($this->review(self::createStub(ChangeReviews::class)))($start));
 
         self::assertInstanceOf(HeadNotFetched::class, $failure->getPrevious());
-        self::assertSame('', $this->git($this->clone, 'for-each-ref', 'refs/remotes/origin/pull'));
+        self::assertSame('', $this->git($this->clone, 'for-each-ref', 'refs/intakt/pull'));
     }
 
     protected function setUp(): void

@@ -1062,6 +1062,18 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('Main of alpha does not boot. Reviews go ahead without the boot gate until it boots again: No status.', $banner->filter('p')->text());
     }
 
+    public function testAHeadTheCloneHasNotFetchedIsAQuietBannerWithTheTimeItStartedWaiting(): void
+    {
+        $this->ledger->failHead('alpha', '7', 1);
+        $this->ledger->awaitHead('alpha', '7', 'b');
+        $this->ledger->awaitHead('alpha', '7', 'b');
+
+        $page = $this->browser->request('GET', '/');
+
+        self::assertCount(0, $page->filter('.banner.broken'));
+        self::assertSame('Pull request 7 of alpha waits for its head. Waiting since 12:00 UTC: the clone does not hold the new commit yet, and Intakt fetches it again at 12:01 UTC.', $page->filter('.banner p')->text());
+    }
+
     public function testABackingOffHeadsBannerNamesItsPullRequestItsCauseAndItsNextTry(): void
     {
         $this->ledger->failHead('alpha', '7', 1);

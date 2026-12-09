@@ -43,6 +43,39 @@ final readonly class LedgerWaitingHeads
         return $this->waiting($latest);
     }
 
+    // Since the first of an unbroken run of such lines, because the board shows how long the clone has failed to fetch the head, and any other watcher line of the pull request ends the run.
+    /**
+     * @return list<array{project: string, change: string, waiting_since: DateTimeImmutable, read_again_at: ?string}>
+     */
+    public function notFetchedIn(RecordedEvents $events): array
+    {
+        /** @var array<string, array{project: string, change: string, waiting_since: DateTimeImmutable, read_again_at: ?string}> $runs */
+        $runs = [];
+
+        foreach ($events as $recorded) {
+            $payload = PayloadFields::of($recorded);
+            $project = $payload->text('project');
+            $change = $payload->text('change');
+
+            if (in_array($recorded->event->kind, WatcherLines::ALL, true) && null !== $project && null !== $change) {
+                $key = json_encode([$project, $change], JSON_THROW_ON_ERROR);
+                $runs = $this->notFetched($recorded->event->kind, $payload->text('cause')) ? [...$runs, $key => [
+                    'project' => $project,
+                    'change' => $change,
+                    'waiting_since' => $runs[$key]['waiting_since'] ?? $recorded->recordedAt,
+                    'read_again_at' => $this->momentOf($payload->text('read_again_at')),
+                ]] : array_diff_key($runs, [$key => true]);
+            }
+        }
+
+        return array_values($runs);
+    }
+
+    private function notFetched(LedgerEventKind $kind, ?string $cause): bool
+    {
+        return LedgerEventKind::HeadPending === $kind && HeadPendingCause::HeadNotFetched->value === $cause;
+    }
+
     /**
      * @return array{decision: 'pending'|'red'|'waiting_for_head', read_again_at: ?string}|null
      */

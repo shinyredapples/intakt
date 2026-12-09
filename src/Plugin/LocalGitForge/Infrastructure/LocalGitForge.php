@@ -74,11 +74,18 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     public function changeAt(ChangeId $id, CommitId $head): Change
     {
         $this->fetchIfMissing($id, $head);
-        $this->bringBaseCurrent($id);
+        $this->bringBaseCurrent($id, $head);
 
+        // Resolved to a commit once, because a fetch between the diff and the clean-merge check must not change the base they read.
         $commits = new CommitRange($this->mergeBase($head, $this->baseOf($id)), $head);
 
         return new Change($id, $commits, $this->diff($commits));
+    }
+
+    // Public, because the boot gate reads a head without a diff and must fetch it as changeAt() does, or a trusted head the clone lacks would crash its boot (#4724).
+    public function bringHeadIn(ChangeId $id, CommitId $head): void
+    {
+        $this->fetchIfMissing($id, $head);
     }
 
     #[NoDiscard]
@@ -141,7 +148,8 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
             return new HeadMove(HeadMoveKind::Rewritten, new Paths());
         }
 
-        $kind = $this->isCleanMergeOfBase($earlier, $head, $this->baseOf($change->id)) ? HeadMoveKind::CleanMergeOfBase : HeadMoveKind::Commits;
+        // The change's merge base stands for the base as it was read, because a merged base commit is an ancestor of the base tip exactly when it is one of their merge base.
+        $kind = $this->isCleanMergeOfBase($earlier, $head, $change->commits->base->hash) ? HeadMoveKind::CleanMergeOfBase : HeadMoveKind::Commits;
 
         return new HeadMove($kind, $this->pathsBetween(new CommitRange($earlier, $head)));
     }
@@ -235,19 +243,23 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return new ForgeReadFailed(sprintf('The head %s of change "%s" is not in the local repository.', $head->hash, $id->value), 0, new HeadNotFetched($head, $fetchFailure));
     }
 
-    // Fetched before every diff, because the remote's base moves on while the clone stands still; a base that cannot be brought current fails the read, so the head is tried again and never reviewed against an old base.
-    private function bringBaseCurrent(ChangeId $id): void
+    // Fetched before every diff, because the remote's base moves on while the clone stands still; a base that cannot be brought current is a wait like a head not fetched, so the head is tried again, counts no failure and is never reviewed against an old base.
+    private function bringBaseCurrent(ChangeId $id, CommitId $head): void
     {
         try {
             $this->fetch?->fetchBase($this->repository, $id);
         } catch (NetworkGitFailed|RepositoryAttributesRefused|ExceptionInterface $fetchFailure) {
-            throw new ForgeReadFailed(sprintf('The base %s of change "%s" could not be brought current from the remote.', $this->repository->baseBranch, $id->value), 0, $fetchFailure);
+            throw new ForgeReadFailed(sprintf('The base %s of change "%s" could not be brought current from the remote.', $this->repository->baseBranch, $id->value), 0, new HeadNotFetched($head, $fetchFailure));
         }
     }
 
+    // The remote-tracking ref when the clone has one, also one an outside job fetches for an SSH origin; otherwise the local branch, as before any fetch.
     private function baseOf(ChangeId $id): string
     {
-        return $this->fetch?->baseRefOf($this->repository, $id) ?? 'refs/heads/'.$this->repository->baseBranch;
+        $tracking = $this->fetch?->baseRefOf($this->repository, $id);
+        $base = null !== $tracking && $this->git(['show-ref', '--verify', '--quiet', $tracking])->isSuccessful() ? $tracking : 'refs/heads/'.$this->repository->baseBranch;
+
+        return $this->commitFrom($this->read(['rev-parse', '--verify', '--end-of-options', $base.'^{commit}']))->hash;
     }
 
     private function mergeBase(CommitId $head, string $base): CommitId

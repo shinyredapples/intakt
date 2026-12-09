@@ -11,6 +11,7 @@ use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use Symfony\Component\Process\Exception\RuntimeException;
+use Symfony\Component\Process\Process;
 
 // Fetches a GitHub pull request's head and its base into the watched clone, because the watcher reads a new head on GitHub before any fetch outside Intakt brought it in, and a watch must need no such fetch.
 final readonly class PullRequestHeadFetch
@@ -20,6 +21,11 @@ final readonly class PullRequestHeadFetch
 
     // The clone's own remote, because the watch names only the local path and the clone was made from the repository its `github` key names.
     private const string REMOTE = 'origin';
+
+    // Only the two transports NetworkGit allows; an SSH origin is fetched by nothing here, so a watch that works on such a clone today keeps working with its outside fetch job.
+    private const string FETCHABLE_URL = '#^(?:https://|file://|/)#i';
+
+    private const int CONFIG_TIMEOUT_SECONDS = 10;
 
     public function __construct(
         private NetworkGit $network,
@@ -37,8 +43,9 @@ final readonly class PullRequestHeadFetch
     {
         $number = $this->numberOf($change);
 
-        if (null !== $number) {
-            $this->fetchRefspec($repository, sprintf('+refs/pull/%1$s/head:refs/remotes/%2$s/pull/%1$s', $number, self::REMOTE));
+        // A namespace of Intakt's own, because under refs/remotes/origin a tracked branch named "pull" would block the ref and one named "pull/7" would be overwritten.
+        if (null !== $number && $this->fetchesFrom($repository)) {
+            $this->fetchRefspec($repository, sprintf('+refs/pull/%1$s/head:refs/intakt/pull/%1$s', $number));
         }
     }
 
@@ -58,7 +65,7 @@ final readonly class PullRequestHeadFetch
     {
         $tracking = $this->baseRefOf($repository, $change);
 
-        if (null !== $tracking) {
+        if (null !== $tracking && $this->fetchesFrom($repository)) {
             $this->fetchRefspec($repository, sprintf('+refs/heads/%s:%s', $repository->baseBranch, $tracking));
         }
     }
@@ -68,8 +75,23 @@ final readonly class PullRequestHeadFetch
         return 1 === preg_match(self::PULL_REQUEST, trim($change->value), $match) ? $match[1] : null;
     }
 
+    // Read from the clone's config, because the clone, not the watch, names where it was cloned from.
+    /**
+     * @throws RepositoryAttributesRefused
+     * @throws RuntimeException
+     */
+    private function fetchesFrom(LocalRepository $repository): bool
+    {
+        $call = $this->hardened->call($repository->path, 'config', '--get', 'remote.'.self::REMOTE.'.url');
+        $process = new Process([...$call->command], $call->directory, [...$call->environment], timeout: self::CONFIG_TIMEOUT_SECONDS);
+        $process->run();
+
+        return $process->isSuccessful() && 1 === preg_match(self::FETCHABLE_URL, trim($process->getOutput()));
+    }
+
+    // No submodule recursion, so the fetch contacts only origin and only for the requested ref.
     private function fetchRefspec(LocalRepository $repository, string $refspec): void
     {
-        $this->network->run($this->hardened->call($repository->path, 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--', self::REMOTE, $refspec));
+        $this->network->run($this->hardened->call($repository->path, 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--', self::REMOTE, $refspec));
     }
 }

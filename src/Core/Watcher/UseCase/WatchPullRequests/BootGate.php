@@ -79,7 +79,7 @@ final readonly class BootGate implements HeadGate
             return $green;
         }
 
-        $head = $this->results->ofHead(new BootAt($project->name, $project->source, $green->change->head, $image), $main);
+        $head = $this->results->ofHead(new BootAt($project->name, $project->source, $green->change->head, $image, $green->change->id), $main);
 
         return BootState::Failed === $head->state ? $green->sentBackFor(new FailedBoot($head->reason)) : $green;
     }

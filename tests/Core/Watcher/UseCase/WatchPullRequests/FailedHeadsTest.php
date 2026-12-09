@@ -35,6 +35,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherEventNotRecorded;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
@@ -47,8 +48,11 @@ use Intakt\Tests\Support\Log\RecordingLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\AbstractLogger;
 use Psr\Log\LoggerInterface;
+use Psr\Log\LogLevel;
 use RuntimeException;
+use Stringable;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Uid\Uuid;
 
@@ -76,6 +80,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(NewWorkHeld::class)]
 #[UsesClass(DiskHold::class)]
 #[UsesClass(FreeSpaceUnreadable::class)]
+#[UsesClass(HeadNotFetched::class)]
 final class FailedHeadsTest extends KernelTestCase
 {
     use AssertsLoggedErrors;
@@ -136,6 +141,43 @@ final class FailedHeadsTest extends KernelTestCase
 
         self::assertSame([], $this->pending->dueFor('alpha'));
         self::assertSame([], new LedgerFailingHeads($ledger)->now());
+    }
+
+    public function testAHeadClosedWhileItsFetchRanGetsNoWaitLine(): void
+    {
+        $head = RecordedForge::change('7', 'a', '2026-11-04T09:00:00Z');
+        $this->pending->enqueue('alpha', [$head]);
+        $ledger = $this->createMock(Ledger::class);
+        $ledger->expects(self::never())->method('append');
+        // Closed first, because a fetch that ends after the listing forgot the head records its wait in this order.
+        $this->pending->forgetClosed('alpha');
+
+        $this->failedHeads($ledger)->backOff('alpha', $head, new ForgeReadFailed('missing', 0, new HeadNotFetched($head->head)));
+
+        self::assertSame([], $this->pending->dueFor('alpha'));
+    }
+
+    public function testAHeadWaitingForItsHeadLongerThanHalfAnHourIsLoggedAsAWarningAndStillCountsNoFailure(): void
+    {
+        $fresh = RecordedForge::change('7', 'a', '2026-11-04T09:45:00Z');
+        $overdue = RecordedForge::change('8', 'b', '2026-11-04T09:00:00Z');
+        $this->pending->enqueue('alpha', [$fresh, $overdue]);
+        $logger = new class extends AbstractLogger {
+            /** @var list<mixed> */
+            public array $levels = [];
+
+            public function log(mixed $level, string|Stringable $message, array $context = []): void
+            {
+                $this->levels[] = $level;
+            }
+        };
+        $failedHeads = $this->failedHeadsWith(new DashboardLedger(), self::createStub(InstallWideFailures::class), $logger);
+
+        $failedHeads->backOff('alpha', $fresh, new ForgeReadFailed('missing', 0, new HeadNotFetched($fresh->head)));
+        $failedHeads->backOff('alpha', $overdue, new ForgeReadFailed('missing', 0, new HeadNotFetched($overdue->head)));
+
+        self::assertSame([LogLevel::INFO, LogLevel::WARNING], $logger->levels);
+        self::assertSame(0, $this->pending->failuresOf('alpha', $overdue));
     }
 
     public function testAHeadStillQueuedWhenItsStepFailsGetsARetryCard(): void
