@@ -45,7 +45,7 @@ final readonly class OverrideCeilingCommand
 
         $this->overrides->record($override);
         $io->success(sprintf(
-            'Recorded a %s ceiling of %s%% for %s until %s UTC. Start decisions and the account ranking use it until then, and the configured ceiling from then on.',
+            'Recorded a %s ceiling of %s%% for %s until %s UTC. Start decisions and the account ranking use it until then, and from then on an older override still in force or else the configured ceiling.',
             $override->usageWindow->value,
             $override->ceiling,
             $input->account,

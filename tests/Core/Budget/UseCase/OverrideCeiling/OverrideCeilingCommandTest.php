@@ -61,7 +61,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $override = $this->override('claude_code.main', 'five-hour', '95', '2026-12-09T08:00:00Z');
 
         $override->assertCommandIsSuccessful();
-        self::assertStringContainsString('Recorded a five-hour ceiling of 95% for claude_code.main until 2026-12-09 08:00:00 UTC. Start decisions and the account ranking use it until then, and the configured ceiling from then on.', $this->flat($override));
+        self::assertStringContainsString('Recorded a five-hour ceiling of 95% for claude_code.main until 2026-12-09 08:00:00 UTC. Start decisions and the account ranking use it until then, and from then on an older override still in force or else the configured ceiling.', $this->flat($override));
         self::assertSame([[
             'provider' => 'claude_code',
             'account' => 'main',

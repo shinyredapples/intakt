@@ -162,6 +162,30 @@ final class ReplayDayCommandTest extends KernelTestCase
         ], array_values(array_filter($this->linesOf($this->command->getDisplay()), static fn (string $line): bool => str_contains($line, ' start ') || str_contains($line, ' rank '))));
     }
 
+    public function testAReplayStepBeforeTheOwnersPlacementUsesTheConfiguredCeilingAndOneFromItUsesTheOverride(): void
+    {
+        $overrides = self::getContainer()->get(DoctrineCeilingOverrides::class);
+        self::assertInstanceOf(DoctrineCeilingOverrides::class, $overrides);
+        $overrides->record(new CeilingOverrideRecord(new Account(Provider::ClaudeCode, 'main'), UsageWindow::FiveHour, 95.0, new DateTimeImmutable('2026-11-02T11:00:00Z'), new DateTimeImmutable('2026-11-02T08:10:00Z')));
+
+        $this->executeScript(implode("\n", [
+            '2026-11-02T08:00 read claude_code.main five-hour 92 2026-11-02T13:00',
+            '2026-11-02T08:00 read claude_code.main weekly 10 2026-11-08T08:00',
+            '2026-11-02T08:09 start claude_code.main 0',
+            '2026-11-02T08:09 rank claude_code.main',
+            '2026-11-02T08:10 start claude_code.main 0',
+            '2026-11-02T08:10 rank claude_code.main',
+        ])."\n");
+
+        $this->command->assertCommandIsSuccessful();
+        self::assertSame([
+            '2026-11-02T08:09 start claude_code.main 0: at-ceiling',
+            '2026-11-02T08:09 rank claude_code.main: ranked none; left out claude_code.main short-window-ceiling until 2026-11-02T13:00',
+            '2026-11-02T08:10 start claude_code.main 0: start',
+            '2026-11-02T08:10 rank claude_code.main: ranked claude_code.main; left out none',
+        ], array_values(array_filter($this->linesOf($this->command->getDisplay()), static fn (string $line): bool => str_contains($line, ' start ') || str_contains($line, ' rank '))));
+    }
+
     public function testAReplayLeavesNoReadingHoldOrNoticeOnTheInstall(): void
     {
         $this->command->execute(['script' => __DIR__.'/scripted-day.txt']);

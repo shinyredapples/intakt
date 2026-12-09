@@ -74,6 +74,14 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
         self::assertSame([], $this->activeFor($this->claude('main'), '+1 hour'));
     }
 
+    public function testAnOverrideAppliesFromItsPlacementAndNotASecondBefore(): void
+    {
+        $this->place($this->main(UsageWindow::FiveHour, 95.0, ['+1 hour', self::FOR_A_DAY]));
+
+        self::assertSame([], $this->activeFor($this->claude('main'), '+3599 seconds'));
+        self::assertSame(['five-hour' => 95.0], $this->activeFor($this->claude('main'), '+1 hour'));
+    }
+
     public function testAtTheExpiryOfTheNewerPlacementTheOlderOneStillActiveIsTheOverride(): void
     {
         $this->place(

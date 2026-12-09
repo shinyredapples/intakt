@@ -38,7 +38,7 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
         /** @var list<array{usageWindow: UsageWindow, ceiling: float|int|string, until: DateTimeImmutable}> $rows */
         $rows = $this->entities->createQuery(
             'SELECT o.usageWindow, o.ceiling, o.until FROM '.CeilingOverrideRecord::class.' o'
-            .' WHERE o.provider = :provider AND o.account = :account AND o.until > :at'
+            .' WHERE o.provider = :provider AND o.account = :account AND o.placedAt <= :at AND o.until > :at'
             .' ORDER BY o.placedAt DESC, o.position DESC',
         )
             ->setParameter('provider', $account->provider)

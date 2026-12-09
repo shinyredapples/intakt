@@ -1892,7 +1892,7 @@ The expiry is required and must be a UTC time written exactly as `YYYY-MM-DDTHH:
 
 On success the command prints what it recorded and until when. Each override is stored in the database (the table comes with `doctrine:migrations:migrate`); a newer one for the same window counts first, and an older one still before its expiry counts again once the newer one expires.
 
-Until its expiry the override replaces the configured ceiling of that window for that account, in the start decision, the account ranking and `intakt:budget:replay`; a weekly override also sets the weekly pace. From the expiry second the configured ceiling applies again. A lowered override's expiry can free the account, and a raised one's expiry can hold it back again.
+From the second it is recorded until its expiry, the override replaces the configured ceiling of that window for that account, in the start decision, the account ranking and `intakt:budget:replay` (a replay step before that second does not see it); a weekly override also sets the weekly pace. From the expiry second an older override of that window still before its own expiry applies, or else the configured ceiling. A lowered override's expiry can free the account, and a raised one's expiry can hold it back again.
 
 ## Summarizing a branch
 

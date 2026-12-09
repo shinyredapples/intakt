@@ -184,8 +184,8 @@ final readonly class CeilingStartGuard
             }
 
             $cause = $holding;
-            $paced = $this->paceRelease($uses, $overrides, $from);
-            if ($paced instanceof DateTimeImmutable && $paced < $change && !$this->holdingAt($uses, $overrides, $paced) instanceof UsageWindow) {
+            $paced = $this->paceFreesBefore($change, $uses, $overrides, $from);
+            if ($paced instanceof DateTimeImmutable) {
                 return [$cause, $paced];
             }
 
@@ -193,6 +193,16 @@ final readonly class CeilingStartGuard
         }
 
         return [$cause, $from];
+    }
+
+    /**
+     * @param array<string, WindowUse> $uses
+     */
+    private function paceFreesBefore(DateTimeImmutable $change, array $uses, ActiveCeilingOverrides $overrides, DateTimeImmutable $from): ?DateTimeImmutable
+    {
+        $paced = $this->paceRelease($uses, $overrides, $from);
+
+        return $paced instanceof DateTimeImmutable && $paced < $change && !$this->holdingAt($uses, $overrides, $paced) instanceof UsageWindow ? $paced : null;
     }
 
     // Every reset and override expiry after the instant, once each and in order, since the readings and ceilings change only there.
