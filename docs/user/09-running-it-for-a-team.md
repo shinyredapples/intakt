@@ -23,6 +23,8 @@ This chapter's commands run on an install started from a clone with PHP, not in 
    - `one-strong-plus-one`: at least two approve, one of them a strong reviewer.
 5. Run `php bin/console cache:clear`.
 
+The release container image includes `gitleaks`, the scanner Intakt runs on a review verdict before it publishes it on GitHub, so a container install does not need to mount a scanner from the host.
+
 Optional `rules` add reviewers to a bigger change or to sensitive paths, for example a security reviewer for anything under `config/`.
 
 To have the Technical writer read your documentation, add a `technical_writer` entry under `review:` ([user manual](../reference/user-manual.md)). Once it joins a change, that change needs its approval as well as the reviewers' quorum.
