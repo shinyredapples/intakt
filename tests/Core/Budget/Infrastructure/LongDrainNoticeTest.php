@@ -127,11 +127,12 @@ final class LongDrainNoticeTest extends KernelTestCase
         $this->drainFor('owner', '+3 hours');
         $this->clock->sleep(7500);
         $this->drainFor('placed', '+4 hours');
-        self::assertSame([['2026-11-02 08:00:00', '2026-11-02 14:05:00', '2026-11-02 10:00:00']], $this->drainsIn($this->notices()->stillRunningOldestFirst()));
+        $whileBothHold = $this->drainsIn($this->notices()->stillRunningOldestFirst());
 
         $this->clock->sleep(3300);
 
-        self::assertSame([['2026-11-02 08:00:00', '2026-11-02 14:05:00', '2026-11-02 10:00:00']], $this->drainsIn($this->notices()->stillRunningOldestFirst()));
+        $drain = [['2026-11-02 08:00:00', '2026-11-02 14:05:00', '2026-11-02 10:00:00']];
+        self::assertSame([$drain, $drain], [$whileBothHold, $this->drainsIn($this->notices()->stillRunningOldestFirst())]);
     }
 
     public function testADrainAgesFromTheStartOfAChainOfOverlappingDrainsThatAllEndedButTheLast(): void

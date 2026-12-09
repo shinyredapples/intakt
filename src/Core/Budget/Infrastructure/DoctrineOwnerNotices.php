@@ -156,16 +156,12 @@ final readonly class DoctrineOwnerNotices implements OwnerNotices
         return $noticedAt < $nowToTheSecond ? new DrainNotice($placedAt, $this->momentOf($row['until']), $noticedAt) : null;
     }
 
-    // A drain that ended after a later one began left no moment without a drain, so the queue has waited since the earlier start; each step goes strictly back in time, so it ends. A drain ending at the very moment another starts does not join them.
-    private function unbrokenStartFrom(DateTimeImmutable $start): DateTimeImmutable
+    /**
+     * @param class-string $record
+     */
+    private function tableOf(string $record): string
     {
-        $overlapping = 'SELECT placed_at FROM %s WHERE hold = :drain AND placed_at < :start AND until > :start';
-        $statement = sprintf('SELECT MIN(placed_at) FROM ('.$overlapping.' UNION ALL '.$overlapping.') drains', $this->tableOf(SharedHoldRecord::class), $this->tableOf(OwnerHoldRecord::class));
-        while (is_string($earlier = $this->entities->getConnection()->fetchOne($statement, ['drain' => SharedHold::Drain->value, 'start' => $start], ['drain' => ParameterType::STRING, 'start' => self::AT]))) {
-            $start = $this->momentOf($earlier);
-        }
-
-        return $start;
+        return $this->entities->getClassMetadata($record)->getTableName();
     }
 
     private function momentOf(mixed $column): DateTimeImmutable
@@ -176,12 +172,16 @@ final readonly class DoctrineOwnerNotices implements OwnerNotices
         return $moment;
     }
 
-    /**
-     * @param class-string $record
-     */
-    private function tableOf(string $record): string
+    // A drain that ended after a later one began left no moment without a drain, so the queue has waited since the earlier start; each step goes strictly back in time, so it ends. A drain ending at the very moment another starts does not join them.
+    private function unbrokenStartFrom(DateTimeImmutable $start): DateTimeImmutable
     {
-        return $this->entities->getClassMetadata($record)->getTableName();
+        $overlapping = 'SELECT placed_at FROM %s WHERE hold = :drain AND placed_at < :start AND until > :start';
+        $statement = sprintf('SELECT MIN(placed_at) FROM ('.$overlapping.' UNION ALL '.$overlapping.') drains', $this->tableOf(SharedHoldRecord::class), $this->tableOf(OwnerHoldRecord::class));
+        while (is_string($earlier = $this->entities->getConnection()->fetchOne($statement, ['drain' => SharedHold::Drain->value, 'start' => $start], ['drain' => ParameterType::STRING, 'start' => self::AT]))) {
+            $start = $this->momentOf($earlier);
+        }
+
+        return $start;
     }
 
     private function utcDayOf(DateTimeImmutable $moment): DateTimeImmutable
