@@ -9,9 +9,9 @@ final readonly class CycleTally
 {
     private const int FREE_RED_CI_SEND_BACKS = 2;
 
-    // Placed by the requests each send-back saw published, never by time, because a publication and a send-back recorded in the same instant would otherwise have no order.
+    // Each send-back is given as the published requests for changes it saw, in recorded order, and placed after exactly those, never by time, because a publication and a send-back recorded in the same instant would otherwise have no order.
     /**
-     * @param list<int> $redCiSendBacks the published requests for changes before each send-back, in the order the send-backs were recorded
+     * @param list<int> $redCiSendBacks
      */
     public static function of(int $changeRequests, array $redCiSendBacks): int
     {
