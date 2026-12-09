@@ -6,7 +6,6 @@ namespace Intakt\Tests\Core\Budget\Infrastructure;
 
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\Usage;
@@ -15,6 +14,7 @@ use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Infrastructure\AccountReadingLock;
 use Intakt\Core\Budget\Infrastructure\DoctrineMeasuredUse;
+use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -34,7 +34,7 @@ final class StoredFractionalResetTest extends KernelTestCase
     {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
-        new SchemaTool($entities)->createSchema($entities->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
         $clock = new MockClock('2026-11-02 08:00:00.500000 UTC');
         $account = new Account(Provider::ClaudeCode, 'fractional');
         $store = new DoctrineMeasuredUse($entities, $clock, new EventDispatcher(), new AccountReadingLock(new LockFactory(new InMemoryStore())));
