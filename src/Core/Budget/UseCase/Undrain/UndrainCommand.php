@@ -34,7 +34,7 @@ final readonly class UndrainCommand
             return Command::FAILURE;
         }
 
-        if (null === $ownership) {
+        if (!$ownership instanceof LockInterface) {
             $io->error('A running deploy owns the drain, so it stays in effect until the deploy ends. If the deploy\'s process was killed, run intakt:undrain again once it is gone.');
 
             return Command::FAILURE;
