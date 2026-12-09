@@ -195,7 +195,7 @@ With a complete `queue()`, an urgent task behind two normal tasks starts after t
 
 ## The build of a taken claim
 
-Issue #4501 (part 1 of #4491). When `FillBuildSlotHandler::claimed()` gets a claim back from `BuildSlots::inOneTransaction()` for which `Claim::isTaken()` holds (`Taken`, or `TakenOnExpiringRoom`), so after the claim committed, it dispatches one `Build\Contract\BuildClaimedTask` (the project, the issue number, the slot, and `claimedAt`, the moment the claim wrote to the slot's `claimed_at`) on the command bus. A claim of a task with an open pull request (`Task::$reworkOf`) queues no build yet (#4688), so its slot stays held.
+Issue #4501 (part 1 of #4491). When `FillBuildSlotHandler::claimed()` gets a claim back from `BuildSlots::inOneTransaction()` for which `Claim::isTaken()` holds (`Taken`, or `TakenOnExpiringRoom`), so after the claim committed, it dispatches (through `ClaimedBuildQueue`) one `Build\Contract\BuildClaimedTask` (the project, the issue number, the slot, and `claimedAt`, the moment the claim wrote to the slot's `claimed_at`) on the command bus. A claim of a task with an open pull request (`Task::$reworkOf`) queues no build yet (#4688), so its slot stays held.
 
 The message is routed to the `async` transport, so a queue worker runs the build and the fill ends at once.
 
@@ -207,7 +207,9 @@ A send that throws after the commit dispatches `ReleaseBuildSlot` with the reaso
 
 Before it builds, the handler asks `Lanes\Contract\HeldClaims::standingOf()` about its claim. A slot that no longer holds the claim taken at `claimedAt` (released, for example by `intakt:lanes:release`, or the task claimed again since) builds nothing and logs why.
 
-The check also asks `WorkSource::stillLists()`, the pick's own rule: listed ready or held, and the author and last editor still with write access (`isStillSteered()`). A task no longer eligible builds nothing and its slot stays held, as after a build, until #4689 gives it back. A short listing or a write-access check that could not answer throws the recoverable `ClaimedTaskListingShort`. `SlotHeldClaims` reads the slot again after that forge read, so a release during it builds nothing; a release during the build itself is part 2 (#4502).
+The check also asks `WorkSource::stillLists()`, the pick's own rule: listed ready or held, and the author and last editor still with write access (`SteeringCheck`). A task no longer eligible builds nothing and its slot stays held, as after a build, until #4689 gives it back.
+
+A short listing or a write-access check that could not answer throws the recoverable `ClaimedTaskListingShort`. `SlotHeldClaims` reads the slot again after that forge read, so a release during it builds nothing; a release during the build itself is part 2 (#4502).
 
 **Redelivery.** The transport hands a message out again once it was out longer than its `redeliver_timeout`, which a long build passes.
 
@@ -217,13 +219,17 @@ The claim check runs again under the lock, right before the build, so a release 
 
 A run that ends, passed or stopped, is marked in the `build_finished_claim` table (`FinishedClaims`, keyed by a digest of project, issue, slot and claim time) before its lock is freed, so a copy handed out after it builds nothing, also after a deploy or a cleared cache. A worker that died marks nothing and frees its lock, so the copy that comes back builds the task once.
 
-A failure before the build recorded its first step (`NewestBuildStep` unchanged), a refused first append included, leaves no mark and goes back to the queue, which retries it. A failure after a step is marked and fails for good. A mark that cannot be written fails for good (`ClaimedTaskNotBuilt`), so the queue does not hand the message out again; only a copy handed out while that build ran can still build the task once more, which takes a failed database write as well.
+A failure before the build recorded its first step (`NewestBuildStep` unchanged), a refused first append included, leaves no mark and goes back to the queue, which retries it. A failure after a step is marked and fails for good.
+
+A mark that cannot be written fails for good (`ClaimedTaskNotBuilt`), so the queue does not hand the message out again; only a copy handed out while that build ran can still build the task once more, which takes a failed database write as well.
 
 Tests: `FillBuildSlotHandlerTest` covers a taken claim queuing exactly one build of that task in that slot with no transaction open, a rework that queues none, a lost claim, a claim lost on a held branch, an outranked claim, a fill outranked in every walk and a slot another worker took, which queue no build.
 
 It also covers a send that fails after the commit, which gives the slot back and parks the task (on SQLite). `testTheClaimAFillTookIsHeldUntilItsSlotIsReleased` shows the claim check on SQLite.
 
-`BuildClaimedTaskHandlerTest` forces the redelivery orders: a copy while the build runs comes back later, a copy after the run builds nothing, a copy after a worker died builds once, a released claim builds nothing, a release during the setup builds nothing, a task no longer listed builds nothing, a copy after a new handler builds nothing, a failure before the first step and a refused first step are built by the retry, and a mark that cannot be written fails for good.
+`BuildClaimedTaskHandlerTest` forces the redelivery orders: a copy while the build runs comes back later, a copy after the run builds nothing, a copy after a worker died builds once.
+
+It also shows that a released claim builds nothing, a release during the setup builds nothing, a task no longer listed builds nothing, a copy after a new handler builds nothing, a failure before the first step and a refused first step are built by the retry, and a mark that cannot be written fails for good.
 
 `testAnOldBuildMessageDoesNotHoldTheSameTaskClaimedAgainInItsSlot`, `testAClaimOfATaskTheWorkSourceNoLongerListsIsNotHeldAndQueuesNoRelease` and `testAClaimReleasedDuringTheEligibilityReadIsNotHeld` show the claim time, the eligibility recheck and the second slot read on SQLite.
 

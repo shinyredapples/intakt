@@ -56,6 +56,7 @@ use Intakt\Plugin\GitHubWorkSource\Domain\TaskFailure;
 use Intakt\Plugin\GitHubWorkSource\Domain\Vouching;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\CompleteListing;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\GitHubWorkSource;
+use Intakt\Plugin\GitHubWorkSource\Infrastructure\SteeringCheck;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\IntakeStore;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\KindsOfReworks;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\OpenWorkOfPlan;
@@ -81,6 +82,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 
 #[Group('persistence')]
 #[CoversClass(GitHubWorkSource::class)]
+#[UsesClass(SteeringCheck::class)]
 #[CoversClass(PullRequestsOfTasks::class)]
 #[UsesClass(TaskBranchName::class)]
 #[UsesClass(BranchPullRequest::class)]
@@ -1488,7 +1490,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
         $pullRequests = new PullRequestsOfTasks($this->branches, $histories, $accounts, new IssueReferences());
         $openWork = new OpenWorkOfPlan($histories, $accounts, new IssueReferences(), self::createStub(IssueCommentReads::class), self::createStub(MilestoneReads::class), $umbrellas, self::createStub(ConfiguredRepositories::class), $pullRequests);
 
-        return new GitHubWorkSource($listing, $histories, $accounts, new IssueReferences(), $this->store, $pullRequests, $openWork, $this->logger, new UmbrellaClosing($umbrellas, $parts, $this->closes, $this->logger), $this->kinds ?? ChangesOfRecordedBranches::kindsOf());
+        return new GitHubWorkSource($listing, new SteeringCheck($histories, $accounts, new IssueReferences()), $this->store, $pullRequests, $openWork, $this->logger, new UmbrellaClosing($umbrellas, $parts, $this->closes, $this->logger), $this->kinds ?? ChangesOfRecordedBranches::kindsOf());
     }
 
     private function finishedSplit(int $umbrella, int ...$parts): void

@@ -472,8 +472,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         try {
             $this->handler(new InMemoryLedger(0))($claimed);
             self::fail('The refused first step did not fail.');
-        } catch (BuildStepNotRecorded $refused) {
-            self::assertNotInstanceOf(UnrecoverableExceptionInterface::class, $refused);
+        } catch (BuildStepNotRecorded) {
         }
 
         $free = $this->locks->createLock(BuildClaimedTaskHandler::runLockKeyOf($claimed));

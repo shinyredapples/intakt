@@ -20,7 +20,6 @@ use Intakt\Core\Lanes\Domain\ShareStanding;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
-use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlot;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
@@ -28,7 +27,6 @@ use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
-use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Workflow\WorkflowInterface;
 use Throwable;
@@ -61,7 +59,7 @@ final readonly class FillBuildSlotHandler
         private ClockInterface $clock,
         private ReviewCapAdmission $reviewCap,
         private HeadsInFlightCheck $headsInFlight,
-        private MessageBusInterface $bus,
+        private ClaimedBuildQueue $builds,
         private RolledBackClaim $rolledBack,
         private BuildHolds $holds,
     ) {
@@ -274,7 +272,7 @@ final readonly class FillBuildSlotHandler
         }
 
         $this->headsInFlight->logStartOnExpiringRoom($claim, $fill, $task->number);
-        $this->startTheBuild($slotClaim, $task);
+        $this->builds->queue($slotClaim, $task);
 
         return $claim;
     }
@@ -343,23 +341,5 @@ final readonly class FillBuildSlotHandler
         }
 
         return $this->starts->record($fill->project, $at, $fill->slot);
-    }
-
-    // Only once the claim committed, so a claim rolled back or lost never leaves a build behind. A worker that stops between the commit and this send leaves the slot held without a build. The message carries the moment the slot stores, so the build can tell its own claim from a later one. A rework queues nothing yet (#4688), so its slot stays held as before.
-    private function startTheBuild(SlotClaim $slotClaim, Task $task): void
-    {
-        if (null !== $task->reworkOf) {
-            return;
-        }
-
-        try {
-            $this->bus->dispatch(new BuildClaimedTask($slotClaim->project, $slotClaim->task, $slotClaim->slot, $slotClaim->claimedAt));
-        }
-        // Boundary: the send after the claim committed, because a slot whose build was never queued would stay held with nothing building in it. The release parks the task and queues the slot's fills, then the failure goes on to Messenger.
-        catch (Throwable $failure) {
-            $this->bus->dispatch(new ReleaseBuildSlot($slotClaim->project, $slotClaim->slot, $slotClaim->task, self::NOT_QUEUED));
-
-            throw $failure;
-        }
     }
 }

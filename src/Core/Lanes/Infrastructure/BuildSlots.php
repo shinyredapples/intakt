@@ -133,7 +133,10 @@ final readonly class BuildSlots
             ->fetchOne();
     }
 
-    // True only while the slot holds the claim taken at that moment, so a build queued for an earlier claim of the same task in the same slot builds nothing.
+    // True only while the slot holds the claim taken at that moment, so a build queued for an earlier claim of the same task in the same slot builds nothing. Impure, because a release between two reads changes the answer.
+    /**
+     * @phpstan-impure
+     */
     public function holdsClaim(SlotClaim $claim): bool
     {
         return false !== $this->connection->fetchOne(

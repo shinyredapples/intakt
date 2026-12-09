@@ -37,6 +37,7 @@ use Intakt\Plugin\GitHubWorkSource\Domain\TaskBranchName;
 use Intakt\Plugin\GitHubWorkSource\Domain\Vouching;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\CompleteListing;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\GitHubWorkSource;
+use Intakt\Plugin\GitHubWorkSource\Infrastructure\SteeringCheck;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\IntakeStore;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\OpenWorkOfPlan;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\PullRequestsOfTasks;
@@ -59,6 +60,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 // The command over the real work source on recorded forge answers, so the order it prints is the one the rules compute.
 #[CoversClass(ShowQueueCommand::class)]
 #[UsesClass(GitHubWorkSource::class)]
+#[UsesClass(SteeringCheck::class)]
 #[UsesClass(CompleteListing::class)]
 #[UsesClass(PullRequestsOfTasks::class)]
 #[UsesClass(IntakeStore::class)]
@@ -354,7 +356,7 @@ final class ShowQueueCommandTest extends KernelTestCase
         $pullRequests = new PullRequestsOfTasks(new RecordedPullRequestBranches($this->reads), $histories, $accounts, $references);
         $openWork = new OpenWorkOfPlan($histories, $accounts, $references, self::createStub(IssueCommentReads::class), self::createStub(MilestoneReads::class), $umbrellas, self::createStub(ConfiguredRepositories::class), $pullRequests);
 
-        return new GitHubWorkSource($listing, $histories, $accounts, $references, $this->store, $pullRequests, $openWork, $this->logger, new UmbrellaClosing($umbrellas, $parts, $this->closes, $this->logger), ChangesOfRecordedBranches::kindsOf());
+        return new GitHubWorkSource($listing, new SteeringCheck($histories, $accounts, $references), $this->store, $pullRequests, $openWork, $this->logger, new UmbrellaClosing($umbrellas, $parts, $this->closes, $this->logger), ChangesOfRecordedBranches::kindsOf());
     }
 
     /**

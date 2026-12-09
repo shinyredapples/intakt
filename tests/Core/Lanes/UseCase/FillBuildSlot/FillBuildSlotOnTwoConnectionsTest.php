@@ -35,6 +35,7 @@ use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\BuildHolds;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\ClaimedBuildQueue;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\RolledBackClaim;
@@ -61,6 +62,7 @@ use Symfony\Component\Workflow\WorkflowInterface;
 // Two connections to one SQLite file, because a slot's read and another slot's commit only collide across connections: one connection can never refuse itself.
 #[Group('persistence')]
 #[CoversClass(FillBuildSlotHandler::class)]
+#[UsesClass(ClaimedBuildQueue::class)]
 #[CoversClass(BuildSlots::class)]
 #[CoversClass(LaneTasks::class)]
 #[UsesClass(PassedOverTasks::class)]
@@ -398,7 +400,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         });
         $interleaved->method('apply')->willReturnCallback($workflow->apply(...));
 
-        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $interleaved, 2, ['demo' => 100], new MockClock(), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, new NullLogger()), HeadsInFlightChecks::off($source, ['demo' => 100]), new QueuedBuilds($connection), new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)), $this->holdsOn($manager));
+        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $interleaved, 2, ['demo' => 100], new MockClock(), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, new NullLogger()), HeadsInFlightChecks::off($source, ['demo' => 100]), new ClaimedBuildQueue(new QueuedBuilds($connection)), new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)), $this->holdsOn($manager));
     }
 
     /**
@@ -491,7 +493,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $workflow = self::getContainer()->get('state_machine.lane_task');
         self::assertInstanceOf(WorkflowInterface::class, $workflow);
 
-        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $workflow, 2, ['alpha' => 50, 'beta' => 50], new MockClock(self::WEDNESDAY), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, new NullLogger()), HeadsInFlightChecks::off($source, ['alpha' => 50, 'beta' => 50]), new QueuedBuilds($connection), new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)), $this->holdsOn($manager));
+        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, $workflow, 2, ['alpha' => 50, 'beta' => 50], new MockClock(self::WEDNESDAY), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, new NullLogger()), HeadsInFlightChecks::off($source, ['alpha' => 50, 'beta' => 50]), new ClaimedBuildQueue(new QueuedBuilds($connection)), new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)), $this->holdsOn($manager));
     }
 
     /**

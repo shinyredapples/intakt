@@ -32,6 +32,7 @@ use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\Infrastructure\SlotHeldClaims;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\ClaimedBuildQueue;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\RolledBackClaim;
@@ -59,6 +60,7 @@ use Symfony\Component\Messenger\Exception\TransportException;
 
 #[Group('persistence')]
 #[CoversClass(FillBuildSlotHandler::class)]
+#[UsesClass(ClaimedBuildQueue::class)]
 #[CoversClass(Claim::class)]
 #[CoversClass(SlotStillOutranked::class)]
 #[CoversClass(Walk::class)]
@@ -285,7 +287,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             new MockClock($this->utc(self::WEDNESDAY)),
             $this->reviewCap(),
             HeadsInFlightChecks::off($source, ['demo' => 100]),
-            $this->builds,
+            new ClaimedBuildQueue($this->builds),
             new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
             NoHolds::forBuilds(),
         );
@@ -619,7 +621,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertSame(ClaimStanding::Held, $claims->standingOf(new SlotClaim('demo', 7, 2, $again)));
     }
 
-    // Nothing is built and the slot stays held, like the slot of a build that ended, until #4689 gives it back.
+    // No release is queued, because giving the slot of an ineligible task back is #4689; the slot stays held like the slot of a build that ended.
     public function testAClaimOfATaskTheWorkSourceNoLongerListsIsNotHeldAndQueuesNoRelease(): void
     {
         $this->fill(2, [7]);
@@ -650,7 +652,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertSame([], $this->builds->releases);
     }
 
-    // A claimed rework is built once #4688 lands; until then its slot stays held with no build, as before the lane queued builds.
+    // No build, because building a claimed rework is #4688; its slot stays held as before the lane queued builds.
     public function testATakenReworkQueuesNoBuildYet(): void
     {
         $this->fillFrom(1, $this->source([new Task(7, 'First issue', 42, 'feat/7-first-issue')]));
@@ -946,7 +948,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             $clock,
             $this->reviewCap(),
             HeadsInFlightChecks::off($source, $shares),
-            $this->builds,
+            new ClaimedBuildQueue($this->builds),
             new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
             NoHolds::forBuilds(),
         );
