@@ -31,7 +31,7 @@ How many build slots run at the same time depends on the budget (below): when th
 
 Developers on one machine share its processors. What keeps them apart today is each build job's own limit: 2 processors and 4 GiB of memory, from which the Developer's check sizes itself (one gate at a time, the tests gate included). Intakt also works out a ceiling for the checks a Developer runs at a time when more slots share the machine: the machine's processors divided by the number of slots, rounded down to a whole number (11 processors and 3 slots give 3), at least 2 and at most 8. A build job passes this number on to its Developer's check only when there is more than one slot and the number is lower than what the check would pick by itself from the job's limits; it never raises that pick, because the job's memory would not hold more. With today's job limits the ceiling (2 or more) is never lower than the check's own pick (1), so the number of slots does not change a build job's check yet. For now you set the number of slots yourself (`intakt.build.slots`, 1 by default; see the [user guide](../reference/user-manual.md#running-a-build)). Each Developer also has a time limit for one command, next to the time limit of its whole session ([below](#time-limits-one-command-and-the-whole-session)).
 
-To try slots yourself, run `bin/console intakt:lanes:fill <project>` (one message per slot and project with a share), then a worker with `bin/console messenger:consume async`: urgent tasks first, else the project furthest behind its weekly share, never two slots per branch. The worker then builds each slot's task.
+To try slots yourself, run `bin/console intakt:lanes:fill <project>` (one message per slot and project with a share), then a worker with `bin/console messenger:consume async`: urgent tasks first, else the project furthest behind its weekly share, never two slots per branch. It builds fresh tasks only.
 
 A pause or a drain stops new slot assignments, urgent ones too; an occupied slot keeps its task until its build ends.
 
@@ -181,7 +181,7 @@ flowchart LR
   s -. "no way to split,<br/>second hand-over" .-> o[It comes to you]
 ```
 
-A slot that takes a fresh task, one without an open pull request, starts its build and stays taken after it for now ([what works today](../reference/user-manual.md)); still planned: the task moves on to generation 2 after its last cycle. The dotted arrows came later: at the third send-back, in any cycle, the task is split once instead (bullet below).
+A slot taking a task without an open pull request starts its build and stays taken afterwards ([what works today](../reference/user-manual.md)); still planned: the task moves on to generation 2 after its last cycle. The dotted arrows came later: at the third send-back, in any cycle, the task is split once instead (bullet below).
 
 - A task gets a **limited number of cycles** (four by default), then the next admission hands the head over. Reviews asking for changes count, and every third failed-check return in a row (unused yet).
 - A **generation** is a set of cycles with one kind of Developer. Generation 1 uses the normal model; if it runs out of cycles, **generation 2** starts with a stronger model.
