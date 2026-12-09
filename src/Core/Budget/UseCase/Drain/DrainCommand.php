@@ -1,0 +1,42 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Budget\UseCase\Drain;
+
+use Intakt\Core\Budget\Contract\SharedHold;
+use Intakt\Core\Budget\Domain\OwnerHoldEnd;
+use Intakt\Core\Budget\Domain\OwnerHoldEndRefused;
+use Intakt\Core\Budget\Infrastructure\OwnerHolds;
+use Symfony\Component\Console\Attribute\Argument;
+use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
+use Symfony\Component\Console\Style\SymfonyStyle;
+
+#[AsCommand(name: 'intakt:drain', description: 'Drain the whole install until a time: free build slots take no task and the Budget guard refuses a merge it is asked about (only replays ask it so far), while running builds finish and reviews go on')]
+final readonly class DrainCommand
+{
+    public function __construct(
+        private OwnerHolds $holds,
+        private OwnerHoldEnd $ends,
+    ) {
+    }
+
+    // The end is required, because every owner control carries an expiry; undrain ends it early.
+    public function __invoke(SymfonyStyle $io, #[Argument('When the drain ends by itself: a UTC time such as 2026-12-09T08:00, or a span from now such as "+2 hours"')] string $until): int
+    {
+        try {
+            $end = $this->ends->read(SharedHold::Drain, $until);
+        } catch (OwnerHoldEndRefused $refused) {
+            $io->error(OutputFormatter::escape($refused->getMessage()));
+
+            return Command::FAILURE;
+        }
+
+        $this->holds->place(SharedHold::Drain, $end);
+        $io->success(sprintf('Draining until %s UTC: free build slots take no task and the Budget guard refuses a merge it is asked about (only replays ask it so far), while running builds finish and reviews go on. intakt:undrain ends it early.', $end->format('Y-m-d H:i:s')));
+
+        return Command::SUCCESS;
+    }
+}

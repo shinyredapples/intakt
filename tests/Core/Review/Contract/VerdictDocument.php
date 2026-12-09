@@ -28,6 +28,7 @@ final readonly class VerdictDocument
                 'gate_gap' => false,
                 'title' => 'A cart loses its discount',
                 'kind' => 'logic',
+                'tags' => [],
             ],
         );
     }

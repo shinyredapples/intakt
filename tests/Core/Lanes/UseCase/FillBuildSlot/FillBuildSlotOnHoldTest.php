@@ -162,6 +162,61 @@ final class FillBuildSlotOnHoldTest extends KernelTestCase
         self::assertSame([['info', self::STAYS_FREE, ['slot' => 1, 'hold' => 'pause']]], $this->log->cleanLogs());
     }
 
+    public function testAnOwnerDrainLeavesFreeSlotsFreeWhileTheRunningBuildKeepsItsSlotUntilItEnds(): void
+    {
+        $this->fill(1, $this->offering(7, 8));
+        new OwnerHolds($this->connection(), $this->clock)->place(SharedHold::Drain, $this->clock->now()->modify('+1 day'));
+
+        $this->fill(2, $this->offering(7, 8));
+        self::assertSame([[7], 1, ['building', 'unseen']], [$this->heldBySlots(), $this->buildStarts(), $this->placesOf(7, 8)]);
+
+        self::assertTrue(new BuildSlots($this->connection())->release(1, 'demo', 7));
+        $this->fill(1, $this->offering(8));
+
+        self::assertSame([[], 1], [$this->heldBySlots(), $this->buildStarts()]);
+        self::assertSame([['info', self::STAYS_FREE, ['slot' => 2, 'hold' => 'drain']], ['info', self::STAYS_FREE, ['slot' => 1, 'hold' => 'drain']]], $this->log->cleanLogs());
+    }
+
+    public function testAFreeSlotTakesItsTaskOnceTheOwnerLiftsTheDrain(): void
+    {
+        $owner = new OwnerHolds($this->connection(), $this->clock);
+        $owner->place(SharedHold::Drain, $this->clock->now()->modify('+1 day'));
+        $this->fill(1, $this->offering(7));
+        self::assertSame([[], 0], [$this->heldBySlots(), $this->buildStarts()]);
+
+        self::assertTrue($owner->lift(SharedHold::Drain));
+        $this->fill(1, $this->offering(7));
+
+        self::assertSame([[7], 1], [$this->heldBySlots(), $this->buildStarts()]);
+        self::assertSame([['info', self::STAYS_FREE, ['slot' => 1, 'hold' => 'drain']]], $this->log->cleanLogs());
+    }
+
+    public function testLiftingTheOwnerDrainLeavesTheOwnerPauseHoldingTheFreeSlot(): void
+    {
+        $owner = new OwnerHolds($this->connection(), $this->clock);
+        $owner->place(SharedHold::Pause, $this->clock->now()->modify('+1 day'));
+        $owner->place(SharedHold::Drain, $this->clock->now()->modify('+1 day'));
+
+        self::assertTrue($owner->lift(SharedHold::Drain));
+        $this->fill(1, $this->offering(7));
+
+        self::assertSame([[], 0], [$this->heldBySlots(), $this->buildStarts()]);
+        self::assertSame([['info', self::STAYS_FREE, ['slot' => 1, 'hold' => 'pause']]], $this->log->cleanLogs());
+    }
+
+    public function testLiftingTheOwnerPauseLeavesTheOwnerDrainHoldingTheFreeSlot(): void
+    {
+        $owner = new OwnerHolds($this->connection(), $this->clock);
+        $owner->place(SharedHold::Pause, $this->clock->now()->modify('+1 day'));
+        $owner->place(SharedHold::Drain, $this->clock->now()->modify('+1 day'));
+
+        self::assertTrue($owner->lift(SharedHold::Pause));
+        $this->fill(1, $this->offering(7));
+
+        self::assertSame([[], 0], [$this->heldBySlots(), $this->buildStarts()]);
+        self::assertSame([['info', self::STAYS_FREE, ['slot' => 1, 'hold' => 'drain']]], $this->log->cleanLogs());
+    }
+
     public function testAnOwnerPauseLapsesAtItsEnd(): void
     {
         new OwnerHolds($this->connection(), $this->clock)->place(SharedHold::Pause, $this->clock->now()->modify('+1 hour'));

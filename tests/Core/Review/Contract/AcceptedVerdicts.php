@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\Contract;
 
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\FindingTag;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Severity;
 
@@ -28,6 +29,7 @@ final readonly class AcceptedVerdicts
             yield 'fixable by '.$fixableBy->value => [$design->withFinding('fixable_by', $fixableBy->value)->json()];
         }
         yield 'a repeated finding' => [$design->withFinding('repeat', true)->json()];
+        yield 'a finding with every tag' => [$design->withFinding('tags', array_column(FindingTag::cases(), 'value'))->json()];
         yield 'a finding with null place, requirement and evidence' => [
             $design->withFinding('file', null)->withFinding('line', null)->withFinding('symbol', null)
                 ->withFinding('requirement', null)->withFinding('evidence', null)->json(),

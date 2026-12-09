@@ -8,6 +8,7 @@ use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingKind;
+use Intakt\Core\Review\Contract\FindingTag;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\ResolvedFinding;
 use Intakt\Core\Review\Contract\Severity;
@@ -67,6 +68,26 @@ final class FindingLedgerTest extends TestCase
         foreach ([$ledger->openReportedIn(1)[0], $ledger->openForReviewers()[0]] as $reported) {
             self::assertSame(['F1', Finding::TITLE_EXAMPLE, FindingKind::Logic], [$reported->id, $reported->title, $reported->kind]);
         }
+    }
+
+    public function testARepeatThatLeavesOutATagKeepsItUnderItsLedgerId(): void
+    {
+        $ledger = new FindingLedger();
+        $ledger->recordVerdict(1, new Verdict(Decision::Changes, [new Finding('r1', Severity::P2, 'src/Cart.php', 12, null, 'Lost.', FixableBy::Developer, false, null, null, tags: [FindingTag::DataLoss])], [], []));
+
+        $ledger->recordVerdict(2, new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, 'src/Cart.php', 12, null, 'Lost.', FixableBy::Developer, true, null, null)], [], []));
+
+        self::assertSame([FindingTag::DataLoss], $ledger->openReportedIn(2)[0]->tags);
+    }
+
+    public function testARepeatThatChangesASecurityKindKeepsTheSecurityTagUnderItsLedgerId(): void
+    {
+        $ledger = new FindingLedger();
+        $ledger->recordVerdict(1, new Verdict(Decision::Changes, [new Finding('r1', Severity::P2, 'src/Cart.php', 12, null, 'Open.', FixableBy::Developer, false, null, null, kind: FindingKind::Security)], [], []));
+
+        $ledger->recordVerdict(2, new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, 'src/Cart.php', 12, null, 'Open.', FixableBy::Developer, true, null, null, kind: FindingKind::Logic)], [], []));
+
+        self::assertSame([FindingTag::Security], $ledger->openReportedIn(2)[0]->tags);
     }
 
     public function testAResolvedFindingClosesAndIsNoLongerOpen(): void

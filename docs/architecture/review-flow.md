@@ -44,7 +44,7 @@ flowchart TD
     complete -->|no| wait["The round stays collecting"]
     complete -->|yes| collected["Round complete: findings join the change's finding list"]
     collected --> verdictStep["DecideRound: the quote check drops findings with a checkable quote when none of their quoted fragments is in the change; plain code marks act every P1 and P2 finding all reviewers raised under one decision, and the verdict step marks the rest act, defer or reject, with no model call when none is left (a P3 that is a local edit in a touched file is act); every P1 and P2 it was given reaches the act list whatever its mark; a P1 or P2 marked defer or reject keeps the verdict step's note, if it gave one; an act list entry that merged findings keeps its own note, or else the first note of a finding it merged"]
-    verdictStep --> act["Act list (every kept P1 and P2, and the P3s marked act that are no gate gap), follow-ups (the P3s marked defer, and a gate-gap P3 marked act), the quote check's dropped findings, of any severity, with their reasons and the changed lines nearest to each quote, each reviewer's counted vote and a key for each P1 in judge_done"]
+    verdictStep --> act["Act list (every kept P1 and P2, and the P3s marked act that are no gate gap), follow-ups (the P3s marked defer, and a gate-gap P3 marked act), the quote check's dropped findings, of any severity, with their reasons and the changed lines nearest to each quote, each reviewer's counted vote, the P2s a split approval leaves open and a key for each P1 in judge_done"]
     act --> recurring["recurring_p1_found for each round on another head than the first that flagged the same P1 key"]
     recurring --> ledger
     act --> quorum["The quorum policy decides from the counted votes"]
@@ -134,6 +134,22 @@ The other tests:
 - `RoundLedgerPayloadsTest` and `RoundLedgerReadingTest`: the `votes` written and read back.
 - `VerdictTest`, `SymfonyAiVendorTest` and `ReviewerVerdictTest`: a P3-only `changes` from a blind CLI or on cut input is refused, and so is one whose P2 names no requirement in round 2. A `changes` with a P1, with a P2 that names a requirement, or with that P2 in round 1 is kept.
 
+**A split vote converges from the second reviewed head** (#4609, D1 of #4601; design: [Reviews](../design/05-architecture/07-reviews.md#review-convergence)). After the counted votes, `JudgedRounds` passes them to `Domain\CountedVotes::withSplitApproval()` with the round's reviewed-head position, each Code reviewer's verdict as given and the act list.
+
+The position (`ReviewRounds::reviewedHeadPosition()`) is 1 plus the distinct heads of earlier judged rounds of the change on which at least one Code reviewer gave a counted vote that is not `blocked`. A retry or a second round on the same head adds none.
+
+From position 2, exactly one Code vote short of approval becomes `approve`: a `changes` whose findings are all P2 or P3 and none tagged (`Finding::isTagged()`: a `tags` entry or the `security` kind). It needs a Code reviewer whose own verdict is `approve`, every Code reviewer voting and no P1 or tagged finding on the act list.
+
+The dissenting `changes` must meet the same guards as an approval: a confirmed read, complete input and no cut input. A dissent that fails any of them never converges. `Verdict::mayConverge()` admits a `changes` of only untagged P2 and P3 findings, P3s alone included, because the judge may act on every P3 and that dissent then stands in for an approval as well.
+
+The split also needs every reviewer outside the Code lane to have voted and approved, so a Technical writer that failed before its verdict keeps the dissent as `changes`.
+
+The P2 entries of the act list, merged one per place and cause by `OnePerPlace` as publication reads it, are recorded as `open_p2s` in `judge_done` beside `votes`, so the console, the page and the loop count the same approval. The Technical writer's vote is left to `ChangeDecision`. `VerdictForTheLoop` hands the P2s to `LoopReviewComment::openP2Section()`, which `GitHubForge` writes into the pull request text through `PullRequestOpenFindings` (see [Forge contract](forge-contract.md)).
+
+Tests: `CountedVotesTest` covers both sides of each condition, each tag and the `security` kind. `OpenFindingsSectionTest` and `PullRequestOpenFindingsTest` cover the section appended, replaced or left alone, markers in a fenced example ignored, an unclosed fence closed before the appended section, a push right after the write that leaves the text alone, a text overwritten right after the write on the same head that fails, and a refused or unreachable write that fails.
+
+`PublishVerdictTest` covers the split asking for changes on the first head and approving on the second, with the P2 in the text read back through `ChangeTexts`. It also shows that a second round on one head does not converge, that a retry replaces its section and that a head the pull request moved past leaves the text alone.
+
 **One entry per place and per cause in the act list.** The act ids (every P1 and P2 finding the quote check kept, whatever the judge marked, and the P3 findings it marked `act`, gate gaps apart, from `JudgedFindings::of`) name findings.
 
 `StoredFindings::actListOf()` turns them into the act list with `Domain\OnePerPlace` (the rule of `Finding::$merged`, see [Review verdicts](review-verdicts.md)), so `ReviewChange` (the console and JSON output), `VerdictForTheLoop` (the verdict the loop reads) and `RoundActListTool` (the MCP tool) all hold the same list. An act list entry can carry one optional note of the judge (`Finding::judgeNote()`, null by default, set with `withJudgeNote()`), the judge's reason for a rejected or deferred P1 or P2.
@@ -144,7 +160,7 @@ A merged entry keeps its own note, or else the first note of a finding it merged
 
 The text output of `intakt:review` (`ReviewReport::asLines()`) prints it on the line after the entry as `judge: <note>`, escaped like the finding's text, and each `act_list` row of its JSON carries it as `verdict_note` (listed in `ReviewOutput::FIELDS`, unfenced, as console output for the owner and not a prompt), only when the entry has one (`ReadRoundToolsTest`, `OnePerPlaceTest`, `RoundLedgerReadingTest`, `ReviewReportTest`, and `tests/Plugin/LocalGitForge/JudgeNoteInReviewOutputTest.php`, which judges a scripted round through `ReviewChange` and prints it).
 
-Reported findings at one file and line, both among the act ids, become one entry: the highest severity, the text of the first reviewer in panel order, and the ids of the others in `merged`, each listed once and never the entry's own id (a finding reported twice with one id merges nothing).
+Reported findings at one file and line, both among the act ids, become one entry: the highest severity, the id and text of the first reviewer in panel order (when that finding is a P3, of the first P1 or P2 that joins it, so a P3's text never shows under a higher severity), and the ids of the others in `merged`, each listed once and never the entry's own id (a finding reported twice with one id merges nothing).
 
 So do two act findings the judge gives one cause: the judge may name, per finding, `same_cause_as`, the id of another finding it was given with the same cause in the same file (`JudgedFinding::$same_cause_as`, asked for by `JudgePrompt`). `JudgeAgent` treats an answer whose `same_cause_as` names the finding itself or an id it was not given like any invalid answer (every blocking finding acts, no links).
 
