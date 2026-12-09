@@ -13,7 +13,10 @@ use Intakt\Core\Budget\Domain\BudgetGuard;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\DoctrineInstallWideFailures;
 use Intakt\Core\Job\Contract\JobImages;
-use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
+use Intakt\Core\Review\Contract\ChangeRequests;
+use Intakt\Core\Review\Contract\PublicationHolds;
+use Intakt\Plugin\Forge\Contract\CiStartNudges;
+use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\InstalledReviewLane;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Outage\Contract\Reachability;
@@ -135,7 +138,7 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         $this->theCheckPasses();
         $this->tick();
 
-        self::assertSame([str_repeat('b', 40)], $this->checks->asked);
+        self::assertSame([str_repeat('b', 40), str_repeat('b', 40)], $this->checks->asked, 'The watcher reads the head once and the review lane looks at it once.');
         self::assertCount(1, $this->watcherStarts->started);
         self::assertEquals($this->frozen, $this->fixture->clock->now());
     }
@@ -175,7 +178,8 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         $decisions = new HeadDecisions(new AdmitHeads($this->checks, new AdmissionDecision(), $clock, $logger), new AdmissionDecision(), $backOff);
         $labels = self::createStub(ChangeLabels::class);
         $labels->method('steeringOf')->willReturn(new Labels());
-        $starts = new RoundStarts($this->watcherStarts, $rounds, $ledger, $labels, $this->fixture->guard());
+        $lane = new InstalledReviewLane($entities, $this->checks, $clock, $logger, $locks, self::getContainer()->get(PublicationHolds::class), self::createStub(ChangeRequests::class), self::createStub(CiStartNudges::class));
+        $starts = new RoundStarts($this->watcherStarts, $rounds, $ledger, $labels, $this->fixture->guard(), $lane->queue());
         $recorded = new VerdictIdentity(new CommitRange(new CommitId(str_repeat('f', 40)), new CommitId(str_repeat('b', 40))), ReviewTerms::of('Review it.', 'bin/check', new Panel([new PanelReviewer(new ReviewerRole('core', 'Review the change.'), new ReviewerModel(Tier::Strong, Provider::Anthropic), 10)], QuorumPolicy::All)));
         $queries = new StandingQueryBus($recorded, $entities);
         $authors = self::createStub(AuthorTrust::class);
@@ -187,7 +191,7 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         $latest->method('of')->willReturn(ReviewStatus::InReview);
         $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, new LockFactory(new InMemoryStore()), $logger, new RecordedStatusLabels()), $logger);
 
-        return new WatchPullRequestsHandler(new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']]), new ChangedHeads($find, $pending, $ledger, $entities->getConnection(), $recognition, self::createStub(ReviewLaneQueue::class)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses, $connectivity);
+        return new WatchPullRequestsHandler(new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']]), new ChangedHeads($find, $pending, $ledger, $entities->getConnection(), $recognition, $lane->queue()), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle, $lane->admission(), $logger), $statuses, $connectivity);
     }
 
     private function tick(): void

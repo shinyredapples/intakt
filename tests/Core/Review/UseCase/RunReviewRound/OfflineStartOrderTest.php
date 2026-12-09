@@ -7,6 +7,8 @@ namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartRefused;
 use Intakt\Core\Budget\Domain\BudgetGuard;
+use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
+use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Labels;
@@ -43,6 +45,7 @@ use Psr\Log\NullLogger;
 #[CoversClass(RoundStarts::class)]
 #[CoversClass(StartRefused::class)]
 #[UsesClass(StartDecision::class)]
+#[UsesClass(AdmittedReviewHead::class)]
 #[UsesClass(StartedRounds::class)]
 final class OfflineStartOrderTest extends KernelTestCase
 {
@@ -129,12 +132,14 @@ final class OfflineStartOrderTest extends KernelTestCase
         $rounds = new StartedRounds($entities, new PendingHeads($entities, $this->fixture->clock), new DiscardedRounds($this->watcherStarts, new NullLogger()));
         $labels = self::createStub(ChangeLabels::class);
         $labels->method('steeringOf')->willReturn(new Labels());
-        $this->starts = new RoundStarts($this->watcherStarts, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $this->fixture->guard());
+        $this->starts = new RoundStarts($this->watcherStarts, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $this->fixture->guard(), self::createStub(ReviewLaneQueue::class));
     }
 
+    // Admitted by a lane that always lets its take succeed, because this test is about the start gate, not about the lane.
     private function watcherLooks(): void
     {
-        $green = new HeadDecision(RecordedForge::change('7', 'b', '2026-10-30T11:00:00Z'), HeadAdmission::Green);
-        $this->starts->startFor(new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.'), $green);
+        $change = RecordedForge::change('7', 'b', '2026-10-30T11:00:00Z');
+        $admitted = new AdmittedReviewHead('alpha', $change->id, $change->head, static fn (): bool => true);
+        $this->starts->startFor(new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.'), new HeadDecision($change, HeadAdmission::Green), $admitted);
     }
 }

@@ -19,7 +19,10 @@ use Intakt\Core\Git\Contract\PushedBranch;
 use Intakt\Core\Git\UseCase\PushBranch\PushRecords;
 use Intakt\Core\HandBack\Contract\AcceptedHandBack;
 use Intakt\Core\Job\Contract\JobImages;
-use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
+use Intakt\Core\Review\Contract\ChangeRequests;
+use Intakt\Core\Review\Contract\PublicationHolds;
+use Intakt\Plugin\Forge\Contract\CiStartNudges;
+use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\InstalledReviewLane;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\ChangeDecision;
@@ -400,7 +403,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
             $steering = self::createStub(ChangeLabels::class);
             $steering->method('steeringOf')->willReturn(new Labels());
         }
-        $starts = new RoundStarts($commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of(new FlippableOutageStatus(), $clock));
+        $lane = new InstalledReviewLane($this->entities, $reads, $clock, $logger, $locks, self::getContainer()->get(PublicationHolds::class), self::createStub(ChangeRequests::class), self::createStub(CiStartNudges::class));
+        $starts = new RoundStarts($commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of(new FlippableOutageStatus(), $clock), $lane->queue());
         $recorded = new VerdictIdentity(new CommitRange(new CommitId(str_repeat('f', 40)), new CommitId(self::GREEN)), ReviewTerms::of('Review it.', 'bin/check', $this->panel()));
         $queries = new StandingQueryBus($recorded, $this->entities);
         // Main's boot line goes to a ledger of its own, because the test counts only the lines of the two heads.
@@ -417,7 +421,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         }
         $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, $locks, $logger, $this->statusLabels()), $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), self::createStub(ReviewLaneQueue::class)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses, $online);
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), $lane->queue()), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle, $lane->admission(), $logger), $statuses, $online);
     }
 
     private function recordedEvents(): string

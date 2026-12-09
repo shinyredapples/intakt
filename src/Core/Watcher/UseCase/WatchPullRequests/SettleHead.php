@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 
 final readonly class SettleHead
@@ -16,15 +17,23 @@ final readonly class SettleHead
     ) {
     }
 
-    public function settle(WatchedProject $project, HeadDecision $decision): void
+    // Only a head the review lane admitted starts a round, so green CI alone never does; a green head the lane did not admit stays due like a deferred start, and the next tick asks the lane again.
+    public function settle(WatchedProject $project, HeadDecision $decision, ?AdmittedReviewHead $admitted): void
     {
         // First, because a fresh round replaces the stale row of a head that boots again, so the withdrawal it still owes must be taken before.
         $this->stale->withdrawOwed($project, $decision->change);
-        $decision = $this->bootedIfGreen($project, $decision);
+        $decision = $this->booted($project, $decision, $admitted);
+
+        if ($admitted instanceof AdmittedReviewHead && $decision->startsRoundOnceAdmitted()) {
+            $this->stale->noteMovedHead($project, $decision->change);
+            $this->starts->startFor($project, $decision, $admitted);
+
+            return;
+        }
 
         if ($decision->startsRound()) {
             $this->stale->noteMovedHead($project, $decision->change);
-            $this->starts->startFor($project, $decision);
+            $this->starts->waitForTheLane($project, $decision);
 
             return;
         }
@@ -38,9 +47,11 @@ final readonly class SettleHead
         $this->withoutRound->settled($project->name, $decision);
     }
 
-    // Booted also when the head already has a round, because a head that stopped booting must lose the approvals that round gave it.
-    private function bootedIfGreen(WatchedProject $project, HeadDecision $decision): HeadDecision
+    // Every green head, also one the lane did not admit or one that already has a round, because a head that stopped booting must lose the approvals that round gave it; a pending head only once admitted, because the boot runs before any reviewer.
+    private function booted(WatchedProject $project, HeadDecision $decision, ?AdmittedReviewHead $admitted): HeadDecision
     {
-        return $decision->startsRound() ? $this->gate->admit($project, $decision) : $decision;
+        $boots = $decision->startsRound() || ($admitted instanceof AdmittedReviewHead && $decision->startsRoundOnceAdmitted());
+
+        return $boots ? $this->gate->admit($project, $decision) : $decision;
     }
 }

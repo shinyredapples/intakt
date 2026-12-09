@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Core\Lanes\UseCase\AdmitToReviewLane;
 
 use DateTimeImmutable;
+use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
+use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedHead;
@@ -13,13 +15,17 @@ use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use LogicException;
 use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\Lock\LockFactory;
 
 // Looks at the due heads before it asks for the lane lock, because a wait for CI holds no lock: see docs/design/05-architecture/08-merge.md. The admitted heads stay queued until ReviewLaneHeads::takeAdmitted() removes each in its round start's transaction, because the watcher defers a start or rolls it back and tries again on a later tick.
-final readonly class AdmitToReviewLane
+#[AsAlias(ReviewLaneAdmission::class)]
+final readonly class AdmitToReviewLane implements ReviewLaneAdmission
 {
     public const string LANE_LOCK = 'lanes-review-lane';
     // 60 seconds because it is the watcher's interval for reading a pending head again; the design's backing-off re-checks are not built.
@@ -41,7 +47,31 @@ final readonly class AdmitToReviewLane
     #[NoDiscard]
     public function __invoke(int $freeSlots): array
     {
-        $looked = $this->lookAtDueHeads();
+        return $this->admit($this->heads->due($this->clock->now()), $freeSlots);
+    }
+
+    // Only the queued entries that hold exactly a candidate's head, so a head the watcher does not hold under its change lock is never looked at or chosen in its tick.
+    public function admitAmong(string $project, array $candidates): array
+    {
+        $due = array_values(array_filter(
+            $this->heads->due($this->clock->now()),
+            static fn (ReviewLaneHead $queued): bool => $queued->project === $project && array_any($candidates, static fn (OpenChange $open): bool => $open->id->value === $queued->change && $open->head->equals($queued->commitId())),
+        ));
+
+        return array_map(
+            fn (AdmittedHead $admitted): AdmittedReviewHead => new AdmittedReviewHead($project, new ChangeId($admitted->head->change), $admitted->head->commitId(), fn (): bool => $this->heads->takeAdmitted($admitted)),
+            $this->admit($due, count($due)),
+        );
+    }
+
+    /**
+     * @param list<ReviewLaneHead> $due
+     *
+     * @return list<AdmittedHead>
+     */
+    private function admit(array $due, int $freeSlots): array
+    {
+        $looked = $this->lookAt($due);
         $now = $this->clock->now();
         $chosen = $this->lookOf($this->admission->take($looked, $now, $freeSlots), $looked);
         $rest = $this->without($looked, $chosen);
@@ -51,13 +81,15 @@ final readonly class AdmitToReviewLane
     }
 
     /**
+     * @param list<ReviewLaneHead> $due
+     *
      * @return list<LookedHead>
      */
-    private function lookAtDueHeads(): array
+    private function lookAt(array $due): array
     {
         return array_map(
             fn (ReviewLaneHead $queued): LookedHead => new LookedHead($queued, ($this->look)($queued)),
-            $this->heads->due($this->clock->now()),
+            $due,
         );
     }
 

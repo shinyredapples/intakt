@@ -49,7 +49,7 @@ final readonly class StartedRounds
             $queued = $this->startUnlessStarted($stored, $start);
             $this->ensureStillInTransaction($connection, $queued);
 
-            $this->takeFor($queued);
+            $this->takeFor($queued, $stored);
             $this->record($project, $change, $queued);
             $this->endTheWait($project, $change, $stored);
             $connection->commit();
@@ -59,6 +59,14 @@ final readonly class StartedRounds
             $this->discarded->discard($queued);
 
             throw $failure;
+        }
+    }
+
+    // Only a round that stands, because a stale round's head waits for its fresh round, which only an admission starts.
+    public function endTheWaitWhereStarted(string $project, OpenChange $change): void
+    {
+        if (false === $this->roundAt($project, $change)?->isStale()) {
+            $this->pending->forget($project, $change);
         }
     }
 
@@ -207,10 +215,10 @@ final readonly class StartedRounds
         return $connection->isTransactionActive() && (!$native instanceof PDO || $native->inTransaction());
     }
 
-    // Only for a round this start queued, because a suppressed start (a stale round that still owes its queued line) keeps the head waiting, and a head taken then would never be admitted again.
-    private function takeFor(?QueuedRound $queued): void
+    // For a round this start queued, or a round that stands on the head already, because the head is in review either way; not for a suppressed start (a stale round that still owes its queued line), which keeps the head waiting, and a head taken then would never be admitted again.
+    private function takeFor(?QueuedRound $queued, ?StartedRound $stored): void
     {
-        if ($queued instanceof QueuedRound && $this->take instanceof Closure) {
+        if (($queued instanceof QueuedRound || false === $stored?->isStale()) && $this->take instanceof Closure) {
             ($this->take)();
         }
     }

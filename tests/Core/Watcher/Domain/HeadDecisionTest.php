@@ -54,6 +54,16 @@ final class HeadDecisionTest extends TestCase
         self::assertTrue(new HeadDecision($this->green()->change, HeadAdmission::Red)->goesBack());
     }
 
+    public function testAGreenOrPendingHeadStartsARoundOnceTheReviewLaneAdmitsItWhileRedCiOrAFailedBootNeverDoes(): void
+    {
+        $change = $this->green()->change;
+
+        self::assertSame(
+            [true, true, false, false],
+            [$this->green()->startsRoundOnceAdmitted(), new HeadDecision($change, HeadAdmission::Pending)->startsRoundOnceAdmitted(), new HeadDecision($change, HeadAdmission::Red)->startsRoundOnceAdmitted(), $this->green()->sentBackFor(new FailedBoot('The server did not start.'))->startsRoundOnceAdmitted()],
+        );
+    }
+
     public function testAGreenOrPendingHeadDoesNotGoBack(): void
     {
         self::assertFalse($this->green()->goesBack());

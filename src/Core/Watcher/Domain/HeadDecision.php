@@ -29,6 +29,12 @@ final readonly class HeadDecision
         return HeadAdmission::Green === $this->admission;
     }
 
+    // Pending too, because the review lane admits a head pending for 30 minutes by age; only a head going back never starts one.
+    public function startsRoundOnceAdmitted(): bool
+    {
+        return !$this->goesBack();
+    }
+
     // Red CI and a failed boot alike, because only a new head or a new listing of the pull request can change either answer.
     public function goesBack(): bool
     {

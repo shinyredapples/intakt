@@ -12,6 +12,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartRefused;
+use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedHead;
@@ -74,6 +75,7 @@ use Symfony\Component\Lock\LockFactory;
 #[UsesClass(RepositoryAddress::class)]
 #[UsesClass(HandleMissedCiStart::class)]
 #[UsesClass(AdmittedHead::class)]
+#[UsesClass(AdmittedReviewHead::class)]
 #[UsesClass(StartedRounds::class)]
 #[UsesClass(StartedRound::class)]
 #[UsesClass(PendingHeads::class)]
@@ -588,6 +590,39 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame([false, true, []], [$this->takeInATransaction($overtaken), $this->takeInATransaction($later), $this->stillQueued()]);
     }
 
+    public function testAnAdmissionAmongTheWatchersHeadsLooksOnlyAtThatProjectsQueuedHeadAndLeavesTheOthersDueAndUnread(): void
+    {
+        $this->queue('alpha');
+        $this->queue('beta');
+
+        $admitted = $this->admissionWith($this->recorded(['alpha' => self::GREEN, 'beta' => self::GREEN]))->admitAmong('alpha', [$this->candidate(self::HEAD)]);
+
+        self::assertSame([['alpha', '7', self::HEAD]], array_map(static fn (AdmittedReviewHead $head): array => [$head->project, $head->change->value, $head->head->hash], $admitted));
+        self::assertSame(0, $this->queued('beta')->looks, 'A head of another project is not looked at.');
+    }
+
+    public function testACandidateWhoseCommitIsNotTheQueuedHeadIsNotAdmittedAndTheQueuedHeadIsNotLookedAt(): void
+    {
+        $this->queue('alpha');
+
+        $admitted = $this->admissionWith($this->recorded(['alpha' => self::GREEN]))->admitAmong('alpha', [$this->candidate(self::REPLACEMENT)]);
+
+        self::assertSame([[], 0], [$admitted, $this->queued('alpha')->looks]);
+    }
+
+    public function testEveryCandidateGetsAFreeSlotAndAnAdmittedHeadLeavesTheQueueOnlyWhenItsTakeRunsInATransaction(): void
+    {
+        $this->queue('alpha');
+        $this->admitNothing(['alpha' => self::PENDING]);
+        $this->clock->sleep(30 * 60);
+        $admitted = $this->admissionWith($this->recorded(['alpha' => self::PENDING]))->admitAmong('alpha', [$this->candidate(self::HEAD)]);
+        self::assertCount(1, $admitted, 'The head pending for 30 minutes is admitted by age.');
+
+        $taken = $this->manager()->getConnection()->transactional(static fn (): bool => $admitted[0]->take());
+
+        self::assertSame([true, []], [$taken, $this->stillQueued()]);
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
@@ -625,7 +660,17 @@ final class AdmitToReviewLaneTest extends KernelTestCase
      */
     private function admitWith(HeadChecks $forge, int $freeSlots): array
     {
-        return new AdmitToReviewLane($this->lookingThrough($forge), $this->heads(), new ReviewAdmission(), $this->cycles(), self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
+        return $this->admissionWith($forge)($freeSlots);
+    }
+
+    private function admissionWith(HeadChecks $forge): AdmitToReviewLane
+    {
+        return new AdmitToReviewLane($this->lookingThrough($forge), $this->heads(), new ReviewAdmission(), $this->cycles(), self::getContainer()->get(LockFactory::class), $this->clock);
+    }
+
+    private function candidate(string $head): OpenChange
+    {
+        return new OpenChange(new ChangeId('7'), new CommitId($head), $this->clock->now());
     }
 
     private function lookingThrough(HeadChecks $forge): LookAtQueuedHead
