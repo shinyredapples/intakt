@@ -71,11 +71,11 @@ final readonly class OverrideCeilingCommand
         return UsageWindow::tryFrom($window) ?? throw OverrideNotUnderstood::because($window, 'a window is one of '.implode(', ', array_column(UsageWindow::cases(), 'value')));
     }
 
-    // Digits only, because is_numeric() would also take an exponent or a leading space; the bounds are checked on the digits, because a float cast rounds 0.99999999999999999999 up to 1 and 100.00000000000000000001 down to 100.
+    // Digits only, because is_numeric() would also take an exponent or a leading space; at most two decimals, so a float cast can never round a value such as 0.99999999999999999999 onto a bound, and the bounds are checked on the digits.
     private function ceiling(string $ceiling): float
     {
         $digits = [];
-        if (1 !== preg_match('/^(\d{1,3})(?:\.(\d+))?$/D', $ceiling, $digits)) {
+        if (1 !== preg_match('/^(\d{1,3})(?:\.(\d{1,2}))?$/D', $ceiling, $digits)) {
             throw $this->ceilingNotUnderstood($ceiling);
         }
 
@@ -90,7 +90,7 @@ final readonly class OverrideCeilingCommand
 
     private function ceilingNotUnderstood(string $ceiling): OverrideNotUnderstood
     {
-        return OverrideNotUnderstood::because($ceiling, sprintf('a ceiling is a percent from %d to %d, such as 95 or 92.5', self::LOWEST_CEILING, self::HIGHEST_CEILING));
+        return OverrideNotUnderstood::because($ceiling, sprintf('a ceiling is a percent from %d to %d with at most two decimals, such as 95, 92.5 or 92.25',self::LOWEST_CEILING, self::HIGHEST_CEILING));
     }
 
     // Formatted back and compared, because createFromFormat() silently rolls February 30 or hour 24 over into the next month or day; the four-digit year keeps the stored text sortable.

@@ -79,10 +79,17 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $this->assertRefused($this->override('claude_code.main', 'daily', '95', '2026-12-09T08:00:00Z'), 'a window is one of five-hour, weekly');
     }
 
+    public function testTheCommandPrintsARefusedValueAsTypedWithoutEscapes(): void
+    {
+        $this->assertRefused($this->override('claude_code.main', '<info>daily</info>', '95', '2026-12-09T08:00:00Z'), '"<info>daily</info>" is not understood');
+    }
+
     #[TestWith(['0.99'], 'below one')]
     #[TestWith(['100.01'], 'above a hundred')]
     #[TestWith(['0.99999999999999999999'], 'below one by less than a float tells apart')]
     #[TestWith(['100.00000000000000000001'], 'above a hundred by less than a float tells apart')]
+    #[TestWith(['92.123'], 'three decimals')]
+    #[TestWith(['100.000'], 'a hundred with three decimals')]
     #[TestWith(['0'], 'zero')]
     #[TestWith(['-5'], 'negative')]
     #[TestWith(['1e2'], 'an exponent')]
@@ -92,13 +99,14 @@ final class OverrideCeilingCommandTest extends KernelTestCase
     #[TestWith(['ninety'], 'words')]
     public function testTheCommandRefusesACeilingThatIsNoPercentFromOneToAHundredAndStoresNothing(string $ceiling): void
     {
-        $this->assertRefused($this->override('claude_code.main', 'five-hour', $ceiling, '2026-12-09T08:00:00Z'), 'a ceiling is a percent from 1 to 100');
+        $this->assertRefused($this->override('claude_code.main', 'five-hour', $ceiling, '2026-12-09T08:00:00Z'), 'a ceiling is a percent from 1 to 100 with at most two decimals');
     }
 
     #[TestWith(['1'], 'one')]
     #[TestWith(['100'], 'a hundred')]
-    #[TestWith(['100.000'], 'a hundred with zero decimals')]
-    public function testTheCommandTakesACeilingAtEitherEndOfTheRange(string $ceiling): void
+    #[TestWith(['100.00'], 'a hundred with zero decimals')]
+    #[TestWith(['92.25'], 'two decimals')]
+    public function testTheCommandTakesACeilingFromOneToAHundredWithAtMostTwoDecimals(string $ceiling): void
     {
         $this->override('claude_code.main', 'five-hour', $ceiling, '2026-12-09T08:00:00Z')->assertCommandIsSuccessful();
 

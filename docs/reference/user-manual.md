@@ -1864,13 +1864,13 @@ It says whether a drain was lifted; with none in effect it changes nothing and s
 
 ### Overriding a ceiling
 
-Record a ceiling for one window of one account until a time you choose. Put your own expiry, ahead of now in UTC, in place of the example's:
+Record a ceiling for one window of one account until a time you choose. Replace `<until>` with a future UTC time, such as `2030-01-31T18:00:00Z`:
 
 ```bash
-php bin/console intakt:budget:override claude_code.main five-hour 95 2026-12-09T08:00:00Z
+php bin/console intakt:budget:override claude_code.main five-hour 95 <until>
 ```
 
-The account is written as company and name, the window is `five-hour` or `weekly`, and the ceiling is a percent from 1 to 100 written in digits (`95` or `92.5`). The expiry is required and must be a UTC time written exactly as `YYYY-MM-DDTHH:MM:SSZ`, ahead of now. Anything else, an impossible date such as February 30 included, is refused and nothing is recorded. So is an account name longer than 255 characters.
+The account is written as company and name, the window is `five-hour` or `weekly`, and the ceiling is a percent from 1 to 100 written in digits with at most two decimals (`95`, `92.5` or `92.25`). A value with more decimals, such as `92.123` or `0.99999999999999999999`, is refused rather than rounded. The expiry is required and must be a UTC time written exactly as `YYYY-MM-DDTHH:MM:SSZ`, ahead of now. Anything else, an impossible date such as February 30 included, is refused and nothing is recorded. So is an account name longer than 255 characters.
 
 On success the command prints what it recorded and until when. Each override is stored in the database (the table comes with `doctrine:migrations:migrate`); a newer one for the same window counts first, and an older one still before its expiry counts again once the newer one expires. Recording is all it does so far: the start decisions and the account ranking still use the configured ceilings above, and reading the overrides there comes in a later change.
 
