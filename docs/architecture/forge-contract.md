@@ -99,6 +99,22 @@ Nothing calls it yet: reading the log, the workflow gate, redaction, the cap on 
 
 Tests: `tests/Plugin/GitHubForge/CiLogExcerptTest.php`, over job answers and logs in `tests/Plugin/GitHubForge/Fixtures/ci_failed_job*.json` and `.log`. They are written in the format of GitHub's job API answer and job log, and their names, numbers and moments are made up.
 
+### Counting failed CI jobs
+
+`Plugin/Forge/Contract/FailedJobs::countOf(project, ChangeId, CommitId)` (plan task T57, issue #4671, part 1 of #4428) returns the number of failed jobs of one pull request's exact head. It is apart from `HeadChecks`, because red CI goes back with only this number when the workflow scan does not clear the head's runners ([Threat model](../design/05-architecture/14-threat-model.md#ci-log-excerpts)). It throws `ChangeNotFound`, `ForgeReadFailed` and `ForgeRateLimited`. Nothing calls it yet: the send-back that uses it is a later part of #4428.
+
+`GitHubFailedJobs` implements it through `PartIssueCalls`, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing read). It reads `GET /repos/{owner}/{name}/actions/runs?head_sha=<sha>&per_page=100` and keeps the runs whose `head_sha` is the head and whose `pull_requests` list holds the pull request's number anywhere.
+
+A run of another pull request on the same head thus neither hides nor adds a failure, and a run from a fork, whose `pull_requests` GitHub leaves empty, never counts. Every run of the listing is validated before that filter, so a malformed run of another head fails the read too.
+
+It groups the kept runs by `workflow_id` and `event`; the newest by `created_at` decides, and the higher `run_number` breaks a tie within one second. A newer passed run that lists pull requests 7 and 83 thus replaces an older failure that lists only 7, while a newer passed run that lists only 83 leaves it.
+
+For each deciding run that is `completed` with a conclusion other than `success`, `neutral`, `skipped` or `cancelled`, it reads `GET .../actions/runs/<id>/jobs?filter=latest&per_page=100` (the latest attempt only) and counts the jobs failed by the same rule. An unfinished run is not read. A newer cancelled or unfinished run of the same workflow and event also replaces an older failure, so a count of 0 does not mean the head never failed.
+
+These are each `ForgeReadFailed`: a failed run whose latest attempt lists no job yet (a rerun just begun), a job whose `run_attempt` is not the run's (a rerun started between the two reads), a status GitHub does not document, pull requests or a run listing that is a JSON object rather than a list (even `{"0":{...}}` or `{}`), or a listing GitHub pages (a next page or a `total_count` above the entries; exactly 100 complete entries are read).
+
+An answer that is not a JSON object, a run without `head_sha`, a run of the head without its `pull_requests`, a pull request without a number, a kept run without a positive `workflow_id` and a job of another `run_id` are each `ForgeReadFailed`. Tests: `tests/Plugin/GitHubForge/GitHubFailedJobsTest.php` on recorded answers in `tests/Plugin/GitHubForge/Fixtures/failed_jobs/`.
+
 ### Forge budget
 
 `Plugin/Forge/Contract/ForgeBudgets::thisHour()` (#677, decision D4 of #668) returns one `ForgeBudget` per forge installation the install calls as: its `installation` id, the calls `used` and `remaining` this hour and `reserveInForce`, whether routine reads wait for the reserve. `used` and `remaining` are both null when no answer of this hour reported the budget (`isRead()` is false). It is built from what earlier answers reported and makes no call. `GitHubForge`'s `Infrastructure/GitHubForgeBudgets` implements it (see [GitHub App identity](github-app-identity.md)); `LocalGitForge` has no budget and does not. The dashboard shows it on `/reviews` ([Dashboard](dashboard.md)).
@@ -177,11 +193,11 @@ The worktree is in a fresh directory `intakt-review-<random>` under `sys_get_tem
 
 The command implements the Console component's `SignalableCommandInterface` for SIGINT and SIGTERM (when `SignalRegistry::isSupported()`, that is with `pcntl`): while the round runs, `CleanupOnStop` (a `ResetInterface` service) holds the snapshot's removal, and `handleSignal()` runs it and returns 128 plus the signal (130, 143), so a stopped command, which skips the `finally`, leaves no worktree; only SIGKILL can. The change name and the optional expected round number travel as one `Contract\RequestedRound` on the request and on `RunReviewRound`.
 
-`Core/Review/UseCase/ReviewChange/ReviewChange` implements the contract: it first refuses a round whose project maps no model to a tier the round needs with `RoundTierNotMapped` (each reviewer's tier and the judge's, see [Review flow](review-flow.md#refused-before-it-starts)). Then it dispatches `RunReviewRound` on the command bus with the `RequestedRound` and reads the round id from the `HandledStamp`.
+`Core/Review/UseCase/ReviewChange/ReviewChange` implements the contract: it first refuses a round whose project maps no model to a tier the round needs with `RoundTierNotMapped` (each reviewer's tier and the verdict step's, see [Review flow](review-flow.md#refused-before-it-starts)). Then it dispatches `RunReviewRound` on the command bus with the `RequestedRound` and reads the round id from the `HandledStamp`.
 
 `ReviewRounds::open()` compares the `RequestedRound`'s number with the number it takes under the change's `change_findings` lock and refuses with `RoundNotNext` inside the transaction (so a round another caller opened first is seen, and the refused round is rolled back; `ReviewChange` gets it as itself, because `command.bus` unwraps a handler's exception, see [Conventions](conventions.md)).
 
-`ReviewChange` then polls the stored round once a second through `ClockInterface::sleep()` until it is `judged`, its judging failed for good, a reviewer failed with `DemoProviderBusy::REASON` (only a demo reviewer can), or the upper wait passes. The upper wait is `UseCase/ReviewChange/UpperWait::secondsFor()`: `RoundReviewer::REVIEW_CEILING_SECONDS`, 3600, for each reviewer of the panel, added up because one worker runs them one after another, plus `UpperWait::JUDGE_SECONDS`, the same 3600 for the judge's one call; 10800 for a panel of two.
+`ReviewChange` then polls the stored round once a second through `ClockInterface::sleep()` until it is `judged`, its verdict step failed for good, a reviewer failed with `DemoProviderBusy::REASON` (only a demo reviewer can), or the upper wait passes. The upper wait is `UseCase/ReviewChange/UpperWait::secondsFor()`: `RoundReviewer::REVIEW_CEILING_SECONDS`, 3600, for each reviewer of the panel, added up because one worker runs them one after another, plus `UpperWait::JUDGE_SECONDS`, the same 3600 for the verdict step's one call; 10800 for a panel of two.
 
 Builder's choice: the sum rather than the longest, so a single worker never has a healthy round cut. A judging failed for good when the round is `complete` and `UseCase/JudgeRound/FailedJudgings::hasFailed()` finds a `judging_failed` ledger event of the round (`Contract\JudgingFailed`, appended by `RecordFailedJudgingHandler` for the `RecordFailedJudging` message that the judging's `DispatchOnFailureStamp` dispatches, see [Review flow](review-flow.md)).
 

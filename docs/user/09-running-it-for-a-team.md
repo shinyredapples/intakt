@@ -12,7 +12,7 @@ The demo's sample project was set up for you. Your own project lives in the proj
 
 The dashboard's **Add a project** (on the Projects page, or "add" in the search) walks through the same steps: it checks the repository address, shows which watched projects fail to boot, and checks a weekly share and an issue label. It keeps nothing yet, so a project and its `weekly_share` ([orders build slots](../reference/user-manual.md#the-weekly-share)) go in the project file below.
 
-This chapter's commands run on an install started from a clone with PHP, not in the demo container: the container sees only its data volume, never the repository on your machine that Intakt must read.
+This chapter's commands run on an install started from a clone with PHP, not in the demo container, which sees only its data volume, never the repository on your machine that Intakt must read.
 
 1. Copy `config/intakt.example.yaml` to `config/intakt.yaml`, or to the file `INTAKT_CONFIG` names.
 2. Under `projects:`, give your project a name and map its three tiers to models ([chapter 7](07-keys-providers-and-costs.md#tiers-how-a-project-picks-its-models)).
@@ -90,9 +90,9 @@ Steps: [Running Intakt's CI on your own runner](../reference/self-hosted-ci.md).
 
 A runbook moves a project from an earlier build loop to Intakt, and back. It needs Intakt to build tasks on its own, so it cannot run on the current code. Read it in [the takeover runbook](../reference/takeover.md).
 
-## Pausing for the evening
+## Holding work
 
-`intakt:pause "tomorrow 08:00"` (UTC) holds new builds and reviews until then, while approved work merges; `intakt:resume` ends it early ([details](../reference/user-manual.md#pausing-and-resuming)).
+`intakt:pause "tomorrow 08:00"` (UTC) holds builds and reviews; `intakt:drain` holds builds and merges, letting running builds finish. `intakt:resume`, `intakt:undrain` end each ([details](../reference/user-manual.md#draining-and-undraining)).
 
 A drain held over two hours puts a card on **You**: check whether its update stalled ([details](../reference/user-manual.md#the-dashboard)).
 

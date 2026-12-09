@@ -39,7 +39,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
 - Keeping every free build slot free while a pause or a drain is in effect; a slot already holding a task keeps it until its build ends (see [Running a build](#running-a-build)).
 - A queue for the review lane, partly built: the watcher puts each pushed head in it, one per project and change, and a newer push of a change replaces the one queued before. A step that exists as code picks heads with finished CI first, then one pending for 30 minutes.
 
-  A picked head stays queued and is picked again next turn until a review start that is saved takes it out with the same save, so a start that is put off or fails leaves it queued. Nothing calls either step yet: reviews start once CI is green (see [The review lane's queue](../architecture/lanes.md#the-review-lanes-queue)).
+  A picked head stays queued and is picked again next turn until a review start that is saved takes it out with the same save, so a start that is put off or fails leaves it queued, also when the database ended that save on its own. Nothing calls either step yet: reviews start once CI is green (see [The review lane's queue](../architecture/lanes.md#the-review-lanes-queue)).
 - The same queue's step for a missed CI start exists as code too, and nothing calls it yet either: a head with no CI run for 10 minutes has its pull request read once. A closed or merged one is handed over; an open one is closed and reopened once, and is handed over if still no run started 10 minutes later.
 - A pull request that step cannot read is read again on each look, and handed over once the head has had no run for 30 minutes. A head it hands over leaves the queue and the hand-over is written to the ledger.
 - The same step hands a head over, instead of picking it, once its change has used its review cycles: the reviews of the loop that asked for changes, counted as in [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request). The limit is 4, the `intakt.lanes.review_cycle_limit` parameter in `config/services.yaml` (at least 1). The ledger row `review_cycles_handed_over` names the cause `review_cycles`.
@@ -603,6 +603,7 @@ docker run -d --name intakt -p 127.0.0.1:7781:7781 -v intakt-data:/app/var/data 
 - Keep the project file on that volume and name it with `INTAKT_CONFIG` in `intakt.env` (for example `INTAKT_CONFIG=/app/var/data/intakt.yaml`). The image was built without your projects, so the container builds its cache again on every start, after the migrations and before the web server and the workers. A change to the project file, or its removal, therefore applies at the next start (`docker restart intakt`), with no `cache:clear`. A project file the cache cannot be built from stops the start with the reason in the log. A file at `/app/config/intakt.yaml` is read the same way when `INTAKT_CONFIG` is not set, but it is lost with the container unless you mount it.
 - Two worker pools serve requests: `app` for the dashboard, and `mcp` for `/mcp/*` with its own thread limits (`MCP_WORKERS`, `MCP_MAX_THREADS`), so a streamed MCP answer cannot take the dashboard's threads. `APP_WORKERS` sets the dashboard's pool, `MAX_WAIT_TIME` how long a request waits for a free thread.
 - FrankenPHP's admin API listens on `localhost:2019` inside the container and nothing publishes it; read it with `docker exec intakt php bin/console intakt:server:status`.
+- The image ships `git`, `ssh-keygen` and `gitleaks` (the version `bin/check` pins), so it can scan and publish a review on GitHub and check a hand-back without tools from the host. Check it with `docker run --rm --entrypoint gitleaks intakt version`.
 - A worker is replaced after `FRANKENPHP_LOOP_MAX` requests (default 500) and when it holds more than `WORKER_MEMORY_CEILING_MB` megabytes (default 256) after a request; it finishes sending the answer first, so no request fails. A crash is restarted by FrankenPHP itself.
 - The queue workers and the scheduler (see [Background work](#background-work)) run in the same container, beside the web server: `MESSENGER_CONSUMERS` workers (default 3, so the reviewers of a panel of three run at once), one scheduler and one resume worker, which resumes reviewers a network outage interrupted.
 
@@ -1264,7 +1265,9 @@ accounts:
 
 Before each model call Intakt ranks the provider's accounts by measured room: an account that a reading from the last 30 minutes shows at its five-hour or weekly ceiling (or that is cooling down) is left out, the others rank by the window that resets soonest, an account whose last reading is older than 30 minutes or missing (even one that showed a ceiling) after every account with a recent reading, and a paid account (an API key) after every subscription account; your order breaks a tie. When every account is left out, no call is sent and the reviewer waits until the first account can start again (at most one day): for each account that is the reset of its ceiling or the end of its cooldown, the later of the two when both apply (and for an account at both its five-hour and weekly ceilings, the later of the two resets; a five-hour window below its configured ceiling and held only by the weekly pace is free at the earliest of its own reset, the weekly reset and the moment the pace, which rises as the week goes on, lifts its ceiling above its use), and the wait is the earliest of those across the accounts. A reviewer tier with substitutes moves to its first substitute with room instead of waiting. A call refused after it started still moves on to the next ranked account.
 
-**The recorded pick.** Each model call writes its pick to the ledger as an `account_picked` event about each provider it reaches: the account the call starts on (`picked`, `null` when no account could start) and each account left out (`left_out`), with its cause (`short-window-ceiling`, `weekly-ceiling` or `cooling-down`) and when it ends (`resets_at`, `null` when no reading names it). A review that makes several model calls writes several rows. A call refused because every account of the provider is left out is recorded too, also when the reviewer then moves to a substitute, whose provider then gets a row of its own. A provider whose every key is rejected, or that is switched off, writes no row. `php bin/console intakt:ledger:events` lists these events.
+**The recorded pick.** Each model call writes its pick to the ledger as an `account_picked` event about each provider it reaches: the account the call starts on (`picked`, `null` when no account could start) and each account left out (`left_out`), with its cause (`short-window-ceiling`, `weekly-ceiling` or `cooling-down`) and when it ends (`resets_at`; for a window at its ceiling whose reading names no reset, the reading's time plus the window's length, and `null` only when no reading gives an end).
+
+A review that makes several model calls writes several rows. A call refused because every account of the provider is left out is recorded too, also when the reviewer then moves to a substitute, whose provider then gets a row of its own. A provider whose every key is rejected, or that is switched off, writes no row. `php bin/console intakt:ledger:events` lists these events.
 
 The account `default` reads the variables in the table above. Any other account reads the same variables with its name in capitals appended: `team` reads `ANTHROPIC_API_KEY_TEAM` (for `openai_compatible`, `OPENAI_COMPATIBLE_BASE_URL_TEAM` and `OPENAI_COMPATIBLE_API_KEY_TEAM`; for `claude_code`, `CLAUDE_CODE_OAUTH_TOKEN_TEAM`, with its own folder `var/claude-code-team/`). A name starts with a lowercase letter and holds only lowercase letters, digits and underscores, and is listed once; anything else stops Intakt from starting. A provider you do not list has its `default` account only. An account whose variables are not all set is switched off with a line such as `Account "team" of provider "anthropic" is disabled: set ANTHROPIC_API_KEY_TEAM to enable it.`; the provider is switched off only when none of its accounts is set.
 
@@ -1761,7 +1764,9 @@ The one-hour comparison is against the earlier reading that would become the wee
 
 From these readings Intakt can decide whether one more call may start on an account:
 
-- No call starts while a window is at or above its ceiling. An old reading still counts until its window resets, since use only grows until then; once the reset time has passed, the reading no longer counts. A reading without a reset time stops counting once it is older than its window is long (five hours or a week).
+- No call starts while a window is at or above its ceiling. An old reading still counts until its window resets, since use only grows until then; once the reset time has passed, the reading no longer counts. A reading without a reset time is treated as resetting one window length (five hours or a week) after it was taken: it stops counting then.
+- The start decision itself is only a status; the release moment is reported by the account ranking (the wait when every account is left out, and the recorded pick), which uses that same reset.
+- A window held only by the weekly pace is released at the earliest of that reset, the weekly reset and the moment the rising pace lifts its ceiling.
 - The weekly window is paced: the pace is the weekly ceiling times the share of the week that has passed, counting the current five hours as passed. While the weekly use is ahead of the pace, the five-hour ceiling shrinks in the same proportion (for example, a weekly use of twice the pace halves it).
 - With no call running, one call starts below the ceilings, even with no reading or an old one.
 - A second call at the same time needs a reading of both windows taken within the last 5 minutes, and both windows more than 10 points below their ceilings (at a ceiling of 90%, a use of 80% is not enough). Without a reading of both windows from the last 30 minutes, only one call runs at a time.
@@ -1786,7 +1791,7 @@ Besides the ceilings, Intakt can hold work back in these ways (the tables are cr
 - **Budget back-off:** no new call starts on any account, but pull requests that are already approved still merge, since merging calls no model.
 - **Pause:** the same as a budget back-off: nothing new starts, approved pull requests still merge. A free build slot takes no task ([Running a build](#running-a-build)), and unlike a back-off it also keeps new review rounds and queued reviewers waiting. You place it with `intakt:pause` and lift it with `intakt:resume` ([Pausing and resuming](#pausing-and-resuming)).
 - **Failure back-off:** no new call starts on any account and nothing merges (once holds are checked, see below). Intakt starts it by itself for 15 minutes, and only for a fault no single item causes. Today these come from the pull requests Intakt watches: GitHub refuses Intakt's credentials (an answer of 401; a rate limit does not count), the disk is full, the lock store fails while a pull request is being locked or unlocked, two different pull requests fail with the same error within an hour, or handing a pull request over to the Maintainer itself fails. The log gets an error naming the reason.
-- **Drain:** nothing new starts and nothing merges, so work in progress can finish before an update. A free build slot takes no task, while the review lane goes on queuing pushed work. A drain in effect for more than two hours shows on the Waiting on you page ([The dashboard](#the-dashboard)).
+- **Drain:** nothing new starts and nothing merges, so work in progress can finish before an update. A free build slot takes no task, while a running build finishes and the review lane goes on queuing pushed work. You place it with `intakt:drain` and lift it with `intakt:undrain` ([Draining and undraining](#draining-and-undraining)). A drain in effect for more than two hours shows on the Waiting on you page ([The dashboard](#the-dashboard)).
 - **Watchdog halt:** while any card of the watchdog stands, the decision answers `halted` for every start and every merge, of every project ([Halting the project](#halting-the-project-and-clearing-your-card)). It does not end by itself: only you clear it.
 
 When several are in effect, the strictest wins: a watchdog halt, then drain, then failure back-off, then pause, then budget back-off, then an account's cooldown, then the ceilings. Each one except the watchdog halt ends by itself at the time it was given (your pause also when you resume). A free build slot is the one exception to that order: a pause wins over a drain there, so its log line names `pause` when both are in effect.
@@ -1797,9 +1802,9 @@ Intakt also records the outage as a notice, and the dashboard's Waiting on you p
 
 The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs are ([Notices on your phone](#notices-on-your-phone)).
 
-Only you place a pause, with `intakt:pause` (below).
+Only you place a pause or a drain, with `intakt:pause` or `intakt:drain` (below).
 
-Nothing places a cooldown, a budget back-off or a drain yet: the AI company answers and the controls that place them come in later changes.
+Nothing places a cooldown or a budget back-off yet: the AI company answers that place them come in later changes.
 
 Nothing checks a hold before a call or a merge yet either, the failure back-off and a watchdog halt included: only `intakt:budget:replay` (below) reads them. The replay reads the cards that stand on your install now, not the ones the scripted day had, so while a card stands every start and merge of the replay answers `halted`.
 
@@ -1842,6 +1847,39 @@ php bin/console intakt:resume
 ```
 
 It says whether a pause was lifted; with none in effect it changes nothing and still succeeds. Resume lifts only your pause, never a drain or a back-off. The pause is stored in the database, so it survives a restart and holds for every worker. It also shows in `intakt:budget:replay` at every step before its end.
+
+### Draining and undraining
+
+Drain the whole install until a time you choose, for example before you stop it for an update:
+
+```bash
+php bin/console intakt:drain "+2 hours"
+php bin/console intakt:drain 2026-12-09T08:00
+```
+
+The end follows the same rules as a pause's end: an end Intakt cannot read, one that is not ahead of now, one in another zone, or one after 9999-12-31 23:59:59 UTC is refused and nothing is drained. Draining again sets the new end, also when it is sooner.
+
+While the drain holds, a free build slot takes no task, a slot that already holds one keeps it until its build ends, and the review lane goes on. The start decision (above) answers `draining` for every account and for every merge, but nothing else asks it before a call or a merge yet, so those are not held back. The drain ends by itself at its end, or when you lift it:
+
+```bash
+php bin/console intakt:undrain
+```
+
+It says whether a drain was lifted; with none in effect it changes nothing and still succeeds. Undrain lifts only your drain: a pause you placed stays, and so does a back-off Intakt placed itself. Resume likewise leaves your drain in place. The drain is stored in the database like the pause.
+
+### Overriding a ceiling
+
+Record a ceiling for one window of one account until a time you choose. Replace `<until>` with a future UTC time, such as `2030-01-31T18:00:00Z`:
+
+```bash
+php bin/console intakt:budget:override claude_code.main five-hour 95 <until>
+```
+
+The account is written as company and name, the window is `five-hour` or `weekly`, and the ceiling is a percent from 1 to 100 written in digits with at most two decimals (`95`, `92.5` or `92.25`). A value with more decimals, such as `92.123` or `0.99999999999999999999`, is refused rather than rounded.
+
+The expiry is required and must be a UTC time written exactly as `YYYY-MM-DDTHH:MM:SSZ`, ahead of now. Anything else, an impossible date such as February 30 included, is refused and nothing is recorded. So is an account name longer than 255 characters.
+
+On success the command prints what it recorded and until when. Each override is stored in the database (the table comes with `doctrine:migrations:migrate`); a newer one for the same window counts first, and an older one still before its expiry counts again once the newer one expires. Recording is all it does so far: the start decisions and the account ranking still use the configured ceilings above, and reading the overrides there comes in a later change.
 
 ## Summarizing a branch
 
