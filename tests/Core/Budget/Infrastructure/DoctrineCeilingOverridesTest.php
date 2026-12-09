@@ -12,6 +12,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\UsageWindow;
+use Intakt\Core\Budget\Domain\ActiveCeilingOverrides;
 use Intakt\Core\Budget\Domain\CeilingOverrideAccountTooLong;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Infrastructure\DoctrineCeilingOverrides;
@@ -26,6 +27,7 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(DoctrineCeilingOverrides::class)]
 #[CoversClass(CeilingOverrideRecord::class)]
 #[CoversClass(CeilingOverrideAccountTooLong::class)]
+#[UsesClass(ActiveCeilingOverrides::class)]
 #[UsesClass(Account::class)]
 #[UsesClass(UsageWindow::class)]
 final class DoctrineCeilingOverridesTest extends KernelTestCase
@@ -72,6 +74,14 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
         self::assertSame([], $this->activeFor($this->claude('main'), '+1 hour'));
     }
 
+    public function testAnOverrideAppliesFromItsPlacementAndNotASecondBefore(): void
+    {
+        $this->place($this->main(UsageWindow::FiveHour, 95.0, ['+1 hour', self::FOR_A_DAY]));
+
+        self::assertSame([], $this->activeFor($this->claude('main'), '+3599 seconds'));
+        self::assertSame(['five-hour' => 95.0], $this->activeFor($this->claude('main'), '+1 hour'));
+    }
+
     public function testAtTheExpiryOfTheNewerPlacementTheOlderOneStillActiveIsTheOverride(): void
     {
         $this->place(
@@ -81,6 +91,24 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
 
         self::assertSame(['five-hour' => 80.0], $this->activeFor($this->claude('main'), '+3599 seconds'));
         self::assertSame(['five-hour' => 95.0], $this->activeFor($this->claude('main'), '+1 hour'));
+    }
+
+    public function testOneReadKnowsTheOlderPlacementThatTakesOverAtTheNewerOnesExpiryAndTheConfiguredCeilingAfterIt(): void
+    {
+        $this->place(
+            $this->main(UsageWindow::FiveHour, 95.0, ['-2 hours', '+2 hours']),
+            $this->main(UsageWindow::FiveHour, 80.0, ['-1 hour', '+1 hour']),
+        );
+        $this->entities->clear();
+
+        $read = $this->overrides->activeFor($this->claude('main'), $this->at(self::NOW));
+        $configured = ['five-hour' => 90.0, 'weekly' => 90.0];
+
+        self::assertSame(
+            [['five-hour' => 80.0, 'weekly' => 90.0], ['five-hour' => 95.0, 'weekly' => 90.0], ['five-hour' => 90.0, 'weekly' => 90.0]],
+            [$read->under($configured, $this->at('+3599 seconds')), $read->under($configured, $this->at('+1 hour')), $read->under($configured, $this->at('+2 hours'))],
+        );
+        self::assertEquals([$this->at('+1 hour'), $this->at('+2 hours')], $read->expiries());
     }
 
     public function testOfTwoPlacementsInTheSameSecondTheOneStoredLastIsTheOverride(): void
@@ -141,7 +169,7 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
         });
         $reader = $this->onItsOwnConnection(new Configuration()->setMiddlewares([$interleaving]));
 
-        $active = $reader->activeFor($this->claude('main'), $this->clock->now());
+        $active = $reader->activeFor($this->claude('main'), $this->clock->now())->under([], $this->clock->now());
 
         self::assertSame(['five-hour' => 95.0, 'weekly' => 88.0], $active);
         self::assertSame(1, $interleaving->statements);
@@ -189,7 +217,7 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
     {
         $this->entities->clear();
 
-        return $this->overrides->activeFor($account, $this->at($shift));
+        return $this->overrides->activeFor($account, $this->at($shift))->under([], $this->at($shift));
     }
 
     private function at(string $shift): DateTimeImmutable

@@ -76,6 +76,8 @@
 
   When every blocking finding is shared (every counted reviewer raised or confirmed it, none disputed it), plain code applies the escalation rule first (see Escalation on recurrence below): a shared P1 that recurs in the same place goes to the escalation review, and only the other shared blocking findings go to the Developer as act, with no model call.
 
+  That model call runs in Intakt's own process, also when the reviewers run in review jobs. On `claude_code` it starts the `claude` CLI there, so the release image ships the same pinned CLI the job images install, rather than moving the call into a judge job: every in-process call on `claude_code` uses the one client, and a judge job would leave the other in-process callers without a CLI (#4713, [Container image](../../architecture/container-image.md)).
+
   A shared blocking finding never goes through the model, also when the same round carries a finding that may be deferred: the model call that round still needs marks only the deferrable findings. A model call runs only for disagreements and deferrals: a blocking finding that not every counted reviewer shares, and a finding that may be deferred (a P3 or a follow-up).
 
   That one cheap call marks each such finding act, defer or reject, against the task's acceptance criteria and its stated non-goals. A `defer` turns only a P3 or a reviewer's own follow-up item into a follow-up task. A blocking P1 or P2 that the model marks `defer` or `reject` stays on the act list, with the model's reason kept beside it as a note: the model sorts, merges and judges P3 findings and can never remove a P1 or P2.

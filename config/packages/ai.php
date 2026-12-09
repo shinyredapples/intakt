@@ -27,6 +27,7 @@ use Intakt\Core\BranchCleanup\Infrastructure\BranchCleanupConfiguration;
 use Intakt\Core\Budget\Contract\AccountPicks;
 use Intakt\Core\Budget\Contract\AccountRanking;
 use Intakt\Core\Budget\Contract\BudgetServices;
+use Intakt\Core\Budget\Domain\CeilingOverrides;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Infrastructure\BudgetConfiguration;
 use Intakt\Core\Build\Contract\BuildServices;
@@ -455,11 +456,12 @@ return static function (ContainerConfigurator $container): void {
     $container->parameters()->set(MaintainerServices::URGENT_SHARE, $maintainerSettings['maintainer']['urgent_share']);
     $container->parameters()->set(PhpLanguageServices::TRUSTED_VENDORS, $dependencyRules['composer_policy']['trusted_vendors']);
     $container->parameters()->set(PhpLanguageServices::PACKAGE_TYPES, $dependencyRules['composer_policy']['package_types']);
-    // A Domain class carries no container attributes, so its ceilings are bound here; the scan builds BudgetGuard around it for the start guard.
+    // A Domain class carries no container attributes, so its ceilings and the owner's stored overrides are bound here; the scan builds BudgetGuard around it for the start guard.
     $container->services()->set(CeilingStartGuard::class)
         ->autowire()
         ->autoconfigure()
-        ->arg('$ceilings', new Parameter(BudgetServices::CEILINGS));
+        ->arg('$ceilings', new Parameter(BudgetServices::CEILINGS))
+        ->arg('$overrides', new ReferenceConfigurator(CeilingOverrides::class));
     // Bound here because an attribute cannot call Provider::parameter(), which holds the parameter's name.
     $container->services()->set(ProbeCodexLoginCommand::class)
         ->autowire()

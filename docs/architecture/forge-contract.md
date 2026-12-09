@@ -79,7 +79,9 @@ The nudge is `PATCH` with `state` `closed`, then `open`, each answer checked to 
 
 ### Counting failed CI jobs
 
-`Plugin/Forge/Contract/FailedJobs::countOf(project, ChangeId, CommitId)` (plan task T57, issue #4671, part 1 of #4428) returns the number of failed jobs of one pull request's exact head. It is apart from `HeadChecks`, because red CI goes back with only this number when the workflow scan does not clear the head's runners ([Threat model](../design/05-architecture/14-threat-model.md#ci-log-excerpts)). It throws `ChangeNotFound`, `ForgeReadFailed` and `ForgeRateLimited`. Nothing calls it yet: the send-back that uses it is a later part of #4428.
+`Plugin/Forge/Contract/FailedJobs::countOf(project, ChangeId, CommitId)` (plan task T57, issue #4671, part 1 of #4428) returns the number of failed jobs of one pull request's exact head. It is apart from `HeadChecks`, because red CI goes back with only this number when the workflow scan does not clear the head's runners ([Threat model](../design/05-architecture/14-threat-model.md#ci-log-excerpts)). It throws `ChangeNotFound`, `ForgeReadFailed` and `ForgeRateLimited`.
+
+The review lane's `Lanes/UseCase/LookAtQueuedHead/SendBackRedCi` calls it for each red look (issue #4672, part 2 of #4428; [Lanes](lanes.md#sending-red-ci-back)); any of the three failures leaves the head queued for the next turn, and a returned 0 is a valid count.
 
 `GitHubFailedJobs` implements it through `PartIssueCalls`, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing read). It reads `GET /repos/{owner}/{name}/actions/runs?head_sha=<sha>&per_page=100` and keeps the runs whose `head_sha` is the head and whose `pull_requests` list holds the pull request's number anywhere.
 
