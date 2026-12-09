@@ -129,13 +129,19 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         $filesystem->mkdir($directory, 0o700);
 
         try {
-            $archive = $directory.'.tar';
+            // In a folder of its own with the export's mode, so no other user can read the archive or plant a link at its name before git writes it.
+            $archives = $directory.'-archive';
+
+            // Native, because it fails on a path that already exists, where Symfony's would take over a folder or link someone else made.
+            if (!@mkdir($archives, 0o700)) {
+                throw new ForgeReadFailed('The folder for the commit\'s archive could not be made: '.$archives);
+            }
 
             try {
-                $this->read([...self::SNAPSHOT_AS_COMMITTED, 'archive', '--worktree-attributes', '--format=tar', '--output='.$archive, $commit->hash]);
-                $this->extract($archive, $directory);
+                $this->read([...self::SNAPSHOT_AS_COMMITTED, 'archive', '--worktree-attributes', '--format=tar', '--output='.$archives.'/commit.tar', $commit->hash]);
+                $this->extract($archives.'/commit.tar', $directory);
             } finally {
-                $filesystem->remove($archive);
+                $filesystem->remove($archives);
             }
 
             return $work((string) realpath($directory));
