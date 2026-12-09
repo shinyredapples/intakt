@@ -182,6 +182,13 @@ final class GitHubFailedJobsTest extends TestCase
         $this->countOfPullRequestSeven();
     }
 
+    private function fixture(string $name): string
+    {
+        $content = file_get_contents(__DIR__.'/Fixtures/failed_jobs/'.$name);
+
+        return false === $content ? throw new LogicException('Missing fixture '.$name) : $content;
+    }
+
     private function countOfPullRequestSeven(): int
     {
         return $this->failedJobs()->countOf('widget', new ChangeId(self::PULL), new CommitId(self::HEAD));
@@ -212,11 +219,12 @@ final class GitHubFailedJobsTest extends TestCase
         return is_int($answer) ? new MockResponse('{"message":"Failed"}', ['http_code' => $answer]) : new MockResponse($answer, ['response_headers' => $this->headers]);
     }
 
-    private function fixture(string $name): string
+    /**
+     * @return array<string, mixed>
+     */
+    private function workflowRun(int $id, int $number, string $conclusion): array
     {
-        $content = file_get_contents(__DIR__.'/Fixtures/failed_jobs/'.$name);
-
-        return false === $content ? throw new LogicException('Missing fixture '.$name) : $content;
+        return ['id' => $id, 'workflow_id' => 10, 'run_number' => $number, 'event' => 'pull_request', 'head_sha' => self::HEAD, 'status' => 'completed', 'conclusion' => $conclusion, 'created_at' => '2026-11-02T09:00:00Z', 'pull_requests' => [['number' => 7]]];
     }
 
     /**
@@ -225,13 +233,5 @@ final class GitHubFailedJobsTest extends TestCase
     private function listing(string $key, array $entries): string
     {
         return json_encode(['total_count' => count($entries), $key => $entries], JSON_THROW_ON_ERROR);
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function workflowRun(int $id, int $number, string $conclusion): array
-    {
-        return ['id' => $id, 'workflow_id' => 10, 'run_number' => $number, 'event' => 'pull_request', 'head_sha' => self::HEAD, 'status' => 'completed', 'conclusion' => $conclusion, 'created_at' => '2026-11-02T09:00:00Z', 'pull_requests' => [['number' => 7]]];
     }
 }

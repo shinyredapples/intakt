@@ -77,7 +77,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
      */
     private function runsOfPullRequest(int $number, CommitId $head, array $runs): array
     {
-        // A run of another pull request on the same head says nothing about this one, whichever is newer.
+        // Membership, not the first listed pull request, because a run of another pull request on the same head must not hide this one's failure.
         return array_values(array_filter($runs, fn (array $run): bool => strtolower($this->text($run, 'head_sha')) === $head->hash && in_array($number, $this->pullRequestsOf($run), true)));
     }
 
