@@ -25,8 +25,9 @@ final readonly class CiLogExcerpt
     #[NoDiscard]
     public function linesOf(string $log): array
     {
+        $split = preg_split('/\R/u', mb_scrub($log, 'UTF-8'));
         $lines = array_values(array_filter(
-            array_map($this->cleaned(...), preg_split('/\R/u', mb_scrub($log, 'UTF-8')) ?: []),
+            array_map($this->cleaned(...), false === $split ? [] : $split),
             static fn (string $line): bool => '' !== trim($line),
         ));
         $failing = array_values(array_filter($lines, static fn (string $line): bool => 1 === preg_match(self::FAILURE, $line)));

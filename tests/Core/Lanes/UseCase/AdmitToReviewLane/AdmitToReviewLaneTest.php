@@ -774,6 +774,11 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         return new UsedReviewCycles($this->requests, new RedCiSendBacks($this->recordsTo));
     }
 
+    private function push(string $project, string $head): void
+    {
+        $this->heads()->queue(new PushedHead($project, new ChangeId('7'), new CommitId($head)), $this->clock->now());
+    }
+
     // Built from runs directly, because the recorded GitHub answers name one head only, and a change sent back pushes new ones.
     /**
      * @param array<string, CiRunState> $states
@@ -784,11 +789,6 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $forge->method('ciStateOf')->willReturnCallback(static fn (string $project, CommitId $head): CiState => new CiState($head, [new CiRun(new CiRunOrigin('ci', 'push', null), $states[$head->hash], new DateTimeImmutable('2026-12-06T09:00:00Z'))]));
 
         return $forge;
-    }
-
-    private function push(string $project, string $head): void
-    {
-        $this->heads()->queue(new PushedHead($project, new ChangeId('7'), new CommitId($head)), $this->clock->now());
     }
 
     /**

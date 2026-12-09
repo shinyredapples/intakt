@@ -74,75 +74,6 @@ final readonly class GitHubFailedJobs
     }
 
     /**
-     * @param list<array<mixed>> $runs
-     *
-     * @return list<array<mixed>>
-     */
-    private function newestPerWorkflow(array $runs, CommitId $head): array
-    {
-        $newest = [];
-        foreach ($runs as $run) {
-            if (strtolower($this->text($run, 'head_sha')) !== $head->hash) {
-                continue;
-            }
-
-            // Per workflow and event, as the review lane folds them, so a passed rerun replaces the failure it reran.
-            $key = $this->positive($run, 'workflow_id').' '.$this->text($run, 'event');
-            if (!isset($newest[$key]) || $this->positive($run, 'id') > $this->positive($newest[$key], 'id')) {
-                $newest[$key] = $run;
-            }
-        }
-
-        return array_values($newest);
-    }
-
-    /**
-     * @param list<array<mixed>> $runs
-     *
-     * @return list<array<mixed>>
-     */
-    private function failedRuns(array $runs): array
-    {
-        return array_values(array_filter($runs, $this->hasFailed(...)));
-    }
-
-    /**
-     * @return list<FailedJob>
-     */
-    private function failedJobsOf(RepositoryAddress $repository, int $run): array
-    {
-        $jobs = $this->listed($this->read($repository->path().'/actions/runs/'.$run.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE]), 'jobs');
-
-        return array_values(array_map(
-            fn (array $job): FailedJob => new FailedJob($this->positive($job, 'id'), $this->text($job, 'name'), $this->failedStepOf($job)),
-            array_filter($jobs, $this->hasFailed(...)),
-        ));
-    }
-
-    /**
-     * @param array<mixed> $job
-     */
-    private function failedStepOf(array $job): ?string
-    {
-        $steps = is_array($job['steps'] ?? null) ? $job['steps'] : [];
-        foreach ($steps as $step) {
-            if (is_array($step) && 'failure' === ($step['conclusion'] ?? null) && is_string($step['name'] ?? null)) {
-                return $step['name'];
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * @param array<mixed> $entry
-     */
-    private function hasFailed(array $entry): bool
-    {
-        return 'completed' === ($entry['status'] ?? null) && !in_array($entry['conclusion'] ?? null, self::NOT_FAILED, true);
-    }
-
-    /**
      * @param array<string, int|string> $query
      *
      * @return array<mixed>
@@ -203,6 +134,39 @@ final readonly class GitHubFailedJobs
     }
 
     /**
+     * @param list<array<mixed>> $runs
+     *
+     * @return list<array<mixed>>
+     */
+    private function newestPerWorkflow(array $runs, CommitId $head): array
+    {
+        $newest = [];
+        foreach ($runs as $run) {
+            if (strtolower($this->text($run, 'head_sha')) !== $head->hash) {
+                continue;
+            }
+
+            // Per workflow and event, as the review lane folds them, so a passed rerun replaces the failure it reran.
+            $key = $this->positive($run, 'workflow_id').' '.$this->text($run, 'event');
+            if (!isset($newest[$key]) || $this->positive($run, 'id') > $this->positive($newest[$key], 'id')) {
+                $newest[$key] = $run;
+            }
+        }
+
+        return array_values($newest);
+    }
+
+    /**
+     * @param list<array<mixed>> $runs
+     *
+     * @return list<array<mixed>>
+     */
+    private function failedRuns(array $runs): array
+    {
+        return array_values(array_filter($runs, $this->hasFailed(...)));
+    }
+
+    /**
      * @param array<mixed> $entry
      */
     private function positive(array $entry, string $key): int
@@ -210,6 +174,42 @@ final readonly class GitHubFailedJobs
         $value = $entry[$key] ?? null;
 
         return is_int($value) && $value > 0 ? $value : throw new ForgeReadFailed(sprintf('GitHub answered without a positive "%s".', $key));
+    }
+
+    /**
+     * @return list<FailedJob>
+     */
+    private function failedJobsOf(RepositoryAddress $repository, int $run): array
+    {
+        $jobs = $this->listed($this->read($repository->path().'/actions/runs/'.$run.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE]), 'jobs');
+
+        return array_values(array_map(
+            fn (array $job): FailedJob => new FailedJob($this->positive($job, 'id'), $this->text($job, 'name'), $this->failedStepOf($job)),
+            array_filter($jobs, $this->hasFailed(...)),
+        ));
+    }
+
+    /**
+     * @param array<mixed> $job
+     */
+    private function failedStepOf(array $job): ?string
+    {
+        $steps = is_array($job['steps'] ?? null) ? $job['steps'] : [];
+        foreach ($steps as $step) {
+            if (is_array($step) && 'failure' === ($step['conclusion'] ?? null) && is_string($step['name'] ?? null)) {
+                return $step['name'];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param array<mixed> $entry
+     */
+    private function hasFailed(array $entry): bool
+    {
+        return 'completed' === ($entry['status'] ?? null) && !in_array($entry['conclusion'] ?? null, self::NOT_FAILED, true);
     }
 
     /**
