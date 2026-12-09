@@ -129,7 +129,9 @@ On a row-locking database the hold writer does not wait for the admission lock. 
 
 ### A long drain is an owner notice
 
-Built in issue #4632 (part 4 of #351, plan T69). Lanes reads nothing new for it: the Budget module's `OwnerNotices` reads the same two hold tables `sharedInEffect()` reads and adds a `DrainNotice` once the drains in effect, joined with the earlier drains that overlapped them without a gap, began more than two hours before its clock. The Dashboard lists it on Waiting on you and counts it on Needs you and the You badge; it leaves on the first read after the drain ends ([Measured use](measured-use.md#cooldowns-shared-holds-and-outage-notices)).
+Built in issue #4632 (part 4 of #351, plan T69). Lanes reads nothing new for it: the Budget module's `OwnerNotices` reads the same two hold tables `sharedInEffect()` reads and adds a `DrainNotice` once the drains in effect, joined with the earlier drains that overlapped them without a gap, began more than two hours before its clock.
+
+The Dashboard lists it on Waiting on you and counts it on Needs you and the You badge; it leaves on the first read after the drain ends ([Measured use](measured-use.md#cooldowns-shared-holds-and-outage-notices)).
 
 ## The review cap in the fill
 
