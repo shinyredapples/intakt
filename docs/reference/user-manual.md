@@ -1763,7 +1763,8 @@ The one-hour comparison is against the earlier reading that would become the wee
 
 From these readings Intakt can decide whether one more call may start on an account:
 
-- No call starts while a window is at or above its ceiling. An old reading still counts until its window resets, since use only grows until then; once the reset time has passed, the reading no longer counts. A reading without a reset time is treated as resetting one window length (five hours or a week) after it was taken: it stops counting then. The start decision itself is only a status; the release moment is reported by the account ranking (the wait when every account is left out, and the recorded pick), which uses that same reset.
+- No call starts while a window is at or above its ceiling. An old reading still counts until its window resets, since use only grows until then; once the reset time has passed, the reading no longer counts. A reading without a reset time is treated as resetting one window length (five hours or a week) after it was taken: it stops counting then.
+- The start decision itself is only a status; the release moment is reported by the account ranking (the wait when every account is left out, and the recorded pick), which uses that same reset.
 - A window held only by the weekly pace is released at the earliest of that reset, the weekly reset and the moment the rising pace lifts its ceiling.
 - The weekly window is paced: the pace is the weekly ceiling times the share of the week that has passed, counting the current five hours as passed. While the weekly use is ahead of the pace, the five-hour ceiling shrinks in the same proportion (for example, a weekly use of twice the pace halves it).
 - With no call running, one call starts below the ceilings, even with no reading or an old one.
