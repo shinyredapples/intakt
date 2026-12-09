@@ -23,14 +23,14 @@ FROM composer:2.11.1@sha256:8de2184c6de224f4689e8f80ed5f5edaf0030b6b8b7839a22a2b
 FROM ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f AS gitleaks
 # The claude CLI a generated job image installs, because a call on claude_code that runs in Intakt's own process (the judge) needs it too (#4713):
 # the native package docker/job/cli/package-lock.json resolves for this machine, so a Dependabot bump of that lock moves both images,
-# and the lock's sha512 integrity is the checksum check.
+# and the lock's sha512 integrity is the checksum check; no redirect is followed, so the download comes from the npm registry only.
 FROM base AS claude
 COPY docker/job/cli/package-lock.json /tmp/claude/
 RUN set -eu; \
     cd /tmp/claude; \
     case "$(uname -m)" in x86_64) arch=x64 ;; aarch64) arch=arm64 ;; *) echo "no claude CLI package for $(uname -m)" >&2; exit 1 ;; esac; \
     package="$(php -r '$p = json_decode(file_get_contents("package-lock.json"), true, 512, JSON_THROW_ON_ERROR)["packages"]["node_modules/@anthropic-ai/claude-code-linux-".$argv[1]] ?? []; $u = $p["resolved"] ?? ""; $i = $p["integrity"] ?? ""; if (!str_starts_with($u, "https://registry.npmjs.org/") || !str_starts_with($i, "sha512-")) { fwrite(STDERR, "package-lock.json resolves no claude CLI package for linux-$argv[1] from the npm registry with a sha512 integrity\n"); exit(1); } echo $u, " ", substr($i, 7);' "$arch")"; \
-    curl --fail --silent --show-error --location --proto '=https' --output claude.tgz "${package%% *}"; \
+    curl --fail --silent --show-error --proto '=https' --max-redirs 0 --output claude.tgz "${package%% *}"; \
     php -r 'exit(base64_encode(hash_file("sha512", $argv[1], true)) === $argv[2] ? 0 : 1);' claude.tgz "${package#* }" || { echo "claude.tgz does not match the integrity in package-lock.json" >&2; exit 1; }; \
     tar -xzf claude.tgz package/claude; \
     install -m 755 package/claude /usr/local/bin/claude

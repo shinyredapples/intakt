@@ -16,12 +16,16 @@ use Intakt\Core\Review\Infrastructure\HeadClones;
 use Intakt\Core\Review\Infrastructure\ReviewJob;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\InstanceBoot;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use ReflectionClass;
 use SplFileInfo;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\Process;
+use Symfony\Component\Yaml\Yaml;
 
 // The engine resolves a bind mount's source on its own host, so the user manual lists every var/ folder a job is handed, and this test keeps that list in step with the code (#4713).
 #[CoversNothing]
@@ -36,6 +40,24 @@ final class JobMountSourcesTest extends TestCase
     // Read from the code instead of copied, so a moved folder fails the manual's list.
     private const array AUTOWIRED_ORIGINS = [JobOutputDirectories::class, ReviewJob::class, RunBuildJob::class, HeadClones::class, InstanceBoot::class, HandBackFile::class, DependencyJobs::class];
     private const array PARAMETER_ORIGINS = [GitServices::class.'::MIRRORS_DIRECTORY', HandBackServices::class.'::DEPENDENCY_SNAPSHOTS_DIRECTORY'];
+
+    // The data volume's path in the compose example, replaced by a scratch folder so the start can keep its generated secrets there.
+    private const string DATA_VOLUME = '/app/var/data';
+
+    // The stand-in for php exits with this status, so the start ends at its first php call, the migrations, which runs only after every environment check passed.
+    private const int STOPPED_AT_THE_MIGRATIONS = 3;
+
+    private string $directory;
+
+    protected function setUp(): void
+    {
+        $this->directory = sys_get_temp_dir().'/intakt-job-mounts-'.bin2hex(random_bytes(6));
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->directory);
+    }
 
     public function testTheManualListsEveryFolderAJobIsHanded(): void
     {
@@ -54,6 +76,20 @@ final class JobMountSourcesTest extends TestCase
 
         sort($mounted);
         self::assertSame($this->foldersInTheCode(), $mounted);
+    }
+
+    // Both ways the example's names-only secrets can arrive: set in the shell that runs compose, or left unset so the start makes and keeps them.
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function testTheImageStartsPastItsEnvironmentChecksWithTheComposeExample(bool $secretsSetInTheShell): void
+    {
+        $process = new Process(['env', '-i', ...$this->composeExampleEnvironment($secretsSetInTheShell), 'bash', dirname(__DIR__, 3).'/docker/entrypoint.sh'], $this->directory);
+        $process->run();
+
+        self::assertSame('', $process->getErrorOutput());
+        self::assertSame(self::STOPPED_AT_THE_MIGRATIONS, $process->getExitCode());
+        self::assertSame("bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration\n", new Filesystem()->readFile($this->directory.'/php-calls'));
+        self::assertSame(!$secretsSetInTheShell, is_file($this->directory.'/data/app-secret') && is_file($this->directory.'/data/mercure-jwt-secret'));
     }
 
     public function testEveryClassThatHandsAJobAFolderIsKnown(): void
@@ -126,6 +162,44 @@ final class JobMountSourcesTest extends TestCase
         sort($folders);
 
         return $folders;
+    }
+
+    /**
+     * The image's ENV lines, then the example's environment, as `env` takes them; a name without a value is passed from the shell, so it gets a value only when the shell sets it.
+     *
+     * @return list<string>
+     */
+    private function composeExampleEnvironment(bool $secretsSetInTheShell): array
+    {
+        $filesystem = new Filesystem();
+        $filesystem->mkdir($this->directory.'/data');
+        $filesystem->dumpFile($this->directory.'/bin/php', "#!/bin/bash\necho \"\$*\" >> ".escapeshellarg($this->directory.'/php-calls')."\nexit ".self::STOPPED_AT_THE_MIGRATIONS."\n");
+        $filesystem->chmod($this->directory.'/bin/php', 0755);
+
+        preg_match('/^ENV (.+?)(?<!\\\\)$/ms', $filesystem->readFile(dirname(__DIR__, 3).'/Dockerfile'), $instruction);
+        preg_match_all('/([A-Z_]+)=("[^"]*"|\S+)/', $instruction[1] ?? '', $pairs, PREG_SET_ORDER);
+        self::assertNotEmpty($pairs, 'The Dockerfile has no ENV instruction.');
+        $environment = ['PATH' => $this->directory.'/bin:'.getenv('PATH')];
+
+        foreach ($pairs as [, $name, $value]) {
+            $environment[$name] = trim($value, '"');
+        }
+
+        preg_match('/```yaml\n(.*?)\n```/s', $this->section(), $example);
+        $service = Yaml::parse($example[1] ?? '')['services']['intakt'] ?? [];
+        self::assertContains('intakt-data:'.self::DATA_VOLUME, $service['volumes'] ?? []);
+
+        foreach ($service['environment'] ?? [] as $name => $value) {
+            if (null === $value && $secretsSetInTheShell) {
+                $value = str_repeat('a', 64);
+            }
+
+            if (is_string($value)) {
+                $environment[$name] = str_starts_with($value, self::DATA_VOLUME.'/') ? $this->directory.'/data'.substr($value, strlen(self::DATA_VOLUME)) : $value;
+            }
+        }
+
+        return array_map(static fn (string $name, string $value): string => $name.'='.$value, array_keys($environment), $environment);
     }
 
     private function section(): string

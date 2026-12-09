@@ -650,10 +650,15 @@ Create the folders on the host, owned by user id 10001, and mount each one at th
 services:
     intakt:
         image: ghcr.io/shinyredapples/intakt:latest
+        ports:
+            - "127.0.0.1:7781:7781"
         group_add:
             - "999" # the group id of the docker group on the host (getent group docker)
         environment:
             INTAKT_CONTAINER_ENGINE: docker
+            INTAKT_CONFIG: /app/var/data/intakt.yaml
+            APP_SECRET:
+            MERCURE_JWT_SECRET:
         volumes:
             - intakt-data:/app/var/data
             - /var/run/docker.sock:/var/run/docker.sock
@@ -669,7 +674,9 @@ volumes:
     intakt-data:
 ```
 
-The list is complete for the jobs Intakt starts on its own: `JobMountSourcesTest` fails when a class that hands a job a folder takes it from a folder this list does not name. A folder you pass yourself, such as the mirror and bundle arguments of the check commands, must sit at the same path on the host too.
+Set `APP_SECRET` and `MERCURE_JWT_SECRET` (at least 32 bytes each) in the shell that runs `docker compose`: the example passes them by name, without values. If one is left unset, the start makes it once and keeps it beside the project file that `INTAKT_CONFIG` names, on the data volume.
+
+`JobMountSourcesTest` keeps this list in step with the folders the job-building classes take from their settings, and fails when another class starts building job folders. It reads those settings, not the mounts a job gets at run time. A folder you pass yourself, such as the mirror and bundle arguments of the check commands, must sit at the same path on the host too.
 
 Keep `var/codex` (the Codex logins) and a project's own clone on a volume as well if they should survive a new container; jobs never mount them. The image ships the `claude` CLI, so the judge of a round on `claude_code` runs in Intakt's container without anything mounted from the host.
 

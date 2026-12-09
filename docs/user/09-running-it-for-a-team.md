@@ -12,6 +12,8 @@ The demo's sample project was set up for you. Your own project lives in the proj
 
 The dashboard's **Add a project** (on the Projects page, or "add" in the search) walks through the same steps: it checks the repository address, shows which watched projects fail to boot, and checks a weekly share and an issue label. It keeps nothing yet, so a project and its `weekly_share` ([orders build slots](../reference/user-manual.md#the-weekly-share)) go in the project file below.
 
+Running Intakt from the release image with review jobs through the Docker socket? The image ships `claude` but no `codex`, and the folders Intakt hands its jobs must be mounted at the same path on the host ([Running Intakt in Docker with job containers](../reference/user-manual.md#running-intakt-in-docker-with-job-containers)).
+
 This chapter's commands run on an install started from a clone with PHP, not in the demo container, which sees only its data volume, never the repository on your machine that Intakt must read.
 
 1. Copy `config/intakt.example.yaml` to `config/intakt.yaml`, or to the file `INTAKT_CONFIG` names.
