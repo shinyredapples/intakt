@@ -169,11 +169,6 @@ final readonly class ProbeRun
         };
     }
 
-    private function lockFailed(ProbeState $lockFailure, string $reason): ProbeOutcome
-    {
-        return ProbeState::MainLockFailed === $lockFailure ? ProbeOutcome::mainLockFailed($reason) : ProbeOutcome::headLockFailed($reason);
-    }
-
     /**
      * @param array<string, string> $harness
      */
@@ -227,5 +222,10 @@ final readonly class ProbeRun
     private function tailOf(string $kept): string
     {
         return mb_scrub(strlen($kept) > self::KEPT_OUTPUT_BYTES ? '...'.mb_strcut($kept, strlen($kept) - self::KEPT_OUTPUT_BYTES, null, 'UTF-8') : $kept, 'UTF-8');
+    }
+
+    private function lockFailed(ProbeState $lockFailure, string $reason): ProbeOutcome
+    {
+        return ProbeState::MainLockFailed === $lockFailure ? ProbeOutcome::mainLockFailed($reason) : ProbeOutcome::headLockFailed($reason);
     }
 }

@@ -149,6 +149,14 @@ final readonly class CommitSnapshots
         $filesystem->dumpFile($snapshot.'/'.$path, $content);
     }
 
+    /**
+     * @param list<string> $command
+     */
+    private function processOf(array $command, string $snapshot, int $seconds): Process
+    {
+        return new Process([$this->resolved($command[0]), ...array_slice($command, 1)], $snapshot, $this->environment($this->homeOf($snapshot)), timeout: $seconds);
+    }
+
     private function installEnd(?Process $install): ComposerInstall
     {
         return match (true) {
@@ -157,14 +165,6 @@ final readonly class CommitSnapshots
             !$install->isSuccessful() => new ComposerInstall(InstallEnd::Failed, ProbeSandbox::errorOutputOf($install)),
             default => new ComposerInstall(InstallEnd::Installed, ''),
         };
-    }
-
-    /**
-     * @param list<string> $command
-     */
-    private function processOf(array $command, string $snapshot, int $seconds): Process
-    {
-        return new Process([$this->resolved($command[0]), ...array_slice($command, 1)], $snapshot, $this->environment($this->homeOf($snapshot)), timeout: $seconds);
     }
 
     // Looked up in the absolute entries of PATH here, because proc_open looks a bare name up in this process's own PATH, where an empty or relative entry would find the commit's file in the snapshot it starts in.
