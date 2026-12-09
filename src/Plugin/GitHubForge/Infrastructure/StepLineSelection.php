@@ -28,9 +28,7 @@ final class StepLineSelection
     private int $echoesInTheStartSecond = 0;
     private bool $inTheStartSecond = false;
 
-    /**
-     * @param int|null $ownEcho which command echo of the whole start second opens the step, or null when no step before printed in that second
-     */
+    // Takes the own echo's count in the start second from the caller, because only the job's step list shows which echo opens the step.
     public function __construct(private readonly LogMoment $start, private readonly ?int $ownEcho)
     {
     }

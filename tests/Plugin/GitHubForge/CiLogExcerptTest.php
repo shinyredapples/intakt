@@ -89,7 +89,7 @@ final class CiLogExcerptTest extends TestCase
 
     public function testADiagnosticOfTheStepBeforeInTheWholeSecondOfTheStartIsLeftOut(): void
     {
-        $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:03Z', '10:00:04Z')], '10:00:04Z', '10:00:07Z', [
+        $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:03Z', '10:00:04Z')], ['10:00:04Z', '10:00:07Z'], [
             '10:00:04.0500000Z Error: cache entry not found, the step goes on without it',
             '10:00:04.1000000Z ##[group]Run vendor/bin/phpunit',
             '10:00:04.1010000Z vendor/bin/phpunit',
@@ -131,7 +131,7 @@ final class CiLogExcerptTest extends TestCase
 
     public function testTheStepsOwnEchoAfterTheEchoOfAFastStepBeforeInTheStartSecondStillStartsOver(): void
     {
-        $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:04Z', '10:00:04Z')], '10:00:04Z', '10:00:07Z', [
+        $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:04Z', '10:00:04Z')], ['10:00:04Z', '10:00:07Z'], [
             '10:00:04.1000000Z ##[group]Run echo ready',
             '10:00:04.1100000Z ##[endgroup]',
             '10:00:04.1200000Z ready',
@@ -144,7 +144,7 @@ final class CiLogExcerptTest extends TestCase
 
     public function testAFailureLineOfAStepThatStartedInTheSameSecondIsLeftOutAtTheStepsOwnEcho(): void
     {
-        $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:07Z', '10:00:07Z')], '10:00:07Z', '10:00:08Z', [
+        $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:07Z', '10:00:07Z')], ['10:00:07Z', '10:00:08Z'], [
             '10:00:07.1000000Z ##[group]Run prepare',
             '10:00:07.1100000Z ##[endgroup]',
             '10:00:07.2000000Z Expected configuration is ready',
@@ -158,7 +158,7 @@ final class CiLogExcerptTest extends TestCase
 
     public function testAFailureLineOfAStepThatStartedTheSecondBeforeIsLeftOutAtTheFirstEchoOfTheStartSecond(): void
     {
-        $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:06Z', '10:00:07Z')], '10:00:07Z', '10:00:08Z', [
+        $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:06Z', '10:00:07Z')], ['10:00:07Z', '10:00:08Z'], [
             '10:00:06.1000000Z ##[group]Run prepare',
             '10:00:06.1100000Z ##[endgroup]',
             '10:00:07.2000000Z Expected configuration is ready',
@@ -175,7 +175,7 @@ final class CiLogExcerptTest extends TestCase
         $excerpt = $this->excerptAfter([
             self::step(1, 'success', '10:00:02Z', '10:00:03Z'),
             self::step(2, 'success', '10:00:04Z', '10:00:04Z'),
-        ], '10:00:04Z', '10:00:07Z', [
+        ], ['10:00:04Z', '10:00:07Z'], [
             '10:00:04.1000000Z ##[group]Run actions/cache@v4',
             '10:00:04.1100000Z ##[endgroup]',
             '10:00:04.1200000Z Error: cache entry not found, the step goes on without it',
@@ -201,7 +201,7 @@ final class CiLogExcerptTest extends TestCase
 
     public function testACompositeStepAfterAStepThatEndedTheSecondBeforeKeepsTheFailureBeforeItsInnerEcho(): void
     {
-        $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:02Z', '10:00:03Z')], '10:00:04Z', '10:00:07Z', [
+        $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:02Z', '10:00:03Z')], ['10:00:04Z', '10:00:07Z'], [
             '10:00:04.1000000Z ##[group]Run ./composite-action',
             '10:00:04.1100000Z ##[endgroup]',
             '10:00:04.2000000Z Fatal error: boom',
@@ -214,7 +214,7 @@ final class CiLogExcerptTest extends TestCase
 
     public function testTooFewEchoesInTheStartSecondResetNothing(): void
     {
-        $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:04Z', '10:00:04Z')], '10:00:04Z', '10:00:07Z', [
+        $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:04Z', '10:00:04Z')], ['10:00:04Z', '10:00:07Z'], [
             '10:00:04.0500000Z Error: before the only echo',
             '10:00:04.1000000Z ##[group]Run vendor/bin/phpunit',
             '10:00:04.1100000Z ##[endgroup]',
@@ -225,7 +225,7 @@ final class CiLogExcerptTest extends TestCase
 
     public function testAStepBeforeThatEndedInAnEarlierSecondResetsNothing(): void
     {
-        $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:02Z', '10:00:03.9000000Z')], '10:00:04Z', '10:00:07Z', [
+        $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:02Z', '10:00:03.9000000Z')], ['10:00:04Z', '10:00:07Z'], [
             '10:00:04.0500000Z Error: in the step itself',
             '10:00:04.1000000Z ##[group]Run vendor/bin/phpunit',
             '10:00:04.1100000Z ##[endgroup]',
@@ -517,17 +517,18 @@ final class CiLogExcerptTest extends TestCase
      */
     private function excerpt(string $start, string $end, array $lines): ?FailedStepExcerpt
     {
-        return $this->excerptAfter([], $start, $end, $lines);
+        return $this->excerptAfter([], [$start, $end], $lines);
     }
 
     /**
      * @param list<array<string, mixed>> $before
+     * @param array{string, string}      $window
      * @param list<string>               $lines
      */
-    private function excerptAfter(array $before, string $start, string $end, array $lines): ?FailedStepExcerpt
+    private function excerptAfter(array $before, array $window, array $lines): ?FailedStepExcerpt
     {
         $log = array_map(self::moment(...), $lines);
 
-        return new CiLogExcerpt(new GitHubMoments())->of(['steps' => [...$before, self::step(count($before) + 1, 'failure', $start, $end)]], $log);
+        return new CiLogExcerpt(new GitHubMoments())->of(['steps' => [...$before, self::step(count($before) + 1, 'failure', ...$window)]], $log);
     }
 }
