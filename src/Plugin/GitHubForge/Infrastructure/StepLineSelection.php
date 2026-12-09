@@ -84,18 +84,21 @@ final class StepLineSelection
     private function excerptWith(string $text, string $visible): ?array
     {
         if (null === $this->excerpt) {
-            return !$this->inCommandEcho && $this->namesAFailure($visible) ? [$text] : null;
+            return $this->namesAFailure($visible) ? [$text] : null;
         }
 
         return count($this->excerpt) < self::MAX_LINES ? [...$this->excerpt, $text] : $this->excerpt;
     }
 
+    // An error marker counts inside a `Run ` group too, because only the runner writes it and a group the workflow opens with `Run ` in its title looks like an echo.
     private function namesAFailure(string $text): bool
     {
         if (str_starts_with($text, self::ERROR_MARKER)) {
             return true;
         }
 
-        return !str_starts_with($text, self::MARKER) && 1 === preg_match(self::FAILURE, (string) preg_replace(self::NONE_COUNTED, '', $text));
+        return !$this->inCommandEcho
+            && !str_starts_with($text, self::MARKER)
+            && 1 === preg_match(self::FAILURE, (string) preg_replace(self::NONE_COUNTED, '', $text));
     }
 }

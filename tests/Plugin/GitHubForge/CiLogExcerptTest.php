@@ -521,6 +521,21 @@ final class CiLogExcerptTest extends TestCase
         self::assertSame(['FAILED tests/test_sum.py::test_adds'], $excerpt?->lines);
     }
 
+    public function testAnErrorMarkerInAGroupTheWorkflowTitledRunNamesTheFailure(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            '10:00:04.1000000Z ##[group]Run make check',
+            '10:00:04.1010000Z make check',
+            '10:00:04.1020000Z ##[endgroup]',
+            '10:00:05.0000000Z ##[group]Run checks',
+            '10:00:05.1000000Z ##[error]Schema check failed: 2 tables differ',
+            '10:00:05.2000000Z ##[endgroup]',
+            '10:00:06.0000000Z ##[error]Process completed with exit code 1.',
+        ]);
+
+        self::assertSame(['##[error]Schema check failed: 2 tables differ', '##[endgroup]', '##[error]Process completed with exit code 1.'], $excerpt?->lines);
+    }
+
     public function testOutputTheStepGroupsItselfCanNameTheFailure(): void
     {
         $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
