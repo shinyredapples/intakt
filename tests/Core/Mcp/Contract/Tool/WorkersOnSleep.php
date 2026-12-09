@@ -6,8 +6,8 @@ namespace Intakt\Tests\Core\Mcp\Contract\Tool;
 
 use DateTimeImmutable;
 use DateTimeZone;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRoundHandler;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Override;
@@ -27,7 +27,7 @@ final readonly class WorkersOnSleep implements ClockInterface
         #[Autowire(service: 'intakt.test.mcp.reviewer_worker')]
         private ReviewWithReviewerHandler $reviewer,
         #[Autowire(service: 'intakt.test.mcp.judge_worker')]
-        private JudgeRoundHandler $judge,
+        private DecideRoundHandler $judge,
     ) {
         $this->clock = new MockClock('2026-11-01 12:00:00', 'UTC');
     }
@@ -59,7 +59,7 @@ final readonly class WorkersOnSleep implements ClockInterface
     {
         match (true) {
             $message instanceof ReviewWithReviewer => ($this->reviewer)($message),
-            $message instanceof JudgeRound => ($this->judge)($message),
+            $message instanceof DecideRound => ($this->judge)($message),
             default => null,
         };
     }

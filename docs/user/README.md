@@ -57,13 +57,13 @@ When Intakt builds a task, these inputs decide its tier, the first that applies 
 
 `intakt:build:tier <project> --change=<change>` shows the choice and its reason. After the same P1 on a third head, it chooses none: the task is handed over to the Maintainer (decision planned). No build lane passes the change yet ([details](../reference/user-manual.md#which-tier-a-build-starts-on)).
 
-`intakt.build.slots` sets the build slots. `intakt:lanes:fill <project>` queues fills; a worker gives free slots to urgent tasks, else to the project furthest behind its share, one per branch, no new task past its `heads_in_flight` limit. `intakt:lanes:release <project> <task> <reason>` frees a stuck slot. Planned: starting the build, then freeing the slot ([details](../reference/user-manual.md#running-a-build)).
+`intakt.build.slots` sets the build slots. `intakt:lanes:fill <project>` queues fills; a worker gives free slots to urgent tasks, else to the project furthest behind its share, one per branch, no new task past its `heads_in_flight` limit. `intakt:lanes:release <project> <task> <reason>` frees a stuck slot. Planned: starting builds, freeing slots ([details](../reference/user-manual.md#running-a-build)).
 
-`intakt:lanes:handed-over` lists or requeues heads whose CI never started ([details](../architecture/lanes.md#a-missed-ci-start)).
+`intakt:lanes:handed-over` lists handed-over heads (CI unstarted, cycles used), requeues one with cycles ([details](../architecture/lanes.md#a-missed-ci-start)).
 
 Before a build's pull request goes out, you can check its text yourself: `intakt:check:pull-request-text` takes the task and the pull request text, and says which Evidence items the text does not name and whether the body is too long; it records nothing. A build runs the same check before its push: a first miss stops the build before its push, with nothing pushed and the commits kept in the build folder, and a second in a row goes on to the reviewers. Planned: the build lane hands a first miss back to the Developer to redo only the text ([the command and an example](../reference/user-manual.md#the-check-before-a-push)).
 
-Intakt can start a change in a scratch copy to see that it boots. A change that takes too long to install or to start counts as a failed boot, not as a fault of Intakt, so when main boots, the change can be sent back. [Details](../reference/user-manual.md)
+Intakt can start a change in a container, away from your files, to see that it boots. A change too slow to install or start counts as a failed boot, so when main boots, it can be sent back. [Details](../reference/user-manual.md)
 
 The helper-order check does not recognize a call from a property hook, a `[$this, 'helper']` callable array or a `$this::helper()` call, so a private helper reached only that way is never reported ([the method-order rules](../reference/user-manual.md#when-bincheck-reports-the-order-of-methods)).
 

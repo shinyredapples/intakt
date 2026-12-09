@@ -26,8 +26,8 @@ use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRoundHandler;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
 use Intakt\Core\Review\UseCase\ReviewChange\ReviewChange;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundEndReasons;
 use Intakt\Core\Review\UseCase\ReviewChange\StoredRoundEndings;
@@ -37,8 +37,8 @@ use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewExit;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewReport;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Core\Git\TemporaryRepository;
-use Intakt\Tests\Core\Review\UseCase\JudgeRound\FailingJudge;
-use Intakt\Tests\Core\Review\UseCase\ReviewChange\JudgeCallingVendor;
+use Intakt\Tests\Core\Review\UseCase\DecideRound\FailingVerdictStep;
+use Intakt\Tests\Core\Review\UseCase\ReviewChange\VerdictStepCallingVendor;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
@@ -63,8 +63,8 @@ use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 #[CoversClass(StoredRoundEndings::class)]
 #[UsesClass(StatusReadModel::class)]
 #[UsesClass(LedgerReviewPages::class)]
-#[UsesClass(JudgeRound::class)]
-#[UsesClass(JudgeRoundHandler::class)]
+#[UsesClass(DecideRound::class)]
+#[UsesClass(DecideRoundHandler::class)]
 #[UsesClass(ReviewChange::class)]
 #[UsesClass(ReviewChangeCommand::class)]
 #[UsesClass(LocalChangeReview::class)]
@@ -148,7 +148,7 @@ final class JudgingFailedForGoodStatusTest extends KernelTestCase
         $panels = self::createStub(Panels::class);
         $panels->method('panelForChange')->willReturn($this->panel());
         $container->set(Panels::class, $panels);
-        $container->set(Vendor::class, new JudgeCallingVendor($this->panelAskingForChanges(), static fn (): never => throw new RuntimeException(self::FAILURE)));
+        $container->set(Vendor::class, new VerdictStepCallingVendor($this->panelAskingForChanges(), static fn (): never => throw new RuntimeException(self::FAILURE)));
         $kernel = self::$kernel;
         self::assertNotNull($kernel);
         $console = new Application($kernel);
@@ -166,7 +166,7 @@ final class JudgingFailedForGoodStatusTest extends KernelTestCase
             $repository->remove();
         }
 
-        self::assertLoggedError('critical', sprintf('Error thrown while handling message %s. Removing from transport after 2 retries. Error: "Handling "%s" failed: %s"', JudgeRound::class, JudgeRound::class, self::FAILURE));
+        self::assertLoggedError('critical', sprintf('Error thrown while handling message %s. Removing from transport after 2 retries. Error: "Handling "%s" failed: %s"', DecideRound::class, DecideRound::class, self::FAILURE));
 
         return $tester;
     }
@@ -209,18 +209,18 @@ final class JudgingFailedForGoodStatusTest extends KernelTestCase
         $judging = $this->judging($roundId);
         $failure = new RuntimeException(self::FAILURE);
         $message = $judging->getMessage();
-        self::assertInstanceOf(JudgeRound::class, $message);
+        self::assertInstanceOf(DecideRound::class, $message);
 
         try {
-            $this->fixture->judge(new FailingJudge($failure))($message);
+            $this->fixture->judge(new FailingVerdictStep($failure))($message);
         } catch (RuntimeException $thrown) {
             $failure = $thrown;
         }
 
         $received = $judging->with(new RedeliveryStamp(2), new ReceivedStamp('async'));
-        self::getContainer()->get('event_dispatcher')->dispatch(new WorkerMessageFailedEvent($received, 'async', new HandlerFailedException($received, [JudgeRoundHandler::class => $failure])));
+        self::getContainer()->get('event_dispatcher')->dispatch(new WorkerMessageFailedEvent($received, 'async', new HandlerFailedException($received, [DecideRoundHandler::class => $failure])));
 
-        self::assertLoggedError('critical', sprintf('Error thrown while handling message %s. Removing from transport after 2 retries. Error: "Handling "%s" failed: %s"', JudgeRound::class, JudgeRound::class, self::FAILURE));
+        self::assertLoggedError('critical', sprintf('Error thrown while handling message %s. Removing from transport after 2 retries. Error: "Handling "%s" failed: %s"', DecideRound::class, DecideRound::class, self::FAILURE));
         self::assertLoggedError('error', sprintf('The judging of round %s failed for good; the round stays unjudged and is published as not reviewed.', $roundId));
     }
 
@@ -229,7 +229,7 @@ final class JudgingFailedForGoodStatusTest extends KernelTestCase
         foreach ($this->transport('messenger.transport.async')->all() as $queued) {
             $message = $queued->getMessage();
 
-            if ($message instanceof JudgeRound && $roundId === $message->roundId) {
+            if ($message instanceof DecideRound && $roundId === $message->roundId) {
                 return $queued;
             }
         }

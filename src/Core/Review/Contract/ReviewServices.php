@@ -13,6 +13,8 @@ final readonly class ReviewServices
 
     public const string JOB_IMAGES = 'intakt.review.job_images';
 
+    public const string BOOT_IMAGE = 'intakt.review.boot_image';
+
     public const string SIZE_LIMITS = 'intakt.review.size_limits';
 
     public const string PROJECT_FILE = 'intakt.review.project_file';

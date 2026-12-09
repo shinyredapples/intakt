@@ -14,9 +14,9 @@ use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Kernel;
-use Intakt\Tests\Core\Review\UseCase\JudgeRound\ScriptedJudgement;
+use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
@@ -67,7 +67,7 @@ final class ActListJudgeNoteContractTest extends KernelTestCase
             $fixture->deliver($message, $vendor);
         }
         $judgement = new VerdictStepCall([new DecidedFinding('F1', Mark::Reject, null, 'The discount is applied in Checkout before the total is read.'), new DecidedFinding('F2', Mark::Act)]);
-        $fixture->judge(new ScriptedJudgement($judgement))(new JudgeRound($this->roundId));
+        $fixture->judge(new ScriptedDecision($judgement))(new DecideRound($this->roundId));
         $this->client = new McpServerClient($kernel);
         $this->client->initialize('2025-11-25');
     }

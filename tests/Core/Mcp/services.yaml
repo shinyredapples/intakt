@@ -13,7 +13,7 @@ services:
         autoconfigure: false
         arguments: { $vendor: '@Intakt\Tests\Core\Mcp\Contract\Tool\OneFindingVendor' }
     intakt.test.mcp.judge_worker:
-        class: Intakt\Core\Review\UseCase\JudgeRound\JudgeRoundHandler
+        class: Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler
         autoconfigure: false
         arguments: { $vendor: '@Intakt\Tests\Core\Mcp\Contract\Tool\OneFindingVendor' }
     intakt.test.mcp.review_change:

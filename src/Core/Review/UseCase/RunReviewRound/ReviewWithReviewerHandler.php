@@ -63,8 +63,9 @@ final readonly class ReviewWithReviewerHandler
     public function __invoke(ReviewWithReviewer $command): void
     {
         // Asked before the lease is taken, so a refused delivery touches only an interrupted reviewer's row and a reviewer another worker runs keeps running.
-        if (!$this->guard->decideRound()->admits()) {
-            $this->wait->waitFor($command);
+        $decision = $this->guard->decideRound();
+        if (!$decision->admits()) {
+            $this->wait->waitFor($command, $decision);
 
             return;
         }

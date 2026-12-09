@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Lanes\UseCase\AdmitToReviewLane;
 
 use DateTimeImmutable;
+use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\ReviewAdmission;
@@ -17,7 +18,7 @@ use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Lock\LockFactory;
 
-// Looks at the due heads before it asks for the lane lock, because a wait for CI holds no lock: see docs/design/05-architecture/08-merge.md.
+// Looks at the due heads before it asks for the lane lock, because a wait for CI holds no lock: see docs/design/05-architecture/08-merge.md. The admitted heads stay queued until ReviewLaneHeads::takeAdmitted() removes each in its round start's transaction, because the watcher defers a start or rolls it back and tries again on a later tick.
 final readonly class AdmitToReviewLane
 {
     public const string LANE_LOCK = 'lanes-review-lane';
@@ -28,13 +29,14 @@ final readonly class AdmitToReviewLane
         private LookAtQueuedHead $look,
         private ReviewLaneHeads $heads,
         private ReviewAdmission $admission,
+        private ReviewCycles $cycles,
         private LockFactory $locks,
         private ClockInterface $clock,
     ) {
     }
 
     /**
-     * @return list<ReviewLaneHead>
+     * @return list<AdmittedHead>
      */
     #[NoDiscard]
     public function __invoke(int $freeSlots): array
@@ -102,7 +104,7 @@ final readonly class AdmitToReviewLane
     }
 
     /**
-     * @return list<ReviewLaneHead>
+     * @return list<AdmittedHead>
      */
     private function chooseUnderTheLaneLock(ReviewLaneChoice $choice, DateTimeImmutable $later): array
     {
@@ -122,8 +124,8 @@ final readonly class AdmitToReviewLane
         }
 
         try {
-            // Checked again by id and by the CI each was chosen on, because a push that replaced it, a hand-over or a newer look may have come first; the backups fill the slots such a head leaves, and only the pending heads not chosen are postponed. The chosen heads stay queued, so a round start that is deferred or fails before it commits leaves them due for the next turn.
-            return $this->heads->chooseAllForReview($choice, $later);
+            // Checked again by id and by the CI each was chosen on, because a push that replaced it, a hand-over or a newer look may have come first; the backups fill the slots such a head leaves, and only the pending heads not chosen are postponed. The chosen heads stay queued, so a round start that is deferred or fails before it commits leaves them due for the next turn. A head whose review cycles ran out is handed over first and leaves its slot to the next candidate.
+            return $this->cycles->chooseWithCyclesLeft($choice, $this->clock->now(), $later);
         } finally {
             $lock->release();
         }

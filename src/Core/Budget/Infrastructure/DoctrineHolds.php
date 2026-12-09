@@ -13,12 +13,13 @@ use Intakt\Core\Budget\Contract\ReadingOutcome;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Domain\AccountCooldownRecord;
+use Intakt\Core\Budget\Domain\OwnerHoldRecord;
 use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Override;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 
-// Holds are appended, never shortened, and one is in effect while any row of it still lies ahead, so two workers placing one at once need no lock.
+// Holds are appended, never shortened, and one is in effect while any row of it still lies ahead, so two workers placing one at once need no lock; the owner's holds have their own table (`OwnerHolds`), because resume must end them early.
 #[AsAlias(Holds::class)]
 final readonly class DoctrineHolds implements Holds
 {
@@ -80,9 +81,13 @@ final readonly class DoctrineHolds implements Holds
     public function sharedInEffect(): array
     {
         $ahead = Criteria::create()->where(Criteria::expr()->gt('until', $this->clock->now()));
-        $inEffect = $this->entities->getRepository(SharedHoldRecord::class)->matching($ahead)
+        $placed = $this->entities->getRepository(SharedHoldRecord::class)->matching($ahead)
             ->map(static fn (SharedHoldRecord $record): SharedHold => $record->hold)
             ->toArray();
+        $byTheOwner = $this->entities->getRepository(OwnerHoldRecord::class)->matching($ahead)
+            ->map(static fn (OwnerHoldRecord $record): SharedHold => $record->hold)
+            ->toArray();
+        $inEffect = [...$placed, ...$byTheOwner];
 
         return array_values(array_filter(SharedHold::cases(), static fn (SharedHold $hold): bool => in_array($hold, $inEffect, true)));
     }
