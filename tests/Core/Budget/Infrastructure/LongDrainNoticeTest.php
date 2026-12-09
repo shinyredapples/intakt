@@ -122,6 +122,43 @@ final class LongDrainNoticeTest extends KernelTestCase
         self::assertSame([['2026-11-02 09:00:00', '2026-11-02 15:00:00', '2026-11-02 11:00:00']], $this->drainsIn($this->notices()->stillRunningOldestFirst()));
     }
 
+    public function testANoticeStaysWhenTheOldestDrainEndsWhileANewerOneItOverlappedHoldsOn(): void
+    {
+        $this->drainFor('owner', '+3 hours');
+        $this->clock->sleep(7500);
+        $this->drainFor('placed', '+4 hours');
+        self::assertSame([['2026-11-02 08:00:00', '2026-11-02 14:05:00', '2026-11-02 10:00:00']], $this->drainsIn($this->notices()->stillRunningOldestFirst()));
+
+        $this->clock->sleep(3300);
+
+        self::assertSame([['2026-11-02 08:00:00', '2026-11-02 14:05:00', '2026-11-02 10:00:00']], $this->drainsIn($this->notices()->stillRunningOldestFirst()));
+    }
+
+    public function testADrainAgesFromTheStartOfAChainOfOverlappingDrainsThatAllEndedButTheLast(): void
+    {
+        $this->drainFor('placed', '+1 hour');
+        $this->clock->sleep(1800);
+        $this->drainFor('owner', '+1 hour');
+        $this->clock->sleep(1800);
+        $this->drainFor('placed', '+3 hours');
+
+        $this->clock->sleep(3600 + 1);
+
+        self::assertSame([['2026-11-02 08:00:00', '2026-11-02 12:00:00', '2026-11-02 10:00:00']], $this->drainsIn($this->notices()->stillRunningOldestFirst()));
+    }
+
+    public function testADrainPlacedWithinASecondIsNoNoticeAtExactlyTwoHoursAfterIt(): void
+    {
+        $this->clock = new MockClock('2026-11-02 08:00:00.600000 UTC');
+        $this->drainFor('placed', '+6 hours');
+
+        $this->clock->sleep(2 * 3600);
+        $atTwoHours = $this->notices()->stillRunningOldestFirst();
+        $this->clock->sleep(0.4);
+
+        self::assertSame([[], [['2026-11-02 08:00:00', '2026-11-02 14:00:00', '2026-11-02 10:00:00']]], [$atTwoHours, $this->drainsIn($this->notices()->stillRunningOldestFirst())]);
+    }
+
     public function testALongPauseIsNoOwnerNotice(): void
     {
         $this->ownerHolds()->place(SharedHold::Pause, $this->clock->now()->modify('+6 hours'));

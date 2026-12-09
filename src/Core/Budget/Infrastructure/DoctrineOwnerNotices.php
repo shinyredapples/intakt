@@ -148,12 +148,32 @@ final readonly class DoctrineOwnerNotices implements OwnerNotices
             return null;
         }
 
-        $placedAt = $connection->convertToPHPValue($row['placed_at'], self::AT);
-        $until = $connection->convertToPHPValue($row['until'], self::AT);
-        assert($placedAt instanceof DateTimeImmutable && $until instanceof DateTimeImmutable);
+        $placedAt = $this->unbrokenStartFrom($this->momentOf($row['placed_at']));
         $noticedAt = $placedAt->modify(self::LONG_DRAIN);
+        // The stored start keeps whole seconds, so the clock is cut to them too; otherwise a drain would count as older than two hours up to a second early.
+        $nowToTheSecond = $now->setTime((int) $now->format('G'), (int) $now->format('i'), (int) $now->format('s'));
 
-        return $noticedAt < $now ? new DrainNotice($placedAt, $until, $noticedAt) : null;
+        return $noticedAt < $nowToTheSecond ? new DrainNotice($placedAt, $this->momentOf($row['until']), $noticedAt) : null;
+    }
+
+    // A drain that ended after a later one began left no moment without a drain, so the queue has waited since the earlier start; each step goes strictly back in time, so it ends. A drain ending at the very moment another starts does not join them.
+    private function unbrokenStartFrom(DateTimeImmutable $start): DateTimeImmutable
+    {
+        $overlapping = 'SELECT placed_at FROM %s WHERE hold = :drain AND placed_at < :start AND until > :start';
+        $statement = sprintf('SELECT MIN(placed_at) FROM ('.$overlapping.' UNION ALL '.$overlapping.') drains', $this->tableOf(SharedHoldRecord::class), $this->tableOf(OwnerHoldRecord::class));
+        while (is_string($earlier = $this->entities->getConnection()->fetchOne($statement, ['drain' => SharedHold::Drain->value, 'start' => $start], ['drain' => ParameterType::STRING, 'start' => self::AT]))) {
+            $start = $this->momentOf($earlier);
+        }
+
+        return $start;
+    }
+
+    private function momentOf(mixed $column): DateTimeImmutable
+    {
+        $moment = $this->entities->getConnection()->convertToPHPValue($column, self::AT);
+        assert($moment instanceof DateTimeImmutable);
+
+        return $moment;
     }
 
     /**
