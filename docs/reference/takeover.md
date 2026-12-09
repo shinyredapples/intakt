@@ -8,7 +8,7 @@ Until the takeover, two sets of GitHub Apps run side by side: the earlier loop's
 
 All of these must hold. If one does not, stop here.
 
-- **Intakt builds tasks on its own.** Intakt takes its tasks from GitHub issues and runs builds in its build lane. The build lane now starts the build of a task once the task claims a build slot, but freeing the slot when the build ends is planned (see the [user guide](user-manual.md#running-a-build)), so a slot serves one build. So this runbook cannot be run on the current code yet.
+- **Intakt builds tasks on its own.** Intakt takes its tasks from GitHub issues and runs builds in its build lane. The build lane now starts the build of a fresh task (one without an open pull request) once it claims a build slot, but freeing the slot when the build ends is planned (see the [user guide](user-manual.md#running-a-build)), so a slot serves one build. So this runbook cannot be run on the current code yet.
 - **The labeled share ran.** Intakt has built the tasks carrying its own eligibility label end to end, and the weekly report compared its outcomes with the loop's (plan task T72).
 - **Every parity item names an Intakt test.** Each line of [Parity for the takeover](../architecture/parity.md) is checked and names an Intakt test that exists and passes (plan task T73).
 - **The owner gave the go.** Each stage of the switch starts with the owner's go.

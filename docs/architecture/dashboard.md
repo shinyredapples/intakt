@@ -196,7 +196,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The line names only what runs, never what waits on the owner: the Needs you card counts the owner notices and the handed-over tasks, which a pushed line cannot see, so the line leaves them to the card (#3386). With no card and no build task at all (a fresh install) it says "Nothing is running yet. Start the first review."
 
-  Otherwise it names the running changes, one per project and change however many reviewers run on it (compared as exact strings, so `1` and `01` are two changes; a round from before the ledger named its change is one place of its own, named "round <id> of <project>" as on its board card), as the Code reviewers' (only reviewers are lanes until T56): "The Code reviewers are reviewing change 3 of sample."
+  Otherwise it names the running changes, one per project and change however many reviewers run on it (compared as exact strings, so `1` and `01` are two changes; a round from before the ledger named its change is one place of its own, named "round <id> of <project>" as on its board card), as the Code reviewers': "The Code reviewers are reviewing change 3 of sample."
 
   Two changes are joined by "and", and past two it names the first two in the order of `activeRounds()` and the rest counted ("change 1 of sample, change 2 of sample and 4 more changes"); with no open round it says "A build is running." or "N builds are running." while that many build tasks are in flight (counted, never named; #2732), and "Nothing is running." otherwise.
 
