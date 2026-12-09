@@ -53,9 +53,35 @@ final class GatesCacheWorkflowTest extends TestCase
     {
         $save = $this->step('Save the gates cache');
 
-        self::assertSame("\${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true' }}", $save['if'] ?? null);
+        self::assertStringEndsWith("&& ((github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}", $save['if'] ?? '');
         self::assertStringStartsWith('actions/cache/save@', $save['uses'] ?? '');
         self::assertSame('${{ steps.gates-cache-name.outputs.name }}', $save['with']['key'] ?? null);
+    }
+
+    // Because each analyser's cache folder is named after its own code, config and lock (#4656), what a failed run finished stays valid.
+    public function testARunOnMainSavesTheGatesCacheAlsoWhenTheGatesFailedOrTimedOutButNotWhenCancelled(): void
+    {
+        self::assertSame(
+            "\${{ !cancelled() && (steps.gates.outcome == 'success' || steps.gates.outcome == 'failure') && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}",
+            $this->step('Save the gates cache')['if'] ?? null,
+        );
+    }
+
+    // Because a step timeout ends the step as failed with time left in the job's 20 minutes, the save step after it still runs.
+    public function testTheGatesStepStopsAfter15MinutesOnMainsNightlyAndManualRunsAnd20Otherwise(): void
+    {
+        $gates = $this->step('Run the gates');
+
+        self::assertSame('gates', $gates['id'] ?? null);
+        self::assertSame("\${{ needs.ref.outputs.main == 'true' && 15 || 20 }}", $gates['timeout-minutes'] ?? null);
+    }
+
+    public function testTheCheckJobKeepsItsTwentyMinuteLimit(): void
+    {
+        /** @var array{jobs: array{check: array{timeout-minutes?: int}}} $workflow */
+        $workflow = Yaml::parseFile(self::WORKFLOW);
+
+        self::assertSame(20, $workflow['jobs']['check']['timeout-minutes'] ?? null);
     }
 
     public function testTheGatesContainerGetsTheRestoredDirectoryAsItsCache(): void
@@ -74,11 +100,11 @@ final class GatesCacheWorkflowTest extends TestCase
     }
 
     /**
-     * @return array{uses?: string, if?: string, run?: string, with?: array<string, string>, env?: array<string, string>}
+     * @return array{id?: string, uses?: string, if?: string, run?: string, timeout-minutes?: string, with?: array<string, string>, env?: array<string, string>}
      */
     private function step(string $name): array
     {
-        /** @var array{jobs: array{check: array{steps: list<array{name?: string, uses?: string, if?: string, run?: string, with?: array<string, string>, env?: array<string, string>}>}}} $workflow */
+        /** @var array{jobs: array{check: array{steps: list<array{name?: string, id?: string, uses?: string, if?: string, run?: string, timeout-minutes?: string, with?: array<string, string>, env?: array<string, string>}>}}} $workflow */
         $workflow = Yaml::parseFile(self::WORKFLOW);
         $step = array_find($workflow['jobs']['check']['steps'], static fn (array $step): bool => $name === ($step['name'] ?? null));
         self::assertIsArray($step, 'The check job of ci.yml has no step named '.$name.'.');
