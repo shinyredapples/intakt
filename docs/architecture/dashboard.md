@@ -343,9 +343,9 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The notices are read through the Budget contract `Budget\Contract\OwnerNotices::waitingAndEndedOnTheDayOf()` (its `waitingOldestFirst`, by `Infrastructure/WaitingPageReading`, see the panels below) as `Budget\Contract\OutageNotice` (account, last reading, noticed at) or `Budget\Contract\DrainNotice` (placed at, until, noticed at; see [Measured use](measured-use.md) for which notices are in force), never from the Budget tables.
 
-  `Domain/WaitingItem::ofLongDrain()` (issue #4632) turns a drain notice into a Maintainer item for all projects with the lead "A drain has held new work since <placed at> UTC, more than two hours". It waits since the drain became a notice, two hours after its start.
+  `Domain/WaitingItem::ofLongDrain()` (issue #4632) turns a drain notice into a Maintainer item for all projects with the lead "A drain has held new builds since <placed at> UTC, more than two hours". It waits since the drain became a notice, two hours after its start.
 
-  Its consequence says that nothing new starts and nothing merges until the drain's end (UTC) and that the owner should check whether the update it was placed for has stalled. Its action is the general board link "See the queue on the board" (`/?board=1`) with "Shows the build queue, which waits while the drain lasts. This card leaves when the drain ends."
+  Its consequence says that no free build slot takes a task until the drain's end (UTC), that running builds finish and review rounds and queued reviewers go on (the review lane reads no drain, see [Lanes](lanes.md#pause-and-drain-in-the-fill)), and that the owner should check whether the update stalled. Its action is the general board link "See the queue on the board" (`/?board=1`) with "Shows the build queue, which waits while the drain lasts. This card leaves when the drain ends."
 
   `Domain/WaitingItem::ofOutage()` turns a notice into the item's one shape: the lead ("No usage of account ... has been read since ... UTC"), the consequence (below), the time it waits since (`waitingFor()`, whole units rounded down), the character (`Character::Maintainer`), and one link with its label and an outcome line.
 

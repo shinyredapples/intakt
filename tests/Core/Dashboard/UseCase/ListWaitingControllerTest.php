@@ -76,10 +76,10 @@ final class ListWaitingControllerTest extends DashboardPageTestCase
 
         $item = $page->filter('.wait-item');
         self::assertCount(1, $item);
-        self::assertSame('A drain has held new work since 2026-11-02 08:00 UTC, more than two hours', $item->filter('h2.wait-lead')->text());
+        self::assertSame('A drain has held new builds since 2026-11-02 08:00 UTC, more than two hours', $item->filter('h2.wait-lead')->text());
         self::assertSame('Maintainer', $item->filter('.meta span')->first()->text());
         self::assertStringContainsString('All projects', $item->filter('.meta')->text());
-        self::assertStringContainsString('Nothing new starts and nothing merges until the drain ends at 2026-11-02 14:00 UTC', $item->filter('.conseq')->text());
+        self::assertStringContainsString('No free build slot takes a task until the drain ends at 2026-11-02 14:00 UTC; builds already running finish, and review rounds and queued reviewers go on.', $item->filter('.conseq')->text());
         self::assertSame(['See the queue on the board', '/?board=1'], [$item->filter('a.wait-act.primary b')->text(), $item->filter('a.wait-act.primary')->attr('href')]);
         self::assertSame('Shows the build queue, which waits while the drain lasts. This card leaves when the drain ends.', $item->filter('a.wait-act.primary small')->text());
         self::assertSame('1', $page->filter('.rail a.nav[data-k="waiting"] .count')->text());

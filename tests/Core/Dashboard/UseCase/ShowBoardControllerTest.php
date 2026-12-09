@@ -99,6 +99,7 @@ use Symfony\Component\HttpFoundation\Response;
 #[UsesClass(EndpointDown::class)]
 #[UsesClass(ForgeConnectionVerdict::class)]
 #[UsesClass(RememberedForgeVerdict::class)]
+#[UsesClass(DrainNotice::class)]
 final class ShowBoardControllerTest extends DashboardPageTestCase
 {
     use RemovedTeamNames;

@@ -62,8 +62,8 @@ final readonly class WaitingItem
     public static function ofLongDrain(DrainNotice $notice): self
     {
         return new self(
-            'A drain has held new work since '.$notice->placedAt->format('Y-m-d H:i').' UTC, more than two hours',
-            'Nothing new starts and nothing merges until the drain ends at '.$notice->until->format('Y-m-d H:i').' UTC. A drain is meant to let work finish before an update, so check whether the update it was placed for has stalled.',
+            'A drain has held new builds since '.$notice->placedAt->format('Y-m-d H:i').' UTC, more than two hours',
+            'No free build slot takes a task until the drain ends at '.$notice->until->format('Y-m-d H:i').' UTC; builds already running finish, and review rounds and queued reviewers go on. A drain is meant to let work finish before an update, so check whether the update it was placed for has stalled.',
             $notice->noticedAt,
             'See the queue on the board',
             null,

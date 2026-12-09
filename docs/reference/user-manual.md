@@ -148,11 +148,11 @@ The button opens the public status page of the account's provider (Anthropic's f
 
 Both outage buttons add that the card leaves when readings return, because readings usually return by themselves.
 
-A drain is meant for the minutes an update takes, so one that has held new work for more than two hours (counted from its earliest start among the drains in effect) gets a Maintainer card for all projects:
+A drain is meant for the minutes an update takes, so one that has held new builds for more than two hours gets a Maintainer card for all projects. Its start is the earliest of the drains in effect, or of an earlier drain that was still in effect when one of them began.
 
-- A first line with the drain's start ("A drain has held new work since 2026-11-02 08:00 UTC, more than two hours").
+- A first line with the drain's start ("A drain has held new builds since 2026-11-02 08:00 UTC, more than two hours").
 - "All projects" and how long it has waited, counted from two hours after the drain's start.
-- What happens meanwhile: nothing new starts and nothing merges until the drain ends (its UTC end is named), so check whether the update it was placed for has stalled.
+- What is held: no free build slot takes a task until the drain ends (its UTC end is named). Running builds finish, and review rounds and queued reviewers go on. Check whether the update it was placed for has stalled.
 - The button "See the queue on the board", which says that the build queue waits while the drain lasts and that the card leaves when the drain ends.
 
 The card appears on the next load of a page once the drain is more than two hours old (at exactly two hours it does not), and leaves on the first load after the drain ends. It is never listed under You handled today. Nothing places a drain yet ([Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)), so the card waits for the drain control.
