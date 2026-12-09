@@ -194,7 +194,9 @@ final class GitHubWorkSourceTest extends KernelTestCase
         $this->reads->lists([Issues::task(7), Issues::task(8, ['intakt'], ['body' => 'Waits for #7']), Issues::task(9, [])]);
         $source = $this->source();
 
-        self::assertSame([true, true, false], [$source->stillLists('alpha', 7), $source->stillLists('alpha', 8), $source->stillLists('alpha', 9)]);
+        // The update time of the listed revision, so the build reads no later one.
+        $listed = new DateTimeImmutable('2026-11-10T10:00:00Z');
+        self::assertEquals([$listed, $listed, false], [$source->stillLists('alpha', 7), $source->stillLists('alpha', 8), $source->stillLists('alpha', 9)]);
 
         $this->historyFailure = new ForgeReadFailed('GitHub answered 502 to a read of the history.');
         $this->reads->lists([Issues::task(10)]);
@@ -207,7 +209,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
     {
         $this->reads->lists([Issues::task(5, ['intakt'], ['author' => 'bea'])]);
         $source = $this->source();
-        self::assertTrue($source->stillLists('alpha', 5));
+        self::assertInstanceOf(DateTimeImmutable::class, $source->stillLists('alpha', 5));
         $this->writers = ['bea'];
         $this->reads->listsUnchanged();
 
@@ -218,7 +220,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
     {
         $this->reads->lists([Issues::task(5)]);
         $source = $this->source();
-        self::assertTrue($source->stillLists('alpha', 5));
+        self::assertInstanceOf(DateTimeImmutable::class, $source->stillLists('alpha', 5));
         $this->appliersOf = [5 => ['intakt' => 'triager']];
         $this->reads->listsUnchanged();
         self::assertNull($source->stillLists('alpha', 5));

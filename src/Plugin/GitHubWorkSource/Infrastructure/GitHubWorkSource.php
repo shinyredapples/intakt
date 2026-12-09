@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubWorkSource\Infrastructure;
 
 use Closure;
+use DateTimeImmutable;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Contract\BranchPullRequest;
@@ -139,7 +140,7 @@ final readonly class GitHubWorkSource implements WorkSource
     }
 
     // The pick's own write-access check too, because a task whose author or last editor lost write access since it was listed is not picked either. A check that could not answer is a short listing.
-    public function stillLists(string $project, int $number): ?bool
+    public function stillLists(string $project, int $number): DateTimeImmutable|false|null
     {
         $plan = $this->listing->planOf($project);
         if (!$plan instanceof IntakePlan) {
@@ -152,7 +153,7 @@ final readonly class GitHubWorkSource implements WorkSource
         }
 
         try {
-            return $this->steering->isStillSteered($project, $issue);
+            return $this->steering->steeredRevisionOf($project, $issue);
         } catch (ItemNotAsPlanned $changed) {
             // Forgotten as the pick does, because the stored vouching would otherwise answer every retry with the same planned item.
             $this->logger->warning('Task #{number} of project {project} is not the item it was planned with, so its queued build waits and the next listing reads it again: {reason}', ['number' => $number, 'project' => $project, 'reason' => $changed->getMessage(), 'exception' => $changed]);

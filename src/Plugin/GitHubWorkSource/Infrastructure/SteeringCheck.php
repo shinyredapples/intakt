@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubWorkSource\Infrastructure;
 
 use Closure;
+use DateTimeImmutable;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
 use Intakt\Plugin\GitHubForge\Contract\SteeringAccounts;
 use Intakt\Plugin\GitHubWorkSource\Domain\IssueReferences;
@@ -20,6 +21,12 @@ final readonly class SteeringCheck
         private SteeringAccounts $accounts,
         private IssueReferences $references,
     ) {
+    }
+
+    // The listed update time while it still steers, so a queued build reads no later revision.
+    public function steeredRevisionOf(string $project, QueuedIssue $issue): DateTimeImmutable|false
+    {
+        return $this->isStillSteered($project, $issue) ? $issue->updatedAt() : false;
     }
 
     // Asked again before each pick, because access may have been withdrawn since the item was vouched. The history must still be of the planned item, because an edit in the second of the listing keeps the update time and may add a wait or change a label the plan does not hold. Its labels are vouched again too, because a label removed and applied again in that second by an account without write access leaves the label set as planned.

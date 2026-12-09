@@ -596,7 +596,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $claimedAt = $this->builds->messages[0]->claimedAt;
         $claims = $this->heldClaims(true);
 
-        self::assertSame(ClaimStanding::Held, $claims->standingOf(new SlotClaim('demo', 7, 2, $claimedAt)));
+        self::assertEquals($this->vouched(), $claims->standingOf(new SlotClaim('demo', 7, 2, $claimedAt)));
         self::assertSame(ClaimStanding::Released, $claims->standingOf(new SlotClaim('demo', 7, 1, $claimedAt)));
         self::assertSame(ClaimStanding::Released, $claims->standingOf(new SlotClaim('other', 7, 2, $claimedAt)));
 
@@ -618,7 +618,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $claims = $this->heldClaims(true);
 
         self::assertSame(ClaimStanding::Released, $claims->standingOf(new SlotClaim('demo', 7, 2, $first)));
-        self::assertSame(ClaimStanding::Held, $claims->standingOf(new SlotClaim('demo', 7, 2, $again)));
+        self::assertEquals($this->vouched(), $claims->standingOf(new SlotClaim('demo', 7, 2, $again)));
     }
 
     // No release is queued, because giving the slot of an ineligible task back is #4689; the slot stays held like the slot of a build that ended.
@@ -635,10 +635,10 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     {
         $this->fill(2, [7]);
         $source = self::createStub(WorkSource::class);
-        $source->method('stillLists')->willReturnCallback(function (): bool {
+        $source->method('stillLists')->willReturnCallback(function (): DateTimeImmutable {
             self::assertTrue($this->slots()->release(2, 'demo', 7));
 
-            return true;
+            return $this->vouched();
         });
 
         self::assertSame(ClaimStanding::Released, new SlotHeldClaims($this->slots(), $source)->standingOf(new SlotClaim('demo', 7, 2, $this->builds->messages[0]->claimedAt)));
@@ -824,9 +824,14 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     private function heldClaims(?bool $listed): SlotHeldClaims
     {
         $source = self::createStub(WorkSource::class);
-        $source->method('stillLists')->willReturn($listed);
+        $source->method('stillLists')->willReturn(true === $listed ? $this->vouched() : $listed);
 
         return new SlotHeldClaims($this->slots(), $source);
+    }
+
+    private function vouched(): DateTimeImmutable
+    {
+        return new DateTimeImmutable('2026-11-10T10:00:00Z');
     }
 
     private function fillFrom(int $slot, WorkSource $source): void

@@ -45,6 +45,7 @@ use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
 use Intakt\Core\Build\UseCase\BuildTask\FinishedClaims;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackCheck;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
+use Intakt\Core\Build\UseCase\BuildTask\IssueRevisionChanged;
 use Intakt\Core\Build\UseCase\BuildTask\OpenPullRequestOfTask;
 use Intakt\Core\Build\UseCase\BuildTask\ParkedTasks;
 use Intakt\Core\Build\UseCase\BuildTask\PrePushCheck;
@@ -132,6 +133,7 @@ use Symfony\Component\Messenger\Exception\UnrecoverableExceptionInterface;
 #[CoversClass(ClaimedBuildStillRunning::class)]
 #[CoversClass(FinishedClaims::class)]
 #[CoversClass(ClaimedTaskListingShort::class)]
+#[CoversClass(IssueRevisionChanged::class)]
 #[UsesClass(NewestBuildStep::class)]
 #[UsesClass(BuildClaimedTask::class)]
 #[UsesClass(BuildTask::class)]
@@ -220,9 +222,9 @@ final class BuildClaimedTaskHandlerTest extends TestCase
 
     private LockFactory $locks;
 
-    // In turn, the last one repeated, because the handler asks before the setup and again under the lock.
-    /** @var list<ClaimStanding> */
-    private array $standings = [ClaimStanding::Held];
+    // In turn, the last one repeated, because the handler asks before the setup and again under the lock; null is held at the revision Issues::task() reads.
+    /** @var list<ClaimStanding|DateTimeImmutable|null> */
+    private array $standings = [null];
 
     private Connection $finishedClaims;
 
@@ -307,6 +309,59 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertContains('warning', array_column($this->log->cleanLogs(), 0));
     }
 
+    // Forced order, because only a removal that starts after the last step shows the mark is written first (GPT's FinishedBeforeCleanupTest probe on PR 4578).
+    public function testTheFinishedMarkIsWrittenBeforeTheCloneIsRemoved(): void
+    {
+        $this->files = new class($this->finishedClaims) extends Filesystem {
+            public mixed $marksAtRemoval = null;
+
+            public function __construct(
+                private readonly Connection $db,
+            ) {
+            }
+
+            /**
+             * @param iterable<mixed>|string $files
+             */
+            #[Override]
+            public function remove(string|iterable $files): void
+            {
+                $this->marksAtRemoval = $this->db->fetchOne('SELECT COUNT(*) FROM '.FinishedBuildClaim::TABLE);
+            }
+        };
+        $files = $this->files;
+        $ledger = new InMemoryLedger();
+
+        $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 1, $this->claimedAt()));
+
+        self::assertContains('pull_request', array_column($ledger->payloads(), 'step'));
+        self::assertEquals(1, $files->marksAtRemoval);
+    }
+
+    // Forced order, because only an issue that changed after its claim check shows the build takes no other revision (GPT's ClaimedRevisionRaceTest probe on PR 4578).
+    public function testAnIssueChangedAfterItsClaimCheckIsNotBuiltAndComesBack(): void
+    {
+        $this->standings = [new DateTimeImmutable('2026-11-09T10:00:00Z')];
+        $claimed = new BuildClaimedTask('alpha', 7, 1, $this->claimedAt());
+        $ledger = new InMemoryLedger();
+        $handler = $this->handler($ledger);
+
+        try {
+            $handler($claimed);
+            self::fail('A revision nobody vouched for was built.');
+        } catch (IssueRevisionChanged $comesBack) {
+            self::assertInstanceOf(RecoverableExceptionInterface::class, $comesBack);
+        }
+
+        self::assertSame([], $ledger->payloads());
+        self::assertFalse(new FinishedClaims($this->finishedClaims, new MockClock())->finished($claimed));
+
+        // The retry's check vouches for the new revision, so it is built.
+        $this->standings = [null];
+        $handler($claimed);
+        self::assertContains('build_job', array_column($ledger->payloads(), 'step'));
+    }
+
     public function testTheCloneFolderIsRemovedWhenAStepStopsTheRun(): void
     {
         // Three steps recorded (task, mirror, clone), so the clone exists when the fourth is refused.
@@ -389,7 +444,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
     // Forced order, because only a release after the first check, while the request is set up, shows the check under the lock (GPT's check_claim_race.php probe on PR 4578).
     public function testAClaimReleasedWhileItsBuildIsSetUpBuildsNothing(): void
     {
-        $this->standings = [ClaimStanding::Held, ClaimStanding::Released];
+        $this->standings = [null, ClaimStanding::Released];
         $ledger = new InMemoryLedger();
 
         $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 1, $this->claimedAt()));
@@ -559,7 +614,11 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $repositories->method('nameOf')->willReturn($this->configuredRepository);
 
         $claims = self::createStub(HeldClaims::class);
-        $claims->method('standingOf')->willReturnCallback(fn (): ClaimStanding => 1 < count($this->standings) ? array_shift($this->standings) : $this->standings[0]);
+        $claims->method('standingOf')->willReturnCallback(function (): ClaimStanding|DateTimeImmutable {
+            $standing = 1 < count($this->standings) ? array_shift($this->standings) : $this->standings[0];
+
+            return $standing ?? new DateTimeImmutable('2026-11-10T10:00:00Z');
+        });
 
         return new BuildClaimedTaskHandler($this->buildTask($ledger, $repositories), $repositories, $this->images, $this->folder.'/builds', $this->locks, $this->log, $claims, new FinishedClaims($this->finishedClaims, new MockClock()), new NewestBuildStep($ledger), $this->files);
     }

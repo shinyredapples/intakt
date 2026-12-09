@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Core\Lanes\Contract\ClaimStanding;
 use Intakt\Core\Lanes\Contract\HeldClaims;
 use Intakt\Core\Lanes\Contract\SlotClaim;
@@ -22,7 +23,7 @@ final readonly class SlotHeldClaims implements HeldClaims
 
     // The slot first, because a released claim needs no forge read, and again after the read, because a release during it would otherwise still answer Held.
     #[Override]
-    public function standingOf(SlotClaim $claim): ClaimStanding
+    public function standingOf(SlotClaim $claim): ClaimStanding|DateTimeImmutable
     {
         if (!$this->slots->holdsClaim($claim)) {
             return ClaimStanding::Released;
@@ -33,10 +34,10 @@ final readonly class SlotHeldClaims implements HeldClaims
             return ClaimStanding::Unread;
         }
 
-        if (!$listed) {
+        if (false === $listed) {
             return ClaimStanding::NoLongerEligible;
         }
 
-        return $this->slots->holdsClaim($claim) ? ClaimStanding::Held : ClaimStanding::Released;
+        return $this->slots->holdsClaim($claim) ? $listed : ClaimStanding::Released;
     }
 }

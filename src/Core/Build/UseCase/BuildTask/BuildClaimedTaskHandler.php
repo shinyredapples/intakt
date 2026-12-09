@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
+use DateTimeImmutable;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
@@ -47,11 +48,10 @@ final readonly class BuildClaimedTaskHandler
     // The queue hands a message out again once it was out longer than the transport's redeliver_timeout, which a long build can pass, and acknowledging that copy would delete the row the running worker needs if it dies. So the task's lock is held for the whole run, and a copy that finds it held comes back later (ClaimedBuildStillRunning). A run that ended is marked before the lock is freed, so a copy handed out after it builds nothing; a worker that died marks nothing, so the copy then builds the task once. The claim is checked again under the lock, right before the build, so a release or a removed label during the setup stops it. The outcome is not read here, because every step it names is already in the ledger.
     public function __invoke(BuildClaimedTask $claimed): void
     {
-        if (!$this->stillToBuild($claimed)) {
+        if (!$this->stillToBuild($claimed) instanceof DateTimeImmutable) {
             return;
         }
 
-        $request = $this->requestFor($claimed);
         $lock = $this->locks->createLock(
             self::runLockKeyOf($claimed),
             ttl: null,
@@ -63,11 +63,12 @@ final readonly class BuildClaimedTaskHandler
         }
 
         try {
-            if (!$this->stillToBuild($claimed)) {
+            $revision = $this->stillToBuild($claimed);
+            if (!$revision instanceof DateTimeImmutable) {
                 return;
             }
 
-            $this->run($claimed, $request);
+            $this->run($claimed, $this->requestFor($claimed, $revision));
         } finally {
             $lock->release();
         }
@@ -79,18 +80,18 @@ final readonly class BuildClaimedTaskHandler
         return 'build-claimed-task-'.hash('sha256', strlen($claimed->project).':'.$claimed->project.':'.$claimed->issue);
     }
 
-    // A claim whose build already ran, one released while its message waited, or one of a task the work source no longer lists builds nothing: a second run of the same claim would build the task twice, the slot may hold another claim by now, and a task that lost its label is not to be built. Impure, because it is asked again under the lock, when any of the three may have changed.
+    // A claim whose build already ran, one released while its message waited, or one of a task the work source no longer lists builds nothing: a second run of the same claim would build the task twice, the slot may hold another claim by now, and a task that lost its label is not to be built. The update time of the issue revision the check vouched for, which alone may be built. Impure, because it is asked again under the lock, when any of the three may have changed.
     /**
      * @phpstan-impure
      */
-    private function stillToBuild(BuildClaimedTask $claimed): bool
+    private function stillToBuild(BuildClaimedTask $claimed): ?DateTimeImmutable
     {
         $context = ['issue' => $claimed->issue, 'project' => $claimed->project, 'slot' => $claimed->slot];
 
         if ($this->finished->finished($claimed)) {
             $this->logger->info('The build of issue {issue} of project "{project}" in slot {slot} already ran for this claim, so this copy of its message builds nothing.', $context);
 
-            return false;
+            return null;
         }
 
         $standing = $this->claims->standingOf(new SlotClaim($claimed->project, $claimed->issue, $claimed->slot, $claimed->claimedAt));
@@ -106,10 +107,10 @@ final readonly class BuildClaimedTaskHandler
             $this->logger->info('Issue {issue} of project "{project}" is no longer eligible (not listed, or its author or last editor lost write access), so its build is not started; slot {slot} stays held.', $context);
         }
 
-        return ClaimStanding::Held === $standing;
+        return $standing instanceof DateTimeImmutable ? $standing : null;
     }
 
-    private function requestFor(BuildClaimedTask $claimed): BuildTaskRequest
+    private function requestFor(BuildClaimedTask $claimed, DateTimeImmutable $revision): BuildTaskRequest
     {
         $repository = $this->repositories->nameOf($claimed->project) ?? throw ClaimedTaskNotBuilt::withoutRepository($claimed);
         $image = $this->images[$claimed->project] ?? throw ClaimedTaskNotBuilt::withoutImage($claimed);
@@ -121,6 +122,7 @@ final readonly class BuildClaimedTaskHandler
             $claimed->branch(),
             $this->cloneFolderFor($claimed),
             $image,
+            revision: $revision,
         );
     }
 
@@ -130,7 +132,7 @@ final readonly class BuildClaimedTaskHandler
         return sprintf('%s/slot-%d-issue-%d-%s', $this->clones, $claimed->slot, $claimed->issue, bin2hex(random_bytes(6)));
     }
 
-    // Marked when the build returned, or stopped or failed after it recorded a step, because the queue never retries a build: a run that stopped stays stopped until the lane claims the task again. A failure before the first step (a transient read in admission, a refused first append) leaves no mark and goes back to the queue, which retries it. A refused push stays a stop for good, because a retry is refused the same way.
+    // Marked when the build returned, or stopped or failed after it recorded a step, because the queue never retries a build: a run that stopped stays stopped until the lane claims the task again. A failure before the first step (a transient read in admission, an issue changed since the claim check, a refused first append) leaves no mark and goes back to the queue, which retries it. A refused push stays a stop for good, because a retry is refused the same way.
     private function run(BuildClaimedTask $claimed, BuildTaskRequest $request): void
     {
         $newestBefore = $this->steps->of($claimed->project, $claimed->issue);
@@ -138,28 +140,29 @@ final readonly class BuildClaimedTaskHandler
         try {
             (void) $this->buildTask->run($request);
         } catch (PushRemoteRefused $refused) {
-            $this->markFinished($claimed, $refused);
+            $this->markFinished($claimed, $request, $refused);
 
             throw ClaimedTaskNotBuilt::stopped($claimed, $refused);
         }
         // Boundary: whatever the build threw, because only a step in the ledger tells a run that started from one that never did.
         catch (Throwable $failure) {
             if ($newestBefore === $this->steps->of($claimed->project, $claimed->issue)) {
+                $this->removeClone($request);
+
                 throw $failure;
             }
 
-            $this->markFinished($claimed, $failure);
+            $this->markFinished($claimed, $request, $failure);
 
             throw ClaimedTaskNotBuilt::stopped($claimed, $failure);
-        } finally {
-            $this->removeClone($request);
         }
 
-        $this->markFinished($claimed, null);
+        // Outside the try, so a mark that could not be written is never taken for a failure of the build.
+        $this->markFinished($claimed, $request, null);
     }
 
-    // A mark that cannot be written fails for good with the reason, so the message goes to the failed queue and is not retried: a retry would build the task again.
-    private function markFinished(BuildClaimedTask $claimed, ?Throwable $stop): void
+    // A mark that cannot be written fails for good with the reason, so the message goes to the failed queue and is not retried: a retry would build the task again. The clone is removed only after the mark, so a worker that dies or throws in the removal leaves a finished build marked.
+    private function markFinished(BuildClaimedTask $claimed, BuildTaskRequest $request, ?Throwable $stop): void
     {
         try {
             $this->finished->markFinished($claimed);
@@ -167,10 +170,12 @@ final readonly class BuildClaimedTaskHandler
         // Boundary: the database write of the mark, whatever it threw, because the build already ran and only the failed queue keeps it from running again.
         catch (Throwable $failure) {
             throw ClaimedTaskNotBuilt::unmarked($claimed, $failure, $stop);
+        } finally {
+            $this->removeClone($request);
         }
     }
 
-    // The clone is the build's scratch copy: the pushed branch and the ledger keep what the build made, so nothing reads the folder after the run. A folder that cannot be removed is only logged, because a throw here would skip the finished mark and the queue would build the task again.
+    // The clone is the build's scratch copy: the pushed branch and the ledger keep what the build made, so nothing reads the folder after the run. A folder that cannot be removed is only logged, because its name is random and nothing reads it again.
     private function removeClone(BuildTaskRequest $request): void
     {
         try {
