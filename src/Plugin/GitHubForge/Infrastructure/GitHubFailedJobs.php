@@ -71,16 +71,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
         return array_map(static fn (mixed $entry): array => is_array($entry) ? $entry : throw new ForgeReadFailed(sprintf('GitHub listed a "%s" entry that is not an object.', $key)), $entries);
     }
 
-    // Associative decoding turns `{"0":{}}` and `{}` into lists, so the object form is told apart on a second decode.
-    private function listsAreArrays(string $body, string $key): bool
-    {
-        $shape = json_decode($body, false);
-        if (!is_object($shape) || !is_array($shape->{$key} ?? null)) {
-            return false;
-        }
-        return array_all($shape->{$key}, fn($entry) => !(is_object($entry) && property_exists($entry, 'pull_requests') && !is_array($entry->pull_requests)));
-    }
-
     /**
      * @param list<array<mixed>> $runs
      *
@@ -163,6 +153,15 @@ final readonly class GitHubFailedJobs implements FailedJobs
 
         // `[]` decodes to the same empty array as `{}`, so only the answer's first character tells a listing object from a list.
         return is_array($answer) && str_starts_with(ltrim($body), '{') ? $answer : throw new ForgeReadFailed('GitHub answered a CI read with something other than an object.');
+    }
+
+    // Associative decoding turns `{"0":{}}` and `{}` into lists, so the object form is told apart on a second decode.
+    private function listsAreArrays(string $body, string $key): bool
+    {
+        $shape = json_decode($body, false);
+        $entries = is_object($shape) ? (get_object_vars($shape)[$key] ?? null) : null;
+
+        return is_array($entries) && array_all($entries, static fn (mixed $entry): bool => !is_object($entry) || !array_key_exists('pull_requests', get_object_vars($entry)) || is_array(get_object_vars($entry)['pull_requests']));
     }
 
     /**

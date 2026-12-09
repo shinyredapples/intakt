@@ -256,7 +256,7 @@ final class GitHubFailedJobsTest extends TestCase
         $listing = json_decode($runs, true, flags: JSON_THROW_ON_ERROR);
         self::assertIsArray($listing);
         self::assertIsArray($listing['workflow_runs']);
-        $listing['workflow_runs'][0]['pull_requests'] = '@@MEMBERS@@';
+        $listing['workflow_runs'] = [array_replace($this->decodedRuns('runs_shared_success_newer.json')[0], ['pull_requests' => '@@MEMBERS@@']), ...array_slice($listing['workflow_runs'], 1)];
         $this->answers = ['runs' => str_replace('"@@MEMBERS@@"', $pullRequests, json_encode($listing, JSON_THROW_ON_ERROR))];
 
         $this->expectException(ForgeReadFailed::class);
