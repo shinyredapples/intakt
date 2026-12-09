@@ -4,13 +4,13 @@
 
 `mapsAModelTo(project, tier)` tells whether the project maps a model to the tier: `SymfonyAiVendor` asks `TierResolver::configured()`, the same mapping that throws `Core/Ai/Contract/TierNotMapped` on a call, and answers false for that exception only; the answer covers only the mapping, not whether a provider is available, so a tier whose own provider is disabled still counts as mapped, also when no substitute is configured and the call then fails with `TierProviderDisabled`, and a project that is not configured throws `ProjectNotConfigured`.
 
-`AccountLimitedVendor` passes the wrapped vendor's answer on, and the test doubles that implement `Vendor` answer true (`JudgeCallingVendor` asks the vendor it wraps, and `ScriptedJourneyVendor` the vendor it answers with). `ReviewChange::start()` asks it for every tier a round needs before the round opens, see [Review flow](review-flow.md#refused-before-it-starts) (tests: `tests/Plugin/SymfonyAiVendor/SymfonyAiVendorTierMappingTest.php`, `tests/Plugin/SymfonyAiVendor/Infrastructure/AccountLimitedVendorTest.php`).
+`AccountLimitedVendor` passes the wrapped vendor's answer on, and the test doubles that implement `Vendor` answer true (`VerdictStepCallingVendor` asks the vendor it wraps, and `ScriptedJourneyVendor` the vendor it answers with). `ReviewChange::start()` asks it for every tier a round needs before the round opens, see [Review flow](review-flow.md#refused-before-it-starts) (tests: `tests/Plugin/SymfonyAiVendor/SymfonyAiVendorTierMappingTest.php`, `tests/Plugin/SymfonyAiVendor/Infrastructure/AccountLimitedVendorTest.php`).
 
 `review(project, tier, ReviewRequest)` returns a `VendorReview` (`#[NoDiscard]`): the `Verdict`, the substitute `Provider` and the substitute's model (`substituteModel`), both null unless another model than the tier's own answered (another provider, or another model on the own provider; a pinned fallback of the same model, `ResolvedModel::isTheSameModelAs()`, is none).
 
 When such a pinned fallback answered instead (the same model under another name, such as `moonshotai/Kimi-K3.1-Pro:together` for a tier configured with `moonshotai/Kimi-K3.1-Pro:deepinfra`), `VendorReview::$fallbackModel` holds the model that answered and `$fallbackFor` the configured model it stood in for (issue #3125); both are null otherwise, also for a substitute.
 
-`judge(project, JudgeRequest)` returns a `Judgement` on the light tier (see "Judge"), on the model `TierInvoker::answering()` chooses, in the same account place and with the same usage rows and provider errors as a review, and turns a cut-off stream into the judgement that marks every blocking finding `act`; a judgement records no substitute.
+`judge(project, VerdictStepRequest)` returns a `VerdictStepCall` on the light tier (see "Judge"), on the model `TierInvoker::answering()` chooses, in the same account place and with the same usage rows and provider errors as a review. It turns a cut-off stream into the call that marks every blocking finding `act`; a verdict step records no substitute.
 
 `Plugin/SymfonyAiVendor/Infrastructure/SymfonyAiVendor` implements it: it asks `TierInvoker::answering()` for the review's model, then wraps the `TierInvoker` in a `TierRoutedPlatform` (a `PlatformInterface` that sends every round to that one model, whatever model name the agent passes, and keeps every round's `DeferredResult`) and hands that platform to the `Reviewer` of `Core/Review` (see [Reviewer agent](reviewer-agent.md)), which runs the agent and returns the parsed verdict.
 
@@ -32,7 +32,7 @@ A call that cannot reach the model endpoint (an HTTP client `TransportExceptionI
 
 When that call cannot reach it either, the reviewer ends `failed`, shown as "the model endpoint could not be reached" by `FailureInWords`. Every row is a `usage_recorded` event with a JSON payload, `started`, `settled` or `unsettled`.
 
-A `started` row holds the `call` UUID, `project`, `tier`, `model` and `round`. `round` is the review round's id, on a reviewer call made for a round, carried on `ReviewerConversation::$round`, and on every judge call, carried on `JudgeRequest::$round`; a reviewer call outside a round carries none.
+A `started` row holds the `call` UUID, `project`, `tier`, `model` and `round`. `round` is the review round's id, on a reviewer call made for a round, carried on `ReviewerConversation::$round`, and on every verdict-step call, carried on `VerdictStepRequest::$round`; a reviewer call outside a round carries none.
 
 `model` is the model the tier resolved to and that answers the call, a substitute's model when a substitute answers, passed to `UsageLedger::reserve()` with the tier as `Infrastructure/AnsweringTier`, because Claude Code and Codex answers name no model and API answers name a dated snapshot; a retried review reserves under the same model; rows written before it was kept have none.
 
@@ -42,7 +42,7 @@ An `unsettled` row holds the same `call`, the `failure` class and the `usages` o
 
 The three payloads are the readonly classes `UsageStarted`, `UsageSettled` and `UsageUnsettled`, each usage entry a `TokenUsageRow` whose unreported figures stay `null` in the JSON, all in `Plugin/SymfonyAiVendor/Contract/` (so `Core/Review`'s `RoundLedgerReading` reads them back) and written by `UsageLedger` through the `stored` serializer (see "Stored JSON"). `UsageStarted` holds `tier` as the `Tier` enum and leaves `round` and `reviewer` out of the JSON when null.
 
-A reviewer call's started row, reserved with `UsageLedger::reserveForReviewer()`, names the reviewer's id from its `ReviewerConversation::$reviewerId`, the judge's names none, and `RoundLedgerReading::figuresOfReviewers()` adds up each reviewer's calls and names the models they ran on, see [Sample repository](sample-repository.md#reviewing-one-bench-change). The keys and values are the ones written before (`tests/Plugin/SymfonyAiVendor/Contract/UsagePayloadsTest.php`).
+A reviewer call's started row, reserved with `UsageLedger::reserveForReviewer()`, names the reviewer's id from its `ReviewerConversation::$reviewerId`, a verdict step's names none, and `RoundLedgerReading::figuresOfReviewers()` adds up each reviewer's calls and names the models they ran on, see [Sample repository](sample-repository.md#reviewing-one-bench-change). The keys and values are the ones written before (`tests/Plugin/SymfonyAiVendor/Contract/UsagePayloadsTest.php`).
 
 An answer that is not a valid verdict still settles with its tokens, because they were spent: when mapping fails the result has no metadata, so `UsageLedger` reads the usage with the converter's `TokenUsageExtractor` from the raw result, or from the converted result an in-memory raw result carries (`MockPlatformFactory`).
 
