@@ -93,13 +93,16 @@ final readonly class CommitSnapshots
         return new ProbeSandbox($snapshot, $this->homeOf($snapshot), $hidden);
     }
 
-    // A sandbox that could not start is a composer that could not run, because that is the step's fault and never the commit's.
+    // A sandbox that could not start, or did not become ready within the limit, is a composer that could not run, because that is the step's fault and never the commit's.
     public function installIn(ProbeSandbox $sandbox, int $seconds): ComposerInstall
     {
-        $install = $this->run($sandbox->around(self::INSTALL), $sandbox->snapshot, $seconds);
+        $process = $this->processOf($sandbox->around(self::INSTALL), $sandbox->snapshot, $seconds);
+        $install = $this->finished($process);
 
-        if ($install instanceof Process && !ProbeSandbox::started($install)) {
-            return new ComposerInstall(InstallEnd::CouldNotRun, 'the probe sandbox could not start: '.ProbeSandbox::errorOutputOf($install));
+        if (!ProbeSandbox::started($process)) {
+            return new ComposerInstall(InstallEnd::CouldNotRun, $install instanceof Process
+                ? 'the probe sandbox could not start: '.ProbeSandbox::errorOutputOf($install)
+                : sprintf('the probe sandbox did not become ready within %d seconds.', $seconds));
         }
 
         return $this->installEnd($install);

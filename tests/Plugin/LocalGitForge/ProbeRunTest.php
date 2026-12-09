@@ -21,6 +21,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use Intakt\Plugin\LocalGitForge\Infrastructure\CommitSnapshots;
 use Intakt\Plugin\LocalGitForge\Infrastructure\ComposerInstall;
+use Intakt\Plugin\LocalGitForge\Infrastructure\InstallEnd;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
 use Intakt\Plugin\LocalGitForge\Infrastructure\ProbeSandbox;
@@ -712,6 +713,32 @@ final class ProbeRunTest extends TestCase
 
         self::assertSame(ProbeState::TimedOut, $outcome->state);
         self::assertSame('bin/probe passed its time limit of 1 seconds.', $outcome->output);
+    }
+
+    // The install's sandbox started; the probe's stalls before its ready line, so no probe ran and the review pays nothing.
+    public function testAProbeSandboxThatStallsBeforeItIsReadyIsABrokenPathAndCostsNoBudget(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $outcome = $this->withStandInUnshare("#!/bin/sh\nfor arg do\n    if [ \"\$arg\" = --net ]; then exec sleep 3; fi\ndone\nprintf 'intakt probe sandbox ready\\n' >&2\n", fn (): ProbeOutcome => new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Probe.php', "<?php\n"), new ProbeBudget(1, 1))));
+
+        self::assertSame(ProbeState::PathBroken, $outcome->state);
+        self::assertSame('The probe sandbox did not become ready within 1 seconds.', $outcome->output);
+        self::assertSame(0.0, $outcome->seconds);
+    }
+
+    public function testAnInstallSandboxThatStallsBeforeItIsReadyCouldNotRun(): void
+    {
+        $snapshot = $this->repository->path.'-snapshot';
+        new Filesystem()->mkdir([$snapshot, $snapshot.'-home']);
+
+        try {
+            $install = $this->withStandInUnshare("#!/bin/sh\nexec sleep 3\n", static fn (): ComposerInstall => new CommitSnapshots()->installIn(new CommitSnapshots()->sandboxOf($snapshot, []), 1));
+        } finally {
+            new Filesystem()->remove([$snapshot, $snapshot.'-home']);
+        }
+
+        self::assertSame(InstallEnd::CouldNotRun, $install->end);
+        self::assertSame('the probe sandbox did not become ready within 1 seconds.', $install->errorOutput);
     }
 
     public function testAProbeGetsOnlyTheSecondsItsReviewHasLeft(): void

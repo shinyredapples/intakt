@@ -195,7 +195,7 @@ final readonly class ProbeRun
         return $this->ranIn($sandbox, $run);
     }
 
-    // A probe stopped at its limit is the probe's outcome, not a crash, so its review learns it ran out of time and is charged the time it took.
+    // A probe stopped at its limit is the probe's outcome, not a crash, so its review learns it ran out of time and is charged the time it took; only once the sandbox is ready, because before that no probe ran.
     private function ranIn(ProbeSandbox $sandbox, RunProbe $run): ProbeOutcome
     {
         $limit = $run->budget->limitFor($this->probeSeconds);
@@ -206,6 +206,11 @@ final readonly class ProbeRun
             $tail = substr($tail.$chunk, -(self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST));
         });
         $seconds = (hrtime(true) - $started) / 1e9;
+
+        // A sandbox that never printed its ready line never started the probe, so the step is broken and the review is charged nothing.
+        if (!$process instanceof Process && !ProbeSandbox::started($step)) {
+            return ProbeOutcome::pathBroken(sprintf('The probe sandbox did not become ready within %d seconds.', $limit));
+        }
 
         if (!$process instanceof Process) {
             return ProbeOutcome::timedOut(sprintf('%s passed its time limit of %d seconds.', self::HARNESS[1], $limit), $seconds);
