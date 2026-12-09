@@ -444,7 +444,9 @@ It answers `Contract\AdmittedReviewHead` values in the lane's order: the project
 
 A round that already stands on the head takes the entry too, because that head is in review. A start the start gate refuses takes nothing.
 
-A green head the lane did not admit (the lane lock busy, its publication on the way, its queue write failed, its review cycles used) starts no round and stays due for the next tick. When a round stands on it, its wait ends as a start would. When its round on that same head went stale (its approvals withdrawn), `RoundStarts::waitForTheLane()` queues the head again through `ReviewLaneQueue`, so a later tick admits its fresh round.
+A green head the lane did not admit (the lane lock busy, its publication on the way, its queue write failed, its review cycles used) starts no round and stays due for the next tick. When a round stands on it, its wait ends as a start would.
+
+When its round on that same head went stale (its approvals withdrawn), `RoundStarts::waitForTheLane()` queues the head again through `ReviewLaneQueue::queueAgainUnlessReplaced()`, so a later tick admits its fresh round. That is one insert guarded by the change's unique key: when a listing queued a newer head meanwhile, the insert is refused and the newer head stays queued.
 
 A pending head the lane did not admit is recorded and read again as before. The boot gate runs for every green head, as before, and for a pending head once the lane admits it.
 
@@ -530,6 +532,7 @@ Tests, on SQLite:
 
 - `tests/Core/Lanes/Infrastructure/ReviewLaneHeadsTest.php` (a second head replaces the first and resets its times, the same head keeps them, a head for a change in review is queued next, a replaced head is not taken, `pending_since` written only while empty, a replaced entry's turn leaves the newer one alone, also after pushes A, B, A).
 - Also in `ReviewLaneHeadsTest.php`: two looks on one entry take numbers 1 and 2, a look at a replaced or taken entry takes none; every pending, red or finished look raises `run_seen_look`, also with `pending_since` set, and an older one never lowers it.
+- Also in `ReviewLaneHeadsTest.php`: `queueNew()` inserts for a change without an entry and is refused, leaving the newer head, for one with an entry; `clearFinished()` clears the mark of that exact commit only; `forget()` removes only that change's entry.
 - Also there: finished CI written only while empty, cleared by a new head and left alone by a look at the replaced one; finished CI emptied by a failed look, but not by a failed look at a replaced head, one that started earlier or one with the mark's own number, and not set by a green look that started earlier; the waits of a finished and an unfinished head, and none once a review took the head).
 - `tests/Core/Lanes/Infrastructure/ReviewLaneHeadsRaceTest.php` (a competing insert forced between the update and the insert, taken by a review before the retry or left queued, and a queue that loses every attempt).
 - `tests/Core/Lanes/UseCase/LookAtQueuedHead/LookAtQueuedHeadTest.php` (a pending head, replayed from a recorded GitHub answer, stays queued with its look-again time and holds nothing, an unreplaced cancelled run is pending, a queued run a newer green run replaced holds nothing, a head without runs keeps its look-again time and still has no `pending_since` 30 minutes later, the forced order where one turn records pending and the other turn's read then fails, an answer about another head).
