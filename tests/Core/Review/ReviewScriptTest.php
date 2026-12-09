@@ -1164,15 +1164,13 @@ final class ReviewScriptTest extends TestCase
     {
         $tools = $this->folder.'/tools';
         $folders = array_reverse(array_values(array_filter(array_map(realpath(...), explode(':', (string) getenv('PATH'))), is_string(...))));
+        $commands = iterator_to_array(new Finder()->in($folders)->depth(0)->notName(['claude', 'codex'])->filter(static fn (SplFileInfo $file): bool => is_executable($file->getPathname())), false);
         $filesystem = new Filesystem();
-        foreach ($folders as $folder) {
-            $commands = new Finder()->in($folder)->depth(0)->notName(['claude', 'codex'])->filter(static fn (SplFileInfo $file): bool => is_executable($file->getPathname()));
-            foreach ($commands as $command) {
-                $link = $tools.'/'.$command->getFilename();
-                $filesystem->remove($link);
-                $filesystem->symlink($command->getPathname(), $link);
-            }
-        }
+        array_walk($commands, static function (SplFileInfo $command) use ($filesystem, $tools): void {
+            $link = $tools.'/'.$command->getFilename();
+            $filesystem->remove($link);
+            $filesystem->symlink($command->getPathname(), $link);
+        });
 
         return $tools;
     }
