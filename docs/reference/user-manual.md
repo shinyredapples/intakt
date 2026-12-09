@@ -1863,6 +1863,8 @@ php bin/console intakt:undrain
 
 It says whether a drain was lifted; with none in effect it changes nothing and still succeeds. Undrain lifts only your drain: a pause you placed stays, and so does a back-off Intakt placed itself. Resume likewise leaves your drain in place. The drain is stored in the database like the pause.
 
+**A running deploy owns the drain.** A deploy drains the install while it holds the deploy lock, a file in `var/data/locks` on the data volume, so only one deploy runs at a time: a second one is refused and changes nothing. While a deploy holds the lock, undrain fails with `A running deploy owns the drain` and the drain stays. A deploy whose process was killed holds nothing, so the next undrain lifts its drain. If the lock cannot be read, undrain fails and the drain stays. The deploy command that takes the lock is planned; nothing starts a deploy yet.
+
 ## Summarizing a branch
 
 `php bin/console intakt:change:summarize <branch> [--repository=.] [--base=main]` prints the change summary of a branch of a local repository against its base branch: the short base and head commits, the number of changed files with the added and removed lines, and one line per file (`added`, `modified` or `deleted`). A control character in a file name is shown in a visible form such as `\x1b`, and a backslash as `\\`. A `--repository` that is not a directory, an empty branch or `--base`, a branch the repository does not have, a repository git cannot read, or a repository whose `.git/info/attributes` file exists, prints an error and exits with 1. The summary is what the branch has gained since it was cut from the base branch, not what the base branch gained afterwards.
