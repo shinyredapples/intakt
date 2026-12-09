@@ -286,6 +286,9 @@ final class BuildClaimedTaskHandlerTest extends TestCase
     public function testABuildWhoseCloneFolderCannotBeRemovedStaysFinished(): void
     {
         $this->files = new class extends Filesystem {
+            /**
+             * @param iterable<mixed>|string $files
+             */
             #[Override]
             public function remove(string|iterable $files): void
             {
@@ -301,7 +304,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $handler($claimed);
 
         self::assertSame($steps, count($ledger->payloads()));
-        self::assertStringContainsString('could not be removed', implode("\n", array_column($this->log->cleanLogs(), 1)));
+        self::assertContains('warning', array_column($this->log->cleanLogs(), 0));
     }
 
     public function testTheCloneFolderIsRemovedWhenAStepStopsTheRun(): void

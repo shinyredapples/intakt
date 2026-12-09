@@ -158,16 +158,6 @@ final readonly class BuildClaimedTaskHandler
         $this->markFinished($claimed, null);
     }
 
-    // The clone is the build's scratch copy: the pushed branch and the ledger keep what the build made, so nothing reads the folder after the run. A folder that cannot be removed is only logged, because a throw here would skip the finished mark and the queue would build the task again.
-    private function removeClone(BuildTaskRequest $request): void
-    {
-        try {
-            $this->files->remove($request->directory);
-        } catch (IOException $failure) {
-            $this->logger->warning('The clone folder {folder} of the build of issue {issue} of project "{project}" could not be removed: {reason}', ['folder' => $request->directory, 'issue' => $request->issue, 'project' => $request->project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
-        }
-    }
-
     // A mark that cannot be written fails for good with the reason, so the message goes to the failed queue and is not retried: a retry would build the task again.
     private function markFinished(BuildClaimedTask $claimed, ?Throwable $stop): void
     {
@@ -177,6 +167,16 @@ final readonly class BuildClaimedTaskHandler
         // Boundary: the database write of the mark, whatever it threw, because the build already ran and only the failed queue keeps it from running again.
         catch (Throwable $failure) {
             throw ClaimedTaskNotBuilt::unmarked($claimed, $failure, $stop);
+        }
+    }
+
+    // The clone is the build's scratch copy: the pushed branch and the ledger keep what the build made, so nothing reads the folder after the run. A folder that cannot be removed is only logged, because a throw here would skip the finished mark and the queue would build the task again.
+    private function removeClone(BuildTaskRequest $request): void
+    {
+        try {
+            $this->files->remove($request->directory);
+        } catch (IOException $failure) {
+            $this->logger->warning('The clone folder {folder} of the build of issue {issue} of project "{project}" could not be removed: {reason}', ['folder' => $request->directory, 'issue' => $request->issue, 'project' => $request->project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
         }
     }
 }
