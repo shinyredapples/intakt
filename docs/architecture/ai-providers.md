@@ -158,7 +158,9 @@ A read that throws is logged at warning level (`The measured readings of account
 
 A reset of zero or less starts no cooldown in the store, so `AccountPlatform::coolDownLimited()` raises a limit's reset of zero or less to one second before it cools the pin alone, or the account when the model pins nothing or the pin write fails. A second limit while one runs keeps the first.
 
-Each new cooldown appends `account_cooled_down` (`account` key and `until` in ATOM) to the ledger, written from the readonly payload class `Infrastructure\AccountCooledDown` through the `stored` serializer (`tests/Core/Ai/Infrastructure/AccountCooledDownTest.php`). A refused append is logged at error level and the cooldown still holds.
+Each new cooldown appends `account_cooled_down` (`account` key and `until` in ATOM) to the ledger, written from the readonly payload class `Infrastructure\AccountCooledDown` through the `stored` serializer (`tests/Core/Ai/Infrastructure/AccountCooledDownTest.php`).
+
+A refused append is logged at error level and the cooldown still holds.
 
 `secondsUntilAnAccountIsFree(provider)` is zero while an account is free, else the shortest wait, at least one second.
 
@@ -290,7 +292,9 @@ A rejection is an account error only the owner can fix, so `coolDownRejected()` 
 
 Only while the pool holds no item of that name does it append `account_error_reported` (`account` key and `reported_at` in ATOM, from the readonly payload class `Infrastructure\AccountErrorReported` through the `stored` serializer) and then saves the item with the report's moment and no expiry, so an error that outlasts its cooldown is not reported again on each retry.
 
-A busy lock leaves the pending item to the worker holding the lock (reporting the account or clearing its report): every holder looks for it again after it releases the lock, so an error that comes while a report is cleared is still reported, and one that comes while the same error is reported is not reported twice. A refused append is logged at error level (`An account error was not reported.`) and saves nothing, so the next error reports it again.
+A busy lock leaves the pending item to the worker holding the lock (reporting the account or clearing its report): every holder looks for it again after it releases the lock, so an error that comes while a report is cleared is still reported, and one that comes while the same error is reported is not reported twice.
+
+A refused append is logged at error level (`An account error was not reported.`) and saves nothing, so the next error reports it again.
 
 Only an answer clears the item: `AccountPlatform` takes the `ClockInterface` of `AccountFailoverPlatform`, notes the moment it sends each call and, when the answer converts (a `StreamResult` only once it is read to its end, through the `Infrastructure\AccountStreamAnswered` listener's `onComplete()`).
 
@@ -300,9 +304,13 @@ Tests: `AccountCooldownWindowsTest.php` and `AccountFailoverPlatformTest.php` (a
 
 Each `AccountPlatform` records the class of its account's account error, sent or read through `onError()` or the stream listener, in a per-call `Infrastructure\SendFailures` keyed by account. When every account of the provider rejected its key, in this call (`SendFailures::wasRejected()`) or in an earlier one it still cools down from (`isRejected()`), `Contract\EveryKeyRejected` is thrown instead of `EveryAccountCoolingDown`, since no wait brings a rejected key back; an account cooling down from a limit keeps it a wait.
 
-`EveryKeyRejected` is an `AuthenticationException` whose message names only the provider and which chains no previous exception, so the provider's error text, which can echo a key, never reaches a log (the verdict step's failure listener logs the exception it gets). The same rule holds before the call: when no account is free and every one cools down from an earlier rejection, `invoke()` sends nothing and throws `EveryKeyRejected`. `AccountCooldowns::isEveryAccountRejected(provider)` tells the same over the provider's configured accounts (false for a provider without any).
+`EveryKeyRejected` is an `AuthenticationException` whose message names only the provider and which chains no previous exception, so the provider's error text, which can echo a key, never reaches a log (the verdict step's failure listener logs the exception it gets).
 
-For a key rejected as the answer is read, `AccountFailoverPlatform` returns a new `DeferredResult` whose `Infrastructure\TypedRejectionConverter` turns the `AuthenticationException` into `EveryKeyRejected` or `EveryAccountCoolingDown` by the same rule; with a free account left it becomes `Contract\KeyRejected`, an `AuthenticationException` that names only the account key and chains nothing, and the review starts again on it. A key rejected as the call is sent never surfaces at all: `FailoverPlatform` moves on to the next account, and its own error when every free account fails (`All platforms failed.`) chains no cause.
+The same rule holds before the call: when no account is free and every one cools down from an earlier rejection, `invoke()` sends nothing and throws `EveryKeyRejected`. `AccountCooldowns::isEveryAccountRejected(provider)` tells the same over the provider's configured accounts (false for a provider without any).
+
+For a key rejected as the answer is read, `AccountFailoverPlatform` returns a new `DeferredResult` whose `Infrastructure\TypedRejectionConverter` turns the `AuthenticationException` into `EveryKeyRejected` or `EveryAccountCoolingDown` by the same rule; with a free account left it becomes `Contract\KeyRejected`, an `AuthenticationException` that names only the account key and chains nothing, and the review starts again on it.
+
+A key rejected as the call is sent never surfaces at all: `FailoverPlatform` moves on to the next account, and its own error when every free account fails (`All platforms failed.`) chains no cause.
 
 With Symfony's HTTP client a failed name lookup, a refused connection or a timeout surfaces only when the answer is read, not when the call is sent, so no other account is tried: the `TransportExceptionInterface` reaches the vendor through the answer, which types it as `ProviderUnreachable` and asks the reviewer once more (see [Vendor](vendor.md); `tests/Plugin/SymfonyAiVendor/AnthropicUnreachableRetryTest.php` builds the Anthropic bridge with its own factory over a `MockHttpClient` whose response fails the lookup).
 
