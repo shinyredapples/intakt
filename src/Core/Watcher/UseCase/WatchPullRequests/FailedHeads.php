@@ -13,6 +13,7 @@ use Intakt\Core\Disk\Contract\NewWorkHeld;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Watcher\Domain\HeadFailure;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
+use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
@@ -40,15 +41,22 @@ final readonly class FailedHeads
     ) {
     }
 
-    public function isHeldByTheDisk(Throwable $failure): bool
+    // A disk hold and a head not fetched yet alike, because each clears by itself and counts no failure.
+    public function isAWait(Throwable $failure): bool
     {
-        return $this->causedBy($failure, NewWorkHeld::class);
+        return $this->causedBy($failure, NewWorkHeld::class) || $this->causedBy($failure, HeadNotFetched::class);
     }
 
     public function backOff(string $project, OpenChange $head, Throwable $failure): void
     {
-        if ($this->isHeldByTheDisk($failure)) {
+        if ($this->causedBy($failure, NewWorkHeld::class)) {
             $this->waitForRoomOnTheDisk($project, $head);
+
+            return;
+        }
+
+        if ($this->causedBy($failure, HeadNotFetched::class)) {
+            $this->waitForTheHead($project, $head);
 
             return;
         }
@@ -81,6 +89,15 @@ final readonly class FailedHeads
     {
         $this->logger->info('A head waits for room on the disk.', ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash]);
         $this->pending->waitUntil($project, $head, $this->clock->now()->modify(sprintf('+%d seconds', self::FIRST_WAIT_SECONDS)));
+    }
+
+    // No failure and no install-wide report, because the clone fetches the head itself on the next try; the line shows the pull request as waiting for its head instead of failed (#4724).
+    private function waitForTheHead(string $project, OpenChange $head): void
+    {
+        $until = $this->clock->now()->modify(sprintf('+%d seconds', self::FIRST_WAIT_SECONDS));
+        $this->logger->info('A head waits until the clone can fetch it.', ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash]);
+        $this->pending->waitUntil($project, $head, $until);
+        $this->ledger->headAwaited($project, $head, $until);
     }
 
     // Scrubbed first, because a message may carry bytes of a path or a tool's output that are not UTF-8, and the ledger line must still be written; redacted as a log line is, because the cause is stored and shown on a card.

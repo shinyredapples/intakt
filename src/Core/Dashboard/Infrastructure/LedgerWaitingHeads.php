@@ -9,12 +9,13 @@ use DateTimeZone;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Watcher\Contract\HeadPendingCause;
 
 // The latest watcher line of a pull request decides, as in LedgerFailingHeads, so a head read again after a failure waits again and a queued round or a closed pull request ends the wait.
 final readonly class LedgerWaitingHeads
 {
     /**
-     * @return list<array{project: string, change: string, decision: 'pending'|'red', read_again_at: ?string}>
+     * @return list<array{project: string, change: string, decision: 'pending'|'red'|'waiting_for_head', read_again_at: ?string}>
      */
     public function in(RecordedEvents $events): array
     {
@@ -36,19 +37,20 @@ final readonly class LedgerWaitingHeads
             }
 
             // Keyed by project, then pull request, so no name either side sends can make two keys meet.
-            $latest[$project][$change] = $this->waitOf($kind, $payload->text('read_again_at'));
+            $latest[$project][$change] = $this->waitOf($kind, $payload->text('cause'), $payload->text('read_again_at'));
         }
 
         return $this->waiting($latest);
     }
 
     /**
-     * @return array{decision: 'pending'|'red', read_again_at: ?string}|null
+     * @return array{decision: 'pending'|'red'|'waiting_for_head', read_again_at: ?string}|null
      */
-    private function waitOf(LedgerEventKind $kind, ?string $readAgainAt): ?array
+    private function waitOf(LedgerEventKind $kind, ?string $cause, ?string $readAgainAt): ?array
     {
         $decision = match ($kind) {
-            LedgerEventKind::HeadPending => 'pending',
+            // Told apart by the cause, because a head the clone could not fetch yet waits on the line of a pending head (#4724).
+            LedgerEventKind::HeadPending => HeadPendingCause::HeadNotFetched->value === $cause ? 'waiting_for_head' : 'pending',
             LedgerEventKind::HeadRed => 'red',
             default => null,
         };
@@ -58,9 +60,9 @@ final readonly class LedgerWaitingHeads
 
     // Names are strings again here, because PHP turns a project or pull request name of digits into an integer key.
     /**
-     * @param array<array-key, array<array-key, array{decision: 'pending'|'red', read_again_at: ?string}|null>> $latest
+     * @param array<array-key, array<array-key, array{decision: 'pending'|'red'|'waiting_for_head', read_again_at: ?string}|null>> $latest
      *
-     * @return list<array{project: string, change: string, decision: 'pending'|'red', read_again_at: ?string}>
+     * @return list<array{project: string, change: string, decision: 'pending'|'red'|'waiting_for_head', read_again_at: ?string}>
      */
     private function waiting(array $latest): array
     {

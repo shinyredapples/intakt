@@ -549,6 +549,17 @@ final class StatusReadModelTest extends TestCase
         self::assertSame(['2026-02-28T23:59:00+02:00'], array_column($this->projectOf($this->read(), 'alpha')['guard_decisions'], 'read_again_at'));
     }
 
+    public function testAHeadTheCloneCouldNotFetchIsWaitingForItsHeadAndNotFailed(): void
+    {
+        $this->ledger->failHead('alpha', '8', 1);
+        $this->ledger->awaitHead('alpha', '8', 'a');
+
+        $decisions = $this->projectOf($this->read(), 'alpha')['guard_decisions'];
+
+        self::assertSame([['change' => '8', 'decision' => 'waiting_for_head', 'cause' => null, 'failures' => null, 'read_again_at' => '2026-10-28T12:01:00+00:00']], $decisions);
+        self::assertSame([], $this->schemaErrorsOf($this->readModel()->json()));
+    }
+
     public function testARedHeadIsARedGuardDecision(): void
     {
         $this->ledger->recordRedHead('alpha', '9', 'c');

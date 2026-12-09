@@ -6,6 +6,7 @@ namespace Intakt\Plugin\LocalGitForge\Infrastructure;
 
 use Closure;
 use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\Git\Contract\NetworkGitFailed;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
@@ -25,10 +26,12 @@ use Intakt\Plugin\Forge\Contract\Forge;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
+use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use NoDiscard;
 use Symfony\Component\Process\Exception\ExceptionInterface;
 use Symfony\Component\Process\Process;
+use Throwable;
 
 final readonly class LocalGitForge implements Forge, AuthorTrust
 {
@@ -58,6 +61,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         private NameStatusParser $nameStatus,
         private HardenedGit $hardened = new HardenedGit(),
         private BinaryFiles $binaryFiles = new BinaryFiles(),
+        private ?PullRequestHeadFetch $fetch = null,
     ) {
     }
 
@@ -69,9 +73,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     // The change as it was at a given head, so a caller that checked that head reads it even when the branch moved on or was never fetched under the change's name.
     public function changeAt(ChangeId $id, CommitId $head): Change
     {
-        if (!$this->exists($head)) {
-            throw new ForgeReadFailed(sprintf('The head %s of change "%s" is not in the local repository.', $head->hash, $id->value));
-        }
+        $this->fetchIfMissing($id, $head);
 
         $commits = new CommitRange($this->mergeBase($head), $head);
 
@@ -203,6 +205,29 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     {
         // Checked first, because a head rewritten and collected away leaves no object behind, and that is a rewrite rather than a failed read.
         return $this->git(['cat-file', '-e', $commit->hash.'^{commit}'])->isSuccessful();
+    }
+
+    // Fetched in the same attempt, so a head the forge listed before the clone had it is reviewed now; one still missing is a wait for the head, never a failed change (#4724).
+    private function fetchIfMissing(ChangeId $id, CommitId $head): void
+    {
+        if ($this->exists($head)) {
+            return;
+        }
+
+        try {
+            $this->fetch?->fetch($this->repository, $id);
+        } catch (NetworkGitFailed|RepositoryAttributesRefused|ExceptionInterface $fetchFailure) {
+            throw $this->notFetched($id, $head, $fetchFailure);
+        }
+
+        if (!$this->exists($head)) {
+            throw $this->notFetched($id, $head);
+        }
+    }
+
+    private function notFetched(ChangeId $id, CommitId $head, ?Throwable $fetchFailure = null): ForgeReadFailed
+    {
+        return new ForgeReadFailed(sprintf('The head %s of change "%s" is not in the local repository.', $head->hash, $id->value), 0, new HeadNotFetched($head, $fetchFailure));
     }
 
     private function mergeBase(CommitId $head): CommitId
