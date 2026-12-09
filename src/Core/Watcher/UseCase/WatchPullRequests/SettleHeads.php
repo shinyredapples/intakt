@@ -18,7 +18,7 @@ final readonly class SettleHeads
 
     // Each head on its own, because one head that cannot be settled must not hold back the others or the ledger lines owed; the admitted heads first, in the lane's order, so finished CI starts its round before a head admitted by age.
     /**
-     * @param list<HeadDecision>         $decisions
+     * @param list<HeadDecision>       $decisions
      * @param list<AdmittedReviewHead> $admitted
      */
     public function settleEach(WatchedProject $project, array $decisions, array $admitted): void
@@ -31,7 +31,7 @@ final readonly class SettleHeads
     }
 
     /**
-     * @param list<HeadDecision>         $decisions
+     * @param list<HeadDecision>       $decisions
      * @param list<AdmittedReviewHead> $admitted
      *
      * @return list<array{HeadDecision, ?AdmittedReviewHead}>
