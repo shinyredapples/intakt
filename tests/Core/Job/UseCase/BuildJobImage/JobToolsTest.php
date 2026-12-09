@@ -78,7 +78,10 @@ final class JobToolsTest extends TestCase
 
     public function testAFailedGetcapFailsTheBuildAndNamesTheFile(): void
     {
-        $this->givenTheTools(setcapRemoves: true, getcapFailsOn: 'frankenphp');
+        $this->givenTheTools(
+            setcapRemoves: true,
+            getcapFailsOn: 'frankenphp',
+        );
         $this->givenAProgram('/bin/frankenphp', capability: true);
 
         $process = $this->runTheStep();
