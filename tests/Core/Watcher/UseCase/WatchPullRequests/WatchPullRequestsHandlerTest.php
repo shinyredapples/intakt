@@ -2206,7 +2206,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         }
     }
 
-    // As LocalGitForge throws it, the wait chained under the read failure.
+    // Chained under the read failure, because LocalGitForge throws the wait so.
     private function headNotFetched(): Closure
     {
         return static fn (StartReviewAtHead $command) => throw new ForgeReadFailed('The head is not in the local repository.', 0, new HeadNotFetched($command->head));

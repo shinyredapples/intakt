@@ -152,24 +152,6 @@ final class PullRequestHeadFetchTest extends TestCase
         return $this->push('refs/pull/7/head');
     }
 
-    private function push(string $ref): string
-    {
-        $this->git($this->author->path, 'push', '--quiet', '--force', $this->remote, 'HEAD:'.$ref);
-
-        return $this->git($this->author->path, 'rev-parse', 'HEAD');
-    }
-
-    private function failureOf(callable $start): ForgeReadFailed
-    {
-        try {
-            $start();
-        } catch (ForgeReadFailed $failure) {
-            return $failure;
-        }
-
-        self::fail('The start did not fail.');
-    }
-
     private function review(ChangeReviews $reviews): LocalChangeReview
     {
         $reviewer = new PanelReviewer(new ReviewerRole('core', 'Review the change.'), new ReviewerModel(Tier::Strong, Provider::Anthropic), 10);
@@ -196,5 +178,23 @@ final class PullRequestHeadFetchTest extends TestCase
         $process->mustRun();
 
         return trim($process->getOutput());
+    }
+
+    private function push(string $ref): string
+    {
+        $this->git($this->author->path, 'push', '--quiet', '--force', $this->remote, 'HEAD:'.$ref);
+
+        return $this->git($this->author->path, 'rev-parse', 'HEAD');
+    }
+
+    private function failureOf(callable $start): ForgeReadFailed
+    {
+        try {
+            $start();
+        } catch (ForgeReadFailed $failure) {
+            return $failure;
+        }
+
+        self::fail('The start did not fail.');
     }
 }

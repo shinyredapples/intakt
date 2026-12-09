@@ -201,6 +201,10 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return $this->commitFrom($this->read(['show-ref', '--verify', '--hash', $reference]));
     }
 
+    // Impure, because a fetch between two calls brings the commit in.
+    /**
+     * @phpstan-impure
+     */
     private function exists(CommitId $commit): bool
     {
         // Checked first, because a head rewritten and collected away leaves no object behind, and that is a rewrite rather than a failed read.
