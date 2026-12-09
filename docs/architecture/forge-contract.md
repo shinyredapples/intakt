@@ -2,7 +2,7 @@
 
 ### In short
 
-The forge is where changes live. The Forge contract gives the rest of Intakt typed reads of a change: its commits, its diff, a file as it is at the head, and whether and how the head moved. Writes (review comments and the verdict status on a head) sit in a separate contract, so a read-only forge implements none of them. The local git forge, where a local branch against the base branch is the pull request, and the GitHub forge both implement the reads. The page also covers the count of failed CI jobs, the forge budget, author trust, the open pull request and issue listings, and the verdict identity.
+The forge is where changes live. The Forge contract gives the rest of Intakt typed reads of a change: its commits, its diff, a file as it is at the head, and whether and how the head moved. Writes (review comments and the verdict status on a head) sit in a separate contract, so a read-only forge implements none of them. The local git forge, where a local branch against the base branch is the pull request, and the GitHub forge both implement the reads. The page also covers the forge budget, author trust, the open pull request and issue listings, and the verdict identity.
 
 Worth knowing:
 
@@ -85,7 +85,9 @@ The nudge is `PATCH` with `state` `closed`, then `open`, each answer checked to 
 
 It groups the kept runs by `workflow_id` and `event`; the newest by `created_at` decides, and the higher `run_number` breaks a tie within one second. A newer passed run that lists pull requests 7 and 83 thus replaces an older failure that lists only 7, while a newer passed run that lists only 83 leaves it.
 
-For each deciding run that is `completed` with a conclusion other than `success`, `neutral`, `skipped` or `cancelled`, it reads `GET .../actions/runs/<id>/jobs?filter=latest&per_page=100` (the latest attempt only) and counts the jobs failed by the same rule. A failed run whose latest attempt lists no job yet (a rerun just begun) is `ForgeReadFailed`, and an unfinished run is not read. A newer cancelled or unfinished run of the same workflow and event also replaces an older failure, so a count of 0 does not mean the head never failed. A job whose `run_attempt` is not the run's (a rerun started between the two reads), a status GitHub does not document, pull requests or a run listing that is a JSON object rather than a list (even `{"0":{...}}` or `{}`), or a listing GitHub pages (a next page or a `total_count` above the entries; exactly 100 complete entries are read) is `ForgeReadFailed`.
+For each deciding run that is `completed` with a conclusion other than `success`, `neutral`, `skipped` or `cancelled`, it reads `GET .../actions/runs/<id>/jobs?filter=latest&per_page=100` (the latest attempt only) and counts the jobs failed by the same rule. An unfinished run is not read. A newer cancelled or unfinished run of the same workflow and event also replaces an older failure, so a count of 0 does not mean the head never failed.
+
+These are each `ForgeReadFailed`: a failed run whose latest attempt lists no job yet (a rerun just begun), a job whose `run_attempt` is not the run's (a rerun started between the two reads), a status GitHub does not document, pull requests or a run listing that is a JSON object rather than a list (even `{"0":{...}}` or `{}`), or a listing GitHub pages (a next page or a `total_count` above the entries; exactly 100 complete entries are read).
 
 An answer that is not a JSON object, a run without `head_sha`, a run of the head without its `pull_requests`, a pull request without a number, a kept run without a positive `workflow_id` and a job of another `run_id` are each `ForgeReadFailed`. Tests: `tests/Plugin/GitHubForge/GitHubFailedJobsTest.php` on recorded answers in `tests/Plugin/GitHubForge/Fixtures/failed_jobs/`.
 
