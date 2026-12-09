@@ -109,7 +109,7 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
             [$fiveHour, $weekly] = array_shift($placements) ?? [1.0, 1.0];
             $writer->place(new CeilingOverrideRecord($account, UsageWindow::FiveHour, $fiveHour, new DateTimeImmutable('2026-12-08T09:00:00Z')));
             $writer->place(new CeilingOverrideRecord($account, UsageWindow::Weekly, $weekly, new DateTimeImmutable('2026-12-08T09:00:00Z')));
-            // Only the statements of the read itself are counted, not the other process's writes.
+            // Reset after the writes, because only the read's own statements may count, not the other process's writes.
             $queries->reset();
         }) extends EntityManagerDecorator {
             public function __construct(EntityManagerInterface $wrapped, private readonly Closure $write)

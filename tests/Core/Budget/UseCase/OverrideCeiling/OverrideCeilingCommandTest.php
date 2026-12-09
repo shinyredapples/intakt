@@ -211,7 +211,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $this->readings->record(new WindowReading($account, UsageWindow::FiveHour, new Usage(95.0, null)));
         $this->readings->record(new WindowReading($account, UsageWindow::Weekly, new Usage(92.0, $expiry->modify('+21 hours'))));
         $this->override(['window' => 'weekly', 'ceiling' => '95', 'until' => '2026-12-08T13:00:00Z']);
-        // The store measures the reading's age on its own clock, which has already reached the expiry.
+        // The store's clock is already at the expiry, because the store measures a reading's age on its own clock, read after the guard's.
         $this->clock->modify('2026-12-08T13:00:00Z');
 
         self::assertSame(StartDecision::AtCeiling, $this->guard($this->crossing($expiry))->decide($account, 0));
@@ -397,7 +397,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $this->readings->record(new WindowReading($account, UsageWindow::Weekly, new Usage($weekly, $this->clock->now()->modify('+1 day'))));
     }
 
-    // A clock whose first read is one second before the instant and every later read the instant itself.
+    // The first read lands one second before the instant and every later one on it, because a call that starts just before a boundary sees the clock move during the call.
     private function crossing(DateTimeImmutable $instant): ClockInterface
     {
         $crossing = self::createStub(ClockInterface::class);

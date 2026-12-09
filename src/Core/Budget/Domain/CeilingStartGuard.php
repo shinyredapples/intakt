@@ -191,6 +191,12 @@ final readonly class CeilingStartGuard
         return min(array_filter([$resetsAt, $weekResetsAt, $this->paceReleases($use, $weekly, $weekResetsAt)], static fn (?DateTimeImmutable $end): bool => $end instanceof DateTimeImmutable));
     }
 
+    // Without a reset time, one window's length after the reading is when the window reset at the latest; admission and the reported release share this end, so the release is the second decide() first admits.
+    private function resetOf(WindowUse $use, UsageWindow $window): DateTimeImmutable
+    {
+        return $use->usage->resetsAt ?? $use->takenAt->modify(sprintf('+%d seconds', $window->seconds()));
+    }
+
     // The readings stand still until the next probe, so only the elapsed week moves the paced ceiling; the closed form is only a candidate, because its float rounding can miss the guard's own comparison by a second at an exact boundary, so the same comparison corrects it to the first free second.
     private function paceReleases(WindowUse $short, WindowUse $weekly, DateTimeImmutable $weekResetsAt): ?DateTimeImmutable
     {
@@ -241,12 +247,6 @@ final readonly class CeilingStartGuard
     private function hasReset(WindowUse $use, UsageWindow $window): bool
     {
         return $this->resetOf($use, $window) <= $this->clock->now();
-    }
-
-    // Without a reset time, one window's length after the reading is when the window reset at the latest; admission and the reported release share this end, so the release is the second decide() first admits.
-    private function resetOf(WindowUse $use, UsageWindow $window): DateTimeImmutable
-    {
-        return $use->usage->resetsAt ?? $use->takenAt->modify(sprintf('+%d seconds', $window->seconds()));
     }
 
     // Any age short of the reset counts here, because use only grows until the reset, so an old reading at the ceiling is still at it.
