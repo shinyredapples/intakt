@@ -26,7 +26,8 @@ final readonly class CiLogExcerpt
      */
     public function of(array $job, iterable $log): ?FailedStepExcerpt
     {
-        $step = $this->firstFailedStep($job);
+        $steps = $this->steps($job);
+        $step = $this->firstFailedStep($steps);
         if (null === $step) {
             return null;
         }
@@ -35,30 +36,73 @@ final readonly class CiLogExcerpt
             throw new ForgeReadFailed('GitHub answered a failed job step that completed before it started.');
         }
 
-        return new FailedStepExcerpt($step['name'], $this->linesOfStep($log, $step['start'], $step['end']));
+        $ownEcho = $this->ownEcho($steps, $step['number'], $step['start']);
+
+        return new FailedStepExcerpt($step['name'], $this->linesOfStep($log, $step['start'], $step['end'], $ownEcho));
     }
 
     /**
-     * @param array<mixed> $job
+     * @param list<array{number: int, step: array<mixed>}> $steps
      *
-     * @return array{name: string, start: LogMoment, end: LogMoment}|null
+     * @return array{number: int, name: string, start: LogMoment, end: LogMoment}|null
      *
      * @throws ForgeReadFailed
      */
-    private function firstFailedStep(array $job): ?array
+    private function firstFailedStep(array $steps): ?array
     {
         $failed = null;
-        foreach ($this->steps($job) as $step) {
+        foreach ($steps as $step) {
             if ('failure' === $this->conclusionOf($step['step']) && (null === $failed || $step['number'] < $failed['number'])) {
                 $failed = $step;
             }
         }
 
         return null === $failed ? null : [
+            'number' => $failed['number'],
             'name' => $this->textOf($failed['step'], 'name'),
             'start' => $this->moment($this->textOf($failed['step'], 'started_at')),
             'end' => $this->moment($this->textOf($failed['step'], 'completed_at')),
         ];
+    }
+
+    /**
+     * Only a step before that completed in or after the start second can have printed in it, and each step opens with one echo.
+     *
+     * @param list<array{number: int, step: array<mixed>}> $steps
+     *
+     * @throws ForgeReadFailed
+     */
+    private function ownEcho(array $steps, int $failed, LogMoment $start): ?int
+    {
+        $overlapping = false;
+        $startedInTheSecond = 0;
+        foreach ($steps as $step) {
+            if ($step['number'] >= $failed) {
+                continue;
+            }
+
+            $end = $this->optionalMoment($step['step'], 'completed_at');
+            $overlapping = $overlapping || (null !== $end && !$end->isBeforeTheSecondOf($start));
+            $began = $this->optionalMoment($step['step'], 'started_at');
+            $startedInTheSecond += null !== $began && $began->sharesTheWholeSecondOf($start) ? 1 : 0;
+        }
+
+        return $overlapping ? $startedInTheSecond + 1 : null;
+    }
+
+    /**
+     * @param array<mixed> $step
+     *
+     * @throws ForgeReadFailed
+     */
+    private function optionalMoment(array $step, string $key): ?LogMoment
+    {
+        $text = $step[$key] ?? null;
+        if (null === $text) {
+            return null;
+        }
+
+        return is_string($text) ? $this->moment($text) : throw new ForgeReadFailed(sprintf('GitHub answered a job step with a %s that is no text.', $key));
     }
 
     /**
@@ -129,9 +173,9 @@ final readonly class CiLogExcerpt
      *
      * @throws ForgeReadFailed
      */
-    private function linesOfStep(iterable $log, LogMoment $start, LogMoment $end): array
+    private function linesOfStep(iterable $log, LogMoment $start, LogMoment $end, ?int $ownEcho): array
     {
-        $selection = new StepLineSelection($start);
+        $selection = new StepLineSelection($start, $ownEcho);
         // Stops right after the line that completes the excerpt, because reading one line more can fail or wait on the forge.
         foreach ($this->window($log, $start, $end) as [$moment, $text]) {
             $selection->take($moment, $text);

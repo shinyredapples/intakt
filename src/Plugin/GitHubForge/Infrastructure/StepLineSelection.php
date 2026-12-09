@@ -25,17 +25,21 @@ final class StepLineSelection
     /** @var list<string>|null */
     private ?array $excerpt = null;
     private bool $inCommandEcho = false;
-    private bool $echoedInTheStartSecond = false;
+    private int $echoesInTheStartSecond = 0;
     private bool $inTheStartSecond = false;
 
-    public function __construct(private readonly LogMoment $start)
+    /**
+     * @param int|null $ownEcho which command echo of the whole start second opens the step, or null when no step before printed in that second
+     */
+    public function __construct(private readonly LogMoment $start, private readonly ?int $ownEcho)
     {
     }
 
-    // Not yet while in a whole-second start before its first echo, because the step's own command echo may still drop the excerpt.
+    // Not yet while the step's own echo is still to come in its start second, because that echo drops what came before it.
     public function isComplete(): bool
     {
-        return self::MAX_LINES === count($this->excerpt ?? []) && ($this->echoedInTheStartSecond || !$this->inTheStartSecond);
+        return self::MAX_LINES === count($this->excerpt ?? [])
+            && (null === $this->ownEcho || $this->echoesInTheStartSecond >= $this->ownEcho || !$this->inTheStartSecond);
     }
 
     public function take(LogMoment $moment, string $text): void
@@ -59,13 +63,12 @@ final class StepLineSelection
         return $this->excerpt ?? $this->last;
     }
 
-    // Only the first echo, or one before any failure line, because a later echo is a composite step's cleanup and the failure above it stays.
+    // Each step opens with one echo, so any echo but the step's own is an earlier step's or the step's own inner command.
     private function startsTheStep(): bool
     {
-        $first = !$this->echoedInTheStartSecond;
-        $this->echoedInTheStartSecond = true;
+        ++$this->echoesInTheStartSecond;
 
-        return $first || null === $this->excerpt;
+        return $this->echoesInTheStartSecond === $this->ownEcho;
     }
 
     /**
