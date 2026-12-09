@@ -29,7 +29,7 @@
 | `Memory`, `MemorySwap` | the job's limit, both equal | a runaway job is killed at its own limit instead of swapping |
 | `NanoCpus` | CPUs times 10^9, rounded; `JobLimits` refuses a value that is not finite, rounds to less than 1 or does not fit a PHP integer | 0 would turn the engine's CPU limit off |
 | `NetworkMode`, `NetworkDisabled` | `none`, `true` for `JobEgress::none()`; with an allowlist the job's own internal network `intakt-job-<id>`, `false` | no network at all, or one whose only way out is the job's proxy |
-| `CapDrop`, `SecurityOpt` | `ALL`, `no-new-privileges` | |
+| `CapDrop`, `SecurityOpt` | `ALL`, `no-new-privileges` | so the kernel refuses to exec a file with file capabilities: the review and generated job images strip them at build ([Job images](job-images.md#the-generated-dockerfile), #4714). Like the proxy's tmpfs ids (#4659), this shows only on a real engine; `tests/Core/Job/UseCase/BuildJobImage/FileCapabilitiesOnARealEngineTest.php` builds the step on the release image's base and runs `frankenphp version` under these options where a Docker engine answers, and skips elsewhere (CI's test container) |
 | `LogConfig` | `json-file`, `mode=blocking`, `max-size=10m`, `max-file=3` | the engine can read the start check's lines back and drops none of them, whatever log driver and mode the daemon defaults to; `10m` is the per-file rotation threshold and `3` the number of files kept, so a chatty job cannot fill the daemon's disk (a write can cross the threshold before rotation, so about 30 MB is the aim, not a strict maximum); a job that writes past it rotates the check's lines away, which counts as a failure |
 | `Labels` | `intakt.job=<id>` | finds the job's containers after a crash |
 
