@@ -9,7 +9,9 @@ final readonly class FailedJob
     public function __construct(
         public int $id,
         public string $name,
-        public ?string $failedStep,
+        public ?FailedStep $failedStep,
+        // Null when the run belongs to no revision of the reworked pull request, because another pull request's run of the same head ran workflows the scan never read.
+        public ?RunRevision $revision,
     ) {
     }
 }

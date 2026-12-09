@@ -25,6 +25,11 @@ final readonly class CiFeedback
 
     public function text(): string
     {
-        return $this->excerpt ?? sprintf('CI failed with %d failed %s; the log is withheld, because the workflow scan did not clear every job of this change.', $this->failedJobs, 1 === $this->failedJobs ? 'job' : 'jobs');
+        if (null !== $this->excerpt) {
+            return $this->excerpt;
+        }
+
+        // Its own words, because a rerun that passed between the decision and the read leaves no failed job, and "0 failed jobs" would read as a failure to find them.
+        return 0 === $this->failedJobs ? 'CI failed, but no failed job of this head was found when its jobs were read, so there is no log to show.' : sprintf('CI failed with %d failed %s; the log is withheld, because the workflow scan did not clear every job of this change.', $this->failedJobs, 1 === $this->failedJobs ? 'job' : 'jobs');
     }
 }

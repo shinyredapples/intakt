@@ -21,7 +21,7 @@ use Intakt\Plugin\Forge\Contract\OpenChange;
 // Reads and records only, because the rework run builds and pushes (#4396); the input is the task, the head's act list, other reviews, failed check names (#4395, D2), the CI feedback of red CI (T57) and the branch.
 final readonly class AssembleReworkInput
 {
-    public const string UNREAD_CI = 'CI failed; its failed jobs could not be read, so the log is withheld.';
+    public const string UNREAD_CI = 'CI failed with %d failed %s; its failed jobs could not be read, so the log is withheld.';
 
     public function __construct(
         private TaskOfChange $tasks,
@@ -65,20 +65,20 @@ final readonly class AssembleReworkInput
 
         return new Rework(
             $this->actLists->of($request->project, $change->id->value, $change->head),
-            [] === $failedChecks ? null : $this->ciFeedbackOn($request, $change),
+            [] === $failedChecks ? null : $this->ciFeedbackOn($request, $change, count($failedChecks)),
             $published->title."\n\n".$published->body,
             $failedChecks,
             $this->reviews->writtenOn($request->project, $change->id, $change->head),
         );
     }
 
-    // A log that cannot be read gives one line, because the send-back never waits for it: see docs/design/05-architecture/14-threat-model.md#ci-log-excerpts.
-    private function ciFeedbackOn(ReworkRequest $request, OpenChange $change): string
+    // A log that cannot be read, or a forge that limits the read, gives one line with the number of failed checks the decision read, because the send-back never waits for it: see docs/design/05-architecture/14-threat-model.md#ci-log-excerpts.
+    private function ciFeedbackOn(ReworkRequest $request, OpenChange $change, int $failedChecks): string
     {
         try {
-            return $this->ciFeedback->of($request->project, $change->head)->text();
-        } catch (ForgeReadFailed) {
-            return self::UNREAD_CI;
+            return $this->ciFeedback->of($request->project, $change->id, $change->head)->text();
+        } catch (ForgeReadFailed|ForgeRateLimited) {
+            return sprintf(self::UNREAD_CI, $failedChecks, 1 === $failedChecks ? 'check' : 'checks');
         }
     }
 

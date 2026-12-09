@@ -23,4 +23,9 @@ final class CiFeedbackTest extends TestCase
             [CiFeedback::withheld(2)->text(), CiFeedback::withheld(1)->text()],
         );
     }
+
+    public function testNoFailedJobLeftGivesItsOwnLineInsteadOfZeroFailedJobs(): void
+    {
+        self::assertSame('CI failed, but no failed job of this head was found when its jobs were read, so there is no log to show.', CiFeedback::withheld(0)->text());
+    }
 }

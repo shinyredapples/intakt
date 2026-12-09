@@ -36,10 +36,11 @@ final readonly class MirrorWorkflows
      * @throws CommitNotRead
      * @throws RepositoryAttributesRefused
      */
-    public function of(string $repository, string $head): CiWorkflows
+    public function of(string $repository, string $head, ?string $base = null): CiWorkflows
     {
         $repository = $this->absolute($repository);
-        $main = $this->commit($repository, $this->mainBranch($repository));
+        // A given base stands for main, because a pull request run merges the head into the base commit it names, which main may have moved past.
+        $main = $this->commit($repository, $base ?? $this->mainBranch($repository));
         $head = $this->commit($repository, $head);
         $merged = $this->merged($repository, $main, $head);
 

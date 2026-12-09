@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
+use DateTimeImmutable;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
@@ -11,6 +13,8 @@ use Intakt\Plugin\GitHubForge\Contract\InstallationDoesNotMatchConfiguration;
 use Intakt\Plugin\GitHubForge\Contract\InstallationNotReadBack;
 use Intakt\Plugin\GitHubForge\Contract\InstallationTokenNotMinted;
 use Intakt\Plugin\GitHubForge\Domain\FailedJob;
+use Intakt\Plugin\GitHubForge\Domain\FailedStep;
+use Intakt\Plugin\GitHubForge\Domain\RunRevision;
 use JsonException;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 use Symfony\Contracts\HttpClient\ResponseInterface;
@@ -28,6 +32,8 @@ final readonly class GitHubFailedJobs
         private GitHubCalls $calls,
         private CheckedInstallationTokens $tokens,
         private WatchedRepositories $repositories,
+        private GitHubMoments $moments,
+        private GitHubRunRevisions $revisions,
     ) {
     }
 
@@ -36,14 +42,14 @@ final readonly class GitHubFailedJobs
      *
      * @throws ForgeReadFailed
      */
-    public function failedOf(string $project, CommitId $head): array
+    public function failedOf(string $project, ChangeId $change, CommitId $head): array
     {
         $repository = $this->repositories->addressOf($project);
         $runs = $this->listed($this->read($repository->path().'/actions/runs', ['head_sha' => $head->hash, 'per_page' => GitHubWatchReads::PAGE_SIZE]), 'workflow_runs');
 
         $jobs = [];
         foreach ($this->failedRuns($this->newestPerWorkflow($runs, $head)) as $run) {
-            $jobs = [...$jobs, ...$this->failedJobsOf($repository, $this->positive($run, 'id'))];
+            $jobs = [...$jobs, ...$this->failedJobsOf($repository, $this->positive($run, 'id'), $this->revisions->of($repository, $run, $change))];
         }
 
         return $jobs;
@@ -179,12 +185,12 @@ final readonly class GitHubFailedJobs
     /**
      * @return list<FailedJob>
      */
-    private function failedJobsOf(RepositoryAddress $repository, int $run): array
+    private function failedJobsOf(RepositoryAddress $repository, int $run, ?RunRevision $revision): array
     {
         $jobs = $this->listed($this->read($repository->path().'/actions/runs/'.$run.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE]), 'jobs');
 
         return array_values(array_map(
-            fn (array $job): FailedJob => new FailedJob($this->positive($job, 'id'), $this->text($job, 'name'), $this->failedStepOf($job)),
+            fn (array $job): FailedJob => new FailedJob($this->positive($job, 'id'), $this->text($job, 'name'), $this->failedStepOf($job), $revision),
             array_filter($jobs, $this->hasFailed(...)),
         ));
     }
@@ -192,16 +198,26 @@ final readonly class GitHubFailedJobs
     /**
      * @param array<mixed> $job
      */
-    private function failedStepOf(array $job): ?string
+    private function failedStepOf(array $job): ?FailedStep
     {
         $steps = is_array($job['steps'] ?? null) ? $job['steps'] : [];
         foreach ($steps as $step) {
             if (is_array($step) && 'failure' === ($step['conclusion'] ?? null) && is_string($step['name'] ?? null)) {
-                return $step['name'];
+                return new FailedStep($step['name'], $this->momentOf($step, 'started_at'), $this->momentOf($step, 'completed_at'));
             }
         }
 
         return null;
+    }
+
+    /**
+     * @param array<mixed> $step
+     */
+    private function momentOf(array $step, string $key): ?DateTimeImmutable
+    {
+        $moment = $step[$key] ?? null;
+
+        return is_string($moment) ? $this->moments->parse($moment) : null;
     }
 
     /**

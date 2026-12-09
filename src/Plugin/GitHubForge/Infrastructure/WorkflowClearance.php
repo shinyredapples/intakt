@@ -10,6 +10,7 @@ use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\GitHubForge\Domain\CiScan;
 use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
+use Intakt\Plugin\GitHubForge\Domain\RunRevision;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Process\Exception\ExceptionInterface;
 
@@ -24,10 +25,11 @@ final readonly class WorkflowClearance
     ) {
     }
 
-    public function clears(string $project, CommitId $head): bool
+    // Against the base commit a pull request run names, so the merged workflows scanned are the ones that ran; a push run's own workflows are the head's, scanned against main.
+    public function clears(string $project, CommitId $head, RunRevision $revision): bool
     {
         try {
-            $result = $this->scan->of($this->workflows->of($this->checkouts->mirrorOf($project), $head->hash));
+            $result = $this->scan->of($this->workflows->of($this->checkouts->mirrorOf($project), $head->hash, $revision->base));
         } catch (BuildCheckoutFailed|CommitNotRead|RepositoryAttributesRefused|ExceptionInterface $failure) {
             $this->logger->warning('The workflow scan of a red head failed, so its CI log is withheld.', ['project' => $project, 'head' => $head->hash, 'reason' => $failure->getMessage()]);
 

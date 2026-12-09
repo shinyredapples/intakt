@@ -2089,7 +2089,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $used = new UsedReviewCycles(self::createStub(ChangeRequests::class), new RedCiSendBacks(new InMemoryLedger()));
         $cycles = new ReviewCycles($used, self::getContainer()->get(PublicationHolds::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger, 3);
-        $sendBack = new SendBackRedHead(new RedCiSendBacks(new InMemoryLedger()), $used, self::getContainer()->get(PublicationHolds::class), $this->reviewLaneHeads(), $this->logger);
+        $sendBack = new SendBackRedHead(new RedCiSendBacks(new InMemoryLedger()), $used, $cycles, self::getContainer()->get(PublicationHolds::class), $this->reviewLaneHeads(), $this->clock, $this->logger);
 
         return new AdmitToReviewLane($look, $this->reviewLaneHeads(), new ReviewAdmission(), $cycles, self::getContainer()->get(LockFactory::class), $this->clock, $sendBack)(1);
     }

@@ -111,6 +111,7 @@ use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\FailedCiFeedback;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\Forge\Contract\HeadReview;
@@ -239,6 +240,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     private bool $changesAsked = false;
     private ?CiFeedback $ciFeedback = null;
+    private ?ForgeRateLimited $ciFeedbackFailure = null;
 
     private bool $forgeFails = false;
 
@@ -1069,7 +1071,19 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
         $display = $this->rework('acme', '7', ['verbosity' => OutputInterface::VERBOSITY_VERBOSE])->getDisplay();
 
-        self::assertStringContainsString("\n".AssembleReworkInput::UNREAD_CI."\n", $display);
+        self::assertStringContainsString("\nCI failed with 1 failed check; its failed jobs could not be read, so the log is withheld.\n", $display);
+        self::assertStringContainsString('rework input assembled', $display);
+    }
+
+    public function testACiFeedbackReadTheForgeRateLimitsGivesTheOneLineAndTheReworkGoesOn(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->ciRun('ci', CiRunState::Failed, 0)];
+        $this->ciFeedbackFailure = new ForgeRateLimited(new DateTimeImmutable('2026-12-09T12:00:00Z'));
+
+        $display = $this->rework('acme', '7', ['verbosity' => OutputInterface::VERBOSITY_VERBOSE])->getDisplay();
+
+        self::assertStringContainsString("\nCI failed with 1 failed check; its failed jobs could not be read, so the log is withheld.\n", $display);
         self::assertStringContainsString('rework input assembled', $display);
     }
 
@@ -1338,7 +1352,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     private function ciFeedback(): FailedCiFeedback
     {
         $feedback = self::createStub(FailedCiFeedback::class);
-        $feedback->method('of')->willReturnCallback(fn (): CiFeedback => $this->ciFeedback ?? throw new ForgeReadFailed('GitHub answered 502.'));
+        $feedback->method('of')->willReturnCallback(fn (): CiFeedback => $this->ciFeedback ?? throw $this->ciFeedbackFailure ?? new ForgeReadFailed('GitHub answered 502.'));
 
         return $feedback;
     }

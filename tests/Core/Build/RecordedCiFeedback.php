@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build;
 
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiFeedback;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\FailedCiFeedback;
@@ -25,7 +26,7 @@ final readonly class RecordedCiFeedback implements FailedCiFeedback
     }
 
     #[Override]
-    public function of(string $project, CommitId $head): CiFeedback
+    public function of(string $project, ChangeId $change, CommitId $head): CiFeedback
     {
         $recorded = $this->read()[$head->hash] ?? throw new ForgeReadFailed('No CI feedback is recorded for the head.');
 
