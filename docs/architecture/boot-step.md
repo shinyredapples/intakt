@@ -66,6 +66,10 @@ Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/BootGateTest.php` (`persist
 
 A trusted author's head runs `composer install` (with the plugins the commit allows) and main's `bin/instance` in a job container, away from the install's home, keys and database ([below](#how-a-commit-boots)). In the test environment `AuthorTrust` is `tests/Core/Watcher/RecordedPullRequests`, which answers trusted only for a recorded pull request with `"author_trusted": true`, so a recording without the key (as the journeys write) boots nothing.
 
+`tests/Core/Watcher/UseCase/WatchPullRequests/WatchTickWithFailedBootTest.php` runs one whole tick of the installed watcher (the container's `WatchPullRequestsHandler`, its `BootGate` and `BootResults`, the boot query handlers and the SQLite ledger) over a `WATCHER_RECORDING` pull request.
+
+Only the job runner, the image lookup, the panel and the forge's labels and authorship are scripted, because the sandbox has no container engine and no forge. A trusted author's green head that fails to boot while main boots leaves `boot_result_computed` (`state` `booted`) and `head_red` with `cause` `boot_failed`, and no `round_queued`. An untrusted author's head in the same tick boots nothing, records `head_boot_skipped` and gets its round.
+
 The rest of this section is what `SettleHead` does with `BootGate` as its gate, as `WatchPullRequestsHandlerTest` wires it, for a trusted author's head. A head boots before its round starts and no reviewer runs on a head that fails while main boots. A pending or red head is not booted. A head that already has a round is booted again whenever the listing names it again, because a head that stopped booting must lose that round's approvals. The boot runs inside the tick, while the head's lock is held.
 
 A `FailedBoot` decision goes back like red CI (`HeadDecision::goesBack()` is true for both):
