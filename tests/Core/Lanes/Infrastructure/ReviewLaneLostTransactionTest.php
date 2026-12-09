@@ -158,19 +158,19 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
         (void) $heads->takeAdmitted($admitted);
     }
 
-    public function testANativePostgreSqlRollbackLeavesTheHeadQueuedUntilTheRoundRetryCommits(): void
+    public function testARollbackBehindDbalLeavesTheHeadQueuedUntilTheRoundRetryCommits(): void
     {
         $connection = $this->manager()->getConnection();
-        $native = $connection->getNativeConnection();
-        if (!$native instanceof PgSqlConnection) {
-            self::markTestSkipped('Needs the native pgsql driver: a DATABASE_URL for PostgreSQL ending in ?driver=pgsql.');
-        }
-
         $heads = new ReviewLaneHeads($this->manager());
         $admitted = $this->admitted($heads);
         $connection->beginTransaction();
-        pg_query($native, 'ROLLBACK');
-        self::assertTrue($connection->isTransactionActive());
+        $native = $connection->getNativeConnection();
+        $rolledBack = match (true) {
+            $native instanceof PDO => $native->rollBack(),
+            $native instanceof PgSqlConnection => false !== pg_query($native, 'ROLLBACK'),
+            default => self::fail(sprintf('Cannot end a transaction behind DBAL through the native connection of the driver %s.', $connection->getDriver()::class)),
+        };
+        self::assertSame([true, true], [$rolledBack, $connection->isTransactionActive()]);
 
         try {
             (void) $heads->takeAdmitted($admitted);
