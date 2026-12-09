@@ -13,6 +13,7 @@ use Intakt\Plugin\GitHubForge\Contract\InstallationTokenNotMinted;
 use Intakt\Plugin\GitHubForge\Domain\OpenFindingsSection;
 use Intakt\Plugin\GitHubForge\Domain\RefusedCredentials;
 use JsonException;
+use SensitiveParameter;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 
 // Read right before the write with nothing in between, under the caller's verdict lock, so the section lands in the text as it is now; GitHub has no conditional update of a pull request's text, so an edit made between that one read and the write can still be lost (accepted, docs/design/05-architecture/14-threat-model.md). Body only, never the title.
@@ -69,16 +70,16 @@ final readonly class PullRequestOpenFindings
      *
      * @return array<mixed>
      */
-    private function pullAt(string $path, array $authorized): array
+    private function pullAt(string $path, #[SensitiveParameter] array $authorized): array
     {
         return $this->pullIn($this->call('GET', $path, $authorized));
     }
 
-    // Never retried, because a retry of a write GitHub stored but answered with an error could undo a person's edit made in between.
+    // Never retried, because a retry of a write GitHub stored but answered with an error could undo a person's edit made in between. The options are sensitive, because they hold the bearer token and a failed call's trace keeps its arguments.
     /**
      * @param array<string, mixed> $options
      */
-    private function call(string $method, string $path, array $options): string
+    private function call(string $method, string $path, #[SensitiveParameter] array $options): string
     {
         try {
             $response = $this->calls->asInstallation($method, $path, $options);

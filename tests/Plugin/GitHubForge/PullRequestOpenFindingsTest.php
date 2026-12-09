@@ -133,6 +133,24 @@ final class PullRequestOpenFindingsTest extends TestCase
         self::assertInstanceOf(ForgeCredentialsRefused::class, $failure->getPrevious());
     }
 
+    public function testARejectedPatchKeepsTheInstallationTokenOutOfItsTraceEvenWithTraceArguments(): void
+    {
+        $this->github->refuseOnce('/pulls/7', 422);
+        $ignored = ini_set('zend.exception_ignore_args', '0');
+
+        try {
+            $failure = $this->failureOf(self::SECTION);
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $ignored);
+        }
+
+        $own = array_find_key($failure->getTrace(), static fn (array $frame): bool => self::class === ($frame['class'] ?? null));
+        self::assertIsInt($own);
+        self::assertStringContainsString('PATCH', print_r(array_slice($failure->getTrace(), 0, $own), true));
+        // Not the string assertion, because its failure message would print the whole trace.
+        self::assertFalse(str_contains(print_r(array_slice($failure->getTrace(), 0, $own), true), 'installation-secret'));
+    }
+
     public function testAnUnreachableGitHubFailsWithoutChainingTheClientsException(): void
     {
         $this->github->unreachable = true;
