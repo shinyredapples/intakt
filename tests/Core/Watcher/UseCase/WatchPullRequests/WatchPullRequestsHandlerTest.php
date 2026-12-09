@@ -54,6 +54,7 @@ use Intakt\Core\Review\Contract\BootHarness;
 use Intakt\Core\Review\Contract\BootHarnessAtMain;
 use Intakt\Core\Review\Contract\BootOutcome;
 use Intakt\Core\Review\Contract\ChangeRequests;
+use Intakt\Core\Review\Contract\PublicationHolds;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
@@ -2083,7 +2084,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
      */
     private function admitToTheReviewLane(): array
     {
-        $look = new LookAtQueuedHead($this->checks, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->reviewLaneHeads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), StoredSerializerFactory::create(), $this->logger));
+        $look = new LookAtQueuedHead($this->checks, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->reviewLaneHeads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger));
 
         $cycles = new ReviewCycles(self::createStub(ChangeRequests::class), self::getContainer()->get(PublicationHolds::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger, 3);
 

@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\LookAtQueuedHead;
 
+use Closure;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ChangeRequests;
+use Intakt\Core\Review\Contract\PublicationHolds;
 use Intakt\Core\Review\Contract\RedCiSentBack;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
@@ -18,6 +20,7 @@ use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Target;
+use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Symfony\Component\Serializer\SerializerInterface;
 
@@ -29,6 +32,7 @@ final readonly class SendBackRedCi
         private ReviewLaneHeads $heads,
         private Ledger $ledger,
         private ChangeRequests $requests,
+        private PublicationHolds $publications,
         #[Target('stored')]
         private SerializerInterface $serializer,
         private LoggerInterface $logger,
@@ -43,7 +47,24 @@ final readonly class SendBackRedCi
             return;
         }
 
-        $this->heads->atomically(fn (): bool => $this->heads->sendBack($red, $look) && $this->recorded($red, $failedJobs, $this->requests->publishedRequests($red->project, $red->change)));
+        $this->withPublicationsHeld($red, fn (): bool => $this->heads->atomically(fn (): bool => $this->heads->sendBack($red, $look) && $this->recorded($red, $failedJobs, $this->requests->publishedRequests($red->project, $red->change))));
+    }
+
+    // Held from the read of the published requests for changes through the commit, because a request published in between would reset the free send-backs before this one while the row places it after; not waited for, so a head whose publication is on the way stays queued and due, and the next turn counts that request.
+    private function withPublicationsHeld(ReviewLaneHead $red, Closure $sendBack): void
+    {
+        $lock = $this->publications->tryToHold($red->project, $red->change);
+        if (!$lock instanceof LockInterface) {
+            $this->logger->info('A verdict of the change is being published, so its red head stays queued and the next turn sends it back.', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head]);
+
+            return;
+        }
+
+        try {
+            $sendBack();
+        } finally {
+            $lock->release();
+        }
     }
 
     private function failedJobsOf(ReviewLaneHead $red): ?int

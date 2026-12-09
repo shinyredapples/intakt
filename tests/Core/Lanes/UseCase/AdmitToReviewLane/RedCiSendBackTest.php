@@ -174,6 +174,40 @@ final class RedCiSendBackTest extends KernelTestCase
         self::assertSame(2, $this->sendBacks()[0]['requests_before'] ?? null);
     }
 
+    public function testARedHeadWhoseVerdictIsBeingPublishedStaysQueuedAndDueUntilThePublicationEnds(): void
+    {
+        $this->push('1');
+
+        $this->publications()->whileHeld('widgets', self::CHANGE, function (): void {
+            $this->admit(self::RED, 1);
+        });
+        self::assertSame([$this->head('1'), []], [$this->queued()?->head, $this->sendBacks()]);
+
+        $this->clock->sleep(60);
+        $this->admit(self::RED, 1);
+
+        self::assertSame([null, 1], [$this->queued(), count($this->sendBacks())]);
+    }
+
+    public function testNoVerdictOfTheChangeIsPublishedWhileTheSendBackCountsItsRequestsForChanges(): void
+    {
+        $this->push('1');
+        $publishable = null;
+        $requests = self::createStub(ChangeRequests::class);
+        $requests->method('publishedRequests')->willReturnCallback(function () use (&$publishable): int {
+            $lock = $this->publications()->tryToHold('widgets', self::CHANGE);
+            $publishable = null !== $lock;
+            $lock?->release();
+
+            return 0;
+        });
+        $this->requestsSeen = $requests;
+
+        $this->admit(self::RED, 1);
+
+        self::assertSame([false, 1], [$publishable, count($this->sendBacks())]);
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
@@ -196,11 +230,16 @@ final class RedCiSendBackTest extends KernelTestCase
      */
     private function admit(string $runs, int $freeSlots): array
     {
-        $look = new LookAtQueuedHead($this->recorded($runs), $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), $this->ledger, new NullLogger()), new SendBackRedCi($this->jobs, $this->heads(), $this->ledger, $this->requestsSeen ?? $this->changeRequests(), StoredSerializerFactory::create(), new NullLogger()));
+        $look = new LookAtQueuedHead($this->recorded($runs), $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), $this->ledger, new NullLogger()), new SendBackRedCi($this->jobs, $this->heads(), $this->ledger, $this->requestsSeen ?? $this->changeRequests(), $this->publications(), StoredSerializerFactory::create(), new NullLogger()));
         // The install's stored change requests, so the red-CI send-backs count against the cap as the shipped count reads them; a limit of one makes the third send-back's cycle the last.
-        $cycles = new ReviewCycles($this->changeRequests(), new ChangePublications(self::getContainer()->get(LockFactory::class)), $this->heads(), $this->ledger, new NullLogger(), 1);
+        $cycles = new ReviewCycles($this->changeRequests(), $this->publications(), $this->heads(), $this->ledger, new NullLogger(), 1);
 
         return new AdmitToReviewLane($look, $this->heads(), new ReviewAdmission(), $cycles, self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
+    }
+
+    private function publications(): ChangePublications
+    {
+        return new ChangePublications(self::getContainer()->get(LockFactory::class));
     }
 
     private function changeRequests(): ChangeRequests
