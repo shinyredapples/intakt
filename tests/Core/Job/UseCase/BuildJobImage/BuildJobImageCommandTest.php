@@ -161,7 +161,7 @@ final class BuildJobImageCommandTest extends TestCase
         self::assertStringContainsString('has PHP 8.4.19, which does not meet', $this->display($tester));
     }
 
-    // The image's probe job ran in reduced mode on a real engine, and the command still said the image was built (#4700).
+    // Refused, because on a real engine the probe job ran in reduced mode and the command still said the image was built (#4700).
     public function testAnImageWhoseProbeRanInReducedModeFailsTheCommand(): void
     {
         $this->probe = '{"version": "8.5.12", "extensions": ["core", "intl"], "reduced": "work"}';

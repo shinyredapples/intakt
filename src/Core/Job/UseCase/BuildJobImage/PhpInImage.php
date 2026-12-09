@@ -20,8 +20,7 @@ use Intakt\Core\Job\Contract\JobSpec;
 final readonly class PhpInImage
 {
     private const string ANSWER = 'php.json';
-    // Composer's spelling of extension names (lowercase, a dash for a space), so "Zend OPcache" compares with ext-zend-opcache.
-    // With the checks docker/job/start-check.sh found failed, because the probe still runs in reduced mode and every job from the image would too (#4700).
+    // Composer's spelling of extension names (lowercase, a dash for a space), so "Zend OPcache" compares with ext-zend-opcache; and the reduced mode, because a probe that ran in it means every job from the image would (#4700).
     private const string PROBE = 'file_put_contents("%s/%s", json_encode(["version" => PHP_VERSION, "extensions" => array_map(static fn (string $name): string => strtolower(str_replace(" ", "-", $name)), get_loaded_extensions()), "reduced" => (string) getenv("INTAKT_REDUCED_MODE")], JSON_THROW_ON_ERROR));';
     private const string VERSION = '/^\d+\.\d+\.\d+/';
     private const int MEMORY_BYTES = 256 * 1024 * 1024;
