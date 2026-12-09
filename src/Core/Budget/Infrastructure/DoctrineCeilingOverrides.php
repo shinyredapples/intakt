@@ -8,9 +8,14 @@ use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Budget\Contract\UsageWindow;
+use Intakt\Core\Budget\Domain\ActiveCeilingOverrides;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
+use Intakt\Core\Budget\Domain\CeilingOverrides;
+use Override;
+use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 
-final readonly class DoctrineCeilingOverrides
+#[AsAlias(CeilingOverrides::class)]
+final readonly class DoctrineCeilingOverrides implements CeilingOverrides
 {
     public function __construct(
         private EntityManagerInterface $entities,
@@ -25,31 +30,22 @@ final readonly class DoctrineCeilingOverrides
         $this->entities->detach($override);
     }
 
-    /**
-     * @return array<string, float>
-     */
-    public function activeFor(Account $account, DateTimeImmutable $at): array
+    // Every placement still in force, not only the newest of each window, because the guard's forecast needs the older one that takes over when a newer one expires.
+    #[Override]
+    public function activeFor(Account $account, DateTimeImmutable $at): ActiveCeilingOverrides
     {
         // One statement for every window, because an override committed between two reads would pair one window's old ceiling with the other's new one.
-        /** @var list<array{usageWindow: UsageWindow, ceiling: float|int|string}> $rows */
+        /** @var list<array{usageWindow: UsageWindow, ceiling: float|int|string, until: DateTimeImmutable}> $rows */
         $rows = $this->entities->createQuery(
-            'SELECT o.usageWindow, o.ceiling FROM '.CeilingOverrideRecord::class.' o'
+            'SELECT o.usageWindow, o.ceiling, o.until FROM '.CeilingOverrideRecord::class.' o'
             .' WHERE o.provider = :provider AND o.account = :account AND o.until > :at'
-            .' AND NOT EXISTS (SELECT n.position FROM '.CeilingOverrideRecord::class.' n'
-            .' WHERE n.provider = o.provider AND n.account = o.account AND n.usageWindow = o.usageWindow AND n.until > :at'
-            .' AND (n.placedAt > o.placedAt OR (n.placedAt = o.placedAt AND n.position > o.position)))'
-            .' ORDER BY o.usageWindow ASC',
+            .' ORDER BY o.placedAt DESC, o.position DESC',
         )
             ->setParameter('provider', $account->provider)
             ->setParameter('account', $account->name)
             ->setParameter('at', $at, 'utc_datetime_immutable')
             ->getArrayResult();
 
-        $ceilings = [];
-        foreach ($rows as $row) {
-            $ceilings[$row['usageWindow']->value] = (float) $row['ceiling'];
-        }
-
-        return $ceilings;
+        return new ActiveCeilingOverrides(array_map(static fn (array $row): array => ['window' => $row['usageWindow'], 'ceiling' => (float) $row['ceiling'], 'until' => $row['until']], $rows));
     }
 }

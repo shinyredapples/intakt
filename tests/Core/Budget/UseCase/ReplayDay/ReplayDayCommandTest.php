@@ -4,14 +4,22 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Budget\UseCase\ReplayDay;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\UsageWindow;
+use Intakt\Core\Budget\Domain\ActiveCeilingOverrides;
 use Intakt\Core\Budget\Domain\BudgetGuard;
+use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Domain\MeasuredRoomRanking;
+use Intakt\Core\Budget\Domain\NoCeilingOverrides;
 use Intakt\Core\Budget\Domain\OutageWatch;
 use Intakt\Core\Budget\Domain\UsageReadingsStayedAway;
 use Intakt\Core\Budget\Infrastructure\AccountReadingLock;
+use Intakt\Core\Budget\Infrastructure\DoctrineCeilingOverrides;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\DoctrineMeasuredUse;
 use Intakt\Core\Budget\Infrastructure\DoctrineOutageNotices;
@@ -59,6 +67,9 @@ use Symfony\Component\Lock\LockFactory;
 #[UsesClass(DoctrineHolds::class)]
 #[UsesClass(DoctrineMeasuredUse::class)]
 #[UsesClass(DoctrineOutageNotices::class)]
+#[UsesClass(DoctrineCeilingOverrides::class)]
+#[UsesClass(CeilingOverrideRecord::class)]
+#[UsesClass(ActiveCeilingOverrides::class)]
 final class ReplayDayCommandTest extends KernelTestCase
 {
     private CommandTester $command;
@@ -125,6 +136,30 @@ final class ReplayDayCommandTest extends KernelTestCase
             '2026-11-02T08:20 rank claude_code.main claude_code.team claude_code.spare: ranked none; left out claude_code.main weekly-ceiling until 2026-11-04T08:00, claude_code.team short-window-ceiling until 2026-11-02T11:00, claude_code.spare short-window-ceiling until 2026-11-02T12:00',
             '2026-11-02T09:00 rank claude_code.main claude_code.team claude_code.spare: ranked claude_code.spare, claude_code.main; left out claude_code.team cooling-down until 2026-11-02T10:00',
         ], array_values(array_filter($this->linesOf($this->command->getDisplay()), static fn (string $line): bool => str_contains($line, ' rank '))));
+    }
+
+    public function testAReplayAppliesTheOwnersStoredCeilingUntilItsExpiryAndTheConfiguredOneFromThen(): void
+    {
+        $overrides = self::getContainer()->get(DoctrineCeilingOverrides::class);
+        self::assertInstanceOf(DoctrineCeilingOverrides::class, $overrides);
+        $overrides->record(new CeilingOverrideRecord(new Account(Provider::ClaudeCode, 'main'), UsageWindow::FiveHour, 95.0, new DateTimeImmutable('2026-11-02T08:20:00Z'), new DateTimeImmutable('2026-11-02T07:00:00Z')));
+
+        $this->executeScript(implode("\n", [
+            '2026-11-02T08:00 read claude_code.main five-hour 92 2026-11-02T13:00',
+            '2026-11-02T08:00 read claude_code.main weekly 10 2026-11-08T08:00',
+            '2026-11-02T08:19 start claude_code.main 0',
+            '2026-11-02T08:19 rank claude_code.main',
+            '2026-11-02T08:20 start claude_code.main 0',
+            '2026-11-02T08:20 rank claude_code.main',
+        ])."\n");
+
+        $this->command->assertCommandIsSuccessful();
+        self::assertSame([
+            '2026-11-02T08:19 start claude_code.main 0: start',
+            '2026-11-02T08:19 rank claude_code.main: ranked claude_code.main; left out none',
+            '2026-11-02T08:20 start claude_code.main 0: at-ceiling',
+            '2026-11-02T08:20 rank claude_code.main: ranked none; left out claude_code.main short-window-ceiling until 2026-11-02T13:00',
+        ], array_values(array_filter($this->linesOf($this->command->getDisplay()), static fn (string $line): bool => str_contains($line, ' start ') || str_contains($line, ' rank '))));
     }
 
     public function testAReplayLeavesNoReadingHoldOrNoticeOnTheInstall(): void
@@ -218,7 +253,7 @@ final class ReplayDayCommandTest extends KernelTestCase
         $store->method('waitAndSave')->willReturnCallback(static function () use (&$waits): void {
             ++$waits;
         });
-        $replay = new RolledBackReplay($entities, new LockFactory($store), ['five-hour' => 90.0, 'weekly' => 90.0], self::createStub(Halts::class), new PicksInMemory());
+        $replay = new RolledBackReplay($entities, new LockFactory($store), ['five-hour' => 90.0, 'weekly' => 90.0], self::createStub(Halts::class), new PicksInMemory(), new NoCeilingOverrides());
 
         $replay->replay([
             ScriptedStep::parse('2026-11-02T08:00 read claude_code.probe five-hour 12 2026-11-02T13:00'),
