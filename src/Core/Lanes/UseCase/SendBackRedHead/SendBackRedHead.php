@@ -1,0 +1,69 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Lanes\UseCase\SendBackRedHead;
+
+use Intakt\Core\Lanes\Domain\RedCiSendBack;
+use Intakt\Core\Lanes\Domain\ReviewLaneHead;
+use Intakt\Core\Lanes\Infrastructure\RedCiSendBacks;
+use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Review\Contract\ChangeRequests;
+use Intakt\Core\Review\Contract\PublicationHolds;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\Lock\LockInterface;
+
+// Red CI goes back to the Developer before any reviewer, so no review is spent on it: see docs/design/05-architecture/07-reviews.md. The head stays queued, so a rerun that turns green is still reviewed, and the rework's new head replaces it.
+final readonly class SendBackRedHead
+{
+    public function __construct(
+        private RedCiSendBacks $sendBacks,
+        private ChangeRequests $requests,
+        private PublicationHolds $publications,
+        private ReviewLaneHeads $heads,
+        private LoggerInterface $logger,
+    ) {
+    }
+
+    // Counted under the change's publication hold, the one the cycle cap counts under, because a verdict published in between would move the cycle this send-back belongs to; a busy hold leaves the head for the next turn.
+    public function __invoke(ReviewLaneHead $red): void
+    {
+        if ($this->sendBacks->isSentBack($red)) {
+            return;
+        }
+
+        $hold = $this->publications->tryToHold($red->project, $red->change);
+        if (!$hold instanceof LockInterface) {
+            return;
+        }
+
+        try {
+            $this->sendBackWhileHeld($red);
+        } finally {
+            $hold->release();
+        }
+    }
+
+    // Checked again under the hold, because another turn may have sent the head back, or a push replaced it, since the first check.
+    private function sendBackWhileHeld(ReviewLaneHead $red): void
+    {
+        if (!$this->isStillQueued($red) || $this->sendBacks->isSentBack($red)) {
+            return;
+        }
+
+        $cycles = $this->requests->completedCycles($red->project, $red->change) + $this->sendBacks->countedCycles($red->project, $red->change);
+        $sendBack = RedCiSendBack::after($red, $cycles, $this->sendBacks->inARowAt($red->project, $red->change, $cycles));
+
+        if (!$this->sendBacks->record($sendBack)) {
+            $this->logger->warning('The ledger refused the send-back of a head with red CI, so the next turn sends it back again.', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head]);
+        }
+    }
+
+    private function isStillQueued(ReviewLaneHead $red): bool
+    {
+        $queued = $this->heads->queued($red->project, new ChangeId($red->change));
+
+        return $queued instanceof ReviewLaneHead && $queued->id->equals($red->id) && null === $queued->handedOverAt;
+    }
+}

@@ -25,6 +25,9 @@ use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\AdmitToReviewLane;
 use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\ReviewCycles;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
+use Intakt\Core\Lanes\UseCase\SendBackRedHead\SendBackRedHead;
+use Intakt\Core\Lanes\Domain\RedCiSendBack;
+use Intakt\Core\Lanes\Infrastructure\RedCiSendBacks;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ChangeRequests;
@@ -36,6 +39,9 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\DiscardedRounds;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PendingHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CiRun;
+use Intakt\Plugin\Forge\Contract\CiRunOrigin;
+use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -59,6 +65,11 @@ use Symfony\Component\Lock\LockFactory;
 #[Group('persistence')]
 #[CoversClass(AdmitToReviewLane::class)]
 #[CoversClass(ReviewCycles::class)]
+#[CoversClass(SendBackRedHead::class)]
+#[CoversClass(RedCiSendBacks::class)]
+#[CoversClass(RedCiSendBack::class)]
+#[UsesClass(CiRun::class)]
+#[UsesClass(CiRunOrigin::class)]
 #[UsesClass(ReviewCycleLimit::class)]
 #[UsesClass(LookAtQueuedHead::class)]
 #[UsesClass(ReviewAdmission::class)]
@@ -91,6 +102,11 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     private const string REPLACEMENT = '2222222222222222222222222222222222222222';
     // Not the shipped default, so a test passes only when the configured number is the one applied.
     private const int CYCLE_LIMIT = 2;
+    private const string RED_ONE = 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1';
+    private const string RED_TWO = 'a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2';
+    private const string RED_THREE = 'a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3';
+    private const string RED_FOUR = 'a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4';
+    private const string GREEN_HEAD = 'b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1';
 
     private MockClock $clock;
     private ChangeRequests $requests;
@@ -588,6 +604,124 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame([false, true, []], [$this->takeInATransaction($overtaken), $this->takeInATransaction($later), $this->stillQueued()]);
     }
 
+    public function testARedHeadIsSentBackWithoutAReviewerAndStaysQueuedForAGreenRerun(): void
+    {
+        $this->push('red', self::RED_ONE);
+
+        $chosen = $this->admitWith($this->runsByHead([self::RED_ONE => CiRunState::Failed]), 1);
+
+        self::assertSame([[], ['red'], [[self::RED_ONE, 0, 1, 'no']], [LedgerEventKind::RedCiSentBack]], [$chosen, $this->stillQueued(), $this->sendBacks(), $this->ledger->kinds()]);
+        self::assertSame(['red'], $this->projectsOf($this->admitWith($this->runsByHead([self::RED_ONE => CiRunState::Succeeded]), 1)), 'A rerun that passed is reviewed.');
+    }
+
+    public function testAHeadEveryTurnFindsRedIsSentBackOnce(): void
+    {
+        $this->push('red', self::RED_ONE);
+        $red = $this->runsByHead([self::RED_ONE => CiRunState::Failed]);
+
+        $this->admitWith($red, 1);
+        $this->clock->sleep(60);
+        $this->admitWith($red, 1);
+
+        self::assertSame([[self::RED_ONE, 0, 1, 'no']], $this->sendBacks());
+    }
+
+    public function testTwoRedSendBacksInARowUseNoCycleAndTheThirdCounts(): void
+    {
+        $red = $this->runsByHead([self::RED_ONE => CiRunState::Failed, self::RED_TWO => CiRunState::Failed, self::RED_THREE => CiRunState::Failed, self::RED_FOUR => CiRunState::Failed]);
+
+        foreach ([self::RED_ONE, self::RED_TWO, self::RED_THREE, self::RED_FOUR] as $head) {
+            $this->push('red', $head);
+            $this->admitWith($red, 1);
+        }
+
+        self::assertSame([[self::RED_ONE, 0, 1, 'no'], [self::RED_TWO, 0, 2, 'no'], [self::RED_THREE, 0, 3, 'yes'], [self::RED_FOUR, 1, 1, 'no']], $this->sendBacks());
+    }
+
+    public function testACompletedReviewCycleStartsANewRowOfRedSendBacks(): void
+    {
+        $red = $this->runsByHead([self::RED_ONE => CiRunState::Failed, self::RED_TWO => CiRunState::Failed, self::RED_THREE => CiRunState::Failed]);
+        $this->push('red', self::RED_ONE);
+        $this->admitWith($red, 1);
+        $this->push('red', self::RED_TWO);
+        $this->admitWith($red, 1);
+        $this->cyclesCompleted(['red' => 1]);
+
+        $this->push('red', self::RED_THREE);
+        $this->admitWith($red, 1);
+
+        self::assertSame([[self::RED_ONE, 0, 1, 'no'], [self::RED_TWO, 0, 2, 'no'], [self::RED_THREE, 1, 1, 'no']], $this->sendBacks());
+    }
+
+    public function testTheCountedThirdRedSendBackBringsTheChangeToTheCycleLimit(): void
+    {
+        $runs = $this->runsByHead([self::RED_ONE => CiRunState::Failed, self::RED_TWO => CiRunState::Failed, self::RED_THREE => CiRunState::Failed, self::GREEN_HEAD => CiRunState::Succeeded]);
+        $this->cyclesCompleted(['red' => self::CYCLE_LIMIT - 1]);
+        foreach ([self::RED_ONE, self::RED_TWO, self::RED_THREE] as $head) {
+            $this->push('red', $head);
+            $this->admitWith($runs, 1);
+        }
+
+        $this->push('red', self::GREEN_HEAD);
+
+        self::assertSame([[], [LedgerEventKind::RedCiSentBack, LedgerEventKind::RedCiSentBack, LedgerEventKind::RedCiSentBack, LedgerEventKind::ReviewCyclesHandedOver]], [$this->admitWith($runs, 1), $this->ledger->kinds()]);
+    }
+
+    public function testTwoFreeRedSendBacksLeaveTheNextGreenHeadItsLastCycle(): void
+    {
+        $runs = $this->runsByHead([self::RED_ONE => CiRunState::Failed, self::RED_TWO => CiRunState::Failed, self::GREEN_HEAD => CiRunState::Succeeded]);
+        $this->cyclesCompleted(['red' => self::CYCLE_LIMIT - 1]);
+        foreach ([self::RED_ONE, self::RED_TWO] as $head) {
+            $this->push('red', $head);
+            $this->admitWith($runs, 1);
+        }
+
+        $this->push('red', self::GREEN_HEAD);
+
+        self::assertSame(['red'], $this->projectsOf($this->admitWith($runs, 1)));
+    }
+
+    public function testARedHeadWhosePublicationIsBusyIsSentBackOnTheNextTurn(): void
+    {
+        $this->push('red', self::RED_ONE);
+        $red = $this->runsByHead([self::RED_ONE => CiRunState::Failed]);
+        $hold = $this->publications()->tryToHold('red', '7');
+
+        $this->admitWith($red, 1);
+        $hold?->release();
+        self::assertSame([], $this->sendBacks());
+        $this->clock->sleep(60);
+        $this->admitWith($red, 1);
+
+        self::assertSame([[self::RED_ONE, 0, 1, 'no']], $this->sendBacks());
+    }
+
+    public function testASendBackTheLedgerRefusedIsRecordedOnTheNextTurn(): void
+    {
+        $this->push('red', self::RED_ONE);
+        $red = $this->runsByHead([self::RED_ONE => CiRunState::Failed]);
+        $this->recordInMemory(0);
+
+        $this->admitWith($red, 1);
+        self::assertSame(0, $this->ledger->count());
+        $this->recordInMemory(PHP_INT_MAX);
+        $this->clock->sleep(60);
+        $this->admitWith($red, 1);
+
+        self::assertSame([[self::RED_ONE, 0, 1, 'no']], $this->sendBacks());
+    }
+
+    public function testAHandedOverRedHeadIsNotSentBack(): void
+    {
+        $this->push('red', self::RED_ONE);
+        $entry = $this->queued('red');
+        self::assertTrue($this->heads()->handOver($entry, $entry->looks, $this->clock->now()));
+
+        new SendBackRedHead(new RedCiSendBacks($this->recordsTo), $this->requests, $this->publications(), $this->heads(), new NullLogger())($entry);
+
+        self::assertSame([], $this->sendBacks());
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
@@ -625,7 +759,35 @@ final class AdmitToReviewLaneTest extends KernelTestCase
      */
     private function admitWith(HeadChecks $forge, int $freeSlots): array
     {
-        return new AdmitToReviewLane($this->lookingThrough($forge), $this->heads(), new ReviewAdmission(), $this->cycles(), self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
+        return new AdmitToReviewLane($this->lookingThrough($forge), $this->heads(), new ReviewAdmission(), $this->cycles(), self::getContainer()->get(LockFactory::class), $this->clock, new SendBackRedHead(new RedCiSendBacks($this->recordsTo), $this->requests, $this->publications(), $this->heads(), new NullLogger()))($freeSlots);
+    }
+
+    // Built from runs directly, because the recorded GitHub answers name one head only, and a change sent back pushes new ones.
+    /**
+     * @param array<string, CiRunState> $states
+     */
+    private function runsByHead(array $states): HeadChecks
+    {
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willReturnCallback(static fn (string $project, CommitId $head): CiState => new CiState($head, [new CiRun(new CiRunOrigin('ci', 'push', null), $states[$head->hash], new DateTimeImmutable('2026-12-06T09:00:00Z'))]));
+
+        return $forge;
+    }
+
+    private function push(string $project, string $head): void
+    {
+        $this->heads()->queue(new PushedHead($project, new ChangeId('7'), new CommitId($head)), $this->clock->now());
+    }
+
+    /**
+     * @return list<array{string, int, int, string}>
+     */
+    private function sendBacks(): array
+    {
+        return array_map(
+            static fn (array $payload): array => [is_string($payload['head']) ? $payload['head'] : '', is_int($payload['cycles']) ? $payload['cycles'] : -1, is_int($payload['in_a_row']) ? $payload['in_a_row'] : -1, is_string($payload['counts_as_cycle']) ? $payload['counts_as_cycle'] : ''],
+            array_values(array_filter($this->ledger->payloads(), static fn (array $payload): bool => array_key_exists('in_a_row', $payload))),
+        );
     }
 
     private function lookingThrough(HeadChecks $forge): LookAtQueuedHead
@@ -635,7 +797,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
     private function cycles(): ReviewCycles
     {
-        return new ReviewCycles($this->requests, $this->publications(), $this->heads(), $this->recordsTo, new NullLogger(), self::CYCLE_LIMIT);
+        return new ReviewCycles($this->requests, $this->publications(), $this->heads(), $this->recordsTo, new NullLogger(), self::CYCLE_LIMIT, new RedCiSendBacks($this->recordsTo));
     }
 
     private function publications(): ChangePublications

@@ -13,6 +13,7 @@ use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
+use Intakt\Core\Lanes\UseCase\SendBackRedHead\SendBackRedHead;
 use LogicException;
 use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
@@ -32,6 +33,7 @@ final readonly class AdmitToReviewLane
         private ReviewCycles $cycles,
         private LockFactory $locks,
         private ClockInterface $clock,
+        private SendBackRedHead $sendBack,
     ) {
     }
 
@@ -42,6 +44,7 @@ final readonly class AdmitToReviewLane
     public function __invoke(int $freeSlots): array
     {
         $looked = $this->lookAtDueHeads();
+        $this->sendBackRedHeads($looked);
         $now = $this->clock->now();
         $chosen = $this->lookOf($this->admission->take($looked, $now, $freeSlots), $looked);
         $rest = $this->without($looked, $chosen);
@@ -59,6 +62,19 @@ final readonly class AdmitToReviewLane
             fn (ReviewLaneHead $queued): LookedHead => new LookedHead($queued, ($this->look)($queued)),
             $this->heads->due($this->clock->now()),
         );
+    }
+
+    // Before the choice, because the admission never takes a red head, so only this step sends it back.
+    /**
+     * @param list<LookedHead> $looked
+     */
+    private function sendBackRedHeads(array $looked): void
+    {
+        foreach ($looked as $red) {
+            if (HeadLook::Failed === $red->look) {
+                ($this->sendBack)($red->head);
+            }
+        }
     }
 
     /**

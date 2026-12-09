@@ -11,6 +11,7 @@ use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\ReviewCycleLimit;
 use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
+use Intakt\Core\Lanes\Infrastructure\RedCiSendBacks;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -21,7 +22,7 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Lock\LockInterface;
 
-// A round runs at most the configured review cycles, then its head goes to the Maintainer: see docs/plan.md, T57. The count is the change's, over every head it pushed, so a new head of a change that ran out runs out too.
+// A round runs at most the configured review cycles, then its head goes to the Maintainer: see docs/plan.md, T57. The count is the change's, over every head it pushed, so a new head of a change that ran out runs out too; a red-CI send-back past the two free ones in a row counts as a cycle (RedCiSendBack).
 final readonly class ReviewCycles
 {
     private ReviewCycleLimit $limit;
@@ -34,6 +35,7 @@ final readonly class ReviewCycles
         private LoggerInterface $logger,
         #[Autowire(param: LanesServices::REVIEW_CYCLE_LIMIT)]
         int $limit,
+        private RedCiSendBacks $redCi,
     ) {
         $this->limit = new ReviewCycleLimit($limit);
     }
@@ -93,7 +95,7 @@ final readonly class ReviewCycles
     {
         $outOfCycles = [];
         foreach ($candidates as $looked) {
-            $cycles = $this->requests->completedCycles($looked->head->project, $looked->head->change);
+            $cycles = $this->requests->completedCycles($looked->head->project, $looked->head->change) + $this->redCi->countedCycles($looked->head->project, $looked->head->change);
             if ($this->limit->hasRunOutAfter($cycles)) {
                 $outOfCycles[] = [$looked, $cycles];
             }
