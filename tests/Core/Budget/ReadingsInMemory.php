@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Budget;
 
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Budget\Contract\MeasuredUse;
 use Intakt\Core\Budget\Contract\ReadingOutcome;
@@ -33,13 +34,13 @@ final class ReadingsInMemory implements MeasuredUse
     }
 
     #[Override]
-    public function of(Account $account, UsageWindow $window): ?WindowUse
+    public function of(Account $account, UsageWindow $window, ?DateTimeImmutable $at = null): ?WindowUse
     {
         $kept = $this->readings[$account->key()][$window->value] ?? null;
         if (null === $kept) {
             return null;
         }
 
-        return new WindowUse($kept->usage, $kept->takenAt, $this->clock->now()->getTimestamp() - $kept->takenAt->getTimestamp());
+        return new WindowUse($kept->usage, $kept->takenAt, ($at ?? $this->clock->now())->getTimestamp() - $kept->takenAt->getTimestamp());
     }
 }

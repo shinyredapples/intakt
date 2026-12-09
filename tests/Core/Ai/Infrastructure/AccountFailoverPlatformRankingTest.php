@@ -226,12 +226,12 @@ final class AccountFailoverPlatformRankingTest extends TestCase
         self::assertSame(2 * 3600, $this->waitOf($this->platform($this->teamCoolingFor(2 * 3600))));
     }
 
-    public function testACoolingAccountWhoseFreshCeilingNamesNoResetWaitsTheLongestWindow(): void
+    public function testACoolingAccountWhoseFreshCeilingNamesNoResetWaitsUntilItsInferredFiveHourReset(): void
     {
         $this->both(Account::DEFAULT, $this->usage(10.0, 5), $this->usage(95.0, 30));
         $this->readings->record(new WindowReading(new Account(Provider::ClaudeCode, 'team'), UsageWindow::FiveHour, new Usage(95.0, null)));
 
-        self::assertSame(AccountCooldowns::LONGEST_SECONDS, $this->waitOf($this->platform($this->teamCoolingFor(60))));
+        self::assertSame(UsageWindow::FiveHour->seconds(), $this->waitOf($this->platform($this->teamCoolingFor(60))));
     }
 
     public function testAHoldWithAnHourLeftMakesTheCallWaitAnHourNotADay(): void
