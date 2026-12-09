@@ -12,9 +12,9 @@ The demo's sample project was set up for you. Your own project lives in the proj
 
 The dashboard's **Add a project** (on the Projects page, or "add" in the search) walks through the same steps: it checks the repository address, shows which watched projects fail to boot, and checks a weekly share and an issue label. It keeps nothing yet, so a project and its `weekly_share` ([orders build slots](../reference/user-manual.md#the-weekly-share)) go in the project file below.
 
-Running Intakt from the release image with review jobs through the Docker socket? The image ships `claude` but no `codex`, and the folders Intakt hands its jobs must be mounted at the same path on the host ([Running Intakt in Docker with job containers](../reference/user-manual.md#running-intakt-in-docker-with-job-containers)).
+The release image ships `claude`, not `codex`; job containers need their folders [at the same path](../reference/user-manual.md#running-intakt-in-docker-with-job-containers).
 
-This chapter's commands run on an install started from a clone with PHP, not in the demo container, which sees only its data volume, never the repository on your machine that Intakt must read.
+This chapter's commands run on an install started from a clone with PHP, not in the demo container, which sees only its data volume, not your repository.
 
 1. Copy `config/intakt.example.yaml` to `config/intakt.yaml`, or to the file `INTAKT_CONFIG` names.
 2. Under `projects:`, give your project a name and map its three tiers to models ([chapter 7](07-keys-providers-and-costs.md#tiers-how-a-project-picks-its-models)).
@@ -27,7 +27,7 @@ This chapter's commands run on an install started from a clone with PHP, not in 
 
 Optional `rules` add reviewers to a bigger change or to sensitive paths, for example a security reviewer for anything under `config/`.
 
-To have the Technical writer read your documentation, add a `technical_writer` entry under `review:` ([user manual](../reference/user-manual.md)). Once it joins a change, that change needs its approval as well as the reviewers' quorum.
+To have the Technical writer read your documentation, add a `technical_writer` entry under `review:` ([user manual](../reference/user-manual.md)). Once it joins a change, that change needs its approval too.
 
 Step 4 of the setup wizard, **Check the project** (<http://localhost:7781/setup?step=4>), shows each project Intakt has read with its reviewers, and whether its main branch failed to boot.
 
