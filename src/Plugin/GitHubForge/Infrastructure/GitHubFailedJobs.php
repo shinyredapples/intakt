@@ -21,7 +21,7 @@ final readonly class GitHubFailedJobs
     public const int LOG_BYTES = 1_048_576;
     private const int LOG_SECONDS = 30;
     private const int UNAUTHORIZED = 401;
-    // A rerun that passed or was cancelled is no failure to report, and a skipped job did nothing.
+    // Not failed, because a rerun that passed or was cancelled is no failure to report, and a skipped job did nothing.
     private const array NOT_FAILED = ['success', 'neutral', 'skipped', 'cancelled'];
 
     public function __construct(

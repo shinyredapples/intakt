@@ -11,11 +11,11 @@ final readonly class CiLogExcerpt
 {
     public const int MAX_LINES = 30;
     public const int MAX_LINE_CHARACTERS = 300;
-    // GitHub starts every log line with the moment it was written, which tells the Developer nothing about the failure.
+    // Stripped, because GitHub starts every log line with the moment it was written, which tells the Developer nothing about the failure.
     private const string TIMESTAMP = '/^\x{FEFF}?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ?/u';
     // CSI and OSC sequences and the two-character escapes, so no colour or cursor move reaches the excerpt.
     private const string TERMINAL = '/\e(?:\[[0-?]*[ -\/]*[@-~]|\][^\a\e]*+(?:\a|\e\\\\)?|[@-Z\\\\-_])/u';
-    // Every control character but the tab, C1 included.
+    // Every control character but the tab, C1 included, because a control byte in a prompt can hide text from a person reading it.
     private const string CONTROL = '/[^\P{Cc}\t]/u';
     private const string FAILURE = '/##\[error\]|\b(?:error|errors|failed|failure|failures|fatal|exception)\b/i';
 
