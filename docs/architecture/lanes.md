@@ -22,7 +22,9 @@ The build slots on Messenger are built (plan T56, issue #4167, part 2 of #1568),
 
 The fill holds new tasks at the in-flight limit (issue #4460, part 2 of #4417, [In-flight limit](#in-flight-limit)), and lets expiring room lift it (issue #4544, part 3 of #4417).
 
-The `urgent` exception to the review cap is built (issue #4547, part 1 of #4498), and so are pause and drain in the fill (issue #4499, part 3 of #1570, [Pause and drain in the fill](#pause-and-drain-in-the-fill)); the owner places a pause with `intakt:pause` (issue #4637, part of T69) and a drain with `intakt:drain` (issue #4638); a drain over two hours old is an owner notice ([below](#a-long-drain-is-an-owner-notice)), and a running deploy owns its drain ([below](#deploy-ownership)). The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
+The `urgent` exception to the review cap is built (issue #4547, part 1 of #4498), and so are pause and drain in the fill (issue #4499, part 3 of #1570, [Pause and drain in the fill](#pause-and-drain-in-the-fill)).
+
+The owner places a pause with `intakt:pause` (issue #4637, part of T69) and a drain with `intakt:drain` (issue #4638); a drain over two hours old is an owner notice ([below](#a-long-drain-is-an-owner-notice)), and a running deploy owns its drain ([below](#deploy-ownership)). The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
 
 ## The task's state machine
 
@@ -143,7 +145,9 @@ Built in issue #4716 (part 1 of #4630, plan T69). One deploy at a time owns the 
 
 **Lifting.** `intakt:undrain` claims the same lock before it deletes the drain row and releases it after, so a deploy that starts meanwhile places its drain after the lift. While a deploy holds it, undrain fails (exit 1) and the row stays; once the owner's process is gone, the next undrain lifts the drain. A lock that cannot be read (`LockAcquiringException`) fails undrain and leaves the row too.
 
-Tests: `tests/Core/Budget/UseCase/Drain/DeployDrainTest.php` starts the owner in a process and kernel of its own (`tests/Core/Budget/Fixtures/deploy-owner.php`), which prints `owner` only after its drain committed, then forces each order: a second deploy, in the test or in another process, is refused and leaves the first drain's end; undrain leaves a live owner's drain; undrain lifts a drain after the owner was killed with SIGKILL; an owner that ended lets the next deploy own the install; an unreadable lock and a drain that cannot be placed.
+Tests: `tests/Core/Budget/UseCase/Drain/DeployDrainTest.php` starts the owner in a process and kernel of its own (`tests/Core/Budget/Fixtures/deploy-owner.php`), which prints `owner` only after its drain committed, then forces each order.
+
+It covers a second deploy, in the test or in another process, refused with the first drain's end kept; undrain leaving a live owner's drain and lifting it after a SIGKILL; an ended owner letting the next deploy in; an unreadable lock; and a drain that cannot be placed.
 
 ## The review cap in the fill
 

@@ -95,9 +95,9 @@ For a merge, a clean update from main that leaves the change identical keeps you
 
 ## Pausing and priorities across projects
 
-- **Pause** (`intakt:pause`) and **drain** (`intakt:drain`) keep free slots empty; a pause holds reviews, a drain merges. `intakt:resume` and `intakt:undrain` end each; undrain waits for a running deploy to end, or for its killed process to be gone. Only one deploy runs at a time (the deploy command is planned). [Dashboard](a-tour-of-the-dashboard.md#pausing) pausing is planned.
-- A drain held over two hours is a card on [Waiting on you](a-tour-of-the-dashboard.md#waiting-on-you).
-- **Shares:** for now a share only decides which project gets a free build slot, counted in builds started this week; 0 keeps it out of build slots. Reviews and pausing open pull requests are not affected yet. The rest is planned ([several projects](several-projects.md)).
+- **Pause** (`intakt:pause`) and **drain** (`intakt:drain`) keep free slots empty; a pause holds reviews, a drain merges. `intakt:resume` and `intakt:undrain` (not during a deploy) end each. [Dashboard](a-tour-of-the-dashboard.md#pausing) pausing is planned.
+- A drain over two hours is a card on [Waiting on you](a-tour-of-the-dashboard.md#waiting-on-you).
+- **Shares:** for now a share only decides which project gets a free build slot, counted in builds started this week; 0 keeps it out. Reviews and pausing open pull requests are not affected yet. The rest is planned ([several projects](several-projects.md)).
 
 ## Labels on a reviewed pull request
 

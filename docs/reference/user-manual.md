@@ -1863,7 +1863,9 @@ php bin/console intakt:undrain
 
 It says whether a drain was lifted; with none in effect it changes nothing and still succeeds. Undrain lifts only your drain: a pause you placed stays, and so does a back-off Intakt placed itself. Resume likewise leaves your drain in place. The drain is stored in the database like the pause.
 
-**A running deploy owns the drain.** A deploy drains the install while it holds the deploy lock, a file in `var/data/locks` on the data volume, so only one deploy runs at a time: a second one is refused and changes nothing. While a deploy holds the lock, undrain fails with `A running deploy owns the drain` and the drain stays. A deploy whose process was killed holds nothing, so the next undrain lifts its drain. If the lock cannot be read, undrain fails and the drain stays. The deploy command that takes the lock is planned; nothing starts a deploy yet.
+**A running deploy owns the drain.** A deploy drains the install while it holds the deploy lock, a file in `var/data/locks` on the data volume, so only one deploy runs at a time: a second one is refused and changes nothing.
+
+While a deploy holds the lock, undrain fails with `A running deploy owns the drain` and the drain stays. A deploy whose process was killed holds nothing, so the next undrain lifts its drain. If the lock cannot be read, undrain fails and the drain stays. The deploy command that takes the lock is planned; nothing starts a deploy yet.
 
 ## Summarizing a branch
 
