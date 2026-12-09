@@ -13,9 +13,10 @@ final readonly class CiLogExcerpt
 {
     public const int MAX_LINES = 30;
     public const int MAX_LINE_CHARACTERS = 300;
-    // Stripped, because GitHub starts every log line with the moment it was written, which tells the Developer nothing about the failure; the second is kept for the step's window.
-    private const string TIMESTAMP = '/^\x{FEFF}?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?Z ?/u';
+    // Stripped, because GitHub starts every log line with the moment it was written, which tells the Developer nothing about the failure; the moment is kept for the step's window.
+    private const string TIMESTAMP = '/^\x{FEFF}?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?Z ?/u';
     private const string SECOND = 'Y-m-d\TH:i:s';
+    private const int FRACTION_DIGITS = 9;
     // CSI and OSC sequences and the two-character escapes, so no colour or cursor move reaches the excerpt.
     private const string TERMINAL = '/\e(?:\[[0-?]*[ -\/]*[@-~]|\][^\a\e]*+(?:\a|\e\\\\)?|[@-Z\\\\-_])/u';
     // Every control character but the tab, C1 included, because a control byte in a prompt can hide text from a person reading it.
@@ -31,14 +32,27 @@ final readonly class CiLogExcerpt
     #[NoDiscard]
     public function stepLinesOf(string $log, ?FailedStep $step): array
     {
-        $from = $this->secondOf($step?->startedAt);
-        $until = $this->secondOf($step?->completedAt);
+        $from = $this->momentOf($step?->startedAt);
+        $until = $this->momentOf($step?->completedAt);
+        if (null === $from || null === $until) {
+            return array_map($this->cleaned(...), $this->rawLinesOf($log));
+        }
+
+        // A whole-second end may stand for any moment of that second, so a line later in it may still be the step's.
+        $latest = str_ends_with($until, str_repeat('0', self::FRACTION_DIGITS)) ? substr($until, 0, -self::FRACTION_DIGITS).str_repeat('9', self::FRACTION_DIGITS) : $until;
         $lines = [];
         $moment = null;
+        $closed = false;
         foreach ($this->rawLinesOf($log) as $line) {
             // A line without a moment continues the line before it, so it belongs to that line's step.
-            $moment = 1 === preg_match(self::TIMESTAMP, $line, $match) ? $match[1] : $moment;
-            if (null === $from || null === $until || (null !== $moment && $moment >= $from && $moment <= $until)) {
+            $moment = 1 === preg_match(self::TIMESTAMP, $line, $match) ? $match[1].'.'.$this->fraction($match[2] ?? '') : $moment;
+            if (null === $moment || $moment < $from || $moment > $latest) {
+                continue;
+            }
+
+            // After the step's end second began, the first failing line closes the window, because a later step's cleanup failure cannot be told from the step's own there, and it must never replace the step's failure.
+            $closed = $closed || ($moment > $until && 1 === preg_match(self::FAILURE, $this->cleaned($line)));
+            if (!$closed) {
                 $lines[] = $this->cleaned($line);
             }
         }
@@ -83,9 +97,17 @@ final readonly class CiLogExcerpt
         return rtrim(mb_substr($line, 0, self::MAX_LINE_CHARACTERS));
     }
 
-    private function secondOf(?DateTimeImmutable $moment): ?string
+    // Fixed-width text, so moments compare as strings down to the fraction GitHub wrote.
+    private function momentOf(?DateTimeImmutable $moment): ?string
     {
-        return $moment?->setTimezone(new DateTimeZone('UTC'))->format(self::SECOND);
+        $utc = $moment?->setTimezone(new DateTimeZone('UTC'));
+
+        return null === $utc ? null : $utc->format(self::SECOND).'.'.$this->fraction($utc->format('u'));
+    }
+
+    private function fraction(string $digits): string
+    {
+        return str_pad(substr($digits, 0, self::FRACTION_DIGITS), self::FRACTION_DIGITS, '0');
     }
 
     /**

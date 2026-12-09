@@ -38,6 +38,31 @@ final class CiLogExcerptTest extends TestCase
         self::assertSame(['error: one', 'continued'], new CiLogExcerpt()->stepLinesOf("2026-12-06T10:00:01Z before\n2026-12-06T10:00:02Z error: one\ncontinued\n2026-12-06T10:00:03Z after", $step));
     }
 
+    public function testACleanupErrorLaterInTheStepsLastWholeSecondDoesNotReplaceTheStepsFailure(): void
+    {
+        $step = new FailedStep('Tests', new DateTimeImmutable('2026-12-06T10:00:01Z'), new DateTimeImmutable('2026-12-06T10:00:02Z'));
+        $excerpt = new CiLogExcerpt();
+        $log = "2026-12-06T10:00:02.1Z Expected 2, got 1\n2026-12-06T10:00:02.9Z ##[error]Cleanup failed\n";
+
+        self::assertSame(['Expected 2, got 1'], $excerpt->failingOf($excerpt->stepLinesOf($log, $step)));
+    }
+
+    public function testTheStepsFirstFailingLineStaysTheOnlyOneWhenCleanupFailsInItsLastWholeSecond(): void
+    {
+        $step = new FailedStep('Tests', new DateTimeImmutable('2026-12-06T10:00:01Z'), new DateTimeImmutable('2026-12-06T10:00:02Z'));
+        $excerpt = new CiLogExcerpt();
+        $log = "2026-12-06T10:00:01.5Z FAILED tests/OneTest.php\n2026-12-06T10:00:02.1Z   at line 4\n2026-12-06T10:00:02.8Z ##[error]Cleanup failed\n2026-12-06T10:00:02.9Z after the cleanup\n";
+
+        self::assertSame(['FAILED tests/OneTest.php', '  at line 4'], $excerpt->stepLinesOf($log, $step));
+    }
+
+    public function testASubSecondStepEndLeavesOutTheLinesWrittenAfterItInTheSameSecond(): void
+    {
+        $step = new FailedStep('Tests', new DateTimeImmutable('2026-12-06T10:00:01Z'), new DateTimeImmutable('2026-12-06T10:00:02.5Z'));
+
+        self::assertSame(['error: one'], new CiLogExcerpt()->stepLinesOf("2026-12-06T10:00:02.4Z error: one\n2026-12-06T10:00:02.6Z cleanup output\n", $step));
+    }
+
     public function testAStepWithoutMomentsKeepsTheWholeLog(): void
     {
         self::assertCount(5, new CiLogExcerpt()->stepLinesOf(trim(self::STEPS), new FailedStep('Run tests', null, null)));
