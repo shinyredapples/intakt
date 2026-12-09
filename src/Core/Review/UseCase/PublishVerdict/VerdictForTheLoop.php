@@ -7,10 +7,12 @@ namespace Intakt\Core\Review\UseCase\PublishVerdict;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FindingIds;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\ReviewLane;
+use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
@@ -18,6 +20,7 @@ use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
+use Intakt\Plugin\Forge\Contract\CommentBodies;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewToken;
@@ -62,7 +65,7 @@ final readonly class VerdictForTheLoop
 
         // From the comment's verdict, not the decision, so the status and the comment never tell the loop two outcomes.
         return Decision::Approve === $comment->verdict()
-            ? new PublishedVerdict($head, HeadStatus::Success, 'Intakt approves this head.', $comment->text(), $this->tokenOf($round))
+            ? new PublishedVerdict($head, HeadStatus::Success, 'Intakt approves this head.', $comment->text(), $this->tokenOf($round), new CommentBodies(), $comment->openP2Section())
             : new PublishedVerdict($head, HeadStatus::Failure, 'Intakt asks for changes on this head.', $comment->text(), $this->tokenOf($round));
     }
 
@@ -110,18 +113,24 @@ final readonly class VerdictForTheLoop
      */
     private function commentOf(ReviewRound $round, Decision $decision, array $votes): LoopReviewComment
     {
-        $act = $this->actListOf($round);
+        $judged = $this->ledger->judgeDoneOf($round->id()->toRfc4122());
+        $act = $this->findings->actListOf($round, $judged);
         $approvals = count(array_filter($votes, static fn (PanelVerdict $vote): bool => Decision::Approve === $vote->verdict->verdict));
         $summary = sprintf('%d of %d reviewers approve; findings to act on: %d.', $approvals, count($votes), count($act));
 
-        return new LoopReviewComment($round->identity()->commits->head, $decision, $act, $summary);
+        return new LoopReviewComment($round->identity()->commits->head, $decision, $act, $summary, $this->openP2sOf($act, $judged->openP2s ?? new FindingIds()));
     }
 
+    // Read from the act list the comment shows, because the judge step recorded the ids from the same merged list, so each open P2 is its entry with its own text.
     /**
+     * @param list<Finding> $act
+     *
      * @return list<Finding>
      */
-    private function actListOf(ReviewRound $round): array
+    private function openP2sOf(array $act, FindingIds $ids): array
     {
-        return $this->findings->actListOf($round, $this->ledger->judgeDoneOf($round->id()->toRfc4122()));
+        $wanted = [...$ids];
+
+        return array_values(array_filter($act, static fn (Finding $entry): bool => Severity::P2 === $entry->severity && in_array($entry->id, $wanted, true)));
     }
 }
