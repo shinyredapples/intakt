@@ -11,6 +11,7 @@ use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\ReviewCycleLimit;
 use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
+use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\Infrastructure\UsedReviewCycles;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -61,6 +62,17 @@ final readonly class ReviewCycles
         }
     }
 
+    public function haveRunOutAfter(int $cycles): bool
+    {
+        return $this->limit->hasRunOutAfter($cycles);
+    }
+
+    // For a red head, which is never a candidate, so a change whose last cycle a red-CI send-back used goes to the Maintainer with the same cause and record instead of being sent back again.
+    public function handOverRed(ReviewLaneHead $red, int $cycles, DateTimeImmutable $at): void
+    {
+        $this->heads->atomically(fn (): bool => $this->heads->handOverWhileRed($red, $at) && $this->recorded($red, $cycles));
+    }
+
     /**
      * @param list<LookedHead> $candidates
      *
@@ -105,12 +117,11 @@ final readonly class ReviewCycles
     // The hand-over and its record commit together, so a head never leaves the queue without the cause a reader looks for.
     private function handOver(LookedHead $looked, int $cycles, DateTimeImmutable $at): void
     {
-        $this->heads->atomically(fn (): bool => $this->heads->handOverInsteadOfChoosing($looked, $at) && $this->recorded($looked, $cycles));
+        $this->heads->atomically(fn (): bool => $this->heads->handOverInsteadOfChoosing($looked, $at) && $this->recorded($looked->head, $cycles));
     }
 
-    private function recorded(LookedHead $looked, int $cycles): bool
+    private function recorded(ReviewLaneHead $head, int $cycles): bool
     {
-        $head = $looked->head;
         $payload = json_encode(['project' => $head->project, 'change' => $head->change, 'head' => $head->head, 'cause' => OutcomeCause::ReviewCycles->value, 'cycles' => $cycles], JSON_THROW_ON_ERROR);
         $recorded = $this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewCyclesHandedOver, $payload, $head->project));
         if (!$recorded->succeeded()) {

@@ -713,6 +713,34 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame([[self::RED_ONE, 0, 1, 'no']], $this->sendBacks());
     }
 
+    public function testARedHeadAfterTheSendBackThatUsedTheLastCycleIsHandedOverInsteadOfSentBack(): void
+    {
+        $red = $this->runsByHead([self::RED_ONE => CiRunState::Failed, self::RED_TWO => CiRunState::Failed, self::RED_THREE => CiRunState::Failed, self::RED_FOUR => CiRunState::Failed]);
+        $this->cyclesCompleted(['red' => self::CYCLE_LIMIT - 1]);
+        foreach ([self::RED_ONE, self::RED_TWO, self::RED_THREE, self::RED_FOUR] as $head) {
+            $this->push('red', $head);
+            $this->admitWith($red, 1);
+        }
+
+        self::assertSame([[self::RED_ONE, 1, 1, 'no'], [self::RED_TWO, 1, 2, 'no'], [self::RED_THREE, 1, 3, 'yes']], $this->sendBacks());
+        self::assertSame([LedgerEventKind::RedCiSentBack, LedgerEventKind::RedCiSentBack, LedgerEventKind::RedCiSentBack, LedgerEventKind::ReviewCyclesHandedOver], $this->ledger->kinds());
+        self::assertSame([self::RED_FOUR], array_map(static fn (ReviewLaneHead $head): string => $head->head, $this->heads()->handedOver()));
+    }
+
+    public function testARedLookOlderThanAGreenLookSendsNothingBack(): void
+    {
+        $this->push('red', self::RED_ONE);
+        $read = $this->queued('red');
+        $older = (int) $this->heads()->startLook($read);
+        $newer = (int) $this->heads()->startLook($read);
+        $this->heads()->recordFinished($read, $this->clock->now(), $newer);
+        $this->heads()->recordFailed($read, $older);
+
+        $this->sendBack()($read);
+
+        self::assertSame([], $this->sendBacks());
+    }
+
     public function testAHandedOverRedHeadIsNotSentBack(): void
     {
         $this->push('red', self::RED_ONE);
@@ -766,7 +794,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
     private function sendBack(): SendBackRedHead
     {
-        return new SendBackRedHead(new RedCiSendBacks($this->recordsTo), $this->usedCycles(), $this->publications(), $this->heads(), new NullLogger());
+        return new SendBackRedHead(new RedCiSendBacks($this->recordsTo), $this->usedCycles(), $this->cycles(), $this->publications(), $this->heads(), $this->clock, new NullLogger());
     }
 
     private function usedCycles(): UsedReviewCycles

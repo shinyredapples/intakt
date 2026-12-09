@@ -8,6 +8,7 @@ use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Lanes\Contract\HeadWait;
@@ -37,6 +38,8 @@ final readonly class ReviewLaneHeads
     // Every pending, finished or red look raises run_seen_look, so a look that found a run since the entry was read always changes it.
     private const string NO_RUN_SEEN_SINCE = 'run_seen_look = ?';
     private const string COLUMNS = 'id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look';
+    // Red is the same entry, not handed over, whose latest mark a look set without a finished moment, because a newer look that found the head green sets that moment and an older red look can no longer take it away.
+    private const string STILL_RED = 'id = ? AND handed_over_at IS NULL AND ci_finished_at IS NULL AND ci_mark_look IS NOT NULL';
 
     public function __construct(
         private EntityManagerInterface $manager,
@@ -178,6 +181,31 @@ final readonly class ReviewLaneHeads
             'UPDATE review_lane_head SET handed_over_at = ? WHERE id = ? AND looks = ? AND handed_over_at IS NULL',
             [$at, $queued->id, $look],
             [self::UTC_INSTANT, UuidType::NAME, Types::INTEGER],
+        );
+    }
+
+    // Locks the row until the caller's transaction ends where the database has row locks, so no look marks the head green between this check and the caller's write; SQLite has no FOR UPDATE and needs none, as for BuildSlots::lockAdmission().
+    public function isStillRed(ReviewLaneHead $red): bool
+    {
+        $query = $this->connection()->createQueryBuilder()
+            ->select('1')
+            ->from('review_lane_head')
+            ->where(self::STILL_RED)
+            ->setParameter(0, $red->id, UuidType::NAME);
+        if (!$this->connection()->getDatabasePlatform() instanceof SQLitePlatform) {
+            $query->forUpdate();
+        }
+
+        return false !== $query->fetchOne();
+    }
+
+    // Guarded like isStillRed(), so a head a newer look found green, a push replaced or another turn handed over stays as it is.
+    public function handOverWhileRed(ReviewLaneHead $red, DateTimeImmutable $at): bool
+    {
+        return 1 === $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET handed_over_at = ? WHERE '.self::STILL_RED,
+            [$at, $red->id],
+            [self::UTC_INSTANT, UuidType::NAME],
         );
     }
 
