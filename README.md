@@ -69,7 +69,9 @@ What each one does for you, and which ones work today: [meet the team](https://s
   </picture>
 </p>
 
-**Works today:** the review loop. A panel of reviewers from different AI labs reviews a branch, a judge makes one list to fix, and the dashboard shows each round live. Since 2026-12-09 Intakt is the whole review panel of the build loop that develops it (M6 Reviewer for the loop).
+**Works today:** the review loop. A panel of reviewers from different AI labs reviews a branch, a judge makes one list to fix, and the dashboard shows each round live.
+
+**Done since 2026-12-09:** Intakt is the whole review panel of the build loop that develops it (M6 Reviewer for the loop).
 
 **Next:** Intakt building tasks as well as reviewing them (M7 Builder half), then building itself (M8 Switch) ([the plan](docs/plan.md)).
 
