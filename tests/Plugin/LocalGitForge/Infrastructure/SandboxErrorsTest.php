@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\LocalGitForge\Infrastructure;
 
-use InvalidArgumentException;
 use Intakt\Plugin\LocalGitForge\Infrastructure\SandboxErrors;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
@@ -28,6 +28,16 @@ final class SandboxErrorsTest extends TestCase
 
         self::assertTrue($errors->started());
         self::assertSame('failed', $errors->output());
+    }
+
+    // A keep size of 0 would keep the whole stream, because substr() reads a length of -0 as no bound.
+    #[TestWith([0])]
+    #[TestWith([-1])]
+    public function testAKeepSizeBelowOneByteIsRefused(int $keptBytes): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new SandboxErrors($keptBytes);
     }
 
     // Only a line of its own is the ready line, so the same words inside a setup's message do not start the step.
@@ -69,15 +79,5 @@ final class SandboxErrorsTest extends TestCase
         }
 
         return $errors;
-    }
-
-    // A keep size of 0 would keep the whole stream, because substr() reads a length of -0 as no bound.
-    #[TestWith([0])]
-    #[TestWith([-1])]
-    public function testAKeepSizeBelowOneByteIsRefused(int $keptBytes): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-
-        new SandboxErrors($keptBytes);
     }
 }
