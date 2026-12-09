@@ -166,7 +166,9 @@ Tests: `tests/Core/Ai/Contract/AccountTest.php`, `tests/Core/Ai/Infrastructure/A
 
 **Ranking at each call (issue #4028, T81).** `MeasuredRoomRanking::rank(list<Account>)` returns `RankedAccounts`: `inOrder` (accounts a call may start on) and `leftOut` (a `LeftOutAccount` with its `LeftOutCause`: `short-window-ceiling`, `weekly-ceiling` or `cooling-down` through `Budget\Contract\Holds::coolingDownUntil()`, and `resetsAt`).
 
-The `resetsAt` is the first instant at which no window holds the account under the ceilings in force at that instant (`CeilingStartGuard::holdOf()`): the reset of the window at the ceiling, for an account at both ceilings on fresh readings the later of the two resets, the reading's inferred reset (its time plus the window's length) when it names none, or the expiry of an owner's override that lowered the ceiling. A reset before that override expires still sets `resetsAt`, and a hold ending before the override keeps its own release. An expiry that brings back a configured ceiling the use is at is no release, and then that window is the cause.
+The `resetsAt` is the first instant at which no window holds the account under the ceilings in force at that instant (`CeilingStartGuard::holdOf()`): the reset of the window at the ceiling, for an account at both ceilings on fresh readings the later of the two resets, the reading's inferred reset (its time plus the window's length) when it names none, or the expiry of an owner's override that lowered the ceiling.
+
+A reset before that override expires still sets `resetsAt`, and a hold ending before the override keeps its own release. An expiry that brings back a configured ceiling the use is at is no release, and then that window is the cause.
 
 A five-hour window held only by the weekly pace stops holding the account at the earliest of its own reset, the weekly reset (the pace ends with the weekly reading) and the first second the pace, rising with the elapsed week on the same readings, lifts the five-hour ceiling above its use (`CeilingStartGuard::paceRelease()`, between two resets or override expiries).
 
