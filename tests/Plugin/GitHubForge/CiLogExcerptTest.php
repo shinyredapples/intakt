@@ -1,0 +1,249 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Plugin\GitHubForge;
+
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\GitHubForge\Domain\FailedStepExcerpt;
+use Intakt\Plugin\GitHubForge\Infrastructure\CiLogExcerpt;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
+use Intakt\Plugin\GitHubForge\Infrastructure\LogMoment;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+
+#[CoversClass(CiLogExcerpt::class)]
+#[CoversClass(LogMoment::class)]
+#[UsesClass(FailedStepExcerpt::class)]
+#[UsesClass(GitHubMoments::class)]
+final class CiLogExcerptTest extends TestCase
+{
+    /**
+     * @return iterable<string, array{array<mixed>}>
+     */
+    public static function unreadableJobs(): iterable
+    {
+        yield 'no steps' => [['id' => 1]];
+        yield 'steps not a list' => [['steps' => ['first' => self::step(1, 'failure', '10:00:04Z', '10:00:07Z')]]];
+        yield 'a step without a number' => [['steps' => [['name' => 'Run tests', 'conclusion' => 'failure']]]];
+        yield 'a conclusion that is no text' => [['steps' => [['name' => 'Run tests', 'number' => 1, 'conclusion' => 1]]]];
+        yield 'a failed step without a name' => [['steps' => [['number' => 1, 'conclusion' => 'failure', 'started_at' => '2026-12-01T10:00:04Z', 'completed_at' => '2026-12-01T10:00:07Z']]]];
+        yield 'a failed step without its completion' => [['steps' => [self::step(1, 'failure', '10:00:04Z')]]];
+        yield 'a moment in no form GitHub sends' => [['steps' => [self::step(1, 'failure', '10:00:04Z', 'yesterday')]]];
+        yield 'a moment with second 99' => [['steps' => [self::step(1, 'failure', '10:00:04Z', '10:00:99Z')]]];
+        yield 'a fraction of ten digits' => [['steps' => [self::step(1, 'failure', '10:00:04Z', '10:00:07.1234567891Z')]]];
+    }
+
+    public function testTheExcerptStartsAtTheFirstFailureLineOfTheFailedStep(): void
+    {
+        $excerpt = $this->recorded('ci_failed_job');
+
+        self::assertSame('Run tests', $excerpt?->step);
+        self::assertSame([
+            'There was 1 failure:',
+            '',
+            '1) Widget\Tests\SumTest::testAddsTwoNumbers',
+            'Failed asserting that 1 is identical to 2.',
+            '',
+            'tests/SumTest.php:14',
+            '##[error]Process completed with exit code 1.',
+        ], $excerpt->lines);
+    }
+
+    public function testAnAssertionInTheLastWholeSecondIsKeptBeforeACleanupErrorOfThatSecond(): void
+    {
+        $excerpt = $this->recorded('ci_failed_job_same_second');
+
+        self::assertSame(['Expected 2, got 1', '##[error]Cleanup failed'], $excerpt?->lines);
+    }
+
+    public function testADiagnosticBeforeAFractionalStartIsLeftOutThoughItSharesItsSecond(): void
+    {
+        $excerpt = $this->excerpt('10:00:04.500Z', '10:00:07.500Z', [
+            '10:00:04.4000000Z Error: from the step before',
+            '10:00:04.6000000Z Error: from the failed step',
+        ]);
+
+        self::assertSame(['Error: from the failed step'], $excerpt?->lines);
+    }
+
+    public function testADiagnosticAfterAFractionalCompletionIsLeftOutThoughItSharesItsSecond(): void
+    {
+        $excerpt = $this->excerpt('10:00:04.500Z', '10:00:07.500Z', [
+            '10:00:05.0000000Z Running',
+            '10:00:07.4000000Z Done',
+            '10:00:07.6000000Z ##[error]Cleanup failed',
+        ]);
+
+        self::assertSame(['Running', 'Done'], $excerpt?->lines);
+    }
+
+    public function testTheSeventhFractionalDigitDecidesWhetherALineEndsTheStep(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07.1234567Z', [
+            '10:00:05.0000000Z Running',
+            '10:00:07.1234567Z Last line of the step',
+            '10:00:07.1234568Z Error: from the step after',
+        ]);
+
+        self::assertSame(['Running', 'Last line of the step'], $excerpt?->lines);
+    }
+
+    public function testAWholeSecondCompletionKeepsItsWholeLastSecondAndNoMore(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            '10:00:05.0000000Z Running',
+            '10:00:07.9999999Z Error: at the end of the last second',
+            '10:00:08.0000000Z Error: from the next second',
+        ]);
+
+        self::assertSame(['Error: at the end of the last second'], $excerpt?->lines);
+    }
+
+    public function testAFractionOfOnlyZerosIsReadAsAWholeSecond(): void
+    {
+        $excerpt = $this->excerpt('2026-12-01T02:00:04.000-08:00', '2026-12-01T02:00:07.000-08:00', [
+            '10:00:03.9000000Z Error: from the step before',
+            '10:00:07.5000000Z Error: in the last second',
+        ]);
+
+        self::assertSame(['Error: in the last second'], $excerpt?->lines);
+    }
+
+    public function testAMomentInAnotherOffsetIsComparedAsTheSameInstant(): void
+    {
+        $excerpt = $this->excerpt('2026-12-01T02:00:04.500-08:00', '2026-12-01T11:00:07.500+01:00', [
+            '10:00:04.4000000Z Error: from the step before',
+            '10:00:07.4000000Z Error: from the failed step',
+        ]);
+
+        self::assertSame(['Error: from the failed step'], $excerpt?->lines);
+    }
+
+    public function testTheCommandEchoOfTheStepIsNoFailureLine(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            '10:00:04.1000000Z ##[group]Run make fail-fast',
+            '10:00:04.1010000Z make fail-fast',
+            '10:00:04.1020000Z ##[endgroup]',
+            '10:00:05.0000000Z FAILED tests/test_sum.py::test_adds',
+        ]);
+
+        self::assertSame(['FAILED tests/test_sum.py::test_adds'], $excerpt?->lines);
+    }
+
+    public function testOutputTheStepGroupsItselfCanNameTheFailure(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            '10:00:05.0000000Z ##[group]Checks',
+            '10:00:05.1000000Z Fatal: the schema is out of date',
+            '10:00:05.2000000Z ##[endgroup]',
+        ]);
+
+        self::assertSame(['Fatal: the schema is out of date', '##[endgroup]'], $excerpt?->lines);
+    }
+
+    public function testWithoutAFailureLineTheExcerptIsTheLastLinesOfTheStep(): void
+    {
+        $lines = array_map(static fn (int $n): string => \sprintf('10:00:05.%07dZ line %d', $n, $n), range(1, 25));
+
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', $lines);
+
+        self::assertSame(array_map(static fn (int $n): string => 'line '.$n, range(6, 25)), $excerpt?->lines);
+    }
+
+    public function testTheExcerptHoldsAtMostTwentyLinesFromTheFirstFailure(): void
+    {
+        $lines = array_map(static fn (int $n): string => \sprintf('10:00:05.%07dZ trace %d', $n, $n), range(1, 30));
+
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', ['10:00:05.0000000Z Error: boom', ...$lines]);
+
+        self::assertSame(['Error: boom', ...array_map(static fn (int $n): string => 'trace '.$n, range(1, 19))], $excerpt?->lines);
+    }
+
+    public function testALineWithoutATimestampBelongsToTheLineBeforeIt(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            'printed before any timestamp',
+            '10:00:05.0000000Z Error: two lines',
+            'second line of the same output',
+            '10:00:08.0000000Z next step',
+            'continued in the next step',
+        ]);
+
+        self::assertSame(['Error: two lines', 'second line of the same output'], $excerpt?->lines);
+    }
+
+    public function testTheFirstFailedStepByNumberIsChosen(): void
+    {
+        $excerpt = new CiLogExcerpt(new GitHubMoments())->of(['steps' => [
+            [...self::step(3, 'failure', '10:00:08Z', '10:00:09Z'), 'name' => 'Lint'],
+            self::step(2, 'failure', '10:00:04Z', '10:00:07Z'),
+        ]], ['2026-12-01T10:00:05.0000000Z Error: in the tests', '2026-12-01T10:00:08.5000000Z Error: in the lint']);
+
+        self::assertSame('Run tests', $excerpt?->step);
+        self::assertSame(['Error: in the tests'], $excerpt->lines);
+    }
+
+    public function testAJobWithoutAFailedStepGivesNoExcerpt(): void
+    {
+        $excerpt = new CiLogExcerpt(new GitHubMoments())->of(['steps' => [
+            self::step(1, 'success', '10:00:00Z', '10:00:01Z'),
+            self::step(2, null),
+        ]], ['2026-12-01T10:00:00.5000000Z Error: lost runner']);
+
+        self::assertNull($excerpt);
+    }
+
+    /**
+     * @param array<mixed> $job
+     */
+    #[DataProvider('unreadableJobs')]
+    public function testAJobAnswerThisForgeCannotReadFailsTheRead(array $job): void
+    {
+        $this->expectException(ForgeReadFailed::class);
+
+        new CiLogExcerpt(new GitHubMoments())->of($job, []);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function step(int $number, ?string $conclusion, string ...$window): array
+    {
+        return [
+            'name' => 'Run tests',
+            'status' => 'completed',
+            'conclusion' => $conclusion,
+            'number' => $number,
+            'started_at' => isset($window[0]) ? self::moment($window[0]) : null,
+            'completed_at' => isset($window[1]) ? self::moment($window[1]) : null,
+        ];
+    }
+
+    // A bare time of day is on the day every recorded line here shares, so the cases read as times.
+    private static function moment(string $text): string
+    {
+        return 1 === preg_match('/^\d{2}:/', $text) ? '2026-12-01T'.$text : $text;
+    }
+
+    private function recorded(string $name): ?FailedStepExcerpt
+    {
+        $job = json_decode((string) file_get_contents(__DIR__.'/Fixtures/'.$name.'.json'), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertIsArray($job);
+
+        return new CiLogExcerpt(new GitHubMoments())->of($job, (array) file(__DIR__.'/Fixtures/'.$name.'.log'));
+    }
+
+    /**
+     * @param list<string> $lines
+     */
+    private function excerpt(string $start, string $end, array $lines): ?FailedStepExcerpt
+    {
+        $log = array_map(static fn (string $line): string => self::moment($line), $lines);
+
+        return new CiLogExcerpt(new GitHubMoments())->of(['steps' => [self::step(1, 'failure', $start, $end)]], $log);
+    }
+}
