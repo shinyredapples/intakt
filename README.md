@@ -65,7 +65,7 @@ What each one does for you, and which ones work today: [meet the team](https://s
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/roadmap-dark.svg" width="420" height="245">
-    <img src="docs/assets/roadmap-light.svg" alt="Intakt roadmap: started 24 Oct by a custom build loop; done: M0 Unblock, M1 Review core, M2 Panel and rounds, M3 Agents and memory, M4 Live dashboard, M5 Demo (the first release, 22 Nov), M6 Reviewer for the loop (reviews the build loop's changes, 9 Dec); we are here, with the octopus: M7 Builder half (Intakt builds as well as reviews); next: M8 Switch (Intakt builds itself)" width="420" height="245" loading="lazy">
+    <img src="docs/assets/roadmap-light.svg" alt="Intakt roadmap: started 24 Oct by a custom build loop; done: M0 Unblock, M1 Review core, M2 Panel and rounds, M3 Agents and memory, M4 Live dashboard, M5 Demo (first release, 22 Nov), M6 Reviewer for the loop (reviews the build loop's changes, 9 Dec); we are here: M7 Builder half (Intakt builds as well as reviews); next: M8 Switch (Intakt builds itself)" width="420" height="245" loading="lazy">
   </picture>
 </p>
 
