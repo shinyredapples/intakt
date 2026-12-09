@@ -178,6 +178,13 @@ final class PhpProfileTest extends TestCase
         PhpProfile::fromComposerJson('{"require": {"php": "eight"}}');
     }
 
+    public function testARequirePhpThatIsNoConstraintIsRefusedBeforeAPlatformVersionTooLongToParse(): void
+    {
+        $this->expectExceptionObject(JobImageNotBuilt::notAConstraint('eight'));
+
+        PhpProfile::fromComposerJson('{"require": {"php": "eight"}, "config": {"platform": {"php": "1234567.2.3"}}}');
+    }
+
     public function testExtensionsComeFromRequireAndRequireDevInLowerCase(): void
     {
         $php = PhpProfile::fromComposerJson('{"require": {"php": "^8.5", "ext-Intl": "*", "symfony/console": "^8.0"}, "require-dev": {"ext-pcov": "*", "ext-intl": "*"}}');

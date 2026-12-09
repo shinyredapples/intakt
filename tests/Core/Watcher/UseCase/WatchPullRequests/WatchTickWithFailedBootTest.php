@@ -1,0 +1,203 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
+
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Job\Contract\JobImages;
+use Intakt\Core\Job\Contract\JobResult;
+use Intakt\Core\Job\Contract\JobRunner;
+use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\BootAt;
+use Intakt\Core\Review\Contract\BootHarness;
+use Intakt\Core\Review\Contract\BootHarnessAtMain;
+use Intakt\Core\Review\Contract\BootOutcome;
+use Intakt\Core\Review\Contract\Panel;
+use Intakt\Core\Review\Contract\PanelReviewer;
+use Intakt\Core\Review\Contract\Panels;
+use Intakt\Core\Review\Contract\QuorumPolicy;
+use Intakt\Core\Review\Contract\ReviewerModel;
+use Intakt\Core\Review\Contract\ReviewerRole;
+use Intakt\Core\Watcher\Domain\BootKey;
+use Intakt\Core\Watcher\Domain\BootRecord;
+use Intakt\Core\Watcher\Domain\FailedBoot;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootGate;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootResults;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
+use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
+use Intakt\Plugin\Forge\Contract\StatusLabels;
+use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootHarnessAtMainHandler;
+use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootHarnessHandler;
+use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootStep;
+use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Plugin\LocalGitForge\RecordingBootJobs;
+use Intakt\Tests\Support\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Filesystem\Filesystem;
+
+// One whole tick of the installed watcher over a recorded pull request, with only the container engine scripted, because the boot gate's refusal must show in the ledger a real tick writes.
+#[CoversClass(BootGate::class)]
+#[CoversClass(WatchPullRequestsHandler::class)]
+#[UsesClass(BootResults::class)]
+#[UsesClass(BootRecord::class)]
+#[UsesClass(BootKey::class)]
+#[UsesClass(FailedBoot::class)]
+#[UsesClass(BootAt::class)]
+#[UsesClass(BootHarness::class)]
+#[UsesClass(BootHarnessAtMain::class)]
+#[UsesClass(BootOutcome::class)]
+#[UsesClass(BootHarnessHandler::class)]
+#[UsesClass(BootHarnessAtMainHandler::class)]
+#[Group('persistence')]
+final class WatchTickWithFailedBootTest extends KernelTestCase
+{
+    private const string PROJECT = 'widgets';
+    private const string RECORDING_VARIABLE = 'WATCHER_RECORDING';
+    private const string IMAGE = 'sha256:2222222222222222222222222222222222222222222222222222222222222222';
+    // A file only the head carries, so the scripted engine tells the head's boot from main's.
+    private const string BREAKAGE = 'broken-kernel.php';
+    private const string HEAD_FAILURE = 'The kernel does not boot: broken-kernel.php has a syntax error.';
+
+    private TemporaryRepository $repository;
+
+    private string $recording;
+
+    private string $head;
+
+    private RecordingBootJobs $jobs;
+
+    private RecordedStatusLabels $labels;
+
+    /** @var list<bool> */
+    private array $carriedBreakage = [];
+
+    public function testATrustedGreenHeadThatFailsToBootWhileMainBootsGoesBackAsAFailedBootInTheTick(): void
+    {
+        $this->tick();
+
+        $red = $this->payloadsOf(LedgerEventKind::HeadRed);
+        self::assertCount(1, $red);
+        self::assertSame($this->head, $red[0]['head'] ?? null);
+        self::assertSame('boot_failed', $red[0]['cause'] ?? null);
+        self::assertSame(self::HEAD_FAILURE, $red[0]['reason'] ?? null);
+    }
+
+    public function testAFailedBootInTheTickQueuesNoRound(): void
+    {
+        $this->tick();
+
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    public function testTheTickBootsMainBeforeTheHeadAndRecordsMainsResult(): void
+    {
+        $this->tick();
+
+        self::assertCount(2, $this->jobs->specs);
+        self::assertSame([false, true], $this->carriedBreakage);
+        self::assertSame('booted', $this->payloadsOf(LedgerEventKind::BootResultComputed)[0]['state'] ?? null);
+    }
+
+    public function testAnUntrustedAuthorsHeadIsNotBootedInTheTickAndItsRoundIsQueued(): void
+    {
+        $this->recordPullRequest(trusted: false);
+
+        $this->tick();
+
+        self::assertSame([], $this->jobs->specs);
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::HeadRed));
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::HeadBootSkipped));
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    protected function setUp(): void
+    {
+        $this->repository = new TemporaryRepository();
+        $this->repository->commitFile('composer.json', '{"name": "intakt-test/widgets"}');
+        $this->repository->commitFile('bin/instance', "<?php\n");
+        $this->repository->checkoutNewBranch('feature');
+        $this->head = $this->repository->commitFile(self::BREAKAGE, "<?php\nreturn [\n");
+        $this->repository->checkout('main');
+        $this->recording = $this->repository->path.'.recording.json';
+        $this->recordPullRequest(trusted: true);
+        $this->jobs = new RecordingBootJobs(function (JobSpec $spec): JobResult {
+            $this->carriedBreakage[] = is_file($spec->inputs[0]->hostPath.'/'.self::BREAKAGE);
+
+            return end($this->carriedBreakage)
+            ? RecordingBootJobs::resultOf(['boot-status' => json_encode(['status' => 'failed', 'reason' => self::HEAD_FAILURE], JSON_THROW_ON_ERROR)."\n"], exitCode: BootStep::HarnessExitedNonZero->value)
+            : RecordingBootJobs::resultOf(['boot-status' => "{\"status\":\"ready\"}\n"], exitCode: BootStep::HarnessExitedZero->value);
+        });
+        $this->labels = new RecordedStatusLabels();
+        $_SERVER[self::RECORDING_VARIABLE] = $_ENV[self::RECORDING_VARIABLE] = $this->recording;
+        $this->scriptTheEngine();
+        EmptyDatabase::rowsIn(self::getContainer());
+    }
+
+    protected function tearDown(): void
+    {
+        unset($_SERVER[self::RECORDING_VARIABLE], $_ENV[self::RECORDING_VARIABLE]);
+        new Filesystem()->remove($this->recording);
+        $this->repository->remove();
+        parent::tearDown();
+    }
+
+    // Before anything reads the container, because a service it already made cannot be replaced.
+    private function scriptTheEngine(): void
+    {
+        $container = self::getContainer();
+        $container->set(WatchedProjects::class, new WatchedProjects([self::PROJECT => ['repository' => $this->repository->path, 'base' => 'main', 'task' => 'none']]));
+        $container->set(JobRunner::class, $this->jobs);
+        $images = self::createStub(JobImages::class);
+        $images->method('idOf')->willReturn(self::IMAGE);
+        $container->set(JobImages::class, $images);
+        $container->set(ChangeAuthorship::class, self::createStub(ChangeAuthorship::class));
+        $panels = self::createStub(Panels::class);
+        $panels->method('panelForChange')->willReturn(new Panel([new PanelReviewer(new ReviewerRole('core', 'Review the change.'), new ReviewerModel(Tier::Strong, Provider::Anthropic), 10)], QuorumPolicy::All));
+        $container->set(Panels::class, $panels);
+        $container->set(StatusLabels::class, $this->labels);
+    }
+
+    private function recordPullRequest(bool $trusted): void
+    {
+        $at = '2026-11-01T00:00:00+00:00';
+        new Filesystem()->dumpFile($this->recording, json_encode([
+            'pulls' => [['number' => 12, 'head' => ['sha' => $this->head], 'updated_at' => $at, 'author_trusted' => $trusted]],
+            'workflow_runs' => [['name' => 'ci', 'event' => 'pull_request', 'head_sha' => $this->head, 'created_at' => $at, 'status' => 'completed', 'conclusion' => 'success']],
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    private function tick(): void
+    {
+        $handler = self::getContainer()->get(WatchPullRequestsHandler::class);
+        self::assertInstanceOf(WatchPullRequestsHandler::class, $handler);
+
+        $handler(new WatchPullRequests(self::PROJECT));
+    }
+
+    /**
+     * @return list<array<mixed>>
+     */
+    private function payloadsOf(LedgerEventKind $kind): array
+    {
+        $ledger = self::getContainer()->get(Ledger::class);
+        self::assertInstanceOf(Ledger::class, $ledger);
+        $payloads = [];
+
+        foreach ($ledger->readOfKind($kind) as $recorded) {
+            $payload = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
+            self::assertIsArray($payload);
+            $payloads[] = $payload;
+        }
+
+        return $payloads;
+    }
+}
