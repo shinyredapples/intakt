@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Dashboard\Domain;
 
 use DateTimeImmutable;
+use Intakt\Core\Budget\Contract\DrainNotice;
 use Intakt\Core\Budget\Contract\OutageNotice;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
@@ -53,6 +54,20 @@ final readonly class WaitingItem
             null === $statusPage ? 'See the queue on the board' : 'Open the provider\'s status page',
             $statusPage,
             (null === $statusPage ? 'Shows the build queue on the board.' : 'Shows whether the provider reports trouble.').' This card leaves when readings return.',
+            Character::Maintainer,
+        );
+    }
+
+    // The Maintainer, because a drain belongs to an update of the install; it waits from the moment it became a notice, not from the drain's start.
+    public static function ofLongDrain(DrainNotice $notice): self
+    {
+        return new self(
+            'A drain has held new builds since '.$notice->placedAt->format('Y-m-d H:i').' UTC, more than two hours',
+            'No free build slot takes a task until the drain ends at '.$notice->until->format('Y-m-d H:i').' UTC; builds already running finish, and review rounds and queued reviewers go on. A drain is meant to let work finish before an update, so check whether the update it was placed for has stalled.',
+            $notice->noticedAt,
+            'See the queue on the board',
+            null,
+            'Shows the build queue, which waits while the drain lasts. This card leaves when the drain ends.',
             Character::Maintainer,
         );
     }

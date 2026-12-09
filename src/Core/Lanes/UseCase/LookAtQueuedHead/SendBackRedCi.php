@@ -1,0 +1,92 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Lanes\UseCase\LookAtQueuedHead;
+
+use Closure;
+use Intakt\Core\Lanes\Domain\ReviewLaneHead;
+use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\ChangeRequests;
+use Intakt\Core\Review\Contract\PublicationHolds;
+use Intakt\Core\Review\Contract\RedCiSentBack;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\FailedJobs;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\DependencyInjection\Attribute\Target;
+use Symfony\Component\Lock\LockInterface;
+use Symfony\Component\Serializer\Encoder\JsonEncoder;
+use Symfony\Component\Serializer\SerializerInterface;
+
+// Red CI goes back to the builder before any reviewer, with one line giving the number of failed jobs: see docs/plan.md, T57. The excerpt the workflow scan may allow is a later part of #4428, so this step always sends the count.
+final readonly class SendBackRedCi
+{
+    public function __construct(
+        private FailedJobs $jobs,
+        private ReviewLaneHeads $heads,
+        private Ledger $ledger,
+        private ChangeRequests $requests,
+        private PublicationHolds $publications,
+        #[Target('stored')]
+        private SerializerInterface $serializer,
+        private LoggerInterface $logger,
+    ) {
+    }
+
+    // The head leaves the queue and its record is appended in one transaction, so a send-back is never half done; a head whose count could not be read, or whose record the ledger refused, stays queued and due, and the next turn sends it back.
+    public function __invoke(ReviewLaneHead $red, int $look): void
+    {
+        $failedJobs = $this->failedJobsOf($red);
+        if (null === $failedJobs) {
+            return;
+        }
+
+        $this->withPublicationsHeld($red, fn (): bool => $this->heads->atomically(fn (): bool => $this->heads->sendBack($red, $look) && $this->recorded($red, $failedJobs, $this->requests->publishedRequests($red->project, $red->change))));
+    }
+
+    private function failedJobsOf(ReviewLaneHead $red): ?int
+    {
+        try {
+            return $this->jobs->countOf($red->project, new ChangeId($red->change), $red->commitId());
+        } catch (ChangeNotFound|ForgeReadFailed|ForgeRateLimited $failure) {
+            $this->logger->warning('Could not count the failed CI jobs of a red head, so it stays queued and the next turn sends it back.', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head, 'reason' => $failure->getMessage()]);
+
+            return null;
+        }
+    }
+
+    // With the requests for changes published so far, read in the transaction that writes the row, so the cycle count places the send-back after exactly those.
+    private function recorded(ReviewLaneHead $red, int $failedJobs, int $requestsBefore): bool
+    {
+        $payload = $this->serializer->serialize(new RedCiSentBack($red->project, $red->change, $red->head, $failedJobs, $requestsBefore), JsonEncoder::FORMAT);
+        $recorded = $this->ledger->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, $payload, $red->project));
+        if (!$recorded->succeeded()) {
+            $this->logger->warning('The send-back of a red head was not recorded, so the head stays queued and the next turn sends it back.', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head, 'reason' => $recorded->failure]);
+        }
+
+        return $recorded->succeeded();
+    }
+
+    // Held from the read of the published requests for changes through the commit, because a request published in between would reset the free send-backs before this one while the row places it after; not waited for, so a head whose publication is on the way stays queued and due, and the next turn counts that request.
+    private function withPublicationsHeld(ReviewLaneHead $red, Closure $sendBack): void
+    {
+        $lock = $this->publications->tryToHold($red->project, $red->change);
+        if (!$lock instanceof LockInterface) {
+            $this->logger->info('A verdict of the change is being published, so its red head stays queued and the next turn sends it back.', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head]);
+
+            return;
+        }
+
+        try {
+            $sendBack();
+        } finally {
+            $lock->release();
+        }
+    }
+}

@@ -11,6 +11,7 @@ use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Contract\JobWatcher;
+use Intakt\Core\Job\Contract\StartCheck;
 use NoDiscard;
 
 final readonly class ContainerJobRunner implements JobRunner
@@ -53,10 +54,10 @@ final readonly class ContainerJobRunner implements JobRunner
 
         try {
             $ended = $this->containers->runToEnd($spec, $directory, $look);
-            $this->recordStartCheck($spec, $ended);
+            $failedStartChecks = $this->recordStartCheck($spec, $ended);
             $this->ledger->jobEnded($spec->id, $ended->end);
 
-            return new JobResult($ended->end, $this->outputs->read($directory));
+            return new JobResult($ended->end, $this->outputs->read($directory), $failedStartChecks);
         } finally {
             $this->outputs->remove($spec->id);
         }
@@ -84,11 +85,19 @@ final readonly class ContainerJobRunner implements JobRunner
         return $watcher->shouldWindDown($soFar);
     }
 
-    // Recorded with its reason, so a job that ran in its reduced mode is never taken for one that could do everything it was told.
-    private function recordStartCheck(JobSpec $spec, ContainerEnd $ended): void
+    /**
+     * @return list<StartCheck>
+     */
+    // Recorded with its reason, so a job that ran in its reduced mode is never taken for one that could do everything it was told; each failed check goes into the result once, so a caller can refuse to trust it.
+    private function recordStartCheck(JobSpec $spec, ContainerEnd $ended): array
     {
+        $failed = [];
+
         foreach ($this->startCheck->failuresIn($ended->standardError, $ended->mark) as $failure) {
             $this->ledger->startCheckFailed($spec->id, $failure);
+            $failed[$failure->check->value] = $failure->check;
         }
+
+        return array_values($failed);
     }
 }

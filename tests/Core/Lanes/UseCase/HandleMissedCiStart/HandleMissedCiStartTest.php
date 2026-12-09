@@ -17,8 +17,11 @@ use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\NoRunsLook;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
+use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\SendBackRedCi;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\ChangeRequests;
+use Intakt\Core\Review\Contract\PublicationHolds;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiState;
@@ -28,8 +31,10 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\UncountedFailedJobs;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -44,6 +49,7 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(MissedCiStart::class)]
 #[CoversClass(ReviewLaneHeads::class)]
 #[UsesClass(LookAtQueuedHead::class)]
+#[UsesClass(SendBackRedCi::class)]
 #[UsesClass(HeadLook::class)]
 #[UsesClass(CiState::class)]
 #[UsesClass(GitHubCiRuns::class)]
@@ -550,6 +556,6 @@ final class HandleMissedCiStartTest extends KernelTestCase
 
     private function looking(HeadChecks $forge): LookAtQueuedHead
     {
-        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart($this->pull, $this->heads(), $this->ledger, new NullLogger()));
+        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart($this->pull, $this->heads(), $this->ledger, new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), $this->ledger, self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), new NullLogger()));
     }
 }

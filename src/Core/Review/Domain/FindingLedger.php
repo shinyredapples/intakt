@@ -146,7 +146,7 @@ final class FindingLedger
     private function trackRepeat(int $round, Finding $finding, array $earlier): string
     {
         if ($finding->repeat && isset($earlier[$finding->id])) {
-            $this->tracked[$finding->id] = $this->tracked[$finding->id]->seenAgain($round, $finding);
+            $this->tracked[$finding->id] = $this->tracked[$finding->id]->seenAgain($round, $finding->withTagsOf($this->tracked[$finding->id]->latest));
 
             return $finding->id;
         }
@@ -171,6 +171,7 @@ final class FindingLedger
             $tracked->latest->gate_gap,
             $tracked->latest->title,
             $tracked->latest->kind,
+            $tracked->latest->tags,
         );
     }
 

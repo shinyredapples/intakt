@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Budget\Domain;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\StartDecision;
@@ -13,17 +14,27 @@ use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Budget\Contract\WindowUse;
 use Intakt\Core\Budget\Domain\AccountRoom;
+use Intakt\Core\Budget\Domain\ActiveCeilingOverrides;
+use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
+use Intakt\Core\Budget\Domain\NoCeilingOverrides;
+use Intakt\Tests\Core\Budget\CeilingOverridesInMemory;
+use Intakt\Tests\Core\Budget\ClockMovingOnEachRead;
 use Intakt\Tests\Core\Budget\ReadingsInMemory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Clock\DatePoint;
 use Symfony\Component\Clock\MockClock;
 
 #[CoversClass(CeilingStartGuard::class)]
 #[CoversClass(StartDecision::class)]
+#[CoversClass(ActiveCeilingOverrides::class)]
+#[CoversClass(NoCeilingOverrides::class)]
 #[UsesClass(Account::class)]
 #[UsesClass(AccountRoom::class)]
+#[UsesClass(CeilingOverrideRecord::class)]
 #[UsesClass(Usage::class)]
 #[UsesClass(UsageWindow::class)]
 #[UsesClass(WindowReading::class)]
@@ -32,6 +43,7 @@ final class CeilingStartGuardTest extends TestCase
 {
     private MockClock $clock;
     private ReadingsInMemory $readings;
+    private CeilingOverridesInMemory $overrides;
     // Six days ahead puts the start one day into the week, so the weekly pace is 90 * (24 + 5) / 168 percent, about 15.5.
     private DateTimeImmutable $weekResets;
 
@@ -186,15 +198,15 @@ final class CeilingStartGuardTest extends TestCase
         self::assertSame(StartDecision::Start, $this->decide(1));
     }
 
-    // 44934 s, because the pace needs 50 * 40 / (90 * 90) of the week elapsed, counting the current five hours: 149333.3 s against 104400 s now.
-    public function testAShortWindowWithoutResetTimeHeldOnlyByTheWeeklyPaceIsFreeOnceThePaceCatchesUp(): void
+    // 18000 s, because the pace would need 44934 s (50 * 40 / (90 * 90) of the week elapsed, counting the current five hours), but the inferred five-hour reset comes first.
+    public function testAShortWindowWithoutResetTimeHeldOnlyByTheWeeklyPaceIsFreeAtItsInferredResetWhenThePaceReleasesLater(): void
     {
         $this->readWindow(UsageWindow::Weekly, 40.0, $this->weekResets);
         $this->readWindow(UsageWindow::FiveHour, 50.0, null);
 
         $room = $this->guard()->roomOf($this->account());
 
-        self::assertSame([UsageWindow::FiveHour, 44934], [$room->atCeiling, $this->secondsUntil($room->resetsAt)]);
+        self::assertSame([UsageWindow::FiveHour, 18000], [$room->atCeiling, $this->secondsUntil($room->resetsAt)]);
     }
 
     // 601 s, because at 81% of the week with 47 h 10 min left the pace lifts the short ceiling to exactly 75% after 600 s, and a use at the ceiling still holds the account.
@@ -239,14 +251,208 @@ final class CeilingStartGuardTest extends TestCase
         self::assertSame([UsageWindow::FiveHour, null], [$oneSecondBefore, $this->guard()->roomOf($this->account())->atCeiling]);
     }
 
-    public function testAShortWindowWithoutResetTimeAtItsOwnCeilingIsFreeAtAnUnknownTime(): void
+    public function testAShortWindowWithoutResetTimeAtItsOwnCeilingIsFreeAtItsInferredFiveHourReset(): void
     {
         $this->readWindow(UsageWindow::Weekly, 40.0, $this->weekResets);
         $this->readWindow(UsageWindow::FiveHour, 95.0, null);
 
         $room = $this->guard()->roomOf($this->account());
 
-        self::assertSame([UsageWindow::FiveHour, null], [$room->atCeiling, $room->resetsAt]);
+        self::assertSame([UsageWindow::FiveHour, 18000], [$room->atCeiling, $this->secondsUntil($room->resetsAt)]);
+    }
+
+    public function testAShortReadingWithoutResetIsReleasedAtFiveHoursWhenThePaceWouldReleaseLater(): void
+    {
+        $ceilings = ['five-hour' => 60.0, 'weekly' => 70.0];
+        $this->readWindow(UsageWindow::Weekly, 40.0, $this->weekResets);
+        $this->readWindow(UsageWindow::FiveHour, 50.0, null);
+        $release = $this->guard($ceilings)->roomOf($this->account())->resetsAt;
+
+        $this->clock->sleep(UsageWindow::FiveHour->seconds() - 1);
+        $before = $this->guard($ceilings)->decide($this->account(), 0);
+        $this->clock->sleep(1);
+
+        self::assertSame([18000, StartDecision::AtCeiling, StartDecision::Start], [UsageWindow::FiveHour->seconds(), $before, $this->guard($ceilings)->decide($this->account(), 0)]);
+        self::assertEquals($this->clock->now(), $release);
+    }
+
+    public function testAParallelStartAtTheFreshnessBoundaryReadsTheClockOnce(): void
+    {
+        $this->read(10.0, 10.0);
+        $clock = new class($this->clock) implements ClockInterface {
+            public int $reads = 0;
+
+            public function __construct(private readonly MockClock $inner)
+            {
+            }
+
+            public function now(): DatePoint
+            {
+                ++$this->reads;
+                $at = $this->inner->now();
+                $this->inner->sleep(1);
+
+                return $at;
+            }
+
+            public function sleep(float|int $seconds): void
+            {
+                $this->inner->sleep($seconds);
+            }
+
+            public function withTimeZone(DateTimeZone|string $timezone): static
+            {
+                return $this;
+            }
+        };
+        $this->clock->sleep(CeilingStartGuard::PARALLEL_TRUSTED_FOR_SECONDS);
+        $decision = new CeilingStartGuard($this->readings, $clock, ['five-hour' => 90.0, 'weekly' => 90.0])->decide($this->account(), 1);
+
+        self::assertSame([StartDecision::Start, 1], [$decision, $clock->reads]);
+    }
+
+    public function testARoomDecisionKeepsItsFreshnessAndPaceWhenTheClockMovesDuringTheCall(): void
+    {
+        $this->readWindow(UsageWindow::Weekly, 6.0, $this->clock->now()->modify('+602120 seconds'));
+        $this->readWindow(UsageWindow::FiveHour, 49.0, $this->clock->now()->modify('+3 hours'));
+        $this->clock->sleep((int) $this->secondsUntil($this->guard()->roomOf($this->account())->resetsAt) - 1);
+        $moving = new class($this->clock) implements ClockInterface {
+            public int $reads = 0;
+
+            public function __construct(private readonly MockClock $inner)
+            {
+            }
+
+            public function now(): DatePoint
+            {
+                ++$this->reads;
+                $at = $this->inner->now();
+                $this->inner->sleep(5);
+
+                return $at;
+            }
+
+            public function sleep(float|int $seconds): void
+            {
+                $this->inner->sleep($seconds);
+            }
+
+            public function withTimeZone(DateTimeZone|string $timezone): static
+            {
+                return $this;
+            }
+        };
+
+        $room = new CeilingStartGuard($this->readings, $moving, ['five-hour' => 90.0, 'weekly' => 90.0])->roomOf($this->account());
+
+        self::assertSame([UsageWindow::FiveHour, true, 1], [$room->atCeiling, $room->trusted, $moving->reads]);
+    }
+
+    public function testALongWindowAtItsCeilingResettingInADayIsTheCauseAndTheRelease(): void
+    {
+        $ceilings = ['five-hour' => 60.0, 'weekly' => 70.0];
+        $this->readWindow(UsageWindow::Weekly, 80.0, $this->clock->now()->modify('+1 day'));
+        $this->readWindow(UsageWindow::FiveHour, 65.0, null);
+
+        $room = $this->guard($ceilings)->roomOf($this->account());
+
+        self::assertSame([UsageWindow::Weekly, 86400], [$room->atCeiling, $this->secondsUntil($room->resetsAt)]);
+    }
+
+    public function testARaisedOverrideAdmitsAboveTheConfiguredCeilingUntilItsExpiry(): void
+    {
+        $this->read(92.0, 10.0);
+        $this->override(UsageWindow::FiveHour, 95.0, $this->clock->now()->modify('+1 hour'));
+        $admitted = $this->decide(0);
+
+        $this->clock->sleep(3599);
+        $beforeExpiry = $this->decide(0);
+        $this->clock->sleep(1);
+
+        self::assertSame([StartDecision::Start, StartDecision::Start, StartDecision::AtCeiling], [$admitted, $beforeExpiry, $this->decide(0)]);
+    }
+
+    public function testWithoutAnOverrideTheConfiguredCeilingsDecide(): void
+    {
+        $this->read(92.0, 10.0);
+
+        self::assertSame(StartDecision::AtCeiling, new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0])->decide($this->account(), 0));
+    }
+
+    public function testALoweredOverrideHoldsTheAccountUntilItsEndWhileTheReadingStaysBelowTheConfiguredCeiling(): void
+    {
+        $this->read(70.0, 10.0);
+        $this->override(UsageWindow::FiveHour, 60.0, $this->clock->now()->modify('+1 hour'));
+        $room = $this->guard()->roomOf($this->account());
+        $wait = $this->secondsUntil($room->resetsAt);
+
+        $this->clock->sleep(3599);
+        $before = $this->decide(0);
+        $this->clock->sleep(1);
+
+        self::assertSame([UsageWindow::FiveHour, 3600, StartDecision::AtCeiling, StartDecision::Start], [$room->atCeiling, $wait, $before, $this->decide(0)]);
+    }
+
+    // 18000 s, because the reading ages out of its five-hour window an hour before the lowered ceiling ends.
+    public function testALoweredSixHourOverrideOnASeventyPercentReadingWithoutResetReleasesAtFiveHours(): void
+    {
+        $this->readWindow(UsageWindow::Weekly, 10.0, $this->weekResets);
+        $this->readWindow(UsageWindow::FiveHour, 70.0, null);
+        $this->override(UsageWindow::FiveHour, 60.0, $this->clock->now()->modify('+6 hours'));
+
+        $room = $this->guard()->roomOf($this->account());
+
+        self::assertSame([UsageWindow::FiveHour, 18000], [$room->atCeiling, $this->secondsUntil($room->resetsAt)]);
+    }
+
+    // One day into the week the pace is 100 * (24 + 5) / 168 percent, about 17.3, so the short ceiling drops only to about 50.1 instead of 45.1.
+    public function testARaisedWeeklyOverrideAlsoRaisesTheWeeklyPaceOfTheShortWindow(): void
+    {
+        $this->read(46.0, 31.0);
+        $this->override(UsageWindow::Weekly, 100.0, $this->clock->now()->modify('+1 day'));
+
+        self::assertSame(StartDecision::Start, $this->decide(0));
+    }
+
+    // Fails on head 202c9b3db, because that head took the short reset and the override expiry at two reads of a moving clock.
+    public function testAShortResetAtTheExpiryOfARaisedWeeklyOverrideLeavesTheAccountAtCeilingUntilTheWeeklyReset(): void
+    {
+        $boundary = $this->clock->now()->modify('+10 minutes');
+        $weekReset = $this->clock->now()->modify('+1 day');
+        $this->readWindow(UsageWindow::Weekly, 92.0, $weekReset);
+        $this->readWindow(UsageWindow::FiveHour, 95.0, $boundary);
+        $this->override(UsageWindow::Weekly, 95.0, $boundary);
+        $this->clock->sleep(599);
+
+        self::assertEquals([StartDecision::AtCeiling, UsageWindow::Weekly, $weekReset, [1, 1]], $this->decidedAndRoomedOnAMovingClock());
+    }
+
+    // Fails on head 202c9b3db, because that head took the weekly reset and the override expiry at two reads of a moving clock.
+    public function testAWeeklyResetAtTheExpiryOfARaisedShortOverrideLeavesTheAccountAtCeilingUntilTheShortReset(): void
+    {
+        $boundary = $this->clock->now()->modify('+10 minutes');
+        $shortReset = $this->clock->now()->modify('+3 hours');
+        $this->readWindow(UsageWindow::Weekly, 95.0, $boundary);
+        $this->readWindow(UsageWindow::FiveHour, 92.0, $shortReset);
+        $this->override(UsageWindow::FiveHour, 95.0, $boundary);
+        $this->clock->sleep(599);
+
+        self::assertEquals([StartDecision::AtCeiling, UsageWindow::FiveHour, $shortReset, [1, 1]], $this->decidedAndRoomedOnAMovingClock());
+    }
+
+    // Fails on head 85d687801, because that head aged the reading at a later read of the clock than the one it looked up the override with.
+    public function testAShortReadingWithoutResetAgingOutAtTheExpiryOfARaisedWeeklyOverrideStaysAtCeiling(): void
+    {
+        $this->readWindow(UsageWindow::Weekly, 92.0, $this->clock->now()->modify('+1 day'));
+        $this->readWindow(UsageWindow::FiveHour, 95.0, null);
+        $this->override(UsageWindow::Weekly, 95.0, $this->clock->now()->modify('+5 hours'));
+        $this->clock->sleep(UsageWindow::FiveHour->seconds() - 1);
+        $moving = new ClockMovingOnEachRead(new MockClock($this->clock->now()), 1);
+
+        $decision = $this->guardOn($moving)->decide($this->account(), 0);
+        $this->clock->sleep(1);
+
+        self::assertSame([StartDecision::AtCeiling, 1, StartDecision::AtCeiling], [$decision, $moving->reads, $this->decide(0)]);
     }
 
     public function testOnlyAStartDecisionAdmits(): void
@@ -260,6 +466,7 @@ final class CeilingStartGuardTest extends TestCase
     {
         $this->clock = new MockClock('2026-11-02 08:00:00 UTC');
         $this->readings = new ReadingsInMemory($this->clock);
+        $this->overrides = new CeilingOverridesInMemory();
         $this->weekResets = $this->clock->now()->modify('+6 days');
     }
 
@@ -289,7 +496,31 @@ final class CeilingStartGuardTest extends TestCase
      */
     private function guard(array $ceilings = ['five-hour' => 90.0, 'weekly' => 90.0]): CeilingStartGuard
     {
-        return new CeilingStartGuard($this->readings, $this->clock, $ceilings);
+        return new CeilingStartGuard($this->readings, $this->clock, $ceilings, $this->overrides);
+    }
+
+    private function guardOn(ClockInterface $clock): CeilingStartGuard
+    {
+        return new CeilingStartGuard($this->readings, $clock, ['five-hour' => 90.0, 'weekly' => 90.0], $this->overrides);
+    }
+
+    private function override(UsageWindow $window, float $ceiling, DateTimeImmutable $until): void
+    {
+        $this->overrides->place(new CeilingOverrideRecord($this->account(), $window, $ceiling, $until, $this->clock->now()));
+    }
+
+    // Each call gets its own clock that moves a second on every read, so a decision that read the clock twice would mix the instants on both sides of the boundary.
+    /**
+     * @return array{StartDecision, ?UsageWindow, ?DateTimeImmutable, list<int>}
+     */
+    private function decidedAndRoomedOnAMovingClock(): array
+    {
+        $deciding = new ClockMovingOnEachRead(new MockClock($this->clock->now()), 1);
+        $rooming = new ClockMovingOnEachRead(new MockClock($this->clock->now()), 1);
+        $decision = $this->guardOn($deciding)->decide($this->account(), 0);
+        $room = $this->guardOn($rooming)->roomOf($this->account());
+
+        return [$decision, $room->atCeiling, $room->resetsAt, [$deciding->reads, $rooming->reads]];
     }
 
     private function readWindow(UsageWindow $window, float $percent, ?DateTimeImmutable $resetsAt): void

@@ -22,6 +22,7 @@ use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use NoDiscard;
 use PDO;
+use PgSql\Connection as PgSqlConnection;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
 use Throwable;
@@ -257,6 +258,16 @@ final readonly class ReviewLaneHeads
         );
     }
 
+    // Removes the entry only while no later look started at it, so a look that found a rerun green or still running after this one read red decides; a replaced, handed-over or taken entry matches no row either.
+    public function sendBack(ReviewLaneHead $red, int $look): bool
+    {
+        return 1 === $this->connection()->executeStatement(
+            'DELETE FROM review_lane_head WHERE id = ? AND looks = ? AND handed_over_at IS NULL',
+            [$red->id, $look],
+            [UuidType::NAME, Types::INTEGER],
+        );
+    }
+
     // Postpones only while no look has marked the entry's CI since it was read and nothing moved its due time, so an older pending look never hides a head a newer look found finished or red, nor one a turn chose after this one read it.
     public function lookAgainAtWhileUnmarked(ReviewLaneHead $read, DateTimeImmutable $at): void
     {
@@ -344,13 +355,17 @@ final readonly class ReviewLaneHeads
         return $chosen ? new AdmittedHead($head, $looked->look, $dueAt) : null;
     }
 
-    // DBAL counts only the transactions it began and ended, so a commit or rollback past it is seen only on the driver's own connection; a driver that cannot say confirms nothing, because a take in autocommit would remove the head even when its round start fails.
+    // DBAL counts only the transactions it began and ended, so a commit or rollback past it is seen only on the driver's own connection (PDO, or the native pgsql driver's); a driver that cannot say confirms nothing, because a take in autocommit would remove the head even when its round start fails.
     private function isInTransaction(): bool
     {
         $connection = $this->connection();
         $native = $connection->getNativeConnection();
 
-        return $connection->isTransactionActive() && $native instanceof PDO && $native->inTransaction();
+        return $connection->isTransactionActive() && match (true) {
+            $native instanceof PDO => $native->inTransaction(),
+            $native instanceof PgSqlConnection => PGSQL_TRANSACTION_INTRANS === pg_transaction_status($native),
+            default => false,
+        };
     }
 
     // One home for what keeps a head eligible, shared by the choice, the hand-over and the take: the same entry, at the due time last written for it, not handed over, and the CI it was chosen on.

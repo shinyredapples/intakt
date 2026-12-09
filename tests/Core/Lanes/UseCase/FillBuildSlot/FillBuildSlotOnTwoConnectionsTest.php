@@ -309,17 +309,19 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         self::assertSame([[], 0, 'waiting'], [$this->heldBySlots(), $this->buildStartsOn($this->first), $this->first->fetchOne('SELECT state FROM lane_task WHERE task = 7')]);
     }
 
-    // Forced order: the other connection commits the owner's pause (intakt:pause) after slot 1 picked urgent task 7 and before slot 1 claims it, so the claim reads it under the write lock and rolls back.
-    public function testAnOwnerPauseCommittedAfterThePickOfAnUrgentTaskLeavesNoClaimAndNoStart(): void
+    // Forced order: the other connection commits the owner's pause (intakt:pause) or drain (intakt:drain) after slot 1 picked urgent task 7 and before slot 1 claims it, so the claim reads it under the write lock and rolls back.
+    #[TestWith([SharedHold::Pause])]
+    #[TestWith([SharedHold::Drain])]
+    public function testAnOwnerHoldCommittedAfterThePickOfAnUrgentTaskLeavesNoClaimAndNoStart(SharedHold $hold): void
     {
         $this->open('pdo_sqlite', 'WAL');
         $placed = false;
         $source = self::createStub(WorkSource::class);
-        $source->method('nextWork')->willReturnCallback(function () use (&$placed): WorkPick {
+        $source->method('nextWork')->willReturnCallback(function () use ($hold, &$placed): WorkPick {
             if (!$placed) {
                 $placed = true;
                 $clock = new MockClock();
-                new OwnerHolds($this->second, $clock)->place(SharedHold::Pause, $clock->now()->modify('+1 day'));
+                new OwnerHolds($this->second, $clock)->place($hold, $clock->now()->modify('+1 day'));
             }
 
             return WorkPick::picked($this->urgent(7));

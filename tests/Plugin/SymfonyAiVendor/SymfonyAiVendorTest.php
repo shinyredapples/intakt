@@ -1220,16 +1220,17 @@ final class SymfonyAiVendorTest extends KernelTestCase
     public function testTheServicesResetterForgetsTheListenersAReviewCalled(): void
     {
         $this->bootTheDebugKernel();
-        self::assertInstanceOf(TraceableEventDispatcher::class, $this->dispatcher);
+        $dispatcher = $this->dispatcher;
+        self::assertInstanceOf(TraceableEventDispatcher::class, $dispatcher);
         // A review calls the listeners the container declares, because the compiled dispatcher takes no listener at runtime since Symfony 8.2.
         $this->vendor(static fn (): TextResult => self::withUsage(VerdictDocument::fromTheDesign()->json()))->review('alpha', Tier::Strong, $this->request());
-        self::assertNotSame([], $this->dispatcher->getCalledListeners());
+        self::assertNotSame([], $dispatcher->getCalledListeners());
 
         $resetter = $this->platformKernel->getContainer()->get('services_resetter');
         self::assertInstanceOf(ResetInterface::class, $resetter);
         $resetter->reset();
 
-        self::assertSame([], $this->dispatcher->getCalledListeners());
+        self::assertSame([], $dispatcher->getCalledListeners());
     }
 
     #[Override]

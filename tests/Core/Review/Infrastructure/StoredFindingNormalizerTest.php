@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingIds;
+use Intakt\Core\Review\Contract\FindingTag;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Infrastructure\StoredFindingNormalizer;
@@ -146,6 +147,21 @@ final class StoredFindingNormalizerTest extends TestCase
         $this->expectException(ExceptionInterface::class);
 
         $this->read('judge');
+    }
+
+    public function testAStoredFindingWithoutTagsLoadsWithNone(): void
+    {
+        self::assertSame([], $this->read('developer')->tags);
+    }
+
+    public function testAFindingsTagsSurviveStorage(): void
+    {
+        $finding = new Finding('F1', Severity::P2, 'src/A.php', 7, null, 'Racy.', FixableBy::Developer, false, null, null, tags: [FindingTag::Concurrency, FindingTag::DataLoss]);
+        $serializer = StoredSerializerFactory::create();
+
+        $read = $serializer->deserialize($serializer->serialize($finding, JsonEncoder::FORMAT), Finding::class, JsonEncoder::FORMAT);
+
+        self::assertSame([FindingTag::Concurrency, FindingTag::DataLoss], $read->tags);
     }
 
     private function read(string $fixableBy): Finding

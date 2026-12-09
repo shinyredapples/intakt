@@ -4,15 +4,17 @@
 
 ## From your laptop to your team
 
-Your team saw the Trends page and wants Intakt on its own repository, with its own panel. This last chapter shows the pieces you set once: the project, its panel, the keys of a team, and where the team-scale runbooks live.
+Your team saw the Trends page and wants Intakt on its own repository, with its own panel. This last chapter shows what you set once: the project, its panel and a team's keys.
 
 ## Your project and its panel
 
 The demo's sample project was set up for you. Your own project lives in the project file: the file `INTAKT_CONFIG` names, or `config/intakt.yaml` when that variable is not set. Under `docker compose`, `INTAKT_CONFIG` names `/app/var/data/intakt.yaml` on the data volume, so editing `config/intakt.yaml` in your clone changes nothing there.
 
-The dashboard's **Add a project** (on the Projects page, or "add" in the search) walks through the same steps by mouse or keyboard: it checks the repository address, shows which watched projects fail to boot, and checks a weekly share and an issue label. It keeps nothing yet, so a project and its `weekly_share` ([orders build slots](../reference/user-manual.md#the-weekly-share)) go in the project file below.
+The dashboard's **Add a project** (on the Projects page, or "add" in the search) walks through the same steps: it checks the repository address, shows which watched projects fail to boot, and checks a weekly share and an issue label. It keeps nothing yet, so a project and its `weekly_share` ([orders build slots](../reference/user-manual.md#the-weekly-share)) go in the project file below.
 
-This chapter's commands run on an install started from a clone with PHP, not in the demo container: the container sees only its data volume, never a repository on your machine, and Intakt must be able to read the repository it reviews.
+The release image ships `claude`, not `codex`; job containers need folders [at the same path](../reference/user-manual.md#running-intakt-in-docker-with-job-containers).
+
+This chapter's commands run on an install from a clone with PHP, not in the demo container, which sees only its data volume, not your repository.
 
 1. Copy `config/intakt.example.yaml` to `config/intakt.yaml`, or to the file `INTAKT_CONFIG` names.
 2. Under `projects:`, give your project a name and map its three tiers to models ([chapter 7](07-keys-providers-and-costs.md#tiers-how-a-project-picks-its-models)).
@@ -25,7 +27,7 @@ This chapter's commands run on an install started from a clone with PHP, not in 
 
 Optional `rules` add reviewers to a bigger change or to sensitive paths, for example a security reviewer for anything under `config/`.
 
-To have the Technical writer read your documentation, add a `technical_writer` entry under `review:` ([user manual](../reference/user-manual.md)). Once it joins a change, that change needs its approval as well as the reviewers' quorum.
+To have the Technical writer read your documentation, add a `technical_writer` entry under `review:` ([user manual](../reference/user-manual.md)). Once it joins a change, that change needs its approval too.
 
 Step 4 of the setup wizard, **Check the project** (<http://localhost:7781/setup?step=4>), shows each project Intakt has read with its reviewers, and whether its main branch failed to boot.
 
@@ -90,9 +92,11 @@ Steps: [Running Intakt's CI on your own runner](../reference/self-hosted-ci.md).
 
 A runbook moves a project from an earlier build loop to Intakt, and back. It needs Intakt to build tasks on its own, so it cannot run on the current code. Read it in [the takeover runbook](../reference/takeover.md).
 
-## Pausing for the evening
+## Holding work
 
-`intakt:pause "tomorrow 08:00"` (UTC) holds new builds and reviews until then, while approved work merges; `intakt:resume` ends it early ([details](../reference/user-manual.md#pausing-and-resuming)).
+`intakt:pause "tomorrow 08:00"` (UTC) holds builds and reviews; `intakt:drain` holds builds and merges, letting running builds finish. `intakt:resume`, `intakt:undrain` end each ([details](../reference/user-manual.md#draining-and-undraining)).
+
+A drain held over two hours puts a card on **You**: check whether its update stalled ([details](../reference/user-manual.md#the-dashboard)).
 
 ## What comes next
 

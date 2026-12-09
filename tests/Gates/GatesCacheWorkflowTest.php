@@ -49,11 +49,11 @@ final class GatesCacheWorkflowTest extends TestCase
         }
     }
 
-    public function testOnlyAPushToMainSavesTheGatesCache(): void
+    public function testOnlyARunOnMainSavesTheGatesCache(): void
     {
         $save = $this->step('Save the gates cache');
 
-        self::assertSame("github.event_name == 'push' && github.ref == 'refs/heads/main'", $save['if'] ?? null);
+        self::assertSame("\${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true' }}", $save['if'] ?? null);
         self::assertStringStartsWith('actions/cache/save@', $save['uses'] ?? '');
         self::assertSame('${{ steps.gates-cache-name.outputs.name }}', $save['with']['key'] ?? null);
     }

@@ -183,7 +183,7 @@ flowchart LR
 
 Running builds on their own is planned ([what works today](../reference/user-manual.md)), so this flow is planned too: the task moves on to generation 2 after its last cycle. The dotted arrows came later: at the third send-back, in any cycle, the task is split once instead (bullet below).
 
-- A task gets a **limited number of cycles**, so a failing change can't burn the budget; only published reviews asking for changes count (four by default), then the next admission hands the head over.
+- A task gets a **limited number of cycles** (four by default), then the next admission hands the head over. Reviews asking for changes count, and every third failed-check return in a row (unused yet).
 - A **generation** is a set of cycles with one kind of Developer. Generation 1 uses the normal model; if it runs out of cycles, **generation 2** starts with a stronger model.
 - If that doesn't work either, the **Maintainer** decides: split the task, rewrite it (only the first time the task reaches it), or ask you.
 - *(Planned:)* the third time a task is sent back (by reviewers asking for changes, or by failing checks; within one cycle the first two failing-check returns in a row do not count, the third counts as one, and bringing in the newest project is never a send-back), it gets no further rebuild: the Maintainer splits it into smaller tasks, once. If its open problems give no way to split it, the Maintainer rewrites what the task must do or gives it one more try with a stronger model, but only when this is the first time the task reaches the Maintainer; the second time, it comes to you, as the next bullet says. A task that was already split this way is never split by this rule again.
@@ -203,7 +203,7 @@ Intakt starts a failure back-off by itself, for 15 minutes, only when something 
 
 When an account sends no reading for three hours, Intakt warns you once in its log. `intakt:budget:replay` shows these decisions over a made-up day without changing anything ([user guide](../reference/user-manual.md#cooldowns-pauses-and-outage-notices)).
 
-`intakt:pause` pauses everything; `intakt:resume` ends it early. Reading the windows from AI companies, asking that decision before each job, dashboard controls for a pause or a back-off, and the slots and models of the pace below are planned.
+`intakt:pause` and `intakt:drain` hold everything; `intakt:resume` and `intakt:undrain` end each early. Reading AI companies' windows, asking that decision before each job, dashboard controls for holds, and the pace's slots and models below are planned.
 
 Three rules in one sentence each (the first two planned): an extra Developer starts only while your accounts together would still have more than one build's worth of the week left over when they refill, and no other AI company that reviews the work is about to use up its own week; while there is such room left over, a task's first attempt gets a stronger model, unless its label asks for a tier, except for a few tasks picked at random that start on a cheaper model instead to show what the stronger one gains, and when the room is short the extra Developer gives way first; and a window is recognized by how long it lasts and when it resets, never by the name the company gives it.
 

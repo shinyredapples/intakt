@@ -60,7 +60,9 @@ final readonly class MermaidTimeline
 
         if (str_starts_with($line, ':')) {
             $period = array_key_last($sections[$section]['periods']) ?? throw $this->refused($index, 'it continues a period that does not exist');
-            $sections[$section]['periods'][$period]['events'] = [...$sections[$section]['periods'][$period]['events'], ...$this->events(substr($line, 1))];
+            $continued = $sections[$section]['periods'][$period];
+            // The whole period is written again, because PHPStan 2.4.0 loses its `when` after a write to its events alone (upstream/phpstan-nested-offset-write-optional-key).
+            $sections[$section]['periods'][$period] = ['when' => $continued['when'], 'events' => [...$continued['events'], ...$this->events(substr($line, 1))]];
 
             return $sections;
         }

@@ -249,8 +249,8 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
         $slots = $this->slotsOnMemory();
         self::getContainer()->set(OpenPullRequestCounts::class, new LedgerOpenPullRequestCounts($this->ledger, $slots, new NullLogger(), ['alpha' => 1, 'beta' => 1], 1));
         $slots->open(1);
-        $this->slotsConnection?->insert('lane_task', ['id' => 70, 'project' => $project, 'task' => 7]);
-        $this->slotsConnection?->executeStatement('UPDATE build_slot SET task = 70, project = ?, branch = ? WHERE number = 1', [$project, 'intakt/7']);
+        $this->slotsDatabase()->insert('lane_task', ['id' => 70, 'project' => $project, 'task' => 7]);
+        $this->slotsDatabase()->executeStatement('UPDATE build_slot SET task = 70, project = ?, branch = ? WHERE number = 1', [$project, 'intakt/7']);
         $slots->markStartedOnExpiringRoom(1);
 
         return $slots;
@@ -261,8 +261,13 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
         return $this->browser->request('GET', '/projects/alpha')->filter('.psum p.open-pulls')->text();
     }
 
-    // The page tests create no schema, so the slots live in a database of their own with the two tables the count and the release read.
     private function slotsOnMemory(): BuildSlots
+    {
+        return new BuildSlots($this->slotsDatabase());
+    }
+
+    // The page tests create no schema, so the slots live in a database of their own with the two tables the count and the release read.
+    private function slotsDatabase(): Connection
     {
         if (!$this->slotsConnection instanceof Connection) {
             $this->slotsConnection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
@@ -270,6 +275,6 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
             $this->slotsConnection->executeStatement('CREATE TABLE lane_task (id INTEGER PRIMARY KEY, project TEXT, task INTEGER)');
         }
 
-        return new BuildSlots($this->slotsConnection);
+        return $this->slotsConnection;
     }
 }
