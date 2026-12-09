@@ -1,0 +1,195 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Plugin\GitHubForge\Infrastructure;
+
+use DateTimeImmutable;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\FailedJobs;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use JsonException;
+use Override;
+
+// Through the same REST reads as the CI start nudges, because both read one pull request of the project's own repository and check every answer the same way.
+final readonly class GitHubFailedJobs implements FailedJobs
+{
+    private const array PASSED = ['success', 'neutral', 'skipped', 'cancelled'];
+
+    public function __construct(
+        private PartIssueCalls $calls,
+        private WatchedRepositories $repositories,
+        private GitHubMoments $moments,
+    ) {
+    }
+
+    #[Override]
+    public function countOf(string $project, ChangeId $change, CommitId $head): int
+    {
+        $repository = $this->repositories->addressOf($project);
+        $number = $this->numberIn($repository, $change);
+        $listed = $this->listed($repository->path().'/actions/runs', ['head_sha' => $head->hash, 'per_page' => GitHubWatchReads::PAGE_SIZE], 'workflow_runs');
+        $runs = $this->runsOfPullRequest($number, $head, $listed);
+        $failedRuns = array_filter($this->newestOfEachWorkflowAndEvent($runs), $this->failed(...));
+
+        return array_sum(array_map(fn (array $run): int => $this->failedJobsOf($repository, $run), $failedRuns));
+    }
+
+    // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
+    /**
+     * @throws ChangeNotFound
+     */
+    private function numberIn(RepositoryAddress $repository, ChangeId $change): int
+    {
+        $address = PullRequestAddress::of($change);
+
+        return $address->isIn($repository) ? $address->number : throw ChangeNotFound::named($change);
+    }
+
+    /**
+     * @param array<string, int|string> $query
+     *
+     * @return list<array<mixed>>
+     */
+    private function listed(string $path, array $query, string $key): array
+    {
+        $read = $this->calls->read($path, $query);
+        $answer = $this->decoded($read->body);
+        $entries = $answer[$key] ?? null;
+        if (!is_array($entries) || !array_is_list($entries)) {
+            throw new ForgeReadFailed(sprintf('GitHub answered without a list of "%s".', $key));
+        }
+
+        // A count from the first page alone would leave failed jobs out, so a listing GitHub pages is no read.
+        if ($read->hasNextPage || count($entries) >= GitHubWatchReads::PAGE_SIZE || (is_int($answer['total_count'] ?? null) && $answer['total_count'] > count($entries))) {
+            throw new ForgeReadFailed(sprintf('GitHub listed 100 or more "%s" for one head.', $key));
+        }
+
+        return array_map(static fn (mixed $entry): array => is_array($entry) ? $entry : throw new ForgeReadFailed(sprintf('GitHub listed a "%s" entry that is not an object.', $key)), $entries);
+    }
+
+    /**
+     * @param list<array<mixed>> $runs
+     *
+     * @return list<array<mixed>>
+     */
+    private function runsOfPullRequest(int $number, CommitId $head, array $runs): array
+    {
+        // A run of another pull request on the same head says nothing about this one, whichever is newer.
+        return array_values(array_filter($runs, fn (array $run): bool => strtolower($this->text($run, 'head_sha')) === $head->hash && in_array($number, $this->pullRequestsOf($run), true)));
+    }
+
+    /**
+     * @param list<array<mixed>> $runs
+     *
+     * @return array<string, array<mixed>>
+     */
+    private function newestOfEachWorkflowAndEvent(array $runs): array
+    {
+        $newest = [];
+        foreach ($runs as $run) {
+            // The workflow's ID is an integer, so the first colon ends it and no event name can make two keys meet.
+            $key = $this->positive($run, 'workflow_id').':'.$this->text($run, 'event');
+            if (!isset($newest[$key]) || $this->isNewer($run, $newest[$key])) {
+                $newest[$key] = $run;
+            }
+        }
+
+        return $newest;
+    }
+
+    /**
+     * @param array<mixed> $entry
+     */
+    private function failed(array $entry): bool
+    {
+        return 'completed' === $this->text($entry, 'status') && !in_array($this->text($entry, 'conclusion'), self::PASSED, true);
+    }
+
+    /**
+     * @param array<mixed> $run
+     */
+    private function failedJobsOf(RepositoryAddress $repository, array $run): int
+    {
+        $id = $this->positive($run, 'id');
+        // Only the latest attempt, because a rerun that passed must not count the jobs its earlier attempt failed.
+        $jobs = $this->listed($repository->path().'/actions/runs/'.$id.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
+        foreach ($jobs as $job) {
+            if ($id !== $this->positive($job, 'run_id')) {
+                throw new ForgeReadFailed(sprintf('GitHub listed a job of another run for run %d.', $id));
+            }
+        }
+
+        return count(array_filter($jobs, $this->failed(...)));
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function decoded(string $body): array
+    {
+        try {
+            $answer = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException $invalid) {
+            throw new ForgeReadFailed('GitHub answered a CI read with something other than JSON.', $invalid->getCode(), previous: $invalid);
+        }
+
+        // `[]` decodes to the same empty array as `{}`, so only the answer's first character tells a listing object from a list.
+        return is_array($answer) && str_starts_with(ltrim($body), '{') ? $answer : throw new ForgeReadFailed('GitHub answered a CI read with something other than an object.');
+    }
+
+    /**
+     * @param array<mixed> $entry
+     */
+    private function text(array $entry, string $key): string
+    {
+        $value = $entry[$key] ?? null;
+
+        return is_string($value) && '' !== $value ? $value : throw new ForgeReadFailed(sprintf('GitHub answered without "%s".', $key));
+    }
+
+    /**
+     * @param array<mixed> $run
+     *
+     * @return list<int>
+     */
+    private function pullRequestsOf(array $run): array
+    {
+        $pulls = $run['pull_requests'] ?? null;
+        if (!is_array($pulls)) {
+            throw new ForgeReadFailed('GitHub listed a run without its pull requests.');
+        }
+
+        return array_values(array_map(static fn (mixed $pull): int => is_array($pull) && is_int($pull['number'] ?? null) && $pull['number'] > 0 ? $pull['number'] : throw new ForgeReadFailed('GitHub listed a pull request of a run without its number.'), $pulls));
+    }
+
+    /**
+     * @param array<mixed> $entry
+     */
+    private function positive(array $entry, string $key): int
+    {
+        $value = $entry[$key] ?? null;
+
+        return is_int($value) && $value > 0 ? $value : throw new ForgeReadFailed(sprintf('GitHub answered without a positive "%s".', $key));
+    }
+
+    // Newest by creation, and by run number within one second, because GitHub gives creation times in whole seconds.
+    /**
+     * @param array<mixed> $run
+     * @param array<mixed> $other
+     */
+    private function isNewer(array $run, array $other): bool
+    {
+        return [$this->createdAt($run), $this->positive($run, 'run_number')] > [$this->createdAt($other), $this->positive($other, 'run_number')];
+    }
+
+    /**
+     * @param array<mixed> $entry
+     */
+    private function createdAt(array $entry): DateTimeImmutable
+    {
+        return $this->moments->parse($this->text($entry, 'created_at'));
+    }
+}

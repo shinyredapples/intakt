@@ -2,7 +2,7 @@
 
 ### In short
 
-The forge is where changes live. The Forge contract gives the rest of Intakt typed reads of a change: its commits, its diff, a file as it is at the head, and whether and how the head moved. Writes (review comments and the verdict status on a head) sit in a separate contract, so a read-only forge implements none of them. The local git forge, where a local branch against the base branch is the pull request, and the GitHub forge both implement the reads. The page also covers the forge budget, author trust, the open pull request and issue listings, and the verdict identity.
+The forge is where changes live. The Forge contract gives the rest of Intakt typed reads of a change: its commits, its diff, a file as it is at the head, and whether and how the head moved. Writes (review comments and the verdict status on a head) sit in a separate contract, so a read-only forge implements none of them. The local git forge, where a local branch against the base branch is the pull request, and the GitHub forge both implement the reads. The page also covers the count of failed CI jobs, the forge budget, author trust, the open pull request and issue listings, and the verdict identity.
 
 Worth knowing:
 
@@ -76,6 +76,18 @@ Tests: `GitHubTaskPartsTest` (a filed part is known by its number in its project
 `GitHubCiStartNudges` implements it through `PartIssueCalls`, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing sent). The read is `GET /repos/{owner}/{name}/pulls/{number}` without redirects; an answer about another number, or without `state` `open` and `merged` false, or `closed` and a `merged` flag, is `ForgeReadFailed`.
 
 The nudge is `PATCH` with `state` `closed`, then `open`, each answer checked to show that number in that state, else `ForgeWriteFailed`. The reopen is sent also when the close failed, because GitHub may have closed it anyway. Tests: `tests/Plugin/GitHubForge/GitHubCiStartNudgesTest.php`.
+
+### Counting failed CI jobs
+
+`Plugin/Forge/Contract/FailedJobs::countOf(project, ChangeId, CommitId)` (plan task T57, issue #4671, part 1 of #4428) returns the number of failed jobs of one pull request's exact head. It is apart from `HeadChecks`, because red CI goes back with only this number when the workflow scan does not clear the head's runners ([Threat model](../design/05-architecture/14-threat-model.md#ci-log-excerpts)). It throws `ChangeNotFound`, `ForgeReadFailed` and `ForgeRateLimited`. Nothing calls it yet: the send-back that uses it is a later part of #4428.
+
+`GitHubFailedJobs` implements it through `PartIssueCalls`, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing read). It reads `GET /repos/{owner}/{name}/actions/runs?head_sha=<sha>&per_page=100` and keeps the runs whose `head_sha` is the head and whose `pull_requests` list holds the pull request's number anywhere. A run of another pull request on the same head thus neither hides nor adds a failure, and a run from a fork, whose `pull_requests` GitHub leaves empty, never counts.
+
+It groups the kept runs by `workflow_id` and `event`; the newest by `created_at` decides, and the higher `run_number` breaks a tie within one second. A newer passed run that lists pull requests 7 and 83 thus replaces an older failure that lists only 7, while a newer passed run that lists only 83 leaves it.
+
+For each deciding run that is `completed` with a conclusion other than `success`, `neutral`, `skipped` or `cancelled`, it reads `GET .../actions/runs/<id>/jobs?filter=latest&per_page=100` (the latest attempt only) and counts the jobs failed by the same rule. A failed run without such a job adds nothing, and an unfinished run is not read.
+
+A listing that names a next page or a larger `total_count`, an answer that is not a JSON object, a run without `head_sha`, a run of the head without its `pull_requests`, a pull request without a number, a kept run without a positive `workflow_id` and a job of another `run_id` are each `ForgeReadFailed`. Tests: `tests/Plugin/GitHubForge/GitHubFailedJobsTest.php` on recorded answers in `tests/Plugin/GitHubForge/Fixtures/failed_jobs/`.
 
 ### Forge budget
 

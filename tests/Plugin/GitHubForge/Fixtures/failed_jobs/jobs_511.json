@@ -1,0 +1,8 @@
+{
+ "total_count": 3,
+ "jobs": [
+  {"id": 9001, "run_id": 511, "name": "unit", "status": "completed", "conclusion": "failure"},
+  {"id": 9002, "run_id": 511, "name": "static", "status": "completed", "conclusion": "failure"},
+  {"id": 9003, "run_id": 511, "name": "docs", "status": "completed", "conclusion": "success"}
+ ]
+}

@@ -1,0 +1,237 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Plugin\GitHubForge;
+
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
+use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
+use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubFailedJobs;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
+use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReadBack;
+use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReader;
+use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokenMinter;
+use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
+use Intakt\Plugin\GitHubForge\Infrastructure\IssueRead;
+use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
+use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
+use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
+use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
+use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
+use LogicException;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Contracts\HttpClient\ResponseInterface;
+
+#[CoversClass(GitHubFailedJobs::class)]
+#[UsesClass(PartIssueCalls::class)]
+#[UsesClass(IssueRead::class)]
+#[UsesClass(NextLinks::class)]
+#[UsesClass(GitHubMoments::class)]
+#[UsesClass(PullRequestAddress::class)]
+#[UsesClass(RepositoryAddress::class)]
+#[UsesClass(WatchedRepositories::class)]
+#[UsesClass(GitHubCalls::class)]
+#[UsesClass(CheckedInstallationTokens::class)]
+#[UsesClass(InstallationTokens::class)]
+final class GitHubFailedJobsTest extends TestCase
+{
+    private const string PULL = 'https://github.com/acme/widget/pull/7';
+    private const string HEAD = '1111111111111111111111111111111111111111';
+    private const string RUNS = 'GET /repos/acme/widget/actions/runs';
+
+    /** @var list<string> */
+    private array $requests = [];
+
+    /** @var array<string, string|int> */
+    private array $answers = [];
+
+    /** @var array<string, string> */
+    private array $headers = [];
+
+    private bool $withQueries = false;
+
+    public function testANewerPassedRunListingThisAndAnotherPullRequestReplacesThisPullRequestsOlderFailure(): void
+    {
+        $this->answers = ['runs' => $this->fixture('runs_shared_success_newer.json')];
+
+        self::assertSame([0, [self::RUNS]], [$this->countOfPullRequestSeven(), $this->requests]);
+    }
+
+    public function testANewerPassedRunOfAnotherPullRequestOfTheSameHeadLeavesThisPullRequestsFailure(): void
+    {
+        $this->answers = ['runs' => $this->fixture('runs_other_pull_request_newer.json'), 'jobs/511' => $this->fixture('jobs_511.json')];
+
+        self::assertSame([2, [self::RUNS, 'GET /repos/acme/widget/actions/runs/511/jobs']], [$this->countOfPullRequestSeven(), $this->requests]);
+    }
+
+    public function testOnlyTheNewestFailedRunOfEachWorkflowAndEventOfThisHeadCountsItsFailedJobs(): void
+    {
+        $this->answers = ['runs' => $this->fixture('runs_workflows_and_events.json'), 'jobs/601' => $this->fixture('jobs_601.json'), 'jobs/602' => $this->fixture('jobs_602.json')];
+
+        self::assertSame([3, [self::RUNS, 'GET /repos/acme/widget/actions/runs/601/jobs', 'GET /repos/acme/widget/actions/runs/602/jobs']], [$this->countOfPullRequestSeven(), $this->requests]);
+    }
+
+    public function testTheRunsAreAskedForTheExactHeadAndTheJobsOfTheLatestAttempt(): void
+    {
+        $this->answers = ['runs' => $this->fixture('runs_other_pull_request_newer.json'), 'jobs/511' => $this->fixture('jobs_511.json')];
+        $this->withQueries = true;
+
+        self::assertSame(2, $this->countOfPullRequestSeven());
+        self::assertSame([self::RUNS.'?head_sha='.self::HEAD.'&per_page=100', 'GET /repos/acme/widget/actions/runs/511/jobs?filter=latest&per_page=100'], $this->requests);
+    }
+
+    /**
+     * @return iterable<string, array{int, int, int}>
+     */
+    public static function sameSecondRuns(): iterable
+    {
+        yield 'the passed run has the higher number' => [8, 7, 0];
+        yield 'the failed run has the higher number' => [7, 8, 1];
+    }
+
+    #[DataProvider('sameSecondRuns')]
+    public function testOfTwoRunsInTheSameSecondTheHigherRunNumberDecides(int $passedNumber, int $failedNumber, int $count): void
+    {
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, $failedNumber, 'failure'), $this->workflowRun(701, $passedNumber, 'success')]),
+            'jobs/702' => $this->listing('jobs', [['id' => 1, 'run_id' => 702, 'status' => 'completed', 'conclusion' => 'failure']]),
+        ];
+
+        self::assertSame($count, $this->countOfPullRequestSeven());
+    }
+
+    public function testAPullRequestOfAnotherRepositoryIsNotFoundWithoutARead(): void
+    {
+        try {
+            $this->failedJobs()->countOf('widget', new ChangeId('https://github.com/acme/gadget/pull/7'), new CommitId(self::HEAD));
+            self::fail('The pull request is not in the project\'s repository.');
+        } catch (ChangeNotFound) {
+            self::assertSame([], $this->requests);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function runListingsThatAreNoRead(): iterable
+    {
+        yield 'not JSON' => ['<html>'];
+        yield 'a list' => ['[]'];
+        yield 'no runs' => ['{"total_count":0}'];
+        yield 'runs that are an object' => ['{"workflow_runs":{"a":{}}}'];
+        yield 'a run that is not an object' => ['{"workflow_runs":[7]}'];
+        yield 'more runs than listed' => ['{"total_count":3,"workflow_runs":[]}'];
+        yield 'a run without its head' => ['{"workflow_runs":[{"id":1,"pull_requests":[{"number":7}]}]}'];
+        yield 'a run without its pull requests' => ['{"workflow_runs":[{"id":1,"head_sha":"'.self::HEAD.'"}]}'];
+        yield 'a pull request without its number' => ['{"workflow_runs":[{"id":1,"head_sha":"'.self::HEAD.'","pull_requests":[{"url":"x"}]}]}'];
+        yield 'a run without its workflow' => ['{"workflow_runs":[{"id":1,"head_sha":"'.self::HEAD.'","event":"push","pull_requests":[{"number":7}]}]}'];
+    }
+
+    #[DataProvider('runListingsThatAreNoRead')]
+    public function testARunListingThatIsNotWhatGitHubSendsFailsTheRead(string $answer): void
+    {
+        $this->answers = ['runs' => $answer];
+
+        $this->expectException(ForgeReadFailed::class);
+        $this->countOfPullRequestSeven();
+    }
+
+    public function testARunListingWithANextPageFailsTheRead(): void
+    {
+        $this->answers = ['runs' => $this->fixture('runs_shared_success_newer.json')];
+        $this->headers = ['Link' => '<https://api.github.com/repos/acme/widget/actions/runs?page=2>; rel="next"'];
+
+        $this->expectException(ForgeReadFailed::class);
+        $this->countOfPullRequestSeven();
+    }
+
+    public function testARefusedRunListingFailsTheRead(): void
+    {
+        $this->answers = ['runs' => 500];
+
+        $this->expectException(ForgeReadFailed::class);
+        $this->countOfPullRequestSeven();
+    }
+
+    public function testAJobListedForAnotherRunFailsTheRead(): void
+    {
+        $this->answers = ['runs' => $this->fixture('runs_other_pull_request_newer.json'), 'jobs/511' => $this->listing('jobs', [['id' => 1, 'run_id' => 512, 'status' => 'completed', 'conclusion' => 'failure']])];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed a job of another run for run 511.'));
+        $this->countOfPullRequestSeven();
+    }
+
+    public function testAJobListingWithMoreJobsThanListedFailsTheRead(): void
+    {
+        $this->answers = ['runs' => $this->fixture('runs_other_pull_request_newer.json'), 'jobs/511' => '{"total_count":101,"jobs":[]}'];
+
+        $this->expectException(ForgeReadFailed::class);
+        $this->countOfPullRequestSeven();
+    }
+
+    private function countOfPullRequestSeven(): int
+    {
+        return $this->failedJobs()->countOf('widget', new ChangeId(self::PULL), new CommitId(self::HEAD));
+    }
+
+    private function failedJobs(): GitHubFailedJobs
+    {
+        $clock = new MockClock('2026-11-25 10:00:00 UTC');
+        $identity = new RecordedInstallation($clock, 'installation-secret')->client();
+        $jwt = new AppJwt('12345', AppKey::generate()->private, $clock);
+        $tokens = new InstallationTokens(new InstallationTokenMinter($jwt, $identity, new NullLogger()), '678', $clock);
+        $expected = ExpectedInstallation::fromSettings('contents:write,pull_requests:write,workflows:write', 'acme/widget,acme/gadget');
+        $readings = FreshReadings::at($clock);
+        $readBack = new InstallationReadBack(new InstallationReader($jwt, $tokens, new GitHubCalls($identity, $readings, $tokens)), $expected, new NullLogger());
+        $calls = new GitHubCalls(new MockHttpClient($this->answer(...), 'https://api.github.com'), $readings, $tokens);
+
+        return new GitHubFailedJobs(new PartIssueCalls($calls, new CheckedInstallationTokens($readBack, $tokens), new NextLinks()), new WatchedRepositories(['widget' => ['github' => 'acme/widget']]), new GitHubMoments());
+    }
+
+    private function answer(string $method, string $url): ResponseInterface
+    {
+        $path = (string) parse_url($url, PHP_URL_PATH);
+        $query = parse_url($url, PHP_URL_QUERY);
+        $this->requests[] = $method.' '.$path.($this->withQueries && is_string($query) ? '?'.$query : '');
+        $key = 1 === preg_match('#/actions/runs/(\d+)/jobs$#', $path, $run) ? 'jobs/'.$run[1] : 'runs';
+        $answer = $this->answers[$key] ?? throw new LogicException('No recorded answer for '.$url);
+
+        return is_int($answer) ? new MockResponse('{"message":"Failed"}', ['http_code' => $answer]) : new MockResponse($answer, ['response_headers' => $this->headers]);
+    }
+
+    private function fixture(string $name): string
+    {
+        $content = file_get_contents(__DIR__.'/Fixtures/failed_jobs/'.$name);
+
+        return false === $content ? throw new LogicException('Missing fixture '.$name) : $content;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $entries
+     */
+    private function listing(string $key, array $entries): string
+    {
+        return json_encode(['total_count' => count($entries), $key => $entries], JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function workflowRun(int $id, int $number, string $conclusion): array
+    {
+        return ['id' => $id, 'workflow_id' => 10, 'run_number' => $number, 'event' => 'pull_request', 'head_sha' => self::HEAD, 'status' => 'completed', 'conclusion' => $conclusion, 'created_at' => '2026-11-02T09:00:00Z', 'pull_requests' => [['number' => 7]]];
+    }
+}
