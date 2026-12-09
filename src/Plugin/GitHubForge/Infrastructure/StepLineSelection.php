@@ -65,8 +65,7 @@ final class StepLineSelection
         return $this->excerpt ?? $this->last;
     }
 
-    // Each step opens with at least one echo, so the step's own is echo k+1 at the earliest. A later echo that carries the step's
-    // name (GitHub names an unnamed step after the echo) starts it instead, because an earlier composite step prints an inner echo too.
+    // A later echo with the step's name starts it instead of echo k+1, because an earlier composite step prints inner echoes too.
     private function startsTheStep(string $visible): bool
     {
         ++$this->echoesInTheStartSecond;

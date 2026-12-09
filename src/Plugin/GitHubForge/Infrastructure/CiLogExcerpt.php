@@ -171,8 +171,8 @@ final readonly class CiLogExcerpt
     }
 
     /**
-     * @param iterable<string>                             $log
-     * @param array{start: LogMoment, end: LogMoment, ...} $step
+     * @param iterable<string>                                           $log
+     * @param array{name: string, start: LogMoment, end: LogMoment, ...} $step
      *
      * @return list<string>
      *
