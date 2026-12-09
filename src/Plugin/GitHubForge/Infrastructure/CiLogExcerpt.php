@@ -82,9 +82,9 @@ final readonly class CiLogExcerpt
             }
 
             $end = $this->optionalMoment($step['step'], 'completed_at');
-            $overlapping = $overlapping || (null !== $end && !$end->isBeforeTheSecondOf($start));
+            $overlapping = $overlapping || ($end instanceof LogMoment && !$end->isBeforeTheSecondOf($start));
             $began = $this->optionalMoment($step['step'], 'started_at');
-            $startedInTheSecond += null !== $began && $began->sharesTheWholeSecondOf($start) ? 1 : 0;
+            $startedInTheSecond += $began instanceof LogMoment && $began->sharesTheWholeSecondOf($start) ? 1 : 0;
         }
 
         return $overlapping ? $startedInTheSecond + 1 : null;
