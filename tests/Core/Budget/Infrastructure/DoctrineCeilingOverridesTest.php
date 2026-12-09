@@ -24,6 +24,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 use Symfony\Component\Clock\MockClock;
 
 #[Group('persistence')]
@@ -102,10 +103,14 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
         $writer = $this->overrides;
         $account = $this->claude('main');
         $placements = [[40.0, 30.0], [20.0, 10.0]];
-        $interleaved = new class($this->entities, static function () use ($writer, $account, &$placements): void {
+        $queries = self::getContainer()->get('doctrine.debug_data_holder');
+        self::assertInstanceOf(DebugDataHolder::class, $queries);
+        $interleaved = new class($this->entities, static function () use ($writer, $account, &$placements, $queries): void {
             [$fiveHour, $weekly] = array_shift($placements) ?? [1.0, 1.0];
             $writer->place(new CeilingOverrideRecord($account, UsageWindow::FiveHour, $fiveHour, new DateTimeImmutable('2026-12-08T09:00:00Z')));
             $writer->place(new CeilingOverrideRecord($account, UsageWindow::Weekly, $weekly, new DateTimeImmutable('2026-12-08T09:00:00Z')));
+            // Only the statements of the read itself are counted, not the other process's writes.
+            $queries->reset();
         }) extends EntityManagerDecorator {
             public function __construct(EntityManagerInterface $wrapped, private readonly Closure $write)
             {
@@ -133,7 +138,11 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
 
         $ceilings = array_map(static fn (ActiveCeiling $ceiling): float => $ceiling->ceiling, new DoctrineCeilingOverrides($interleaved)->activeFor($account, $this->clock->now()));
 
+        $sql = array_column(array_merge(...array_values($queries->getData())), 'sql');
         self::assertSame(['five-hour' => 40.0, 'weekly' => 30.0], $ceilings);
+        self::assertCount(1, $sql);
+        self::assertIsString($sql[0]);
+        self::assertStringStartsWith('SELECT', $sql[0]);
     }
 
     #[DataProvider('ceilingsThatAreNoPercentOfARange')]

@@ -153,14 +153,95 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $account = new Account(Provider::ClaudeCode, 'main');
         $this->read($account, 95.0, 92.0);
         $this->override(['window' => 'weekly', 'ceiling' => '95', 'until' => '2026-12-08T11:00:00Z']);
-        $expiry = new DateTimeImmutable('2026-12-08T11:00:00Z');
-        $crossing = self::createStub(ClockInterface::class);
-        $reads = 0;
-        $crossing->method('now')->willReturnCallback(static function () use (&$reads, $expiry): DateTimeImmutable {
-            return 0 === $reads++ ? $expiry->modify('-1 second') : $expiry;
-        });
 
-        self::assertSame(StartDecision::AtCeiling, $this->guard($crossing)->decide($account, 0));
+        self::assertSame(StartDecision::AtCeiling, $this->guard($this->crossing(new DateTimeImmutable('2026-12-08T11:00:00Z')))->decide($account, 0));
+    }
+
+    public function testADecisionWhileTheLongResetAndTheRaisedShortOverridesExpiryPassJudgesBothAtOneInstant(): void
+    {
+        $account = new Account(Provider::ClaudeCode, 'main');
+        $this->readings->record(new WindowReading($account, UsageWindow::FiveHour, new Usage(92.0, $this->clock->now()->modify('+5 hours'))));
+        $this->readings->record(new WindowReading($account, UsageWindow::Weekly, new Usage(95.0, $this->clock->now()->modify('+3 hours'))));
+        $this->override(['window' => 'five-hour', 'ceiling' => '95', 'until' => '2026-12-08T11:00:00Z']);
+
+        self::assertSame(StartDecision::AtCeiling, $this->guard($this->crossing(new DateTimeImmutable('2026-12-08T11:00:00Z')))->decide($account, 0));
+    }
+
+    public function testDecideAndRoomOfEachReadTheClockOnce(): void
+    {
+        $account = new Account(Provider::ClaudeCode, 'main');
+        $this->read($account, 95.0, 92.0);
+        $this->override(['window' => 'weekly', 'ceiling' => '95', 'until' => '2026-12-08T11:00:00Z']);
+        $counting = self::createStub(ClockInterface::class);
+        $reads = 0;
+        $now = $this->clock->now();
+        $counting->method('now')->willReturnCallback(static function () use (&$reads, $now): DateTimeImmutable {
+            ++$reads;
+
+            return $now;
+        });
+        $guard = $this->guard($counting);
+
+        $guard->decide($account, 0);
+        $byDecide = $reads;
+        $guard->roomOf($account);
+
+        self::assertSame([1, 1], [$byDecide, $reads - $byDecide]);
+    }
+
+    public function testRoomOfOnAClockThatMovesDuringTheCallJudgesItsFirstInstant(): void
+    {
+        $account = new Account(Provider::ClaudeCode, 'main');
+        $this->read($account, 95.0, 92.0);
+        $this->override(['window' => 'weekly', 'ceiling' => '95', 'until' => '2026-12-08T11:00:00Z']);
+
+        $room = $this->guard($this->crossing(new DateTimeImmutable('2026-12-08T11:00:00Z')))->roomOf($account);
+
+        self::assertSame(UsageWindow::Weekly, $room->atCeiling);
+        self::assertEquals(new DateTimeImmutable('2026-12-09T08:00:00Z'), $room->resetsAt);
+    }
+
+    public function testAReadingWithoutAResetCannotAgeOutAfterTheDecisionInstant(): void
+    {
+        $account = new Account(Provider::ClaudeCode, 'main');
+        $expiry = new DateTimeImmutable('2026-12-08T13:00:00Z');
+        $this->readings->record(new WindowReading($account, UsageWindow::FiveHour, new Usage(95.0, null)));
+        $this->readings->record(new WindowReading($account, UsageWindow::Weekly, new Usage(92.0, $expiry->modify('+21 hours'))));
+        $this->override(['window' => 'weekly', 'ceiling' => '95', 'until' => '2026-12-08T13:00:00Z']);
+        // The store measures the reading's age on its own clock, which has already reached the expiry.
+        $this->clock->modify('2026-12-08T13:00:00Z');
+
+        self::assertSame(StartDecision::AtCeiling, $this->guard($this->crossing($expiry))->decide($account, 0));
+    }
+
+    public function testTheInferredResetWinsOverALaterPaceRelease(): void
+    {
+        $account = new Account(Provider::ClaudeCode, 'main');
+        $this->readings->record(new WindowReading($account, UsageWindow::FiveHour, new Usage(70.0, null)));
+        $this->readings->record(new WindowReading($account, UsageWindow::Weekly, new Usage(80.0, $this->clock->now()->modify('+4 days'))));
+        $this->override(['window' => 'five-hour', 'ceiling' => '95', 'until' => '2026-12-11T08:00:00Z']);
+        $guard = $this->guard();
+
+        $room = $guard->roomOf($account);
+        $this->clock->sleep(5 * 3600 - 1);
+        $heldUntilTheLastSecond = $guard->decide($account, 0);
+        $this->clock->sleep(1);
+
+        self::assertEquals(new DateTimeImmutable('2026-12-08T13:00:00Z'), $room->resetsAt);
+        self::assertSame([StartDecision::AtCeiling, StartDecision::Start], [$heldUntilTheLastSecond, $guard->decide($account, 0)]);
+    }
+
+    public function testALaterLongResetNamesTheLongWindowOverAnInferredShortReset(): void
+    {
+        $account = new Account(Provider::ClaudeCode, 'main');
+        $this->readings->record(new WindowReading($account, UsageWindow::FiveHour, new Usage(70.0, null)));
+        $this->readings->record(new WindowReading($account, UsageWindow::Weekly, new Usage(95.0, $this->clock->now()->modify('+1 day'))));
+        $this->override(['window' => 'five-hour', 'ceiling' => '50', 'until' => '2026-12-11T08:00:00Z']);
+
+        $room = $this->guard()->roomOf($account);
+
+        self::assertSame(UsageWindow::Weekly, $room->atCeiling);
+        self::assertEquals(new DateTimeImmutable('2026-12-09T08:00:00Z'), $room->resetsAt);
     }
 
     public function testAReadingWithoutAResetIsReleasedWhenItAgesOutBeforeALoweredOverrideEnds(): void
@@ -311,6 +392,18 @@ final class OverrideCeilingCommandTest extends KernelTestCase
     {
         $this->readings->record(new WindowReading($account, UsageWindow::FiveHour, new Usage($fiveHour, $this->clock->now()->modify('+3 hours'))));
         $this->readings->record(new WindowReading($account, UsageWindow::Weekly, new Usage($weekly, $this->clock->now()->modify('+1 day'))));
+    }
+
+    // A clock whose first read is one second before the instant and every later read the instant itself.
+    private function crossing(DateTimeImmutable $instant): ClockInterface
+    {
+        $crossing = self::createStub(ClockInterface::class);
+        $reads = 0;
+        $crossing->method('now')->willReturnCallback(static function () use (&$reads, $instant): DateTimeImmutable {
+            return 0 === $reads++ ? $instant->modify('-1 second') : $instant;
+        });
+
+        return $crossing;
     }
 
     private function guard(?ClockInterface $clock = null): CeilingStartGuard
