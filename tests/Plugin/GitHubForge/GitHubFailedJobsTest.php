@@ -263,6 +263,20 @@ final class GitHubFailedJobsTest extends TestCase
         $this->countOfPullRequestSeven();
     }
 
+    // The listing is validated before the head and pull-request filter, so a malformed run of another head is a malformed answer too.
+    public function testAnObjectShapedMembershipOnARunOfAnotherHeadFailsTheRead(): void
+    {
+        $runs = $this->decodedRuns('runs_other_pull_request_newer.json');
+        $runs[0] = array_replace($runs[0], ['head_sha' => str_repeat('2', 40), 'pull_requests' => '@@MEMBERS@@']);
+        $this->answers = [
+            'runs' => str_replace('"@@MEMBERS@@"', '{"0":{"number":7}}', json_encode(['total_count' => 2, 'workflow_runs' => $runs], JSON_THROW_ON_ERROR)),
+            'jobs/511' => $this->fixture('jobs_511.json'),
+        ];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub answered without a list of "workflow_runs".'));
+        $this->countOfPullRequestSeven();
+    }
+
     /**
      * @return list<array<mixed>>
      */

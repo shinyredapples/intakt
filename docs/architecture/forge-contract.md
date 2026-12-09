@@ -81,7 +81,9 @@ The nudge is `PATCH` with `state` `closed`, then `open`, each answer checked to 
 
 `Plugin/Forge/Contract/FailedJobs::countOf(project, ChangeId, CommitId)` (plan task T57, issue #4671, part 1 of #4428) returns the number of failed jobs of one pull request's exact head. It is apart from `HeadChecks`, because red CI goes back with only this number when the workflow scan does not clear the head's runners ([Threat model](../design/05-architecture/14-threat-model.md#ci-log-excerpts)). It throws `ChangeNotFound`, `ForgeReadFailed` and `ForgeRateLimited`. Nothing calls it yet: the send-back that uses it is a later part of #4428.
 
-`GitHubFailedJobs` implements it through `PartIssueCalls`, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing read). It reads `GET /repos/{owner}/{name}/actions/runs?head_sha=<sha>&per_page=100` and keeps the runs whose `head_sha` is the head and whose `pull_requests` list holds the pull request's number anywhere. A run of another pull request on the same head thus neither hides nor adds a failure, and a run from a fork, whose `pull_requests` GitHub leaves empty, never counts.
+`GitHubFailedJobs` implements it through `PartIssueCalls`, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing read). It reads `GET /repos/{owner}/{name}/actions/runs?head_sha=<sha>&per_page=100` and keeps the runs whose `head_sha` is the head and whose `pull_requests` list holds the pull request's number anywhere.
+
+A run of another pull request on the same head thus neither hides nor adds a failure, and a run from a fork, whose `pull_requests` GitHub leaves empty, never counts. Every run of the listing is validated before that filter, so a malformed run of another head fails the read too.
 
 It groups the kept runs by `workflow_id` and `event`; the newest by `created_at` decides, and the higher `run_number` breaks a tie within one second. A newer passed run that lists pull requests 7 and 83 thus replaces an older failure that lists only 7, while a newer passed run that lists only 83 leaves it.
 
