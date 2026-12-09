@@ -27,6 +27,7 @@ use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Workflow\WorkflowInterface;
 use Throwable;
@@ -40,6 +41,8 @@ final readonly class FillBuildSlotHandler
     public const string NOT_QUEUED = 'the build could not be queued';
 
     private UrgentWork $urgentWork;
+
+    private ClaimedBuildQueue $builds;
 
     /**
      * @param array<int|string, int> $shares
@@ -59,11 +62,12 @@ final readonly class FillBuildSlotHandler
         private ClockInterface $clock,
         private ReviewCapAdmission $reviewCap,
         private HeadsInFlightCheck $headsInFlight,
-        private ClaimedBuildQueue $builds,
+        MessageBusInterface $bus,
         private RolledBackClaim $rolledBack,
         private BuildHolds $holds,
     ) {
         $this->urgentWork = new UrgentWork($workSource, $holds);
+        $this->builds = new ClaimedBuildQueue($bus);
     }
 
     // Each pick comes from nextWork(), so the work source's checks before a pick (write access, a changed item, a failure) hold for every task a slot takes. The message's project does not choose the work: every project with a share is asked, urgent work goes first and the week's standing orders the rest.

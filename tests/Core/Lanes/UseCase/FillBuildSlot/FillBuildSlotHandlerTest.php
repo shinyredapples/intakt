@@ -287,7 +287,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             new MockClock($this->utc(self::WEDNESDAY)),
             $this->reviewCap(),
             HeadsInFlightChecks::off($source, ['demo' => 100]),
-            new ClaimedBuildQueue($this->builds),
+            $this->builds,
             new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
             NoHolds::forBuilds(),
         );
@@ -948,7 +948,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             $clock,
             $this->reviewCap(),
             HeadsInFlightChecks::off($source, $shares),
-            new ClaimedBuildQueue($this->builds),
+            $this->builds,
             new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
             NoHolds::forBuilds(),
         );

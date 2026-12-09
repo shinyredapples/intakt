@@ -20,7 +20,6 @@ use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
-use Intakt\Core\Lanes\UseCase\FillBuildSlot\ClaimedBuildQueue;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
@@ -54,7 +53,6 @@ use Symfony\Component\Messenger\MessageBusInterface;
 #[UsesClass(ReleaseBuildSlot::class)]
 #[UsesClass(FillBuildSlot::class)]
 #[UsesClass(FillBuildSlotHandler::class)]
-#[UsesClass(ClaimedBuildQueue::class)]
 #[UsesClass(LaneTasks::class)]
 #[UsesClass(BuildSlot::class)]
 #[UsesClass(Branch::class)]
@@ -216,7 +214,7 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
             return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
         });
 
-        new FillBuildSlotHandler($source, $this->slots(), $this->tasks(), new BuildStarts($this->manager()), $this->manager(), self::getContainer()->get('state_machine.lane_task'), 2, ['demo' => 100], new MockClock(), new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger()), HeadsInFlightChecks::off($source, ['demo' => 100]), new ClaimedBuildQueue(new QueuedBuilds($this->manager()->getConnection())), new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)), NoHolds::forBuilds())(new FillBuildSlot('demo', $slot));
+        new FillBuildSlotHandler($source, $this->slots(), $this->tasks(), new BuildStarts($this->manager()), $this->manager(), self::getContainer()->get('state_machine.lane_task'), 2, ['demo' => 100], new MockClock(), new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger()), HeadsInFlightChecks::off($source, ['demo' => 100]), new QueuedBuilds($this->manager()->getConnection()), new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)), NoHolds::forBuilds())(new FillBuildSlot('demo', $slot));
     }
 
     private function release(int $slot, int $task, string $reason): void

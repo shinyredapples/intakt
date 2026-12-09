@@ -22,7 +22,6 @@ use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
-use Intakt\Core\Lanes\UseCase\FillBuildSlot\ClaimedBuildQueue;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
@@ -58,7 +57,6 @@ use Symfony\Component\Workflow\WorkflowInterface;
 #[RequiresPhpExtension('pcntl')]
 #[RequiresPhpExtension('posix')]
 #[CoversClass(FillBuildSlotHandler::class)]
-#[UsesClass(ClaimedBuildQueue::class)]
 #[CoversClass(ReleaseBuildSlotHandler::class)]
 #[CoversClass(BuildSlots::class)]
 #[UsesClass(PassedOverTasks::class)]
@@ -280,7 +278,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
 
     private function handlerFor(EntityManagerInterface $manager, WorkSource $source, WorkflowInterface $workflow): FillBuildSlotHandler
     {
-        return new FillBuildSlotHandler($source, new BuildSlots($manager->getConnection()), new LaneTasks($manager), new BuildStarts($manager), $manager, $workflow, 2, ['demo' => 100], new MockClock(), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, new NullLogger()), HeadsInFlightChecks::off($source, ['demo' => 100]), new ClaimedBuildQueue(new QueuedBuilds($manager->getConnection())), new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)), NoHolds::forBuilds());
+        return new FillBuildSlotHandler($source, new BuildSlots($manager->getConnection()), new LaneTasks($manager), new BuildStarts($manager), $manager, $workflow, 2, ['demo' => 100], new MockClock(), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, new NullLogger()), HeadsInFlightChecks::off($source, ['demo' => 100]), new QueuedBuilds($manager->getConnection()), new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)), NoHolds::forBuilds());
     }
 
     /**

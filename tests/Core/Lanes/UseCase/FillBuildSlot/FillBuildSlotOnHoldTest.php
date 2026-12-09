@@ -31,7 +31,6 @@ use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\BuildHolds;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\BuildsHeld;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
-use Intakt\Core\Lanes\UseCase\FillBuildSlot\ClaimedBuildQueue;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
@@ -57,7 +56,6 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[CoversClass(BuildHolds::class)]
 #[CoversClass(BuildsHeld::class)]
 #[CoversClass(FillBuildSlotHandler::class)]
-#[UsesClass(ClaimedBuildQueue::class)]
 #[CoversClass(Claim::class)]
 #[UsesClass(DoctrineHolds::class)]
 #[UsesClass(SharedHold::class)]
@@ -257,7 +255,7 @@ final class FillBuildSlotOnHoldTest extends KernelTestCase
             $this->clock,
             new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger()),
             HeadsInFlightChecks::off($source, $shares),
-            new ClaimedBuildQueue(new QueuedBuilds($this->connection())),
+            new QueuedBuilds($this->connection()),
             new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
             new BuildHolds(new DoctrineHolds($this->manager(), $this->clock), $this->log),
         )(new FillBuildSlot('demo', $slot));

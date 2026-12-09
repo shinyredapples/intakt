@@ -36,7 +36,6 @@ use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\Infrastructure\LedgerOpenPullRequestCounts;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
-use Intakt\Core\Lanes\UseCase\FillBuildSlot\ClaimedBuildQueue;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\CountedHold;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
@@ -71,7 +70,6 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 
 #[Group('persistence')]
 #[CoversClass(FillBuildSlotHandler::class)]
-#[UsesClass(ClaimedBuildQueue::class)]
 #[CoversClass(HeadsInFlightCheck::class)]
 #[CoversClass(LedgerOpenPullRequestCounts::class)]
 #[CoversClass(OpenPullRequests::class)]
@@ -750,7 +748,7 @@ final class FillBuildSlotAtTheHeadsInFlightLimitTest extends KernelTestCase
             new MockClock(self::WEDNESDAY.' UTC'),
             new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger()),
             new HeadsInFlightCheck($source, $this->counts($limits, $this->slots), $this->logger, $this->expiringRoom(), $this->ledger, new BuildSlots($this->connection())),
-            new ClaimedBuildQueue($this->builds ??= new QueuedBuilds($this->connection())),
+            $this->builds ??= new QueuedBuilds($this->connection()),
             new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
             NoHolds::forBuilds(),
         )(new FillBuildSlot('demo', $slot));

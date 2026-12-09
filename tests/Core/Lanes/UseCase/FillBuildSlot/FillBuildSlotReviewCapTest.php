@@ -32,7 +32,6 @@ use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\CapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
-use Intakt\Core\Lanes\UseCase\FillBuildSlot\ClaimedBuildQueue;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
@@ -63,7 +62,6 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(ReviewCapAdmission::class)]
 #[CoversClass(CapAdmission::class)]
 #[CoversClass(FillBuildSlotHandler::class)]
-#[UsesClass(ClaimedBuildQueue::class)]
 #[CoversClass(Claim::class)]
 #[CoversClass(ReviewLaneHeads::class)]
 #[CoversClass(UrgentWork::class)]
@@ -417,7 +415,7 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
             new MockClock(self::WEDNESDAY),
             new ReviewCapAdmission($this->heads(), $cap, $this->log),
             HeadsInFlightChecks::off($source, $this->shares),
-            new ClaimedBuildQueue(new QueuedBuilds($this->connection())),
+            new QueuedBuilds($this->connection()),
             new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
             NoHolds::forBuilds(),
         )(new FillBuildSlot('alpha', $slot));
