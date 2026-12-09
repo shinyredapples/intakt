@@ -56,6 +56,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites
         private PostedComments $comments,
         private VerdictLocks $verdictLocks,
         private GitHubAppSetting $app,
+        private PullRequestOpenFindings $openFindings,
     ) {
     }
 
@@ -143,7 +144,8 @@ final readonly class GitHubForge implements Forge, ForgeWrites
         $comments = [...$verdict->comments()];
         // The asks scanned as GitHub shows them, without tags and entities, because a file name in an ask is written with entities inside <code>, and an entity in the middle of a key or a tag right after it hides the key from the scan's rules.
         $rendered = array_map(static fn (string $ask): string => html_entity_decode(strip_tags($ask), ENT_QUOTES | ENT_HTML5, 'UTF-8'), [...$verdict->ownerAsks]);
-        if (array_any([...$comments, ...$rendered], $this->secrets->findsSecretIn(...))) {
+        $openFindings = array_filter([$verdict->openFindings], is_string(...));
+        if (array_any([...$comments, ...$rendered, ...$openFindings], $this->secrets->findsSecretIn(...))) {
             throw ReviewTextHoldsSecret::afterRedaction();
         }
 
@@ -161,6 +163,9 @@ final readonly class GitHubForge implements Forge, ForgeWrites
         foreach ($this->comments->bodiesNotYetPosted($address, $marked) as $body) {
             $this->post($address->issuePath().'/comments', ['body' => $body]);
         }
+
+        // Before the status, so a head never shows the approval without the findings it leaves open.
+        $this->openFindings->write($address, $verdict->head, $verdict->openFindings);
 
         $this->post($address->repositoryPath().'/statuses/'.$verdict->head->hash, [
             'state' => $verdict->status->value,

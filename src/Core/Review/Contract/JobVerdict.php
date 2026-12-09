@@ -41,14 +41,12 @@ final readonly class JobVerdict
     // By the provider that answered, because each kind of job shows another proof that it read the change: a Claude Code job's CLI reads files and its events show it, a Codex job has no file tool and gets the diff in its prompt, so only its citation of a line that diff adds shows it.
     public function counted(Verdict $verdict, Provider $provider): Verdict
     {
-        if (!$verdict->mayCountAsApproval()) {
+        if (!$verdict->mayConverge() && !$verdict->mayCountAsApproval()) {
             return $verdict;
         }
 
-        if (Provider::Codex === $provider) {
-            return $this->citedAChangedLine ? $verdict->provedBy(ApprovalProof::ChangeCited) : Verdict::uncitedApproval();
-        }
-
-        return $this->readTheCheckout ? $verdict->provedBy(ApprovalProof::CheckoutRead) : Verdict::unreadApproval();
+        return Provider::Codex === $provider
+            ? $verdict->countedAsRead($this->citedAChangedLine ? ApprovalProof::ChangeCited : null, Verdict::uncitedApproval())
+            : $verdict->countedAsRead($this->readTheCheckout ? ApprovalProof::CheckoutRead : null, Verdict::unreadApproval());
     }
 }

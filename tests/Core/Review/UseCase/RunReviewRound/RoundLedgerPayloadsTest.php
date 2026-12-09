@@ -46,6 +46,7 @@ use Intakt\Core\Review\Contract\VerdictReceived;
 use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
+use Intakt\Core\Review\Domain\CountedVotes;
 use Intakt\Core\Review\Domain\FindingKey;
 use Intakt\Core\Review\Domain\OnePerPlace;
 use Intakt\Core\Review\Infrastructure\FindingKeys;
@@ -106,7 +107,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
 
     private const string REVIEWER = '0195f0a2-7c1e-7000-8000-000000000002';
 
-    private const string MERGED_ROW = '{"round":"'.self::ROUND.'","act":["F1","F3"],"follow_ups":["F4"],"findings":[{"id":"F1","severity":"P1","text":"A bug.","merged":["F3"],"file":null,"line":null,"verdict_note":null,"gate_gap":false,"title":null,"kind":null,"code_hash":null}],"dropped":[],"same_cause":{"F3":"F1"},"votes":[],"p1_keys":[],"fallback":null,"path":"model"}';
+    private const string MERGED_ROW = '{"round":"'.self::ROUND.'","act":["F1","F3"],"follow_ups":["F4"],"findings":[{"id":"F1","severity":"P1","text":"A bug.","merged":["F3"],"file":null,"line":null,"verdict_note":null,"gate_gap":false,"title":null,"kind":null,"code_hash":null}],"dropped":[],"same_cause":{"F3":"F1"},"votes":[],"p1_keys":[],"fallback":null,"path":"model","open_p2s":[]}';
 
     private const string IDENTITY = '{"round":"'.self::ROUND.'","reviewer":"'.self::REVIEWER.'","role":"security","tier":"strong"';
 
@@ -390,7 +391,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
     {
         $done = new VerdictStepDone(self::ROUND, new FindingIds('f1'), new FindingIds('f2'), [new VerdictStepDoneFinding('f1', Severity::P1, 'A bug.'), new VerdictStepDoneFinding('f2', Severity::P3, 'A nit.')]);
 
-        self::assertSame('{"round":"'.self::ROUND.'","act":["f1"],"follow_ups":["f2"],"findings":[{"id":"f1","severity":"P1","text":"A bug.","merged":[],"file":null,"line":null,"verdict_note":null,"gate_gap":false,"title":null,"kind":null,"code_hash":null},{"id":"f2","severity":"P3","text":"A nit.","merged":[],"file":null,"line":null,"verdict_note":null,"gate_gap":false,"title":null,"kind":null,"code_hash":null}],"dropped":[],"same_cause":[],"votes":[],"p1_keys":[],"fallback":null,"path":"model"}', $this->written($done));
+        self::assertSame('{"round":"'.self::ROUND.'","act":["f1"],"follow_ups":["f2"],"findings":[{"id":"f1","severity":"P1","text":"A bug.","merged":[],"file":null,"line":null,"verdict_note":null,"gate_gap":false,"title":null,"kind":null,"code_hash":null},{"id":"f2","severity":"P3","text":"A nit.","merged":[],"file":null,"line":null,"verdict_note":null,"gate_gap":false,"title":null,"kind":null,"code_hash":null}],"dropped":[],"same_cause":[],"votes":[],"p1_keys":[],"fallback":null,"path":"model","open_p2s":[]}', $this->written($done));
     }
 
     public function testADoneJudgeListsEachDroppedFindingWithItsIdPlaceAndReason(): void
@@ -399,7 +400,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         $ledger = new InMemoryLedger();
         $dropped = DroppedFinding::of($this->findingAt('F1', Severity::P1, 7), 'none of its 1 quoted code fragments is in the change');
 
-        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of(new VerdictStepCall([]), [], [$dropped]), []);
+        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of(new VerdictStepCall([]), [], [$dropped]), new CountedVotes([]));
 
         self::assertSame(
             [['id' => 'F1', 'severity' => 'P1', 'text' => 'Text of F1.', 'file' => 'src/A.php', 'line' => 7, 'reason' => 'none of its 1 quoted code fragments is in the change', 'nearest' => [], 'gate_gap' => false]],
@@ -413,7 +414,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         $ledger = new InMemoryLedger();
         $dropped = DroppedFinding::of($this->findingAt('F1', Severity::P1, 7), 'none of its 1 quoted code fragments is in the change', [new QuoteNearLines('dropReason', [new NearLine('src/A.php', 3, '$reason = 1;')])]);
 
-        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of(new VerdictStepCall([]), [], [$dropped]), []);
+        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of(new VerdictStepCall([]), [], [$dropped]), new CountedVotes([]));
         $payload = $ledger->payloads()[0];
         $done = $this->serializer()->deserialize((string) json_encode($payload), VerdictStepDone::class, JsonEncoder::FORMAT);
 
@@ -445,7 +446,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         $gap = new Finding('F1', Severity::P3, 'src/A.php', 7, null, 'The gate misses `example()`.', FixableBy::Owner, false, 'phpstan', null, gate_gap: true);
         $dropped = DroppedFinding::of($gap, 'none of its 1 quoted code fragments is in the change');
 
-        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of(new VerdictStepCall([]), [], [$dropped]), []);
+        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of(new VerdictStepCall([]), [], [$dropped]), new CountedVotes([]));
         $payload = $ledger->payloads()[0];
         $done = $this->serializer()->deserialize((string) json_encode($payload), VerdictStepDone::class, JsonEncoder::FORMAT);
 
@@ -478,7 +479,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         $findings = [$this->findingAt('F1', Severity::P2, 7), $this->findingAt('F2', Severity::P1, 7), $this->findingAt('F3', Severity::P3, 8)];
         $judgement = new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Act), new DecidedFinding('F3', Mark::Defer)]);
 
-        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of($judgement, $findings), []);
+        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of($judgement, $findings), new CountedVotes([]));
 
         $payload = $ledger->payloads()[0];
         self::assertSame(['F1', 'F2'], $payload['act']);
@@ -496,7 +497,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         $findings = [$this->findingAt('F1', Severity::P1, 7), $this->findingAt('F2', Severity::P2, 7)];
         $judgement = new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Defer, note: 'Not reachable.')]);
 
-        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of($judgement, $findings), []);
+        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of($judgement, $findings), new CountedVotes([]));
 
         self::assertSame([
             ['id' => 'F1', 'severity' => 'P1', 'text' => 'Text of F1.', 'merged' => ['F2'], 'file' => 'src/A.php', 'line' => 7, 'verdict_note' => null, 'gate_gap' => false, 'title' => null, 'kind' => null, 'code_hash' => null],
@@ -532,7 +533,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         $gap = new Finding('F1', Severity::P3, 'src/A.php', 7, null, 'The gate misses a static closure.', FixableBy::Owner, false, 'phpstan', null, gate_gap: true);
         $findings = [$gap, $this->findingAt('F2', Severity::P3, 20)];
 
-        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of(new VerdictStepCall([]), $findings), []);
+        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of(new VerdictStepCall([]), $findings), new CountedVotes([]));
 
         $recorded = $ledger->payloads()[0]['findings'];
         self::assertIsArray($recorded);
@@ -564,7 +565,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         $ledger = new InMemoryLedger();
         $findings = [$this->titled('F1', Severity::P1, FindingKind::Logic), $this->findingAt('F2', Severity::P3, 20)];
 
-        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of(new VerdictStepCall([]), $findings), []);
+        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of(new VerdictStepCall([]), $findings), new CountedVotes([]));
 
         $recorded = $ledger->payloads()[0]['findings'];
         self::assertIsArray($recorded);
@@ -578,7 +579,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         $findings = [$this->titled('F1', Severity::P2, FindingKind::Logic), $this->titled('F2', Severity::P1, FindingKind::MissingTest)];
         $judgement = new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Act)]);
 
-        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of($judgement, $findings), []);
+        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of($judgement, $findings), new CountedVotes([]));
 
         $done = $this->serializer()->deserialize((string) json_encode($ledger->payloads()[0]), VerdictStepDone::class, JsonEncoder::FORMAT);
         self::assertInstanceOf(VerdictStepDone::class, $done);
@@ -612,7 +613,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         $p1 = new Finding('F1', Severity::P1, 'RecordingBus.php', 3, null, 'Text of F1.', FixableBy::Builder, false, null, null);
         $p3 = new Finding('F2', Severity::P3, 'RecordingBus.php', 3, null, 'Text of F2.', FixableBy::Builder, false, null, null);
 
-        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of(new VerdictStepCall([]), [$p1, $p3]), []);
+        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of(new VerdictStepCall([]), [$p1, $p3]), new CountedVotes([]));
 
         $recorded = $ledger->payloads()[0]['findings'];
         self::assertIsArray($recorded);
@@ -656,7 +657,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
 
     public function testADoneJudgeWithoutFollowUpsStillWritesTheKey(): void
     {
-        self::assertSame('{"round":"'.self::ROUND.'","act":[],"follow_ups":[],"findings":[],"dropped":[],"same_cause":[],"votes":[],"p1_keys":[],"fallback":null,"path":"model"}', $this->written(new VerdictStepDone(self::ROUND, new FindingIds(), new FindingIds(), [])));
+        self::assertSame('{"round":"'.self::ROUND.'","act":[],"follow_ups":[],"findings":[],"dropped":[],"same_cause":[],"votes":[],"p1_keys":[],"fallback":null,"path":"model","open_p2s":[]}', $this->written(new VerdictStepDone(self::ROUND, new FindingIds(), new FindingIds(), [])));
     }
 
     public function testADoneJudgeWithMergedIdsIsWrittenInTodaysFormat(): void
@@ -677,7 +678,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
 
     public function testAJudgeRowWithAFindingAsItsOwnCauseReadsBackAndIsWrittenAgainUnchanged(): void
     {
-        $row = '{"round":"'.self::ROUND.'","act":["F1"],"follow_ups":[],"findings":[],"dropped":[],"same_cause":{"F1":"F1"},"votes":[],"p1_keys":[],"fallback":null,"path":"model"}';
+        $row = '{"round":"'.self::ROUND.'","act":["F1"],"follow_ups":[],"findings":[],"dropped":[],"same_cause":{"F1":"F1"},"votes":[],"p1_keys":[],"fallback":null,"path":"model","open_p2s":[]}';
 
         $done = $this->serializer()->deserialize($row, VerdictStepDone::class, JsonEncoder::FORMAT);
 
@@ -701,12 +702,30 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         self::assertSame(VerdictPath::PlainCode, $done->path);
     }
 
-    public function testAJudgeRowWithAKeyedActListReadsInOrderAndIsWrittenBackAsAList(): void
+    public function testAJudgeDoneRowWrittenBeforeSplitApprovalsReadsBackWithNoOpenP2s(): void
     {
-        $done = $this->serializer()->deserialize('{"round":"'.self::ROUND.'","act":{"3":"F3","1":"F1"},"follow_ups":[],"findings":[],"dropped":[],"same_cause":[],"votes":[],"p1_keys":[],"fallback":null,"path":"model"}', VerdictStepDone::class, JsonEncoder::FORMAT);
+        $done = $this->serializer()->deserialize('{"round":"'.self::ROUND.'","act":[],"follow_ups":[],"findings":[],"dropped":[],"same_cause":[],"votes":[],"p1_keys":[],"fallback":null,"path":"model"}', VerdictStepDone::class, JsonEncoder::FORMAT);
 
         self::assertInstanceOf(VerdictStepDone::class, $done);
-        self::assertSame('{"round":"'.self::ROUND.'","act":["F3","F1"],"follow_ups":[],"findings":[],"dropped":[],"same_cause":[],"votes":[],"p1_keys":[],"fallback":null,"path":"model"}', $this->written($done));
+        self::assertSame([], [...$done->openP2s]);
+    }
+
+    public function testADoneJudgeRecordsTheP2sASplitApprovalLeftOpenWithItsVotes(): void
+    {
+        $round = new RoundFixture(self::getContainer())->start(1);
+        $ledger = new InMemoryLedger();
+
+        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of(new VerdictStepCall([]), []), new CountedVotes(['reviewer-a' => Decision::Approve], new FindingIds('F2')));
+
+        self::assertSame([['reviewer-a' => 'approve'], ['F2']], [$ledger->payloads()[0]['votes'], $ledger->payloads()[0]['open_p2s']]);
+    }
+
+    public function testAJudgeRowWithAKeyedActListReadsInOrderAndIsWrittenBackAsAList(): void
+    {
+        $done = $this->serializer()->deserialize('{"round":"'.self::ROUND.'","act":{"3":"F3","1":"F1"},"follow_ups":[],"findings":[],"dropped":[],"same_cause":[],"votes":[],"p1_keys":[],"fallback":null,"path":"model","open_p2s":[]}', VerdictStepDone::class, JsonEncoder::FORMAT);
+
+        self::assertInstanceOf(VerdictStepDone::class, $done);
+        self::assertSame('{"round":"'.self::ROUND.'","act":["F3","F1"],"follow_ups":[],"findings":[],"dropped":[],"same_cause":[],"votes":[],"p1_keys":[],"fallback":null,"path":"model","open_p2s":[]}', $this->written($done));
     }
 
     public function testAJudgeRowWrittenBeforeActEntriesWereRecordedReadsWithNoMergedIds(): void
@@ -723,7 +742,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         $keyed = new Finding('F2', Severity::P1, null, null, null, 'Released early in RoundFixture.php.', FixableBy::Builder, false, null, null);
         $findings = [$this->findingAt('F1', Severity::P1, 7), $keyed, $this->findingAt('F3', Severity::P2, 9)];
 
-        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of(new VerdictStepCall([]), $findings), []);
+        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of(new VerdictStepCall([]), $findings), new CountedVotes([]));
 
         self::assertSame(['F1' => null, 'F2' => new FindingKeys()->of($keyed, __DIR__)?->value], $ledger->payloads()[0]['p1_keys']);
         self::assertNotNull($ledger->payloads()[0]['p1_keys']['F2']);
@@ -739,7 +758,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
 
     public function testAJudgeRowWrittenBeforeP1KeysWereOneValueReadsBackAndIsWrittenAgainUnchanged(): void
     {
-        $row = '{"round":"'.self::ROUND.'","act":["F1","F2"],"follow_ups":[],"findings":[],"dropped":[],"same_cause":[],"votes":[],"p1_keys":{"F1":"abc","F2":null},"fallback":null,"path":"model"}';
+        $row = '{"round":"'.self::ROUND.'","act":["F1","F2"],"follow_ups":[],"findings":[],"dropped":[],"same_cause":[],"votes":[],"p1_keys":{"F1":"abc","F2":null},"fallback":null,"path":"model","open_p2s":[]}';
 
         $done = $this->serializer()->deserialize($row, VerdictStepDone::class, JsonEncoder::FORMAT);
 

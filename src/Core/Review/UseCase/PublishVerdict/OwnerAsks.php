@@ -54,7 +54,7 @@ final readonly class OwnerAsks
         }
 
         // Pending, never success, so Intakt's status cannot stand in for the owner's approval.
-        return new OwnerAsk($changes, new PublishedVerdict($verdict->head, HeadStatus::Pending, self::DESCRIPTION, $verdict->comment, $verdict->token, $this->partsOf($verdict->head, $changes)));
+        return new OwnerAsk($changes, new PublishedVerdict($verdict->head, HeadStatus::Pending, self::DESCRIPTION, $verdict->comment, $verdict->token, $this->partsOf($verdict->head, $changes), $verdict->openFindings));
     }
 
     // Read and appended under the change's publication lock, which every publication of the change holds, so two rounds of one head record one ask.

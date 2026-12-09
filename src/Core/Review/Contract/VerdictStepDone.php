@@ -32,6 +32,8 @@ final readonly class VerdictStepDone
         public ?bool $fallback = null,
         // The model path by default, because before plain code ended the step every judge_done row with findings came from a model call.
         public VerdictPath $path = VerdictPath::Model,
+        // The P2s a split approval left open, so the pull request text names them; empty by default, because a judge_done row written before split approvals were counted holds none.
+        public FindingIds $openP2s = new FindingIds(),
     ) {
     }
 }
