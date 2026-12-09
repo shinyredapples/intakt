@@ -9,7 +9,6 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
-use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\Usage;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WindowReading;
@@ -40,7 +39,7 @@ final class StoredFractionalResetTest extends KernelTestCase
         $account = new Account(Provider::ClaudeCode, 'fractional');
         $store = new DoctrineMeasuredUse($entities, $clock, new EventDispatcher(), new AccountReadingLock(new LockFactory(new InMemoryStore())));
         $guard = new CeilingStartGuard($store, $clock, ['five-hour' => 60.0, 'weekly' => 70.0]);
-        $store->record(new WindowReading($account, UsageWindow::Weekly, new Usage(75.0, new DateTimeImmutable('2026-11-02 13:00:00 UTC'))));
+        $store->record(new WindowReading($account, UsageWindow::Weekly, new Usage(75.0, new DateTimeImmutable('2026-11-02T13:00:00Z'))));
         $store->record(new WindowReading($account, UsageWindow::FiveHour, new Usage(65.0, null)));
 
         $room = $guard->roomOf($account);
