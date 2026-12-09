@@ -15,6 +15,7 @@ use Doctrine\ORM\Event\PrePersistEventArgs;
 use Doctrine\ORM\Events;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\DrainNotice;
 use Intakt\Core\Budget\Contract\EndedOutageNotice;
 use Intakt\Core\Budget\Contract\MeasuredUse;
 use Intakt\Core\Budget\Contract\OutageNotice;
@@ -79,7 +80,7 @@ final class DoctrineOwnerNoticesTest extends KernelTestCase
         $this->store('later', new DateTimeImmutable('2026-11-02T12:00:00+00:00'));
         $this->store('first', new DateTimeImmutable('2026-11-02T09:00:00+00:00'));
 
-        $accounts = array_map(static fn (OutageNotice $notice): string => $notice->account->name, $this->notices()->stillRunningOldestFirst());
+        $accounts = array_map($this->accountOf(...), $this->notices()->stillRunningOldestFirst());
 
         self::assertSame(['first', 'later'], $accounts);
     }
@@ -89,7 +90,7 @@ final class DoctrineOwnerNoticesTest extends KernelTestCase
         $this->store('b', new DateTimeImmutable('2026-11-02T09:00:00+00:00'));
         $this->store('a', new DateTimeImmutable('2026-11-02T09:00:00+00:00'));
 
-        $accounts = array_map(static fn (OutageNotice $notice): string => $notice->account->name, $this->notices()->stillRunningOldestFirst());
+        $accounts = array_map($this->accountOf(...), $this->notices()->stillRunningOldestFirst());
 
         self::assertSame(['b', 'a'], $accounts);
     }
@@ -99,6 +100,7 @@ final class DoctrineOwnerNoticesTest extends KernelTestCase
         $this->store('main', new DateTimeImmutable('2026-11-02T09:00:00+00:00'));
 
         $notice = $this->notices()->stillRunningOldestFirst()[0];
+        self::assertInstanceOf(OutageNotice::class, $notice);
 
         self::assertSame('claude_code.main', $notice->account->key());
         self::assertSame('2026-11-02 08:00:00', $notice->lastReadingAt->format('Y-m-d H:i:s'));
@@ -219,7 +221,7 @@ final class DoctrineOwnerNoticesTest extends KernelTestCase
         $this->read('main', new DateTimeImmutable('2026-11-02T12:00:00+00:00'));
         $this->store('main', new DateTimeImmutable('2026-11-02T15:00:00+00:00'), new DateTimeImmutable('2026-11-02T12:00:00+00:00'));
 
-        $noticedAt = array_map(static fn (OutageNotice $notice): string => $notice->noticedAt->format('H:i'), $this->notices()->stillRunningOldestFirst());
+        $noticedAt = array_map(static fn (OutageNotice|DrainNotice $notice): string => $notice->noticedAt->format('H:i'), $this->notices()->stillRunningOldestFirst());
 
         self::assertSame(['15:00'], $noticedAt);
     }
@@ -722,7 +724,9 @@ final class DoctrineOwnerNoticesTest extends KernelTestCase
 
         $notices = $this->notices()->waitingAndEndedOnTheDayOf(new DateTimeImmutable('2026-11-02T20:00:00+00:00'));
 
-        self::assertSame('claude_code.waiting 08:00 11:00', $notices->waitingOldestFirst[0]->account->key().' '.$notices->waitingOldestFirst[0]->lastReadingAt->format('H:i').' '.$notices->waitingOldestFirst[0]->noticedAt->format('H:i'));
+        $waiting = $notices->waitingOldestFirst[0];
+        self::assertInstanceOf(OutageNotice::class, $waiting);
+        self::assertSame('claude_code.waiting 08:00 11:00', $waiting->account->key().' '.$waiting->lastReadingAt->format('H:i').' '.$waiting->noticedAt->format('H:i'));
         self::assertSame('claude_code.ended 2026-11-02 12:30:00', $notices->endedNewestFirst[0]->account->key().' '.$notices->endedNewestFirst[0]->endedAt->format('Y-m-d H:i:s'));
     }
 
@@ -784,7 +788,7 @@ final class DoctrineOwnerNoticesTest extends KernelTestCase
     private function namesOf(OwnerNoticesOfTheDay $notices): array
     {
         return [
-            array_map(static fn (OutageNotice $notice): string => $notice->account->name, $notices->waitingOldestFirst),
+            array_map($this->accountOf(...), $notices->waitingOldestFirst),
             array_map(static fn (EndedOutageNotice $notice): string => $notice->account->name, $notices->endedNewestFirst),
         ];
     }
@@ -888,6 +892,14 @@ final class DoctrineOwnerNoticesTest extends KernelTestCase
     {
         $this->entities->persist(new OutageNoticeRecord(new Account(Provider::ClaudeCode, $account), $lastReadingAt, $noticedAt));
         $this->entities->flush();
+    }
+
+    // No drain is held in these tests, so every waiting notice is an outage.
+    private function accountOf(OutageNotice|DrainNotice $notice): string
+    {
+        self::assertInstanceOf(OutageNotice::class, $notice);
+
+        return $notice->account->name;
     }
 
     private function notices(): DoctrineOwnerNotices

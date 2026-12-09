@@ -58,9 +58,10 @@ final class LongDrainNoticeTest extends KernelTestCase
         $this->drainFor($store, '+6 hours');
 
         $this->clock->sleep(2 * 3600 - 1);
-        self::assertSame([], $this->notices()->stillRunningOldestFirst());
+        $aSecondBefore = $this->notices()->stillRunningOldestFirst();
         $this->clock->sleep(1);
-        self::assertSame([], $this->notices()->stillRunningOldestFirst());
+
+        self::assertSame([[], []], [$aSecondBefore, $this->notices()->stillRunningOldestFirst()]);
     }
 
     #[DataProvider('holdStores')]
@@ -134,8 +135,8 @@ final class LongDrainNoticeTest extends KernelTestCase
     public function testTheDrainNoticeTakesItsPlaceAmongTheOutagesByWhenItBecameANotice(): void
     {
         $this->drainFor('placed', '+6 hours');
-        $this->outageNoticedAt('earlier', '2026-11-02 09:00:00');
-        $this->outageNoticedAt('later', '2026-11-02 11:00:00');
+        $this->outageNoticedAt('earlier', new DateTimeImmutable('2026-11-02T09:00:00+00:00'));
+        $this->outageNoticedAt('later', new DateTimeImmutable('2026-11-02T11:00:00+00:00'));
 
         $this->clock->sleep(3 * 3600);
 
@@ -169,9 +170,9 @@ final class LongDrainNoticeTest extends KernelTestCase
         return new OwnerHolds($this->entities->getConnection(), $this->clock);
     }
 
-    private function outageNoticedAt(string $account, string $noticedAt): void
+    private function outageNoticedAt(string $account, DateTimeImmutable $noticedAt): void
     {
-        $this->entities->persist(new OutageNoticeRecord(new Account(Provider::ClaudeCode, $account), new DateTimeImmutable('2026-11-02 07:00:00 UTC'), new DateTimeImmutable($noticedAt.' UTC')));
+        $this->entities->persist(new OutageNoticeRecord(new Account(Provider::ClaudeCode, $account), new DateTimeImmutable('2026-11-02T07:00:00+00:00'), $noticedAt));
         $this->entities->flush();
     }
 
