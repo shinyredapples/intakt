@@ -111,6 +111,14 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         EmptyDatabase::rowsIn(self::getContainer());
     }
 
+    protected function tearDown(): void
+    {
+        unset($_SERVER[self::RECORDING_VARIABLE], $_ENV[self::RECORDING_VARIABLE]);
+        new Filesystem()->remove($this->recording);
+        $this->repository->remove();
+        parent::tearDown();
+    }
+
     // Before anything reads the container, because a service it already made cannot be replaced.
     private function scriptTheEngine(): void
     {
@@ -125,14 +133,6 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $panels->method('panelForChange')->willReturn(new Panel([new PanelReviewer(new ReviewerRole('core', 'Review the change.'), new ReviewerModel(Tier::Strong, Provider::Anthropic), 10)], QuorumPolicy::All));
         $container->set(Panels::class, $panels);
         $container->set(StatusLabels::class, $this->labels);
-    }
-
-    protected function tearDown(): void
-    {
-        unset($_SERVER[self::RECORDING_VARIABLE], $_ENV[self::RECORDING_VARIABLE]);
-        new Filesystem()->remove($this->recording);
-        $this->repository->remove();
-        parent::tearDown();
     }
 
     private function recordPullRequest(bool $trusted): void
