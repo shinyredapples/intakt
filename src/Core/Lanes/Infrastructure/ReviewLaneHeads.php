@@ -258,6 +258,16 @@ final readonly class ReviewLaneHeads
         );
     }
 
+    // Removes the entry only while no later look started at it, so a look that found a rerun green or still running after this one read red decides; a replaced, handed-over or taken entry matches no row either.
+    public function sendBack(ReviewLaneHead $red, int $look): bool
+    {
+        return 1 === $this->connection()->executeStatement(
+            'DELETE FROM review_lane_head WHERE id = ? AND looks = ? AND handed_over_at IS NULL',
+            [$red->id, $look],
+            [UuidType::NAME, Types::INTEGER],
+        );
+    }
+
     // Postpones only while no look has marked the entry's CI since it was read and nothing moved its due time, so an older pending look never hides a head a newer look found finished or red, nor one a turn chose after this one read it.
     public function lookAgainAtWhileUnmarked(ReviewLaneHead $read, DateTimeImmutable $at): void
     {
