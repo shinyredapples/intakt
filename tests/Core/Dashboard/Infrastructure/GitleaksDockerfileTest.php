@@ -58,7 +58,7 @@ final class GitleaksDockerfileTest extends TestCase
 
     public function testTheBuildCheckExpectsTheVersionTheSecretsGatePins(): void
     {
-        $process = new Process([PHP_BINARY, '-r', str_replace('/app/', \dirname(__DIR__, 4).'/', $this->versionScript())]);
+        $process = new Process([PHP_BINARY, '-r', str_replace('/app/', dirname(__DIR__, 4).'/', $this->versionScript())]);
 
         $process->mustRun();
 
@@ -96,7 +96,7 @@ final class GitleaksDockerfileTest extends TestCase
 
     private function file(string $path): string
     {
-        $contents = file_get_contents(\dirname(__DIR__, 4).'/'.$path);
+        $contents = file_get_contents(dirname(__DIR__, 4).'/'.$path);
         self::assertIsString($contents);
 
         return $contents;
