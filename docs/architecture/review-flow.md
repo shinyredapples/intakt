@@ -84,6 +84,8 @@ From position 2, exactly one Code vote short of approval becomes `approve`: a `c
 
 The dissenting `changes` must meet the same guards as an approval: a confirmed read, complete input and no cut input. A dissent that fails any of them never converges. `Verdict::mayConverge()` admits a `changes` of only untagged P2 and P3 findings, P3s alone included, because the judge may act on every P3 and that dissent then stands in for an approval as well.
 
+The split also needs every reviewer outside the Code lane to have voted and approved, so a Technical writer that failed before its verdict keeps the dissent as `changes`.
+
 The P2 entries of the act list, merged one per place and cause by `OnePerPlace` as publication reads it, are recorded as `open_p2s` in `judge_done` beside `votes`, so the console, the page and the loop count the same approval. The Technical writer's vote is left to `ChangeDecision`. `VerdictForTheLoop` hands the P2s to `LoopReviewComment::openP2Section()`, which `GitHubForge` writes into the pull request text through `PullRequestOpenFindings` (see [Forge contract](forge-contract.md)).
 
 Tests: `CountedVotesTest` covers both sides of each condition, each tag and the `security` kind. `OpenFindingsSectionTest` and `PullRequestOpenFindingsTest` cover the section appended, replaced or left alone, markers in a fenced example ignored, an unclosed fence closed before the appended section, a push right after the write that leaves the text alone, a text overwritten right after the write on the same head that fails, and a refused or unreachable write that fails.

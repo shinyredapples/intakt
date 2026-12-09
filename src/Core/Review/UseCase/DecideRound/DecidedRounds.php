@@ -127,6 +127,7 @@ final readonly class DecidedRounds
         $counted = new CountedVote($this->findings->reportedIn($round), $shown, $judged);
         $votes = [];
         $codeVerdicts = [];
+        $otherReviewers = [];
         $proofs = $this->judgedRounds->proofsOf($round->id()->toRfc4122());
 
         foreach ($round->reviewers() as $reviewer) {
@@ -138,10 +139,12 @@ final readonly class DecidedRounds
 
             if (ReviewLane::Code === ReviewLane::ofRole($reviewer->roleName())) {
                 $codeVerdicts[$reviewer->id()->toRfc4122()] = $this->withProof($verdict, $proofs[$reviewer->id()->toRfc4122()] ?? null);
+            } else {
+                $otherReviewers[] = $reviewer->id()->toRfc4122();
             }
         }
 
-        return new CountedVotes($votes)->withSplitApproval($this->rounds->reviewedHeadPosition($round, $this->codeReviewerVoted(...)), $codeVerdicts, $judged);
+        return new CountedVotes($votes)->withSplitApproval($this->rounds->reviewedHeadPosition($round, $this->codeReviewerVoted(...)), $codeVerdicts, $judged, $otherReviewers);
     }
 
     // With the proof the ledger recorded, because a stored verdict reads back without one and the split counts only a proven dissent.
