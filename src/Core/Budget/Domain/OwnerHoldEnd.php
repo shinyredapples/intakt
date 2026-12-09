@@ -33,6 +33,13 @@ final readonly class OwnerHoldEnd
             throw new OwnerHoldEndRefused(sprintf('"%s" is no time Intakt can read; give a UTC time such as 2026-12-09T08:00 or a span such as "+2 hours".', $until));
         }
 
+        // modify() carries an impossible date (February 29 of a common year, hour 24) over to the next valid one, which would silently move the end.
+        if (0 < date_parse($until)['warning_count']) {
+            throw new OwnerHoldEndRefused(sprintf('"%s" is not a real date and time; give a UTC time such as 2026-12-09T08:00.', $until));
+        }
+
+        // The databases keep whole seconds, so an end inside the current second would be stored as already over.
+        $end = $end->setTimestamp($end->getTimestamp());
         if ($end <= $now) {
             throw new OwnerHoldEndRefused(sprintf('The %s would end at %s UTC, which is not ahead of now; nothing was placed.', $hold->value, $end->format('Y-m-d H:i:s')));
         }

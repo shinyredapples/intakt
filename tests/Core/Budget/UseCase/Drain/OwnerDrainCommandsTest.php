@@ -141,6 +141,8 @@ final class OwnerDrainCommandsTest extends KernelTestCase
     #[TestWith(['2999-01-02T08:00+02:00'], 'another offset')]
     #[TestWith(['2999-01-02 08:00 Europe/Berlin'], 'another zone')]
     #[TestWith(['+10000-01-01T00:00:00Z'], 'past the year 9999')]
+    #[TestWith(['2999-02-29T08:00Z'], 'a day the calendar lacks')]
+    #[TestWith(['2999-03-01T24:15Z'], 'an hour past 23')]
     public function testTheDrainCommandRefusesAnEndThatIsNotAUtcTimeAhead(string $until): void
     {
         $drain = $this->console('intakt:drain', ['until' => $until]);
