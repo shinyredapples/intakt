@@ -158,9 +158,7 @@ A read that throws is logged at warning level (`The measured readings of account
 
 A reset of zero or less starts no cooldown in the store, so `AccountPlatform::coolDownLimited()` raises a limit's reset of zero or less to one second before it cools the pin alone, or the account when the model pins nothing or the pin write fails. A second limit while one runs keeps the first.
 
-Each new cooldown appends `account_cooled_down` (`account` key and `until` in ATOM) to the ledger, written from the readonly payload class `Infrastructure\AccountCooledDown` through the `stored` serializer (`tests/Core/Ai/Infrastructure/AccountCooledDownTest.php`).
-
-A refused append is logged at error level and the cooldown still holds.
+Each new cooldown appends `account_cooled_down` (`account` key and `until` in ATOM) to the ledger, written from the readonly payload class `Infrastructure\AccountCooledDown` through the `stored` serializer (`tests/Core/Ai/Infrastructure/AccountCooledDownTest.php`). A refused append is logged at error level and the cooldown still holds.
 
 `secondsUntilAnAccountIsFree(provider)` is zero while an account is free, else the shortest wait, at least one second.
 
@@ -288,17 +286,17 @@ Its forced failures are an account window or a zero reset's pin the cache refuse
 
 **Rejected keys.** `AccountPlatform` also cools its account down on a Platform `AuthenticationException` (a revoked or wrong key) through `AccountCooldowns::coolDownRejected()`: the same 60-second cooldown, plus a marker `account-cooldown-rejected-<account key>` in the same pool that expires with the running window, so `isRejected()` holds exactly while the account cools down after a rejection.
 
-A rejection is an account error only the owner can fix, so `coolDownRejected()` also reports it once: it first saves the pool item `account-cooldown-pending-<account key>`, then, while that item is there, takes the `LockFactory` lock `account-cooldown-reported-<account key>` without waiting. Under the lock it looks for the pending item again (a worker that paused between its look and the lock finds it gone when another worker reported the error meanwhile, and leaves without reporting it again), deletes it.
+A rejection is an account error only the owner can fix, so `coolDownRejected()` also reports it once: it first saves the pool item `account-cooldown-pending-<account key>`, then, while that item is there, takes the `LockFactory` lock `account-cooldown-reported-<account key>` without waiting. Under the lock it looks for the pending item again (a worker that paused between its look and the lock finds it gone when another worker reported the error meanwhile, and leaves without reporting it again), then deletes the pending item.
 
-Only while the pool holds no item of that name does it append `account_error_reported` (`account` key and `reported_at` in ATOM, from the readonly payload class `Infrastructure\AccountErrorReported` through the `stored` serializer) and then saves the item with the report's moment and no expiry, so an error that outlasts its cooldown is not reported again on each retry.
+Only while the pool holds no reported item of that name does it append `account_error_reported` (`account` key and `reported_at` in ATOM, from the readonly payload class `Infrastructure\AccountErrorReported` through the `stored` serializer) and then saves the item with the report's moment and no expiry, so an error that outlasts its cooldown is not reported again on each retry.
 
 A busy lock leaves the pending item to the worker holding the lock (reporting the account or clearing its report): every holder looks for it again after it releases the lock, so an error that comes while a report is cleared is still reported, and one that comes while the same error is reported is not reported twice.
 
 A refused append is logged at error level (`An account error was not reported.`) and saves nothing, so the next error reports it again.
 
-Only an answer clears the item: `AccountPlatform` takes the `ClockInterface` of `AccountFailoverPlatform`, notes the moment it sends each call and, when the answer converts (a `StreamResult` only once it is read to its end, through the `Infrastructure\AccountStreamAnswered` listener's `onComplete()`).
+Only an answer clears the item: `AccountPlatform` takes the `ClockInterface` of `AccountFailoverPlatform`, notes the moment it sends each call and, when the answer converts (a `StreamResult` only once it is read to its end, through the `Infrastructure\AccountStreamAnswered` listener's `onComplete()`), `AccountPlatform` calls `AccountCooldowns::answered(account, sentAt)`.
 
-It then calls `AccountCooldowns::answered(account, sentAt)`, which deletes the item under the same lock (taken waiting) only when the report is strictly older than the call; an answer to a call sent before or at the report's moment, read after the error, keeps it, and an answer that fails to convert never clears it.
+That call deletes the item under the same lock (taken waiting) only when the report is strictly older than the call; an answer to a call sent before or at the report's moment, read after the error, keeps it, and an answer that fails to convert never clears it.
 
 Tests: `AccountCooldownWindowsTest.php` and `AccountFailoverPlatformTest.php` (a `MockClock` forces the order of send, report and answer), `tests/Core/Ai/Infrastructure/AccountErrorReportedTest.php`.
 

@@ -19,7 +19,7 @@ Plan task T7, part 2 (design: [Reviews](../design/05-architecture/07-reviews.md)
 
   It keeps every conversation whose id (a version 7 UUID taken at the reviewer's start, compared by its 13-character time prefix) is not older than the oldest open round's id, because a retry gives a reviewer a new conversation id and the round keeps only the latest.
 
-  A round is open while it is `Collecting`, or `Complete` without a `JudgingFailed` ledger record (`FailedVerdictSteps::recordedTimes()`; the record's kind stays `judging_failed`), and the clock is before its no-outcome deadline: its id's time plus `UpperWait::secondsForReviewers()` for its reviewers, the deadline at which `StoredRoundEndingLookup` ends it as `RoundEnds::NoOutcomeInTime`.
+  A round is open while it is `Collecting`, or `Complete` without a `JudgingFailed` ledger record (`FailedVerdictSteps::recordedTimes()`; the record's kind stays `judging_failed`), and, for either state, the clock is before its no-outcome deadline: its id's time plus `UpperWait::secondsForReviewers()` for its reviewers, the deadline at which `StoredRoundEndingLookup` ends it as `RoundEnds::NoOutcomeInTime`.
 
   A verdict step parked in the failure transport alone keeps it open until that deadline, since it can be retried.
 
