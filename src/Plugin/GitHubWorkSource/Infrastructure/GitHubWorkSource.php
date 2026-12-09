@@ -336,7 +336,6 @@ final readonly class GitHubWorkSource implements WorkSource
         return WorkPick::nothing(NothingPicked::TrustNotChecked);
     }
 
-
     // Null when the task failed for good, so the next one is tried; a refused read ends the tick, because a failure may be stored that it did not see. The pull requests were read before the failures, so a failure recorded during that forge read is still seen.
     private function pickUnlessFailed(string $project, Task $task, IntakePlan $plan): ?WorkPick
     {
