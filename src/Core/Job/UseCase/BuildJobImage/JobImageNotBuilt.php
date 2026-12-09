@@ -133,6 +133,12 @@ final class JobImageNotBuilt extends RuntimeException implements ReportableFailu
         return new self(sprintf('The PHP probe in the image %s wrote no version and extension list.', $tag));
     }
 
+    // With the failed checks' names; the job_start_check_failed events in the ledger give each reason.
+    public static function reducedMode(string $tag, string $checks): self
+    {
+        return new self(sprintf('The PHP probe in the image %s ran in reduced mode, because its start check failed for: %s. Every job from this image would run so; the job_start_check_failed events in the ledger give the reasons.', $tag, $checks));
+    }
+
     public static function anotherPhp(string $tag, string $version, string $rule): self
     {
         return new self(sprintf('The image %s has PHP %s, which does not meet %s.', $tag, $version, $rule));

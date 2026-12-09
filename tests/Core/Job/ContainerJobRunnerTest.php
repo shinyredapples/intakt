@@ -150,7 +150,7 @@ final class ContainerJobRunnerTest extends TestCase
         $host = $this->engine->definitionOf('build-1')['HostConfig'];
         self::assertIsArray($host);
         self::assertTrue($host['ReadonlyRootfs']);
-        self::assertSame(['/work' => 'rw,nosuid,nodev'], $host['Tmpfs']);
+        self::assertSame(['/work' => sprintf('rw,nosuid,nodev,uid=%d,gid=%d,mode=0700', posix_getuid(), posix_getgid())], $host['Tmpfs']);
         self::assertSame(['ALL'], $host['CapDrop']);
         self::assertSame(['no-new-privileges'], $host['SecurityOpt']);
         self::assertSame('none', $host['NetworkMode']);

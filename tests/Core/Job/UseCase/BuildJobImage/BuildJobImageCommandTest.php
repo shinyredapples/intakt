@@ -94,7 +94,7 @@ final class BuildJobImageCommandTest extends TestCase
 
     private TemporaryRepository $repository;
     private string $socket = FakeDockerEngine::SOCKET;
-    private string $probe = '{"version": "8.5.12", "extensions": ["core", "intl"]}';
+    private string $probe = '{"version": "8.5.12", "extensions": ["core", "intl"], "reduced": ""}';
     private string $context = '';
     private string $url = '';
     private int $socketAnswersWithStatus = 200;
@@ -153,12 +153,24 @@ final class BuildJobImageCommandTest extends TestCase
 
     public function testAnImageWithAnotherPhpFailsAfterTheBuild(): void
     {
-        $this->probe = '{"version": "8.4.19", "extensions": ["intl"]}';
+        $this->probe = '{"version": "8.4.19", "extensions": ["intl"], "reduced": ""}';
 
         $tester = $this->whenTheCommandRuns(self::BUILT);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertStringContainsString('has PHP 8.4.19, which does not meet', $this->display($tester));
+    }
+
+    // The image's probe job ran in reduced mode on a real engine, and the command still said the image was built (#4700).
+    public function testAnImageWhoseProbeRanInReducedModeFailsTheCommand(): void
+    {
+        $this->probe = '{"version": "8.5.12", "extensions": ["core", "intl"], "reduced": "work"}';
+
+        $tester = $this->whenTheCommandRuns(self::BUILT, options: ['--kind' => 'review']);
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('ran in reduced mode, because its start check failed for: work.', $this->display($tester));
+        self::assertStringNotContainsString('built: PHP', $this->display($tester));
     }
 
     public function testTheProjectsContextHoldsOnlyItsCommittedFiles(): void
