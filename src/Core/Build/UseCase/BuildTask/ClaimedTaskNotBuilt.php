@@ -28,6 +28,14 @@ final class ClaimedTaskNotBuilt extends RuntimeException implements ReportableFa
         return new self(sprintf('%s stopped: %s', self::named($claimed), $failure->getMessage()), previous: $failure);
     }
 
+    // The mark's own failure is the previous exception, and the reason the build stopped, if any, stays in the message.
+    public static function unmarked(BuildClaimedTask $claimed, Throwable $failure, ?Throwable $stop): self
+    {
+        $ended = null === $stop ? 'ran' : 'stopped ('.$stop->getMessage().')';
+
+        return new self(sprintf('%s %s, but its end could not be recorded, so it is not retried: %s', self::named($claimed), $ended, $failure->getMessage()), previous: $failure);
+    }
+
     private static function named(BuildClaimedTask $claimed): string
     {
         return sprintf('The build of issue %d of project "%s" in slot %d', $claimed->issue, $claimed->project, $claimed->slot);

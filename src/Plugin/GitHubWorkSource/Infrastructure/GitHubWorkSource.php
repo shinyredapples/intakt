@@ -144,9 +144,26 @@ final readonly class GitHubWorkSource implements WorkSource
         return count(array_filter($open, static fn (BranchPullRequest $pull): bool => !$pull->draft));
     }
 
+    // The pick's own write-access check too, because a task whose author or last editor lost write access since it was listed is not picked either. A check that could not answer is a short listing.
     public function stillLists(string $project, int $number): ?bool
     {
-        return $this->listing->planOf($project)?->lists($number);
+        $plan = $this->listing->planOf($project);
+        if (null === $plan) {
+            return null;
+        }
+
+        $issue = $plan->listed($number);
+        if (null === $issue) {
+            return false;
+        }
+
+        try {
+            return $this->isStillSteered($project, $issue);
+        } catch (ItemNotAsPlanned|ForgeReadFailed|ForgeRateLimited|TrustNotChecked $failure) {
+            $this->logger->warning('The write-access check of task #{number} of project {project} failed, so its queued build waits: {reason}', ['number' => $number, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return null;
+        }
     }
 
     public function failedForGood(string $project, int $number, string $reason): void

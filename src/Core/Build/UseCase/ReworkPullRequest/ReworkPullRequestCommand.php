@@ -4,15 +4,25 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
+use Intakt\Core\Build\Contract\OutcomeCause;
+use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Domain\BuilderPrompt;
+use Intakt\Core\Build\Domain\ReworkRefusal;
 use Intakt\Core\Build\UseCase\BuildTask\BuildStepNotRecorded;
+use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskOutcome;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
+use Intakt\Core\Build\UseCase\BuildTask\PushRemoteCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PushRemoteRefused;
 use Intakt\Core\Build\UseCase\HandOverTask\HandedOverTask;
 use Intakt\Core\Build\UseCase\HandOverTask\HandOverTask;
+use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
 use Intakt\Core\Build\UseCase\HandOverTask\TaskNotHandedOver;
 use Intakt\Core\Build\UseCase\HandOverTask\UnfinishedHandOvers;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\MapInput;
 use Symfony\Component\Console\Command\Command;
@@ -24,10 +34,15 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 final readonly class ReworkPullRequestCommand
 {
     public function __construct(
-        private ReworkRun $run,
+        private DecideRework $rework,
+        private AssembleReworkInput $input,
         private BuilderPrompt $prompt,
+        private BuildTask $builds,
+        private PushRemoteCheck $remotes,
+        private TaskOfChange $tasks,
         private HandOverTask $handOver,
         private UnfinishedHandOvers $unfinished,
+        private NewestBuildStep $buildSteps,
     ) {
     }
 
@@ -39,6 +54,7 @@ final readonly class ReworkPullRequestCommand
             return Command::FAILURE;
         }
 
+        // Before the decision, because an accepted decision counts a run, and a run that cannot start must not use one up.
         $refusal = $this->refusalOf($input);
 
         if (null !== $refusal) {
@@ -47,18 +63,30 @@ final readonly class ReworkPullRequestCommand
             return Command::FAILURE;
         }
 
-        $end = $this->ranRework($io, $input);
+        try {
+            $request = new ReworkRequest($input->project, $input->number);
+            $decision = $this->rework->decide($request);
+        } catch (ForgeReadFailed|ForgeRateLimited|ReworkNotDecided $failure) {
+            $io->writeln('rework not decided: '.$failure->getMessage());
 
-        if (!$end instanceof ReworkRunEnd) {
             return Command::FAILURE;
         }
 
-        // Not reported twice, because this request already completed and reported this task's hand-over first, and a task has one hand-over until its next build step.
-        if ($end->handOver instanceof HandedOverTask && !in_array($end->handOver->task, $completed, true)) {
-            $this->reportedHandOver($io, $end->handOver);
+        if ($decision->refusal instanceof ReworkRefusal) {
+            $io->writeln(sprintf('rework refused (%s): %s', $decision->refusal->value, $decision->refusal->inWords($input->number, DecideRework::MAX_RUNS)));
+            $handOver = $this->handOverAtTheLimit($io, $request, $decision);
+
+            // Not reported twice, because this request already completed and reported this task's hand-over first, and a task has one hand-over until its next build step.
+            if ($handOver instanceof HandedOverTask && !in_array($handOver->task, $completed, true)) {
+                $this->reportedHandOver($io, $handOver);
+            }
+
+            return Command::FAILURE;
         }
 
-        return $this->ended($io, $end, $input->number);
+        $io->writeln(sprintf('rework accepted: run %d of %d', $decision->run, DecideRework::MAX_RUNS));
+
+        return $this->assembled($io, $input, $decision);
     }
 
     // Before any check of the request, because a hand-over that stopped halfway must be finished even when the pull request is no longer open or has nothing left to rework (#4503, D1). The issues whose hand-overs it completed, or null when one stopped again, so the request ends there and the next one tries again first.
@@ -88,25 +116,36 @@ final readonly class ReworkPullRequestCommand
             }
         }
 
-        $remote = $this->run->refusalOfRemote($input->project, (string) $input->remote);
+        $remote = $this->remotes->failureOfRemote($input->project, (string) $input->remote);
 
         // Escaped, because the refusal quotes the remote the operator typed, which can hold "<".
-        return null === $remote ? null : OutputFormatter::escape($remote);
+        return null === $remote ? null : 'rework not built: '.OutputFormatter::escape(PushRemoteRefused::because($remote)->getMessage());
     }
 
-    private function ranRework(SymfonyStyle $io, ReworkPullRequestInput $input): ?ReworkRunEnd
+    // On every refusal at the limit, not only the first, because a stop between the limit's notice and the hand-over leaves it to the next request, which only completes it.
+    private function handOverAtTheLimit(SymfonyStyle $io, ReworkRequest $request, ReworkDecision $decision): ?HandedOverTask
     {
-        try {
-            return $this->run->run(
-                new ReworkBuildRequest(new ReworkRequest($input->project, $input->number), (string) $input->remote, (string) $input->directory, (string) $input->image),
-                $io->writeln(...),
-                fn (ReworkInput $assembled) => $this->preview($io, $assembled),
-            );
-        } catch (BuildStepNotRecorded|PushRemoteRefused $failure) {
-            $io->writeln('rework not built: '.$failure->getMessage());
+        if (ReworkRefusal::RunLimitReached !== $decision->refusal || !$decision->change instanceof OpenChange) {
+            return null;
+        }
+
+        $task = $this->tasks->numberOf($request->project, $decision->change);
+
+        if (null === $task) {
+            $io->writeln(sprintf('not handed over: no build of this install names the task of pull request %d', $request->number));
 
             return null;
         }
+
+        $buildStep = $this->buildSteps->of($request->project, $task);
+
+        if (null === $buildStep) {
+            $io->writeln(sprintf('not handed over: no build step of issue %d is recorded', $task));
+
+            return null;
+        }
+
+        return new HandedOverTask($request->project, $task, OutcomeCause::ReviewCycles, $decision->change->id->value, $decision->change->head->hash, $buildStep);
     }
 
     private function reportedHandOver(SymfonyStyle $io, HandedOverTask $task): bool
@@ -124,21 +163,34 @@ final readonly class ReworkPullRequestCommand
         return true;
     }
 
-    private function ended(SymfonyStyle $io, ReworkRunEnd $end, int $number): int
+    // After the accepted line, which keeps its text, so a failure here leaves the decision recorded and says only that no input exists.
+    private function assembled(SymfonyStyle $io, ReworkPullRequestInput $input, ReworkDecision $decision): int
     {
-        if (!$end->outcome instanceof BuildTaskOutcome || !$end->request instanceof BuildTaskRequest) {
-            return $end->failed() ? Command::FAILURE : Command::SUCCESS;
+        // Because an accepted decision always names its pull request, and one without it has nothing to assemble.
+        if (!$decision->change instanceof OpenChange) {
+            return Command::SUCCESS;
         }
 
-        // Escaped, because git accepts "<" and ">" in a branch name, which the formatter would read as a tag.
-        return $this->reported($io, $end->outcome, sprintf('rework pushed: the new head is on %s, the branch of pull request %d', OutputFormatter::escape($end->request->branch), $number));
-    }
+        try {
+            $assembled = $this->input->assemble(new ReworkRequest($input->project, $input->number), $decision->change, $decision->failedChecks);
+        } catch (ForgeReadFailed|ForgeRateLimited|ChangeNotFound|ReworkInputNotAssembled $failure) {
+            $io->writeln('rework input not assembled: '.$failure->getMessage());
 
-    private function preview(SymfonyStyle $io, ReworkInput $assembled): void
-    {
+            return Command::FAILURE;
+        }
+
+        $io->writeln($this->summaryOf($assembled->rework));
+
         if ($io->isVerbose()) {
             $io->writeln($this->terminalSafe($this->prompt->textFor($assembled->brief())), OutputInterface::OUTPUT_RAW);
         }
+
+        return $this->built($io, $input, $assembled);
+    }
+
+    private function summaryOf(Rework $rework): string
+    {
+        return sprintf('rework input assembled: %d findings in the act list, %d other reviews, %d failed checks', count($rework->actList), count($rework->otherReviews), count($rework->failedChecks));
     }
 
     // Raw, so a reviewer's `<info>` stays the text it is, and each control byte other than a line break or tab shown as `\xNN` (a C1 control as `\u{NN}`), because the prompt carries forge text that could otherwise move the cursor or rewrite the terminal.
@@ -149,6 +201,23 @@ final readonly class ReworkPullRequestCommand
             static fn (array $control): string => 1 === strlen($control[0]) ? sprintf('\x%02X', ord($control[0])) : sprintf('\u{%02X}', ord($control[0][1])),
             $prompt,
         );
+    }
+
+    // The task, branch and head the decision names, never typed or read later, because the decision was made for exactly this head (#4396, D3).
+    private function built(SymfonyStyle $io, ReworkPullRequestInput $input, ReworkInput $assembled): int
+    {
+        $request = new BuildTaskRequest($input->project, $assembled->task->number, (string) $input->remote, $assembled->branch, (string) $input->directory, (string) $input->image, $assembled->head);
+
+        try {
+            $outcome = $this->builds->rework($request, $assembled->task, $assembled->rework);
+        } catch (BuildStepNotRecorded|PushRemoteRefused $failure) {
+            $io->writeln('rework not built: '.$failure->getMessage());
+
+            return Command::FAILURE;
+        }
+
+        // Escaped, because git accepts "<" and ">" in a branch name, which the formatter would read as a tag.
+        return $this->reported($io, $outcome, sprintf('rework pushed: the new head is on %s, the branch of pull request %d', OutputFormatter::escape($request->branch), $input->number));
     }
 
     // Fixed words for a question, never the question, because the builder wrote it.

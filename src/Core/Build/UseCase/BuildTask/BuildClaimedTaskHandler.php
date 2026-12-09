@@ -7,9 +7,6 @@ namespace Intakt\Core\Build\UseCase\BuildTask;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
-use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkBuildRequest;
-use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRequest;
-use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRun;
 use Intakt\Core\Lanes\Contract\ClaimStanding;
 use Intakt\Core\Lanes\Contract\HeldClaims;
 use Intakt\Core\Lanes\Contract\SlotClaim;
@@ -41,7 +38,6 @@ final readonly class BuildClaimedTaskHandler
         private LoggerInterface $logger,
         private HeldClaims $claims,
         private FinishedClaims $finished,
-        private ReworkRun $reworks,
         private NewestBuildStep $steps,
     ) {
     }
@@ -105,7 +101,7 @@ final readonly class BuildClaimedTaskHandler
         }
 
         if (ClaimStanding::NoLongerEligible === $standing) {
-            $this->logger->info('The work source no longer lists issue {issue} of project "{project}", so its build is not started and slot {slot} is given back.', $context);
+            $this->logger->info('Issue {issue} of project "{project}" is no longer eligible (not listed, or its author or last editor lost write access), so its build is not started; slot {slot} stays held.', $context);
         }
 
         return ClaimStanding::Held === $standing;
@@ -132,18 +128,17 @@ final readonly class BuildClaimedTaskHandler
         return sprintf('%s/slot-%d-issue-%d-%s', $this->clones, $claimed->slot, $claimed->issue, bin2hex(random_bytes(6)));
     }
 
-    // Marked when the build returned or stopped, or failed after it recorded a step, because the queue never retries a build: a run that stopped stays stopped until the lane claims the task again. A failure before the first step (a transient read in admission) leaves no mark and goes back to the queue, which retries it.
+    // Marked when the build returned, or stopped or failed after it recorded a step, because the queue never retries a build: a run that stopped stays stopped until the lane claims the task again. A failure before the first step (a transient read in admission, a refused first append) leaves no mark and goes back to the queue, which retries it. A refused push stays a stop for good, because a retry is refused the same way.
     private function run(BuildClaimedTask $claimed, BuildTaskRequest $request): void
     {
         $newestBefore = $this->steps->of($claimed->project, $claimed->issue);
 
         try {
-            $this->build($claimed, $request);
-            $this->finished->markFinished($claimed);
-        } catch (BuildStepNotRecorded|PushRemoteRefused $failure) {
-            $this->finished->markFinished($claimed);
+            (void) $this->buildTask->run($request);
+        } catch (PushRemoteRefused $refused) {
+            $this->markFinished($claimed, $refused);
 
-            throw ClaimedTaskNotBuilt::stopped($claimed, $failure);
+            throw ClaimedTaskNotBuilt::stopped($claimed, $refused);
         }
         // Boundary: whatever the build threw, because only a step in the ledger tells a run that started from one that never did.
         catch (Throwable $failure) {
@@ -151,46 +146,26 @@ final readonly class BuildClaimedTaskHandler
                 throw $failure;
             }
 
-            $this->finished->markFinished($claimed);
+            $this->markFinished($claimed, $failure);
 
             throw ClaimedTaskNotBuilt::stopped($claimed, $failure);
         } finally {
             // The clone is the build's scratch copy: the pushed branch and the ledger keep what the build made, so nothing reads the folder after the run.
             new Filesystem()->remove($request->directory);
         }
+
+        $this->markFinished($claimed, null);
     }
 
-    // A claim with a pull request is a rework of it, decided, counted and built on its branch exactly as intakt:build:rework does, because a fresh run's admission refuses a pull request this install opened. A refused rework builds nothing and says why in the log.
-    /**
-     * @throws BuildStepNotRecorded
-     * @throws PushRemoteRefused
-     */
-    private function build(BuildClaimedTask $claimed, BuildTaskRequest $request): void
+    // A mark that cannot be written fails for good with the reason, so the message goes to the failed queue and is not retried: a retry would build the task again.
+    private function markFinished(BuildClaimedTask $claimed, ?Throwable $stop): void
     {
-        if (null === $claimed->pullRequest) {
-            (void) $this->buildTask->run($request);
-
-            return;
+        try {
+            $this->finished->markFinished($claimed);
         }
-
-        $context = ['issue' => $claimed->issue, 'project' => $claimed->project, 'slot' => $claimed->slot, 'pull_request' => $claimed->pullRequest];
-        $refusal = $this->reworks->refusalOfRemote($claimed->project, $request->remote);
-
-        if (null !== $refusal) {
-            $this->logger->warning('The rework of pull request {pull_request} (issue {issue} of project "{project}", slot {slot}) was not started: {refusal}', [...$context, 'refusal' => $refusal]);
-
-            return;
-        }
-
-        $end = $this->reworks->run(
-            new ReworkBuildRequest(new ReworkRequest($claimed->project, $claimed->pullRequest), $request->remote, $request->directory, $request->image),
-            fn (string $line) => $this->logger->info('Rework of pull request {pull_request} (issue {issue} of project "{project}", slot {slot}): {line}', [...$context, 'line' => $line]),
-            // Nothing to show, because a lane build has no terminal to preview the prompt on.
-            static function (): void {},
-        );
-
-        if (!$end->outcome instanceof BuildTaskOutcome) {
-            $this->logger->warning('The rework of pull request {pull_request} (issue {issue} of project "{project}", slot {slot}) built nothing; the lines before say why.', $context);
+        // Boundary: the database write of the mark, whatever it threw, because the build already ran and only the failed queue keeps it from running again.
+        catch (Throwable $failure) {
+            throw ClaimedTaskNotBuilt::unmarked($claimed, $failure, $stop);
         }
     }
 }

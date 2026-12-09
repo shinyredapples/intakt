@@ -581,7 +581,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     {
         $this->fill(2, [7, 3]);
 
-        self::assertSame([['demo', 7, 2, null]], $this->builds->claims());
+        self::assertSame([['demo', 7, 2]], $this->builds->claims());
         self::assertSame([false], $this->builds->sentInATransaction);
         // The fill's clock, so a copy of the message tells this claim from a later one of the same task.
         self::assertEquals($this->utc(self::WEDNESDAY), $this->builds->messages[0]->claimedAt ?? null);
@@ -619,12 +619,27 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertSame(ClaimStanding::Held, $claims->standingOf(new SlotClaim('demo', 7, 2, $again)));
     }
 
-    public function testAClaimOfATaskTheWorkSourceNoLongerListsGivesItsSlotBack(): void
+    // Nothing is built and the slot stays held, like the slot of a build that ended, until #4689 gives it back.
+    public function testAClaimOfATaskTheWorkSourceNoLongerListsIsNotHeldAndQueuesNoRelease(): void
     {
         $this->fill(2, [7]);
 
         self::assertSame(ClaimStanding::NoLongerEligible, $this->heldClaims(false)->standingOf(new SlotClaim('demo', 7, 2, $this->builds->messages[0]->claimedAt)));
-        self::assertEquals([new ReleaseBuildSlot('demo', 2, 7, SlotHeldClaims::NO_LONGER_ELIGIBLE)], $this->builds->releases);
+        self::assertSame([], $this->builds->releases);
+    }
+
+    // Forced order: the slot is released while the work source reads the task, so the slot read before that read alone would still answer Held.
+    public function testAClaimReleasedDuringTheEligibilityReadIsNotHeld(): void
+    {
+        $this->fill(2, [7]);
+        $source = self::createStub(WorkSource::class);
+        $source->method('stillLists')->willReturnCallback(function (): bool {
+            self::assertTrue($this->slots()->release(2, 'demo', 7));
+
+            return true;
+        });
+
+        self::assertSame(ClaimStanding::Released, new SlotHeldClaims($this->slots(), $source)->standingOf(new SlotClaim('demo', 7, 2, $this->builds->messages[0]->claimedAt)));
     }
 
     public function testAClaimCheckedAgainstAShortListingIsUnreadAndKeepsItsSlot(): void
@@ -635,11 +650,13 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertSame([], $this->builds->releases);
     }
 
-    public function testATakenReworkQueuesItsBuildOnThePullRequestsBranch(): void
+    // A claimed rework is built once #4688 lands; until then its slot stays held with no build, as before the lane queued builds.
+    public function testATakenReworkQueuesNoBuildYet(): void
     {
         $this->fillFrom(1, $this->source([new Task(7, 'First issue', 42, 'feat/7-first-issue')]));
 
-        self::assertSame([['demo', 7, 1, 'feat/7-first-issue']], $this->builds->claims());
+        self::assertSame([], $this->builds->messages);
+        self::assertEquals([7], $this->heldBySlots());
     }
 
     // Forced order, because only a send that fails after the commit and a release delivered before the next fill show that the slot is given back and the parked task is not claimed again.
@@ -664,7 +681,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->fill(1, [7, 8]);
 
         self::assertEquals([8], $this->heldBySlots());
-        self::assertSame([['demo', 8, 1, null]], $this->builds->claims());
+        self::assertSame([['demo', 8, 1]], $this->builds->claims());
     }
 
     // Forced order: slot 1 holds task 7 and a stale reader still offers only 7 to slot 2, so every claim of slot 2 is lost.
@@ -677,7 +694,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->fillFrom(2, $offeredEvenIfHeld);
 
         self::assertEquals([7], $this->heldBySlots());
-        self::assertSame([['demo', 7, 1, null]], $this->builds->claims());
+        self::assertSame([['demo', 7, 1]], $this->builds->claims());
     }
 
     public function testAClaimLostOnABranchAnotherSlotHoldsQueuesOnlyTheBuildOfTheTaskTakenInstead(): void
@@ -687,7 +704,8 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->fillFrom(1, $this->source($tasks));
         $this->fillFrom(2, $this->source($tasks));
 
-        self::assertSame([['demo', 7, 1, 'feat/7-first-issue'], ['demo', 9, 2, null]], $this->builds->claims());
+        self::assertEquals([7, 9], $this->heldBySlots());
+        self::assertSame([['demo', 9, 2]], $this->builds->claims());
     }
 
     // Task 7 has no pull request yet, so its build pushes intakt/issue-7; task 8 reworks a pull request whose head is that same git branch, so the two claims collide on one branch and slot 2 takes task 9 instead.
@@ -698,7 +716,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->fillFrom(1, $this->source($tasks));
         $this->fillFrom(2, $this->source($tasks));
 
-        self::assertSame([['demo', 7, 1, null], ['demo', 9, 2, null]], $this->builds->claims());
+        self::assertSame([['demo', 7, 1], ['demo', 9, 2]], $this->builds->claims());
     }
 
     // Forced order as in the outranked claim above: slot 1's claim of alpha's task 7 is outranked by slot 2's start, so only slot 2's start of 7 and slot 1's start of beta's 8 queue a build.
@@ -711,7 +729,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
 
         $this->fillAmong(1, $this->sourceByProject(['alpha' => $this->tasksNumbered(7, 9), 'beta' => $this->tasksNumbered(8)], $slotTwoFirst), $shares);
 
-        self::assertSame([['alpha', 7, 2, null], ['beta', 8, 1, null]], $this->builds->claims());
+        self::assertSame([['alpha', 7, 2], ['beta', 8, 1]], $this->builds->claims());
     }
 
     public function testAFillOutrankedInEveryWalkQueuesNoBuild(): void
@@ -749,7 +767,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
 
         $this->fill(1, [3]);
 
-        self::assertSame([['demo', 7, 1, null]], $this->builds->claims());
+        self::assertSame([['demo', 7, 1]], $this->builds->claims());
     }
 
     protected function setUp(): void
@@ -806,7 +824,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $source = self::createStub(WorkSource::class);
         $source->method('stillLists')->willReturn($listed);
 
-        return new SlotHeldClaims($this->slots(), $source, $this->builds);
+        return new SlotHeldClaims($this->slots(), $source);
     }
 
     private function fillFrom(int $slot, WorkSource $source): void

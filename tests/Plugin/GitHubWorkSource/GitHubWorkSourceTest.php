@@ -200,6 +200,18 @@ final class GitHubWorkSourceTest extends KernelTestCase
         self::assertNull($source->stillLists('alpha', 10));
     }
 
+    // The pick's write-access check too, so a queued build of a task the pick now refuses starts nothing.
+    public function testATaskWhoseLastEditorLostWriteAccessIsNoLongerListedForItsQueuedBuild(): void
+    {
+        $this->reads->lists([Issues::task(5, ['intakt'], ['author' => 'bea'])]);
+        $source = $this->source();
+        self::assertTrue($source->stillLists('alpha', 5));
+        $this->writers = ['bea'];
+        $this->reads->listsUnchanged();
+
+        self::assertFalse($source->stillLists('alpha', 5));
+    }
+
     public function testTheTaskThatSortsFirstIsPickedAndIsAReworkWhenATrustedPullRequestClosesIt(): void
     {
         $this->reads->lists([Issues::task(7), Issues::task(8), Issues::pullRequest(12, 'Closes #8')]);

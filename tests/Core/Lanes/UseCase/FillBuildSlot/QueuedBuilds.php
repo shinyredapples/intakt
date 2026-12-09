@@ -34,11 +34,11 @@ final class QueuedBuilds implements MessageBusInterface
 
     // Without the claim time, because it is the clock's reading, which only the build's own tests and one fill test compare.
     /**
-     * @return list<array{string, int, int, ?string}>
+     * @return list<array{string, int, int}>
      */
     public function claims(): array
     {
-        return array_map(static fn (BuildClaimedTask $build): array => [$build->project, $build->issue, $build->slot, $build->pullRequestBranch], $this->messages);
+        return array_map(static fn (BuildClaimedTask $build): array => [$build->project, $build->issue, $build->slot], $this->messages);
     }
 
     #[Override]

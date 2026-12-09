@@ -9,9 +9,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Build\Domain\FinishedBuildClaim;
-use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
-use Throwable;
 
 // The claims whose build ran to its end, passed or not, so a copy of the message handed out after the run builds nothing, also after a deploy or a cleared cache. A worker that died marks nothing, so the copy handed out after it builds the task once.
 final readonly class FinishedClaims
@@ -19,7 +17,6 @@ final readonly class FinishedClaims
     public function __construct(
         private Connection $connection,
         private ClockInterface $clock,
-        private LoggerInterface $logger,
     ) {
     }
 
@@ -28,6 +25,7 @@ final readonly class FinishedClaims
         return false !== $this->connection->fetchOne('SELECT 1 FROM '.FinishedBuildClaim::TABLE.' WHERE claim = ?', [$this->keyOf($claimed)]);
     }
 
+    // Anything but the unique key goes to the caller, because the build already ran and a mark that is not written would let a late copy build it again.
     public function markFinished(BuildClaimedTask $claimed): void
     {
         try {
@@ -36,10 +34,6 @@ final readonly class FinishedClaims
         } catch (UniqueConstraintViolationException) {
             // Nothing to do, because a run of the same claim that ended first marked it already.
             return;
-        }
-        // Boundary: the build already ran and its steps are in the ledger, so a mark that cannot be written only lets a late copy build the task again, which the log line explains.
-        catch (Throwable $failure) {
-            $this->logger->warning('The end of the build of issue {issue} of project "{project}" was not recorded, so a late copy of its message builds it again: {failure}', ['issue' => $claimed->issue, 'project' => $claimed->project, 'failure' => $failure->getMessage()]);
         }
     }
 

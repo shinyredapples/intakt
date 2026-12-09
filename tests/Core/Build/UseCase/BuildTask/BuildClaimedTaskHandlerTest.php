@@ -54,14 +54,6 @@ use Intakt\Core\Build\UseCase\BuildTask\PushRemoteCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PushStep;
 use Intakt\Core\Build\UseCase\BuildTask\TaskAdmission;
 use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
-use Intakt\Core\Build\UseCase\ReworkPullRequest\AssembleReworkInput;
-use Intakt\Core\Build\UseCase\ReworkPullRequest\BranchOfChange;
-use Intakt\Core\Build\UseCase\ReworkPullRequest\DecideRework;
-use Intakt\Core\Build\UseCase\ReworkPullRequest\OpenedByThisInstall;
-use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRun;
-use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRuns;
-use Intakt\Core\Build\UseCase\ReworkPullRequest\SentBackHead;
-use Intakt\Core\Build\UseCase\ReworkPullRequest\TaskOfChange;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
@@ -103,28 +95,14 @@ use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Contract\JobWatcher;
 use Intakt\Core\Lanes\Contract\ClaimStanding;
 use Intakt\Core\Lanes\Contract\HeldClaims;
-use Intakt\Core\Ledger\Contract\LedgerEvent;
-use Intakt\Core\Ledger\Contract\LedgerEventKind;
-use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\Fence;
-use Intakt\Core\Review\Contract\HeadActList;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeText;
-use Intakt\Plugin\Forge\Contract\ChangeTexts;
-use Intakt\Plugin\Forge\Contract\CiRun;
-use Intakt\Plugin\Forge\Contract\CiRunOrigin;
-use Intakt\Plugin\Forge\Contract\CiRunState;
-use Intakt\Plugin\Forge\Contract\CiState;
-use Intakt\Plugin\Forge\Contract\CommitId;
-use Intakt\Plugin\Forge\Contract\HeadChecks;
-use Intakt\Plugin\Forge\Contract\HeadReviews;
 use Intakt\Plugin\Forge\Contract\JobCredentials;
-use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChangeListing;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Intakt\Plugin\Forge\Contract\OpenedChange;
-use Intakt\Plugin\Forge\Contract\Opening;
 use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\IssueReads;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
@@ -232,13 +210,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
     private const string SCRIPT = __DIR__.'/../../../../../docker/job/build.sh';
     private const string PRECHECK = __DIR__.'/../../../../../docker/job/precheck.sh';
 
-    private const string PULL = 'https://github.com/acme/alpha/pull/1';
-    private const string HEAD = 'cccccccccccccccccccccccccccccccccccccccc';
-
     private string $folder = '';
-
-    /** @var list<OpenChange> */
-    private array $openChanges = [];
 
     private ?string $configuredRepository = 'acme/alpha';
 
@@ -272,7 +244,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
     {
         $ledger = new InMemoryLedger();
 
-        $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 2, null, null, $this->claimedAt()));
+        $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 2, $this->claimedAt()));
 
         self::assertSame(['task', 'mirror', 'clone', 'build_job', 'hand_back_check', 'pre_push_check', 'push', 'pull_request'], array_column($ledger->payloads(), 'step'));
         self::assertSame(array_fill(0, 8, 'passed'), array_column($ledger->payloads(), 'outcome'));
@@ -280,7 +252,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
 
     public function testAClaimedTaskIsBuiltFromTheProjectsGitHubRepositoryInItsJobImageOnTheIssuesBranch(): void
     {
-        $this->handler(new InMemoryLedger())(new BuildClaimedTask('alpha', 7, 2, null, null, $this->claimedAt()));
+        $this->handler(new InMemoryLedger())(new BuildClaimedTask('alpha', 7, 2, $this->claimedAt()));
 
         self::assertSame(['https://github.com/acme/alpha'], $this->mirroredFrom);
         [$branch, $folder] = $this->clonedInto[0] ?? ['', ''];
@@ -289,43 +261,20 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertSame(['intakt-job/alpha:review'], $this->jobImages->getArrayCopy());
     }
 
-    public function testAClaimedReworkOfAPullRequestThisInstallOpenedIsBuiltOnItsBranch(): void
-    {
-        $ledger = new InMemoryLedger();
-        $this->openedHere($ledger);
-
-        $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 1, 'feat/7-first-issue', 1, $this->claimedAt()));
-
-        self::assertSame([['feat/7-first-issue', $this->clonedInto[0][1] ?? '']], $this->clonedInto);
-        self::assertContains('build_job', array_column($ledger->payloads(), 'step'));
-    }
-
-    public function testAClaimedReworkOfAPullRequestThatIsNoLongerOpenBuildsNothing(): void
-    {
-        $ledger = new InMemoryLedger();
-        $this->openedHere($ledger);
-        $this->openChanges = [];
-
-        $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 1, 'feat/7-first-issue', 1, $this->claimedAt()));
-
-        self::assertSame([], $this->clonedInto);
-        self::assertNotContains('build_job', array_column($ledger->payloads(), 'step'));
-    }
-
     public function testTwoBuildsOfOneTaskInOneSlotCloneIntoTwoNewFolders(): void
     {
         $handler = $this->handler(new InMemoryLedger());
 
-        $handler(new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt()));
+        $handler(new BuildClaimedTask('alpha', 7, 1, $this->claimedAt()));
         // A later claim of the same task in the same slot, so it is a build of its own and not a copy of the first.
-        $handler(new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt()->modify('+1 hour')));
+        $handler(new BuildClaimedTask('alpha', 7, 1, $this->claimedAt()->modify('+1 hour')));
 
         self::assertCount(2, array_unique(array_column($this->clonedInto, 1)));
     }
 
     public function testTheCloneFolderIsRemovedOnceTheRunEnds(): void
     {
-        $this->handler(new InMemoryLedger())(new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt()));
+        $this->handler(new InMemoryLedger())(new BuildClaimedTask('alpha', 7, 1, $this->claimedAt()));
 
         self::assertCount(1, $this->clonedInto);
         self::assertDirectoryDoesNotExist($this->clonedInto[0][1]);
@@ -334,7 +283,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
     public function testTheCloneFolderIsRemovedWhenAStepStopsTheRun(): void
     {
         // Three steps recorded (task, mirror, clone), so the clone exists when the fourth is refused.
-        $this->failureOf($this->handler(new InMemoryLedger(3)), new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt()));
+        $this->failureOf($this->handler(new InMemoryLedger(3)), new BuildClaimedTask('alpha', 7, 1, $this->claimedAt()));
 
         self::assertCount(1, $this->clonedInto);
         self::assertDirectoryDoesNotExist($this->clonedInto[0][1]);
@@ -343,7 +292,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
     // Forced order, because only a copy that arrives while the running build holds the task's lock shows it is not acknowledged.
     public function testACopyHandedOutAgainWhileTheBuildStillRunsComesBackLaterWithoutAStep(): void
     {
-        $claimed = new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt());
+        $claimed = new BuildClaimedTask('alpha', 7, 1, $this->claimedAt());
         $running = $this->locks->createLock(BuildClaimedTaskHandler::runLockKeyOf($claimed), ttl: null);
         self::assertTrue($running->acquire());
         $ledger = new InMemoryLedger();
@@ -363,7 +312,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
     // Forced order, because only a copy handed out again after the build ran to its end shows that the claim is built once.
     public function testACopyHandedOutAfterTheBuildRanBuildsNothing(): void
     {
-        $claimed = new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt());
+        $claimed = new BuildClaimedTask('alpha', 7, 1, $this->claimedAt());
         $ledger = new InMemoryLedger();
         $handler = $this->handler($ledger);
 
@@ -378,7 +327,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
     // Forced order, because only a copy that found the build running and comes back after its worker died (lock freed, nothing marked) shows the task is still built once.
     public function testATaskWhoseWorkerDiedIsBuiltOnceByTheCopyThatComesBack(): void
     {
-        $claimed = new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt());
+        $claimed = new BuildClaimedTask('alpha', 7, 1, $this->claimedAt());
         $dying = $this->locks->createLock(BuildClaimedTaskHandler::runLockKeyOf($claimed), ttl: null);
         self::assertTrue($dying->acquire());
         $ledger = new InMemoryLedger();
@@ -403,7 +352,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $this->standings = [ClaimStanding::Released];
         $ledger = new InMemoryLedger();
 
-        $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt()));
+        $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 1, $this->claimedAt()));
 
         self::assertSame([], $ledger->payloads());
         self::assertSame([], $this->clonedInto);
@@ -416,7 +365,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $this->standings = [ClaimStanding::Held, ClaimStanding::Released];
         $ledger = new InMemoryLedger();
 
-        $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt()));
+        $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 1, $this->claimedAt()));
 
         self::assertSame([], $ledger->payloads());
         self::assertSame([], $this->clonedInto);
@@ -427,10 +376,10 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $this->standings = [ClaimStanding::NoLongerEligible];
         $ledger = new InMemoryLedger();
 
-        $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt()));
+        $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 1, $this->claimedAt()));
 
         self::assertSame([], $ledger->payloads());
-        self::assertSame(['The work source no longer lists issue {issue} of project "{project}", so its build is not started and slot {slot} is given back.'], array_column($this->log->cleanLogs(), 1));
+        self::assertSame(['Issue {issue} of project "{project}" is no longer eligible (not listed, or its author or last editor lost write access), so its build is not started; slot {slot} stays held.'], array_column($this->log->cleanLogs(), 1));
     }
 
     public function testAClaimOfAShortListingComesBackLaterWithoutAStep(): void
@@ -441,7 +390,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $this->expectException(ClaimedTaskListingShort::class);
 
         try {
-            $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt()));
+            $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 1, $this->claimedAt()));
         } finally {
             self::assertSame([], $ledger->payloads());
         }
@@ -450,7 +399,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
     // A new handler on the same database, because a deploy or cache:clear starts every worker with empty cache pools.
     public function testACopyHandedOutAfterADeployBuildsNothing(): void
     {
-        $claimed = new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt());
+        $claimed = new BuildClaimedTask('alpha', 7, 1, $this->claimedAt());
         $ledger = new InMemoryLedger();
 
         $this->handler($ledger)($claimed);
@@ -463,7 +412,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
     public function testABuildThatFailedBeforeItsFirstStepIsBuiltByTheRetry(): void
     {
         $this->firstReadFails = true;
-        $claimed = new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt());
+        $claimed = new BuildClaimedTask('alpha', 7, 1, $this->claimedAt());
         $ledger = new InMemoryLedger();
         $handler = $this->handler($ledger);
 
@@ -483,10 +432,10 @@ final class BuildClaimedTaskHandlerTest extends TestCase
 
     public function testTheLockOfOneTaskLeavesAnotherProjectsTaskOfTheSameNumberFree(): void
     {
-        $running = $this->locks->createLock(BuildClaimedTaskHandler::runLockKeyOf(new BuildClaimedTask('beta', 7, 1, null, null, $this->claimedAt())), ttl: null);
+        $running = $this->locks->createLock(BuildClaimedTaskHandler::runLockKeyOf(new BuildClaimedTask('beta', 7, 1, $this->claimedAt())), ttl: null);
         self::assertTrue($running->acquire());
 
-        $this->handler(new InMemoryLedger())(new BuildClaimedTask('alpha', 7, 2, null, null, $this->claimedAt()));
+        $this->handler(new InMemoryLedger())(new BuildClaimedTask('alpha', 7, 2, $this->claimedAt()));
 
         self::assertCount(1, $this->clonedInto);
     }
@@ -496,7 +445,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $this->configuredRepository = null;
         $ledger = new InMemoryLedger();
 
-        $thrown = $this->failureOf($this->handler($ledger), new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt()));
+        $thrown = $this->failureOf($this->handler($ledger), new BuildClaimedTask('alpha', 7, 1, $this->claimedAt()));
 
         self::assertInstanceOf(UnrecoverableExceptionInterface::class, $thrown);
         self::assertSame('The build of issue 7 of project "alpha" in slot 1 did not start: the project has no github entry in its watch section, so the build has no remote.', $thrown->getMessage());
@@ -508,22 +457,45 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $this->images = ['beta' => 'intakt-job/beta:review'];
         $ledger = new InMemoryLedger();
 
-        $thrown = $this->failureOf($this->handler($ledger), new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt()));
+        $thrown = $this->failureOf($this->handler($ledger), new BuildClaimedTask('alpha', 7, 1, $this->claimedAt()));
 
         self::assertInstanceOf(UnrecoverableExceptionInterface::class, $thrown);
         self::assertStringContainsString('did not start: the project has no job image; give it a review_job section with an image.', $thrown->getMessage());
         self::assertSame([], $ledger->payloads());
     }
 
-    public function testAStepTheLedgerDidNotRecordFailsForGoodAndFreesTheTasksLock(): void
+    // Forced order: the ledger refuses the first append, so no step is recorded and the retry, with the ledger back, builds the task (GPT 7 on PR 4578).
+    public function testAFirstStepTheLedgerDidNotRecordIsBuiltByTheRetryAndFreesTheTasksLock(): void
     {
-        $claimed = new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt());
+        $claimed = new BuildClaimedTask('alpha', 7, 1, $this->claimedAt());
 
-        $thrown = $this->failureOf($this->handler(new InMemoryLedger(0)), $claimed);
+        try {
+            $this->handler(new InMemoryLedger(0))($claimed);
+            self::fail('The refused first step did not fail.');
+        } catch (BuildStepNotRecorded $refused) {
+            self::assertNotInstanceOf(UnrecoverableExceptionInterface::class, $refused);
+        }
+
+        $free = $this->locks->createLock(BuildClaimedTaskHandler::runLockKeyOf($claimed));
+        self::assertTrue($free->acquire());
+        $free->release();
+        $ledger = new InMemoryLedger();
+        $this->handler($ledger)($claimed);
+
+        self::assertSame(['build_job'], array_values(array_filter(array_column($ledger->payloads(), 'step'), static fn (mixed $step): bool => 'build_job' === $step)));
+    }
+
+    // A refused write of the finished mark (GPT 5 on PR 4578) fails for good, so the queue never hands the ran build out again.
+    public function testABuildWhoseFinishedMarkIsNotWrittenFailsForGood(): void
+    {
+        $this->finishedClaims->executeStatement(sprintf("CREATE TRIGGER refuse_mark BEFORE INSERT ON %s BEGIN SELECT RAISE(FAIL, 'disk full'); END", FinishedBuildClaim::TABLE));
+        $ledger = new InMemoryLedger();
+
+        $thrown = $this->failureOf($this->handler($ledger), new BuildClaimedTask('alpha', 7, 1, $this->claimedAt()));
 
         self::assertInstanceOf(UnrecoverableExceptionInterface::class, $thrown);
-        self::assertStringStartsWith('The build of issue 7 of project "alpha" in slot 1 stopped: The ledger did not record the task step', $thrown->getMessage());
-        self::assertTrue($this->locks->createLock(BuildClaimedTaskHandler::runLockKeyOf($claimed))->acquire());
+        self::assertStringStartsWith('The build of issue 7 of project "alpha" in slot 1 ran, but its end could not be recorded, so it is not retried:', $thrown->getMessage());
+        self::assertContains('build_job', array_column($ledger->payloads(), 'step'));
     }
 
     protected function setUp(): void
@@ -562,17 +534,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $claims = self::createStub(HeldClaims::class);
         $claims->method('standingOf')->willReturnCallback(fn (): ClaimStanding => 1 < count($this->standings) ? array_shift($this->standings) : $this->standings[0]);
 
-        return new BuildClaimedTaskHandler($this->buildTask($ledger, $repositories), $repositories, $this->images, $this->folder.'/builds', $this->locks, $this->log, $claims, new FinishedClaims($this->finishedClaims, new MockClock(), $this->log), $this->reworkRun($ledger, $repositories), new NewestBuildStep($ledger));
-    }
-
-    // The state TaskAdmissionTest refuses a fresh build in: the forge lists the pull request, this install recorded its opening and the step that opened it, and its CI is red, so the rework decision accepts it.
-    private function openedHere(InMemoryLedger $ledger): void
-    {
-        $this->openChanges = [new OpenChange(new ChangeId(self::PULL), new CommitId(self::HEAD), new DateTimeImmutable('2026-12-07T09:00:00Z'))];
-        $opening = ['project' => 'alpha', 'branch' => 'feat/7-first-issue', 'head' => self::HEAD, 'change' => self::PULL, 'opening' => Opening::Created->value];
-        $step = ['project' => 'alpha', 'task' => '7', 'run' => 'run-1', 'step' => 'pull_request', 'outcome' => 'passed', 'change' => self::PULL];
-        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode($opening, JSON_THROW_ON_ERROR)))->succeeded());
-        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($step, JSON_THROW_ON_ERROR)))->succeeded());
+        return new BuildClaimedTaskHandler($this->buildTask($ledger, $repositories), $repositories, $this->images, $this->folder.'/builds', $this->locks, $this->log, $claims, new FinishedClaims($this->finishedClaims, new MockClock()), new NewestBuildStep($ledger));
     }
 
     private function claimedAt(): DateTimeImmutable
@@ -612,24 +574,6 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $admission = new TaskAdmission($issues, $umbrellas, new OpenPullRequestOfTask($steps, $forge));
 
         return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($mirror, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($repositories), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($steps));
-    }
-
-    // Makes the clone's folder, because the build job runs in it and a stubbed checkout writes nothing.
-    private function reworkRun(InMemoryLedger $ledger, ConfiguredRepositories $repositories): ReworkRun
-    {
-        $issues = self::createStub(IssueReads::class);
-        $issues->method('readOpen')->willReturn(Issues::task(7));
-        $tasks = new TaskOfChange($ledger, $issues);
-        $forge = self::createStub(OpenChanges::class);
-        $forge->method('listOpen')->willReturnCallback(fn (): OpenChangeListing => OpenChangeListing::listed($this->openChanges, null));
-        $checks = self::createStub(HeadChecks::class);
-        $checks->method('ciStateOf')->willReturnCallback(static fn (string $project, CommitId $head): CiState => new CiState($head, [new CiRun(new CiRunOrigin('ci', 'pull_request', new ChangeId(self::PULL)), CiRunState::Failed, new DateTimeImmutable('2026-12-07T09:30:00Z'))]));
-        $decide = new DecideRework($forge, new OpenedByThisInstall($ledger), new SentBackHead($checks, self::createStub(ChangeRequests::class)), new ReworkRuns($ledger), $this->locks);
-        $texts = self::createStub(ChangeTexts::class);
-        $texts->method('publishedOf')->willReturn(new ChangeText('feat: task 7', 'Published body.'));
-        $input = new AssembleReworkInput($tasks, new BranchOfChange($ledger), self::createStub(HeadActList::class), self::createStub(HeadReviews::class), $texts, $ledger);
-
-        return new ReworkRun($decide, $input, $this->buildTask($ledger, $repositories), new PushRemoteCheck($repositories), $tasks, new NewestBuildStep($ledger));
     }
 
     private function recordingCheckout(): BuildCheckout

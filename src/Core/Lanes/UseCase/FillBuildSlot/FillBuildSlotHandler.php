@@ -345,11 +345,15 @@ final readonly class FillBuildSlotHandler
         return $this->starts->record($fill->project, $at, $fill->slot);
     }
 
-    // Only once the claim committed, so a claim rolled back or lost never leaves a build behind. A worker that stops between the commit and this send leaves the slot held without a build. The message carries the moment the slot stores, so the build can tell its own claim from a later one.
+    // Only once the claim committed, so a claim rolled back or lost never leaves a build behind. A worker that stops between the commit and this send leaves the slot held without a build. The message carries the moment the slot stores, so the build can tell its own claim from a later one. A rework queues nothing yet (#4688), so its slot stays held as before.
     private function startTheBuild(SlotClaim $slotClaim, Task $task): void
     {
+        if (null !== $task->reworkOf) {
+            return;
+        }
+
         try {
-            $this->bus->dispatch(new BuildClaimedTask($slotClaim->project, $slotClaim->task, $slotClaim->slot, $task->reworkBranch, $task->reworkOf, $slotClaim->claimedAt));
+            $this->bus->dispatch(new BuildClaimedTask($slotClaim->project, $slotClaim->task, $slotClaim->slot, $slotClaim->claimedAt));
         }
         // Boundary: the send after the claim committed, because a slot whose build was never queued would stay held with nothing building in it. The release parks the task and queues the slot's fills, then the failure goes on to Messenger.
         catch (Throwable $failure) {

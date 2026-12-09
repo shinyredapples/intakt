@@ -6,6 +6,6 @@ namespace Intakt\Core\Lanes\Contract;
 
 interface HeldClaims
 {
-    // Released here when the work source no longer lists the task, because only the lane may give a slot back, and the parked task then shows why.
+    // Held only while the slot holds this exact claim and the work source still lists the task by the rule it picks by. A task no longer eligible keeps its slot for now (#4689).
     public function standingOf(SlotClaim $claim): ClaimStanding;
 }
