@@ -149,7 +149,7 @@ The kernel drops a flock when its last descriptor closes, so a killed deploy lea
 
 A lock that cannot be read (`DeployLockUnreadable`) fails undrain and leaves the row too. `DeployOwnership` touches the folder only in `claim()`, so a broken folder never stops the command from being built.
 
-Tests: `tests/Core/Budget/UseCase/Drain/DeployDrainTest.php` starts the owner in a process and kernel of its own (`tests/Core/Budget/Fixtures/deploy-owner.php`), which prints `owner` only after its drain committed (with `child`, after starting `sleep 60`), then forces each order.
+Tests: `tests/Core/Budget/UseCase/Drain/DeployDrainTest.php` starts the owner in a process and kernel of its own (`tests/Core/Budget/Fixtures/deploy-owner.php`), which prints `owner` only after its drain committed (with `child`, after starting `sleep 60`), then forces each order. To show that undrain still holds the lock during its delete, a DBAL middleware (`ADeployStartsDuringTheLift`) runs a deploy just before the command's `DELETE` reaches the database; that deploy is refused, and one started after the command places its drain.
 
 It covers a second deploy, in the test or in another process, refused after the two-second wait with the first drain's end kept; undrain leaving a live owner's drain and lifting it after a SIGKILL, also while the owner's child still runs; an ended owner letting the next deploy in; and a drain that cannot be placed.
 
