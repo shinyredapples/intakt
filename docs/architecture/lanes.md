@@ -382,7 +382,7 @@ So a failed read never clears or overwrites a `pending_since` another turn wrote
 
 `Finished` records `ci_finished_at` (only while empty) and leaves the times as they are, so the head now holds the review cap. The step takes no review slot and no lane lock: the head stays in its queue.
 
-`Failed` empties `ci_finished_at` and leaves the times as they are: red CI goes back to the builder, not to a reviewer, so the head is `ForCi` and does not hold the cap (sending it back is not built).
+`Failed` empties `ci_finished_at` and leaves the times as they are: red CI goes back to the builder, not to a reviewer, so the head is `ForCi` and does not hold the cap; the admission step records its send-back ([A red-CI send-back](#a-red-ci-send-back)).
 
 That also frees the cap when a head an earlier look found green turns red on the same commit (a rerun, or a workflow that starts late). `Pending`, `NoRuns` and `Unread` keep the mark, because a running rerun or a failed read is no proof of red.
 
@@ -428,7 +428,7 @@ A busy lock leaves a chosen head's due time unchanged; a free one moves it one s
 
 Built in issue #4590 (part 2 of #4427). A round runs at most the configured review cycles, then its head goes to the Maintainer. The limit is the container parameter `intakt.lanes.review_cycle_limit` (`LanesServices::REVIEW_CYCLE_LIMIT`, 4 by default: the rework run limit's three runs push four heads, and the fourth still gets its review), held by `Domain\ReviewCycleLimit`, which refuses a limit below 1 when the container builds the service (`ReviewCycleLimitMustBePositive`).
 
-Under the lane lock, `UseCase\AdmitToReviewLane\ReviewCycles::chooseWithCyclesLeft()` asks `Review/Contract/ChangeRequests::completedCycles(project, change)` for every chosen head and backup, then calls `chooseAllForReview()`. The count is the change's, over every head it pushed ([Review flow](review-flow.md#a-published-verdict)). A change at or past the limit has run out: its head is handed over instead of starting another cycle.
+Under the lane lock, `UseCase\AdmitToReviewLane\ReviewCycles::chooseWithCyclesLeft()` asks `Infrastructure\UsedReviewCycles::of(project, change)` for every chosen head and backup, then calls `chooseAllForReview()`. The count is `Review/Contract/ChangeRequests::completedCycles(project, change)`, the change's over every head it pushed ([Review flow](review-flow.md#a-published-verdict)), plus each red-CI send-back that counted as a cycle ([below](#a-red-ci-send-back)). A change at or past the limit has run out: its head is handed over instead of starting another cycle.
 
 From before the count until `chooseAllForReview()` commits, the step holds each candidate's verdict publication lock (`Review/Contract/PublicationHolds::tryToHold()`, the lock `PublishVerdictHandler` holds). So no verdict is published between the count and the choice; Messenger retries a publication refused meanwhile. The lock is tried without waiting: a candidate whose publication is on the way leaves this turn's choice without a hand-over and stays due, so the next turn counts that verdict.
 
@@ -437,6 +437,20 @@ The hand-over (`ReviewLaneHeads::handOverInsteadOfChoosing()`) sets `handed_over
 A head out of cycles leaves the choice whether or not its hand-over happened, so no turn starts a cycle past the limit: `ReviewLaneChoice::without()` keeps the number of slots, so the next backup fills the slot, and the head is not postponed as a pending one. A replaced head fails the guard and records nothing; a record the ledger refuses is logged and rolls the hand-over back, so the next turn tries again.
 
 With no free slot nothing is chosen, so no head is handed over. Pending CI, red CI and a missed CI start keep their paths: a head reaches the limit check only once admission would take it.
+
+### A red-CI send-back
+
+Built in issue #4428 (part 3 of #339). Red CI goes back to the Developer before any reviewer. Each turn, after its looks and before `ReviewAdmission::take()`, `AdmitToReviewLane` hands every head it looked at as `Failed` to `UseCase\SendBackRedHead\SendBackRedHead`, so a red head starts no round and takes no slot. The head stays queued: a rerun that turns green is still reviewed, and the rework's new head replaces it.
+
+`SendBackRedHead` skips a head already sent back (`Infrastructure\RedCiSendBacks::isSentBack()`, by its sha), then tries the change's verdict publication lock without waiting (`PublicationHolds::tryToHold()`, the lock the cycle count holds); a busy lock leaves the head for the next turn. Under the lock it checks again that the head is still queued under the same id and not handed over, and not sent back meanwhile.
+
+Then `Domain\RedCiSendBack::after(head, cycles, earlierInARow)` takes the change's used cycles (`UsedReviewCycles::of()`) and the send-backs already recorded at that same count (`RedCiSendBacks::inARowAt()`). `RedCiSendBack::FREE_IN_A_ROW` is 2: the first two in a row use no cycle and the third counts as one (`countsAsCycle()`). A completed review cycle, or a counted send-back, moves the count on and so starts a new row.
+
+`RedCiSendBacks::record()` appends `red_ci_sent_back` ([Ledger](ledger.md)) under the subject `red-ci-` and the SHA-256 of the length-prefixed project and change. Every row is read back only when its project and change match. A row the ledger refuses is logged, and the next turn records the send-back again. The row holds no CI log text: the Developer gets the log through the rework input ([Build rework](build-rework.md#the-builder-input)).
+
+`UsedReviewCycles` is the one count of the cap: the choice above, a send-back's row and the put-back of `intakt:lanes:handed-over` all read it, so a change that red CI brought to the limit is handed over and stays handed over.
+
+Nothing calls `AdmitToReviewLane` outside its tests yet (#4475), so no install sends a red head back through this step today; the rework decision already reads red CI on its own ([Build rework](build-rework.md)).
 
 ### A missed CI start
 
@@ -476,7 +490,7 @@ With `<project> <change>` it calls `returnHandedOver(project, change, now)`, whi
 
 A turn that read the entry before the hand-over gets no look number at the new id, so it never hands the head over again. A head not handed over, or a project without a change, fails with an error and changes nothing.
 
-The command first checks that the change has a handed-over head, so a queued or unknown change is told that no head of it is handed over, whatever its count. A change at or past the review cycle limit (`ChangeRequests::completedCycles()` against `Domain\ReviewCycleLimit`) is refused with an error naming its count and the limit. Its head stays handed over: the next turn would hand it over again; the hand-back that gives a person's head one full review is not built yet.
+The command first checks that the change has a handed-over head, so a queued or unknown change is told that no head of it is handed over, whatever its count. A change at or past the review cycle limit (`UsedReviewCycles::of()`, red-CI send-backs that counted included, against `Domain\ReviewCycleLimit`) is refused with an error naming its used cycles and the limit. Its head stays handed over: the next turn would hand it over again; the hand-back that gives a person's head one full review is not built yet.
 
 Nothing notifies the Maintainer: the notice and Needs-you item come with the other hand-overs (T67).
 
@@ -496,7 +510,7 @@ Also there: a turn that died after claiming the read leaves nothing nudged, and 
 
 The command's tests, on SQLite: `tests/Core/Lanes/UseCase/ReturnHandedOverHead/HandedOverHeadsCommandTest.php`. Only handed-over heads are listed, an empty list says so, a head put back is due at once with empty missed-start times, and a queued head, another project's change, an unknown change or a missing change is refused.
 
-A change at or past the review cycle limit is refused and stays handed over; one a cycle below it is put back. A queued or unknown change out of cycles is told that no head of it is handed over.
+A change at or past the review cycle limit is refused and stays handed over; one a cycle below it is put back. A queued or unknown change out of cycles is told that no head of it is handed over. A counted third red-CI send-back that brings the change to the limit is refused too, and two free ones leave it its last cycle.
 
 Tests, on SQLite:
 
@@ -514,6 +528,7 @@ Tests, on SQLite:
 - Also in `AdmitToReviewLaneTest.php`: with the lane lock held by the test, the chosen head stays queued and due, and the next turn chooses it; a pending backup that fills a stale choice's slot is never postponed and stays due; a postponement forced to fail (a SQLite trigger) puts back the one before it and leaves the chosen head due.
 - Also in `AdmitToReviewLaneTest.php`, with a configured limit of 2: a head at or past the limit is handed over with cause `review_cycles` in the install's ledger and not chosen, one cycle below it is chosen; a backup fills the slot; an aged pending head at the limit is not postponed.
 - Also there: a replacement pushed before the hand-over (forced order) stays queued with no record; a refused record leaves the head queued, unchosen, and handed over next turn; no free slot hands nothing over. `tests/Core/Lanes/Domain/ReviewCycleLimitTest.php` covers the boundary and a limit of 0; `ReviewLaneChoiceTest.php` covers `without()`: the slot count kept, a backup left out, a pending head left out.
+- Also in `AdmitToReviewLaneTest.php`, red CI (recorded GitHub answers, a controlled clock): a red head is sent back with no reviewer chosen and stays queued for a green rerun; a head every turn finds red is sent back once; two send-backs in a row use no cycle and the third counts; a completed review cycle starts a new row; the counted third brings the change to the limit, and two free ones leave the next green head its last cycle; a busy publication lock or a refused record sends it back on the next turn; a handed-over red head is not sent back.
 - Also there, with the real publication lock: a publication tried while the turn counts is refused until the choice commits, and the next turn hands that head over; a head whose publication holds the lock stays due, not handed over, while a backup takes its slot.
 - Also in `AdmitToReviewLaneTest.php`, through the watcher's `StartedRounds::startOnce()`: a start the gate defers (`testADeferredRoundStartLeavesTheSameHeadDueAndARetryTakesItWithOneStoredRound`) or a round record forced to fail after the take (`testARoundStartThatFailsAfterTheTakeBeforeItCommitsPutsTheSameHeadBackForARetry`, a SQLite trigger) leaves the same entry due and no round; the retry takes it and stores one round. An admission whose CI a newer look found red, whose entry a push replaced, or that a later turn overtook takes nothing.
 - `tests/Core/Lanes/Infrastructure/ReviewLaneLostTransactionTest.php`: the take is refused when PDO ended the transaction DBAL still counts (no round stored, the head still queued); a start that committed past DBAL leaves the head due; a start suppressed by a stale round that still owes its queued line takes nothing (`testTheHeadStaysQueuedWhileItsStaleRoundStillOwesItsQueuedLine`); the take is refused when the driver cannot confirm a transaction (`testTheTakeIsRefusedWhenTheDriverCannotConfirmATransaction`, a native connection that is not PDO), and outside any transaction.
