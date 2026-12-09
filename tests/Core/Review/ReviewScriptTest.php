@@ -1163,11 +1163,16 @@ final class ReviewScriptTest extends TestCase
     private function thePathWithoutAnyCli(): string
     {
         $tools = $this->folder.'/tools';
-        $folders = array_reverse(array_values(array_filter(explode(':', (string) getenv('PATH')), is_dir(...))));
-        $commands = iterator_to_array(new Finder()->in($folders)->depth(0)->notName(['claude', 'codex']), false);
-        array_walk($commands, static function (SplFileInfo $command) use ($tools): void {
-            new Filesystem()->symlink($command->getPathname(), $tools.'/'.$command->getFilename());
-        });
+        $folders = array_reverse(array_values(array_filter(array_map(realpath(...), explode(':', (string) getenv('PATH'))), is_string(...))));
+        $filesystem = new Filesystem();
+        foreach ($folders as $folder) {
+            $commands = new Finder()->in($folder)->depth(0)->notName(['claude', 'codex'])->filter(static fn (SplFileInfo $file): bool => is_executable($file->getPathname()));
+            foreach ($commands as $command) {
+                $link = $tools.'/'.$command->getFilename();
+                $filesystem->remove($link);
+                $filesystem->symlink($command->getPathname(), $link);
+            }
+        }
 
         return $tools;
     }
