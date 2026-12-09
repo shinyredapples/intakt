@@ -42,6 +42,7 @@ use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Contract\JobWatcher;
+use Intakt\Core\Job\Contract\StartCheck;
 use Intakt\Core\Job\Infrastructure\ContainerEnd;
 use Intakt\Core\Job\Infrastructure\ContainerHealth;
 use Intakt\Core\Job\Infrastructure\ContainerJobRunner;
@@ -62,7 +63,6 @@ use Intakt\Core\Job\Infrastructure\JobLocks;
 use Intakt\Core\Job\Infrastructure\JobNetwork;
 use Intakt\Core\Job\Infrastructure\JobOutputDirectories;
 use Intakt\Core\Job\Infrastructure\OrphanedJobs;
-use Intakt\Core\Job\Infrastructure\StartCheck;
 use Intakt\Core\Job\Infrastructure\StartCheckFailure;
 use Intakt\Core\Job\Infrastructure\StartCheckLog;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -805,16 +805,28 @@ final class ContainerJobRunnerTest extends TestCase
 
         self::assertSame([LedgerEventKind::JobEnded], $this->ledger->kinds());
         self::assertSame([], $result->output->files());
+        self::assertSame([], $result->failedStartChecks);
     }
 
     public function testABrokenMountTheStartCheckLogsIsRecordedWithItsReasonBeforeTheEnd(): void
     {
         $this->engine->jobStandardError('build-1', self::FAILED_INPUT_CHECK);
 
-        $this->whenJobRuns($this->spec('build-1', [new JobInput('/data/mirror/sample.git', '/input/repository')]));
+        $result = $this->whenJobRuns($this->spec('build-1', [new JobInput('/data/mirror/sample.git', '/input/repository')]));
 
         self::assertSame([LedgerEventKind::JobStartCheckFailed, LedgerEventKind::JobEnded], $this->ledger->kinds());
         self::assertSame(['job' => 'build-1', 'check' => 'input', 'reason' => '/input/repository is not readable'], $this->ledger->payloads()[0]);
+        self::assertSame([StartCheck::Input], $result->failedStartChecks);
+    }
+
+    // The result names each failed check once, because a caller decides by the names and the ledger holds every reason.
+    public function testAResultNamesAWorkCheckThatFailedOnceBesideItsFailedInputs(): void
+    {
+        $this->engine->jobStandardError('build-1', FakeContainerLogs::CHECK."work: cannot write a probe file in /work\n".FakeContainerLogs::CHECK."input: /input/a is not readable\n".FakeContainerLogs::CHECK."input: /input/b is not readable\n".FakeContainerLogs::CHECK."reduced mode: work input\n");
+
+        $result = $this->whenJobRuns($this->spec('build-1', [new JobInput('/data/mirror/a.git', '/input/a'), new JobInput('/data/mirror/b.git', '/input/b')]));
+
+        self::assertSame([StartCheck::Work, StartCheck::Input], $result->failedStartChecks);
     }
 
     public function testAJobThatRewritesTheReportFileAsAPassAfterAFailedCheckStillRecordsTheFailure(): void
@@ -857,10 +869,11 @@ final class ContainerJobRunnerTest extends TestCase
     {
         $this->engine->jobStandardError('build-1', '');
 
-        $this->whenJobRuns($this->spec('build-1'));
+        $result = $this->whenJobRuns($this->spec('build-1'));
 
         self::assertSame([LedgerEventKind::JobStartCheckFailed, LedgerEventKind::JobEnded], $this->ledger->kinds());
         self::assertSame('log', $this->ledger->payloads()[0]['check'] ?? null);
+        self::assertSame([StartCheck::Log], $result->failedStartChecks);
     }
 
     public function testAModeLineBeyondTheFirst64KibOfTheLogIsNotRead(): void

@@ -153,4 +153,4 @@ Tests run against `tests/Core/Job/FakeDockerEngine.php`, a `MockHttpClient` call
 
 `tests/Core/Job/EgressProxyTest.php` also checks that the image runs as the ids that own `/run/squid`. The proxy image ran on a real engine for #4659, outside the tests: it started, and refused a host off its list with 403.
 
-The work area's ids ran on a real engine for #4700, outside the tests, in an image without `/work`: with `rw,nosuid,nodev` alone the start check failed `work` and the PHP probe of `intakt:job:build-image` wrote that reduced mode, and with the job's ids and mode 0700 the check passed in full mode.
+The work area's ids ran on a real engine for #4700, outside the tests, in an image without `/work`: with `rw,nosuid,nodev` alone the start check failed `work` in the PHP probe of `intakt:job:build-image`, and with the job's ids and mode 0700 the check passed in full mode.

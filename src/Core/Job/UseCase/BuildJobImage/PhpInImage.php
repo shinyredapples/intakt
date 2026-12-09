@@ -20,8 +20,8 @@ use Intakt\Core\Job\Contract\JobSpec;
 final readonly class PhpInImage
 {
     private const string ANSWER = 'php.json';
-    // Composer's spelling of extension names (lowercase, a dash for a space), so "Zend OPcache" compares with ext-zend-opcache; and the reduced mode, because a probe that ran in it means every job from the image would (#4700).
-    private const string PROBE = 'file_put_contents("%s/%s", json_encode(["version" => PHP_VERSION, "extensions" => array_map(static fn (string $name): string => strtolower(str_replace(" ", "-", $name)), get_loaded_extensions()), "reduced" => (string) getenv("INTAKT_REDUCED_MODE")], JSON_THROW_ON_ERROR));';
+    // Composer's spelling of extension names (lowercase, a dash for a space), so "Zend OPcache" compares with ext-zend-opcache.
+    private const string PROBE = 'file_put_contents("%s/%s", json_encode(["version" => PHP_VERSION, "extensions" => array_map(static fn (string $name): string => strtolower(str_replace(" ", "-", $name)), get_loaded_extensions())], JSON_THROW_ON_ERROR));';
     private const string VERSION = '/^\d+\.\d+\.\d+/';
     private const int MEMORY_BYTES = 256 * 1024 * 1024;
     private const float CPUS = 1.0;
@@ -41,11 +41,7 @@ final readonly class PhpInImage
     // Runs in the image id and names the tag, because another build may have moved the tag to its own image meanwhile.
     public function verify(string $tag, string $image, PhpProfile $php): string
     {
-        [$version, $extensions, $reduced] = $this->probe($tag, $image);
-
-        if ('' !== $reduced) {
-            throw JobImageNotBuilt::reducedMode($tag, $reduced);
-        }
+        [$version, $extensions] = $this->probe($tag, $image);
 
         if (!$php->allows($version)) {
             throw JobImageNotBuilt::anotherPhp($tag, $version, $php->rule);
@@ -57,7 +53,7 @@ final readonly class PhpInImage
     }
 
     /**
-     * @return array{string, list<string>, string}
+     * @return array{string, list<string>}
      */
     private function probe(string $tag, string $image): array
     {
@@ -75,23 +71,27 @@ final readonly class PhpInImage
             throw JobImageNotBuilt::probeFailed($tag, $result->end);
         }
 
+        // The runner's reading of the marked start-check log, not the probe's answer, because the image's PHP writes that answer (#4700).
+        if ([] !== $result->failedStartChecks) {
+            throw JobImageNotBuilt::reducedMode($tag, $result->failedStartChecks);
+        }
+
         return $this->answerOf($tag, $result->output->contents(self::ANSWER));
     }
 
     /**
-     * @return array{string, list<string>, string}
+     * @return array{string, list<string>}
      */
     private function answerOf(string $tag, ?string $json): array
     {
         $answer = json_decode($json ?? '', true);
         $version = is_array($answer) ? ($answer['version'] ?? null) : null;
         $extensions = is_array($answer) ? ($answer['extensions'] ?? null) : null;
-        $reduced = is_array($answer) ? ($answer['reduced'] ?? null) : null;
 
-        if (!is_string($version) || 1 !== preg_match(self::VERSION, $version) || !is_array($extensions) || !array_is_list($extensions) || !is_string($reduced)) {
+        if (!is_string($version) || 1 !== preg_match(self::VERSION, $version) || !is_array($extensions) || !array_is_list($extensions)) {
             throw JobImageNotBuilt::probeUnreadable($tag);
         }
 
-        return [$version, array_map(static fn (mixed $name): string => is_string($name) ? $name : throw JobImageNotBuilt::probeUnreadable($tag), $extensions), $reduced];
+        return [$version, array_map(static fn (mixed $name): string => is_string($name) ? $name : throw JobImageNotBuilt::probeUnreadable($tag), $extensions)];
     }
 }

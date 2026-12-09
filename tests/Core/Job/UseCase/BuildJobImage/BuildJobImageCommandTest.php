@@ -18,6 +18,7 @@ use Intakt\Core\Job\Contract\JobOutputFile;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Job\Contract\StartCheck;
 use Intakt\Core\Job\Infrastructure\DockerEngine;
 use Intakt\Core\Job\Infrastructure\EngineAnswer;
 use Intakt\Core\Job\Infrastructure\ImageBuild;
@@ -80,6 +81,7 @@ use Symfony\Component\Process\Process;
 #[UsesClass(JobLimits::class)]
 #[UsesClass(JobOutput::class)]
 #[UsesClass(JobResult::class)]
+#[UsesClass(StartCheck::class)]
 #[UsesClass(JobSpec::class)]
 #[UsesClass(PhpInImage::class)]
 #[UsesClass(PhpProfile::class)]
@@ -94,7 +96,9 @@ final class BuildJobImageCommandTest extends TestCase
 
     private TemporaryRepository $repository;
     private string $socket = FakeDockerEngine::SOCKET;
-    private string $probe = '{"version": "8.5.12", "extensions": ["core", "intl"], "reduced": ""}';
+    private string $probe = '{"version": "8.5.12", "extensions": ["core", "intl"]}';
+    /** @var list<StartCheck> */
+    private array $failedStartChecks = [];
     private string $context = '';
     private string $url = '';
     private int $socketAnswersWithStatus = 200;
@@ -123,7 +127,7 @@ final class BuildJobImageCommandTest extends TestCase
         $runner->method('run')->willReturnCallback(function (JobSpec $spec) use (&$probed): JobResult {
             $probed[] = $spec->image;
 
-            return new JobResult(new JobEnd(JobCause::Exited, 0), new JobOutput(new JobOutputFile('php.json', $this->probe)));
+            return new JobResult(new JobEnd(JobCause::Exited, 0), new JobOutput(new JobOutputFile('php.json', $this->probe)), $this->failedStartChecks);
         });
         $calls = 0;
         $client = new MockHttpClient(function () use (&$calls): MockResponse {
@@ -153,7 +157,7 @@ final class BuildJobImageCommandTest extends TestCase
 
     public function testAnImageWithAnotherPhpFailsAfterTheBuild(): void
     {
-        $this->probe = '{"version": "8.4.19", "extensions": ["intl"], "reduced": ""}';
+        $this->probe = '{"version": "8.4.19", "extensions": ["intl"]}';
 
         $tester = $this->whenTheCommandRuns(self::BUILT);
 
@@ -164,12 +168,12 @@ final class BuildJobImageCommandTest extends TestCase
     // Refused, because on a real engine the probe job ran in reduced mode and the command still said the image was built (#4700).
     public function testAnImageWhoseProbeRanInReducedModeFailsTheCommand(): void
     {
-        $this->probe = '{"version": "8.5.12", "extensions": ["core", "intl"], "reduced": "work"}';
+        $this->failedStartChecks = [StartCheck::Work];
 
         $tester = $this->whenTheCommandRuns(self::BUILT, options: ['--kind' => 'review']);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('ran in reduced mode, because its start check failed for: work.', $this->display($tester));
+        self::assertStringContainsString('failed its start check for: work, so it ran in reduced mode', $this->display($tester));
         self::assertStringNotContainsString('built: PHP', $this->display($tester));
     }
 
@@ -333,7 +337,7 @@ final class BuildJobImageCommandTest extends TestCase
             return $response;
         });
         $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturn(new JobResult(new JobEnd(JobCause::Exited, 0), new JobOutput(new JobOutputFile('php.json', $this->probe))));
+        $runner->method('run')->willReturn(new JobResult(new JobEnd(JobCause::Exited, 0), new JobOutput(new JobOutputFile('php.json', $this->probe)), $this->failedStartChecks));
         $files = new ProjectFiles();
         $build = new BuildJobImage(new JobImagePlanner($files), new BuildContext($files), new DockerEngine($client, $this->socket), new PhpInImage($runner));
         $application = new Application();

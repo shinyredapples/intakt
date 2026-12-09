@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Job\UseCase\BuildJobImage;
 
 use Intakt\Core\Job\Contract\JobEnd;
+use Intakt\Core\Job\Contract\StartCheck;
 use Intakt\Core\Platform\Contract\ReportableFailure;
 use RuntimeException;
 
@@ -133,10 +134,13 @@ final class JobImageNotBuilt extends RuntimeException implements ReportableFailu
         return new self(sprintf('The PHP probe in the image %s wrote no version and extension list.', $tag));
     }
 
+    /**
+     * @param list<StartCheck> $checks
+     */
     // Only the failed checks' names, because the job_start_check_failed events in the ledger already hold each reason.
-    public static function reducedMode(string $tag, string $checks): self
+    public static function reducedMode(string $tag, array $checks): self
     {
-        return new self(sprintf('The PHP probe in the image %s ran in reduced mode, because its start check failed for: %s. Every job from this image would run so; the job_start_check_failed events in the ledger give the reasons.', $tag, $checks));
+        return new self(sprintf('The PHP probe in the image %s failed its start check for: %s, so it ran in reduced mode and its answer is not trusted; the job_start_check_failed events in the ledger give the reasons.', $tag, implode(', ', array_map(static fn (StartCheck $check): string => $check->value, $checks))));
     }
 
     public static function anotherPhp(string $tag, string $version, string $rule): self
