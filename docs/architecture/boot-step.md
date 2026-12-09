@@ -33,7 +33,7 @@ Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/BootResultsTest.php` (`pers
 
 ## The gate decision
 
-`BootGate::admit(WatchedProject, HeadDecision)` in `src/Core/Watcher/UseCase/WatchPullRequests/` takes the decision of a head whose CI is green and answers the decision the head gets after its boot. It implements `HeadGate` and is the install's gate (`#[AsAlias(HeadGate::class)]`, [In the watcher](#in-the-watcher)). For every watched project:
+`BootGate::admit(WatchedProject, HeadDecision)` in `src/Core/Watcher/UseCase/WatchPullRequests/` takes the decision of a head whose CI is green, or of a pending head the review lane admitted by age, and answers the decision the head gets after its boot. It implements `HeadGate` and is the install's gate (`#[AsAlias(HeadGate::class)]`, [In the watcher](#in-the-watcher)). For every watched project:
 
 1. it asks `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted()` for the head's change (issue #1975, decision 1), because booting runs the head's code, in a job container that still reaches the package registries ([Threat model](../design/05-architecture/14-threat-model.md)). The author is not trusted for `NonWriter` or `ForeignBot` in GitHub's classification, a head in a fork (deleted forks included), or a check that fails or cannot answer, which the contract answers `false`.
 
@@ -62,7 +62,7 @@ Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/BootGateTest.php` (`persist
 
 ## In the watcher
 
-`SettleHead` (plan task T58, part 2) passes every head whose CI is green through its `HeadGate` before anything else. In the install that gate is `BootGate` (`#[AsAlias(HeadGate::class)]`), which boots a head only when its pull request author is trusted ([above](#the-gate-decision)); any other author's head goes to review unbooted, with a `head_boot_skipped` line.
+`SettleHead` (plan task T58, part 2) passes every head whose CI is green, and a pending head the review lane admitted by age ([Lanes](lanes.md#starting-rounds-from-the-watcher)), through its `HeadGate` before anything else. In the install that gate is `BootGate` (`#[AsAlias(HeadGate::class)]`), which boots a head only when its pull request author is trusted ([above](#the-gate-decision)); any other author's head goes to review unbooted, with a `head_boot_skipped` line.
 
 A trusted author's head runs `composer install` (with the plugins the commit allows) and main's `bin/instance` in a job container, away from the install's home, keys and database ([below](#how-a-commit-boots)). In the test environment `AuthorTrust` is `tests/Core/Watcher/RecordedPullRequests`, which answers trusted only for a recorded pull request with `"author_trusted": true`, so a recording without the key (as the journeys write) boots nothing.
 
@@ -70,7 +70,7 @@ A trusted author's head runs `composer install` (with the plugins the commit all
 
 Only the job runner, the image lookup, the panel and the forge's labels and authorship are scripted, because the sandbox has no container engine and no forge. A trusted author's green head that fails to boot while main boots leaves `boot_result_computed` (`state` `booted`) and `head_red` with `cause` `boot_failed`, and no `round_queued`. An untrusted author's head in the same tick boots nothing, records `head_boot_skipped` and gets its round.
 
-The rest of this section is what `SettleHead` does with `BootGate` as its gate, as `WatchPullRequestsHandlerTest` wires it, for a trusted author's head. A head boots before its round starts and no reviewer runs on a head that fails while main boots. A pending or red head is not booted. A head that already has a round is booted again whenever the listing names it again, because a head that stopped booting must lose that round's approvals. The boot runs inside the tick, while the head's lock is held.
+The rest of this section is what `SettleHead` does with `BootGate` as its gate, as `WatchPullRequestsHandlerTest` wires it, for a trusted author's head. A head boots before its round starts and no reviewer runs on a head that fails while main boots. A red head, and a pending head the review lane did not admit, is not booted. A head that already has a round is booted again whenever the listing names it again, because a head that stopped booting must lose that round's approvals. The boot runs inside the tick, while the head's lock is held.
 
 A `FailedBoot` decision goes back like red CI (`HeadDecision::goesBack()` is true for both):
 

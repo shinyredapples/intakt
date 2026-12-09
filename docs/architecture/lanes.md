@@ -12,7 +12,7 @@ A project's new tasks wait while its open pull requests reach its in-flight limi
 
 The review lane keeps pushed heads in a queue, one per change; a head whose CI is pending stays there and holds nothing. The watcher queues each pushed head.
 
-An admission step chooses heads under one lane lock (finished CI first, a head pending for 30 minutes by age) and leaves them queued, so a round start that never commits leaves them for the next turn; a head with no CI run for 10 minutes has its pull request read once, nudged once, then handed to the Maintainer. Nothing calls the step yet ([The review lane's queue](#the-review-lanes-queue)).
+Each watcher tick asks an admission step which of its heads may start a review round: it chooses under one lane lock (finished CI first, a head pending for 30 minutes by age) and leaves them queued until the round start's transaction takes them, so a start that never commits leaves them for the next turn. Green CI alone starts no round. A head with no CI run for 10 minutes has its pull request read once, nudged once, then handed to the Maintainer ([The review lane's queue](#the-review-lanes-queue)).
 
 A head whose change used its review cycles (`intakt.lanes.review_cycle_limit`, 4 by default) is handed to the Maintainer instead of chosen.
 
@@ -139,7 +139,7 @@ Built in issue #4497 (part 1 of #1570); the urgent exception in issue #4547. `Us
 
 The count is install-wide, because the reviewers review every project's heads. A queued head whose CI a look found finished and green (`ci_finished_at` set, emptied when a later look finds it red) is `ForReviewer` and holds the cap; any other queued head is `ForCi` and does not.
 
-Heads in review are not counted yet: the lane's admission step (`AdmitToReviewLane`, below) leaves a chosen head queued until `takeAdmitted()` removes it in its round start's transaction, and nothing calls that step or the take yet (#4475).
+Heads in review are not counted yet: the lane's admission step (`AdmitToReviewLane`, below) leaves a chosen head queued until `takeAdmitted()` removes it in its round start's transaction, and a head that left the queue for its round no longer holds the cap ([Starting rounds from the watcher](#starting-rounds-from-the-watcher)).
 
 The default of 2 is a builder's choice, since the design sets no number: one head in review beside one queued keeps a reviewer busy without letting built work go stale. Today, with heads in review not counted, two queued heads with finished, green CI fill it, while any number of queued heads still waiting for CI do not.
 
@@ -343,7 +343,7 @@ The rules and the machine: `tests/Core/Lanes/Domain/ReviewCapTest.php`, `tests/C
 
 ## The review lane's queue
 
-Built in issue #4478 (part 1 of #4454); the watcher queues pushed heads since issue #4565 (part 1 of #4475). Nothing calls the admission step yet (part 2 of #4475), so nothing looks at a queued head's CI or chooses it: the watcher still starts rounds on its own green check, and the fill reads the queue only for the [review cap](#the-review-cap-in-the-fill).
+Built in issue #4478 (part 1 of #4454); the watcher queues pushed heads since issue #4565 (part 1 of #4475), and since issue #4587 (part 2 of #4566) it starts review rounds only for the heads the admission step admits ([below](#starting-rounds-from-the-watcher)). The fill reads the queue for the [review cap](#the-review-cap-in-the-fill).
 
 **The queue.** `Domain\ReviewLaneHead` is one row of `review_lane_head` (migration `Version20261206110000`): a UUID, the project, the change (`change_id`), the head's commit, `look_again_at`, the nullable `pending_since` and `ci_finished_at` (the times in UTC), and the integers `looks` (default 0) and nullable `ci_mark_look` (`ci_finished_at`, `looks` and `ci_mark_look` from migration `Version20261206120000`), with one row per project and change (a unique index). The nullable times `no_runs_since`, `ci_read_at`, `ci_nudged_at` and `handed_over_at` of a [missed CI start](#a-missed-ci-start), and the integer `run_seen_look` (default 0), come from migration `Version20261207120000`.
 
@@ -376,7 +376,7 @@ A refused acknowledgement is logged as an error and the tick goes on with the ne
 
 After every listing `ChangedHeads` queues each seen head that differs from it, so a head whose write failed, or whose worker stopped first, is queued by a later tick; the open listing and the status pass stay as they were.
 
-Nothing removes a queued head whose pull request closed yet, and with no look running its CI is never marked, so queued heads stay `ForCi` and leave the review cap as before.
+Nothing removes a queued head whose pull request closed yet. The watcher no longer offers it for admission, so no look marks its CI again: it keeps the mark its last look wrote, and one marked finished keeps holding the review cap.
 
 **A look at a queued head.** `UseCase\LookAtQueuedHead\LookAtQueuedHead` reads the head's CI through the Forge contract `HeadChecks::ciStateOf()` and folds it with `Domain\HeadLook::of()`.
 
@@ -428,7 +428,27 @@ Busy, it chooses nothing and writes nothing for the chosen heads, so they stay d
 
 Every head the look found `Pending` that the lane did not choose gets `look_again_at` set 60 seconds after `now`: under the lock after the choice, or without the lock when nothing was chosen or the lock was busy. The write (`lookAgainAtWhileUnmarked()`) applies only while no look has marked the head's CI since it was read and its due time is unchanged, so an older pending look never hides a head a newer look found finished or red.
 
-A busy lock leaves a chosen head's due time unchanged; a free one moves it one second back, and no other outcome moves the time. The free slots come from the caller (#4475); the step keeps no slot count of its own.
+A busy lock leaves a chosen head's due time unchanged; a free one moves it one second back, and no other outcome moves the time. The free slots come from the caller; the step keeps no slot count of its own.
+
+### Starting rounds from the watcher
+
+Built in issue #4587 (part 2 of #4566). Each tick, the watcher's `LookAtHeads` takes the change locks of its due heads and reads each one's CI (`HeadDecisions`). It then hands the green and pending heads to the module's contract `Contract\ReviewLaneAdmission::admitAmong(project, heads)`, still under those locks. Red heads and heads whose read failed are not offered.
+
+`AdmitToReviewLane` implements it (`#[AsAlias]`). It runs one turn over the due entries of that project whose change and commit match a candidate exactly, so an entry of another project, or of an older or newer head of the change, is neither looked at nor chosen. Each such entry gets a free slot, because no review slot count is configured yet.
+
+It answers `Contract\AdmittedReviewHead` values in the lane's order: the project, the change, the commit and a `take()` that calls `takeAdmitted()`. `SettleHeads` settles the admitted heads first, in that order, so finished CI starts its round before a head admitted by age, then the others.
+
+`SettleHead` starts a round only for an admitted head that is green or pending (`HeadDecision::startsRoundOnceAdmitted()`). `RoundStarts::startFor()` passes the take to `StartedRounds::takingAfterStart()`. A take that answers false throws `AdmissionOvertaken` inside the start's transaction: the round is rolled back and discarded, and the head stays due like a deferred start.
+
+A round that already stands on the head takes the entry too, because that head is in review. A start the start gate refuses takes nothing.
+
+A green head the lane did not admit (the lane lock busy, its publication on the way, its queue write failed, its review cycles used) starts no round and stays due for the next tick. When a round stands on it, its wait ends as a start would. When its round on that same head went stale (its approvals withdrawn), `RoundStarts::waitForTheLane()` queues the head again through `ReviewLaneQueue`, so a later tick admits its fresh round.
+
+A pending head the lane did not admit is recorded and read again as before. The boot gate runs for every green head, as before, and for a pending head once the lane admits it.
+
+A lane that cannot answer (a `Doctrine\DBAL\Exception`, a Symfony Lock exception, or `ForgeRateLimited` from a look) admits nothing: `LookAtHeads` logs a warning and settles every head without a start. Each look reads the head's CI again, so a head the watcher offers has its CI read twice per tick.
+
+The looks also run the [missed CI start](#a-missed-ci-start) step on a head with no CI run.
 
 ### The review cycle limit
 
@@ -474,7 +494,7 @@ A record the ledger refuses is logged and rolls the write back, and so does an e
 
 A read needs `claimRead()` (the look still the newest, not handed over, not nudged, no live claim). A nudge or a hand-over after a read needs this turn's claim and `run_seen_look` unchanged since the entry was read. A hand-over without a read needs `handOver()` (the look still the newest). A turn whose guard fails writes nothing and leaves the decision to the turn that changed the row.
 
-Nothing calls the step outside its tests yet, as for the admission step (#4475).
+The step runs on each look the admission step takes of a head the watcher offers ([Starting rounds from the watcher](#starting-rounds-from-the-watcher)): the watcher offers a head with no CI run as pending.
 
 **Picking up a handed-over head.** `intakt:lanes:handed-over` (`UseCase\ReturnHandedOverHead\HandedOverHeadsCommand`) lists the rows `handedOver()` gives: every head with `handed_over_at` set, oldest hand-over first, with project, change, head and hand-over time, whichever step handed it over (a missed CI start or the [review cycle limit](#the-review-cycle-limit)); the cause is in the ledger row.
 
@@ -529,7 +549,9 @@ Tests, on SQLite:
 - That case runs on SQLite in `bin/check` and on every engine of CI's persistence job. CI's PostgreSQL job uses `pdo_pgsql`, so the `pg_transaction_status()` arm is proven only by a local run with a `DATABASE_URL` ending in `?driver=pgsql`.
 - `ReviewLaneHeadsTest.php`: `due()` gives only the heads whose time has come, earliest first.
 - `tests/Core/Lanes/UseCase/QueuePushedHead/QueuePushedHeadTest.php`: a pushed head is queued due at the clock's now, a later push replaces it due at its own time, and a head the store cannot write is logged as an error and fails the caller, and `WatchPullRequestsHandlerTest::testTheNextTickQueuesTheLatestHeadAgainAfterTheReviewLaneCouldNotTakeIt` shows the next tick queuing it again.
-- `tests/Core/Watcher/UseCase/WatchPullRequests/WatchPullRequestsHandlerTest.php` (recorded CI, a `MockClock`, through the watcher's tick): a pushed head with pending CI, after one admission turn with one free slot, stays queued with a look-again time 60 seconds on, starts no round and leaves the lane lock free; a later head of the change replaces the queued one; a listing that moved without a new head, or did not change, queues nothing.
+- `tests/Core/Watcher/UseCase/WatchPullRequests/WatchPullRequestsHandlerTest.php` (recorded CI, a `MockClock`, through the watcher's tick, which queues and admits): a pushed head with pending CI starts no round, stays queued with a look-again time 60 seconds on and leaves the lane lock free; a later head of the change replaces the queued one; a listing that moved without a new head, or did not change, queues nothing.
+- Also there, since #4587: `testAHeadWithFinishedCiStartsItsRoundBeforeAnOlderHeadAdmittedByAge`, `testAHeadPendingForThirtyMinutesStartsItsRoundWhileOnePendingForTwentyNineMinutesDoesNot`, a green head that starts nothing while the lane lock is held, while the lane cannot answer or during a forge pause of the lane's look and starts on the next tick, and an admission overtaken before its take (forced order) that commits no round, discards it and starts the head once on the next tick.
+- `AdmitToReviewLaneTest.php` covers `admitAmong()`: only the project's queued head with the candidate's exact commit is looked at and admitted, another project's head stays unread, and a head admitted by age leaves the queue when its take runs in a transaction.
 - The same file's queue tests: `testTheNextTickQueuesTheLatestHeadAfterAnInterruptionBetweenTheListingAndTheQueueWrite` (interruption before the write),
   `testAPushBackToTheLastAcknowledgedHeadIsQueuedAfterAnInterruptionLeftTheNewerHeadInTheReviewLane` (interruption after the write, then a push back),
   `testTheNextTickQueuesTheLatestHeadAgainAfterTheReviewLaneCouldNotTakeIt` (failed write), `testAFailedQueueWriteLeavesTheOpenPullRequestToTheStatusPass`,
