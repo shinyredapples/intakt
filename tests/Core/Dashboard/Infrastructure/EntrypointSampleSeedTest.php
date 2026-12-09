@@ -34,7 +34,7 @@ final class EntrypointSampleSeedTest extends TestCase
 
     private string $directory;
 
-    private ?Process $entrypoint = null;
+    private Process $entrypoint;
 
     public function testTheDemoBuildsTheContainerAgainBeforeAndAfterTheSeed(): void
     {
@@ -51,7 +51,7 @@ final class EntrypointSampleSeedTest extends TestCase
     {
         $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml']);
         $this->waitForTheServer();
-        $this->entrypoint?->stop(15);
+        $this->entrypoint->stop(15);
         new Filesystem()->remove($this->callsFile());
 
         $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml']);
@@ -66,14 +66,14 @@ final class EntrypointSampleSeedTest extends TestCase
 
         $this->waitForTheServer();
 
-        self::assertStringContainsString('could not print the provider notes', (string) $this->entrypoint?->getErrorOutput());
+        self::assertStringContainsString('could not print the provider notes', $this->entrypoint->getErrorOutput());
     }
 
     public function testFailedProviderNotesArePrintedAgainAtTheNextStart(): void
     {
         $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'TIERS_STATUS' => '1']);
         $this->waitForTheServer();
-        $this->entrypoint?->stop(15);
+        $this->entrypoint->stop(15);
         new Filesystem()->remove($this->callsFile());
 
         $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml']);
@@ -126,10 +126,10 @@ final class EntrypointSampleSeedTest extends TestCase
         $this->givenTheDataFileRouterLine('  router_url: https://router.example.test');
         $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'HF_TOKEN' => 'hf-test-value']);
 
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
 
-        self::assertNotSame(0, $this->entrypoint?->getExitCode());
-        self::assertStringContainsString('names no router_url', (string) $this->entrypoint?->getErrorOutput());
+        self::assertNotSame(0, $this->entrypoint->getExitCode());
+        self::assertStringContainsString('names no router_url', $this->entrypoint->getErrorOutput());
         self::assertStringNotContainsString('intakt:sample:seed', $this->calls());
     }
 
@@ -138,10 +138,10 @@ final class EntrypointSampleSeedTest extends TestCase
         $this->givenTheDataFileRouterLine("router_url: 'https://router.example.test'");
         $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'HF_TOKEN' => 'hf-test-value']);
 
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
 
-        self::assertNotSame(0, $this->entrypoint?->getExitCode());
-        self::assertStringContainsString('names no router_url', (string) $this->entrypoint?->getErrorOutput());
+        self::assertNotSame(0, $this->entrypoint->getExitCode());
+        self::assertStringContainsString('names no router_url', $this->entrypoint->getErrorOutput());
         self::assertStringNotContainsString('intakt:sample:seed', $this->calls());
     }
 
@@ -150,10 +150,10 @@ final class EntrypointSampleSeedTest extends TestCase
         new Filesystem()->remove($this->dataFile());
         $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'HF_TOKEN' => 'hf-test-value']);
 
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
 
-        self::assertNotSame(0, $this->entrypoint?->getExitCode());
-        self::assertStringContainsString('names no router_url', (string) $this->entrypoint?->getErrorOutput());
+        self::assertNotSame(0, $this->entrypoint->getExitCode());
+        self::assertStringContainsString('names no router_url', $this->entrypoint->getErrorOutput());
         self::assertStringNotContainsString('intakt:sample:seed', $this->calls());
     }
 
@@ -199,10 +199,10 @@ final class EntrypointSampleSeedTest extends TestCase
         new Filesystem()->mkdir($this->directory.'/mcp-owner-token');
         $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml']);
 
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
 
-        self::assertNotSame(0, $this->entrypoint?->getExitCode());
-        self::assertStringContainsString('could not make or read the MCP owner token', (string) $this->entrypoint?->getErrorOutput());
+        self::assertNotSame(0, $this->entrypoint->getExitCode());
+        self::assertStringContainsString('could not make or read the MCP owner token', $this->entrypoint->getErrorOutput());
         self::assertStringNotContainsString('intakt:sample:seed', $this->calls());
     }
 
@@ -210,10 +210,10 @@ final class EntrypointSampleSeedTest extends TestCase
     {
         $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/missing/intakt.yaml', 'MCP_OWNER_KEPT_FILE' => $this->directory.'/missing/mcp-owner-token']);
 
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
 
-        self::assertNotSame(0, $this->entrypoint?->getExitCode());
-        self::assertStringContainsString('could not make or read the MCP owner token', (string) $this->entrypoint?->getErrorOutput());
+        self::assertNotSame(0, $this->entrypoint->getExitCode());
+        self::assertStringContainsString('could not make or read the MCP owner token', $this->entrypoint->getErrorOutput());
         self::assertStringNotContainsString('intakt:sample:seed', $this->calls());
     }
 
@@ -342,10 +342,10 @@ final class EntrypointSampleSeedTest extends TestCase
         array_map(static fn (string $marker) => new Filesystem()->dumpFile($marker, 'kept'), $markers);
         $this->startEntrypoint(['APP_CACHE_DIR' => $cache, 'APP_BUILD_DIR' => $this->directory.'/build']);
 
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
 
-        self::assertNotSame(0, $this->entrypoint?->getExitCode());
-        self::assertStringContainsString('APP_CACHE_DIR', (string) $this->entrypoint?->getErrorOutput());
+        self::assertNotSame(0, $this->entrypoint->getExitCode());
+        self::assertStringContainsString('APP_CACHE_DIR', $this->entrypoint->getErrorOutput());
         self::assertSame([true, true, true], array_map(is_file(...), $markers), 'a folder was removed although the start was refused');
         self::assertStringNotContainsString('cache:warmup', $this->calls());
         self::assertStringNotContainsString('frankenphp run', $this->calls());
@@ -358,10 +358,10 @@ final class EntrypointSampleSeedTest extends TestCase
         array_map(static fn (string $marker) => new Filesystem()->dumpFile($marker, 'kept'), $markers);
         $this->startEntrypoint(['APP_BUILD_DIR' => $build]);
 
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
 
-        self::assertNotSame(0, $this->entrypoint?->getExitCode());
-        self::assertStringContainsString('APP_BUILD_DIR', (string) $this->entrypoint?->getErrorOutput());
+        self::assertNotSame(0, $this->entrypoint->getExitCode());
+        self::assertStringContainsString('APP_BUILD_DIR', $this->entrypoint->getErrorOutput());
         self::assertSame([true, true], array_map(is_file(...), $markers), 'a folder was removed although the start was refused');
         self::assertStringNotContainsString('cache:warmup', $this->calls());
     }
@@ -373,10 +373,10 @@ final class EntrypointSampleSeedTest extends TestCase
         array_map(static fn (string $marker) => new Filesystem()->dumpFile($marker, 'kept'), $markers);
         $this->startEntrypoint(['APP_BUILD_DIR' => $this->directory.'/build']);
 
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
 
-        self::assertNotSame(0, $this->entrypoint?->getExitCode());
-        self::assertStringContainsString('APP_CACHE_DIR holds a control character', (string) $this->entrypoint?->getErrorOutput());
+        self::assertNotSame(0, $this->entrypoint->getExitCode());
+        self::assertStringContainsString('APP_CACHE_DIR holds a control character', $this->entrypoint->getErrorOutput());
         self::assertSame([true, true, true], array_map(is_file(...), $markers), 'a folder was removed although the start was refused');
         self::assertStringNotContainsString('cache:warmup', $this->calls());
         self::assertStringNotContainsString('frankenphp run', $this->calls());
@@ -389,10 +389,10 @@ final class EntrypointSampleSeedTest extends TestCase
         array_map(static fn (string $marker) => new Filesystem()->dumpFile($marker, 'kept'), $markers);
         $this->startEntrypoint(['APP_BUILD_DIR' => $build]);
 
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
 
-        self::assertNotSame(0, $this->entrypoint?->getExitCode());
-        self::assertStringContainsString('APP_BUILD_DIR holds a control character', (string) $this->entrypoint?->getErrorOutput());
+        self::assertNotSame(0, $this->entrypoint->getExitCode());
+        self::assertStringContainsString('APP_BUILD_DIR holds a control character', $this->entrypoint->getErrorOutput());
         self::assertSame([true, true], array_map(is_file(...), $markers), 'a folder was removed although the start was refused');
         self::assertStringNotContainsString('cache:warmup', $this->calls());
     }
@@ -402,10 +402,10 @@ final class EntrypointSampleSeedTest extends TestCase
         new Filesystem()->dumpFile($this->directory.'/var/cache/test/old', 'kept');
         $this->startEntrypoint(['APP_ENV' => "test\nstaging"]);
 
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
 
-        self::assertNotSame(0, $this->entrypoint?->getExitCode());
-        self::assertStringContainsString('APP_ENV', (string) $this->entrypoint?->getErrorOutput());
+        self::assertNotSame(0, $this->entrypoint->getExitCode());
+        self::assertStringContainsString('APP_ENV', $this->entrypoint->getErrorOutput());
         self::assertFileExists($this->directory.'/var/cache/test/old');
         self::assertStringNotContainsString('cache:warmup', $this->calls());
     }
@@ -420,9 +420,9 @@ final class EntrypointSampleSeedTest extends TestCase
         new Filesystem()->chmod($reading.'/php', 0755);
         $this->startEntrypoint(['PATH' => $reading.':'.$this->stubPrograms().':'.getenv('PATH'), 'PRINTED' => $printed]);
 
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
 
-        self::assertNotSame(0, $this->entrypoint?->getExitCode());
+        self::assertNotSame(0, $this->entrypoint->getExitCode());
         self::assertSame([true, true], array_map(is_file(...), $markers), 'a folder was removed although the start was refused');
         self::assertStringNotContainsString('cache:warmup', $this->calls());
         self::assertStringNotContainsString('frankenphp run', $this->calls());
@@ -444,9 +444,9 @@ final class EntrypointSampleSeedTest extends TestCase
         $this->givenTheDotenvFileOfTheEnvironment('APP_BUILD_DIR="never closed');
         $this->startEntrypoint(['INTAKT_CONFIG' => $this->directory.'/intakt.yaml']);
 
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
 
-        self::assertNotSame(0, $this->entrypoint?->getExitCode());
+        self::assertNotSame(0, $this->entrypoint->getExitCode());
         self::assertStringNotContainsString('cache:warmup', $this->calls());
         self::assertStringNotContainsString('frankenphp run', $this->calls());
     }
@@ -479,9 +479,9 @@ final class EntrypointSampleSeedTest extends TestCase
     {
         $this->startEntrypoint(['INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'WARMUP_STATUS' => '1']);
 
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
 
-        self::assertSame(1, $this->entrypoint?->getExitCode());
+        self::assertSame(1, $this->entrypoint->getExitCode());
         self::assertStringNotContainsString('frankenphp run', $this->calls());
         self::assertStringNotContainsString('messenger:consume', $this->calls());
     }
@@ -520,9 +520,9 @@ final class EntrypointSampleSeedTest extends TestCase
     {
         $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'INTAKT_COMPOSE_SERVICE' => 'intakt', 'CREATE_STATUS' => '1']);
 
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
 
-        self::assertSame(1, $this->entrypoint?->getExitCode());
+        self::assertSame(1, $this->entrypoint->getExitCode());
         self::assertStringNotContainsString('frankenphp run', $this->calls());
     }
 
@@ -531,10 +531,10 @@ final class EntrypointSampleSeedTest extends TestCase
     {
         $this->startEntrypoint(['CADDY_ADMIN' => $listener]);
 
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
 
-        self::assertNotSame(0, $this->entrypoint?->getExitCode());
-        self::assertStringContainsString('CADDY_ADMIN must be a port on localhost, 127.0.0.1 or [::1]', (string) $this->entrypoint?->getErrorOutput());
+        self::assertNotSame(0, $this->entrypoint->getExitCode());
+        self::assertStringContainsString('CADDY_ADMIN must be a port on localhost, 127.0.0.1 or [::1]', $this->entrypoint->getErrorOutput());
         self::assertSame('', $this->calls());
     }
 
@@ -555,11 +555,11 @@ final class EntrypointSampleSeedTest extends TestCase
     {
         $this->startEntrypoint(['CADDY_ADMIN' => 'http://user:example-canary@localhost:2999']);
 
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
 
-        self::assertNotSame(0, $this->entrypoint?->getExitCode());
-        self::assertStringContainsString('CADDY_ADMIN must be a port on localhost, 127.0.0.1 or [::1] (for example localhost:2019)', (string) $this->entrypoint?->getErrorOutput());
-        self::assertStringNotContainsString('example-canary', $this->entrypoint?->getErrorOutput().$this->entrypoint?->getOutput());
+        self::assertNotSame(0, $this->entrypoint->getExitCode());
+        self::assertStringContainsString('CADDY_ADMIN must be a port on localhost, 127.0.0.1 or [::1] (for example localhost:2019)', $this->entrypoint->getErrorOutput());
+        self::assertStringNotContainsString('example-canary', $this->entrypoint->getErrorOutput().$this->entrypoint->getOutput());
     }
 
     #[DataProvider('adminListenersOnLoopback')]
@@ -587,9 +587,9 @@ final class EntrypointSampleSeedTest extends TestCase
     {
         $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'SEED_STATUS' => '1']);
 
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
 
-        self::assertSame(1, $this->entrypoint?->getExitCode());
+        self::assertSame(1, $this->entrypoint->getExitCode());
         self::assertStringNotContainsString('frankenphp run', $this->calls());
     }
 
@@ -613,7 +613,7 @@ final class EntrypointSampleSeedTest extends TestCase
         $this->waitForTheAddress('http://localhost:8080');
 
         self::assertStringContainsString('curl --fail --silent --max-time 2 --output /dev/null -H Host: localhost:8080 http://localhost:7781/', $this->calls());
-        self::assertStringEndsWith('http://localhost:8080', trim((string) $this->entrypoint?->getOutput()));
+        self::assertStringEndsWith('http://localhost:8080', trim($this->entrypoint->getOutput()));
     }
 
     public function testTheDemoStartPrintsTheDashboardAddressAndNotTheReviewCommand(): void
@@ -623,7 +623,7 @@ final class EntrypointSampleSeedTest extends TestCase
 
         $this->waitForMorePolls();
 
-        self::assertStringContainsString('http://localhost:7781', (string) $this->entrypoint?->getOutput());
+        self::assertStringContainsString('http://localhost:7781', $this->entrypoint->getOutput());
         self::assertStringNotContainsString('intakt:sample:show', $this->calls());
     }
 
@@ -634,7 +634,7 @@ final class EntrypointSampleSeedTest extends TestCase
 
         $this->waitForMorePolls();
 
-        $output = trim((string) $this->entrypoint?->getOutput());
+        $output = trim($this->entrypoint->getOutput());
         self::assertStringContainsString('the server started', $output);
         self::assertStringEndsWith('http://localhost:7781', $output);
     }
@@ -647,7 +647,7 @@ final class EntrypointSampleSeedTest extends TestCase
 
         $this->waitForMorePolls();
 
-        self::assertSame(1, substr_count((string) $this->entrypoint?->getOutput(), 'http://localhost:7781'));
+        self::assertSame(1, substr_count($this->entrypoint->getOutput(), 'http://localhost:7781'));
         self::assertSame($asked, substr_count($this->calls(), "\ncurl "));
     }
 
@@ -659,7 +659,7 @@ final class EntrypointSampleSeedTest extends TestCase
 
         $seconds = $this->secondsToStop();
 
-        self::assertSame(0, $this->entrypoint?->getExitCode(), (string) $this->entrypoint?->getErrorOutput());
+        self::assertSame(0, $this->entrypoint->getExitCode(), $this->entrypoint->getErrorOutput());
         self::assertStringNotContainsString('the slow curl ended', $this->calls(), 'the stop waited for the health check');
         self::assertLessThan(self::STOP_TIMEOUT_SECONDS, $seconds);
     }
@@ -673,7 +673,7 @@ final class EntrypointSampleSeedTest extends TestCase
 
         $seconds = $this->secondsToStop();
 
-        self::assertSame(0, $this->entrypoint?->getExitCode(), (string) $this->entrypoint?->getErrorOutput());
+        self::assertSame(0, $this->entrypoint->getExitCode(), $this->entrypoint->getErrorOutput());
         self::assertLessThan(self::STOP_TIMEOUT_SECONDS, $seconds);
     }
 
@@ -704,13 +704,13 @@ final class EntrypointSampleSeedTest extends TestCase
         $this->waitForMorePolls();
 
         self::assertStringNotContainsString('curl ', $this->calls());
-        self::assertStringNotContainsString('http://localhost:7781', (string) $this->entrypoint?->getOutput());
+        self::assertStringNotContainsString('http://localhost:7781', $this->entrypoint->getOutput());
     }
 
     public function testTheSampleIsMarkedReadyOnlyAfterTheSeed(): void
     {
         $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'SEED_STATUS' => '1']);
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
         self::assertFileDoesNotExist($this->directory.'/var/sample-ready');
 
         $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml']);
@@ -724,7 +724,7 @@ final class EntrypointSampleSeedTest extends TestCase
         new Filesystem()->dumpFile($this->directory.'/var/sample-ready', '');
         $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'SEED_STATUS' => '1']);
 
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
 
         self::assertFileDoesNotExist($this->directory.'/var/sample-ready');
     }
@@ -741,7 +741,7 @@ final class EntrypointSampleSeedTest extends TestCase
         self::assertNotSame($app, $mercure);
         self::assertSame($app.' '.$mercure, trim(new Filesystem()->readFile($this->directory.'/secrets')));
         self::assertSame(0600, fileperms($this->directory.'/app-secret') & 0777);
-        self::assertStringNotContainsString($app, $this->entrypoint?->getOutput().$this->entrypoint?->getErrorOutput());
+        self::assertStringNotContainsString($app, $this->entrypoint->getOutput().$this->entrypoint->getErrorOutput());
     }
 
     public function testARestartOnTheSameDataVolumeReusesTheMadeSecrets(): void
@@ -749,7 +749,7 @@ final class EntrypointSampleSeedTest extends TestCase
         $environment = ['APP_SECRET' => '', 'MERCURE_JWT_SECRET' => '', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'SECRETS_SEEN' => $this->directory.'/secrets'];
         $this->startEntrypoint($environment);
         $this->waitForTheServer();
-        $this->entrypoint?->stop(15);
+        $this->entrypoint->stop(15);
         $first = trim(new Filesystem()->readFile($this->directory.'/secrets'));
         new Filesystem()->remove($this->callsFile());
 
@@ -773,20 +773,20 @@ final class EntrypointSampleSeedTest extends TestCase
     {
         $this->startEntrypoint(['APP_SECRET' => '']);
 
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
 
-        self::assertNotSame(0, $this->entrypoint?->getExitCode());
-        self::assertStringContainsString('set APP_SECRET, or set INTAKT_CONFIG', (string) $this->entrypoint?->getErrorOutput());
+        self::assertNotSame(0, $this->entrypoint->getExitCode());
+        self::assertStringContainsString('set APP_SECRET, or set INTAKT_CONFIG', $this->entrypoint->getErrorOutput());
     }
 
     public function testAnEmptySecretThatCannotBeStoredStopsTheStart(): void
     {
         $this->startEntrypoint(['APP_SECRET' => '', 'INTAKT_CONFIG' => $this->directory.'/missing/intakt.yaml']);
 
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
 
-        self::assertNotSame(0, $this->entrypoint?->getExitCode());
-        self::assertStringContainsString('could not make or read APP_SECRET', (string) $this->entrypoint?->getErrorOutput());
+        self::assertNotSame(0, $this->entrypoint->getExitCode());
+        self::assertStringContainsString('could not make or read APP_SECRET', $this->entrypoint->getErrorOutput());
     }
 
     public function testTwoFirstStartsAtOnceShareOneMadeSecret(): void
@@ -810,10 +810,10 @@ final class EntrypointSampleSeedTest extends TestCase
     {
         $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample']);
 
-        $this->entrypoint?->wait();
+        $this->entrypoint->wait();
 
-        self::assertNotSame(0, $this->entrypoint?->getExitCode());
-        self::assertStringContainsString('INTAKT_CONFIG', (string) $this->entrypoint?->getErrorOutput());
+        self::assertNotSame(0, $this->entrypoint->getExitCode());
+        self::assertStringContainsString('INTAKT_CONFIG', $this->entrypoint->getErrorOutput());
         self::assertStringNotContainsString('intakt:sample:seed', $this->calls());
     }
 
@@ -828,7 +828,10 @@ final class EntrypointSampleSeedTest extends TestCase
 
     protected function tearDown(): void
     {
-        $this->entrypoint?->stop(15);
+        if (isset($this->entrypoint)) {
+            $this->entrypoint->stop(15);
+        }
+
         new Filesystem()->remove($this->directory);
     }
 
@@ -971,11 +974,11 @@ final class EntrypointSampleSeedTest extends TestCase
     {
         $deadline = hrtime(true) + self::SECONDS_TO_WAIT * 1_000_000_000;
 
-        while (hrtime(true) < $deadline && !str_contains((string) $this->entrypoint?->getOutput(), $address)) {
+        while (hrtime(true) < $deadline && !str_contains($this->entrypoint->getOutput(), $address)) {
             usleep(50_000);
         }
 
-        self::assertStringContainsString($address, (string) $this->entrypoint?->getOutput(), (string) $this->entrypoint?->getErrorOutput());
+        self::assertStringContainsString($address, $this->entrypoint->getOutput(), $this->entrypoint->getErrorOutput());
     }
 
     private function waitForTheCall(string $call): void
@@ -986,7 +989,7 @@ final class EntrypointSampleSeedTest extends TestCase
             usleep(50_000);
         }
 
-        self::assertStringContainsString($call, $this->calls(), (string) $this->entrypoint?->getErrorOutput());
+        self::assertStringContainsString($call, $this->calls(), $this->entrypoint->getErrorOutput());
     }
 
     // Two and a half polls of the entrypoint's one-second loop, so a step it repeats or prints later would have run.
@@ -1005,15 +1008,15 @@ final class EntrypointSampleSeedTest extends TestCase
             usleep(50_000);
         }
 
-        self::assertSame($consumers, substr_count($this->calls(), 'a consumer ignores the stop'), (string) $this->entrypoint?->getErrorOutput());
+        self::assertSame($consumers, substr_count($this->calls(), 'a consumer ignores the stop'), $this->entrypoint->getErrorOutput());
     }
 
     // The signal reaches only the entrypoint, as a container stop does, so its children end only when its trap runs.
     private function secondsToStop(): float
     {
         $sent = hrtime(true);
-        $this->entrypoint?->signal(self::TERMINATE);
-        $this->entrypoint?->wait();
+        $this->entrypoint->signal(self::TERMINATE);
+        $this->entrypoint->wait();
 
         return (hrtime(true) - $sent) / 1_000_000_000;
     }
@@ -1026,7 +1029,7 @@ final class EntrypointSampleSeedTest extends TestCase
             usleep(50_000);
         }
 
-        self::assertStringContainsString('frankenphp run', $this->calls(), (string) $this->entrypoint?->getErrorOutput());
+        self::assertStringContainsString('frankenphp run', $this->calls(), $this->entrypoint->getErrorOutput());
     }
 
     private function seen(): string
