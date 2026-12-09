@@ -43,7 +43,7 @@ final readonly class AdmitHeads
         return new HeadDecision($change, $admission, HeadAdmission::Pending === $admission ? $this->readAgainAt() : null);
     }
 
-    private function readAgainAt(): DateTimeImmutable
+    public function readAgainAt(): DateTimeImmutable
     {
         return $this->clock->now()->modify('+'.self::READ_AGAIN_AFTER_SECONDS.' seconds');
     }

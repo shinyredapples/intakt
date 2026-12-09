@@ -28,6 +28,9 @@ final class RecordedChecks implements HeadChecks
     public ?DateTimeImmutable $pausedUntil = null;
     // Null pauses every head; a hash pauses that head only, so one tick can hold a paused head beside a readable one.
     public ?string $pausedHead = null;
+    // Played before the recordings, one per read in order, so a test can force two reads of one head in one tick to differ.
+    /** @var list<string> */
+    public array $nextReads = [];
 
     /**
      * @param array<string, string> $recordings
@@ -44,7 +47,7 @@ final class RecordedChecks implements HeadChecks
         }
 
         $this->asked[] = $head->hash;
-        $recorded = $this->read($this->recordings[$head->hash] ?? '');
+        $recorded = $this->read(array_shift($this->nextReads) ?? $this->recordings[$head->hash] ?? '');
         $runs = [];
 
         foreach (['workflow_runs', 'check_suites'] as $kind) {

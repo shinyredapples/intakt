@@ -29,4 +29,10 @@ final readonly class HeadDecisions
 
         return $this->admission->order(array_values(array_filter($decisions)));
     }
+
+    // After the same interval as a pending head, because the lane admitted it while its CI ran.
+    public function readAgain(HeadDecision $decision): HeadDecision
+    {
+        return $decision->waitingUntil($this->admit->readAgainAt());
+    }
 }

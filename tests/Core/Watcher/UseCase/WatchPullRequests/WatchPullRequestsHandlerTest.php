@@ -330,6 +330,27 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame(0, $this->entities->getRepository(PendingHead::class)->count([]));
     }
 
+    // Forced order, because the race needs a rerun to start between the watcher's green read and the lane's read, which then admits the head by age.
+    public function testAHeadTheLaneAdmitsByAgeAfterTheWatcherReadItGreenKeepsItsCiReadAndLosesItsApprovalsWhenItTurnsRed(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->clock->sleep(30 * 60);
+        $this->checks->nextReads = ['pending-then-green', 'pending'];
+        $this->tick();
+        self::assertCount(1, $this->commands->started, 'The lane admitted the head by age.');
+        self::assertSame([], $this->checks->nextReads, 'The watcher and the lane each read the head once.');
+        $this->checks->nextReads = ['pending-then-red'];
+        $this->clock->sleep(61);
+
+        $this->tick();
+
+        self::assertSame([], $this->checks->nextReads, 'The watcher read the head again with an unchanged listing.');
+        self::assertSame(['round-1'], $this->commands->markedStale);
+        self::assertTrue($this->storedStale(self::PENDING));
+        self::assertSame(0, $this->entities->getRepository(PendingHead::class)->count([]));
+    }
+
     public function testAGreenHeadStartsNoRoundWhileTheLaneLockIsHeldAndStartsItOnTheNextTick(): void
     {
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));

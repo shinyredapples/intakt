@@ -24,6 +24,12 @@ final readonly class HeadDecision
         return clone ($this, ['admission' => HeadAdmission::FailedBoot, 'failedBoot' => $boot]);
     }
 
+    // A green head the review lane admitted by age, because the lane's later read found CI running again, so the watcher reads it again like a pending head.
+    public function waitingUntil(DateTimeImmutable $readAgainAt): self
+    {
+        return clone ($this, ['readAgainAt' => $readAgainAt]);
+    }
+
     public function startsRound(): bool
     {
         return HeadAdmission::Green === $this->admission;

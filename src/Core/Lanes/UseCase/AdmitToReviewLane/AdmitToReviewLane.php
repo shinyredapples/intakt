@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Lanes\UseCase\AdmitToReviewLane;
 
 use DateTimeImmutable;
+use Intakt\Core\Lanes\Contract\AdmittedBy;
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
@@ -50,18 +51,42 @@ final readonly class AdmitToReviewLane implements ReviewLaneAdmission
         return $this->admit($this->heads->due($this->clock->now()), $freeSlots);
     }
 
-    // Only the queued entries that hold exactly a candidate's head, so a head the watcher does not hold under its change lock is never looked at or chosen in its tick.
     public function admitAmong(string $project, array $candidates): array
     {
-        $due = array_values(array_filter(
-            $this->heads->due($this->clock->now()),
-            static fn (ReviewLaneHead $queued): bool => $queued->project === $project && array_any($candidates, static fn (OpenChange $open): bool => $open->id->value === $queued->change && $open->head->equals($queued->commitId())),
-        ));
+        $due = $this->dueAmong($project, $candidates);
 
-        return array_map(
-            fn (AdmittedHead $admitted): AdmittedReviewHead => new AdmittedReviewHead($project, new ChangeId($admitted->head->change), $admitted->head->commitId(), fn (): bool => $this->heads->takeAdmitted($admitted)),
-            $this->admit($due, count($due)),
-        );
+        return $this->admissionsOf($project, $this->admit($due, count($due)));
+    }
+
+    // Only the queued entries that hold exactly a candidate's head, so a head the watcher does not hold under its change lock is never looked at or chosen in its tick.
+    /**
+     * @param list<OpenChange> $candidates
+     *
+     * @return list<ReviewLaneHead>
+     */
+    private function dueAmong(string $project, array $candidates): array
+    {
+        $holdsACandidate = static fn (ReviewLaneHead $queued): bool => $queued->project === $project
+            && array_any($candidates, static fn (OpenChange $open): bool => $open->id->value === $queued->change && $open->head->equals($queued->commitId()));
+
+        return array_values(array_filter($this->heads->due($this->clock->now()), $holdsACandidate));
+    }
+
+    /**
+     * @param list<AdmittedHead> $admitted
+     *
+     * @return list<AdmittedReviewHead>
+     */
+    private function admissionsOf(string $project, array $admitted): array
+    {
+        return array_map(fn (AdmittedHead $head): AdmittedReviewHead => $this->admissionOf($project, $head), $admitted);
+    }
+
+    private function admissionOf(string $project, AdmittedHead $admitted): AdmittedReviewHead
+    {
+        $take = fn (): bool => $this->heads->takeAdmitted($admitted);
+
+        return new AdmittedReviewHead($project, new ChangeId($admitted->head->change), $admitted->head->commitId(), HeadLook::Pending === $admitted->look ? AdmittedBy::Age : AdmittedBy::FinishedCi, $take);
     }
 
     /**

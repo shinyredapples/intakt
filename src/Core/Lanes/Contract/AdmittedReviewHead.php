@@ -20,6 +20,7 @@ final readonly class AdmittedReviewHead
         public string $project,
         public ChangeId $change,
         public CommitId $head,
+        public AdmittedBy $by,
         private Closure $take,
     ) {
     }
@@ -27,6 +28,11 @@ final readonly class AdmittedReviewHead
     public function admits(string $project, OpenChange $open): bool
     {
         return $this->project === $project && $this->change->value === $open->id->value && $this->head->equals($open->head);
+    }
+
+    public function byAge(): bool
+    {
+        return AdmittedBy::Age === $this->by;
     }
 
     // Must run inside the round start's open transaction, because the head leaves the queue only with its round; false when a push, a hand-over, a newer look or a later turn overtook the admission, and then no round may start.

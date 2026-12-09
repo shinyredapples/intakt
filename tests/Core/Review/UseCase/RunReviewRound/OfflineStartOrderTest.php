@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartRefused;
 use Intakt\Core\Budget\Domain\BudgetGuard;
+use Intakt\Core\Lanes\Contract\AdmittedBy;
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Review\Contract\ChangeSource;
@@ -139,7 +140,7 @@ final class OfflineStartOrderTest extends KernelTestCase
     private function watcherLooks(): void
     {
         $change = RecordedForge::change('7', 'b', '2026-10-30T11:00:00Z');
-        $admitted = new AdmittedReviewHead('alpha', $change->id, $change->head, static fn (): bool => true);
+        $admitted = new AdmittedReviewHead('alpha', $change->id, $change->head, AdmittedBy::FinishedCi, static fn (): bool => true);
         $this->starts->startFor(new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.'), new HeadDecision($change, HeadAdmission::Green), $admitted);
     }
 }
