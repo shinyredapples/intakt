@@ -681,7 +681,7 @@ final class DoctrineOwnerNoticesTest extends KernelTestCase
             }
         };
         $connection = DriverManager::getConnection($this->entities->getConnection()->getParams(), new Configuration()->setMiddlewares([new Middleware($hook)]));
-        $reader = new DoctrineOwnerNotices(new EntityManager($connection, $this->entities->getConfiguration()));
+        $reader = new DoctrineOwnerNotices(new EntityManager($connection, $this->entities->getConfiguration()), new MockClock('2026-11-02 20:00:00 UTC'));
 
         $first = $reader->waitingAndEndedOnTheDayOf(new DateTimeImmutable('2026-11-02T20:00:00+00:00'));
         $second = $reader->waitingAndEndedOnTheDayOf(new DateTimeImmutable('2026-11-02T20:00:00+00:00'));
@@ -892,6 +892,6 @@ final class DoctrineOwnerNoticesTest extends KernelTestCase
 
     private function notices(): DoctrineOwnerNotices
     {
-        return new DoctrineOwnerNotices($this->entities);
+        return new DoctrineOwnerNotices($this->entities, new MockClock('2026-11-02 20:00:00 UTC'));
     }
 }

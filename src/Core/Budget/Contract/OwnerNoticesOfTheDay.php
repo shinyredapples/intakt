@@ -7,7 +7,7 @@ namespace Intakt\Core\Budget\Contract;
 final readonly class OwnerNoticesOfTheDay
 {
     /**
-     * @param list<OutageNotice>      $waitingOldestFirst
+     * @param list<OutageNotice|DrainNotice> $waitingOldestFirst
      * @param list<EndedOutageNotice> $endedNewestFirst
      */
     public function __construct(
