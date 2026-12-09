@@ -78,13 +78,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
         if (!is_object($shape) || !is_array($shape->{$key} ?? null)) {
             return false;
         }
-        foreach ($shape->{$key} as $entry) {
-            if (is_object($entry) && property_exists($entry, 'pull_requests') && !is_array($entry->pull_requests)) {
-                return false;
-            }
-        }
-
-        return true;
+        return array_all($shape->{$key}, fn($entry) => !(is_object($entry) && property_exists($entry, 'pull_requests') && !is_array($entry->pull_requests)));
     }
 
     /**
