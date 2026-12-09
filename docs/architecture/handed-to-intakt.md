@@ -68,7 +68,7 @@ The message is routed to the `async` transport (`config/packages/messenger.yaml`
 
 That lookup takes the change in its canonical form, `Contract\ChangeAddress::canonical()`, under which every round of a pull request is stored and numbered in one sequence whatever letter case the forge lists. Of its decided rounds at that head it takes the highest round number, never the newest id, so it is the round `ReviewRounds::judgedAfter()` does not drop as superseded even when the clock went back between two rounds.
 
-Only when no round of that sequence decided the head is a round an older install left under another spelling, which migration `Version20261122100000` kept apart, looked up. It is looked up among the decided rounds stored under another address whose `ChangeAddress::canonical()` is the listed change's (so an alias with a suffix is found and a local branch differing only in letter case is not), the highest number deciding and never an id.
+Only when no round of that sequence decided the head is a round an older install left under another spelling, which migration `Version20261122100000` kept apart, looked up among the decided rounds stored under another address whose `ChangeAddress::canonical()` is the listed change's (so an alias with a suffix is found and a local branch differing only in letter case is not), the highest number deciding and never an id.
 
 `judgedAfter()` treats such an old-spelling round as superseded by any decided round of the canonical sequence at the same head, so a verdict queued from the old round is not published over a canonical one (`HandedOverRoundLookupTest`).
 
@@ -84,7 +84,7 @@ Tests: `PublishVerdictTest` (group `persistence`: a handed-over pull request in 
 
 It also covers a head decided before the hand-over published once recognized, an unchanged head handed over before publications were queued published on the next tick, the lookup left to a worker, no round, only the round of the listed head also when another spelling numbers its rounds higher, a listed head not yet decided, a protected file name holding a secret, and a retry whose protected paths changed.
 
-`GitHubForgeVerdictDeliveriesTest` (the parts with their markers, a retry posting only the missing part, a retry whose ask changed, a secret in an ask, one written with entities, entities without a secret), `GitHubForgeWithoutAppTest`, `HandedOverChangesTest` and `ProtectedHeadsOfMirrorsTest`.
+Tests also: `GitHubForgeVerdictDeliveriesTest` (the parts with their markers, a retry posting only the missing part, a retry whose ask changed, a secret in an ask, one written with entities, entities without a secret), `GitHubForgeWithoutAppTest`, `HandedOverChangesTest` and `ProtectedHeadsOfMirrorsTest`.
 
 `ChangesHandedToIntaktTest`: one `PublishHandedOverChange` per recognized pull request, none for one not handed over, one for a pull request handed over before publications were queued, none when its queued line is in another letter case or the hand-over is of another project.
 
