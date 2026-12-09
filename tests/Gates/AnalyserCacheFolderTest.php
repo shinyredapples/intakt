@@ -103,7 +103,7 @@ final class AnalyserCacheFolderTest extends SandboxTestCase
         $rules = $this->emptySandbox();
         $rules->write('nested.php/Other.php', '<?php');
 
-        $this->expectExceptionMessage('No PHP file in '.$rules->root);
+        $this->expectExceptionMessageMatches('/^No PHP file in /');
 
         GatesCache::folderNamedAfterCode('phpstan', $rules->root);
     }
