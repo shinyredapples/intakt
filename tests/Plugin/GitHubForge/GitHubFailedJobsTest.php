@@ -232,6 +232,37 @@ final class GitHubFailedJobsTest extends TestCase
         $this->countOfPullRequestSeven();
     }
 
+    public function testAFailedRunWhoseLatestAttemptListsNoJobsYetFailsTheRead(): void
+    {
+        $this->answers = ['runs' => $this->fixture('runs_other_pull_request_newer.json'), 'jobs/511' => '{"total_count":0,"jobs":[]}'];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed no jobs for the failed run 511.'));
+        $this->countOfPullRequestSeven();
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function objectShapedPullRequests(): iterable
+    {
+        yield 'an object keyed by zero' => ['{"0":{"number":7}}'];
+        yield 'an empty object' => ['{}'];
+    }
+
+    #[DataProvider('objectShapedPullRequests')]
+    public function testPullRequestsThatAreAJsonObjectFailTheReadEvenWhenTheyDecodeToAList(string $pullRequests): void
+    {
+        $runs = $this->fixture('runs_shared_success_newer.json');
+        $listing = json_decode($runs, true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($listing);
+        self::assertIsArray($listing['workflow_runs']);
+        $listing['workflow_runs'][0]['pull_requests'] = '@@MEMBERS@@';
+        $this->answers = ['runs' => str_replace('"@@MEMBERS@@"', $pullRequests, json_encode($listing, JSON_THROW_ON_ERROR))];
+
+        $this->expectException(ForgeReadFailed::class);
+        $this->countOfPullRequestSeven();
+    }
+
     /**
      * @return list<array<mixed>>
      */

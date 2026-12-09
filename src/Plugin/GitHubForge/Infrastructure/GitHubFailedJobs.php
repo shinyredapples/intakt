@@ -59,7 +59,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $read = $this->calls->read($path, $query);
         $answer = $this->decoded($read->body);
         $entries = $answer[$key] ?? null;
-        if (!is_array($entries) || !array_is_list($entries)) {
+        if (!is_array($entries) || !array_is_list($entries) || !$this->listsAreArrays($read->body, $key)) {
             throw new ForgeReadFailed(sprintf('GitHub answered without a list of "%s".', $key));
         }
 
@@ -69,6 +69,22 @@ final readonly class GitHubFailedJobs implements FailedJobs
         }
 
         return array_map(static fn (mixed $entry): array => is_array($entry) ? $entry : throw new ForgeReadFailed(sprintf('GitHub listed a "%s" entry that is not an object.', $key)), $entries);
+    }
+
+    // Associative decoding turns `{"0":{}}` and `{}` into lists, so the object form is told apart on a second decode.
+    private function listsAreArrays(string $body, string $key): bool
+    {
+        $shape = json_decode($body, false);
+        if (!is_object($shape) || !is_array($shape->{$key} ?? null)) {
+            return false;
+        }
+        foreach ($shape->{$key} as $entry) {
+            if (is_object($entry) && property_exists($entry, 'pull_requests') && !is_array($entry->pull_requests)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -122,6 +138,10 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $id = $this->positive($run, 'id');
         // Only the latest attempt, because a rerun that passed must not count the jobs its earlier attempt failed.
         $jobs = $this->listed($repository->path().'/actions/runs/'.$id.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
+        // A failed run has at least one job, so an empty latest listing means a rerun has begun and its jobs are not listed yet.
+        if ([] === $jobs) {
+            throw new ForgeReadFailed(sprintf('GitHub listed no jobs for the failed run %d.', $id));
+        }
         $attempt = $this->positive($run, 'run_attempt');
         foreach ($jobs as $job) {
             if ($id !== $this->positive($job, 'run_id')) {
