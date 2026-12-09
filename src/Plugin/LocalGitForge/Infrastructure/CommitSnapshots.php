@@ -66,22 +66,31 @@ final readonly class CommitSnapshots
         return new ProbeSandbox($snapshot, $this->homeOf($snapshot), $hidden);
     }
 
-    // A sandbox that could not start, or did not become ready within the limit, is a composer that could not run, because that is the step's fault and never the commit's.
-    public function installIn(ProbeSandbox $sandbox, int $seconds): ComposerInstall
+    // A sandbox that could not start, or did not become ready within the limit, is a composer that could not run, because that is the step's fault and never the commit's. Its standard error is kept as a tail of $keptBytes while it arrives, because an install's log can run to megabytes.
+    public function installIn(ProbeSandbox $sandbox, int $seconds, int $keptBytes): ComposerInstall
     {
-        $process = $this->processOf($sandbox->around(self::INSTALL), $sandbox->snapshot, $seconds);
-        $install = $this->finished($process);
+        $errors = new SandboxErrors($keptBytes);
+        $install = $this->finished($this->stepIn($sandbox, self::INSTALL, $seconds), $errors);
 
-        if (!ProbeSandbox::started($process)) {
+        if (!$errors->started()) {
             return new ComposerInstall(InstallEnd::CouldNotRun, $install instanceof Process
-                ? 'the probe sandbox could not start: '.ProbeSandbox::errorOutputOf($install)
+                ? 'the probe sandbox could not start: '.$errors->output()
                 : sprintf('the probe sandbox did not become ready within %d seconds.', $seconds));
         }
 
-        return $this->installEnd($install);
+        return $this->installEnd($install, $errors);
     }
 
-    // Not started yet, so the caller can hand finished() a listener for the step's output. On a limit the sandbox's first process is killed at once, which takes its PID namespace and so every process the step started down with it.
+    // With the network, because the install fetches the commit's packages; not started yet, so the caller can hand finished() the errors that read its ready line.
+    /**
+     * @param list<string> $command
+     */
+    public function stepIn(ProbeSandbox $sandbox, array $command, int $seconds): Process
+    {
+        return $this->processOf($sandbox->around($command), $sandbox->snapshot, $seconds);
+    }
+
+    // Not started yet, so the caller can hand finished() a listener for the step's output and the errors that read its ready line. On a limit the sandbox's first process is killed at once, which takes its PID namespace and so every process the step started down with it.
     /**
      * @param list<string> $command
      */
@@ -98,26 +107,15 @@ final readonly class CommitSnapshots
         return $this->finished($this->processOf($command, $snapshot, $seconds));
     }
 
-    // With a listener, standard output goes to it chunk by chunk and is not kept, so a step that writes a lot cannot fill the worker's memory or its temp folder; standard error is kept, for the ready line.
+    // With a listener, standard output goes to it chunk by chunk and is not kept, so a step that writes a lot cannot fill the worker's memory or its temp folder; with a sandbox's errors, standard error goes to them chunk by chunk and is not kept either.
     /**
      * @param (Closure(string): void)|null $onOutput
      */
-    public function finished(Process $process, ?Closure $onOutput = null): ?Process
+    public function finished(Process $process, ?SandboxErrors $errors = null, ?Closure $onOutput = null): ?Process
     {
-        $callback = null;
-
-        if ($onOutput instanceof Closure) {
-            $callback = static function (string $type, string $chunk) use ($process, $onOutput): void {
-                if (Process::OUT === $type) {
-                    $onOutput($chunk);
-                    $process->clearOutput();
-                }
-            };
-        }
-
         // A commit's own process that passes its limit is the commit's failure (null), so a commit that hangs cannot switch a check off with a crash.
         try {
-            $process->run($callback);
+            $process->run($this->listenerFor($process, $errors, $onOutput));
         } catch (ProcessTimedOutException) {
             return null;
         }
@@ -150,6 +148,22 @@ final readonly class CommitSnapshots
     }
 
     /**
+     * @param (Closure(string): void)|null $onOutput
+     */
+    private function listenerFor(Process $process, ?SandboxErrors $errors, ?Closure $onOutput): Closure
+    {
+        return static function (string $type, string $chunk) use ($process, $errors, $onOutput): void {
+            if (Process::OUT === $type && $onOutput instanceof Closure) {
+                $onOutput($chunk);
+                $process->clearOutput();
+            } elseif (Process::ERR === $type && $errors instanceof SandboxErrors) {
+                $errors->add($chunk);
+                $process->clearErrorOutput();
+            }
+        };
+    }
+
+    /**
      * @param list<string> $command
      */
     private function processOf(array $command, string $snapshot, int $seconds): Process
@@ -157,12 +171,12 @@ final readonly class CommitSnapshots
         return new Process([$this->resolved($command[0]), ...array_slice($command, 1)], $snapshot, $this->environment($this->homeOf($snapshot)), timeout: $seconds);
     }
 
-    private function installEnd(?Process $install): ComposerInstall
+    private function installEnd(?Process $install, SandboxErrors $errors): ComposerInstall
     {
         return match (true) {
             !$install instanceof Process => new ComposerInstall(InstallEnd::TimedOut, ''),
-            in_array($install->getExitCode(), self::COULD_NOT_RUN, true) => new ComposerInstall(InstallEnd::CouldNotRun, ProbeSandbox::errorOutputOf($install)),
-            !$install->isSuccessful() => new ComposerInstall(InstallEnd::Failed, ProbeSandbox::errorOutputOf($install)),
+            in_array($install->getExitCode(), self::COULD_NOT_RUN, true) => new ComposerInstall(InstallEnd::CouldNotRun, $errors->output()),
+            !$install->isSuccessful() => new ComposerInstall(InstallEnd::Failed, $errors->output()),
             default => new ComposerInstall(InstallEnd::Installed, ''),
         };
     }

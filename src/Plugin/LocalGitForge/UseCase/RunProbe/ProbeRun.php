@@ -13,6 +13,7 @@ use Intakt\Plugin\LocalGitForge\Infrastructure\CommitSnapshots;
 use Intakt\Plugin\LocalGitForge\Infrastructure\InstallEnd;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\ProbeSandbox;
+use Intakt\Plugin\LocalGitForge\Infrastructure\SandboxErrors;
 use Symfony\Component\Process\Process;
 use Throwable;
 
@@ -159,7 +160,7 @@ final readonly class ProbeRun
     // A composer that cannot run is the step's fault whatever the lock; a failed install is told apart by whose lock it used. Its error output as a tail like the probe's, because a long install log must not fill the ledger or a prompt either.
     private function installFailureIn(ProbeSandbox $sandbox, ProbeState $lockFailure): ?ProbeOutcome
     {
-        $install = $this->snapshots->installIn($sandbox, self::INSTALL_SECONDS);
+        $install = $this->snapshots->installIn($sandbox, self::INSTALL_SECONDS, self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST);
 
         return match ($install->end) {
             InstallEnd::Installed => null,
@@ -196,14 +197,15 @@ final readonly class ProbeRun
         $limit = $run->budget->limitFor($this->probeSeconds);
         $started = hrtime(true);
         $tail = '';
+        $errors = new SandboxErrors(self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST);
         $step = $this->snapshots->offlineStepIn($sandbox, [...self::OUTPUT_AND_ERRORS, PHP_BINARY, self::HARNESS[1], $run->probe->path()], $limit);
-        $process = $this->snapshots->finished($step, static function (string $chunk) use (&$tail): void {
+        $process = $this->snapshots->finished($step, $errors, static function (string $chunk) use (&$tail): void {
             $tail = substr($tail.$chunk, -(self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST));
         });
         $seconds = (hrtime(true) - $started) / 1e9;
 
         // A sandbox that never printed its ready line never started the probe, so the step is broken and the review is charged nothing.
-        if (!$process instanceof Process && !ProbeSandbox::started($step)) {
+        if (!$process instanceof Process && !$errors->started()) {
             return ProbeOutcome::pathBroken(sprintf('The probe sandbox did not become ready within %d seconds.', $limit));
         }
 
@@ -211,8 +213,8 @@ final readonly class ProbeRun
             return ProbeOutcome::timedOut(sprintf('%s passed its time limit of %d seconds.', self::HARNESS[1], $limit), $seconds);
         }
 
-        if (!ProbeSandbox::started($process)) {
-            return ProbeOutcome::pathBroken('The probe sandbox could not start: '.ProbeSandbox::errorOutputOf($process));
+        if (!$errors->started()) {
+            return ProbeOutcome::pathBroken('The probe sandbox could not start: '.$errors->output());
         }
 
         return ProbeOutcome::ran((int) $process->getExitCode(), $this->tailOf($tail), $seconds);

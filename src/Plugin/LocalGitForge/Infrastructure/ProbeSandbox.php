@@ -4,12 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\LocalGitForge\Infrastructure;
 
-use Symfony\Component\Process\Process;
-
 // Runs one step of a probe in new user, mount and PID namespaces: the folders it hides (the live repository, its Git metadata, the homes and the folder of the booting install) are covered with empty ones there, so neither the commit's Composer plugins nor its probe read a credential from them or write into the repository, and ending the step ends every process it started.
 final readonly class ProbeSandbox
 {
-    // On standard error before the step starts, so a sandbox that could not start is told apart from a step that failed.
+    // On standard error before the step starts, so a sandbox that could not start is told apart from a step that failed (read by SandboxErrors).
     public const string READY = 'intakt probe sandbox ready';
 
     // --mount-proc, because the host's /proc would hand over the folders of every process of the same user through their cwd and root links.
@@ -86,19 +84,6 @@ final readonly class ProbeSandbox
         $runtime = array_values(array_filter(self::RUNTIME_FOLDERS, static fn (string $folder): bool => is_dir($folder) && !is_link($folder)));
 
         return [...self::NAMESPACES, self::WITHOUT_NETWORK, ...$this->setUpThen([...self::WITHOUT_PROXY, ...$command], '', [...$this->hidden, ...$runtime, ...('' === $cache ? [] : [$cache])])];
-    }
-
-    public static function started(Process $process): bool
-    {
-        return str_starts_with($process->getErrorOutput(), self::READY."\n");
-    }
-
-    // Without the ready line, so a failed step reports only what the step itself wrote.
-    public static function errorOutputOf(Process $process): string
-    {
-        $errors = $process->getErrorOutput();
-
-        return trim(self::started($process) ? substr($errors, strlen(self::READY) + 1) : $errors);
     }
 
     // The shared package cache only when COMPOSER_CACHE_DIR names an existing folder by an absolute path, and then resolved: a relative path names a folder inside each project, not a cache shared with later installs, and the setup would look it up again from the export, where the commit's own folder of that name would stand in; a value that does not resolve could also be read by the setup as one of its own operands.

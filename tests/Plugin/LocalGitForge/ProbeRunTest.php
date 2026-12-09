@@ -25,6 +25,7 @@ use Intakt\Plugin\LocalGitForge\Infrastructure\InstallEnd;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
 use Intakt\Plugin\LocalGitForge\Infrastructure\ProbeSandbox;
+use Intakt\Plugin\LocalGitForge\Infrastructure\SandboxErrors;
 use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\ProbeRun;
 use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\RunProbeHandler;
 use Intakt\Tests\Core\Git\TemporaryRepository;
@@ -55,6 +56,7 @@ use Symfony\Component\Process\Process;
 #[UsesClass(ProbeOutcome::class)]
 #[UsesClass(RunProbe::class)]
 #[UsesClass(ProbeSandbox::class)]
+#[UsesClass(SandboxErrors::class)]
 final class ProbeRunTest extends TestCase
 {
     use SkipsWithoutProbeSandbox;
@@ -256,7 +258,8 @@ final class ProbeRunTest extends TestCase
 
         try {
             $sandbox = new CommitSnapshots()->sandboxOf($snapshot, []);
-            $process = new CommitSnapshots()->run($sandbox->around(['sh', '-c', 'touch "$COMPOSER_CACHE_DIR/written-by-plugin" 2>/dev/null; echo "$COMPOSER_CACHE_READ_ONLY"']), $snapshot, 30);
+            $errors = new SandboxErrors(8196);
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'touch "$COMPOSER_CACHE_DIR/written-by-plugin" 2>/dev/null; echo "$COMPOSER_CACHE_READ_ONLY"'], 30), $errors);
         } finally {
             putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
         }
@@ -265,7 +268,7 @@ final class ProbeRunTest extends TestCase
         new Filesystem()->remove([$cache, $snapshot, $snapshot.'-home']);
 
         self::assertInstanceOf(Process::class, $process);
-        self::assertTrue(ProbeSandbox::started($process));
+        self::assertTrue($errors->started());
         self::assertSame("1\n", $process->getOutput());
         self::assertFalse($written);
     }
@@ -281,7 +284,8 @@ final class ProbeRunTest extends TestCase
 
         try {
             $sandbox = new CommitSnapshots()->sandboxOf($snapshot, []);
-            $process = new CommitSnapshots()->run($sandbox->around(['sh', '-c', 'if [ -n "${COMPOSER_CACHE_DIR+set}" ]; then mkdir -p "$COMPOSER_CACHE_DIR"; echo set; else echo unset; fi']), $snapshot, 30);
+            $errors = new SandboxErrors(8196);
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'if [ -n "${COMPOSER_CACHE_DIR+set}" ]; then mkdir -p "$COMPOSER_CACHE_DIR"; echo set; else echo unset; fi'], 30), $errors);
         } finally {
             putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
         }
@@ -290,7 +294,7 @@ final class ProbeRunTest extends TestCase
         new Filesystem()->remove([$cache, $snapshot, $snapshot.'-home']);
 
         self::assertInstanceOf(Process::class, $process);
-        self::assertTrue(ProbeSandbox::started($process));
+        self::assertTrue($errors->started());
         self::assertSame("unset\n", $process->getOutput());
         self::assertFalse($created);
     }
@@ -308,7 +312,8 @@ final class ProbeRunTest extends TestCase
 
         try {
             $sandbox = new CommitSnapshots()->sandboxOf($snapshot, [$this->repository->path]);
-            $process = new CommitSnapshots()->run($sandbox->around(['sh', '-c', 'if [ -e '.$marker.' ]; then echo visible; else echo hidden; fi; echo "${COMPOSER_CACHE_DIR-unset}"']), $snapshot, 30);
+            $errors = new SandboxErrors(8196);
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'if [ -e '.$marker.' ]; then echo visible; else echo hidden; fi; echo "${COMPOSER_CACHE_DIR-unset}"'], 30), $errors);
         } finally {
             putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
         }
@@ -316,7 +321,7 @@ final class ProbeRunTest extends TestCase
         new Filesystem()->remove([$this->repository->path.'/marker', $snapshot, $snapshot.'-home']);
 
         self::assertInstanceOf(Process::class, $process);
-        self::assertTrue(ProbeSandbox::started($process));
+        self::assertTrue($errors->started());
         self::assertSame("hidden\nunset\n", $process->getOutput());
     }
 
@@ -338,7 +343,8 @@ final class ProbeRunTest extends TestCase
 
         try {
             $sandbox = new CommitSnapshots()->sandboxOf($snapshotLink, [$covered]);
-            $process = new CommitSnapshots()->run($sandbox->around(['sh', '-c', 'echo "$COMPOSER_CACHE_DIR"; cat "$COMPOSER_CACHE_DIR/package.zip"; echo; pwd -P']), $snapshotLink, 30);
+            $errors = new SandboxErrors(8196);
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'echo "$COMPOSER_CACHE_DIR"; cat "$COMPOSER_CACHE_DIR/package.zip"; echo; pwd -P'], 30), $errors);
         } finally {
             putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
         }
@@ -347,7 +353,7 @@ final class ProbeRunTest extends TestCase
         $filesystem->remove([$cacheLink, $snapshotLink, $snapshotLink.'-home', $covered]);
 
         self::assertInstanceOf(Process::class, $process);
-        self::assertTrue(ProbeSandbox::started($process), ProbeSandbox::errorOutputOf($process));
+        self::assertTrue($errors->started(), $errors->output());
         self::assertSame($resolvedCache."\npackage\n".$resolvedSnapshot."\n", $process->getOutput());
     }
 
@@ -361,7 +367,8 @@ final class ProbeRunTest extends TestCase
 
         try {
             $sandbox = new CommitSnapshots()->sandboxOf($snapshot, []);
-            $process = new CommitSnapshots()->run($sandbox->around(['sh', '-c', 'echo "${COMPOSER_CACHE_DIR-unset} ${COMPOSER_CACHE_READ_ONLY-writable}"']), $snapshot, 30);
+            $errors = new SandboxErrors(8196);
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'echo "${COMPOSER_CACHE_DIR-unset} ${COMPOSER_CACHE_READ_ONLY-writable}"'], 30), $errors);
         } finally {
             putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
         }
@@ -369,7 +376,7 @@ final class ProbeRunTest extends TestCase
         new Filesystem()->remove([$snapshot, $snapshot.'-home']);
 
         self::assertInstanceOf(Process::class, $process);
-        self::assertTrue(ProbeSandbox::started($process), ProbeSandbox::errorOutputOf($process));
+        self::assertTrue($errors->started(), $errors->output());
         self::assertSame("unset writable\n", $process->getOutput());
     }
 
@@ -384,15 +391,16 @@ final class ProbeRunTest extends TestCase
         putenv('COMPOSER_CACHE_DIR='.$cache);
 
         try {
-            $process = new CommitSnapshots()->finished(new CommitSnapshots()->offlineStepIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['echo', 'probe ran'], 30));
+            $errors = new SandboxErrors(8196);
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->offlineStepIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['echo', 'probe ran'], 30), $errors);
         } finally {
             putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
             new Filesystem()->remove([$snapshot, $snapshot.'-home']);
         }
 
         self::assertInstanceOf(Process::class, $process);
-        self::assertTrue(ProbeSandbox::started($process), ProbeSandbox::errorOutputOf($process));
-        self::assertTrue($process->isSuccessful(), ProbeSandbox::errorOutputOf($process));
+        self::assertTrue($errors->started(), $errors->output());
+        self::assertTrue($process->isSuccessful(), $errors->output());
         self::assertSame("probe ran\n", $process->getOutput());
     }
 
@@ -524,15 +532,16 @@ final class ProbeRunTest extends TestCase
         putenv('PATH='.$tools.':'.$previous);
 
         try {
-            $process = new CommitSnapshots()->finished(new CommitSnapshots()->offlineStepIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['echo', 'ran'], 30));
+            $errors = new SandboxErrors(8196);
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->offlineStepIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['echo', 'ran'], 30), $errors);
         } finally {
             putenv('PATH='.$previous);
             new Filesystem()->remove([$tools, $snapshot, $snapshot.'-home']);
         }
 
         self::assertInstanceOf(Process::class, $process);
-        self::assertFalse(ProbeSandbox::started($process));
-        self::assertSame('setpriv: setresuid failed: Operation not permitted', ProbeSandbox::errorOutputOf($process));
+        self::assertFalse($errors->started());
+        self::assertSame('setpriv: setresuid failed: Operation not permitted', $errors->output());
         self::assertSame('', $process->getOutput());
     }
 
@@ -728,17 +737,40 @@ final class ProbeRunTest extends TestCase
 
     public function testAnInstallSandboxThatStallsBeforeItIsReadyCouldNotRun(): void
     {
-        $snapshot = $this->repository->path.'-snapshot';
-        new Filesystem()->mkdir([$snapshot, $snapshot.'-home']);
-
-        try {
-            $install = $this->withStandInUnshare("#!/bin/sh\nexec sleep 3\n", static fn (): ComposerInstall => new CommitSnapshots()->installIn(new CommitSnapshots()->sandboxOf($snapshot, []), 1));
-        } finally {
-            new Filesystem()->remove([$snapshot, $snapshot.'-home']);
-        }
+        $install = $this->installWithStandInUnshare("#!/bin/sh\nexec sleep 3\n", 1);
 
         self::assertSame(InstallEnd::CouldNotRun, $install->end);
         self::assertSame('the probe sandbox did not become ready within 1 seconds.', $install->errorOutput);
+    }
+
+    // A line the setup prints before the ready line (a mount warning) must not hide it, so an install that started and then passed its limit is the lock's failure, not a sandbox that never started.
+    public function testAnInstallWhoseSetupPrintsALineBeforeTheReadyLineStarted(): void
+    {
+        $install = $this->installWithStandInUnshare("#!/bin/sh\nprintf 'mount: setup diagnostic\\nintakt probe sandbox ready\\n' >&2\nexec sleep 3\n", 1);
+
+        self::assertSame(InstallEnd::TimedOut, $install->end);
+    }
+
+    public function testAProbeWhoseSetupPrintsALineBeforeTheReadyLineStarted(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $outcome = $this->withStandInUnshare("#!/bin/sh\nfor arg do\n    if [ \"\$arg\" = --net ]; then printf 'mount: setup diagnostic\\nintakt probe sandbox ready\\n' >&2; exec sleep 3; fi\ndone\nprintf 'intakt probe sandbox ready\\n' >&2\n", fn (): ProbeOutcome => new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Probe.php', "<?php\n"), new ProbeBudget(1, 1))));
+
+        self::assertSame(ProbeState::TimedOut, $outcome->state);
+        self::assertSame('bin/probe passed its time limit of 1 seconds.', $outcome->output);
+    }
+
+    // Read as a tail while it arrives, so an install that writes megabytes of diagnostics cannot fill the worker's memory before it is cut.
+    public function testALongInstallErrorOutputIsNotHeldWhole(): void
+    {
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        $install = $this->installWithStandInUnshare("#!/bin/sh\nprintf 'intakt probe sandbox ready\\n' >&2\nhead -c 8388608 /dev/zero | tr '\\0' x >&2\nprintf end >&2\nexit 1\n", 30);
+        $grown = memory_get_peak_usage() - $before;
+
+        self::assertSame(InstallEnd::Failed, $install->end);
+        self::assertStringEndsWith('xend', $install->errorOutput);
+        self::assertLessThan(1024 * 1024, $grown);
     }
 
     public function testAProbeGetsOnlyTheSecondsItsReviewHasLeft(): void
@@ -797,7 +829,8 @@ final class ProbeRunTest extends TestCase
 
         try {
             $snapshots = new CommitSnapshots();
-            $process = $snapshots->finished($snapshots->offlineStepIn($snapshots->sandboxOf($snapshot, []), ['head', '-c', '3000000', '/dev/zero'], 30), static function (string $chunk) use (&$bytes): void {
+            $errors = new SandboxErrors(8196);
+            $process = $snapshots->finished($snapshots->offlineStepIn($snapshots->sandboxOf($snapshot, []), ['head', '-c', '3000000', '/dev/zero'], 30), $errors, static function (string $chunk) use (&$bytes): void {
                 $bytes += strlen($chunk);
             });
         } finally {
@@ -805,7 +838,7 @@ final class ProbeRunTest extends TestCase
         }
 
         self::assertInstanceOf(Process::class, $process);
-        self::assertTrue(ProbeSandbox::started($process), ProbeSandbox::errorOutputOf($process));
+        self::assertTrue($errors->started(), $errors->output());
         self::assertSame(3000000, $bytes);
         self::assertSame('', $process->getOutput());
     }
@@ -874,6 +907,18 @@ final class ProbeRunTest extends TestCase
         } finally {
             putenv('PATH='.$previous);
             new Filesystem()->remove($tools);
+        }
+    }
+
+    private function installWithStandInUnshare(string $script, int $seconds): ComposerInstall
+    {
+        $snapshot = $this->repository->path.'-snapshot';
+        new Filesystem()->mkdir([$snapshot, $snapshot.'-home']);
+
+        try {
+            return $this->withStandInUnshare($script, static fn (): ComposerInstall => new CommitSnapshots()->installIn(new CommitSnapshots()->sandboxOf($snapshot, []), $seconds, 8196));
+        } finally {
+            new Filesystem()->remove([$snapshot, $snapshot.'-home']);
         }
     }
 
