@@ -1863,6 +1863,20 @@ php bin/console intakt:undrain
 
 It says whether a drain was lifted; with none in effect it changes nothing and still succeeds. Undrain lifts only your drain: a pause you placed stays, and so does a back-off Intakt placed itself. Resume likewise leaves your drain in place. The drain is stored in the database like the pause.
 
+### Overriding a ceiling
+
+Record a ceiling for one window of one account until a time you choose. Replace `<until>` with a future UTC time, such as `2030-01-31T18:00:00Z`:
+
+```bash
+php bin/console intakt:budget:override claude_code.main five-hour 95 <until>
+```
+
+The account is written as company and name, the window is `five-hour` or `weekly`, and the ceiling is a percent from 1 to 100 written in digits with at most two decimals (`95`, `92.5` or `92.25`). A value with more decimals, such as `92.123` or `0.99999999999999999999`, is refused rather than rounded.
+
+The expiry is required and must be a UTC time written exactly as `YYYY-MM-DDTHH:MM:SSZ`, ahead of now. Anything else, an impossible date such as February 30 included, is refused and nothing is recorded. So is an account name longer than 255 characters.
+
+On success the command prints what it recorded and until when. Each override is stored in the database (the table comes with `doctrine:migrations:migrate`); a newer one for the same window counts first, and an older one still before its expiry counts again once the newer one expires. Recording is all it does so far: the start decisions and the account ranking still use the configured ceilings above, and reading the overrides there comes in a later change.
+
 ## Summarizing a branch
 
 `php bin/console intakt:change:summarize <branch> [--repository=.] [--base=main]` prints the change summary of a branch of a local repository against its base branch: the short base and head commits, the number of changed files with the added and removed lines, and one line per file (`added`, `modified` or `deleted`). A control character in a file name is shown in a visible form such as `\x1b`, and a backslash as `\\`. A `--repository` that is not a directory, an empty branch or `--base`, a branch the repository does not have, a repository git cannot read, or a repository whose `.git/info/attributes` file exists, prints an error and exits with 1. The summary is what the branch has gained since it was cut from the base branch, not what the base branch gained afterwards.
