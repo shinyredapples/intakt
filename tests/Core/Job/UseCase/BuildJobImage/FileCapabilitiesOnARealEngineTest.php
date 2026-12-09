@@ -78,9 +78,9 @@ final class FileCapabilitiesOnARealEngineTest extends TestCase
     // The base of the release image, which the review job image of Intakt itself extends, so a new base that brings a file capability fails here.
     private function releaseBase(): string
     {
-        self::assertSame(1, preg_match('/^FROM (\S+) AS base$/m', new Filesystem()->readFile(self::ROOT.'/Dockerfile'), $from));
+        $matched = preg_match('/^FROM (\S+) AS base$/m', new Filesystem()->readFile(self::ROOT.'/Dockerfile'), $from);
 
-        return $from[1];
+        return 1 === $matched && isset($from[1]) ? $from[1] : self::fail('The release Dockerfile names no base stage.');
     }
 
     private function build(string $dockerfile): void
@@ -94,7 +94,7 @@ final class FileCapabilitiesOnARealEngineTest extends TestCase
     /**
      * @return list<string>
      */
-    // Read from the definition every job container is created with, so the test follows a change to it.
+    // Checked against the definition every job container is created with, so a change to its security options fails here first.
     private function jobSecurityOptions(): array
     {
         $spec = new JobSpec(new JobId('capabilities-1'), self::TAG, new JobCommand('true'), [], new JobLimits(256 * 1024 * 1024, 1.0, 60), JobEgress::none());
@@ -102,16 +102,10 @@ final class FileCapabilitiesOnARealEngineTest extends TestCase
         $host = $definition['HostConfig'];
         self::assertIsArray($host);
         self::assertIsString($definition['User']);
-        self::assertIsArray($host['CapDrop']);
-        self::assertIsArray($host['SecurityOpt']);
+        self::assertSame(['ALL'], $host['CapDrop']);
+        self::assertSame(['no-new-privileges'], $host['SecurityOpt']);
 
-        return [
-            '--user', $definition['User'],
-            '--read-only',
-            '--network', 'none',
-            ...array_merge([], ...array_map(static fn (mixed $capability): array => ['--cap-drop', (string) $capability], $host['CapDrop'])),
-            ...array_merge([], ...array_map(static fn (mixed $option): array => ['--security-opt', (string) $option], $host['SecurityOpt'])),
-        ];
+        return ['--user', $definition['User'], '--read-only', '--network', 'none', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges'];
     }
 
     /**
