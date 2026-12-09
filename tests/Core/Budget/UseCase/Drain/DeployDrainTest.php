@@ -72,7 +72,7 @@ final class DeployDrainTest extends KernelTestCase
         }
 
         self::assertSame(self::OWNER_UNTIL, $this->drainUntil());
-        self::assertGreaterThanOrEqual(new DateTimeImmutable(self::START)->modify('+2 seconds'), $this->clock()->now());
+        self::assertGreaterThanOrEqual('2026-12-09 12:00:02', $this->clock()->now()->format('Y-m-d H:i:s'));
     }
 
     public function testASecondDeployInAProcessOfItsOwnIsRefusedOnTheSameLockDirectory(): void
@@ -147,7 +147,7 @@ final class DeployDrainTest extends KernelTestCase
         $clock = new PinnableClock(new MockClock(self::START));
         $undrainHolding = $this->ownership($directory)->claim();
         self::assertNotNull($undrainHolding);
-        // The undrain finishes its lift during the deploy's first wait, the order a lift of milliseconds and a deploy started meanwhile take.
+        // The undrain finishes its lift during the deploy's first wait, because a lift of milliseconds ends while a deploy started meanwhile waits.
         $clock->workOnEachSleep(function () use (&$undrainHolding): void {
             if ($undrainHolding instanceof DeployLock) {
                 self::assertTrue($this->holds()->lift(SharedHold::Drain));
@@ -284,36 +284,12 @@ final class DeployDrainTest extends KernelTestCase
         return $owner;
     }
 
-    /**
-     * @return array{int, string}
-     */
-    private function undrainOn(string $directory): array
-    {
-        $output = new BufferedOutput();
-        $status = new UndrainCommand($this->holds(), $this->ownership($directory))(new SymfonyStyle(new ArrayInput([]), $output));
-
-        return [$status, $output->fetch()];
-    }
-
-    private function ownership(string $directory): DeployOwnership
-    {
-        return new DeployOwnership($directory, new MockClock(self::START));
-    }
-
     private function deployDrain(): DeployDrain
     {
         $drain = self::getContainer()->get(DeployDrain::class);
         self::assertInstanceOf(DeployDrain::class, $drain);
 
         return $drain;
-    }
-
-    private function clock(): PinnableClock
-    {
-        $clock = self::getContainer()->get(ClockInterface::class);
-        self::assertInstanceOf(PinnableClock::class, $clock);
-
-        return $clock;
     }
 
     private function drainUntil(): ?string
@@ -329,6 +305,19 @@ final class DeployDrainTest extends KernelTestCase
         return $until;
     }
 
+    private function clock(): PinnableClock
+    {
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(PinnableClock::class, $clock);
+
+        return $clock;
+    }
+
+    private function lockDirectory(): string
+    {
+        return self::getContainer()->getParameter(BudgetServices::DEPLOY_LOCK_DIRECTORY);
+    }
+
     private function console(string $command): CommandTester
     {
         $kernel = self::$kernel;
@@ -337,14 +326,6 @@ final class DeployDrainTest extends KernelTestCase
         $tester->execute([]);
 
         return $tester;
-    }
-
-    private function lockDirectory(): string
-    {
-        $directory = self::getContainer()->getParameter(BudgetServices::DEPLOY_LOCK_DIRECTORY);
-        self::assertIsString($directory);
-
-        return $directory;
     }
 
     private function holds(): OwnerHolds
@@ -359,6 +340,22 @@ final class DeployDrainTest extends KernelTestCase
         $this->scratch[] = $directory;
 
         return $directory;
+    }
+
+    private function ownership(string $directory): DeployOwnership
+    {
+        return new DeployOwnership($directory, new MockClock(self::START));
+    }
+
+    /**
+     * @return array{int, string}
+     */
+    private function undrainOn(string $directory): array
+    {
+        $output = new BufferedOutput();
+        $status = new UndrainCommand($this->holds(), $this->ownership($directory))(new SymfonyStyle(new ArrayInput([]), $output));
+
+        return [$status, $output->fetch()];
     }
 
     private function connection(): Connection

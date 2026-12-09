@@ -9,13 +9,12 @@ use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-// One flock on the data volume, because the kernel drops it when its process dies: a killed deploy leaves no owner behind, with no expiry or process id to judge.
-// PHP's flock rather than Symfony Lock's FlockStore, because FlockStore opens its file without close-on-exec, so a child the deploy runs would keep the lock after the deploy was killed (upstream/lock-flock-store-inherited-by-child/).
+// PHP's flock on the data volume rather than Symfony Lock's FlockStore, because the kernel drops it when its process dies while FlockStore's lock lives on in a command the deploy ran (upstream/lock-flock-store-inherited-by-child/).
 final readonly class DeployOwnership
 {
     private const string FILE = 'intakt-deploy.lock';
 
-    // Long enough to outwait an intakt:undrain, which holds the lock for one delete, and short enough that a second deploy is refused at once rather than queued behind a deploy that runs for minutes.
+    // Two seconds, because that outwaits an intakt:undrain, which holds the lock for one delete, while a second deploy is still refused at once rather than queued behind a deploy that runs for minutes.
     private const int WAIT_SECONDS = 2;
 
     private const float POLL_SECONDS = 0.05;
@@ -50,26 +49,6 @@ final readonly class DeployOwnership
     }
 
     /**
-     * @param resource $handle
-     *
-     * @throws DeployLockUnreadable
-     */
-    private function locked($handle): bool
-    {
-        if (flock($handle, LOCK_EX | LOCK_NB, $wouldBlock)) {
-            return true;
-        }
-
-        if (1 === $wouldBlock) {
-            return false;
-        }
-
-        fclose($handle);
-
-        throw new DeployLockUnreadable(sprintf('The deploy lock in %s could not be taken.', $this->directory));
-    }
-
-    /**
      * @return resource
      *
      * @throws DeployLockUnreadable
@@ -97,5 +76,25 @@ final readonly class DeployOwnership
         }
 
         return $handle;
+    }
+
+    /**
+     * @param resource $handle
+     *
+     * @throws DeployLockUnreadable
+     */
+    private function locked($handle): bool
+    {
+        if (flock($handle, LOCK_EX | LOCK_NB, $wouldBlock)) {
+            return true;
+        }
+
+        if (1 === $wouldBlock) {
+            return false;
+        }
+
+        fclose($handle);
+
+        throw new DeployLockUnreadable(sprintf('The deploy lock in %s could not be taken.', $this->directory));
     }
 }
