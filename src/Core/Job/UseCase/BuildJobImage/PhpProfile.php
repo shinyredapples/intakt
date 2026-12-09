@@ -202,19 +202,19 @@ final readonly class PhpProfile
      */
     private static function ruleOf(?string $platform, ?string $constraint): array
     {
-        $required = null === $constraint ? null : self::parsed($constraint);
-
         if (null === $platform) {
-            return [(string) $constraint, $required ?? throw JobImageNotBuilt::withoutPhpRecord()];
+            return null === $constraint ? throw JobImageNotBuilt::withoutPhpRecord() : [$constraint, self::parsed($constraint)];
         }
 
         // Every patch of that minor for two parts, because Composer's own platform check reads a two-part version so.
         $exact = 3 === count(explode('.', $platform));
         $pinned = new VersionParser()->parseConstraints($exact ? $platform : $platform.'.*');
 
-        if (null === $constraint || !$required instanceof ConstraintInterface) {
+        if (null === $constraint) {
             return [$platform, $pinned];
         }
+
+        $required = self::parsed($constraint);
 
         if (!$required->matches($pinned)) {
             throw JobImageNotBuilt::platformOutsideRequire($platform, $constraint);

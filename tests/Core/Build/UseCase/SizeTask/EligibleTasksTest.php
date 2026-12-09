@@ -40,6 +40,16 @@ final class EligibleTasksTest extends TestCase
         self::assertEquals(new SizingRequest('alpha', 7, 'Add a cart page', SampleIssue::BODY, new Labels(SampleIssue::LABEL)), $request);
     }
 
+    public function testAnIssueThatIsNotOpenIsRefused(): void
+    {
+        $fixture = $this->fixture();
+        $fixture->issue->open = null;
+
+        $this->expectExceptionObject(TaskNotSized::unreadable('alpha', 7, 'it is not an open issue'));
+
+        $fixture->eligibleTasks()->requestFor('alpha', 7);
+    }
+
     public function testATaskWithoutTheEligibilityLabelIsRefused(): void
     {
         $fixture = $this->fixture();
