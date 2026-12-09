@@ -30,7 +30,7 @@ final class StoredJsonTest extends KernelTestCase
 {
     private const string TODAYS_FINDING = '{"id":"a","severity":"P2","file":"src/A.php","line":7,"symbol":null,"text":"Broken.","fixable_by":"builder","repeat":false,"requirement":null,"evidence":{"probe":"php -l","output":"ok"},"regression":true}';
 
-    // Written by the stored serializer on main before the answer document existed, so it pins the stored round JSON; the gate_gap marker came after it, in its fixed place after regression, and the title and kind after that, before merged.
+    // Written by the stored serializer on main before the answer document existed, so it pins the stored round JSON; the gate_gap marker came after it, in its fixed place after regression, and the title and kind after that, then the tags, before merged.
     private const string VERDICT_FROM_MAIN = '{"verdict":"changes","findings":[{"id":"a","severity":"P2","file":"src\/A.php","line":7,"symbol":null,"text":"Broken.","fixable_by":"builder","repeat":false,"requirement":null,"evidence":{"probe":"php -l","output":"ok"},"regression":true,"gate_gap":false,"title":null,"kind":null,"merged":[]}],"resolved":["b"],"follow_ups":["later"]}';
 
     public function testAVerdictWrittenThroughTheSerializerReadsBackEqual(): void
@@ -121,7 +121,7 @@ final class StoredJsonTest extends KernelTestCase
     {
         $json = $this->serializer()->serialize(ReviewerAnswer::fromVerdict(new Verdict(Decision::Changes, [$this->finding()], [new ResolvedFinding('b')], [new FollowUpNote('later')])), JsonEncoder::FORMAT);
 
-        self::assertSame(str_replace('"fixable_by":"builder"', '"fixable_by":"developer"', self::VERDICT_FROM_MAIN), $json);
+        self::assertSame(str_replace(['"fixable_by":"builder"', '"kind":null,"merged"'], ['"fixable_by":"developer"', '"kind":null,"tags":[],"merged"'], self::VERDICT_FROM_MAIN), $json);
     }
 
     public function testATrackedFindingRowWrittenByJsonEncodeStillReadsBack(): void
@@ -155,7 +155,7 @@ final class StoredJsonTest extends KernelTestCase
     {
         $json = $this->serializer()->serialize($this->finding()->withMerged(new FindingIds('F2')), JsonEncoder::FORMAT);
 
-        self::assertStringEndsWith(',"regression":true,"gate_gap":false,"title":null,"kind":null,"merged":["F2"]}', $json);
+        self::assertStringEndsWith(',"regression":true,"gate_gap":false,"title":null,"kind":null,"tags":[],"merged":["F2"]}', $json);
     }
 
     public function testAFindingMarkedAsAGateGapIsWrittenWithTheMarkerAndReadsBackWithIt(): void
@@ -193,7 +193,7 @@ final class StoredJsonTest extends KernelTestCase
 
         $read = $this->serializer()->deserialize($row, Finding::class.'[]', JsonEncoder::FORMAT);
 
-        self::assertSame(str_replace('"fixable_by":"builder"', '"fixable_by":"developer"', $row), $this->serializer()->serialize($read, JsonEncoder::FORMAT));
+        self::assertSame(str_replace(['"fixable_by":"builder"', '"kind":null,"merged"'], ['"fixable_by":"developer"', '"kind":null,"tags":[],"merged"'], $row), $this->serializer()->serialize($read, JsonEncoder::FORMAT));
     }
 
     public function testAFindingWithATitleAndAKindReadsBackWithBoth(): void

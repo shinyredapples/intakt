@@ -24,7 +24,7 @@ The build slots on Messenger are built (plan T56, issue #4167, part 2 of #1568),
 
 The fill holds new tasks at the in-flight limit (issue #4460, part 2 of #4417, [In-flight limit](#in-flight-limit)), and lets expiring room lift it (issue #4544, part 3 of #4417).
 
-The `urgent` exception to the review cap is built (issue #4547, part 1 of #4498), and so are pause and drain in the fill (issue #4499, part 3 of #1570, [Pause and drain in the fill](#pause-and-drain-in-the-fill)); the owner places a pause with `intakt:pause` (issue #4637, part of T69), and nothing places a drain yet. The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
+The `urgent` exception to the review cap is built (issue #4547, part 1 of #4498), and so are pause and drain in the fill (issue #4499, part 3 of #1570, [Pause and drain in the fill](#pause-and-drain-in-the-fill)); the owner places a pause with `intakt:pause` (issue #4637, part of T69) and a drain with `intakt:drain` (issue #4638); a drain over two hours old is an owner notice ([below](#a-long-drain-is-an-owner-notice)). The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
 
 ## The task's state machine
 
@@ -117,7 +117,7 @@ PostgreSQL waits for the admission lock without limit by default. With a `lock_t
 
 Built in issue #4499 (part 3 of #1570). `UseCase\FillBuildSlot\BuildHolds` reads the install-wide holds through the Budget module's `Holds::sharedInEffect()` and keeps only `pause` and `drain`. A back-off is left to the call a build makes, not to the slot.
 
-**Where the pause comes from.** `intakt:pause <until>` writes the owner's pause to Budget's `budget_owner_hold` table and `intakt:resume` deletes it (issue #4637, [Measured use](measured-use.md#cooldowns-shared-holds-and-outage-notices)). `sharedInEffect()` reads that table beside the appended `budget_shared_hold` on every call, so each of the reads below sees a pause or a resume committed before it, with no change in Lanes.
+**Where the holds come from.** `intakt:pause <until>` and `intakt:drain <until>` write the owner's pause and drain to Budget's `budget_owner_hold` table, and `intakt:resume` and `intakt:undrain` delete one each, leaving the other (issues #4637 and #4638, [Measured use](measured-use.md#cooldowns-shared-holds-and-outage-notices)). `sharedInEffect()` reads that table beside the appended `budget_shared_hold` on every call, so each of the reads below sees a hold or a lift committed before it, with no change in Lanes.
 
 **Pause wins over drain.** Both stop admission the same way; `BuildHolds` names `pause` when both are in effect, whichever was placed first, as the reference loop does. The start guard keeps its own order (drain first, because a drain also stops merges).
 
@@ -130,6 +130,12 @@ The claim reads the holds again inside its transaction, right after the claim an
 On SQLite the claim holds the write lock by then, so a hold committed after the walk's check is seen, and one placed later waits for the commit. A hold that lands after a claim committed counts as placed after that start: the slot keeps its task until its build ends.
 
 On a row-locking database the hold writer does not wait for the admission lock. A claim that read the holds before a hold committed counts as a start made before it and keeps its slot; a claim whose read comes after the commit sees the hold and refuses, because each statement sees the rows committed before it starts. The review lane reads no hold, so it goes on during a drain.
+
+### A long drain is an owner notice
+
+Built in issue #4632 (part 4 of #351, plan T69). Lanes reads nothing new for it: the Budget module's `OwnerNotices` reads the same two hold tables `sharedInEffect()` reads and adds a `DrainNotice` once the drains in effect, joined with the earlier drains that overlapped them without a gap, began more than two hours before its clock.
+
+The Dashboard lists it on Waiting on you and counts it on Needs you and the You badge; it leaves on the first read after the drain ends ([Measured use](measured-use.md#cooldowns-shared-holds-and-outage-notices)).
 
 ## The review cap in the fill
 
@@ -363,9 +369,9 @@ The expiring room tests are listed under T56 in `docs/plan.md`.
 
 Pause and drain, on SQLite: `tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotOnHoldTest.php` (a pause or a drain leaves a free slot free without asking for work; a drain leaves slot 2 free while slot 1 keeps the task it took before; a pause wins over a drain placed before or after it; an ended hold admits again; a hold placed during the first project's lookup, or during the lookup before a lost claim, leaves one lookup and no start).
 
-The same file covers the owner's pause (`intakt:pause`): it leaves a free slot free until it is lifted, and lapses at its end.
+The same file covers the owner's pause (`intakt:pause`): it leaves a free slot free until it is lifted, and lapses at its end. It covers the owner's drain (`intakt:drain`) too: free slots stay free while the running build keeps its slot until `BuildSlots::release()`, after which the freed slot stays free as well; a lifted drain admits again; and lifting either owner hold leaves the other holding the slot.
 
-In forced order on two connections, `FillBuildSlotOnTwoConnectionsTest.php`: a hold, or the owner's pause, committed after an urgent pick leaves no claim and no start, and a pause placed while a claim holds the write lock leaves that slot occupied. `WatchPullRequestsHandlerTest::testAGreenHeadQueuesItsRoundWhileADrainStopsNewBuilds` shows the review lane going on.
+In forced order on two connections, `FillBuildSlotOnTwoConnectionsTest.php`: a hold, or the owner's pause or drain, committed after an urgent pick leaves no claim and no start, and a pause placed while a claim holds the write lock leaves that slot occupied. `WatchPullRequestsHandlerTest::testAGreenHeadQueuesItsRoundWhileADrainStopsNewBuilds` shows the review lane going on.
 
 `FillBuildSlotAtTheHeadsInFlightLimitTest.php` also shows that a pull request opened while a later project is counted holds the earlier project's new task.
 
@@ -452,7 +458,7 @@ The choice removes no head: it stays queued with its `look_again_at`, so it is d
 
 So the head leaves the queue only when its round commits, and a start that committed past DBAL leaves the head due. A deferred start, or one that fails before its commit, rolls the delete back and the same entry, with its id and times, is due for the next turn.
 
-The take refuses with `Domain\AdmittedHeadTakenOutsideRoundTransaction`, deleting nothing, unless DBAL counts a transaction and the driver's own connection is PDO and confirms one (`PDO::inTransaction()`): a delete in autocommit would remove the head although its round start fails.
+The take refuses with `Domain\AdmittedHeadTakenOutsideRoundTransaction`, deleting nothing, unless DBAL counts a transaction and the driver's own connection confirms one: `PDO::inTransaction()` for a PDO driver, `pg_transaction_status()` reporting `PGSQL_TRANSACTION_INTRANS` for the native `pgsql` driver, and nothing for any other driver, which is always refused. A delete in autocommit would remove the head although its round start fails.
 
 The delete uses the guard of the choice and the review-cycle hand-over (one home, `eligibility()`): the same id, not handed over, the CI the head was chosen on, and the due time the choice wrote. An admission whose entry a push replaced, a hand-over holds, a newer look found red, or a later turn chose again deletes nothing and returns false, and the caller must not start the round.
 
@@ -560,7 +566,11 @@ Tests, on SQLite:
 - Also there: a replacement pushed before the hand-over (forced order) stays queued with no record; a refused record leaves the head queued, unchosen, and handed over next turn; no free slot hands nothing over. `tests/Core/Lanes/Domain/ReviewCycleLimitTest.php` covers the boundary and a limit of 0; `ReviewLaneChoiceTest.php` covers `without()`: the slot count kept, a backup left out, a pending head left out.
 - Also there, with the real publication lock: a publication tried while the turn counts is refused until the choice commits, and the next turn hands that head over; a head whose publication holds the lock stays due, not handed over, while a backup takes its slot.
 - Also in `AdmitToReviewLaneTest.php`, through the watcher's `StartedRounds::startOnce()`: a start the gate defers (`testADeferredRoundStartLeavesTheSameHeadDueAndARetryTakesItWithOneStoredRound`) or a round record forced to fail after the take (`testARoundStartThatFailsAfterTheTakeBeforeItCommitsPutsTheSameHeadBackForARetry`, a SQLite trigger) leaves the same entry due and no round; the retry takes it and stores one round. An admission whose CI a newer look found red, whose entry a push replaced, or that a later turn overtook takes nothing.
-- `tests/Core/Lanes/Infrastructure/ReviewLaneLostTransactionTest.php`: the take is refused when PDO ended the transaction DBAL still counts (no round stored, the head still queued); a start that committed past DBAL leaves the head due; a start suppressed by a stale round that still owes its queued line takes nothing (`testTheHeadStaysQueuedWhileItsStaleRoundStillOwesItsQueuedLine`); the take is refused when the driver cannot confirm a transaction (`testTheTakeIsRefusedWhenTheDriverCannotConfirmATransaction`, a native connection that is not PDO), and outside any transaction.
+- `tests/Core/Lanes/Infrastructure/ReviewLaneLostTransactionTest.php` (group `persistence`): the take is refused when PDO ended the transaction DBAL still counts (no round stored, the head still queued); a start that committed past DBAL leaves the head due; a start suppressed by a stale round that still owes its queued line takes nothing (`testTheHeadStaysQueuedWhileItsStaleRoundStillOwesItsQueuedLine`).
+
+  The take is also refused when the driver cannot confirm a transaction (`testTheTakeIsRefusedWhenTheDriverCannotConfirmATransaction`, a native connection that is neither PDO nor `pgsql`), and outside any transaction. The two PDO cases skip on a driver that is not PDO.
+- Also there, on every driver without a skip: `testARollbackBehindDbalLeavesTheHeadQueuedUntilTheRoundRetryCommits` rolls the transaction back behind DBAL through the driver's own connection (`PDO::rollBack()` on PDO, `pg_query($native, 'ROLLBACK')` on native `pgsql`; any other native connection fails the test with the driver's name), so the take is refused and the head stays queued with no round, then a retry through `StartedRounds::takingAfterStart()` takes it and stores one round.
+- That case runs on SQLite in `bin/check` and on every engine of CI's persistence job. CI's PostgreSQL job uses `pdo_pgsql`, so the `pg_transaction_status()` arm is proven only by a local run with a `DATABASE_URL` ending in `?driver=pgsql`.
 - `ReviewLaneHeadsTest.php`: `due()` gives only the heads whose time has come, earliest first.
 - `tests/Core/Lanes/UseCase/QueuePushedHead/QueuePushedHeadTest.php`: a pushed head is queued due at the clock's now, a later push replaces it due at its own time, and a head the store cannot write is logged as an error and fails the caller, and `WatchPullRequestsHandlerTest::testTheNextTickQueuesTheLatestHeadAgainAfterTheReviewLaneCouldNotTakeIt` shows the next tick queuing it again.
 - `tests/Core/Watcher/UseCase/WatchPullRequests/WatchPullRequestsHandlerTest.php` (recorded CI, a `MockClock`, through the watcher's tick): a pushed head with pending CI, after one admission turn with one free slot, stays queued with a look-again time 60 seconds on, starts no round and leaves the lane lock free; a later head of the change replaces the queued one; a listing that moved without a new head, or did not change, queues nothing.

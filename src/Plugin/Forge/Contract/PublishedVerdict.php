@@ -16,6 +16,8 @@ final readonly class PublishedVerdict
         public ?string $comment,
         public ReviewToken $token,
         public CommentBodies $ownerAsks = new CommentBodies(),
+        // The findings an approval leaves open, for the forge's own section of the pull request text, so a reader of the pull request sees them beside the approval; null leaves the text as it is.
+        public ?string $openFindings = null,
     ) {
         if ('' === trim($description)) {
             throw new InvalidArgumentException('A published verdict has a description.');
@@ -23,6 +25,10 @@ final readonly class PublishedVerdict
 
         if (null !== $comment && '' === trim($comment)) {
             throw new InvalidArgumentException('A published verdict\'s comment is not blank.');
+        }
+
+        if (null !== $openFindings && '' === trim($openFindings)) {
+            throw new InvalidArgumentException('A published verdict\'s open findings are not blank.');
         }
     }
 

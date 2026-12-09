@@ -14,6 +14,7 @@ use Intakt\Plugin\GitHubForge\Contract\IssueListing;
 use Intakt\Plugin\GitHubForge\Contract\IssueReads;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 use JsonException;
+use SensitiveParameter;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 
 // Apart from the pull request reads, because intake lists issues, pull requests among them, and must read every page of them, while a build reads its one task alone.
@@ -202,7 +203,7 @@ final readonly class GitHubIssueReads implements IssueReads
      *
      * @throws ForgeRateLimited
      */
-    private function answerTo(string $method, string $path, array $options): array
+    private function answerTo(string $method, string $path, #[SensitiveParameter] array $options): array
     {
         $options['auth_bearer'] = $this->bearer();
         $options['headers'] = ['Accept' => 'application/vnd.github+json', ...(is_array($options['headers'] ?? null) ? $options['headers'] : [])];

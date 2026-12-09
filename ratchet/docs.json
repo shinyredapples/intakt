@@ -10,7 +10,6 @@
       "4584c1405f777dc7": 155,
       "4af085f51aa489a2": 148,
       "59affbc141a43ae0": 532,
-      "6ad3ef90d4684f45": 1071,
       "759c1736eff43049": 113,
       "77474931cb4445f3": 90,
       "9330867c3abda413": 83,
@@ -20,8 +19,6 @@
       "a40144b1128ffd05": 377,
       "ad6ab65ac5cda62d": 196,
       "b07eb0fe71d9ea3e": 1227,
-      "b185f9de4c02bfd7": 860,
-      "c6e59148ee190fb6": 623,
       "f802f03100bc7aec": 93
     },
     "docs/architecture/boot-step.md": {
@@ -195,9 +192,7 @@
       "252e4bc7f9d64d3f": 278,
       "2611199bc76de7f7": 1027,
       "2b172677750a9c8c": 749,
-      "2f47c26180fbfc37": 323,
       "3378317e0e6604c2": 93,
-      "3a67567aae6c75eb": 2015,
       "3f6f4af4c1478740": 92,
       "46aec36cb97ce94a": 787,
       "593b82ca74cfe36f": 286,
@@ -224,7 +219,6 @@
       "e27cde9c3d41e2a2": 271,
       "e40ee7bb2ef82934": 109,
       "e79aca04c55e7603": 241,
-      "ea58d1dfa7451e48": 343,
       "f66905b6d9695aa3": 1603,
       "fc86cd418d55d802": 114
     },
@@ -369,12 +363,8 @@
     },
     "docs/architecture/handed-to-intakt.md": {
       "0275f2f138439354": 181,
-      "26a3b4bf7bc2517a": 85,
-      "28c08e58f9e027c6": 461,
-      "43598106f063a515": 462,
       "6d35c28d959aa508": 123,
       "b839919e31b51f7c": 277,
-      "e3fb9d5ba6693830": 394,
       "ec8bf90ad50294b7": 188,
       "faa21970d61a7c45": 108
     },
@@ -471,7 +461,6 @@
       "0a83d56d05dfcd3f": 189,
       "362a08899bb2bfee": 935,
       "36370e1c0242de4d": 139,
-      "42c43490d50946c7": 1350,
       "85704117f18388b9": 182,
       "b4996150e5d00dbf": 112,
       "bd77058f085027cb": 171,
@@ -509,18 +498,15 @@
       "051149ed69fd0388": 142,
       "0784e2926ce6845f": 95,
       "0a3aafae686801bd": 133,
-      "2ae9ddb06c75d9d0": 127,
       "2d3c1b11a2fba1f8": 222,
       "3e12879498940c63": 89,
-      "65dd972700b4399f": 104,
       "6ccea84126258249": 251,
       "707262a55aef7fa2": 152,
       "b4a855b3ef0494b5": 202,
       "dd32cd6d8a0db01d": 120,
       "ddcd72a247ef1315": 116,
       "e1f47f6de5726ca7": 624,
-      "fc54159a17e99610": 274,
-      "ffea2193d833d1a2": 168
+      "fc54159a17e99610": 274
     },
     "docs/architecture/mirror.md": {
       "4974c4ae97844afa": 81,
@@ -611,21 +597,15 @@
     "docs/architecture/review-flow.md": {
       "0581ad99dfd46d3f": 1021,
       "0b6c9a24f91ebd2a": 399,
-      "157e7872bd1a993a": 1148,
       "17609cfa4bfbdc10": 163,
       "1e9cd2bd330f322f": 609,
-      "24822047cf2e959e": 154,
-      "2e90445c1b16e805": 97,
       "42bc389f63085106": 203,
       "51d49eb145b3bbdd": 219,
       "5c4ba22ff0e26861": 249,
       "751b30690acf1b4f": 537,
       "7f2e4ceabfedb97b": 462,
-      "80cfe47008cf4622": 239,
       "8649a1c4ca4e8fd8": 239,
       "afce08a60e472c31": 1154,
-      "c5da08fb154f4b70": 142,
-      "cbb72789cced06cc": 638,
       "d09d3d0c0abeeda8": 219,
       "d75a6b9ec872e272": 277,
       "e402ea9aed1542c3": 727,
@@ -665,7 +645,6 @@
     },
     "docs/architecture/reviewer-agent.md": {
       "165fbd5574bca58f": 298,
-      "26b3e0b5d689a3e1": 450,
       "3a05bbd605d8a652": 637,
       "48a27f7e9e4dd270": 310,
       "73d6abf2392a0c92": 307,
@@ -742,10 +721,7 @@
     },
     "docs/architecture/vendor.md": {
       "1a33671f258f39a4": 211,
-      "3d70066673df390e": 254,
-      "577724b84d6d3acf": 138,
-      "d458d17c77a38845": 159,
-      "f9da8ec51b958feb": 146
+      "3d70066673df390e": 254
     },
     "docs/architecture/watchdog.md": {
       "06866ac741693ff0": 159,
@@ -1419,7 +1395,6 @@
       "60c1b9f6f6b77f37": 266,
       "784436b3bb2450f7": 84,
       "cc7066cd3e879ede": 92,
-      "ccd905c0ea8a7244": 126,
       "ec0adc1229ce7b94": 133
     },
     "docs/guide/symfony-in-intakt.md": {
@@ -1542,8 +1517,7 @@
     },
     "docs/judges.md": {
       "0d14bef87f841e3d": 90,
-      "7f5ed2d8f7d8e4a0": 88,
-      "98aff0b6d7055a87": 112
+      "7f5ed2d8f7d8e4a0": 88
     },
     "docs/plan.md": {
       "045e82e31445e5eb": 129,
@@ -1665,7 +1639,6 @@
     "docs/reference/takeover.md": {
       "0b0c25405cda087f": 193,
       "2456fdc439953634": 124,
-      "277d68167b99873f": 141,
       "3f063c32e95693d7": 93,
       "5758ce8add6897cd": 81,
       "76201e564df901f8": 89,
@@ -1793,7 +1766,6 @@
       "6d756b1f58b25c3a": 704,
       "6dea3579984f28e5": 460,
       "6e45bf97480f9f5c": 261,
-      "6e628c6f6f265468": 96,
       "6f9dbd8dcd7cafaa": 120,
       "6fa204b6bb45059d": 89,
       "6faf462483ed428e": 278,
@@ -1919,7 +1891,6 @@
       "f2d9204e96df2401": 392,
       "f358c3e785ec6d4b": 376,
       "fa0ea45592ce330b": 92,
-      "fb4b5c53d5ee497c": 122,
       "fb6bcdb6d88fdcfa": 110,
       "fbb54ed6cb66dc47": 154,
       "fd3fac413f52b1cd": 151,
@@ -1975,14 +1946,14 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14721,
+    "docs/guide/a-tour-of-the-dashboard.md": 14710,
     "docs/guide/accounts-and-costs.md": 2995,
     "docs/guide/demo-walkthrough.md": 1980,
     "docs/guide/glossary.md": 2239,
     "docs/guide/how-intakt-works.md": 4438,
-    "docs/guide/steering-intakt.md": 2380,
+    "docs/guide/steering-intakt.md": 2369,
     "docs/guide/symfony-in-intakt.md": 2648,
-    "docs/guide/the-engine-room.md": 6124,
+    "docs/guide/the-engine-room.md": 6127,
     "docs/guide/the-journey-of-a-task.md": 5347,
     "docs/guide/why-isnt-anything-happening.md": 2940,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4953,

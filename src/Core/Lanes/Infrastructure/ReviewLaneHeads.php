@@ -22,6 +22,7 @@ use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use NoDiscard;
 use PDO;
+use PgSql\Connection as PgSqlConnection;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
 use Throwable;
@@ -344,13 +345,17 @@ final readonly class ReviewLaneHeads
         return $chosen ? new AdmittedHead($head, $looked->look, $dueAt) : null;
     }
 
-    // DBAL counts only the transactions it began and ended, so a commit or rollback past it is seen only on the driver's own connection; a driver that cannot say confirms nothing, because a take in autocommit would remove the head even when its round start fails.
+    // DBAL counts only the transactions it began and ended, so a commit or rollback past it is seen only on the driver's own connection (PDO, or the native pgsql driver's); a driver that cannot say confirms nothing, because a take in autocommit would remove the head even when its round start fails.
     private function isInTransaction(): bool
     {
         $connection = $this->connection();
         $native = $connection->getNativeConnection();
 
-        return $connection->isTransactionActive() && $native instanceof PDO && $native->inTransaction();
+        return $connection->isTransactionActive() && match (true) {
+            $native instanceof PDO => $native->inTransaction(),
+            $native instanceof PgSqlConnection => PGSQL_TRANSACTION_INTRANS === pg_transaction_status($native),
+            default => false,
+        };
     }
 
     // One home for what keeps a head eligible, shared by the choice, the hand-over and the take: the same entry, at the due time last written for it, not handed over, and the CI it was chosen on.
