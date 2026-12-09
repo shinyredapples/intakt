@@ -3,3 +3,7 @@ services:
     test.intakt.start_guard:
         alias: Intakt\Core\Budget\Contract\StartGuard
         public: true
+    # Public under a test name, because the deploy command that will call it is part 2 of #4630, and the owner process in tests/Core/Budget/Fixtures takes it from the container.
+    test.intakt.deploy_drain:
+        alias: Intakt\Core\Budget\UseCase\Drain\DeployDrain
+        public: true
