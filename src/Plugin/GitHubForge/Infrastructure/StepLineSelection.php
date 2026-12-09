@@ -32,7 +32,7 @@ final class StepLineSelection
     {
     }
 
-    // A full excerpt can still be dropped while the step's own command echo may come later in a whole-second start.
+    // Not yet while in a whole-second start before its first echo, because the step's own command echo may still drop the excerpt.
     public function isComplete(): bool
     {
         return self::MAX_LINES === count($this->excerpt ?? []) && ($this->echoedInTheStartSecond || !$this->inTheStartSecond);
@@ -59,9 +59,7 @@ final class StepLineSelection
         return $this->excerpt ?? $this->last;
     }
 
-    // In a whole-second start the step's own command echo drops the step before's lines of that second. Only its first echo
-    // there, or a later one while nothing named a failure (a fast step before echoed first), can be that echo: a later
-    // echo of a composite step's cleanup must not drop the failure above it.
+    // Only the first echo, or one before any failure line, because a later echo is a composite step's cleanup and the failure above it stays.
     private function startsTheStep(): bool
     {
         $first = !$this->echoedInTheStartSecond;
