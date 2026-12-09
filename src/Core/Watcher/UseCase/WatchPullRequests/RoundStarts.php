@@ -38,7 +38,7 @@ final readonly class RoundStarts
 
         // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn between this tick's question and the round's own. An overtaken admission is a wait too, because the lane admits the head again on a later turn.
         try {
-            $this->rounds->takingAfterStart($this->takeOf($admitted))->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queue($project, $decision->change), $decision->readAgainAt);
+            $this->rounds->takingAfterStart($this->takeOf($admitted))->waitingUntil($decision->readAgainAt)->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queue($project, $decision->change));
         } catch (StartRefused|AdmissionOvertaken) {
             return;
         }

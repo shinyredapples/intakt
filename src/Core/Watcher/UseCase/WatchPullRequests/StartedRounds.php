@@ -23,6 +23,7 @@ final readonly class StartedRounds
         private PendingHeads $pending,
         private DiscardedRounds $discarded,
         private ?Closure $take = null,
+        private ?DateTimeImmutable $readAgainAt = null,
     ) {
     }
 
@@ -32,14 +33,20 @@ final readonly class StartedRounds
      */
     public function takingAfterStart(Closure $take): self
     {
-        return new self($this->entities, $this->pending, $this->discarded, $take);
+        return new self($this->entities, $this->pending, $this->discarded, $take, $this->readAgainAt);
     }
 
-    // One transaction for the round, its record and the end of the wait, so a crash or a failed start leaves the head due and nothing half done; a round queued before the rollback is discarded even when the rollback fails, because its checkout lives outside the database. A head whose CI still runs keeps waiting until its read-again time instead, because CI that turns red must still reach the round it started.
+    // A head whose CI still runs keeps waiting until its read-again time instead of ending its wait, because CI that turns red must still reach the round it started; null for a head whose CI finished.
+    public function waitingUntil(?DateTimeImmutable $readAgainAt): self
+    {
+        return new self($this->entities, $this->pending, $this->discarded, $this->take, $readAgainAt);
+    }
+
+    // One transaction for the round, its record and the end of the wait, so a crash or a failed start leaves the head due and nothing half done; a round queued before the rollback is discarded even when the rollback fails, because its checkout lives outside the database.
     /**
      * @param Closure(): QueuedRound $start
      */
-    public function startOnce(string $project, OpenChange $change, Closure $start, ?DateTimeImmutable $readAgainAt = null): void
+    public function startOnce(string $project, OpenChange $change, Closure $start): void
     {
         $connection = $this->entities->getConnection();
         $connection->beginTransaction();
@@ -52,7 +59,7 @@ final readonly class StartedRounds
 
             $this->takeFor($queued, $stored);
             $this->record($project, $change, $queued);
-            $this->endTheWait($project, $change, $stored, $readAgainAt);
+            $this->endTheWait($project, $change, $stored);
             $connection->commit();
             // Boundary: rolls back, discards the kept snapshot and rethrows, because a round that was not recorded must leave nothing behind.
         } catch (Throwable $failure) {
@@ -236,14 +243,14 @@ final readonly class StartedRounds
     }
 
     // Decided from the same read as the start, because another tick records the owed line without the change lock: a second read could find the line taken and forget the head whose start was just suppressed. The head then stays due, so a later tick starts its fresh round.
-    private function endTheWait(string $project, OpenChange $change, ?StartedRound $stored, ?DateTimeImmutable $readAgainAt): void
+    private function endTheWait(string $project, OpenChange $change, ?StartedRound $stored): void
     {
         if ($stored instanceof StartedRound && $this->awaitsReplacement($stored)) {
             return;
         }
 
-        if ($readAgainAt instanceof DateTimeImmutable) {
-            $this->pending->waitUntil($project, $change, $readAgainAt);
+        if ($this->readAgainAt instanceof DateTimeImmutable) {
+            $this->pending->waitUntil($project, $change, $this->readAgainAt);
 
             return;
         }

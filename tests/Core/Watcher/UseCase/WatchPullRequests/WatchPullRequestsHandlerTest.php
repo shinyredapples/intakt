@@ -2363,14 +2363,6 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         return static fn () => throw new RuntimeException('the bus is down');
     }
 
-    // Read with plain SQL after a clear, because only what reached the database counts.
-    private function storedStale(string $head): bool
-    {
-        $this->entities->clear();
-
-        return (bool) $this->entities->getConnection()->fetchOne('SELECT stale FROM watcher_started_round WHERE head = ?', [str_repeat($head, 40)]);
-    }
-
     // The waits may go to their own pending heads, so a test can break the wait for a forge pause and nothing else.
     private function handler(?InstallWideFailures $installWide = null, ?PendingHeads $waits = null, ?PendingHeads $backOffs = null): WatchPullRequestsHandler
     {
@@ -2404,6 +2396,14 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), $logger);
 
         return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $queue), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle, $this->admission ?? $lane->admission(), $logger), $statuses, $this->connectivity);
+    }
+
+    // Read with plain SQL after a clear, because only what reached the database counts.
+    private function storedStale(string $head): bool
+    {
+        $this->entities->clear();
+
+        return (bool) $this->entities->getConnection()->fetchOne('SELECT stale FROM watcher_started_round WHERE head = ?', [str_repeat($head, 40)]);
     }
 
     private function installedReviewLane(): InstalledReviewLane

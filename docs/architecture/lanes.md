@@ -444,7 +444,7 @@ It answers `Contract\AdmittedReviewHead` values in the lane's order: the project
 
 A round that already stands on the head takes the entry too, because that head is in review. A start the start gate refuses takes nothing.
 
-A head admitted by age keeps its wait: `StartedRounds::startOnce()` gets the decision's read-again time and moves the pending row there instead of removing it. So the watcher reads its CI again with an unchanged listing. Green ends the wait as for any standing round. Red goes back like a failed boot: `StaleVerdicts::noteRefusedHead()` owes the withdrawal of that round's approvals.
+A head admitted by age keeps its wait: `RoundStarts` passes the decision's read-again time to `StartedRounds::waitingUntil()`, and the start moves the pending row there instead of removing it. So the watcher reads its CI again with an unchanged listing. Green ends the wait as for any standing round. Red goes back like a failed boot: `StaleVerdicts::noteRefusedHead()` owes the withdrawal of that round's approvals.
 
 A green head the lane did not admit (the lane lock busy, its publication on the way, its queue write failed, its review cycles used) starts no round and stays due for the next tick. When a round stands on it, its wait ends as a start would.
 
