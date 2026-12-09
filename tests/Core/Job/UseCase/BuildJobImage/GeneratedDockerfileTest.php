@@ -106,6 +106,14 @@ final class GeneratedDockerfileTest extends TestCase
         }
     }
 
+    // Last, so no step after it, the extension step included, brings back a file capability a job container could not exec (#4714).
+    public function testTheImageEndsByStrippingFileCapabilities(): void
+    {
+        $dockerfile = GeneratedDockerfile::for(PhpProfile::fromComposerJson('{"require": {"php": ">=8.5.12", "ext-intl": "*"}}'));
+
+        self::assertStringEndsWith(implode("\n", JobTools::withoutFileCapabilities())."\n", $dockerfile);
+    }
+
     public function testWithoutExtensionsThereIsNoExtensionStep(): void
     {
         $dockerfile = GeneratedDockerfile::for(PhpProfile::fromComposerJson('{"require": {"php": "^8.5"}}'));

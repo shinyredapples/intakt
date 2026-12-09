@@ -26,16 +26,19 @@ final readonly class JobTools
     /**
      * @return list<string>
      */
-    // Last, because a job container drops every capability under no-new-privileges, where the kernel refuses to exec a file with file capabilities (FrankenPHP's cap_net_bind_service, #4714); job servers listen on unprivileged ports, so none needs one.
+    // Last, because a job container drops every capability under no-new-privileges, where the kernel refuses to exec a file with file capabilities (FrankenPHP's cap_net_bind_service, #4714); every file a shell can find counts (hidden ones, an empty PATH entry as the working folder), and getcap's status is checked apart from its output, because a failed read prints nothing either.
     public static function withoutFileCapabilities(): array
     {
         return [
-            'RUN set -eu; IFS=:; left=""; \\',
-            '    for dir in $PATH; do for file in "$dir"/*; do \\',
+            'RUN set -eu; IFS=:; left=""; path="$PATH:"; \\',
+            '    for dir in $path; do [ -n "$dir" ] || dir=.; \\',
+            '    for file in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do \\',
             '        [ -f "$file" ] || continue; \\',
             '        target="$(readlink -f "$file")"; \\',
-            '        [ -z "$(getcap "$target")" ] || setcap -r "$target"; \\',
-            '        [ -z "$(getcap "$target")" ] || left="$left $file"; \\',
+            '        caps="$(getcap "$target")" || { echo "getcap failed on $file" >&2; exit 1; }; \\',
+            '        [ -z "$caps" ] || setcap -r "$target"; \\',
+            '        caps="$(getcap "$target")" || { echo "getcap failed on $file" >&2; exit 1; }; \\',
+            '        [ -z "$caps" ] || left="$left $file"; \\',
             '    done; done; \\',
             '    [ -z "$left" ] || { echo "file capabilities left on:$left" >&2; exit 1; }',
         ];
