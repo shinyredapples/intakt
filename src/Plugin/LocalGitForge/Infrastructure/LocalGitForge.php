@@ -74,8 +74,9 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     public function changeAt(ChangeId $id, CommitId $head): Change
     {
         $this->fetchIfMissing($id, $head);
+        $this->bringBaseCurrent($id);
 
-        $commits = new CommitRange($this->mergeBase($head), $head);
+        $commits = new CommitRange($this->mergeBase($head, $this->baseOf($id)), $head);
 
         return new Change($id, $commits, $this->diff($commits));
     }
@@ -140,7 +141,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
             return new HeadMove(HeadMoveKind::Rewritten, new Paths());
         }
 
-        $kind = $this->isCleanMergeOfBase($earlier, $head) ? HeadMoveKind::CleanMergeOfBase : HeadMoveKind::Commits;
+        $kind = $this->isCleanMergeOfBase($earlier, $head, $this->baseOf($change->id)) ? HeadMoveKind::CleanMergeOfBase : HeadMoveKind::Commits;
 
         return new HeadMove($kind, $this->pathsBetween(new CommitRange($earlier, $head)));
     }
@@ -234,9 +235,24 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return new ForgeReadFailed(sprintf('The head %s of change "%s" is not in the local repository.', $head->hash, $id->value), 0, new HeadNotFetched($head, $fetchFailure));
     }
 
-    private function mergeBase(CommitId $head): CommitId
+    // Fetched before every diff, because the remote's base moves on while the clone stands still; a base that cannot be brought current fails the read, so the head is tried again and never reviewed against an old base.
+    private function bringBaseCurrent(ChangeId $id): void
     {
-        return $this->commitFrom($this->read(['merge-base', 'refs/heads/'.$this->repository->baseBranch, $head->hash]));
+        try {
+            $this->fetch?->fetchBase($this->repository, $id);
+        } catch (NetworkGitFailed|RepositoryAttributesRefused|ExceptionInterface $fetchFailure) {
+            throw new ForgeReadFailed(sprintf('The base %s of change "%s" could not be brought current from the remote.', $this->repository->baseBranch, $id->value), 0, $fetchFailure);
+        }
+    }
+
+    private function baseOf(ChangeId $id): string
+    {
+        return $this->fetch?->baseRefOf($this->repository, $id) ?? 'refs/heads/'.$this->repository->baseBranch;
+    }
+
+    private function mergeBase(CommitId $head, string $base): CommitId
+    {
+        return $this->commitFrom($this->read(['merge-base', $base, $head->hash]));
     }
 
     private function diff(CommitRange $commits): Diff
@@ -280,11 +296,11 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         };
     }
 
-    private function isCleanMergeOfBase(CommitId $earlier, CommitId $head): bool
+    private function isCleanMergeOfBase(CommitId $earlier, CommitId $head, string $base): bool
     {
         $parents = explode(' ', trim($this->read(['rev-list', '--parents', '--max-count=1', $head->hash])));
 
-        if (3 !== count($parents) || $parents[1] !== $earlier->hash || !$this->isAncestor($parents[2], 'refs/heads/'.$this->repository->baseBranch)) {
+        if (3 !== count($parents) || $parents[1] !== $earlier->hash || !$this->isAncestor($parents[2], $base)) {
             return false;
         }
 

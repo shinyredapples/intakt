@@ -92,6 +92,42 @@ final class PullRequestHeadFetchTest extends TestCase
         self::assertSame($next, $answer->identity->commits->head->hash);
     }
 
+    public function testTheDiffHoldsOnlyThePullRequestsOwnChangesWhenTheRemotesBaseMovedAfterTheClone(): void
+    {
+        $this->author->commitFile('src/OnMain.php', "<?php\n");
+        $this->push('refs/heads/main');
+        $head = $this->pushPullRequestHead();
+        // As a fetch outside Intakt leaves it: the head is there and origin/main moved, local main did not.
+        $this->git($this->clone, 'fetch', '--quiet', 'origin', '+refs/pull/7/head:refs/remotes/origin/pull/7');
+        $seen = null;
+        $reviews = self::createStub(ChangeReviews::class);
+        $reviews->method('start')->willReturnCallback(static function (ChangeReviewRequest $request) use (&$seen): string {
+            $seen = $request;
+
+            return 'round-1';
+        });
+
+        $queued = new StartReviewAtHeadHandler($this->review($reviews))($this->startAt($head));
+
+        assert($seen instanceof ChangeReviewRequest);
+        self::assertStringContainsString('src/Feature.php', $seen->diff);
+        self::assertStringNotContainsString('src/OnMain.php', $seen->diff);
+        $this->removeSnapshot($queued->checkoutRoot);
+    }
+
+    public function testABaseThatCannotBeBroughtCurrentStartsNoRound(): void
+    {
+        $head = $this->pushPullRequestHead();
+        $this->git($this->clone, 'fetch', '--quiet', 'origin', '+refs/pull/7/head:refs/remotes/origin/pull/7');
+        new Filesystem()->remove($this->remote);
+        $reviews = $this->createMock(ChangeReviews::class);
+        $reviews->expects(self::never())->method('start');
+
+        $failure = $this->failureOf(fn () => new StartReviewAtHeadHandler($this->review($reviews))($this->startAt($head)));
+
+        self::assertInstanceOf(NetworkGitFailed::class, $failure->getPrevious());
+    }
+
     public function testAHeadTheRemoteDoesNotHoldIsAWaitForTheHeadAndStartsNoRound(): void
     {
         $this->pushPullRequestHead();
