@@ -22,8 +22,8 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 final readonly class OverrideCeilingCommand
 {
     private const string EXPIRY_FORMAT = 'Y-m-d\TH:i:s\Z';
-    private const float LOWEST_CEILING = 1.0;
-    private const float HIGHEST_CEILING = 100.0;
+    private const int LOWEST_CEILING = 1;
+    private const int HIGHEST_CEILING = 100;
 
     public function __construct(
         private DoctrineCeilingOverrides $overrides,
@@ -71,14 +71,26 @@ final readonly class OverrideCeilingCommand
         return UsageWindow::tryFrom($window) ?? throw OverrideNotUnderstood::because($window, 'a window is one of '.implode(', ', array_column(UsageWindow::cases(), 'value')));
     }
 
-    // Digits only, because is_numeric() would also take an exponent or a leading space.
+    // Digits only, because is_numeric() would also take an exponent or a leading space; the bounds are checked on the digits, because a float cast rounds 0.99999999999999999999 up to 1 and 100.00000000000000000001 down to 100.
     private function ceiling(string $ceiling): float
     {
-        if (1 !== preg_match('/^\d{1,3}(?:\.\d+)?$/D', $ceiling) || (float) $ceiling < self::LOWEST_CEILING || (float) $ceiling > self::HIGHEST_CEILING) {
-            throw OverrideNotUnderstood::because($ceiling, sprintf('a ceiling is a percent from %d to %d, such as 95 or 92.5', self::LOWEST_CEILING, self::HIGHEST_CEILING));
+        $digits = [];
+        if (1 !== preg_match('/^(\d{1,3})(?:\.(\d+))?$/D', $ceiling, $digits)) {
+            throw $this->ceilingNotUnderstood($ceiling);
+        }
+
+        $whole = (int) $digits[1];
+        $fraction = rtrim($digits[2] ?? '', '0');
+        if ($whole < self::LOWEST_CEILING || $whole > self::HIGHEST_CEILING || (self::HIGHEST_CEILING === $whole && '' !== $fraction)) {
+            throw $this->ceilingNotUnderstood($ceiling);
         }
 
         return (float) $ceiling;
+    }
+
+    private function ceilingNotUnderstood(string $ceiling): OverrideNotUnderstood
+    {
+        return OverrideNotUnderstood::because($ceiling, sprintf('a ceiling is a percent from %d to %d, such as 95 or 92.5', self::LOWEST_CEILING, self::HIGHEST_CEILING));
     }
 
     // Formatted back and compared, because createFromFormat() silently rolls February 30 or hour 24 over into the next month or day; the four-digit year keeps the stored text sortable.

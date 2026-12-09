@@ -1864,7 +1864,7 @@ It says whether a drain was lifted; with none in effect it changes nothing and s
 
 ### Overriding a ceiling
 
-Record a ceiling for one window of one account until a time you choose:
+Record a ceiling for one window of one account until a time you choose. Put your own expiry, ahead of now in UTC, in place of the example's:
 
 ```bash
 php bin/console intakt:budget:override claude_code.main five-hour 95 2026-12-09T08:00:00Z

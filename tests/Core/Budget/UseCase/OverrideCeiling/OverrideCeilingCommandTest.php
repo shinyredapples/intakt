@@ -81,6 +81,9 @@ final class OverrideCeilingCommandTest extends KernelTestCase
 
     #[TestWith(['0.99'], 'below one')]
     #[TestWith(['100.01'], 'above a hundred')]
+    #[TestWith(['0.99999999999999999999'], 'below one by less than a float tells apart')]
+    #[TestWith(['100.00000000000000000001'], 'above a hundred by less than a float tells apart')]
+    #[TestWith(['0'], 'zero')]
     #[TestWith(['-5'], 'negative')]
     #[TestWith(['1e2'], 'an exponent')]
     #[TestWith([' 95'], 'leading space')]
@@ -94,6 +97,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
 
     #[TestWith(['1'], 'one')]
     #[TestWith(['100'], 'a hundred')]
+    #[TestWith(['100.000'], 'a hundred with zero decimals')]
     public function testTheCommandTakesACeilingAtEitherEndOfTheRange(string $ceiling): void
     {
         $this->override('claude_code.main', 'five-hour', $ceiling, '2026-12-09T08:00:00Z')->assertCommandIsSuccessful();
