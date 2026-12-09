@@ -77,6 +77,20 @@ Tests: `GitHubTaskPartsTest` (a filed part is known by its number in its project
 
 The nudge is `PATCH` with `state` `closed`, then `open`, each answer checked to show that number in that state, else `ForgeWriteFailed`. The reopen is sent also when the close failed, because GitHub may have closed it anyway. Tests: `tests/Plugin/GitHubForge/GitHubCiStartNudgesTest.php`.
 
+### The failed step of a CI job
+
+`Plugin/GitHubForge/Infrastructure/CiLogExcerpt::of(job, log)` (plan task T57, part 3 of #4428) picks the lines of a failed GitHub Actions job that name its failure. It takes the answer of `GET /repos/{owner}/{name}/actions/jobs/{job_id}` and the lines of that job's log, and returns a `Domain/FailedStepExcerpt` (the step's name and its lines, timestamps stripped) or null when no step has the conclusion `failure`.
+
+Nothing calls it yet: reading the log, the workflow gate, redaction, the cap on characters and delivery to the Developer are part 4, so a red-CI rework still carries no excerpt.
+
+- **The step:** the failed step with the lowest `number`. A job without a list of steps, a step without an integer `number`, a conclusion that is not text, a failed step without `name`, `started_at` or `completed_at`, or a moment GitHub would not send (`Y-m-d\TH:i:s`, an optional fraction of 1 to 9 digits, `Z` or an offset) is `ForgeReadFailed`.
+- **The window:** a log line belongs to the step from `started_at` through `completed_at`. Moments are compared as seconds and nanoseconds (`LogMoment`), because a log stamp has seven fractional digits and `DateTimeImmutable` keeps six.
+- **Its bounds:** a bound with a fraction is compared exactly, so a line in the same second but before the start or after the completion is left out. A completion in whole seconds (also GitHub's `.000`) keeps every line of that last second. A line without a stamp belongs to the line before it, and reading stops at the first line past the completion.
+- **The lines:** the excerpt starts at the window's first line that names a failure and holds at most 20 lines; a window with no such line gives its last 20 lines. A line names a failure when it starts with `##[error]`, or, unless it is another `##[` marker, holds one of the words error, errors, fail, failed, failure, failures, fatal, expected or exception, or `AssertionError`.
+- **What never replaces it:** the command echo GitHub groups under `##[group]Run ` up to `##[endgroup]` never names a failure. An assertion such as `Expected 2, got 1` is kept first, and a `##[error]Cleanup failed` later in the same whole last second follows it instead of replacing it.
+
+Tests: `tests/Plugin/GitHubForge/CiLogExcerptTest.php`, over recorded answers in `tests/Plugin/GitHubForge/Fixtures/ci_failed_job*.json` and `.log`.
+
 ### Forge budget
 
 `Plugin/Forge/Contract/ForgeBudgets::thisHour()` (#677, decision D4 of #668) returns one `ForgeBudget` per forge installation the install calls as: its `installation` id, the calls `used` and `remaining` this hour and `reserveInForce`, whether routine reads wait for the reserve. `used` and `remaining` are both null when no answer of this hour reported the budget (`isRead()` is false). It is built from what earlier answers reported and makes no call. `GitHubForge`'s `Infrastructure/GitHubForgeBudgets` implements it (see [GitHub App identity](github-app-identity.md)); `LocalGitForge` has no budget and does not. The dashboard shows it on `/reviews` ([Dashboard](dashboard.md)).
