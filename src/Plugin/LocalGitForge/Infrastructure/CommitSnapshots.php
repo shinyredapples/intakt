@@ -19,6 +19,8 @@ final readonly class CommitSnapshots
     private const array INSTALL = ['composer', 'install', '--no-interaction', '--no-progress', '--no-scripts'];
     // The shell's codes for a command it cannot execute (126) or cannot find (127), because a missing or broken composer is the step's fault, never the commit's.
     private const array COULD_NOT_RUN = [126, 127];
+    // Standard output goes to /dev/null before it reaches this process, because Process reads a pipe that keeps delivering full chunks into one string before it calls the listener, so a verbose install would still grow the worker's memory by megabytes; exec keeps the sandbox's first process the one a limit kills.
+    private const array WITHOUT_OUTPUT = ['sh', '-c', 'exec "$@" >/dev/null', 'sh'];
 
     // An allowlist, so neither the install nor the commit's code gets a token of the booting install from its environment (COMPOSER_AUTH); HOME and COMPOSER_HOME are left out too, because Composer loads the install's auth.json from COMPOSER_HOME or from under HOME and a plugin of the commit reads those tokens through Composer's config, so both processes get a scratch home instead; COMPOSER_CACHE_DIR stays, so the package cache is shared when the install sets one (read-only in the probe sandbox).
     private const array INHERITED_VARIABLES = [
@@ -66,11 +68,11 @@ final readonly class CommitSnapshots
         return new ProbeSandbox($snapshot, $this->homeOf($snapshot), $hidden);
     }
 
-    // A sandbox that could not start, or did not become ready within the limit, is a composer that could not run, because that is the step's fault and never the commit's. Its standard error is kept as a tail of $keptBytes while it arrives and its standard output is dropped (finished() without a listener), because an install's log can run to megabytes.
+    // A sandbox that could not start, or did not become ready within the limit, is a composer that could not run, because that is the step's fault and never the commit's. Its standard error is kept as a tail of $keptBytes while it arrives and its standard output never reaches this process, because an install's log can run to megabytes.
     public function installIn(ProbeSandbox $sandbox, int $seconds, int $keptBytes): ComposerInstall
     {
         $errors = new SandboxErrors($keptBytes);
-        $install = $this->finished($this->stepIn($sandbox, self::INSTALL, $seconds), $errors);
+        $install = $this->finished($this->processOf([...self::WITHOUT_OUTPUT, ...$sandbox->around(self::INSTALL)], $sandbox->snapshot, $seconds), $errors);
 
         if (!$errors->started()) {
             return new ComposerInstall(InstallEnd::CouldNotRun, $install instanceof Process
@@ -99,11 +101,11 @@ final readonly class CommitSnapshots
         return $this->processOf($sandbox->offlineAround($command), $sandbox->snapshot, $seconds);
     }
 
-    // Standard output is never kept: it goes to the listener chunk by chunk, or is dropped without one (the install), so a step that writes a lot cannot fill the worker's memory or its temp folder; with a sandbox's errors, standard error goes to them chunk by chunk and is not kept either.
+    // Standard output is never kept: it goes to the listener chunk by chunk, or is dropped without one, so a step that writes a lot cannot fill the worker's temp folder; standard error goes to the sandbox's errors chunk by chunk and is not kept either.
     /**
      * @param (Closure(string): void)|null $onOutput
      */
-    public function finished(Process $process, ?SandboxErrors $errors = null, ?Closure $onOutput = null): ?Process
+    public function finished(Process $process, SandboxErrors $errors, ?Closure $onOutput = null): ?Process
     {
         // A commit's own process that passes its limit is the commit's failure (null), so a commit that hangs cannot switch a check off with a crash.
         try {
@@ -142,7 +144,7 @@ final readonly class CommitSnapshots
     /**
      * @param (Closure(string): void)|null $onOutput
      */
-    private function listenerFor(Process $process, ?SandboxErrors $errors, ?Closure $onOutput): Closure
+    private function listenerFor(Process $process, SandboxErrors $errors, ?Closure $onOutput): Closure
     {
         return static function (string $type, string $chunk) use ($process, $errors, $onOutput): void {
             if (Process::OUT === $type) {
@@ -151,7 +153,7 @@ final readonly class CommitSnapshots
                 }
 
                 $process->clearOutput();
-            } elseif (Process::ERR === $type && $errors instanceof SandboxErrors) {
+            } else {
                 $errors->add($chunk);
                 $process->clearErrorOutput();
             }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\LocalGitForge\Infrastructure;
 
+use InvalidArgumentException;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // A sandbox step's standard error, read chunk by chunk as it arrives: whether the ready line came, as a line of its own after whatever the setup printed before it (a mount warning), and a tail of fixed size of what followed it, or of everything when it never came, so a step that writes megabytes there cannot fill the worker's memory. One per step, never a service, because it holds that step's state.
@@ -19,8 +20,12 @@ final class SandboxErrors
 
     private string $tail = '';
 
+    // At least one byte, because substr() with a length of -0 would keep the whole stream with no bound.
     public function __construct(private readonly int $keptBytes)
     {
+        if ($keptBytes < 1) {
+            throw new InvalidArgumentException(sprintf('A sandbox keeps at least one byte of its errors, not %d.', $keptBytes));
+        }
     }
 
     public function add(string $chunk): void

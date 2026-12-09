@@ -837,27 +837,17 @@ final class ProbeRunTest extends TestCase
         self::assertSame(8192 + 3, strlen($outcome->output));
     }
 
-    // The install runs through finished() without a listener, and Process keeps standard output in a temp stream that spills to the worker's disk past 2 MiB, so a verbose install could fill it before its limit.
-    public function testAnInstallsStandardOutputIsNotKept(): void
+    // Process reads a pipe that keeps delivering full chunks into one string before it calls a listener, so the install's standard output goes to /dev/null before it reaches the worker: 32 MiB of it may not grow the worker's memory by more than 4 MiB.
+    public function testAnInstallsStandardOutputNeverReachesTheWorkersMemory(): void
     {
-        $snapshot = $this->repository->path.'-snapshot';
-        new Filesystem()->mkdir([$snapshot, $snapshot.'-home']);
-        $errors = new SandboxErrors(8196);
+        memory_reset_peak_usage();
+        $baseline = memory_get_usage();
 
-        try {
-            $process = $this->withStandInUnshare("#!/bin/sh\nprintf 'intakt probe sandbox ready\\n' >&2\nhead -c 8388608 /dev/zero | tr '\\0' x\nexit 1\n", static function () use ($snapshot, $errors): ?Process {
-                $snapshots = new CommitSnapshots();
+        $install = $this->installWithStandInUnshare("#!/bin/sh\nprintf 'intakt probe sandbox ready\\n' >&2\nhead -c 33554432 /dev/zero\necho 'install failed' >&2\nexit 1\n", 30);
 
-                return $snapshots->finished($snapshots->stepIn($snapshots->sandboxOf($snapshot, []), ['composer', 'install'], 30), $errors);
-            });
-        } finally {
-            new Filesystem()->remove([$snapshot, $snapshot.'-home']);
-        }
-
-        self::assertInstanceOf(Process::class, $process);
-        self::assertTrue($errors->started(), $errors->output());
-        self::assertSame(1, $process->getExitCode());
-        self::assertSame(0, strlen($process->getOutput()));
+        self::assertSame(InstallEnd::Failed, $install->end);
+        self::assertSame('install failed', $install->errorOutput);
+        self::assertLessThan(4 * 1024 * 1024, memory_get_peak_usage() - $baseline);
     }
 
     // The output reaches the caller chunk by chunk and is not kept, so a probe that prints a lot within its limit cannot fill the worker's memory.
