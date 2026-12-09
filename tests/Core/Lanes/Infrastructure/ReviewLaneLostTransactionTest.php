@@ -142,7 +142,7 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
             $connection->transactional(static fn (): bool => $heads->takeAdmitted($admitted));
             self::fail('Expected the take to be refused.');
         } catch (AdmittedHeadTakenOutsideRoundTransaction) {
-            // The refusal is the expected outcome; the assert below proves the head stays queued.
+            // Swallowed because the refusal is the behavior under test; the assert below checks what it leaves behind.
         }
 
         self::assertInstanceOf(ReviewLaneHead::class, $heads->queued('demo', new ChangeId('7')));
@@ -176,7 +176,7 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
             (void) $heads->takeAdmitted($admitted);
             self::fail('Expected the take to be refused.');
         } catch (AdmittedHeadTakenOutsideRoundTransaction) {
-            // The refusal is the expected outcome; the asserts below prove the head stays queued.
+            // Swallowed because the refusal is the behavior under test; the asserts below check what it leaves behind.
         } finally {
             // Closed because DBAL still counts the transaction the server already ended, and only a reconnect forgets it.
             $connection->close();
