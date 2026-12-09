@@ -90,6 +90,11 @@ final readonly class ProbeRun
         $files = [];
 
         foreach (self::HARNESS as $path) {
+            // Because the content read of a link is the path it points to, so placing it would write that path as the harness, which PHP prints and exits 0 with.
+            if (!$forge->holdsRegularFileAt($harness, $path)) {
+                return sprintf('%s is not a regular file at the harness commit, so it cannot be placed as the harness.', $path);
+            }
+
             $file = $forge->fileAt($harness, $path);
 
             // Because a binary file is read by its size only, so placing it would write that name instead of the harness.

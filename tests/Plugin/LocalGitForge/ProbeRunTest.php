@@ -653,6 +653,21 @@ final class ProbeRunTest extends TestCase
         self::assertNull($outcome->exitCode);
     }
 
+    // The content read of a link is only the path it points to, which PHP would print as the harness before exiting 0.
+    public function testAHarnessWhoseBinProbeIsALinkIsABrokenProbePathAndRunsNoProbe(): void
+    {
+        $this->repository->checkout('main');
+        $this->repository->commitFile('bin/actual-probe.php', self::PROBE_HARNESS);
+        $this->repository->removeFile('bin/probe');
+        symlink('actual-probe.php', $this->repository->path.'/bin/probe');
+        $main = new CommitId($this->repository->commitFile('bin/actual-probe.php', self::PROBE_HARNESS."\n"));
+
+        $outcome = new ProbeRun()->of(new RunProbe($this->at($main->hash), $main, new ProbeFile('Canary.php', "<?php\necho 'canary';\n"), ProbeBudget::forOneReview()));
+
+        self::assertSame(ProbeState::PathBroken, $outcome->state);
+        self::assertSame('bin/probe is not a regular file at the harness commit, so it cannot be placed as the harness.', $outcome->output);
+    }
+
     public function testAHeadWhoseProbeFolderIsAFileIsABrokenProbePath(): void
     {
         $head = $this->repository->commitFile('tests/Probe', 'not a folder');
