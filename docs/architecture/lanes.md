@@ -498,7 +498,7 @@ The command's tests, on SQLite: `tests/Core/Lanes/UseCase/ReturnHandedOverHead/H
 
 A change at or past the review cycle limit is refused and stays handed over; one a cycle below it is put back. A queued or unknown change out of cycles is told that no head of it is handed over.
 
-Tests, on SQLite:
+Tests, on SQLite (the native PostgreSQL case in `ReviewLaneLostTransactionTest.php` skips there and runs only with a `?driver=pgsql` database):
 
 - `tests/Core/Lanes/Infrastructure/ReviewLaneHeadsTest.php` (a second head replaces the first and resets its times, the same head keeps them, a head for a change in review is queued next, a replaced head is not taken, `pending_since` written only while empty, a replaced entry's turn leaves the newer one alone, also after pushes A, B, A).
 - Also in `ReviewLaneHeadsTest.php`: two looks on one entry take numbers 1 and 2, a look at a replaced or taken entry takes none; every pending, red or finished look raises `run_seen_look`, also with `pending_since` set, and an older one never lowers it.
