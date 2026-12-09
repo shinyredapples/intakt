@@ -96,7 +96,7 @@ A runbook moves a project from an earlier build loop to Intakt, and back. It nee
 
 ## What comes next
 
-Reviewing and posting on GitHub are planned. Part of the build lane is in place: Intakt saves where each task stands across restarts, gives each free build slot its next task and builds it ([Running a build](../reference/user-manual.md#running-a-build)). A pause or a drain stops new slot assignments. Freeing the slot afterwards is planned. [The plan](../plan.md) shows the order.
+Reviewing and posting on GitHub are planned. Intakt saves where each task stands across restarts, gives each free build slot its next task and builds it ([Running a build](../reference/user-manual.md#running-a-build)). A pause or drain stops new slot assignments; freeing slots afterwards is planned. [The plan](../plan.md) shows the order.
 
 ## The end of the day
 

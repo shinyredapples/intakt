@@ -1985,7 +1985,7 @@
     "docs/guide/how-intakt-works.md": 4438,
     "docs/guide/steering-intakt.md": 2380,
     "docs/guide/symfony-in-intakt.md": 2648,
-    "docs/guide/the-engine-room.md": 6132,
+    "docs/guide/the-engine-room.md": 6126,
     "docs/guide/the-journey-of-a-task.md": 5347,
     "docs/guide/why-isnt-anything-happening.md": 2940,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4953,
@@ -1993,6 +1993,6 @@
     "docs/guide/your-data.md": 1513,
     "docs/user/06-trends-and-status.md": 1663,
     "docs/user/08-when-something-goes-wrong.md": 2667,
-    "docs/user/README.md": 2461
+    "docs/user/README.md": 2455
   }
 }
