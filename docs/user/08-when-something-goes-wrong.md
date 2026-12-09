@@ -50,12 +50,6 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 - **Why:** no usable verdict came, even after one more try (an unreadable answer, say); a timed-out review job fails at once, even offline. It never approves.
 - **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
 
-## Main does not boot: "Operation not permitted"
-
-- **What you see:** the boot gate says main of your project does not boot, and its log shows `exec: /usr/local/bin/frankenphp: Operation not permitted` (or another program's name).
-- **Why:** a job runs with no capabilities, and the kernel then refuses to start a program that carries a file capability. Review images built by an older Intakt kept the one FrankenPHP's base image gives `frankenphp`.
-- **What to do:** build the review image again with `php bin/console intakt:job:build-image --kind=review` (the same arguments as before, [Job images](../reference/user-manual.md#job-images)); its last step removes file capabilities from every program on its `PATH`. If that build stops with `file capabilities left on: <files>` or `getcap failed on <file>`, the image's `setcap` or `getcap` did not work on that file: fix it in your Dockerfile and build again.
-
 ## The network is down
 
 - **What you see:** a start is refused ("offline"), or a reviewer shows **Waiting for the network** and its interruptions.
