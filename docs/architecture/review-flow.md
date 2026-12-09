@@ -2,7 +2,7 @@
 
 ### In short
 
-A review starts from one of three doors: the `intakt:review` command, the MCP `start_review` tool or the dashboard button. Intakt opens a round with one reviewer per panel member and queues each as its own message. Each reviewer reads the change with read-only tools and returns a verdict. When all are in, the verdict step sorts the findings into the act list and follow-ups, and the quorum policy decides the outcome from the counted votes.
+A review starts from one of three doors: the `intakt:review` command, the MCP `start_review` tool or the dashboard button. Intakt opens a round with one reviewer per panel member and queues each as its own message, so workers review in parallel. Each reviewer reads the change with read-only tools and returns a verdict. When all are in, the verdict step sorts the findings into the act list and follow-ups, and the quorum policy decides the outcome from the counted votes.
 
 Worth knowing:
 
@@ -11,7 +11,7 @@ Worth knowing:
 - A finding that quotes code is dropped before the verdict step when none of its quoted code fragments is in the change (the quote check). A finding without a checkable quote, or with at least one quote that is in the change, is kept.
 - `Domain\ReviewersAgree` tells when the Code reviewers' verdict step needs no model call: the same decision, P1 and P2 findings, each passing the quote check. Findings are the same when severity, file and text match; case counts; white space collapses only before the first backtick and after the last. A text with a fence or an indented line is compared exactly. A P3, follow-up, failed review, empty round or changes without findings prevents it.
 - `ReviewersAgree::sharedBlocking()` returns the P1 and P2 findings every reviewer raised under one decision. It returns none when a reviewer failed or requests changes without a finding.
-- `DecideRoundHandler` asks `ReviewersAgree` once every reviewer of the round has a stored verdict. When they agree, `VerdictStepCall::agreed()` marks every finding `act` in plain code, with no model call, and the round records the same `judge_done` as a judged one, with `path` set to `plain_code`.
+- `DecideRoundHandler` asks `ReviewersAgree` once every reviewer of the round has a stored verdict. When they agree, `VerdictStepCall::agreed()` marks every finding `act` in plain code, with no model call, and the round records `judge_done` with `path` set to `plain_code`.
 - Otherwise the shared blocking findings are `act` in plain code. One model call gets only the other findings the quote check kept (P3 findings and unshared ones); with none left, no call runs. Both sets of marks form one `VerdictStepCall`, which keeps the fallback flag of the model's answer and records `path` `model`, because a model call ended the step; with no call, it records `plain_code`. A row without `path` reads as `model`.
 - Plain code links shared findings of one hunk: `ReviewersAgree::sameCauses()` gives each later one the nearest earlier one with its severity, file and words as `same_cause_as` (a tie goes to panel order); `CausesInOneHunk` and `OnePerPlace` keep links at most five lines apart.
 - A mark the model returns for a finding it was not asked about is ignored, and so is its link to one.
@@ -59,7 +59,7 @@ flowchart TD
     updates --> live["Dashboard live updates"]
     quorum --> out["intakt:review prints the decision and the act list"]
     verdictStep -->|failed for good| failed[("DispatchOnFailureStamp: RecordFailedVerdictStep, round stays complete")]
-    failed --> outFailed["intakt:review ends blocked: the verdict step failed"]
+    failed --> outFailed["intakt:review ends blocked: the judging failed"]
     wait -->|upper wait passed| outLate["intakt:review ends blocked: no outcome in time"]
     verdictStep --> publish["PublishVerdict: a reviewer-for-loop round, or one of a pull request handed to Intakt, publishes its status and comment on the head (nothing without a GitHub App); an approved protected head handed to Intakt is pending and asks the owner"]
 ```
@@ -92,7 +92,9 @@ The votes are counted once, when the verdict step is done: `DecidedRounds::recor
 
 The console and the review page show that result as the outcome. The published verdict differs from it in one case: `LoopReviewComment::verdict()` publishes an approval whose act list holds a P1 as `changes`. So two approvals beside one reviewer's P1 under a majority quorum show `approve` on the console and the page, and are published as `changes` naming the P1.
 
-A reviewer without a verdict still votes `blocked`. A reviewer missing from `votes` (a row written before votes were counted) votes as its verdict was given. A `changes` verdict that is a failed review counts as `blocked`. One of its findings carries a reserved failure id such as `no-tools` (`Verdict::isFailedReview()`). `FindingLedger::recordVerdict()` records none of its findings, so nothing of it can be on the act list. An `approve` or `blocked` verdict keeps its decision.
+A reviewer without a verdict still votes `blocked`. A reviewer missing from `votes` (a row written before votes were counted) votes as its verdict was given. A `changes` verdict that is a failed review counts as `blocked`.
+
+One of its findings carries a reserved failure id such as `no-tools`, which a model can name itself in its answer (`Verdict::isFailedReview()`). `FindingLedger::recordVerdict()` records none of its findings, so nothing of it can be on the act list. An `approve` or `blocked` verdict keeps its decision.
 
 Any other `changes` verdict counts as `changes` when one of its findings is on the act list. It counts as approval, with its findings as follow-ups, when they are all P3 and the verdict step marked every one `defer` or `reject`, or `act` for a gate gap, which is a follow-up too (`DecidedFindings::$followUps` and `DecidedFindings::$rejected`).
 
@@ -116,7 +118,7 @@ Tests: `tests/Core/Review/Domain/CountedVoteTest.php` covers both sides of each 
 
 - Deferred or rejected P3s approve; a P3 on the act list or a P2 gives `changes`.
 - A dropped P2, a dropped P3, an unmatched P3 or a P3 without a mark gives `blocked`; a dropped finding beside an act one gives `changes`.
-- A repeat is matched by its shown id only; a repeat of an id not shown is matched by content.
+- A repeat is matched by its shown id only; a repeat of an id not shown is matched by content, because the ledger gives new findings its own ids.
 - A deferred P3 approves beside another reviewer's P2 of the same text, and that P2 still gives `changes`.
 - Through a real `FindingLedger`, a deferred P3 approves beside another reviewer's P3 on the act list that differs only in its evidence, or only in `regression`, or only in `gate_gap`, and that one gives `changes`.
 - Two findings alike in every field give `changes` when either is on the act list.
