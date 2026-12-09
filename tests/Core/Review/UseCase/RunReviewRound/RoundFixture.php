@@ -349,7 +349,7 @@ final readonly class RoundFixture
     {
         $rejected = $this->rejectedFindingsOn($settlements);
 
-        return new DecideRoundHandler(new DecidedRounds($this->rounds($this->entities), $this->storedFindingsOn($this->entities), $this->roundLedger($this->ledger), new ChangeText(new DiffPaths()), new DiffHunks(new DiffPaths()), new AddedLinesInCheckout(new DiffAddedLines(new DiffPaths()), $this->container->get(Redactor::class)), new DiffPaths(), new StoredVerdicts($this->serializer), $this->noFailedJudgings(), $this->recordRecurringP1s($this->ledger), $rejected), $vendor, $this->events, $this->container->get(Redactor::class), $rejected);
+        return new DecideRoundHandler(new DecidedRounds($this->rounds($this->entities), $this->storedFindingsOn($this->entities), $this->roundLedger($this->ledger), new ChangeText(new DiffPaths()), new DiffHunks(new DiffPaths()), new AddedLinesInCheckout(new DiffAddedLines(new DiffPaths()), $this->container->get(Redactor::class)), new DiffPaths(), new StoredVerdicts($this->serializer), $this->noFailedJudgings(), $this->recordRecurringP1s($this->ledger), $rejected, new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([]))), $vendor, $this->events, $this->container->get(Redactor::class), $rejected);
     }
 
     public function rejectedFindings(): RejectedFindings

@@ -18,7 +18,6 @@ use Intakt\Core\Outage\Contract\StepInterrupted;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\CatchUpOwed;
 use Intakt\Core\Review\Contract\DecidedFindings;
-use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\EscalationReviewFailed;
 use Intakt\Core\Review\Contract\EscalationVerdictKept;
 use Intakt\Core\Review\Contract\EscalationVerdictReused;
@@ -41,6 +40,7 @@ use Intakt\Core\Review\Contract\VerdictReceived;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Intakt\Core\Review\Contract\VerdictStepFailed;
+use Intakt\Core\Review\Domain\CountedVotes;
 use Intakt\Core\Review\Domain\OnePerPlace;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
@@ -160,10 +160,7 @@ final readonly class RoundLedger
     }
 
     // The judged findings go with the call, because the dashboard renders from the ledger alone and needs what each act id stands for.
-    /**
-     * @param array<string, Decision> $votes
-     */
-    public function judgeDone(ReviewRound $round, DecidedFindings $judged, array $votes): void
+    public function judgeDone(ReviewRound $round, DecidedFindings $judged, CountedVotes $votes): void
     {
         $act = array_map(static fn (Finding $finding): string => $finding->id, $judged->actList);
 
@@ -174,10 +171,11 @@ final readonly class RoundLedger
             $this->recordedFindings($round, $judged, $act),
             $judged->dropped,
             $judged->sameCause,
-            $votes,
+            $votes->votes,
             $this->p1KeysOf($round, $judged),
             $judged->fallback,
             $judged->path,
+            $votes->openP2s,
         ));
     }
 

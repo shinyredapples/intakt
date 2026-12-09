@@ -18,6 +18,9 @@ final readonly class EgressProxyDefinition
     // The engine's default network, so the proxy, and only the proxy, has a route out of the job's internal network.
     private const string OUTSIDE = 'bridge';
     private const string CONFIG_DIRECTORY = '/run/squid';
+    // The proxy user's ids, pinned in docker/egress-proxy/Dockerfile, so the tmpfs Docker creates for root is the proxy's own.
+    public const int PROXY_UID = 13;
+    public const int PROXY_GID = 13;
 
     // Fixed, so the traffic of a job cannot grow its proxy, which keeps no disk cache.
     private const int MEMORY_BYTES = 256 * 1024 * 1024;
@@ -50,7 +53,7 @@ final readonly class EgressProxyDefinition
             ],
             'HostConfig' => [
                 'ReadonlyRootfs' => true,
-                'Tmpfs' => [self::CONFIG_DIRECTORY => 'rw,nosuid,nodev,noexec'],
+                'Tmpfs' => [self::CONFIG_DIRECTORY => sprintf('rw,nosuid,nodev,noexec,uid=%d,gid=%d,mode=0700', self::PROXY_UID, self::PROXY_GID)],
                 'Memory' => self::MEMORY_BYTES,
                 'MemorySwap' => self::MEMORY_BYTES,
                 'NetworkMode' => self::OUTSIDE,

@@ -1,0 +1,204 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Plugin\GitHubForge;
+
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\GitHubForge\Contract\InstallationToken;
+use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
+use Intakt\Plugin\GitHubForge\Domain\Installation;
+use Intakt\Plugin\GitHubForge\Domain\OpenFindingsSection;
+use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
+use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
+use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReadBack;
+use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReader;
+use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokenMinter;
+use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
+use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
+use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestOpenFindings;
+use Intakt\Plugin\GitHubForge\Infrastructure\RateLimitReadings;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+
+#[CoversClass(PullRequestOpenFindings::class)]
+#[UsesClass(OpenFindingsSection::class)]
+#[UsesClass(ChangeId::class)]
+#[UsesClass(CommitId::class)]
+#[UsesClass(ForgeCredentialsRefused::class)]
+#[UsesClass(ForgeWriteFailed::class)]
+#[UsesClass(PullRequestAddress::class)]
+#[UsesClass(RateLimitReadings::class)]
+#[UsesClass(InstallationToken::class)]
+#[UsesClass(InstallationTokenMinter::class)]
+#[UsesClass(InstallationTokens::class)]
+#[UsesClass(AppJwt::class)]
+#[UsesClass(CheckedInstallationTokens::class)]
+#[UsesClass(InstallationReadBack::class)]
+#[UsesClass(InstallationReader::class)]
+#[UsesClass(GitHubCalls::class)]
+#[UsesClass(ExpectedInstallation::class)]
+#[UsesClass(Installation::class)]
+final class PullRequestOpenFindingsTest extends TestCase
+{
+    private const string PULL = 'https://github.com/acme/widgets/pull/7';
+    private const string HEAD = '1111111111111111111111111111111111111111';
+    private const string SECTION = '- [P2] src/Thing.php:3: The total rounds the discount down.';
+
+    private ScriptedGitHub $github;
+
+    public function testNoSectionLeavesThePullRequestUnread(): void
+    {
+        $this->github->unreachable = true;
+
+        $this->write(null);
+
+        self::assertSame([], $this->github->writes);
+    }
+
+    public function testASectionIsPatchedIntoTheBodyOnly(): void
+    {
+        $this->write(self::SECTION);
+
+        self::assertCount(1, $this->github->writes);
+        self::assertSame('PATCH https://api.github.com/repos/acme/widgets/pulls/7', $this->github->writes[0][0]);
+        self::assertSame(['body'], array_keys($this->github->writes[0][1]));
+        self::assertSame("Adds the thing.\n\n<!-- intakt-open-findings -->\n".self::SECTION."\n<!-- /intakt-open-findings -->", $this->github->writes[0][1]['body']);
+    }
+
+    public function testAPushRightAfterTheWriteLeavesTheWrittenBodyAlone(): void
+    {
+        $this->github->afterPatch = $this->pushed(...);
+
+        $this->write(self::SECTION);
+
+        self::assertCount(1, $this->github->writes);
+        self::assertSame($this->github->writes[0][1]['body'], $this->github->pull['body'] ?? null);
+    }
+
+    public function testATextOverwrittenRightAfterTheWriteOnTheSameHeadFailsSoARetryWritesItAgain(): void
+    {
+        $this->github->afterPatch = $this->overwritten(...);
+
+        $failure = $this->failureOf(self::SECTION);
+
+        self::assertCount(1, $this->github->writes);
+        self::assertStringContainsString('lost the open findings', $failure->getMessage());
+    }
+
+    public function testATokenThatExpiresDuringTheReadIsNotMintedAgainBeforeTheWrite(): void
+    {
+        $mintedBefore = null;
+        $this->github->duringPullRead = function () use (&$mintedBefore): void {
+            $this->github->duringPullRead = null;
+            $mintedBefore = $this->github->identityRequests();
+            $this->github->passTime(7200);
+        };
+
+        $this->write(self::SECTION);
+
+        self::assertSame([1, $mintedBefore], [count($this->github->writes), $this->github->identityRequests()]);
+    }
+
+    public function testATokenDueForRefreshIsRefreshedBeforeTheReadAndNothingIsRequestedBetweenTheReadAndTheWrite(): void
+    {
+        $writer = $this->github->openFindings();
+        $address = PullRequestAddress::of(new ChangeId(self::PULL));
+        $writer->write($address, new CommitId(self::HEAD), self::SECTION);
+        $mintedBefore = $this->github->identityRequests();
+        $mintedAtRead = null;
+        $this->github->duringPullRead = function () use (&$mintedAtRead): void {
+            $this->github->duringPullRead = null;
+            $mintedAtRead = $this->github->identityRequests();
+        };
+        $this->github->passTime(7200);
+
+        $writer->write($address, new CommitId(self::HEAD), self::SECTION.' Again.');
+
+        self::assertGreaterThan($mintedBefore, $mintedAtRead);
+        self::assertSame([2, $mintedAtRead], [count($this->github->writes), $this->github->identityRequests()]);
+    }
+
+    public function testARefusedPatchFailsWithRefusedCredentialsAsItsCause(): void
+    {
+        $this->github->refuseOnce('/pulls/7', 401);
+
+        $failure = $this->failureOf(self::SECTION);
+
+        self::assertInstanceOf(ForgeCredentialsRefused::class, $failure->getPrevious());
+    }
+
+    public function testARejectedPatchKeepsTheInstallationTokenOutOfItsTraceEvenWithTraceArguments(): void
+    {
+        $this->github->refuseOnce('/pulls/7', 422);
+        $ignored = ini_set('zend.exception_ignore_args', '0');
+
+        try {
+            $failure = $this->failureOf(self::SECTION);
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $ignored);
+        }
+
+        $own = array_find_key($failure->getTrace(), static fn (array $frame): bool => self::class === ($frame['class'] ?? null));
+        self::assertIsInt($own);
+        self::assertStringContainsString('PATCH', print_r(array_slice($failure->getTrace(), 0, $own), true));
+        // Not the string assertion, because its failure message would print the whole trace.
+        self::assertFalse(str_contains(print_r(array_slice($failure->getTrace(), 0, $own), true), 'installation-secret'));
+    }
+
+    public function testAnUnreachableGitHubFailsWithoutChainingTheClientsException(): void
+    {
+        $this->github->unreachable = true;
+
+        $failure = $this->failureOf(self::SECTION);
+
+        self::assertNull($failure->getPrevious());
+    }
+
+    protected function setUp(): void
+    {
+        $this->github = new ScriptedGitHub();
+        $this->github->pull = ['number' => 7, 'body' => 'Adds the thing.', 'head' => ['sha' => self::HEAD]];
+    }
+
+    /**
+     * @param array<string, mixed> $pull
+     *
+     * @return array<string, mixed>
+     */
+    private function pushed(array $pull): array
+    {
+        return [...$pull, 'head' => ['sha' => str_repeat('2', 40)]];
+    }
+
+    /**
+     * @param array<string, mixed> $pull
+     *
+     * @return array<string, mixed>
+     */
+    private function overwritten(array $pull): array
+    {
+        return [...$pull, 'body' => 'Adds the thing, edited from an older copy.'];
+    }
+
+    private function write(?string $section): void
+    {
+        $this->github->openFindings()->write(PullRequestAddress::of(new ChangeId(self::PULL)), new CommitId(self::HEAD), $section);
+    }
+
+    private function failureOf(string $section): ForgeWriteFailed
+    {
+        try {
+            $this->write($section);
+        } catch (ForgeWriteFailed $failure) {
+            return $failure;
+        }
+
+        self::fail('The write was expected to fail.');
+    }
+}

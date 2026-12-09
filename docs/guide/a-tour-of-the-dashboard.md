@@ -18,7 +18,7 @@ With the live connection down, a list still shows everything written down. A run
 
 - **Board** (`/`): every change under review as a card in the column of where it is now, with a count on each column (see [The board](#the-board) below).
 - **Status** (`/lanes`): reached from the quiet status line above the board's columns ("Running smoothly · 1 reviewer working" or "Quiet · nobody working"). It repeats that line and shows a card for each reviewer at work, newest review first. Build slots, job runners and budgets are not built yet, so the page does not show them.
-- **Waiting on you** (`/waiting`): what only you can act on, oldest first; today the outages of AI accounts whose usage Intakt can no longer read, and handed-over tasks (see [The Waiting on you page](#waiting-on-you) below).
+- **Waiting on you** (`/waiting`): what only you can act on, oldest first ([below](#waiting-on-you)).
 - **Setup wizard** (`/setup`): five short steps, one per page. The board's **Set up Intakt** button opens the first step until the first review or task has run; after that the button is on the Projects page, and the address still works. A row of five numbered markers at the top shows where you are, and each one takes you to its step; the steps before yours are marked done. On a phone you see only the bars and a line such as "Step 3 of 5: AI account", and the buttons stay at the bottom of the screen. Every step has **Back** and **Continue**, except that the first has no Back and the last no Continue.
   1. **Repository:** paste your repository's address and press **Check the address**. Intakt says what is wrong (empty, not on GitHub, or not a repository address) or shows "GitHub, repository owner/name". It does not keep the address yet (planned): for now you set it in the project file.
   2. **GitHub App:** the button that creates Intakt's app on GitHub does nothing yet (planned); for now the app's details go in the configuration.
@@ -334,7 +334,7 @@ This is the only column that needs you. Its cards and the notifications on your 
 
 Anything Intakt or its Maintainer can settle never shows here.
 
-**The Waiting on you page.** **Waiting on you** in the menu opens a page with the octopus, how many things need you and one card each, oldest first. Today it lists handed-over tasks and usage outages, not as column cards (Intakt has not read how much of an AI account's limit is used for 3 hours).
+**The Waiting on you page.** **Waiting on you** in the menu opens a page with the octopus, how many things need you and one card each, oldest first. Today it lists handed-over tasks, usage outages (Intakt has not read how much of an AI account's limit is used for 3 hours) and a drain older than two hours (check whether its update stalled), not as column cards.
 
 A task is handed over once its rework runs are used up. Its card shows the Developer, issue, project and cause, and says Intakt labelled the issue `intakt:needs-you` and commented, or, until confirmed, that it is not finished. It links to the board, counts in **Needs you** and **You**, and leaves when the task is built again.
 

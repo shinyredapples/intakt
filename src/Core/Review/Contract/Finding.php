@@ -23,6 +23,9 @@ final readonly class Finding
     // One home for the example the schema and the reviewer prompt give, so it cannot drift past the title's own rules.
     public const string TITLE_EXAMPLE = 'A large cart loses its discount';
 
+    /**
+     * @param list<FindingTag> $tags
+     */
     public function __construct(
         #[NotBlank]
         public string $id,
@@ -52,6 +55,9 @@ final readonly class Finding
         #[NotNull]
         #[Schema(description: 'What sort of problem this is.')]
         public ?FindingKind $kind = null,
+        // Empty by default, because a finding stored before reviewers tagged risks has none.
+        #[Schema(description: 'Every risk the problem carries: "security", "data loss" or "concurrency"; empty when it carries none.')]
+        public array $tags = [],
         // Ignored, so the schema never asks a reviewer for it and an answer naming it is refused; only plain code merges findings, and StoredFindingNormalizer keeps it in stored JSON.
         #[Ignore]
         public FindingIds $merged = new FindingIds(),
@@ -92,6 +98,21 @@ final readonly class Finding
     public function withSeverity(Severity $severity): self
     {
         return clone ($this, ['severity' => $severity]);
+    }
+
+    // The security kind counts as its tag, because a reviewer that names the kind has named the risk; ignored, so stored JSON and the schema never hold it.
+    #[Ignore]
+    public function isTagged(): bool
+    {
+        return [] !== $this->tags || FindingKind::Security === $this->kind;
+    }
+
+    // A repeat keeps every tag it was first stored with, and the security tag an earlier security kind stood for, because a reviewer that leaves one out or names another kind on a later head must not lift the risk.
+    public function withTagsOf(self $open): self
+    {
+        $tags = [...$open->tags, ...(FindingKind::Security === $open->kind ? [FindingTag::Security] : []), ...$this->tags];
+
+        return clone ($this, ['tags' => array_values(array_combine(array_map(static fn (FindingTag $tag): string => $tag->value, $tags), $tags))]);
     }
 
     // Only the owner decides the user guide's structure and the docs gate's limits, so the Technical writer's proposal on them is a P3 follow-up the builder never acts on (docs/design/05-architecture/07-reviews.md#the-technical-writer).

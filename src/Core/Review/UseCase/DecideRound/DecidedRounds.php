@@ -4,19 +4,24 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\DecideRound;
 
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\PanelVerdict;
+use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\CountedVote;
+use Intakt\Core\Review\Domain\CountedVotes;
 use Intakt\Core\Review\Domain\ReviewRound;
+use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\Infrastructure\AddedLinesInCheckout;
 use Intakt\Core\Review\Infrastructure\ChangeText;
 use Intakt\Core\Review\Infrastructure\DiffHunks;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
+use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
@@ -37,6 +42,7 @@ final readonly class DecidedRounds
         private FailedVerdictSteps $failedJudgings,
         private RecordRecurringP1s $recurringP1s,
         private RejectedFindings $rejected,
+        private RoundLedgerReading $judgedRounds,
     ) {
     }
 
@@ -114,15 +120,15 @@ final readonly class DecidedRounds
         return $recorded;
     }
 
-    // Counted once, with the judgement, and recorded with it, so every reader of the round counts the same votes.
-    /**
-     * @return array<string, Decision>
-     */
-    private function votesOf(ReviewRound $round, DecidedFindings $judged): array
+    // Counted once, with the judgement, and recorded with it, so every reader of the round counts the same votes and the same open P2s.
+    private function votesOf(ReviewRound $round, DecidedFindings $judged): CountedVotes
     {
         $shown = array_map(static fn (Finding $finding): string => $finding->id, $this->findings->openFor($round));
         $counted = new CountedVote($this->findings->reportedIn($round), $shown, $judged);
         $votes = [];
+        $codeVerdicts = [];
+        $otherReviewers = [];
+        $proofs = $this->judgedRounds->proofsOf($round->id()->toRfc4122());
 
         foreach ($round->reviewers() as $reviewer) {
             $verdict = $this->verdicts->ofReviewer($reviewer);
@@ -130,8 +136,28 @@ final readonly class DecidedRounds
             if ($verdict instanceof Verdict) {
                 $votes[$reviewer->id()->toRfc4122()] = $counted->of($verdict);
             }
+
+            if (ReviewLane::Code === ReviewLane::ofRole($reviewer->roleName())) {
+                $codeVerdicts[$reviewer->id()->toRfc4122()] = $this->withProof($verdict, $proofs[$reviewer->id()->toRfc4122()] ?? null);
+            } else {
+                $otherReviewers[] = $reviewer->id()->toRfc4122();
+            }
         }
 
-        return $votes;
+        return new CountedVotes($votes, otherReviewers: $otherReviewers)->withSplitApproval($this->rounds->reviewedHeadPosition($round, $this->codeReviewerVoted(...)), $codeVerdicts, $judged);
+    }
+
+    // With the proof the ledger recorded, because a stored verdict reads back without one and the split counts only a proven dissent.
+    private function withProof(?Verdict $verdict, ?ApprovalProof $proof): ?Verdict
+    {
+        return $proof instanceof ApprovalProof ? $verdict?->provedBy($proof) : $verdict;
+    }
+
+    // A counted vote of a Code reviewer that is not blocked, because a head on which every Code reviewer failed or was blocked was never reviewed; none for a round judged before votes were counted, so such a round gives no reviewed head and the split comes no earlier.
+    private function codeReviewerVoted(ReviewRound $earlier): bool
+    {
+        $votes = $this->judgedRounds->votesOf($earlier->id()->toRfc4122());
+
+        return array_any($earlier->reviewers(), static fn (RoundReviewer $reviewer): bool => ReviewLane::Code === ReviewLane::ofRole($reviewer->roleName()) && Decision::Blocked !== ($votes[$reviewer->id()->toRfc4122()] ?? Decision::Blocked));
     }
 }

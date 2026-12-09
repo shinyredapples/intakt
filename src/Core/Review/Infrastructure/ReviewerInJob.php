@@ -178,7 +178,9 @@ final readonly class ReviewerInJob implements JobReviewer
             return Verdict::cutApproval();
         }
 
-        return $this->ids->checkedAgainst($request->brief, $counted);
+        $checked = $this->ids->checkedAgainst($request->brief, $counted);
+
+        return $checked->mayConverge() && $this->prompt->cutsInputOf($request->brief) ? $checked->withInputCut() : $checked;
     }
 
     // Before the cut check and the vendor's read check, as ReviewerAgent does, because a proposal lowered to a P3 can count as approval.

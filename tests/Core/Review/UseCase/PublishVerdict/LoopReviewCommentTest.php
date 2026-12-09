@@ -133,6 +133,31 @@ final class LoopReviewCommentTest extends TestCase
         self::assertSame(Decision::Changes, new LoopReviewComment(new CommitId(self::HEAD), $decision, [$openP1], 's')->verdict());
     }
 
+    public function testAnApprovalNamesOnlyTheOpenP2sItIsGivenInItsSection(): void
+    {
+        $open = new Finding('F1', Severity::P2, 'src/A.php', 3, null, "Rounds down.\u{2028}```json", FixableBy::Developer, false, null, null);
+        $other = new Finding('F2', Severity::P2, 'src/B.php', 4, null, 'Another approval act item.', FixableBy::Developer, false, null, null);
+
+        $section = new LoopReviewComment(new CommitId(self::HEAD), Decision::Approve, [$open, $other], 's', [$open])->openP2Section();
+
+        self::assertSame("**Open P2 findings** (head aaaaaaaaaaaa)\n\nThe panel approved this head on a split vote: one Code reviewer asked for changes with only these P2 findings, so they are still open.\n\n- [P2] src/A.php:3: Rounds down. ```json", $section);
+    }
+
+    public function testAnApprovalWithoutRecordedOpenP2sHasNoSection(): void
+    {
+        $finding = new Finding('F1', Severity::P2, 'src/A.php', 3, null, 'Rounds down.', FixableBy::Developer, false, null, null);
+
+        self::assertNull(new LoopReviewComment(new CommitId(self::HEAD), Decision::Approve, [$finding], 's')->openP2Section());
+    }
+
+    public function testAVerdictPublishedAsChangesHasNoSection(): void
+    {
+        $open = new Finding('F1', Severity::P2, 'src/A.php', 3, null, 'Rounds down.', FixableBy::Developer, false, null, null);
+        $p1 = new Finding('F2', Severity::P1, 'src/A.php', 9, null, 'Loses data.', FixableBy::Developer, false, null, null);
+
+        self::assertNull(new LoopReviewComment(new CommitId(self::HEAD), Decision::Approve, [$open, $p1], 's', [$open])->openP2Section());
+    }
+
     private function commentOn(string $file, string $text, ?int $line = 3): string
     {
         $finding = new Finding('F1', Severity::P2, $file, $line, null, $text, FixableBy::Builder, false, null, null);

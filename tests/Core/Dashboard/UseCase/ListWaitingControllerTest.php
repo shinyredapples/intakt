@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Dashboard\UseCase;
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\DrainNotice;
 use Intakt\Core\Budget\Contract\EndedOutageNotice;
 use Intakt\Core\Budget\Contract\OutageNotice;
 use Intakt\Core\Budget\Contract\OwnerNotices;
@@ -32,6 +33,7 @@ use Symfony\Component\DomCrawler\Crawler;
 #[UsesClass(WaitingItem::class)]
 #[UsesClass(Character::class)]
 #[UsesClass(OutageNotice::class)]
+#[UsesClass(DrainNotice::class)]
 #[UsesClass(Account::class)]
 #[UsesClass(FilterProjects::class)]
 #[UsesClass(LedgerReviews::class)]
@@ -64,6 +66,23 @@ final class ListWaitingControllerTest extends DashboardPageTestCase
         self::assertStringContainsString('at most one call at a time', $item->filter('.conseq')->text());
         self::assertSame('Open the provider\'s status page', $item->filter('a.wait-act.primary b')->text());
         self::assertSame('Shows whether the provider reports trouble. This card leaves when readings return.', $item->filter('a.wait-act.primary small')->text());
+    }
+
+    public function testALongDrainIsAnAllProjectsCardOfTheMaintainerCountedOnTheYouItem(): void
+    {
+        $this->noticesAre(new DrainNotice(new DateTimeImmutable('2026-11-02T08:00:00+00:00'), new DateTimeImmutable('2026-11-02T14:00:00+00:00'), new DateTimeImmutable('2026-11-02T10:00:00+00:00')));
+
+        $page = $this->browser->request('GET', '/waiting');
+
+        $item = $page->filter('.wait-item');
+        self::assertCount(1, $item);
+        self::assertSame('A drain has held new builds since 2026-11-02 08:00 UTC, more than two hours', $item->filter('h2.wait-lead')->text());
+        self::assertSame('Maintainer', $item->filter('.meta span')->first()->text());
+        self::assertStringContainsString('All projects', $item->filter('.meta')->text());
+        self::assertStringContainsString('No free build slot takes a task until the drain ends at 2026-11-02 14:00 UTC; builds already running finish, and review rounds and queued reviewers go on.', $item->filter('.conseq')->text());
+        self::assertSame(['See the queue on the board', '/?board=1'], [$item->filter('a.wait-act.primary b')->text(), $item->filter('a.wait-act.primary')->attr('href')]);
+        self::assertSame('Shows the build queue, which waits while the drain lasts. This card leaves when the drain ends.', $item->filter('a.wait-act.primary small')->text());
+        self::assertSame('1', $page->filter('.rail a.nav[data-k="waiting"] .count')->text());
     }
 
     // No disclosure and no command to copy, because an overview page leads to one tap and details live on their own page (UX2).
@@ -324,7 +343,7 @@ final class ListWaitingControllerTest extends DashboardPageTestCase
         return new OutageNotice(new Account(Provider::ClaudeCode, $account), $lastReading, $noticed);
     }
 
-    private function noticesAre(OutageNotice ...$notices): void
+    private function noticesAre(OutageNotice|DrainNotice ...$notices): void
     {
         $this->ownerNoticesAre(new OwnerNoticesOfTheDay(array_values($notices), []));
     }

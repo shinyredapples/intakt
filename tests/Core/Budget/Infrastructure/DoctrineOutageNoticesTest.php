@@ -153,7 +153,7 @@ final class DoctrineOutageNoticesTest extends KernelTestCase
 
         $this->noticesTelling(0)->noticeOnce($this->outageOf($account, $this->lastReading));
 
-        self::assertSame([], new DoctrineOwnerNotices($this->entities)->endedOnTheDayOf($recovered));
+        self::assertSame([], new DoctrineOwnerNotices($this->entities, new MockClock($recovered))->endedOnTheDayOf($recovered));
         self::assertSame(1, $this->entities->getRepository(OutageNoticeRecord::class)->count(['endedAt' => null]));
         self::assertSame(0, $heard);
     }

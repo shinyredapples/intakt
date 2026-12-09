@@ -4,20 +4,27 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use Closure;
+use Intakt\Plugin\Forge\Contract\ChangeTexts;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubAppSetting;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeOpener;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeReads;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReadBack;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReader;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokenMinter;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
+use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\PostedComments;
+use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestOpenFindings;
+use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestReads;
 use Intakt\Plugin\GitHubForge\Infrastructure\SecretScan;
 use Intakt\Plugin\GitHubForge\Infrastructure\SteeringIdentities;
+use Intakt\Plugin\GitHubForge\Infrastructure\SteeringTrustCheck;
 use Intakt\Plugin\GitHubForge\Infrastructure\TrustAnswers;
 use Intakt\Plugin\GitHubForge\Infrastructure\VerdictLocks;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
@@ -51,6 +58,18 @@ final class ScriptedGitHub
 
     public int $createdNumber = 42;
 
+    // The pull request one number's read answers with, its body changed by each PATCH of it, so a test reads back the text a publication left; null answers that read as before.
+    /** @var ?array<string, mixed> */
+    public ?array $pull = null;
+
+    // Changes the pull request right after a PATCH of it, so a test can push or overwrite the text between a write and the read that confirms it.
+    /** @var ?Closure(array<string, mixed>): array<string, mixed> */
+    public ?Closure $afterPatch = null;
+
+    // Runs during a read of the pull request, so a test can let time pass between the read and the write that follows it.
+    /** @var ?Closure(): void */
+    public ?Closure $duringPullRead = null;
+
     // Null refuses `/app`, because a retry must fail when it cannot check the author of an open pull request against the App.
     public ?string $appSlug = 'intakt';
 
@@ -60,10 +79,27 @@ final class ScriptedGitHub
     /** @var array<string, int> */
     private array $refusals = [];
 
+    // One for every stack it builds, so a test that lets time pass moves the token's expiry and the readings together.
+    private readonly MockClock $clock;
+
+    private ?MockHttpClient $identity = null;
+
     // Shared by every forge it builds, so a retry meets the lock an earlier delivery took, as the workers share one lock store.
     public function __construct(
         private readonly LockFactory $locks = new LockFactory(new InMemoryStore()),
     ) {
+        $this->clock = new MockClock('2026-11-25 10:00:00 UTC');
+    }
+
+    public function passTime(int $seconds): void
+    {
+        $this->clock->sleep($seconds);
+    }
+
+    // Every request of the last stack built to mint or read back the installation token, so a test sees when a token was minted again.
+    public function identityRequests(): int
+    {
+        return $this->identity?->getRequestsCount() ?? 0;
     }
 
     public function refuseOnce(string $pathEnding, int $status): void
@@ -75,7 +111,22 @@ final class ScriptedGitHub
     {
         [$calls, $checked] = $this->stack();
 
-        return new GitHubForge($calls, $checked, new SecretScan(dirname(__DIR__, 3), 'gitleaks'), new PostedComments($calls, $checked, self::APP_ID), new VerdictLocks($this->locks), new GitHubAppSetting(self::APP_ID, new NullLogger()));
+        return new GitHubForge($calls, $checked, new SecretScan(dirname(__DIR__, 3), 'gitleaks'), new PostedComments($calls, $checked, self::APP_ID), new VerdictLocks($this->locks), new GitHubAppSetting(self::APP_ID, new NullLogger()), new PullRequestOpenFindings($calls, $checked));
+    }
+
+    public function openFindings(): PullRequestOpenFindings
+    {
+        [$calls, $checked] = $this->stack();
+
+        return new PullRequestOpenFindings($calls, $checked);
+    }
+
+    // The forge's own read of the pull request text, so a test reads back what a publication left through the contract the rework input reads.
+    public function changeTexts(): ChangeTexts
+    {
+        [$calls, $checked, $jwt] = $this->stack();
+
+        return new GitHubChangeReads(new PullRequestReads($calls, $checked, new NextLinks()), new SteeringTrustCheck(new SteeringIdentities(new TrustAnswers($calls), $jwt, ''), new TrustAnswers($calls), $checked), new NullLogger());
     }
 
     public function opener(string $project = 'widgets', string $repository = 'acme/widgets'): GitHubChangeOpener
@@ -90,8 +141,9 @@ final class ScriptedGitHub
      */
     private function stack(): array
     {
-        $clock = new MockClock('2026-11-25 10:00:00 UTC');
+        $clock = $this->clock;
         $identity = new RecordedInstallation($clock, 'installation-secret')->client();
+        $this->identity = $identity;
         $jwt = new AppJwt(self::APP_ID, AppKey::generate()->private, $clock);
         $tokens = new InstallationTokens(new InstallationTokenMinter($jwt, $identity, new NullLogger()), '678', $clock);
         $expected = ExpectedInstallation::fromSettings('contents:write,pull_requests:write,workflows:write', 'acme/widget,acme/gadget');
@@ -128,6 +180,10 @@ final class ScriptedGitHub
             return $this->pulls($url);
         }
 
+        if (null !== $this->pull && 1 === preg_match('~/pulls/\d+$~', $path)) {
+            return $this->pullRead($this->pull);
+        }
+
         return new MockResponse(json_encode(str_contains($url, 'page=1') ? $this->comments : [], JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }
 
@@ -154,6 +210,18 @@ final class ScriptedGitHub
     }
 
     /**
+     * @param array<string, mixed> $pull
+     */
+    private function pullRead(array $pull): ResponseInterface
+    {
+        if ($this->duringPullRead instanceof Closure) {
+            ($this->duringPullRead)();
+        }
+
+        return new MockResponse(json_encode($pull, JSON_THROW_ON_ERROR), ['http_code' => 200]);
+    }
+
+    /**
      * @param array<mixed> $options
      */
     private function write(string $method, string $url, array $options): ResponseInterface
@@ -175,7 +243,21 @@ final class ScriptedGitHub
             $this->comments[] = [...$payload, 'performed_via_github_app' => ['id' => (int) self::APP_ID]];
         }
 
+        if ('PATCH' === $method && isset($payload['body'])) {
+            $this->patched($payload['body']);
+        }
+
         return $this->created($method, $url);
+    }
+
+    private function patched(mixed $body): void
+    {
+        if (null === $this->pull) {
+            return;
+        }
+
+        $this->pull['body'] = $body;
+        $this->pull = $this->afterPatch instanceof Closure ? ($this->afterPatch)($this->pull) : $this->pull;
     }
 
     private function created(string $method, string $url): ResponseInterface

@@ -18,15 +18,20 @@ final readonly class LoopReviewComment
     private const string FOLLOW_UPS = 'Follow-ups:';
     private const int SHORT_HEAD = 12;
     private const string COMMENT_OPENER = '<!--';
+    private const string OPEN_P2S_HEADING = '**Open P2 findings** (head %s)';
+    private const string OPEN_P2S_INTRO = 'The panel approved this head on a split vote: one Code reviewer asked for changes with only these P2 findings, so they are still open.';
 
     /**
      * @param list<Finding> $findings
+     * @param list<Finding> $openP2s
      */
     public function __construct(
         private CommitId $head,
         private Decision $decision,
         private array $findings,
         private string $summary,
+        // The P2 entries of the merged act list (one per place and cause) that the judge step recorded as left open by a split approval, so only those are named, never another approval's act items, and an entry that merged a P2 with a P3 shows the P2's id and text.
+        private array $openP2s = [],
     ) {
     }
 
@@ -51,6 +56,19 @@ final readonly class LoopReviewComment
         $json = json_encode(['verdict' => $verdict->value, 'head' => $this->head->hash, 'summary' => $this->summary], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
         return implode("\n", [...$lines, '```json', $json, '```']);
+    }
+
+    // Null unless the published verdict approves with recorded open P2s, so the pull request text changes only for a split approval; each line protected as the comment's own lines are.
+    public function openP2Section(): ?string
+    {
+        $open = $this->openP2s;
+        if (Decision::Approve !== $this->verdict() || [] === $open) {
+            return null;
+        }
+
+        $listed = array_map(fn (Finding $finding): string => '- '.$this->lineOf($finding), $open);
+
+        return implode("\n", [sprintf(self::OPEN_P2S_HEADING, substr($this->head->hash, 0, self::SHORT_HEAD)), '', self::OPEN_P2S_INTRO, '', ...$listed]);
     }
 
     // On one line, because a line break in a model's text could open a fence or a finding line of its own; the line redacted whole and alone, because a header can start in the place and end in the text, and a redaction that runs to the end of its text must end with its line, not take the verdict block with it.

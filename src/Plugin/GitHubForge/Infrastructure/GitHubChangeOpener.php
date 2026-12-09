@@ -18,6 +18,7 @@ use Intakt\Plugin\GitHubForge\Contract\InstallationNotReadBack;
 use Intakt\Plugin\GitHubForge\Contract\InstallationTokenNotMinted;
 use Intakt\Plugin\GitHubForge\Contract\TrustNotChecked;
 use JsonException;
+use SensitiveParameter;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 
 final readonly class GitHubChangeOpener implements ChangeOpening
@@ -189,7 +190,7 @@ final readonly class GitHubChangeOpener implements ChangeOpening
     /**
      * @param array<string, mixed> $options
      */
-    private function request(string $method, string $path, array $options): string
+    private function request(string $method, string $path, #[SensitiveParameter] array $options): string
     {
         $options += ['auth_bearer' => $this->bearer(), 'headers' => ['Accept' => self::JSON]];
 

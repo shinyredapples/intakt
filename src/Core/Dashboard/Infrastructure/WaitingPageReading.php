@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Infrastructure;
 
+use Intakt\Core\Budget\Contract\DrainNotice;
 use Intakt\Core\Budget\Contract\OutageNotice;
 use Intakt\Core\Budget\Contract\OwnerNotices;
 use Intakt\Core\Budget\Contract\OwnerNoticesOfTheDay;
@@ -46,15 +47,21 @@ final readonly class WaitingPageReading
     private function items(OwnerNoticesOfTheDay $ofToday): array
     {
         $items = [
-            ...array_map(
-                fn (OutageNotice $notice): WaitingItem => WaitingItem::ofOutage($notice, $this->statusPages[$notice->account->provider->value] ?? null),
-                $ofToday->waitingOldestFirst,
-            ),
+            ...array_map($this->itemOf(...), $ofToday->waitingOldestFirst),
             ...array_map(WaitingItem::ofHandOver(...), $this->handOvers->stillWaiting()),
         ];
         usort($items, static fn (WaitingItem $one, WaitingItem $other): int => $one->since <=> $other->since);
 
         return $items;
+    }
+
+    private function itemOf(OutageNotice|DrainNotice $notice): WaitingItem
+    {
+        if ($notice instanceof DrainNotice) {
+            return WaitingItem::ofLongDrain($notice);
+        }
+
+        return WaitingItem::ofOutage($notice, $this->statusPages[$notice->account->provider->value] ?? null);
     }
 
     /**
