@@ -19,11 +19,11 @@ final readonly class GoalpostRule
      */
     public function applyToVerdict(int $round, Verdict $verdict, array $open): Verdict
     {
-        $severities = array_column(array_map(static fn (Finding $finding): array => [$finding->id, $finding->severity], $open), 1, 0);
+        $byId = array_column(array_map(static fn (Finding $finding): array => [$finding->id, $finding], $open), 1, 0);
 
         return $verdict->withFindings(array_map(
-            fn (Finding $finding): Finding => $finding->repeat && isset($severities[$finding->id])
-                ? $finding->withSeverity($severities[$finding->id])
+            fn (Finding $finding): Finding => $finding->repeat && isset($byId[$finding->id])
+                ? $finding->withSeverity($byId[$finding->id]->severity)->withTagsOf($byId[$finding->id])
                 : $this->applyTo($round, $finding),
             $verdict->findings,
         ));

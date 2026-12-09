@@ -433,6 +433,27 @@ final class GitHubChangeOpenerTest extends TestCase
         $this->assertWriteFailsWith('422', fn () => $github->opener()->openOrUpdate(new ProposedChange('widgets', 'task', 'main', new ChangeText('T', 'B'))));
     }
 
+    public function testARefusedWriteKeepsTheInstallationTokenOutOfItsTraceEvenWithTraceArguments(): void
+    {
+        $github = new ScriptedGitHub();
+        $github->refuseOnce('/pulls', 422);
+        $ignored = ini_set('zend.exception_ignore_args', '0');
+
+        try {
+            $github->opener()->openOrUpdate(new ProposedChange('widgets', 'task', 'main', new ChangeText('T', 'B')));
+            self::fail('The write must fail.');
+        } catch (ForgeWriteFailed $failed) {
+            $own = array_find_key($failed->getTrace(), static fn (array $frame): bool => self::class === ($frame['class'] ?? null));
+            self::assertIsInt($own);
+            $trace = print_r(array_slice($failed->getTrace(), 0, $own), true);
+            self::assertStringContainsString('/pulls', $trace);
+            // Not the string assertion, because its failure message would print the whole trace.
+            self::assertFalse(str_contains($trace, 'installation-secret'));
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $ignored);
+        }
+    }
+
     public function testAnUnreachableGitHubIsAFailedWriteThatKeepsNothingOfTheFailedRequest(): void
     {
         $github = new ScriptedGitHub();

@@ -82,6 +82,15 @@ final class EgressProxyTest extends TestCase
         self::assertStringContainsString("\nCOPY --chmod=0755 entrypoint.sh /usr/local/bin/intakt-egress-proxy\n", (string) file_get_contents(self::IMAGE_DIRECTORY.'/Dockerfile'));
     }
 
+    // Docker creates a tmpfs for root with mode 755, so without these ids the proxy could not write its config there (#4659).
+    public function testTheProxyImageRunsAsTheUserThatOwnsItsConfigDirectory(): void
+    {
+        $ids = sprintf('%d:%d', EgressProxyDefinition::PROXY_UID, EgressProxyDefinition::PROXY_GID);
+
+        self::assertSame('13:13', $ids);
+        self::assertStringContainsString("\nRUN test \"$(id -u proxy):$(id -g proxy)\" = {$ids}\nUSER {$ids}\n", (string) file_get_contents(self::IMAGE_DIRECTORY.'/Dockerfile'));
+    }
+
     public function testTheProxyRunsReadOnlyWithoutCapabilitiesOnTheJobsNetworkAndTheBridge(): void
     {
         $definition = new EgressProxyDefinition('intakt-egress-proxy')->of($this->spec(JobEgress::to(new EgressHosts('api.vendor.example'))), 'intakt-job-build-1');
@@ -89,7 +98,7 @@ final class EgressProxyTest extends TestCase
         self::assertSame(['intakt.job' => 'build-1'], $definition['Labels']);
         self::assertSame([
             'ReadonlyRootfs' => true,
-            'Tmpfs' => ['/run/squid' => 'rw,nosuid,nodev,noexec'],
+            'Tmpfs' => ['/run/squid' => 'rw,nosuid,nodev,noexec,uid=13,gid=13,mode=0700'],
             'Memory' => 256 * 1024 * 1024,
             'MemorySwap' => 256 * 1024 * 1024,
             'NetworkMode' => 'bridge',

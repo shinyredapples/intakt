@@ -10,6 +10,8 @@ RUN apt-get update \
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/intakt-egress-proxy
 
 # Debian's squid user, so the proxy never runs as root and needs no capability to drop privileges.
-USER proxy
+# By number and checked at build, because EgressProxyDefinition gives the tmpfs at /run/squid these ids: the proxy can write there and nobody else.
+RUN test "$(id -u proxy):$(id -g proxy)" = 13:13
+USER 13:13
 
 ENTRYPOINT ["/usr/local/bin/intakt-egress-proxy"]
