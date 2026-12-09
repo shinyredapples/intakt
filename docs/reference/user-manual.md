@@ -605,7 +605,9 @@ docker run -d --name intakt -p 127.0.0.1:7781:7781 -v intakt-data:/app/var/data 
 - Keep the project file on that volume and name it with `INTAKT_CONFIG` in `intakt.env` (for example `INTAKT_CONFIG=/app/var/data/intakt.yaml`). The image was built without your projects, so the container builds its cache again on every start, after the migrations and before the web server and the workers. A change to the project file, or its removal, therefore applies at the next start (`docker restart intakt`), with no `cache:clear`. A project file the cache cannot be built from stops the start with the reason in the log. A file at `/app/config/intakt.yaml` is read the same way when `INTAKT_CONFIG` is not set, but it is lost with the container unless you mount it.
 - Two worker pools serve requests: `app` for the dashboard, and `mcp` for `/mcp/*` with its own thread limits (`MCP_WORKERS`, `MCP_MAX_THREADS`), so a streamed MCP answer cannot take the dashboard's threads. `APP_WORKERS` sets the dashboard's pool, `MAX_WAIT_TIME` how long a request waits for a free thread.
 - FrankenPHP's admin API listens on `localhost:2019` inside the container and nothing publishes it; read it with `docker exec intakt php bin/console intakt:server:status`.
-- The image ships `git`, `ssh-keygen` and `gitleaks` (the version `bin/check` pins), so it can scan and publish a review on GitHub and check a hand-back without tools from the host. Check it with `docker run --rm --entrypoint gitleaks intakt version`.
+- The image ships `git`, `ssh-keygen`, `gitleaks` (the version `bin/check` pins) and the `claude` CLI (the Claude Code version a job image installs, from `docker/job/cli/package.json`). So it can scan and publish a review on GitHub, check a hand-back and judge a round on the `claude_code` provider without tools from the host. It has no `codex` CLI.
+
+  Check them with `docker run --rm --entrypoint gitleaks intakt version` and `docker run --rm --entrypoint claude intakt --version`.
 - A worker is replaced after `FRANKENPHP_LOOP_MAX` requests (default 500) and when it holds more than `WORKER_MEMORY_CEILING_MB` megabytes (default 256) after a request; it finishes sending the answer first, so no request fails. A crash is restarted by FrankenPHP itself.
 - The queue workers and the scheduler (see [Background work](#background-work)) run in the same container, beside the web server: `MESSENGER_CONSUMERS` workers (default 3, so the reviewers of a panel of three run at once), one scheduler and one resume worker, which resumes reviewers a network outage interrupted.
 
@@ -626,6 +628,50 @@ The proxy must forward every path to the container's port with the `Host` header
 Anyone who reaches that name can act, because the dashboard has no login, so keep it on a network you trust. A change sent from a page whose address is not the dashboard's (its `Origin`, scheme and port included) is refused with `403 Forbidden`. So a proxy that serves `https://` in front of the container's plain http is not supported yet: the dashboard sees http, and the buttons of a page opened over https are refused.
 
 The dashboard still answers `http://localhost:7781` on the machine itself, but with `MERCURE_PUBLIC_URL` on the proxy's name, pages opened there get no live updates and say "Live updates can't connect." with both addresses. The same words show on the proxy's name when `MERCURE_PUBLIC_URL` was left on `localhost`, or names the page's host with another port (`intakt.lan:7781` for a page on `intakt.lan`), with the address to set.
+
+### Running Intakt in Docker with job containers
+
+With `INTAKT_CONTAINER_ENGINE=docker` and the host's Docker socket mounted, the container starts [job containers](#job-containers) (reviews on `claude_code`, boots of a head, the check before a push) on the host's Docker Engine. Intakt hands each job folders of its own as bind mounts, and the engine looks for a bind mount's source on the host, not inside Intakt's container.
+
+So every folder below must sit at the same path on the host as in the container, `/app/var/<folder>`, or a job fails with `bind source path does not exist`:
+
+- `var/jobs`: every job's output folder
+- `var/prompts`: a review's or a build's prompt, and the copy of a Codex login a review job reads
+- `var/review-checkouts`: the checkout a review job reads
+- `var/boot-inputs`: the head snapshot and the harness of a boot job
+- `var/mirrors`: the project's mirror a check or regression job reads
+- `var/hand-backs`: the bundle a check or regression job reads
+- `var/dependency-snapshots`: the installed dependencies a check job reuses
+- `var/dependency-installs`: the lock file and the result folder of a dependency install
+
+Create the folders on the host, owned by user id 10001, and mount each one at the same path, beside the data volume:
+
+```yaml
+services:
+    intakt:
+        image: ghcr.io/shinyredapples/intakt:latest
+        group_add:
+            - "999" # the group id of the docker group on the host (getent group docker)
+        environment:
+            INTAKT_CONTAINER_ENGINE: docker
+        volumes:
+            - intakt-data:/app/var/data
+            - /var/run/docker.sock:/var/run/docker.sock
+            - /app/var/jobs:/app/var/jobs
+            - /app/var/prompts:/app/var/prompts
+            - /app/var/review-checkouts:/app/var/review-checkouts
+            - /app/var/boot-inputs:/app/var/boot-inputs
+            - /app/var/mirrors:/app/var/mirrors
+            - /app/var/hand-backs:/app/var/hand-backs
+            - /app/var/dependency-snapshots:/app/var/dependency-snapshots
+            - /app/var/dependency-installs:/app/var/dependency-installs
+volumes:
+    intakt-data:
+```
+
+The list is complete for the jobs Intakt starts on its own: `JobMountSourcesTest` fails when a class that hands a job a folder takes it from a folder this list does not name. A folder you pass yourself, such as the mirror and bundle arguments of the check commands, must sit at the same path on the host too.
+
+Keep `var/codex` (the Codex logins) and a project's own clone on a volume as well if they should survive a new container; jobs never mount them. The image ships the `claude` CLI, so the judge of a round on `claude_code` runs in Intakt's container without anything mounted from the host.
 
 ## Checking the server
 
