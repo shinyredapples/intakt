@@ -18,7 +18,17 @@ use Intakt\Core\Review\Contract\Panels;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
+use Intakt\Core\Review\Contract\BootAt;
+use Intakt\Core\Review\Contract\BootHarness;
+use Intakt\Core\Review\Contract\BootHarnessAtMain;
+use Intakt\Core\Review\Contract\BootOutcome;
+use Intakt\Core\Watcher\Domain\BootKey;
+use Intakt\Core\Watcher\Domain\BootRecord;
+use Intakt\Core\Watcher\Domain\FailedBoot;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootGate;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootResults;
+use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootHarnessAtMainHandler;
+use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootHarnessHandler;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
@@ -30,11 +40,24 @@ use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Plugin\LocalGitForge\RecordingBootJobs;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Filesystem\Filesystem;
 
 // One whole tick of the installed watcher over a recorded pull request, with only the container engine scripted, because the boot gate's refusal must show in the ledger a real tick writes.
 #[CoversClass(BootGate::class)]
 #[CoversClass(WatchPullRequestsHandler::class)]
+#[UsesClass(BootResults::class)]
+#[UsesClass(BootRecord::class)]
+#[UsesClass(BootKey::class)]
+#[UsesClass(FailedBoot::class)]
+#[UsesClass(BootAt::class)]
+#[UsesClass(BootHarness::class)]
+#[UsesClass(BootHarnessAtMain::class)]
+#[UsesClass(BootOutcome::class)]
+#[UsesClass(BootHarnessHandler::class)]
+#[UsesClass(BootHarnessAtMainHandler::class)]
+#[Group('persistence')]
 final class WatchTickWithFailedBootTest extends KernelTestCase
 {
     private const string PROJECT = 'widgets';
@@ -53,6 +76,9 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
     private RecordingBootJobs $jobs;
 
     private RecordedStatusLabels $labels;
+
+    /** @var list<bool> */
+    private array $carriedBreakage = [];
 
     public function testATrustedGreenHeadThatFailsToBootWhileMainBootsGoesBackAsAFailedBootInTheTick(): void
     {
@@ -77,6 +103,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $this->tick();
 
         self::assertCount(2, $this->jobs->specs);
+        self::assertSame([false, true], $this->carriedBreakage);
         self::assertSame('booted', $this->payloadsOf(LedgerEventKind::BootResultComputed)[0]['state'] ?? null);
     }
 
@@ -102,9 +129,13 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $this->repository->checkout('main');
         $this->recording = $this->repository->path.'.recording.json';
         $this->recordPullRequest(trusted: true);
-        $this->jobs = new RecordingBootJobs(static fn (JobSpec $spec): JobResult => is_file($spec->inputs[0]->hostPath.'/'.self::BREAKAGE)
+        $this->jobs = new RecordingBootJobs(function (JobSpec $spec): JobResult {
+            $this->carriedBreakage[] = is_file($spec->inputs[0]->hostPath.'/'.self::BREAKAGE);
+
+            return end($this->carriedBreakage)
             ? RecordingBootJobs::resultOf(['boot-status' => json_encode(['status' => 'failed', 'reason' => self::HEAD_FAILURE], JSON_THROW_ON_ERROR)."\n"], exitCode: BootStep::HarnessExitedNonZero->value)
-            : RecordingBootJobs::resultOf(['boot-status' => "{\"status\":\"ready\"}\n"], exitCode: BootStep::HarnessExitedZero->value));
+            : RecordingBootJobs::resultOf(['boot-status' => "{\"status\":\"ready\"}\n"], exitCode: BootStep::HarnessExitedZero->value);
+        });
         $this->labels = new RecordedStatusLabels();
         $_SERVER[self::RECORDING_VARIABLE] = $_ENV[self::RECORDING_VARIABLE] = $this->recording;
         $this->scriptTheEngine();
