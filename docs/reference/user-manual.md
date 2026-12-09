@@ -1576,7 +1576,7 @@ The proxy comes from its own image, which you build once on the machine that run
 docker build -t intakt-egress-proxy docker/egress-proxy
 ```
 
-It has not yet run against a real Docker Engine; it is first checked when jobs run on a machine with Docker. Use Docker Engine 25.0.5 or later: older engines answer DNS lookups for outside names even on a network without a way out.
+Build it again after an update that changes `docker/egress-proxy/`. Use Docker Engine 25.0.5 or later: older engines answer DNS lookups for outside names even on a network without a way out.
 
 Intakt needs the Docker Engine's socket at `/var/run/docker.sock` for this. Without it a job fails with `The Docker Engine is not reachable: there is no socket at /var/run/docker.sock.`
 
