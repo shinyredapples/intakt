@@ -1138,7 +1138,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The open findings are `templates/dashboard/_now_findings.html.twig`, a `div` with the id `round-<id>-now-findings` (the id of the active round). The round body's targets (`round-<id>-state`, `round-<id>-started`, `round-<id>-reviewer-<reviewer>-state` and `-stop`) stay unique and unchanged in `templates/dashboard/_round_body.html.twig`. `round-<id>-live` is in the live log beside the timeline (below).
 
-  The state block is `section#review-state-block`. `round_judged` removes it when it carries the judged newest round (see Review page main view and Full record above). Its own targets are `round-<id>-now-progress` (the finished count) and, once judged, `round-<id>-now-phase` (`in review` becomes `checked` with its "?").
+  The state block is `section#review-state-block`. `round_judged` removes it when it carries the judged newest round (see Review page main view and Full record above). Its own targets are `round-<id>-now-progress` (the finished count) and `round-<id>-now-phase`. That one reads `in review` for the whole round in review, and `round_judged.stream.html.twig` replaces it with `checked` and its "?".
 
   Two more targets change once judged. `round-<id>-now-judge` then says "The Code reviewers' verdict step has finished this round. Reload the page to see its call and the findings to fix." when the stream came without the judged round. The round head's state chip `round-<id>-head-state` is a `span` around `_round_state.html.twig` in the `div.round-head` of every round that is not judged, ended ones included.
 
@@ -1154,7 +1154,9 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   Both name the model with its AI lab through `ReviewerOutcome::modelAndLab()` and keep the raw model id in their `title` when one was recorded (#3274). Both are addressed as `targets="#..."`, because a row placed before its start was read has neither. So a listed row names the substitute's model once a substitute answered, or keeps the start's when the `catch_up_owed` row names none (#2534). A null `outcome` replaces neither.
 
-  The round's block headed "Findings and the Code reviewers' verdict step" holds `templates/dashboard/_judged_round.html.twig`, which `_round_body.html.twig` includes in every round. It is a `div` with the id `round-<id>-judged` (#2286, part 1 of #2242). Before the verdict step, it says "The Code reviewers' verdict step has not run for this round yet." Afterwards it holds the finding cards with each finding's call.
+  The round's block headed "Findings and the Code reviewers' verdict step" holds `templates/dashboard/_judged_round.html.twig`, which `_round_body.html.twig` includes in every round. It is a `div` with the id `round-<id>-judged` (#2286, part 1 of #2242). Before the verdict step, it says "The Code reviewers' verdict step has not run for this round yet."
+
+  Afterwards it shows one of four things. With no findings, a line says the reviewers reported none. With findings not recorded, a line says so, alone when nothing was marked, else above the cards of the marked ids. Otherwise it shows the finding cards with each finding's call. The cards of findings dropped before the verdict step follow, each with its reason.
 
   `round_judged` replaces `round-<id>-judged` with the same partial rendered from the judged `ReviewedRound`, so the live findings are what a reload shows. The verdict is `templates/dashboard/_round_verdict.html.twig`, a `div` with the id `round-<id>-verdict` that is always rendered. It holds the outcome paragraph once the round is judged, beside the bowing octopus when it is the newest round and approved (see Characters above).
 
@@ -1186,7 +1188,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   Each judged round is a `<details class="ev">` whose summary is one line (#2290). After the `h2` and any Replay chip come `ReviewedRound::reviewOutcome()` through the `outcome_chip` component, then the process state as a muted `span.state-judged` (`Checked`, `title="Verdict step done"`), never a chip. A round without an outcome has no chip, and its muted line starts `outcome not recorded`.
 
-  Then come the finding count and the start to judged time in UTC, with no raw `Decision` value. When `findingTextRecorded` is false, the summary says `findings not recorded`. If the verdict step marked any ids, it adds `N marked by the Code reviewers' verdict step`, never a count, because `findings` then holds only the marks.
+  Then come the finding count and the start to judged time in UTC, with no raw `Decision` value. When `findingTextRecorded` is false, the summary says `findings not recorded`. If the verdict step marked any ids, it adds `N marked by the Code reviewers' verdict step`. N counts the marked ids, because `findings` then holds only the marks, so there is no total of reviewer findings.
 
   `ReviewedRound::judgedAt` is the recorded time of the verdict step's `judge_done` event, set by `LedgerRounds`. The summary ends in the chevron icon (#2201). It renders `open` when it is the newest round of the review (`loop.last` over `Review::$rounds`, oldest first) or, since #3360, the round the address names. So a judged review shows its verdict and findings on arrival.
 
@@ -1202,7 +1204,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The log is headed "Live log of review pass N". It holds that round's `round-<id>-live` with one `_live_reviewer.html.twig` per started reviewer, whose heading is now an `h3` under the log's `h2`. So the tool-call and text streams and `_reviewer_placed` reach it unchanged. `_round_body.html.twig` no longer holds a live block.
 
-  Only the latest round has a log: an older round left unjudged gets none, and Turbo drops its streams. Before any reviewer is placed, `p.log-empty` says what will appear. It sits outside `round-<id>-live`, and `components.css` hides it with `.log-pane:has(.live)` once a block is there. Stop with the two-step arm is the bullet after the next.
+  Only the latest round has a log: an older round left unjudged gets none, and Turbo drops its streams. Before any reviewer is placed, `p.log-empty` says what will appear. It sits outside `round-<id>-live`, and `components.css` hides it with `.log-pane:has(.live)` once a block is there. Stop with the two-step arm is in the "Stop of the running round" item.
 
   Tests: `ShowReviewControllerTest` checks the log beside the timeline with the round's reviewers, no log once every round is judged, and the empty line. `ReviewPageWithoutHubTest` checks the log without a hub.
 
