@@ -25,7 +25,7 @@ final readonly class ReviewDockerfile
         self::refuseAnOpenContinuation($dockerfile);
 
         // As root, because the project's Dockerfile may end as another user, who could not install packages.
-        return implode("\n", [rtrim($dockerfile), '', '# Added by Intakt for a review job.', 'USER root', ...self::composerSteps(), ...JobTools::steps(), '']);
+        return implode("\n", [rtrim($dockerfile), '', '# Added by Intakt for a review job.', 'USER root', ...self::composerSteps(), ...JobTools::steps(), ...JobTools::withoutFileCapabilities(), '']);
     }
 
     // The added steps continue their lines with a backslash, which another escape character would turn into part of the command.

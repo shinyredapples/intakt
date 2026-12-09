@@ -8,6 +8,7 @@ use Intakt\Core\Job\UseCase\BuildJobImage\CliManifest;
 use Intakt\Core\Job\UseCase\BuildJobImage\GeneratedDockerfile;
 use Intakt\Core\Job\UseCase\BuildJobImage\JobImageNotBuilt;
 use Intakt\Core\Job\UseCase\BuildJobImage\JobTools;
+use Intakt\Core\Job\UseCase\BuildJobImage\PhpProfile;
 use Intakt\Core\Job\UseCase\BuildJobImage\ReviewDockerfile;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -18,6 +19,8 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(JobTools::class)]
 #[UsesClass(CliManifest::class)]
 #[UsesClass(JobImageNotBuilt::class)]
+#[UsesClass(GeneratedDockerfile::class)]
+#[UsesClass(PhpProfile::class)]
 final class ReviewDockerfileTest extends TestCase
 {
     public function testTheJobToolsFollowTheProjectsLastStageAsRoot(): void
@@ -25,7 +28,16 @@ final class ReviewDockerfileTest extends TestCase
         $dockerfile = ReviewDockerfile::after("FROM php:8.5-cli AS base\nFROM base\nUSER app\n");
 
         self::assertStringStartsWith("FROM php:8.5-cli AS base\nFROM base\nUSER app\n\n# Added by Intakt for a review job.\nUSER root\n", $dockerfile);
-        self::assertStringEndsWith(implode("\n", JobTools::steps())."\n", $dockerfile);
+        self::assertStringEndsWith(implode("\n", [...JobTools::steps(), ...JobTools::withoutFileCapabilities()])."\n", $dockerfile);
+    }
+
+    // Last, so no step after it brings a file capability back that a job container could not exec (#4714).
+    public function testTheReviewAndTheGeneratedImageEndByStrippingFileCapabilities(): void
+    {
+        $step = implode("\n", JobTools::withoutFileCapabilities())."\n";
+
+        self::assertStringEndsWith($step, ReviewDockerfile::after("FROM php:8.5-cli\n"));
+        self::assertStringEndsWith($step, GeneratedDockerfile::for(PhpProfile::fromComposerJson('{"require": {"php": ">=8.5.12", "ext-intl": "*"}}')));
     }
 
     public function testComposerIsCopiedIntoTheLastStageEvenWhenTheProjectCopiesItOnlyIntoABuildStage(): void
