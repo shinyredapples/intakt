@@ -88,6 +88,26 @@ final class AnalyserCacheFolderTest extends SandboxTestCase
         self::assertSame($before, GatesCache::folderNamedAfterCode('phpstan', $rules->root));
     }
 
+    public function testADirectoryNamedLikeAPhpFileDoesNotNameTheFolder(): void
+    {
+        $rules = $this->emptySandbox();
+        $rules->write('Rule.php', '<?php');
+        $before = GatesCache::folderNamedAfterCode('phpstan', $rules->root);
+        $rules->write('nested.php/Other.php', '<?php');
+
+        self::assertSame($before, GatesCache::folderNamedAfterCode('phpstan', $rules->root));
+    }
+
+    public function testAFolderWhosePhpNamesAreAllDirectoriesHasNoRules(): void
+    {
+        $rules = $this->emptySandbox();
+        $rules->write('nested.php/Other.php', '<?php');
+
+        $this->expectExceptionMessage('No PHP file in '.$rules->root);
+
+        GatesCache::folderNamedAfterCode('phpstan', $rules->root);
+    }
+
     public function testAMissingFolderFails(): void
     {
         $this->expectException(RuntimeException::class);

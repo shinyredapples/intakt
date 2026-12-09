@@ -22,10 +22,10 @@ final readonly class GatesCache
     {
         // Not glob(), because a checkout folder may hold [, * or ? that glob() reads as a pattern.
         $names = @scandir($sources, SCANDIR_SORT_ASCENDING);
-        $files = false === $names ? [] : array_map(
-            static fn (string $name): string => $sources.'/'.$name,
-            array_values(array_filter($names, static fn (string $name): bool => str_ends_with($name, '.php'))),
-        );
+        $files = false === $names ? [] : array_values(array_filter(
+            array_map(static fn (string $name): string => $sources.'/'.$name, $names),
+            static fn (string $path): bool => str_ends_with($path, '.php') && !is_dir($path),
+        ));
 
         if ([] === $files) {
             throw new RuntimeException('No PHP file in '.$sources);
