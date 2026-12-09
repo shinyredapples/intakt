@@ -16,6 +16,8 @@ use Intakt\Core\Budget\Contract\WindowUse;
 use Intakt\Core\Budget\Domain\BudgetGuard;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Domain\OutageWatch;
+use Intakt\Core\Budget\Domain\OwnerHoldEnd;
+use Intakt\Core\Budget\Domain\OwnerHoldEndRefused;
 use Intakt\Core\Budget\Domain\OwnerHoldRecord;
 use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
@@ -40,6 +42,8 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
 #[Group('persistence')]
 #[CoversClass(PauseCommand::class)]
 #[CoversClass(ResumeCommand::class)]
+#[UsesClass(OwnerHoldEnd::class)]
+#[UsesClass(OwnerHoldEndRefused::class)]
 #[UsesClass(OwnerHolds::class)]
 #[UsesClass(OwnerHoldRecord::class)]
 #[UsesClass(DoctrineHolds::class)]
