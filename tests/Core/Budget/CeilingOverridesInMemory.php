@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Domain\ActiveCeilingOverrides;
+use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Domain\CeilingOverrides;
 use Override;
 
@@ -17,9 +18,10 @@ final class CeilingOverridesInMemory implements CeilingOverrides
     /** @var array<string, list<array{window: UsageWindow, ceiling: float, until: DateTimeImmutable}>> */
     private array $placements = [];
 
-    public function place(Account $account, UsageWindow $window, float $ceiling, DateTimeImmutable $until): void
+    public function place(CeilingOverrideRecord $override): void
     {
-        $this->placements[$account->key()] = [['window' => $window, 'ceiling' => $ceiling, 'until' => $until], ...$this->placements[$account->key()] ?? []];
+        $key = new Account($override->provider, $override->account)->key();
+        $this->placements[$key] = [['window' => $override->usageWindow, 'ceiling' => $override->ceiling, 'until' => $override->until], ...$this->placements[$key] ?? []];
     }
 
     #[Override]

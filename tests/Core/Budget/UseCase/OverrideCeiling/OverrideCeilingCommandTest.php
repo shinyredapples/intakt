@@ -228,7 +228,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         return $tester;
     }
 
-    // Above the configured five-hour ceiling of 90 and below the override of 95, with the week far below its pace.
+    // Between the configured five-hour ceiling of 90 and the override of 95, so only the override decides, and the week stays far below its pace.
     private function readMainAt(float $fiveHour): void
     {
         $measured = self::getContainer()->get(MeasuredUse::class);

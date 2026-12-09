@@ -15,6 +15,7 @@ use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Budget\Contract\WindowUse;
 use Intakt\Core\Budget\Domain\AccountRoom;
 use Intakt\Core\Budget\Domain\ActiveCeilingOverrides;
+use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Domain\NoCeilingOverrides;
 use Intakt\Tests\Core\Budget\CeilingOverridesInMemory;
@@ -33,6 +34,7 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(NoCeilingOverrides::class)]
 #[UsesClass(Account::class)]
 #[UsesClass(AccountRoom::class)]
+#[UsesClass(CeilingOverrideRecord::class)]
 #[UsesClass(Usage::class)]
 #[UsesClass(UsageWindow::class)]
 #[UsesClass(WindowReading::class)]
@@ -412,7 +414,7 @@ final class CeilingStartGuardTest extends TestCase
         self::assertSame(StartDecision::Start, $this->decide(0));
     }
 
-    // Fails on head 202c9b3db, whose decision took the short reset and the override expiry at two reads of a moving clock.
+    // Fails on head 202c9b3db, because that head took the short reset and the override expiry at two reads of a moving clock.
     public function testAShortResetAtTheExpiryOfARaisedWeeklyOverrideLeavesTheAccountAtCeilingUntilTheWeeklyReset(): void
     {
         $boundary = $this->clock->now()->modify('+10 minutes');
@@ -425,7 +427,7 @@ final class CeilingStartGuardTest extends TestCase
         self::assertEquals([StartDecision::AtCeiling, UsageWindow::Weekly, $weekReset, [1, 1]], $this->decidedAndRoomedOnAMovingClock());
     }
 
-    // Fails on head 202c9b3db, whose decision took the weekly reset and the override expiry at two reads of a moving clock.
+    // Fails on head 202c9b3db, because that head took the weekly reset and the override expiry at two reads of a moving clock.
     public function testAWeeklyResetAtTheExpiryOfARaisedShortOverrideLeavesTheAccountAtCeilingUntilTheShortReset(): void
     {
         $boundary = $this->clock->now()->modify('+10 minutes');
@@ -438,7 +440,7 @@ final class CeilingStartGuardTest extends TestCase
         self::assertEquals([StartDecision::AtCeiling, UsageWindow::FiveHour, $shortReset, [1, 1]], $this->decidedAndRoomedOnAMovingClock());
     }
 
-    // Fails on head 85d687801, whose decision aged the reading at a later read of the clock than the one it looked up the override with.
+    // Fails on head 85d687801, because that head aged the reading at a later read of the clock than the one it looked up the override with.
     public function testAShortReadingWithoutResetAgingOutAtTheExpiryOfARaisedWeeklyOverrideStaysAtCeiling(): void
     {
         $this->readWindow(UsageWindow::Weekly, 92.0, $this->clock->now()->modify('+1 day'));
@@ -504,7 +506,7 @@ final class CeilingStartGuardTest extends TestCase
 
     private function override(UsageWindow $window, float $ceiling, DateTimeImmutable $until): void
     {
-        $this->overrides->place($this->account(), $window, $ceiling, $until);
+        $this->overrides->place(new CeilingOverrideRecord($this->account(), $window, $ceiling, $until, $this->clock->now()));
     }
 
     // Each call gets its own clock that moves a second on every read, so a decision that read the clock twice would mix the instants on both sides of the boundary.
