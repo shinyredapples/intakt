@@ -66,7 +66,7 @@ final readonly class CommitSnapshots
         return new ProbeSandbox($snapshot, $this->homeOf($snapshot), $hidden);
     }
 
-    // A sandbox that could not start, or did not become ready within the limit, is a composer that could not run, because that is the step's fault and never the commit's. Its standard error is kept as a tail of $keptBytes while it arrives, because an install's log can run to megabytes.
+    // A sandbox that could not start, or did not become ready within the limit, is a composer that could not run, because that is the step's fault and never the commit's. Its standard error is kept as a tail of $keptBytes while it arrives and its standard output is dropped (finished() without a listener), because an install's log can run to megabytes.
     public function installIn(ProbeSandbox $sandbox, int $seconds, int $keptBytes): ComposerInstall
     {
         $errors = new SandboxErrors($keptBytes);
@@ -99,15 +99,7 @@ final readonly class CommitSnapshots
         return $this->processOf($sandbox->offlineAround($command), $sandbox->snapshot, $seconds);
     }
 
-    /**
-     * @param list<string> $command
-     */
-    public function run(array $command, string $snapshot, int $seconds): ?Process
-    {
-        return $this->finished($this->processOf($command, $snapshot, $seconds));
-    }
-
-    // With a listener, standard output goes to it chunk by chunk and is not kept, so a step that writes a lot cannot fill the worker's memory or its temp folder; with a sandbox's errors, standard error goes to them chunk by chunk and is not kept either.
+    // Standard output is never kept: it goes to the listener chunk by chunk, or is dropped without one (the install), so a step that writes a lot cannot fill the worker's memory or its temp folder; with a sandbox's errors, standard error goes to them chunk by chunk and is not kept either.
     /**
      * @param (Closure(string): void)|null $onOutput
      */
@@ -153,8 +145,11 @@ final readonly class CommitSnapshots
     private function listenerFor(Process $process, ?SandboxErrors $errors, ?Closure $onOutput): Closure
     {
         return static function (string $type, string $chunk) use ($process, $errors, $onOutput): void {
-            if (Process::OUT === $type && $onOutput instanceof Closure) {
-                $onOutput($chunk);
+            if (Process::OUT === $type) {
+                if ($onOutput instanceof Closure) {
+                    $onOutput($chunk);
+                }
+
                 $process->clearOutput();
             } elseif (Process::ERR === $type && $errors instanceof SandboxErrors) {
                 $errors->add($chunk);

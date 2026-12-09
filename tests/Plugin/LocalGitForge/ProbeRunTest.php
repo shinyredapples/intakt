@@ -256,10 +256,12 @@ final class ProbeRunTest extends TestCase
         $previous = getenv('COMPOSER_CACHE_DIR');
         putenv('COMPOSER_CACHE_DIR='.$cache);
 
+        $output = '';
+
         try {
             $sandbox = new CommitSnapshots()->sandboxOf($snapshot, []);
             $errors = new SandboxErrors(8196);
-            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'touch "$COMPOSER_CACHE_DIR/written-by-plugin" 2>/dev/null; echo "$COMPOSER_CACHE_READ_ONLY"'], 30), $errors);
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'touch "$COMPOSER_CACHE_DIR/written-by-plugin" 2>/dev/null; echo "$COMPOSER_CACHE_READ_ONLY"'], 30), $errors, self::collectingInto($output));
         } finally {
             putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
         }
@@ -269,7 +271,7 @@ final class ProbeRunTest extends TestCase
 
         self::assertInstanceOf(Process::class, $process);
         self::assertTrue($errors->started());
-        self::assertSame("1\n", $process->getOutput());
+        self::assertSame("1\n", $output);
         self::assertFalse($written);
     }
 
@@ -282,10 +284,12 @@ final class ProbeRunTest extends TestCase
         $previous = getenv('COMPOSER_CACHE_DIR');
         putenv('COMPOSER_CACHE_DIR='.$cache);
 
+        $output = '';
+
         try {
             $sandbox = new CommitSnapshots()->sandboxOf($snapshot, []);
             $errors = new SandboxErrors(8196);
-            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'if [ -n "${COMPOSER_CACHE_DIR+set}" ]; then mkdir -p "$COMPOSER_CACHE_DIR"; echo set; else echo unset; fi'], 30), $errors);
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'if [ -n "${COMPOSER_CACHE_DIR+set}" ]; then mkdir -p "$COMPOSER_CACHE_DIR"; echo set; else echo unset; fi'], 30), $errors, self::collectingInto($output));
         } finally {
             putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
         }
@@ -295,7 +299,7 @@ final class ProbeRunTest extends TestCase
 
         self::assertInstanceOf(Process::class, $process);
         self::assertTrue($errors->started());
-        self::assertSame("unset\n", $process->getOutput());
+        self::assertSame("unset\n", $output);
         self::assertFalse($created);
     }
 
@@ -310,10 +314,12 @@ final class ProbeRunTest extends TestCase
         $previous = getenv('COMPOSER_CACHE_DIR');
         putenv('COMPOSER_CACHE_DIR='.$cache.'/');
 
+        $output = '';
+
         try {
             $sandbox = new CommitSnapshots()->sandboxOf($snapshot, [$this->repository->path]);
             $errors = new SandboxErrors(8196);
-            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'if [ -e '.$marker.' ]; then echo visible; else echo hidden; fi; echo "${COMPOSER_CACHE_DIR-unset}"'], 30), $errors);
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'if [ -e '.$marker.' ]; then echo visible; else echo hidden; fi; echo "${COMPOSER_CACHE_DIR-unset}"'], 30), $errors, self::collectingInto($output));
         } finally {
             putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
         }
@@ -322,7 +328,7 @@ final class ProbeRunTest extends TestCase
 
         self::assertInstanceOf(Process::class, $process);
         self::assertTrue($errors->started());
-        self::assertSame("hidden\nunset\n", $process->getOutput());
+        self::assertSame("hidden\nunset\n", $output);
     }
 
     // A cache and a snapshot reached through links that point into a hidden folder: the links dangle once the folder is covered, so the setup binds both back at their resolved paths and hands the install the resolved cache path.
@@ -341,10 +347,12 @@ final class ProbeRunTest extends TestCase
         $previous = getenv('COMPOSER_CACHE_DIR');
         putenv('COMPOSER_CACHE_DIR='.$cacheLink);
 
+        $output = '';
+
         try {
             $sandbox = new CommitSnapshots()->sandboxOf($snapshotLink, [$covered]);
             $errors = new SandboxErrors(8196);
-            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'echo "$COMPOSER_CACHE_DIR"; cat "$COMPOSER_CACHE_DIR/package.zip"; echo; pwd -P'], 30), $errors);
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'echo "$COMPOSER_CACHE_DIR"; cat "$COMPOSER_CACHE_DIR/package.zip"; echo; pwd -P'], 30), $errors, self::collectingInto($output));
         } finally {
             putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
         }
@@ -354,7 +362,7 @@ final class ProbeRunTest extends TestCase
 
         self::assertInstanceOf(Process::class, $process);
         self::assertTrue($errors->started(), $errors->output());
-        self::assertSame($resolvedCache."\npackage\n".$resolvedSnapshot."\n", $process->getOutput());
+        self::assertSame($resolvedCache."\npackage\n".$resolvedSnapshot."\n", $output);
     }
 
     // A relative cache path names a folder in each project, not a shared cache, and the setup would look it up again from the export, where the commit's own folder of that name would stand in for the cache.
@@ -365,10 +373,12 @@ final class ProbeRunTest extends TestCase
         $previous = getenv('COMPOSER_CACHE_DIR');
         putenv('COMPOSER_CACHE_DIR=local-packages');
 
+        $output = '';
+
         try {
             $sandbox = new CommitSnapshots()->sandboxOf($snapshot, []);
             $errors = new SandboxErrors(8196);
-            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'echo "${COMPOSER_CACHE_DIR-unset} ${COMPOSER_CACHE_READ_ONLY-writable}"'], 30), $errors);
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'echo "${COMPOSER_CACHE_DIR-unset} ${COMPOSER_CACHE_READ_ONLY-writable}"'], 30), $errors, self::collectingInto($output));
         } finally {
             putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
         }
@@ -377,7 +387,7 @@ final class ProbeRunTest extends TestCase
 
         self::assertInstanceOf(Process::class, $process);
         self::assertTrue($errors->started(), $errors->output());
-        self::assertSame("unset writable\n", $process->getOutput());
+        self::assertSame("unset writable\n", $output);
     }
 
     // A cache path that does not resolve reaches the setup as no operand at all, because as one it could read as the setup's own end of the hidden folders.
@@ -390,9 +400,11 @@ final class ProbeRunTest extends TestCase
         $previous = getenv('COMPOSER_CACHE_DIR');
         putenv('COMPOSER_CACHE_DIR='.$cache);
 
+        $output = '';
+
         try {
             $errors = new SandboxErrors(8196);
-            $process = new CommitSnapshots()->finished(new CommitSnapshots()->offlineStepIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['echo', 'probe ran'], 30), $errors);
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->offlineStepIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['echo', 'probe ran'], 30), $errors, self::collectingInto($output));
         } finally {
             putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
             new Filesystem()->remove([$snapshot, $snapshot.'-home']);
@@ -401,7 +413,7 @@ final class ProbeRunTest extends TestCase
         self::assertInstanceOf(Process::class, $process);
         self::assertTrue($errors->started(), $errors->output());
         self::assertTrue($process->isSuccessful(), $errors->output());
-        self::assertSame("probe ran\n", $process->getOutput());
+        self::assertSame("probe ran\n", $output);
     }
 
     public function testAProbeCannotSeeOrWriteIntoTheSharedPackageCache(): void
@@ -531,9 +543,11 @@ final class ProbeRunTest extends TestCase
         $previous = (string) getenv('PATH');
         putenv('PATH='.$tools.':'.$previous);
 
+        $output = '';
+
         try {
             $errors = new SandboxErrors(8196);
-            $process = new CommitSnapshots()->finished(new CommitSnapshots()->offlineStepIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['echo', 'ran'], 30), $errors);
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->offlineStepIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['echo', 'ran'], 30), $errors, self::collectingInto($output));
         } finally {
             putenv('PATH='.$previous);
             new Filesystem()->remove([$tools, $snapshot, $snapshot.'-home']);
@@ -542,7 +556,7 @@ final class ProbeRunTest extends TestCase
         self::assertInstanceOf(Process::class, $process);
         self::assertFalse($errors->started());
         self::assertSame('setpriv: setresuid failed: Operation not permitted', $errors->output());
-        self::assertSame('', $process->getOutput());
+        self::assertSame('', $output);
     }
 
     // The process starts in the export, so a relative PATH entry would find the commit's own unshare before the real one.
@@ -574,17 +588,20 @@ final class ProbeRunTest extends TestCase
         new Filesystem()->mkdir([$snapshot, $snapshot.'-home']);
         $previous = (string) getenv('PATH');
         putenv('PATH');
+        $output = '';
 
         try {
-            $process = new CommitSnapshots()->run(['sh', '-c', 'echo found'], $snapshot, 30);
+            $errors = new SandboxErrors(8196);
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->offlineStepIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['sh', '-c', 'echo found'], 30), $errors, self::collectingInto($output));
         } finally {
             putenv('PATH='.$previous);
             new Filesystem()->remove([$snapshot, $snapshot.'-home']);
         }
 
         self::assertInstanceOf(Process::class, $process);
-        self::assertTrue($process->isSuccessful(), $process->getErrorOutput());
-        self::assertSame("found\n", $process->getOutput());
+        self::assertTrue($errors->started(), $errors->output());
+        self::assertTrue($process->isSuccessful(), $errors->output());
+        self::assertSame("found\n", $output);
     }
 
     // Without network the proxy does nothing for the probe, so its URL, and any credentials in it, must not reach the commit's code.
@@ -820,6 +837,29 @@ final class ProbeRunTest extends TestCase
         self::assertSame(8192 + 3, strlen($outcome->output));
     }
 
+    // The install runs through finished() without a listener, and Process keeps standard output in a temp stream that spills to the worker's disk past 2 MiB, so a verbose install could fill it before its limit.
+    public function testAnInstallsStandardOutputIsNotKept(): void
+    {
+        $snapshot = $this->repository->path.'-snapshot';
+        new Filesystem()->mkdir([$snapshot, $snapshot.'-home']);
+        $errors = new SandboxErrors(8196);
+
+        try {
+            $process = $this->withStandInUnshare("#!/bin/sh\nprintf 'intakt probe sandbox ready\\n' >&2\nhead -c 8388608 /dev/zero | tr '\\0' x\nexit 1\n", static function () use ($snapshot, $errors): ?Process {
+                $snapshots = new CommitSnapshots();
+
+                return $snapshots->finished($snapshots->stepIn($snapshots->sandboxOf($snapshot, []), ['composer', 'install'], 30), $errors);
+            });
+        } finally {
+            new Filesystem()->remove([$snapshot, $snapshot.'-home']);
+        }
+
+        self::assertInstanceOf(Process::class, $process);
+        self::assertTrue($errors->started(), $errors->output());
+        self::assertSame(1, $process->getExitCode());
+        self::assertSame('', $process->getOutput());
+    }
+
     // The output reaches the caller chunk by chunk and is not kept, so a probe that prints a lot within its limit cannot fill the worker's memory.
     public function testAStepsOutputGoesToItsListenerWithoutBeingKept(): void
     {
@@ -884,6 +924,17 @@ final class ProbeRunTest extends TestCase
     private function probeAt(string $head, string $probe): ProbeOutcome
     {
         return new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Probe.php', $probe), ProbeBudget::forOneReview()));
+    }
+
+    // A listener that appends each chunk of a step's standard output, because finished() keeps none of it.
+    /**
+     * @return Closure(string): void
+     */
+    private static function collectingInto(string &$output): Closure
+    {
+        return static function (string $chunk) use (&$output): void {
+            $output .= $chunk;
+        };
     }
 
     // A stand-in unshare first on PATH, removed after the work, so a test can make the sandbox answer what a real one rarely does.
