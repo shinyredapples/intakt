@@ -144,7 +144,7 @@ final readonly class DecidedRounds
             }
         }
 
-        return new CountedVotes($votes)->withSplitApproval($this->rounds->reviewedHeadPosition($round, $this->codeReviewerVoted(...)), $codeVerdicts, $judged, $otherReviewers);
+        return new CountedVotes($votes, otherReviewers: $otherReviewers)->withSplitApproval($this->rounds->reviewedHeadPosition($round, $this->codeReviewerVoted(...)), $codeVerdicts, $judged);
     }
 
     // With the proof the ledger recorded, because a stored verdict reads back without one and the split counts only a proven dissent.

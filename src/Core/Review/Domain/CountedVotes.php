@@ -21,20 +21,22 @@ final readonly class CountedVotes
 
     /**
      * @param array<string, Decision> $votes
+     * @param list<string>            $otherReviewers
      */
     public function __construct(
         // By reviewer id, because the judge_done row names each vote by the reviewer that gave it.
         public array $votes,
         public FindingIds $openP2s = new FindingIds(),
+        // The ids of the round's reviewers outside the Code lane, so the split also sees one that failed before it gave a verdict; not recorded.
+        private array $otherReviewers = [],
     ) {
     }
 
     // Approved from the second reviewed head and only on a dissent with a proof that it read the change, because that dissent stands in for the second approval, and because a split that holds only untagged P2 and P3 findings would otherwise send the change round after round (docs/design/05-architecture/07-reviews.md#review-convergence); the verdicts are as given, by reviewer id, with the proof the ledger recorded, null where a Code reviewer gave none.
     /**
      * @param array<string, ?Verdict> $codeVerdicts
-     * @param list<string>            $otherReviewers the ids of the round's reviewers outside the Code lane
      */
-    public function withSplitApproval(int $reviewedHead, array $codeVerdicts, DecidedFindings $judged, array $otherReviewers): self
+    public function withSplitApproval(int $reviewedHead, array $codeVerdicts, DecidedFindings $judged): self
     {
         $dissenters = array_keys(array_filter($this->votes, static fn (Decision $vote, string $id): bool => array_key_exists($id, $codeVerdicts) && Decision::Approve !== $vote, ARRAY_FILTER_USE_BOTH));
         $dissenter = 1 === count($dissenters) ? $dissenters[0] : null;
@@ -43,7 +45,7 @@ final readonly class CountedVotes
             || null === $dissenter
             || !$codeVerdicts[$dissenter]?->proof() instanceof ApprovalProof
             || !$this->everyCodeReviewerVoted($codeVerdicts)
-            || !$this->everyOtherLaneApproved($codeVerdicts, $otherReviewers)
+            || !$this->everyOtherLaneApproved($codeVerdicts)
             || !$this->asksOnlyForUntaggedP2OrP3($dissenter, $codeVerdicts[$dissenter])
             || !$this->anotherApproved($dissenter, $codeVerdicts)
             || !$this->onlyUntaggedP2OrP3($judged->actList)) {
@@ -67,11 +69,10 @@ final readonly class CountedVotes
     // Every reviewer outside the Code lane must have voted and approved, because the Technical writer blocks on top of the quorum: converting the dissent beside a writer that did not approve, or failed before it gave a verdict, would turn the round's changes into blocked and drop its findings from publication.
     /**
      * @param array<string, ?Verdict> $codeVerdicts
-     * @param list<string>            $otherReviewers
      */
-    private function everyOtherLaneApproved(array $codeVerdicts, array $otherReviewers): bool
+    private function everyOtherLaneApproved(array $codeVerdicts): bool
     {
-        return array_all($otherReviewers, fn (string $id): bool => Decision::Approve === ($this->votes[$id] ?? null))
+        return array_all($this->otherReviewers, fn (string $id): bool => Decision::Approve === ($this->votes[$id] ?? null))
             && array_all($this->votes, static fn (Decision $vote, string $id): bool => array_key_exists($id, $codeVerdicts) || Decision::Approve === $vote);
     }
 
