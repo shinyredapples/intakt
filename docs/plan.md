@@ -647,6 +647,7 @@ M7 holds T39, T47 to T69, T75 to T80, T82, T89, T90, T92 to T97, T102, T103 and 
 - **Reference:** `test_lanes.py` (drain cases), `test_override.py` (an override ends the budget back-off it lifts and keeps a crash back-off).
 - **Acceptance:** each case above.
 - **Acceptance (issue #4637, pause and resume):** a persisted pause refuses new model starts and review rounds and lets approved merges through the start decision until `intakt:resume` lifts it (`OwnerPauseCommandsTest`, `PausedReviewStartTest`); it leaves a free build slot free until lifted or lapsed (`FillBuildSlotOnHoldTest::testAnOwnerPauseLeavesAFreeSlotFreeUntilTheOwnerLiftsIt`, `testAnOwnerPauseLapsesAtItsEnd`), also when committed after an urgent pick (`FillBuildSlotOnTwoConnectionsTest::testAnOwnerPauseCommittedAfterThePickOfAnUrgentTaskLeavesNoClaimAndNoStart`); resume keeps a timed hold (`OwnerHoldsTest`).
+- **Acceptance (issue #4632, long drain):** a persisted drain, placed or the owner's, is an owner notice once its start is more than two hours past, not at 1:59:59 or 2:00:00, and leaves at its end or once lifted (`LongDrainNoticeTest`); it is a Maintainer card on Waiting on you and counts on Needs you and the You badge (`ListWaitingControllerTest::testALongDrainIsAnAllProjectsCardOfTheMaintainerCountedOnTheYouItem`, `ShowBoardControllerTest::testALongDrainIsADecisionOnNeedsYouAndTheYouBadgeSinceItBecameANotice`).
 - **Evidence:** a drained deploy of a new image.
 - **Waits for:** T56, T40. **Size:** M. **Labels:** `class:feature`, `priority:normal`.
 
