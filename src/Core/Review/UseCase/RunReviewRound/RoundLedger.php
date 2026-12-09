@@ -24,7 +24,6 @@ use Intakt\Core\Review\Contract\EscalationVerdictReused;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingIds;
 use Intakt\Core\Review\Contract\FollowUp;
-use Intakt\Core\Review\Contract\JudgingFailed;
 use Intakt\Core\Review\Contract\P1Keys;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\RecurringP1Found;
@@ -40,6 +39,7 @@ use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\VerdictReceived;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
+use Intakt\Core\Review\Contract\VerdictStepFailed;
 use Intakt\Core\Review\Domain\CountedVotes;
 use Intakt\Core\Review\Domain\OnePerPlace;
 use Intakt\Core\Review\Domain\ReviewRound;
@@ -156,7 +156,7 @@ final readonly class RoundLedger
     // The only trace of a judging that failed for good, because Messenger dispatches its failure message instead of parking it in the failure transport.
     public function judgingFailed(ReviewRound $round): void
     {
-        $this->append(LedgerEventKind::JudgingFailed, new JudgingFailed($round->id()->toRfc4122()));
+        $this->append(LedgerEventKind::JudgingFailed, new VerdictStepFailed($round->id()->toRfc4122()));
     }
 
     // The judged findings go with the call, because the dashboard renders from the ledger alone and needs what each act id stands for.
@@ -307,7 +307,7 @@ final readonly class RoundLedger
         }
     }
 
-    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|ReviewerFailed|ReviewerBlocked|ReviewerStopped|VerdictStepDone|JudgingFailed|ReviewerFindingsRecorded|RecurringP1Found|RecurringP1HandedOver|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted $payload, ?string $subject = null): void
+    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|ReviewerFailed|ReviewerBlocked|ReviewerStopped|VerdictStepDone|VerdictStepFailed|ReviewerFindingsRecorded|RecurringP1Found|RecurringP1HandedOver|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted $payload, ?string $subject = null): void
     {
         $result = $this->ledger->append(new LedgerEvent($kind, $this->serializer->serialize($payload, JsonEncoder::FORMAT), $subject));
 

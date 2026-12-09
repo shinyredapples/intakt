@@ -17,11 +17,11 @@ use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1Handler;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\HolderReReviews;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
-use Intakt\Tests\Core\Review\UseCase\JudgeRound\ScriptedJudgement;
+use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
@@ -126,7 +126,7 @@ final class EscalationRecordTest extends KernelTestCase
             }
         }
 
-        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))(new JudgeRound($round));
+        $this->fixture->judge(new ScriptedDecision(new VerdictStepCall([])))(new DecideRound($round));
 
         return $round;
     }

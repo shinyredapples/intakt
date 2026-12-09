@@ -44,7 +44,7 @@ final readonly class BootResults
     ) {
     }
 
-    public function ofMain(BootKey $key, ChangeSource $source): BootOutcome
+    public function ofMain(BootKey $key, ChangeSource $source, string $image): BootOutcome
     {
         $now = $this->clock->now();
         $stored = $this->storedFor($key);
@@ -69,7 +69,7 @@ final readonly class BootResults
             return $outcome;
         }
 
-        $outcome = $this->safe($this->boot(new BootHarness(new BootAt($source, $key->main))));
+        $outcome = $this->safe($this->boot(new BootHarness(new BootAt($key->project, $source, $key->main, $image))));
         $kept = $this->remember($key, $outcome, $stored);
         $this->record($key, $outcome);
 

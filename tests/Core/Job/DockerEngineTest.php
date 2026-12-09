@@ -124,6 +124,27 @@ final class DockerEngineTest extends TestCase
         $this->engineAnswering('{"Id":"sha256:abc"}')->imageVolumes('sample:latest');
     }
 
+    public function testAnImageIsIdentifiedByTheIdTheEngineAnswers(): void
+    {
+        $id = 'sha256:'.str_repeat('ab', 32);
+
+        self::assertSame($id, $this->engineAnswering(json_encode(['Id' => $id], JSON_THROW_ON_ERROR))->imageId('sample:review'));
+    }
+
+    public function testAnImageIdOutsideTheEnginesFormatIsRefused(): void
+    {
+        $this->expectExceptionObject(DockerEngineFailed::unexpected('images/json'));
+
+        $this->engineAnswering('{"Id":"sample:review"}')->imageId('sample:review');
+    }
+
+    public function testAnImageAnswerWithoutAnIdIsRefused(): void
+    {
+        $this->expectExceptionObject(DockerEngineFailed::unexpected('images/json'));
+
+        $this->engineAnswering('{"Config":{}}')->imageId('sample:review');
+    }
+
     public function testTheImageNameIsEncodedIntoTheApiPath(): void
     {
         $url = '';

@@ -67,6 +67,8 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(PayloadFields::class)]
 final class BootResultsTest extends KernelTestCase
 {
+    private const string IMAGE = 'sha256:1111111111111111111111111111111111111111111111111111111111111111';
+
     private EntityManagerInterface $entities;
     private MockClock $clock;
     private DashboardLedger $ledger;
@@ -77,8 +79,8 @@ final class BootResultsTest extends KernelTestCase
         $bus = new BootingBus(BootOutcome::booted());
         $results = $this->results($bus);
 
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
-        $second = $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
+        $second = $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertCount(1, $bus->booted);
         self::assertSame(BootState::Booted, $second->state);
@@ -87,10 +89,10 @@ final class BootResultsTest extends KernelTestCase
     public function testMainsBootResultIsReusedAfterTheEntityManagerForgotIt(): void
     {
         $bus = new BootingBus(BootOutcome::failed('The server did not start.'));
-        $this->results($bus)->ofMain($this->key('a', 'tools-1'), $this->source());
+        $this->results($bus)->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
         $this->entities->clear();
 
-        $again = $this->results($bus)->ofMain($this->key('a', 'tools-1'), $this->source());
+        $again = $this->results($bus)->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertCount(1, $bus->booted);
         self::assertSame(BootState::Failed, $again->state);
@@ -102,8 +104,8 @@ final class BootResultsTest extends KernelTestCase
         $bus = new BootingBus(BootOutcome::booted());
         $results = $this->results($bus);
 
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
-        $results->ofMain($this->key('b', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
+        $results->ofMain($this->key('b', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertCount(2, $bus->booted);
         self::assertSame(str_repeat('b', 40), $bus->booted[1]->at->commit->hash);
@@ -114,8 +116,8 @@ final class BootResultsTest extends KernelTestCase
         $bus = new BootingBus(BootOutcome::booted());
         $results = $this->results($bus);
 
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
-        $results->ofMain($this->key('a', 'tools-2'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
+        $results->ofMain($this->key('a', 'tools-2'), $this->source(), self::IMAGE);
 
         self::assertCount(2, $bus->booted);
     }
@@ -125,8 +127,8 @@ final class BootResultsTest extends KernelTestCase
         $bus = new BootingBus(BootOutcome::booted());
         $results = $this->results($bus);
 
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
-        $results->ofMain(new BootKey('beta', new CommitId(str_repeat('a', 40)), 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
+        $results->ofMain(new BootKey('beta', new CommitId(str_repeat('a', 40)), 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertCount(2, $bus->booted);
     }
@@ -135,10 +137,10 @@ final class BootResultsTest extends KernelTestCase
     {
         $bus = new BootingBus(BootOutcome::crashed('composer could not run'));
         $results = $this->results($bus);
-        $first = $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $first = $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         $this->clock->modify('+4 minutes 59 seconds');
-        $second = $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $second = $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame(BootState::Crashed, $first->state);
         self::assertSame('composer could not run', $second->reason);
@@ -149,10 +151,10 @@ final class BootResultsTest extends KernelTestCase
     {
         $bus = new BootingBus(BootOutcome::crashed('composer could not run'));
         $results = $this->results($bus);
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         $this->clock->modify('+5 minutes');
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertCount(2, $bus->booted);
     }
@@ -161,12 +163,12 @@ final class BootResultsTest extends KernelTestCase
     {
         $bus = new BootingBus(BootOutcome::crashed('composer could not run'));
         $results = $this->results($bus);
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
         $this->clock->modify('+5 minutes');
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         $this->clock->modify('+4 minutes');
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertCount(2, $bus->booted);
     }
@@ -176,13 +178,13 @@ final class BootResultsTest extends KernelTestCase
         $bus = new BootingBus(BootOutcome::crashed('composer could not run'));
         $results = $this->results($bus);
         $otherWorker = new BootResults($bus, new EntityManager($this->entities->getConnection(), $this->entities->getConfiguration()), $this->clock, new WatcherLedger($this->ledger), $this->redactor(), $this->logger(), self::createStub(ManagerRegistry::class), $this->locks);
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
         $this->clock->modify('+5 minutes');
-        $otherWorker->ofMain($this->key('a', 'tools-1'), $this->source());
+        $otherWorker->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         $this->clock->modify('+1 second');
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertCount(2, $bus->booted);
     }
@@ -191,13 +193,13 @@ final class BootResultsTest extends KernelTestCase
     {
         $bus = new BootingBus(BootOutcome::crashed('composer could not run'));
         $results = $this->results($bus);
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
         $this->clock->modify('+5 minutes');
         $bus->outcome = BootOutcome::booted();
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         $this->clock->modify('+1 day');
-        $later = $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $later = $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame(BootState::Booted, $later->state);
         self::assertCount(2, $bus->booted);
@@ -207,10 +209,10 @@ final class BootResultsTest extends KernelTestCase
     {
         $bus = new BootingBus(BootOutcome::failed('The server did not start.'));
         $results = $this->results($bus);
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         $this->clock->modify('+1 day');
-        $later = $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $later = $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame(BootState::Failed, $later->state);
         self::assertCount(1, $bus->booted);
@@ -219,12 +221,12 @@ final class BootResultsTest extends KernelTestCase
     public function testACrashInsideTheBackOffAppendsNoSecondLedgerEventAndOneAfterItAppendsOne(): void
     {
         $results = $this->results(new BootingBus(BootOutcome::crashed('composer could not run')));
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
         self::assertCount(1, iterator_to_array($this->ledger->readOfKind(LedgerEventKind::BootResultComputed)));
 
         $this->clock->modify('+5 minutes');
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertCount(2, iterator_to_array($this->ledger->readOfKind(LedgerEventKind::BootResultComputed)));
     }
@@ -234,7 +236,7 @@ final class BootResultsTest extends KernelTestCase
         $bus = new BootingBus(BootOutcome::booted());
         $bus->throws = true;
 
-        $outcome = $this->results($bus)->ofMain($this->key('a', 'tools-1'), $this->source());
+        $outcome = $this->results($bus)->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame(BootState::Crashed, $outcome->state);
         self::assertSame('RuntimeException: The query bus is down.', $outcome->reason);
@@ -244,8 +246,8 @@ final class BootResultsTest extends KernelTestCase
     {
         $results = $this->results(new BootingBus(BootOutcome::failed('No status.')));
 
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         $events = iterator_to_array($this->ledger->readOfKind(LedgerEventKind::BootResultComputed));
         self::assertCount(1, $events);
@@ -257,7 +259,7 @@ final class BootResultsTest extends KernelTestCase
 
     public function testTheRecordHoldsTheMomentItWasComputed(): void
     {
-        $this->results(new BootingBus(BootOutcome::booted()))->ofMain($this->key('a', 'tools-1'), $this->source());
+        $this->results(new BootingBus(BootOutcome::booted()))->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
         $this->entities->clear();
 
         $record = $this->entities->find(BootRecord::class, ['project' => 'alpha', 'main' => str_repeat('a', 40), 'toolFingerprint' => 'tools-1']);
@@ -272,9 +274,9 @@ final class BootResultsTest extends KernelTestCase
         $other = new EntityManager($this->entities->getConnection(), $this->entities->getConfiguration());
         $otherWorker = new BootResults(new BootingBus(BootOutcome::booted()), $other, $this->clock, new WatcherLedger($this->ledger), $this->redactor(), $this->logger(), self::createStub(ManagerRegistry::class), $this->locks);
         $bus = new BootingBus(BootOutcome::booted());
-        $bus->meanwhile = fn (): BootOutcome => $otherWorker->ofMain($this->key('a', 'tools-1'), $this->source());
+        $bus->meanwhile = fn (): BootOutcome => $otherWorker->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
-        $outcome = $this->results($bus)->ofMain($this->key('a', 'tools-1'), $this->source());
+        $outcome = $this->results($bus)->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame(BootState::Booted, $outcome->state);
         self::assertTrue($this->entities->isOpen());
@@ -285,7 +287,7 @@ final class BootResultsTest extends KernelTestCase
         $bus = new BootingBus(BootOutcome::failed('The server did not start.'));
         $bus->meanwhile = fn (): int|string => $this->entities->getConnection()->executeStatement('DROP TABLE watcher_boot_result');
 
-        $outcome = $this->results($bus)->ofMain($this->key('a', 'tools-1'), $this->source());
+        $outcome = $this->results($bus)->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame(BootState::Failed, $outcome->state);
         self::assertTrue($this->entities->isOpen());
@@ -297,7 +299,7 @@ final class BootResultsTest extends KernelTestCase
         $this->entities->getConnection()->executeStatement('DROP TABLE watcher_boot_result');
         $bus = new BootingBus(BootOutcome::booted());
 
-        $outcome = $this->results($bus)->ofMain($this->key('a', 'tools-1'), $this->source());
+        $outcome = $this->results($bus)->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame(BootState::Booted, $outcome->state);
         self::assertCount(1, $bus->booted);
@@ -310,7 +312,7 @@ final class BootResultsTest extends KernelTestCase
         $bus = new BootingBus(BootOutcome::booted());
         $bus->meanwhile = static fn (): never => throw new RuntimeException('Authorization: Bearer synthetic-private-token');
 
-        $outcome = $this->results($bus)->ofMain($this->key('a', 'tools-1'), $this->source());
+        $outcome = $this->results($bus)->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertStringStartsWith('RuntimeException: Authorization: ', $outcome->reason);
         self::assertStringNotContainsString('synthetic-private-token', $outcome->reason);
@@ -319,10 +321,10 @@ final class BootResultsTest extends KernelTestCase
 
     public function testACredentialInTheReasonOfAFailedBootIsNotStored(): void
     {
-        $this->results(new BootingBus(BootOutcome::failed('clone failed: https://user:synthetic-private-token@localhost/alpha.git')))->ofMain($this->key('a', 'tools-1'), $this->source());
+        $this->results(new BootingBus(BootOutcome::failed('clone failed: https://user:synthetic-private-token@localhost/alpha.git')))->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
         $this->entities->clear();
 
-        $stored = $this->results(new BootingBus(BootOutcome::booted()))->ofMain($this->key('a', 'tools-1'), $this->source());
+        $stored = $this->results(new BootingBus(BootOutcome::booted()))->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame(BootState::Failed, $stored->state);
         self::assertStringNotContainsString('synthetic-private-token', $stored->reason);
@@ -330,7 +332,7 @@ final class BootResultsTest extends KernelTestCase
 
     public function testACrashReasonThatIsNotUtf8IsStillReturnedAndRecordedInTheLedger(): void
     {
-        $outcome = $this->results(new BootingBus(BootOutcome::crashed("tool error: \xFF")))->ofMain($this->key('a', 'tools-1'), $this->source());
+        $outcome = $this->results(new BootingBus(BootOutcome::crashed("tool error: \xFF")))->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame(BootState::Crashed, $outcome->state);
         self::assertSame('tool error: ?', $outcome->reason);
@@ -339,10 +341,10 @@ final class BootResultsTest extends KernelTestCase
 
     public function testAFailedReasonThatIsNotUtf8IsStoredScrubbed(): void
     {
-        $this->results(new BootingBus(BootOutcome::failed("server said \xFF")))->ofMain($this->key('a', 'tools-1'), $this->source());
+        $this->results(new BootingBus(BootOutcome::failed("server said \xFF")))->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
         $this->entities->clear();
 
-        $stored = $this->results(new BootingBus(BootOutcome::booted()))->ofMain($this->key('a', 'tools-1'), $this->source());
+        $stored = $this->results(new BootingBus(BootOutcome::booted()))->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame('server said ?', $stored->reason);
     }
@@ -353,7 +355,7 @@ final class BootResultsTest extends KernelTestCase
         $ledger->method('append')->willReturn(AppendResult::failed('The ledger is down.'));
         $results = new BootResults(new BootingBus(BootOutcome::booted()), $this->entities, $this->clock, new WatcherLedger($ledger), $this->redactor(), $this->logger(), $this->registry(), $this->locks);
 
-        $outcome = $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $outcome = $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame(BootState::Booted, $outcome->state);
         self::assertLoggedError('error', "Main's computed boot result could not be recorded in the ledger.");
@@ -363,8 +365,8 @@ final class BootResultsTest extends KernelTestCase
     {
         $results = $this->results(new BootingBus(BootOutcome::failed('No status.')));
 
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         $alerts = iterator_to_array($this->ledger->readOfKind(LedgerEventKind::MainBootFailed));
         self::assertCount(1, $alerts);
@@ -376,14 +378,14 @@ final class BootResultsTest extends KernelTestCase
 
     public function testAMainThatBootsRecordsNoAlert(): void
     {
-        $this->results(new BootingBus(BootOutcome::booted()))->ofMain($this->key('a', 'tools-1'), $this->source());
+        $this->results(new BootingBus(BootOutcome::booted()))->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertCount(0, iterator_to_array($this->ledger->readOfKind(LedgerEventKind::MainBootFailed)));
     }
 
     public function testACrashedMainBootRecordsNoAlert(): void
     {
-        $this->results(new BootingBus(BootOutcome::crashed('composer could not run')))->ofMain($this->key('a', 'tools-1'), $this->source());
+        $this->results(new BootingBus(BootOutcome::crashed('composer could not run')))->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertCount(0, iterator_to_array($this->ledger->readOfKind(LedgerEventKind::MainBootFailed)));
     }
@@ -394,9 +396,9 @@ final class BootResultsTest extends KernelTestCase
         $otherLedger = new DashboardLedger();
         $otherWorker = new BootResults(new BootingBus(BootOutcome::failed('No status.')), $other, $this->clock, new WatcherLedger($otherLedger), $this->redactor(), $this->logger(), self::createStub(ManagerRegistry::class), $this->locks);
         $bus = new BootingBus(BootOutcome::failed('No status.'));
-        $bus->meanwhile = fn (): BootOutcome => $otherWorker->ofMain($this->key('a', 'tools-1'), $this->source());
+        $bus->meanwhile = fn (): BootOutcome => $otherWorker->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
-        $this->results($bus)->ofMain($this->key('a', 'tools-1'), $this->source());
+        $this->results($bus)->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertCount(0, iterator_to_array($this->ledger->readOfKind(LedgerEventKind::MainBootFailed)));
         self::assertCount(1, iterator_to_array($otherLedger->readOfKind(LedgerEventKind::MainBootFailed)));
@@ -404,7 +406,7 @@ final class BootResultsTest extends KernelTestCase
 
     public function testACredentialInTheReasonOfAFailedMainIsNotInTheAlert(): void
     {
-        $this->results(new BootingBus(BootOutcome::failed('clone failed: https://user:synthetic-private-token@localhost/alpha.git')))->ofMain($this->key('a', 'tools-1'), $this->source());
+        $this->results(new BootingBus(BootOutcome::failed('clone failed: https://user:synthetic-private-token@localhost/alpha.git')))->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         $alerts = iterator_to_array($this->ledger->readOfKind(LedgerEventKind::MainBootFailed));
         self::assertCount(1, $alerts);
@@ -417,7 +419,7 @@ final class BootResultsTest extends KernelTestCase
         $ledger->method('append')->willReturnCallback(static fn (LedgerEvent $event): AppendResult => LedgerEventKind::MainBootFailed === $event->kind ? AppendResult::failed('The ledger is down.') : AppendResult::appended(Uuid::v7()));
         $results = new BootResults(new BootingBus(BootOutcome::failed('No status.')), $this->entities, $this->clock, new WatcherLedger($ledger), $this->redactor(), $this->logger(), $this->registry(), $this->locks);
 
-        $outcome = $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $outcome = $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame(BootState::Failed, $outcome->state);
         self::assertLoggedError('error', "Main's boot failure could not be recorded in the ledger as an alert.");
@@ -444,10 +446,10 @@ final class BootResultsTest extends KernelTestCase
         });
         $bus = new BootingBus(BootOutcome::failed('No status.'));
         $results = new BootResults($bus, $this->entities, $this->clock, new WatcherLedger($ledger), $this->redactor(), $this->logger(), $this->registry(), $this->locks);
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertCount(1, $bus->booted);
         self::assertCount(1, iterator_to_array($this->ledger->readOfKind(LedgerEventKind::MainBootFailed)));
@@ -462,8 +464,8 @@ final class BootResultsTest extends KernelTestCase
         $bus = new BootingBus(BootOutcome::failed('No status.'));
         $restarted = $this->results($bus);
 
-        $restarted->ofMain($this->key('a', 'tools-1'), $this->source());
-        $restarted->ofMain($this->key('a', 'tools-1'), $this->source());
+        $restarted->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
+        $restarted->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame(SIGKILL, $ended, 'The worker reached the append of the alert and was killed there.');
         self::assertCount(0, $bus->booted, 'The killed worker stored the failed result, so the restarted one reads it.');
@@ -483,10 +485,10 @@ final class BootResultsTest extends KernelTestCase
             return LedgerEventKind::MainBootFailed === $event->kind && $failures-- > 0 ? AppendResult::failed('The answer was lost.') : $appended;
         });
         $results = new BootResults(new BootingBus(BootOutcome::failed('No status.')), $this->entities, $this->clock, new WatcherLedger($ledger), $this->redactor(), $this->logger(), $this->registry(), $this->locks);
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertCount(1, iterator_to_array($stored->readOfKind(LedgerEventKind::MainBootFailed)));
         self::assertLoggedError('error', "Main's boot failure could not be recorded in the ledger as an alert.");
@@ -496,12 +498,12 @@ final class BootResultsTest extends KernelTestCase
     {
         $bus = new BootingBus(BootOutcome::crashed('composer could not run'));
         $results = $this->results($bus);
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
         $this->clock->modify('+5 minutes');
         $bus->outcome = BootOutcome::failed('No status.');
 
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertCount(2, $bus->booted);
         self::assertCount(1, iterator_to_array($this->ledger->readOfKind(LedgerEventKind::MainBootFailed)));
@@ -521,11 +523,11 @@ final class BootResultsTest extends KernelTestCase
         });
         $bus = new BootingBus(BootOutcome::failed('No status.'));
         $results = new BootResults($bus, $this->entities, $this->clock, new WatcherLedger($ledger), $this->redactor(), $this->logger(), $this->registry(), $this->locks);
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
-        new BootResults(new BootingBus(BootOutcome::crashed('composer could not run')), $this->entities, $this->clock, new WatcherLedger($ledger), $this->redactor(), $this->logger(), $this->registry(), $this->locks)->ofMain($this->key('b', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
+        new BootResults(new BootingBus(BootOutcome::crashed('composer could not run')), $this->entities, $this->clock, new WatcherLedger($ledger), $this->redactor(), $this->logger(), $this->registry(), $this->locks)->ofMain($this->key('b', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertCount(1, $bus->booted);
         self::assertCount(1, iterator_to_array($stored->readOfKind(LedgerEventKind::MainBootFailed)));
@@ -538,12 +540,12 @@ final class BootResultsTest extends KernelTestCase
         $ledger = self::createStub(Ledger::class);
         $ledger->method('append')->willReturn(AppendResult::failed('The ledger is down.'));
         $results = new BootResults(new BootingBus(BootOutcome::failed('No status.')), $this->entities, $this->clock, new WatcherLedger($ledger), $this->redactor(), $this->logger(), $this->registry(), $this->locks);
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
         // Read into the entity manager first, because only a row it already holds answers the ask after the table is gone.
         $this->entities->find(BootRecord::class, ['project' => 'alpha', 'main' => str_repeat('a', 40), 'toolFingerprint' => 'tools-1']);
         $this->entities->getConnection()->executeStatement('DROP TABLE watcher_boot_result');
 
-        $outcome = $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $outcome = $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame(BootState::Failed, $outcome->state);
         self::assertTrue($this->entities->isOpen());
@@ -558,8 +560,8 @@ final class BootResultsTest extends KernelTestCase
         $bus = new BootingBus(BootOutcome::booted());
         $results = $this->results($bus);
 
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertCount(0, $bus->booted);
         self::assertCount(1, iterator_to_array($this->ledger->readOfKind(LedgerEventKind::MainBootFailed)));
@@ -570,7 +572,7 @@ final class BootResultsTest extends KernelTestCase
         $this->storedBeforeTheAlertExisted(BootOutcome::booted());
         $bus = new BootingBus(BootOutcome::failed('No status.'));
 
-        $outcome = $this->results($bus)->ofMain($this->key('a', 'tools-1'), $this->source());
+        $outcome = $this->results($bus)->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame(BootState::Booted, $outcome->state);
         self::assertCount(0, $bus->booted);
@@ -579,10 +581,10 @@ final class BootResultsTest extends KernelTestCase
 
     public function testAnAlertAnotherWorkerAlreadyRecordedIsNotRecordedAgainByACacheHit(): void
     {
-        $this->results(new BootingBus(BootOutcome::failed('No status.')))->ofMain($this->key('a', 'tools-1'), $this->source());
+        $this->results(new BootingBus(BootOutcome::failed('No status.')))->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
         $other = new EntityManager($this->entities->getConnection(), $this->entities->getConfiguration());
 
-        new BootResults(new BootingBus(BootOutcome::booted()), $other, $this->clock, new WatcherLedger($this->ledger), $this->redactor(), $this->logger(), self::createStub(ManagerRegistry::class), $this->locks)->ofMain($this->key('a', 'tools-1'), $this->source());
+        new BootResults(new BootingBus(BootOutcome::booted()), $other, $this->clock, new WatcherLedger($this->ledger), $this->redactor(), $this->logger(), self::createStub(ManagerRegistry::class), $this->locks)->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertCount(1, iterator_to_array($this->ledger->readOfKind(LedgerEventKind::MainBootFailed)));
     }
@@ -592,11 +594,11 @@ final class BootResultsTest extends KernelTestCase
         $other = new EntityManager($this->entities->getConnection(), $this->entities->getConfiguration());
         $winner = new BootResults(new BootingBus(BootOutcome::failed('No status.')), $other, $this->clock, new WatcherLedger($this->ledger), $this->redactor(), $this->logger(), self::createStub(ManagerRegistry::class), $this->locks);
         $bus = new BootingBus(BootOutcome::booted());
-        $bus->meanwhile = fn (): BootOutcome => $winner->ofMain($this->key('a', 'tools-1'), $this->source());
+        $bus->meanwhile = fn (): BootOutcome => $winner->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
-        $this->results($bus)->ofMain($this->key('a', 'tools-1'), $this->source());
+        $this->results($bus)->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
-        self::assertSame(BootState::Failed, $winner->ofMain($this->key('a', 'tools-1'), $this->source())->state);
+        self::assertSame(BootState::Failed, $winner->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE)->state);
         self::assertSame(['alpha'], array_map(static fn (FailingMain $main): string => $main->project, new FailingMains()->in($this->ledger->readInOrder())));
     }
 
@@ -604,12 +606,12 @@ final class BootResultsTest extends KernelTestCase
     {
         $bus = new BootingBus(BootOutcome::failed('A fails.'));
         $results = $this->results($bus);
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
         $bus->outcome = BootOutcome::booted();
-        $results->ofMain($this->key('b', 'tools-1'), $this->source());
+        $results->ofMain($this->key('b', 'tools-1'), $this->source(), self::IMAGE);
         self::assertSame([], $this->bannerReasons());
 
-        $outcome = $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $outcome = $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame(BootState::Failed, $outcome->state);
         self::assertSame(['A fails.'], $this->bannerReasons());
@@ -620,12 +622,12 @@ final class BootResultsTest extends KernelTestCase
     {
         $bus = new BootingBus(BootOutcome::booted());
         $results = $this->results($bus);
-        $results->ofMain($this->key('b', 'tools-1'), $this->source());
+        $results->ofMain($this->key('b', 'tools-1'), $this->source(), self::IMAGE);
         $bus->outcome = BootOutcome::failed('A fails.');
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
         self::assertSame(['A fails.'], $this->bannerReasons());
 
-        $outcome = $results->ofMain($this->key('b', 'tools-1'), $this->source());
+        $outcome = $results->ofMain($this->key('b', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame(BootState::Booted, $outcome->state);
         self::assertSame([], $this->bannerReasons());
@@ -636,11 +638,11 @@ final class BootResultsTest extends KernelTestCase
     {
         $bus = new BootingBus(BootOutcome::failed('A fails.'));
         $results = $this->results($bus);
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
         $bus->outcome = BootOutcome::booted();
-        $results->ofMain($this->key('a', 'tools-2'), $this->source());
+        $results->ofMain($this->key('a', 'tools-2'), $this->source(), self::IMAGE);
 
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame(['A fails.'], $this->bannerReasons());
     }
@@ -649,13 +651,13 @@ final class BootResultsTest extends KernelTestCase
     {
         $bus = new BootingBus(BootOutcome::failed('A fails.'));
         $results = $this->results($bus);
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
         $bus->outcome = BootOutcome::booted();
-        $results->ofMain($this->key('b', 'tools-1'), $this->source());
+        $results->ofMain($this->key('b', 'tools-1'), $this->source(), self::IMAGE);
 
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         $lines = array_map(static fn (RecordedEvent $recorded): mixed => json_decode($recorded->event->payload, true), iterator_to_array($this->ledger->readOfKind(LedgerEventKind::BootResultComputed)));
         self::assertCount(3, $lines);
@@ -668,9 +670,9 @@ final class BootResultsTest extends KernelTestCase
     public function testACacheHitOfTheStateTheLedgerAlreadyShowsAppendsNoLine(): void
     {
         $results = $this->results(new BootingBus(BootOutcome::booted()));
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertCount(1, iterator_to_array($this->ledger->readOfKind(LedgerEventKind::BootResultComputed)));
     }
@@ -678,11 +680,11 @@ final class BootResultsTest extends KernelTestCase
     public function testACacheHitOfAnotherProjectsStateStillAppendsTheLineOfThisProject(): void
     {
         $results = $this->results(new BootingBus(BootOutcome::failed('A fails.')));
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
         $this->ledger->bootMain('alpha', str_repeat('b', 40));
         $this->ledger->computeFailedMain('alphabet', str_repeat('c', 40), 'Alphabet fails.');
 
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame(['A fails.'], $this->bannerReasons());
     }
@@ -691,11 +693,11 @@ final class BootResultsTest extends KernelTestCase
     {
         $bus = new BootingBus(BootOutcome::booted());
         $results = $this->results($bus);
-        $results->ofMain($this->key('b', 'tools-1'), $this->source());
+        $results->ofMain($this->key('b', 'tools-1'), $this->source(), self::IMAGE);
         $bus->outcome = BootOutcome::crashed('composer could not run');
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertCount(2, iterator_to_array($this->ledger->readOfKind(LedgerEventKind::BootResultComputed)));
     }
@@ -707,11 +709,11 @@ final class BootResultsTest extends KernelTestCase
         $ledger->method('append')->willReturnCallback(fn (LedgerEvent $event): AppendResult => str_contains($event->payload, '"read_from"') ? AppendResult::failed('The ledger is down.') : $this->ledger->append($event));
         $bus = new BootingBus(BootOutcome::failed('A fails.'));
         $results = new BootResults($bus, $this->entities, $this->clock, new WatcherLedger($ledger), $this->redactor(), $this->logger(), $this->registry(), $this->locks);
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
         $bus->outcome = BootOutcome::booted();
-        $results->ofMain($this->key('b', 'tools-1'), $this->source());
+        $results->ofMain($this->key('b', 'tools-1'), $this->source(), self::IMAGE);
 
-        $outcome = $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $outcome = $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame(BootState::Failed, $outcome->state);
         self::assertCount(2, $bus->booted);
@@ -722,13 +724,13 @@ final class BootResultsTest extends KernelTestCase
     {
         $bus = new BootingBus(BootOutcome::booted());
         $results = $this->results($bus);
-        $results->ofMain($this->key('b', 'tools-1'), $this->source());
+        $results->ofMain($this->key('b', 'tools-1'), $this->source(), self::IMAGE);
         $bus->outcome = BootOutcome::failed('A fails.');
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
         new WatcherLedger($this->ledger)->bootResultComputed($this->key('b', 'tools-1'), BootOutcome::booted());
         self::assertSame(['A fails.'], $this->bannerReasons());
 
-        $results->ofMain($this->key('b', 'tools-1'), $this->source());
+        $results->ofMain($this->key('b', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame([], $this->bannerReasons());
     }
@@ -737,12 +739,12 @@ final class BootResultsTest extends KernelTestCase
     {
         $bus = new BootingBus(BootOutcome::failed('A fails.'));
         $results = $this->results($bus);
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
         $bus->outcome = BootOutcome::failed('C fails.');
-        $results->ofMain($this->key('c', 'tools-1'), $this->source());
+        $results->ofMain($this->key('c', 'tools-1'), $this->source(), self::IMAGE);
 
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertSame(['A fails.'], $this->bannerReasons());
         self::assertCount(3, iterator_to_array($this->ledger->readOfKind(LedgerEventKind::BootResultComputed)));
@@ -753,21 +755,21 @@ final class BootResultsTest extends KernelTestCase
     {
         $bus = new BootingBus(BootOutcome::booted());
         $results = $this->results($bus);
-        $results->ofMain($this->key('b', 'tools-1'), $this->source());
+        $results->ofMain($this->key('b', 'tools-1'), $this->source(), self::IMAGE);
         $bus->outcome = BootOutcome::failed('A fails.');
-        $results->ofMain($this->key('a', 'tools-1'), $this->source());
+        $results->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
         $ledger = self::createStub(Ledger::class);
         $ledger->method('append')->willReturnCallback($this->ledger->append(...));
         $ledger->method('readOfKindsMentioning')->willReturnCallback(function (Mentions $texts, LedgerEventKind ...$kinds) use ($results): RecordedEvents {
             $before = $this->ledger->readOfKindsMentioning($texts, ...$kinds);
             // Run here, because only a hit between this worker's read of the board and its append forces the order of the race.
-            $results->ofMain($this->key('b', 'tools-1'), $this->source());
+            $results->ofMain($this->key('b', 'tools-1'), $this->source(), self::IMAGE);
 
             return $before;
         });
         $worker = new BootResults($bus, $this->entities, $this->clock, new WatcherLedger($ledger), $this->redactor(), $this->logger(), $this->registry(), $this->locks);
 
-        $worker->ofMain($this->key('b', 'tools-1'), $this->source());
+        $worker->ofMain($this->key('b', 'tools-1'), $this->source(), self::IMAGE);
 
         self::assertCount(1, array_filter(iterator_to_array($this->ledger->readOfKind(LedgerEventKind::BootResultComputed)), static fn (RecordedEvent $recorded): bool => str_contains($recorded->event->payload, '"read_from"')));
         self::assertSame([], $this->bannerReasons());
@@ -810,7 +812,7 @@ final class BootResultsTest extends KernelTestCase
         if (0 === $worker) {
             try {
                 $own = new EntityManager(DriverManager::getConnection($this->entities->getConnection()->getParams()), $this->entities->getConfiguration());
-                new BootResults(new BootingBus(BootOutcome::failed('No status.')), $own, $this->clock, new WatcherLedger($dying), $redactor, new NullLogger(), self::createStub(ManagerRegistry::class), $this->locks)->ofMain($this->key('a', 'tools-1'), $this->source());
+                new BootResults(new BootingBus(BootOutcome::failed('No status.')), $own, $this->clock, new WatcherLedger($dying), $redactor, new NullLogger(), self::createStub(ManagerRegistry::class), $this->locks)->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE);
             } finally {
                 // Ended by another signal, because a worker that missed the append must neither pass as killed there nor run the rest of the tests.
                 posix_kill(posix_getpid(), SIGTERM);

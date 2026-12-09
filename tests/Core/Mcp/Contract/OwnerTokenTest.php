@@ -11,7 +11,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(OwnerToken::class)]
 final class OwnerTokenTest extends TestCase
 {
-    private ?string $file = null;
+    private string $file;
 
     public function testAConfiguredTokenWinsOverTheKeptFile(): void
     {
@@ -47,18 +47,18 @@ final class OwnerTokenTest extends TestCase
         }
 
         $this->keep(str_repeat('ab', 32));
-        chmod((string) $this->file, 0o000);
+        chmod($this->file, 0o000);
 
         try {
             self::assertSame('', new OwnerToken('', $this->file)->value());
         } finally {
-            chmod((string) $this->file, 0o600);
+            chmod($this->file, 0o600);
         }
     }
 
     protected function tearDown(): void
     {
-        if (null !== $this->file && is_file($this->file)) {
+        if (isset($this->file) && is_file($this->file)) {
             unlink($this->file);
         }
     }

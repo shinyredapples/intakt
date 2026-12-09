@@ -32,7 +32,11 @@ final readonly class InfrastructureCheck
      */
     public static function passed(WorkerThreads|ServerMetrics|HubHealth $source): self
     {
-        return new self($source, null, null);
+        // Named, because PHPStan 2.4.0 widens the check of a reading typed S to its bound (upstream/phpstan-template-union-bound-inference).
+        /** @var self<S> $check */
+        $check = new self($source, null, null);
+
+        return $check;
     }
 
     /**
@@ -44,7 +48,11 @@ final readonly class InfrastructureCheck
      */
     public static function failed(WorkerThreads|ServerMetrics|HubHealth $source, string $problem, string $fix): self
     {
-        return new self($source, $problem, $fix);
+        // Named, because PHPStan 2.4.0 widens the check of a reading typed S to its bound (upstream/phpstan-template-union-bound-inference).
+        /** @var self<S> $check */
+        $check = new self($source, $problem, $fix);
+
+        return $check;
     }
 
     /**

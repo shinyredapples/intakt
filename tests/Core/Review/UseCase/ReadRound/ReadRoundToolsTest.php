@@ -27,7 +27,7 @@ use Intakt\Core\Review\Domain\ReplayProject;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Review\UseCase\MarkReplay\FlagProjectAsReplayHandler;
 use Intakt\Core\Review\UseCase\ReadRound\GivenVerdict;
 use Intakt\Core\Review\UseCase\ReadRound\ReadableRounds;
@@ -43,7 +43,7 @@ use Intakt\Core\Review\UseCase\ReadRound\RoundVerdicts;
 use Intakt\Core\Review\UseCase\ReadRound\RoundVerdictsTool;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
-use Intakt\Tests\Core\Review\UseCase\JudgeRound\ScriptedJudgement;
+use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
@@ -170,7 +170,7 @@ final class ReadRoundToolsTest extends KernelTestCase
     {
         $round = $this->reviewedRound();
         $judgement = new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Defer)]);
-        $this->fixture->judge(new ScriptedJudgement($judgement))(new JudgeRound($round->id()->toRfc4122()));
+        $this->fixture->judge(new ScriptedDecision($judgement))(new DecideRound($round->id()->toRfc4122()));
 
         $act = $this->actList()($round->id()->toRfc4122());
 
@@ -411,7 +411,7 @@ final class ReadRoundToolsTest extends KernelTestCase
     private function judgedBy(VerdictStepCall $judgement): ReviewRound
     {
         $round = $this->reviewedRound();
-        $this->fixture->judge(new ScriptedJudgement($judgement))(new JudgeRound($round->id()->toRfc4122()));
+        $this->fixture->judge(new ScriptedDecision($judgement))(new DecideRound($round->id()->toRfc4122()));
 
         return $round;
     }
@@ -474,7 +474,7 @@ final class ReadRoundToolsTest extends KernelTestCase
             $this->fixture->deliver($message, $vendor);
         }
         $judgement = new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Act)]);
-        $this->fixture->judge(new ScriptedJudgement($judgement))(new JudgeRound($round->id()->toRfc4122()));
+        $this->fixture->judge(new ScriptedDecision($judgement))(new DecideRound($round->id()->toRfc4122()));
 
         return $round;
     }
@@ -515,7 +515,7 @@ final class ReadRoundToolsTest extends KernelTestCase
     {
         $round = $this->fixture->start(1);
         $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, $findings, [], [])]));
-        $this->fixture->judge(new ScriptedJudgement(new VerdictStepCall([])))(new JudgeRound($round->id()->toRfc4122()));
+        $this->fixture->judge(new ScriptedDecision(new VerdictStepCall([])))(new DecideRound($round->id()->toRfc4122()));
 
         return $this->fixture->round($round->id()->toRfc4122());
     }

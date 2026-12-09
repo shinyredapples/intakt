@@ -9,7 +9,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
-use Intakt\Core\Review\UseCase\JudgeRound\FailedJudgings;
+use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
 use Intakt\Core\Review\UseCase\ReviewChange\UpperWait;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Uid\Uuid;
@@ -24,7 +24,7 @@ final readonly class StoredConversations
     public function __construct(
         private Connection $connection,
         private EntityManagerInterface $entities,
-        private FailedJudgings $failedJudgings,
+        private FailedVerdictSteps $failedJudgings,
         private ClockInterface $clock,
         private UpperWait $upperWait,
     ) {

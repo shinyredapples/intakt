@@ -57,9 +57,9 @@ final class ComposerPolicySettingTest extends KernelTestCase
     public function testTheSharedCachePathIsRestoredAfterTheOwnersSetting(): void
     {
         $shared = $_SERVER['APP_CACHE_DIR'] ?? null;
-        $this->bootWith("composer_policy:\n    trusted_vendors: [acme]\n");
+        $compiled = $this->bootWith("composer_policy:\n    trusted_vendors: [acme]\n");
 
-        $this->compiled?->restoreTheSharedCache();
+        $compiled->restoreTheSharedCache();
 
         self::assertSame($shared, $_SERVER['APP_CACHE_DIR'] ?? null);
     }
@@ -83,13 +83,16 @@ final class ComposerPolicySettingTest extends KernelTestCase
         new Filesystem()->remove($this->file);
     }
 
-    private function bootWith(string $contents): void
+    private function bootWith(string $contents): CompiledContainers
     {
         new Filesystem()->dumpFile($this->file, $contents);
         $_SERVER['INTAKT_CONFIG'] = $this->file;
-        $this->compiled = $this->compiledContainers();
-        $this->compiled->useFor([$contents]);
+        $compiled = $this->compiledContainers();
+        $this->compiled = $compiled;
+        $compiled->useFor([$contents]);
         self::bootKernel();
+
+        return $compiled;
     }
 
     private function compiledContainers(): CompiledContainers

@@ -1,0 +1,160 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Review\UseCase\DecideRound;
+
+use Intakt\Core\Review\Contract\ApprovalProof;
+use Intakt\Core\Review\Contract\DecidedFindings;
+use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\PanelVerdict;
+use Intakt\Core\Review\Contract\ReviewLane;
+use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Domain\CountedVote;
+use Intakt\Core\Review\Domain\CountedVotes;
+use Intakt\Core\Review\Domain\ReviewRound;
+use Intakt\Core\Review\Domain\RoundReviewer;
+use Intakt\Core\Review\Domain\RoundState;
+use Intakt\Core\Review\Infrastructure\AddedLinesInCheckout;
+use Intakt\Core\Review\Infrastructure\ChangeText;
+use Intakt\Core\Review\Infrastructure\DiffHunks;
+use Intakt\Core\Review\Infrastructure\DiffPaths;
+use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
+use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
+use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
+use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
+use Intakt\Core\Review\UseCase\SettleRejectedFindings\SettleRejectedFinding;
+
+final readonly class DecidedRounds
+{
+    public function __construct(
+        private ReviewRounds $rounds,
+        private StoredFindings $findings,
+        private RoundLedger $ledger,
+        private ChangeText $change,
+        private DiffHunks $hunks,
+        private AddedLinesInCheckout $addedLines,
+        private DiffPaths $paths,
+        private StoredVerdicts $verdicts,
+        private FailedVerdictSteps $failedJudgings,
+        private RecordRecurringP1s $recurringP1s,
+        private RejectedFindings $rejected,
+        private RoundLedgerReading $judgedRounds,
+    ) {
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function filesOf(ReviewRound $round): array
+    {
+        return $this->paths->in($round->diff());
+    }
+
+    /**
+     * @return list<array{string, int, int}>
+     */
+    public function hunksOf(ReviewRound $round): array
+    {
+        return $this->hunks->in($round->diff());
+    }
+
+    /**
+     * @return list<array{string, int, string}>
+     */
+    public function addedLinesOf(ReviewRound $round): array
+    {
+        return $this->addedLines->of($round->diff(), $round->checkoutRoot());
+    }
+
+    // Null for a round judged already or whose failed judging is recorded, so a redelivered message asks the model nothing.
+    public function toJudge(string $roundId): ?ReviewRound
+    {
+        $round = $this->rounds->stored($roundId);
+
+        return RoundState::Judged === $round->state() || $this->failedJudgings->isRecorded($roundId) ? null : $round;
+    }
+
+    /**
+     * @return list<Finding>
+     */
+    public function findingsOf(ReviewRound $round): array
+    {
+        return $this->findings->reportedIn($round);
+    }
+
+    /**
+     * @return list<Verdict>
+     */
+    public function verdictsOf(ReviewRound $round): array
+    {
+        return array_map(static fn (PanelVerdict $given): Verdict => $given->verdict, $this->verdicts->of($round));
+    }
+
+    public function changeOf(ReviewRound $round): string
+    {
+        return $this->change->of($round->diff(), $round->checkoutRoot());
+    }
+
+    // Checked again under the round's lock, because another worker may have judged the round while this one waited for the model, or recorded its judging as failed for good and queued its publication already, before a restart handed the judging out again; false then, so the caller announces only a judge transition that committed. The settlements are queued in the same transaction on the Doctrine queue, so they commit with the judge transition: a failure after it cannot lose them, and a redelivery that finds the round judged has nothing left to send.
+    /**
+     * @param list<SettleRejectedFinding> $settle
+     */
+    public function record(ReviewRound $round, DecidedFindings $judged, array $settle = []): bool
+    {
+        $recorded = false;
+        $this->rounds->withLockedRound($round->id(), function (ReviewRound $locked) use ($judged, $settle, &$recorded): void {
+            $this->findings->lockChangeOf($locked);
+
+            if (!$this->failedJudgings->isRecorded($locked->id()->toRfc4122()) && $this->findings->markJudged($locked)) {
+                $this->ledger->judgeDone($locked, $judged, $this->votesOf($locked, $judged));
+                $this->recurringP1s->of($locked);
+                $this->rejected->send(...$settle);
+                $recorded = true;
+            }
+        });
+
+        return $recorded;
+    }
+
+    // Counted once, with the judgement, and recorded with it, so every reader of the round counts the same votes and the same open P2s.
+    private function votesOf(ReviewRound $round, DecidedFindings $judged): CountedVotes
+    {
+        $shown = array_map(static fn (Finding $finding): string => $finding->id, $this->findings->openFor($round));
+        $counted = new CountedVote($this->findings->reportedIn($round), $shown, $judged);
+        $votes = [];
+        $codeVerdicts = [];
+        $proofs = $this->judgedRounds->proofsOf($round->id()->toRfc4122());
+
+        foreach ($round->reviewers() as $reviewer) {
+            $verdict = $this->verdicts->ofReviewer($reviewer);
+
+            if ($verdict instanceof Verdict) {
+                $votes[$reviewer->id()->toRfc4122()] = $counted->of($verdict);
+            }
+
+            if (ReviewLane::Code === ReviewLane::ofRole($reviewer->roleName())) {
+                $codeVerdicts[$reviewer->id()->toRfc4122()] = $this->withProof($verdict, $proofs[$reviewer->id()->toRfc4122()] ?? null);
+            }
+        }
+
+        return new CountedVotes($votes)->withSplitApproval($this->rounds->reviewedHeadPosition($round, $this->codeReviewerVoted(...)), $codeVerdicts, $judged);
+    }
+
+    // With the proof the ledger recorded, because a stored verdict reads back without one and the split counts only a proven dissent.
+    private function withProof(?Verdict $verdict, ?ApprovalProof $proof): ?Verdict
+    {
+        return $proof instanceof ApprovalProof ? $verdict?->provedBy($proof) : $verdict;
+    }
+
+    // A counted vote of a Code reviewer that is not blocked, because a head on which every Code reviewer failed or was blocked was never reviewed; none for a round judged before votes were counted, so such a round gives no reviewed head and the split comes no earlier.
+    private function codeReviewerVoted(ReviewRound $earlier): bool
+    {
+        $votes = $this->judgedRounds->votesOf($earlier->id()->toRfc4122());
+
+        return array_any($earlier->reviewers(), static fn (RoundReviewer $reviewer): bool => ReviewLane::Code === ReviewLane::ofRole($reviewer->roleName()) && Decision::Blocked !== ($votes[$reviewer->id()->toRfc4122()] ?? Decision::Blocked));
+    }
+}

@@ -36,14 +36,14 @@ final readonly class EligibleTasks
     public function requestFor(string $project, int $number): SizingRequest
     {
         try {
-            $task = $this->issues->readOpen($project, $number);
-            $refusal = $task instanceof ListedIssue ? $this->refusalOf($project, $task) : 'it is not an open issue';
+            $task = $this->issues->readOpen($project, $number) ?? throw TaskNotSized::unreadable($project, $number, 'it is not an open issue');
+            $refusal = $this->refusalOf($project, $task);
         } catch (ForgeReadFailed|ForgeRateLimited|TrustNotChecked $failure) {
             throw TaskNotSized::unreadable($project, $number, $failure->getMessage());
         }
 
-        if (!$task instanceof ListedIssue || null !== $refusal) {
-            throw TaskNotSized::unreadable($project, $number, $refusal ?? 'it is not an open issue');
+        if (null !== $refusal) {
+            throw TaskNotSized::unreadable($project, $number, $refusal);
         }
 
         return new SizingRequest($project, $number, $task->title, $task->body, new Labels(...$task->labels));

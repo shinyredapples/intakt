@@ -42,8 +42,8 @@ use Intakt\Core\Review\Domain\OnePerPlace;
 use Intakt\Core\Review\Domain\ReplayProject;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
-use Intakt\Core\Review\UseCase\JudgeRound\FailedJudgings;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
+use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
 use Intakt\Core\Review\UseCase\MarkReplay\FlagProjectAsReplayHandler;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\ReviewChange;
@@ -79,7 +79,7 @@ use Symfony\Component\Serializer\SerializerInterface;
 #[CoversClass(UpperWait::class)]
 #[CoversClass(RoundEndReasons::class)]
 #[CoversClass(RoundEnds::class)]
-#[UsesClass(FailedJudgings::class)]
+#[UsesClass(FailedVerdictSteps::class)]
 #[UsesClass(OnePerPlace::class)]
 #[UsesClass(CountedVote::class)]
 #[UsesClass(ChangeDecision::class)]
@@ -182,7 +182,7 @@ final class ReviewChangeTest extends KernelTestCase
     {
         $verdict = new Verdict(Decision::Changes, [$this->finding('A', Severity::P1), $this->finding('B', Severity::P3)], [], []);
 
-        $review = $this->reviewWith(new RejectingJudge(new VerdictPerRole(['Look at part 1.' => $verdict])));
+        $review = $this->reviewWith(new RejectingVerdictStep(new VerdictPerRole(['Look at part 1.' => $verdict])));
 
         self::assertSame(['F1'], array_map(static fn (Finding $finding): string => $finding->id, $review->actList));
     }
@@ -191,7 +191,7 @@ final class ReviewChangeTest extends KernelTestCase
     {
         $verdict = new Verdict(Decision::Changes, [$this->finding('A', Severity::P3), $this->finding('B', Severity::P3)], [], []);
 
-        $review = $this->reviewWith(new DeferringJudge(new VerdictPerRole(['Look at part 1.' => $verdict])));
+        $review = $this->reviewWith(new DeferringVerdictStep(new VerdictPerRole(['Look at part 1.' => $verdict])));
 
         self::assertSame(Decision::Approve, $review->decision);
         self::assertSame([], $review->actList);
@@ -199,7 +199,7 @@ final class ReviewChangeTest extends KernelTestCase
 
     public function testAReviewerWhoseOnlyFindingIsAP3TheJudgeRejectsCountsAsApproving(): void
     {
-        $review = $this->reviewWith(new RejectingJudge(new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$this->finding('A', Severity::P3)], [], [])])));
+        $review = $this->reviewWith(new RejectingVerdictStep(new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$this->finding('A', Severity::P3)], [], [])])));
 
         self::assertSame(Decision::Approve, $review->decision);
     }
@@ -208,14 +208,14 @@ final class ReviewChangeTest extends KernelTestCase
     {
         $verdict = new Verdict(Decision::Changes, [$this->finding('A', Severity::P3)], [], []);
 
-        $review = $this->reviewWith(new DeferringJudge(new VerdictPerRole(['Look at part 1.' => $verdict])));
+        $review = $this->reviewWith(new DeferringVerdictStep(new VerdictPerRole(['Look at part 1.' => $verdict])));
 
         self::assertSame([Decision::Changes, Decision::Approve], array_map(static fn ($vote): Decision => $vote->verdict->verdict, $review->verdicts));
     }
 
     public function testAP3TheJudgeMarksActKeepsTheRoundAtChangesWithThatFindingOnTheActList(): void
     {
-        $review = $this->reviewWith(new JudgeRejectingFindings(new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$this->finding('A', Severity::P3)], [], [])]), []));
+        $review = $this->reviewWith(new VerdictStepRejectingFindings(new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$this->finding('A', Severity::P3)], [], [])]), []));
 
         self::assertSame(Decision::Changes, $review->decision);
         self::assertSame(['F1'], array_map(static fn (Finding $finding): string => $finding->id, $review->actList));
@@ -225,7 +225,7 @@ final class ReviewChangeTest extends KernelTestCase
     {
         $verdict = new Verdict(Decision::Changes, [$this->finding('A', Severity::P2), $this->finding('B', Severity::P3)], [], []);
 
-        $review = $this->reviewWith(new DeferringJudge(new VerdictPerRole(['Look at part 1.' => $verdict])));
+        $review = $this->reviewWith(new DeferringVerdictStep(new VerdictPerRole(['Look at part 1.' => $verdict])));
 
         self::assertSame(Decision::Changes, $review->decision);
         self::assertSame(['F1'], array_map(static fn (Finding $finding): string => $finding->id, $review->actList));
@@ -274,7 +274,7 @@ final class ReviewChangeTest extends KernelTestCase
 
     public function testAP3TheJudgeRejectsAtThePlaceOfAP1StaysOutOfItsEntry(): void
     {
-        $review = $this->reviewWith(new JudgeRejectingFindings(new VerdictPerRole($this->bothReportLines(7, 7, Severity::P3)), ['F2']));
+        $review = $this->reviewWith(new VerdictStepRejectingFindings(new VerdictPerRole($this->bothReportLines(7, 7, Severity::P3)), ['F2']));
 
         self::assertSame(['F1'], array_map(static fn (Finding $finding): string => $finding->id, $review->actList));
         self::assertSame([], [...$review->actList[0]->merged]);
@@ -282,7 +282,7 @@ final class ReviewChangeTest extends KernelTestCase
 
     public function testAP1TheJudgeRejectsAtThePlaceOfAnotherP1StillJoinsItsEntry(): void
     {
-        $review = $this->reviewWith(new JudgeRejectingFindings(new VerdictPerRole($this->bothReportLines(7, 7)), ['F2']));
+        $review = $this->reviewWith(new VerdictStepRejectingFindings(new VerdictPerRole($this->bothReportLines(7, 7)), ['F2']));
 
         self::assertSame(['F1'], array_map(static fn (Finding $finding): string => $finding->id, $review->actList));
         self::assertSame(['F2'], [...$review->actList[0]->merged]);
@@ -407,7 +407,7 @@ final class ReviewChangeTest extends KernelTestCase
     public function testTheTokensOfTheJudgeCallOfTheRoundAreCounted(): void
     {
         $reviewers = new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], [])]);
-        $vendor = new JudgeCallingVendor($reviewers, fn (VerdictStepRequest $request) => $this->recordUsage('judge', 300, $request->round->toRfc4122()));
+        $vendor = new VerdictStepCallingVendor($reviewers, fn (VerdictStepRequest $request) => $this->recordUsage('judge', 300, $request->round->toRfc4122()));
 
         $review = $this->reviewWith($vendor);
 
@@ -533,7 +533,7 @@ final class ReviewChangeTest extends KernelTestCase
             new WorkerOnSleep($this->fixture->clock, $work, $sleepsFor),
             new FailureInWords(),
             $this->tiers,
-            new FailedJudgings($this->failureTransport(), $this->fixture->ledger(), $this->fixture->ledgerPayloads()),
+            new FailedVerdictSteps($this->failureTransport(), $this->fixture->ledger(), $this->fixture->ledgerPayloads()),
         );
     }
 
@@ -597,7 +597,7 @@ final class ReviewChangeTest extends KernelTestCase
                 $this->fixture->deliver($message, $vendor);
             }
 
-            $this->parked = [new Envelope(new JudgeRound($round()))];
+            $this->parked = [new Envelope(new DecideRound($round()))];
         };
     }
 

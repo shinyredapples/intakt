@@ -7,6 +7,7 @@ namespace Intakt\Core\Build\Infrastructure;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Build\Contract\BuildRouting;
 use Intakt\Core\Build\Contract\Setback;
+use Intakt\Core\Build\UseCase\SizeTask\SplitThreshold;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
 
@@ -27,6 +28,7 @@ final readonly class BuildRoutingConfiguration implements ConfigurationInterface
         $build->arrayNode('escalate_on')->defaultValue(array_column(Setback::cases(), 'value'))
             ->enumPrototype()->values(array_column(Setback::cases(), 'value'))->end()
             ->validate()->ifTrue(static fn (array $list): bool => !array_is_list($list))->thenInvalid('The escalation setbacks must be a list, not a map.');
+        $build->integerNode('split_lines')->min(1)->defaultValue(SplitThreshold::DEFAULT_LINES);
 
         return $tree;
     }

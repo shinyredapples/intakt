@@ -15,10 +15,10 @@ use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\Infrastructure\RetentionConfiguration;
 use Intakt\Core\Review\Infrastructure\StoredConversations;
+use Intakt\Core\Review\UseCase\DecideRound\RecordFailedVerdictStep;
 use Intakt\Core\Review\UseCase\ExpireConversations\ExpireConversations;
 use Intakt\Core\Review\UseCase\ExpireConversations\ExpireConversationsHandler;
 use Intakt\Core\Review\UseCase\ExpireConversations\RetentionSchedule;
-use Intakt\Core\Review\UseCase\JudgeRound\RecordFailedJudging;
 use Intakt\Core\Review\UseCase\ReviewChange\UpperWait;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Support\KernelTestCase;
@@ -84,7 +84,7 @@ final class ExpireConversationsTest extends KernelTestCase
         $reviewer->recordStart($this->fixture->clock->now());
         $round->moveTo(RoundState::Complete->value);
         $this->entities()->flush();
-        $this->fixture->failedJudgingRecorder($this->commands(), new NullLogger())(new RecordFailedJudging($round->id()->toRfc4122()));
+        $this->fixture->failedJudgingRecorder($this->commands(), new NullLogger())(new RecordFailedVerdictStep($round->id()->toRfc4122()));
         $this->conversation($reviewer->conversationId()->toRfc4122(), 400);
 
         $this->expire(30);
