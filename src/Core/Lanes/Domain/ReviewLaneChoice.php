@@ -18,4 +18,17 @@ final readonly class ReviewLaneChoice
         public array $pending,
     ) {
     }
+
+    // Keeps the number of slots, so the next candidates in order fill the slots the left-out heads would have taken; a left-out head is no pending head to look at again either.
+    /**
+     * @param list<LookedHead> $leftOut
+     */
+    public function without(array $leftOut): self
+    {
+        $isKept = static fn (ReviewLaneHead $head): bool => !in_array($head, array_map(static fn (LookedHead $looked): ReviewLaneHead => $looked->head, $leftOut), true);
+        $candidates = array_values(array_filter([...$this->chosen, ...$this->backups], static fn (LookedHead $looked): bool => $isKept($looked->head)));
+        $slots = count($this->chosen);
+
+        return new self(array_slice($candidates, 0, $slots), array_slice($candidates, $slots), array_values(array_filter($this->pending, $isKept)));
+    }
 }

@@ -107,7 +107,7 @@ The database tests and the slow gate tests that a pull request's own filters lef
 
 The upgrade check of that later run starts from the version just before it, so once main has moved on, the upgrade across the skipped change is not checked on main. So the reviewers only start once CI is green.
 
-Review lane admission (not yet what starts reviews) takes finished CI first, and also CI pending for 30 minutes, runner wait included. A chosen head stays queued and due, so a deferred review start is retried.
+Review lane admission (not yet what starts reviews) takes finished CI first, and also CI pending for 30 minutes, runner wait included. A chosen head stays queued until its review start is saved.
 
 *(Planned; this is the decided design:)* CI is the project's full check, tests included, run on the pushed version after every push: by default a fresh container that Intakt starts itself, or the forge's CI (GitHub's machines) where the project sets it, or both. That run is the Developer's check. It is a second, independent opinion, and the reviewers only start once it is green. While it runs, the build slot is already free for the next task. For Intakt's own repository it is GitHub's CI, and the checks before the push are only the quick ones that do not run the change's code. Another project runs before the push whatever pre-push command it configures, and its whole check when it configures none.
 
@@ -181,9 +181,9 @@ flowchart LR
   s -. "no way to split,<br/>second hand-over" .-> o[It comes to you]
 ```
 
-Running builds on their own is planned ([what works today](../reference/user-manual.md)), so this whole flow is planned too. In it, the task moves on to generation 2 after its last cycle. The dotted arrows are a later addition to that plan: at the third send-back, whichever cycle that falls in, the task is split once instead, as the bullet on the third send-back below says.
+Running builds on their own is planned ([what works today](../reference/user-manual.md)), so this flow is planned too: the task moves on to generation 2 after its last cycle. The dotted arrows came later: at the third send-back, in any cycle, the task is split once instead (bullet below).
 
-- A task gets a **limited number of cycles**, so a change that keeps failing doesn't burn the budget forever.
+- A task gets a **limited number of cycles**, so a failing change can't burn the budget; only published reviews asking for changes count (four by default), then the next admission hands the head over.
 - A **generation** is a set of cycles with one kind of Developer. Generation 1 uses the normal model; if it runs out of cycles, **generation 2** starts with a stronger model.
 - If that doesn't work either, the **Maintainer** decides: split the task, rewrite it (only the first time the task reaches it), or ask you.
 - *(Planned:)* the third time a task is sent back (by reviewers asking for changes, or by failing checks; within one cycle the first two failing-check returns in a row do not count, the third counts as one, and bringing in the newest project is never a send-back), it gets no further rebuild: the Maintainer splits it into smaller tasks, once. If its open problems give no way to split it, the Maintainer rewrites what the task must do or gives it one more try with a stronger model, but only when this is the first time the task reaches the Maintainer; the second time, it comes to you, as the next bullet says. A task that was already split this way is never split by this rule again.
@@ -193,7 +193,17 @@ A cycle that changes nothing (the Developer couldn't fix the problem because it 
 
 ## Budgets, windows and pace
 
-AI subscriptions come with allowances that refill over time, usually a **five-hour window** and a **weekly window**. Intakt reads how much of each is used, as the AI company measures it, and compares that with how much of the week has passed. Today Intakt can keep the latest reading of each window per account and decide from it whether one more job may start on that account: not at a window's ceiling (90% unless you set another), with the five-hour ceiling lowered while the week is used faster than its pace, and a second job at once only on a reading of the last few minutes with room to spare. The same decision also knows an account's **cooldown** (after the AI company said its limit is reached, that account waits until the reset the company named; other accounts carry on) and holds that stop every account: a budget back-off and a pause still let approved work merge, while a failure back-off and a drain stop merges too. Intakt starts a failure back-off by itself, for 15 minutes, only when something no single pull request causes goes wrong: GitHub refuses Intakt's credentials, the disk is full, the lock store fails while a pull request is being locked or unlocked, two different pull requests fail with the same error within an hour, or a hand-over cannot be recorded; one pull request that keeps failing only waits itself. When an account sends no reading for three hours, Intakt warns you once in its log. `intakt:budget:replay` shows these decisions over a made-up day without changing anything ([user guide](../reference/user-manual.md#cooldowns-pauses-and-outage-notices)). Reading the windows from the AI companies, asking that decision before each job, the controls that set a pause or a back-off, and the slots and models of the pace below are planned.
+AI subscriptions come with allowances that refill over time, usually a **five-hour window** and a **weekly window**. Intakt reads how much of each is used, as the AI company measures it, and compares that with how much of the week has passed.
+
+Today Intakt can keep the latest reading of each window per account and decide from it whether one more job may start on that account: not at a window's ceiling (90% unless you set another), with the five-hour ceiling lowered while the week is used faster than its pace, and a second job at once only on a reading of the last few minutes with room to spare.
+
+The same decision also knows an account's **cooldown** (after the AI company said its limit is reached, that account waits until the reset the company named; other accounts carry on) and holds that stop every account: a budget back-off and a pause still let approved work merge, while a failure back-off and a drain stop merges too.
+
+Intakt starts a failure back-off by itself, for 15 minutes, only when something no single pull request causes goes wrong: GitHub refuses Intakt's credentials, the disk is full, locking or unlocking a pull request fails, two different pull requests fail with the same error within an hour, or a hand-over cannot be recorded; one pull request that keeps failing only waits itself.
+
+When an account sends no reading for three hours, Intakt warns you once in its log. `intakt:budget:replay` shows these decisions over a made-up day without changing anything ([user guide](../reference/user-manual.md#cooldowns-pauses-and-outage-notices)).
+
+`intakt:pause` pauses everything; `intakt:resume` ends it early. Reading the windows from AI companies, asking that decision before each job, dashboard controls for a pause or a back-off, and the slots and models of the pace below are planned.
 
 Three rules in one sentence each (the first two planned): an extra Developer starts only while your accounts together would still have more than one build's worth of the week left over when they refill, and no other AI company that reviews the work is about to use up its own week; while there is such room left over, a task's first attempt gets a stronger model, unless its label asks for a tier, except for a few tasks picked at random that start on a cheaper model instead to show what the stronger one gains, and when the room is short the extra Developer gives way first; and a window is recognized by how long it lasts and when it resets, never by the name the company gives it.
 

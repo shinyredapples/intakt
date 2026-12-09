@@ -13,8 +13,10 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Budget\Contract\SharedHold;
+use Intakt\Core\Budget\Domain\OwnerHoldRecord;
 use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
+use Intakt\Core\Budget\Infrastructure\OwnerHolds;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\BuildStart;
@@ -83,6 +85,8 @@ use Symfony\Component\Workflow\WorkflowInterface;
 #[UsesClass(DoctrineHolds::class)]
 #[UsesClass(SharedHold::class)]
 #[UsesClass(SharedHoldRecord::class)]
+#[UsesClass(OwnerHoldRecord::class)]
+#[UsesClass(OwnerHolds::class)]
 final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
 {
     private const string WEDNESDAY = '2026-12-02 10:00:00 UTC';
@@ -305,6 +309,27 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         self::assertSame([[], 0, 'waiting'], [$this->heldBySlots(), $this->buildStartsOn($this->first), $this->first->fetchOne('SELECT state FROM lane_task WHERE task = 7')]);
     }
 
+    // Forced order: the other connection commits the owner's pause (intakt:pause) after slot 1 picked urgent task 7 and before slot 1 claims it, so the claim reads it under the write lock and rolls back.
+    public function testAnOwnerPauseCommittedAfterThePickOfAnUrgentTaskLeavesNoClaimAndNoStart(): void
+    {
+        $this->open('pdo_sqlite', 'WAL');
+        $placed = false;
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(function () use (&$placed): WorkPick {
+            if (!$placed) {
+                $placed = true;
+                $clock = new MockClock();
+                new OwnerHolds($this->second, $clock)->place(SharedHold::Pause, $clock->now()->modify('+1 day'));
+            }
+
+            return WorkPick::picked($this->urgent(7));
+        });
+
+        $this->handlerOn($this->first, $source)(new FillBuildSlot('demo', 1));
+
+        self::assertSame([[], 0, 'waiting'], [$this->heldBySlots(), $this->buildStartsOn($this->first), $this->first->fetchOne('SELECT state FROM lane_task WHERE task = 7')]);
+    }
+
     // Forced order: the other connection places a pause while slot 1's claim holds SQLite's write lock, so the pause waits (refused at once here) and lands after the commit, and the slot keeps the task it claimed until its build ends.
     public function testAPausePlacedWhileAClaimHoldsTheWriteLockLeavesTheClaimedSlotOccupied(): void
     {
@@ -347,7 +372,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $this->first->executeStatement('PRAGMA busy_timeout=0');
         $this->second->executeStatement('PRAGMA busy_timeout=0');
         $manager = $this->managerOn($this->first);
-        new SchemaTool($manager)->createSchema([$manager->getClassMetadata(LaneTask::class), $manager->getClassMetadata(BuildSlot::class), $manager->getClassMetadata(BuildStart::class), $manager->getClassMetadata(ReviewLaneHead::class), $manager->getClassMetadata(SharedHoldRecord::class)]);
+        new SchemaTool($manager)->createSchema([$manager->getClassMetadata(LaneTask::class), $manager->getClassMetadata(BuildSlot::class), $manager->getClassMetadata(BuildStart::class), $manager->getClassMetadata(ReviewLaneHead::class), $manager->getClassMetadata(SharedHoldRecord::class), $manager->getClassMetadata(OwnerHoldRecord::class)]);
     }
 
     private function alwaysPicking(Task $task): WorkSource

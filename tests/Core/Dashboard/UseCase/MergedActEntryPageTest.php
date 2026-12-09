@@ -40,7 +40,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewReport;
 use Intakt\Tests\Core\Review\SampleIdentity;
-use Intakt\Tests\Core\Review\UseCase\JudgeRound\ScriptedJudgement;
+use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
 use Intakt\Tests\Core\Review\UseCase\ReviewChange\WorkerOnSleep;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
@@ -171,7 +171,7 @@ final class MergedActEntryPageTest extends WebTestCase
         }
 
         $vendor = new VerdictPerRole($verdicts);
-        $judge = $judgement instanceof VerdictStepCall ? new ScriptedJudgement($judgement) : $vendor;
+        $judge = $judgement instanceof VerdictStepCall ? new ScriptedDecision($judgement) : $vendor;
         $delivered = 0;
         $work = static function () use ($fixture, $vendor, $judge, &$delivered): void {
             foreach (array_slice($fixture->bus->messages, $delivered) as $message) {

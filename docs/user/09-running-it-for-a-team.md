@@ -90,9 +90,13 @@ Steps: [Running Intakt's CI on your own runner](../reference/self-hosted-ci.md).
 
 A runbook moves a project from an earlier build loop to Intakt, and back. It needs Intakt to build tasks on its own, so it cannot run on the current code. Read it in [the takeover runbook](../reference/takeover.md).
 
+## Pausing for the evening
+
+`intakt:pause "tomorrow 08:00"` (UTC) holds new builds and reviews until then, while approved work merges; `intakt:resume` ends it early ([details](../reference/user-manual.md#pausing-and-resuming)).
+
 ## What comes next
 
-Reviewing pull requests on GitHub and posting the result there are planned. The build lane is partly in place: Intakt saves where each task stands (waiting, building, parked, pushed, sent back, failed) in its database, so a restart loses no task, and a task taking a build slot is built ([Running a build](../reference/user-manual.md#running-a-build)). A pause or a drain stops new slot assignments. Freeing the slot afterwards is planned. [The plan](../plan.md) shows the order.
+Reviewing and posting on GitHub are planned. Part of the build lane is in place: Intakt saves where each task stands across restarts, gives each free build slot its next task and builds it ([Running a build](../reference/user-manual.md#running-a-build)). A pause or a drain stops new slot assignments. Freeing the slot afterwards is planned. [The plan](../plan.md) shows the order.
 
 ## The end of the day
 

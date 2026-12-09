@@ -14,11 +14,11 @@ use Intakt\Core\Review\Contract\Panels;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
-use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Kernel;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Mcp\Contract\Tool\OnePanel;
-use Intakt\Tests\Core\Review\UseCase\JudgeRound\ScriptedJudgement;
+use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
@@ -258,7 +258,7 @@ final class OwnerServerSdkClientTest extends KernelTestCase
             $fixture->deliver($message, new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, $findings, [], [])]));
         }
 
-        $fixture->judge(new ScriptedJudgement(new VerdictStepCall([new DecidedFinding('F1', Mark::Act)])))(new JudgeRound($this->roundId));
+        $fixture->judge(new ScriptedDecision(new VerdictStepCall([new DecidedFinding('F1', Mark::Act)])))(new DecideRound($this->roundId));
     }
 
     /**
