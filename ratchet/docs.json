@@ -599,7 +599,6 @@
     },
     "docs/architecture/review-flow.md": {
       "0581ad99dfd46d3f": 1021,
-      "0b6c9a24f91ebd2a": 399,
       "157e7872bd1a993a": 1148,
       "17609cfa4bfbdc10": 163,
       "1e9cd2bd330f322f": 609,
@@ -715,8 +714,7 @@
     },
     "docs/architecture/technical-writer.md": {
       "3085fa36c7d302ab": 155,
-      "95162fcf0227d21e": 130,
-      "d7b0d27e9a6ae485": 158
+      "95162fcf0227d21e": 130
     },
     "docs/architecture/upstream-reproductions.md": {
       "0ba6eb955fd3ac58": 265,
