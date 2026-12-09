@@ -1055,13 +1055,13 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
   `Plugin/LocalGitForge/UseCase/ReviewChange/RemoveKeptSnapshot` (`#[AsEventListener]`) then has `KeptSnapshots::remove()` run `git worktree remove --force` inside the snapshot, where git finds the repository. It does so only for a direct child of the temp directory with the kept prefix, so a checkout of the user or a command's own snapshot is never touched. It logs a failure as a warning instead of throwing.
 
   `DiscardQueuedRoundHandler` does the same for a round the watcher's transaction rolled back (see the watcher in [Open pull request listing](forge-contract.md#open-pull-request-listing)).
-- **End states on the review page (#2002, part 2 of #1979, decision D4):** the Review module's `Contract/RoundEndings::lookup()` (implemented by `UseCase/ReviewChange/StoredRoundEndings`) takes one `Contract/RoundEndingLookup` per ledger read. It reads the ledger's `judging_failed` records once, and lists the failure transport at most once, on the first round with no failure record.
+- **End states on the review page (#2002, part 2 of #1979, decision D4):** the Review module's `Contract/RoundEndings::lookup()` (implemented by `UseCase/ReviewChange/StoredRoundEndings`) takes one `Contract/RoundEndingLookup` per ledger read. It reads the ledger's `judging_failed` records once, and lists the failure transport at most once, on the first round with no failure record. A read whose failures the ledger records never lists it.
 
   `LedgerRounds` takes the lookup on its first unjudged round and never keeps it between reads. `RoundEndingLookup::ofUnjudged(round, reviewers, startedAt)` returns a `Contract/RoundEnding` (a `RoundEnds` case and the reason words of `RoundEndReasons`, the ones `start_review` and `intakt:review` print) or null.
 
-  `JudgingFailed` applies when `FailedVerdictSteps::recordedTimes()` holds the round's verdict step as failed (`judging_failed`). Without a record it applies when `FailedVerdictSteps::parked()` holds it in the failure transport. That covers a step parked before the `DispatchOnFailureStamp`.
+  `JudgingFailed` applies when `FailedVerdictSteps::recordedTimes()` holds the round's verdict step as failed (`judging_failed`). Without a record it applies when `FailedVerdictSteps::parked()` holds it in the failure transport. That covers a step parked before the `DispatchOnFailureStamp`, which has no record.
 
-  `parked()` lists at most `FailedVerdictSteps::PARKED_MESSAGES_READ` (500) messages, so beyond that a parked step it does not list leaves the round to `NoOutcomeInTime`. That case applies once the clock passes `startedAt` plus `UpperWait::secondsForReviewers($reviewers)`.
+  `parked()` lists at most `FailedVerdictSteps::PARKED_MESSAGES_READ` (500) messages, and the listing is kept for the lookup's other rounds. Beyond that a parked step it does not list leaves the round to `NoOutcomeInTime`. That case applies once the clock passes `startedAt` plus `UpperWait::secondsForReviewers($reviewers)`.
 
   The ending's `endedAt` is the ledger record's time (the round's first record in `FailedVerdictSteps::recordedTimes()`, `null` for a parked step without a record) or the end of the upper wait (#2701).
 
