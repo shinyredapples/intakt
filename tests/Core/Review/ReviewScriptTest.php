@@ -32,6 +32,8 @@ final class ReviewScriptTest extends TestCase
 
     private const string PROXY = 'http://egress-proxy:3128';
 
+    private const array OF_THE_SCRIPT = ['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'CLAUDE_CODE_OAUTH_TOKEN', 'GIT_ATTR_NOSYSTEM', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM'];
+
     /** @var list<string> */
     private array $shell = ['/bin/sh'];
     private string $folder = '';
@@ -42,6 +44,8 @@ final class ReviewScriptTest extends TestCase
     private string $bin = '';
     private string $prompt = '';
     private string $head = '';
+    /** @var array<array-key, mixed>|null */
+    private ?array $inherited = null;
 
     public function testAClaudeCodeReviewOfACleanCheckoutRunsTheCliInTheCheckoutWithThePromptAndOnlyFileReads(): void
     {
@@ -310,7 +314,7 @@ final class ReviewScriptTest extends TestCase
     {
         unlink($this->bin.'/'.$cli);
 
-        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, $provider, 'model'], ['PATH' => $this->bin.':/usr/bin:/bin']);
+        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, $provider, 'model'], ['PATH' => $this->bin.':'.$this->thePathWithoutAnyCli()]);
 
         $this->assertRefusedBeforeTheStartLine($run, 'the image has no '.$cli);
     }
@@ -537,15 +541,20 @@ final class ReviewScriptTest extends TestCase
     public function testNoShellSettingOfTheImageReachesTheScriptOrTheCli(string $shell, string ...$mode): void
     {
         $this->shell = [$this->shellNamed($shell), ...array_values($mode)];
+        // As a build that keeps git away from its user's settings runs the tests, and the script must still set its own value (#4416).
+        $this->givenTheTestProcessInherits('GIT_CONFIG_GLOBAL', '/dev/null');
         $this->givenTheCli('claude', 'env | grep -Ev "^(_|SHLVL|OLDPWD)=" | sort > "$RECORD/environment"; printf "%s\n" "$-" "$BASHOPTS" "$(declare -F)" > "$RECORD/options"', $this->bash());
         $login = $this->work.'-login';
         new Filesystem()->dumpFile($login, 'PLANT-login-token');
         $arguments = [$this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5', $login];
-        $usual = $this->runOnAReadOnlyCheckout($arguments, []);
+        // Taken from the job, because a name it held would hide that the script sets it.
+        $cleared = array_fill_keys(self::OF_THE_SCRIPT, false);
+        $usual = $this->runOnAReadOnlyCheckout($arguments, $cleared);
         $seen = [$usual->getExitCode(), $this->outputFile('review.log'), $this->recorded('environment'), $this->recorded('options')];
         new Filesystem()->remove([$this->folder.'/environment', $this->folder.'/options']);
 
         $run = $this->runOnAReadOnlyCheckout($arguments, [
+            ...$cleared,
             'SHELLOPTS' => 'physical:xtrace',
             'BASHOPTS' => 'nullglob',
             'BASH_ENV' => $this->folder.'/startup',
@@ -571,10 +580,9 @@ final class ReviewScriptTest extends TestCase
         self::assertSame(0, $seen[0], $seen[1]);
         self::assertSame($seen, [$run->getExitCode(), $this->outputFile('review.log'), is_file($this->folder.'/environment') ? $this->recorded('environment') : '', is_file($this->folder.'/options') ? $this->recorded('options') : '']);
         self::assertFileDoesNotExist($this->folder.'/function');
-        // Leaves out $_ENV too, because Symfony Process hands the children what Dotenv put there and getenv() does not show it.
         $names = array_map(static fn (string $line): string => explode('=', $line, 2)[0], explode("\n", trim($seen[2])));
-        $ofTheScript = array_values(array_diff($names, array_keys([...getenv(), ...$_ENV, ...$this->jobEnvironment()]), ['PWD']));
-        self::assertSame(['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'CLAUDE_CODE_OAUTH_TOKEN', 'GIT_ATTR_NOSYSTEM', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM'], $ofTheScript);
+        $ofTheScript = array_values(array_diff($names, array_keys($this->givenToTheScript($cleared)), ['PWD']));
+        self::assertSame(self::OF_THE_SCRIPT, $ofTheScript);
     }
 
     // Posix mode takes no such name, so bash keeps the function for the programs it starts and cannot remove it.
@@ -1086,6 +1094,9 @@ final class ReviewScriptTest extends TestCase
         if ('' === $this->folder) {
             return;
         }
+        if (null !== $this->inherited) {
+            $_ENV = $this->inherited;
+        }
         $this->changeTheCheckoutsModes(static fn (int $mode): int => $mode | 0o200);
         new Filesystem()->remove($this->folder);
     }
@@ -1148,6 +1159,22 @@ final class ReviewScriptTest extends TestCase
         return new ExecutableFinder()->find($command) ?? throw new RuntimeException($command.' is not on the path.');
     }
 
+    // Every command of the path but the CLIs, because a git or sed there may itself call any other command of the path.
+    private function thePathWithoutAnyCli(): string
+    {
+        $tools = $this->folder.'/tools';
+        new Filesystem()->mkdir($tools);
+        foreach (explode(':', (string) getenv('PATH')) as $folder) {
+            foreach (is_dir($folder) ? (scandir($folder) ?: []) : [] as $name) {
+                if (!in_array($name, ['.', '..', 'claude', 'codex'], true) && !file_exists($tools.'/'.$name) && !is_link($tools.'/'.$name)) {
+                    symlink($folder.'/'.$name, $tools.'/'.$name);
+                }
+            }
+        }
+
+        return $tools;
+    }
+
     private function bash(): string
     {
         return $this->shellNamed('bash');
@@ -1156,6 +1183,13 @@ final class ReviewScriptTest extends TestCase
     private function shellNamed(string $name): string
     {
         return new ExecutableFinder()->find($name) ?? self::markTestSkipped('This machine has no '.$name.'.');
+    }
+
+    // Through $_ENV, because Symfony Process hands it to the children, and tearDown puts back what the test process held.
+    private function givenTheTestProcessInherits(string $name, string $value): void
+    {
+        $this->inherited ??= $_ENV;
+        $_ENV[$name] = $value;
     }
 
     private function givenTheCli(string $name, string $script, string $shell = '/bin/sh'): void
@@ -1306,6 +1340,17 @@ final class ReviewScriptTest extends TestCase
         }
 
         return $environment;
+    }
+
+    // With $_ENV, because Symfony Process hands the children what Dotenv put there and getenv() does not show it; a name set to false is taken away.
+    /**
+     * @param array<string, false> $cleared
+     *
+     * @return array<array-key, mixed>
+     */
+    private function givenToTheScript(array $cleared): array
+    {
+        return array_filter([...getenv(), ...$_ENV, ...$this->jobEnvironment(), ...$cleared], static fn (mixed $value): bool => false !== $value);
     }
 
     private function assertRefused(Process $run, string $reason): void
