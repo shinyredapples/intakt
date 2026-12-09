@@ -271,7 +271,7 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
     {
         if (!$this->slotsConnection instanceof Connection) {
             $this->slotsConnection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
-            $this->slotsConnection->executeStatement('CREATE TABLE build_slot (number INTEGER PRIMARY KEY, task INTEGER, project TEXT, branch TEXT, on_expiring_room BOOLEAN NOT NULL DEFAULT 0, past_review_cap_start BLOB, past_review_cap_older_starts INTEGER)');
+            $this->slotsConnection->executeStatement('CREATE TABLE build_slot (number INTEGER PRIMARY KEY, task INTEGER, project TEXT, branch TEXT, on_expiring_room BOOLEAN NOT NULL DEFAULT 0, past_review_cap_start BLOB, past_review_cap_older_starts INTEGER, claimed_at INTEGER)');
             $this->slotsConnection->executeStatement('CREATE TABLE lane_task (id INTEGER PRIMARY KEY, project TEXT, task INTEGER)');
         }
 

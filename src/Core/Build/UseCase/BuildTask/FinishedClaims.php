@@ -4,46 +4,42 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
-use DateInterval;
+use DateTimeZone;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
-use Intakt\Core\Build\Contract\BuildServices;
-use Psr\Cache\CacheItemPoolInterface;
+use Intakt\Core\Build\Domain\FinishedBuildClaim;
 use Psr\Log\LoggerInterface;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Clock\ClockInterface;
 use Throwable;
 
-// The claims whose build ran to its end, passed or not, so a copy of the message handed out after the run builds nothing. A worker that died marks nothing, so the copy handed out after it builds the task once.
+// The claims whose build ran to its end, passed or not, so a copy of the message handed out after the run builds nothing, also after a deploy or a cleared cache. A worker that died marks nothing, so the copy handed out after it builds the task once.
 final readonly class FinishedClaims
 {
-    // A week, because the transport hands a copy out again within hours, so no copy outlives the mark.
-    private const string KEPT_FOR = 'P7D';
-
     public function __construct(
-        #[Autowire(service: BuildServices::FINISHED_CLAIMS)]
-        private CacheItemPoolInterface $pool,
+        private Connection $connection,
+        private ClockInterface $clock,
         private LoggerInterface $logger,
     ) {
     }
 
     public function finished(BuildClaimedTask $claimed): bool
     {
-        return $this->pool->getItem($this->keyOf($claimed))->isHit();
+        return false !== $this->connection->fetchOne('SELECT 1 FROM '.FinishedBuildClaim::TABLE.' WHERE claim = ?', [$this->keyOf($claimed)]);
     }
 
     public function markFinished(BuildClaimedTask $claimed): void
     {
         try {
-            $saved = $this->pool->save($this->pool->getItem($this->keyOf($claimed))->set(true)->expiresAfter(new DateInterval(self::KEPT_FOR)));
-        }
-        // Boundary: the build already ran and its steps are in the ledger, so a pool that cannot be written only lets a late copy build the task again, which the log line explains.
-        catch (Throwable $failure) {
-            $this->logger->warning('The end of the build of issue {issue} of project "{project}" was not recorded, so a late copy of its message builds it again: {failure}', ['issue' => $claimed->issue, 'project' => $claimed->project, 'failure' => $failure->getMessage()]);
-
+            $record = new FinishedBuildClaim($this->keyOf($claimed), $this->clock->now()->setTimezone(new DateTimeZone('UTC')));
+            $this->connection->insert(FinishedBuildClaim::TABLE, $record->row(), FinishedBuildClaim::rowTypes());
+        } catch (UniqueConstraintViolationException) {
+            // Nothing to do, because a run of the same claim that ended first marked it already.
             return;
         }
-
-        if (!$saved) {
-            $this->logger->warning('The end of the build of issue {issue} of project "{project}" was not recorded, so a late copy of its message builds it again: the pool refused the write.', ['issue' => $claimed->issue, 'project' => $claimed->project]);
+        // Boundary: the build already ran and its steps are in the ledger, so a mark that cannot be written only lets a late copy build the task again, which the log line explains.
+        catch (Throwable $failure) {
+            $this->logger->warning('The end of the build of issue {issue} of project "{project}" was not recorded, so a late copy of its message builds it again: {failure}', ['issue' => $claimed->issue, 'project' => $claimed->project, 'failure' => $failure->getMessage()]);
         }
     }
 

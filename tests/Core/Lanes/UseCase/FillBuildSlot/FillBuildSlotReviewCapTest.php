@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot;
 
 use Closure;
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Lanes\Contract\HeadWait;
+use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\BuildStart;
@@ -532,6 +534,6 @@ final class FillBuildSlotReviewCapTest extends KernelTestCase
         $slots = new BuildSlots($this->connection());
         $slots->open($slot);
         new LaneTasks($this->manager())->record('alpha', 99);
-        self::assertTrue($slots->claim($slot, Branch::of('alpha', 99, $head), 99));
+        self::assertTrue($slots->claim(Branch::of('alpha', 99, $head), new SlotClaim('alpha', 99, $slot, new DateTimeImmutable('2026-12-09T10:00:00Z'))));
     }
 }

@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
 use ArrayObject;
 use DateTimeImmutable;
+use Doctrine\DBAL\Connection;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
@@ -23,6 +24,7 @@ use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildStopRule;
 use Intakt\Core\Build\Domain\BuildUsage;
+use Intakt\Core\Build\Domain\FinishedBuildClaim;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\GatesByDefault;
 use Intakt\Core\Build\Domain\SessionLog;
@@ -36,6 +38,7 @@ use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskOutcome;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimedBuildStillRunning;
+use Intakt\Core\Build\UseCase\BuildTask\ClaimedTaskListingShort;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimedTaskNotBuilt;
 use Intakt\Core\Build\UseCase\BuildTask\EarlierBuildJobs;
 use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
@@ -98,6 +101,7 @@ use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Contract\JobWatcher;
+use Intakt\Core\Lanes\Contract\ClaimStanding;
 use Intakt\Core\Lanes\Contract\HeldClaims;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -123,6 +127,7 @@ use Intakt\Plugin\Forge\Contract\OpenedChange;
 use Intakt\Plugin\Forge\Contract\Opening;
 use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\IssueReads;
+use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
 use Intakt\Tests\Core\Build\ParkedTaskTable;
 use Intakt\Tests\Core\Build\ReadBackLedger;
@@ -134,7 +139,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
-use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use RuntimeException;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Filesystem\Filesystem;
@@ -147,6 +152,8 @@ use Symfony\Component\Messenger\Exception\UnrecoverableExceptionInterface;
 #[CoversClass(ClaimedTaskNotBuilt::class)]
 #[CoversClass(ClaimedBuildStillRunning::class)]
 #[CoversClass(FinishedClaims::class)]
+#[CoversClass(ClaimedTaskListingShort::class)]
+#[UsesClass(NewestBuildStep::class)]
 #[UsesClass(BuildClaimedTask::class)]
 #[UsesClass(BuildTask::class)]
 #[UsesClass(TaskAdmission::class)]
@@ -240,9 +247,15 @@ final class BuildClaimedTaskHandlerTest extends TestCase
 
     private LockFactory $locks;
 
-    private bool $slotHoldsTheClaim = true;
+    // In turn, the last one repeated, because the handler asks before the setup and again under the lock.
+    /** @var list<ClaimStanding> */
+    private array $standings = [ClaimStanding::Held];
 
-    private ArrayAdapter $finishedClaims;
+    private Connection $finishedClaims;
+
+    private int $reads = 0;
+
+    private bool $firstReadFails = false;
 
     private BufferingLogger $log;
 
@@ -387,14 +400,85 @@ final class BuildClaimedTaskHandlerTest extends TestCase
 
     public function testAClaimReleasedBeforeItsBuildIsDeliveredBuildsNothing(): void
     {
-        $this->slotHoldsTheClaim = false;
+        $this->standings = [ClaimStanding::Released];
         $ledger = new InMemoryLedger();
 
         $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt()));
 
         self::assertSame([], $ledger->payloads());
         self::assertSame([], $this->clonedInto);
-        self::assertSame(['Slot {slot} no longer holds issue {issue} of project "{project}", so its queued build is not started.'], array_column($this->log->cleanLogs(), 1));
+        self::assertSame(['Slot {slot} no longer holds this claim of issue {issue} of project "{project}", so its queued build is not started.'], array_column($this->log->cleanLogs(), 1));
+    }
+
+    // Forced order, because only a release after the first check, while the request is set up, shows the check under the lock (GPT's check_claim_race.php probe on PR 4578).
+    public function testAClaimReleasedWhileItsBuildIsSetUpBuildsNothing(): void
+    {
+        $this->standings = [ClaimStanding::Held, ClaimStanding::Released];
+        $ledger = new InMemoryLedger();
+
+        $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt()));
+
+        self::assertSame([], $ledger->payloads());
+        self::assertSame([], $this->clonedInto);
+    }
+
+    public function testATaskTheWorkSourceNoLongerListsBuildsNothing(): void
+    {
+        $this->standings = [ClaimStanding::NoLongerEligible];
+        $ledger = new InMemoryLedger();
+
+        $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt()));
+
+        self::assertSame([], $ledger->payloads());
+        self::assertSame(['The work source no longer lists issue {issue} of project "{project}", so its build is not started and slot {slot} is given back.'], array_column($this->log->cleanLogs(), 1));
+    }
+
+    public function testAClaimOfAShortListingComesBackLaterWithoutAStep(): void
+    {
+        $this->standings = [ClaimStanding::Unread];
+        $ledger = new InMemoryLedger();
+
+        $this->expectException(ClaimedTaskListingShort::class);
+
+        try {
+            $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt()));
+        } finally {
+            self::assertSame([], $ledger->payloads());
+        }
+    }
+
+    // A new handler on the same database, because a deploy or cache:clear starts every worker with empty cache pools.
+    public function testACopyHandedOutAfterADeployBuildsNothing(): void
+    {
+        $claimed = new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt());
+        $ledger = new InMemoryLedger();
+
+        $this->handler($ledger)($claimed);
+        $this->handler($ledger)($claimed);
+
+        self::assertCount(1, $this->clonedInto);
+    }
+
+    // Forced order, because only a first delivery that fails in admission before any step shows that the retry still builds (GPT's check_claim_failure_retry.php probe on PR 4578).
+    public function testABuildThatFailedBeforeItsFirstStepIsBuiltByTheRetry(): void
+    {
+        $this->firstReadFails = true;
+        $claimed = new BuildClaimedTask('alpha', 7, 1, null, null, $this->claimedAt());
+        $ledger = new InMemoryLedger();
+        $handler = $this->handler($ledger);
+
+        try {
+            $handler($claimed);
+            self::fail('The first delivery did not fail.');
+        } catch (RuntimeException $failure) {
+            self::assertSame('Transient local read failure', $failure->getMessage());
+        }
+
+        self::assertCount(0, $ledger->payloads());
+        $handler($claimed);
+
+        self::assertSame(2, $this->reads);
+        self::assertSame(['build_job'], array_values(array_filter(array_column($ledger->payloads(), 'step'), static fn (mixed $step): bool => 'build_job' === $step)));
     }
 
     public function testTheLockOfOneTaskLeavesAnotherProjectsTaskOfTheSameNumberFree(): void
@@ -448,7 +532,8 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::BUNDLE, 'BUNDLE');
         new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::PULL_REQUEST_TEXT, "feat: task 7\n");
         $this->locks = new LockFactory(new InMemoryStore());
-        $this->finishedClaims = new ArrayAdapter();
+        $this->finishedClaims = ParkedTaskTable::inMemory();
+        $this->finishedClaims->executeStatement(sprintf('CREATE TABLE %s (claim VARCHAR(64) NOT NULL, finished_at DATETIME NOT NULL, PRIMARY KEY (claim))', FinishedBuildClaim::TABLE));
         $this->log = new BufferingLogger();
         $this->jobImages = new ArrayObject();
     }
@@ -475,9 +560,9 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $repositories->method('nameOf')->willReturn($this->configuredRepository);
 
         $claims = self::createStub(HeldClaims::class);
-        $claims->method('holds')->willReturnCallback(fn (): bool => $this->slotHoldsTheClaim);
+        $claims->method('standingOf')->willReturnCallback(fn (): ClaimStanding => 1 < count($this->standings) ? array_shift($this->standings) : $this->standings[0]);
 
-        return new BuildClaimedTaskHandler($this->buildTask($ledger, $repositories), $repositories, $this->images, $this->folder.'/builds', $this->locks, $this->log, $claims, new FinishedClaims($this->finishedClaims, $this->log), $this->reworkRun($ledger, $repositories));
+        return new BuildClaimedTaskHandler($this->buildTask($ledger, $repositories), $repositories, $this->images, $this->folder.'/builds', $this->locks, $this->log, $claims, new FinishedClaims($this->finishedClaims, new MockClock(), $this->log), $this->reworkRun($ledger, $repositories), new NewestBuildStep($ledger));
     }
 
     // The state TaskAdmissionTest refuses a fresh build in: the forge lists the pull request, this install recorded its opening and the step that opened it, and its CI is red, so the rework decision accepts it.
@@ -523,7 +608,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $forge = self::createStub(OpenChanges::class);
         $forge->method('listOpen')->willReturn(OpenChangeListing::listed([], null));
         $issues = self::createStub(IssueReads::class);
-        $issues->method('readOpen')->willReturn(Issues::task(7));
+        $issues->method('readOpen')->willReturnCallback(fn (): ListedIssue => 1 === ++$this->reads && $this->firstReadFails ? throw new RuntimeException('Transient local read failure') : Issues::task(7));
         $admission = new TaskAdmission($issues, $umbrellas, new OpenPullRequestOfTask($steps, $forge));
 
         return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($mirror, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($repositories), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($steps));

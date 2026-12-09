@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Lanes\Contract\LanesServices;
+use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
@@ -247,10 +249,11 @@ final readonly class FillBuildSlotHandler
     {
         $this->tasks->record($fill->project, $task->number);
         $claim = Claim::Lost;
+        $slotClaim = new SlotClaim($fill->project, $task->number, $fill->slot, $this->clock->now());
 
         try {
-            $this->slots->inOneTransaction(function () use ($fill, $task, $walk, &$claim): bool {
-                $claim = $this->startHoldingTheSlot($fill, $task, $walk);
+            $this->slots->inOneTransaction(function () use ($slotClaim, $task, $walk, &$claim): bool {
+                $claim = $this->startHoldingTheSlot($slotClaim, $task, $walk);
 
                 return $claim->isTaken();
             });
@@ -271,16 +274,17 @@ final readonly class FillBuildSlotHandler
         }
 
         $this->headsInFlight->logStartOnExpiringRoom($claim, $fill, $task->number);
-        $this->startTheBuild($fill, $task);
+        $this->startTheBuild($slotClaim, $task);
 
         return $claim;
     }
 
     // The admission lock comes first, so a claim never holds a branch's unique index entry while it waits for the admission row: otherwise slot 1, whose own row is the admission row, could wait on that entry while its holder waits on slot 1, a deadlock. On SQLite the lock writes nothing, so the claim is still the first statement and takes the write lock that keeps another slot's commit from landing between the read of the task and the claim. Both come before any plain read, so the standing is read after the claim before it committed, and so are the install's holds, so a pause or a drain committed after the walk's check rolls the claim back, and the review lane, whose head may have finished its CI since the walk. The lift by expiring room is recorded after the last check that can roll the claim back, so the ledger and the slot commit it together or not at all. Anything but a take rolls the slot's claim back.
-    private function startHoldingTheSlot(FillBuildSlot $fill, Task $task, Walk $walk): Claim
+    private function startHoldingTheSlot(SlotClaim $slotClaim, Task $task, Walk $walk): Claim
     {
+        $fill = new FillBuildSlot($slotClaim->project, $slotClaim->slot);
         $this->slots->lockAdmission();
-        if (!$this->slots->claim($fill->slot, Branch::of($fill->project, $task->number, $task->reworkBranch ?? BuildClaimedTask::freshBranchOf($task->number)), $task->number)) {
+        if (!$this->slots->claim(Branch::of($fill->project, $task->number, $task->reworkBranch ?? BuildClaimedTask::freshBranchOf($task->number)), $slotClaim)) {
             return Claim::Lost;
         }
 
@@ -300,7 +304,7 @@ final readonly class FillBuildSlotHandler
             return Claim::Held;
         }
 
-        $start = $this->confirmStillFurthestBehind($fill, $walk->admitting($task));
+        $start = $this->confirmStillFurthestBehind($fill, $walk->admitting($task), $slotClaim->claimedAt);
         if (!$start instanceof Uuid) {
             return Claim::Outranked;
         }
@@ -328,14 +332,12 @@ final readonly class FillBuildSlotHandler
         return [];
     }
 
-    // The clock is read once, so the start is charged to the week whose standing admitted it, also when the clock crosses into the next week between the check and the record. The row's id is what a mark past the cap names.
+    // One reading of the clock, the claim's, so the start is charged to the week whose standing admitted it, also when the clock crosses into the next week between the check and the record. The row's id is what a mark past the cap names.
     /**
      * @param list<string> $contenders
      */
-    private function confirmStillFurthestBehind(FillBuildSlot $fill, array $contenders): ?Uuid
+    private function confirmStillFurthestBehind(FillBuildSlot $fill, array $contenders, DateTimeImmutable $at): ?Uuid
     {
-        $at = $this->clock->now();
-
         if (0 !== ShareStanding::of($this->shares, $this->starts->thisWeek($at), $contenders)->positionOf($fill->project)) {
             return null;
         }
@@ -343,15 +345,15 @@ final readonly class FillBuildSlotHandler
         return $this->starts->record($fill->project, $at, $fill->slot);
     }
 
-    // Only once the claim committed, so a claim rolled back or lost never leaves a build behind. A worker that stops between the commit and this send leaves the slot held without a build.
-    private function startTheBuild(FillBuildSlot $fill, Task $task): void
+    // Only once the claim committed, so a claim rolled back or lost never leaves a build behind. A worker that stops between the commit and this send leaves the slot held without a build. The message carries the moment the slot stores, so the build can tell its own claim from a later one.
+    private function startTheBuild(SlotClaim $slotClaim, Task $task): void
     {
         try {
-            $this->bus->dispatch(new BuildClaimedTask($fill->project, $task->number, $fill->slot, $task->reworkBranch, $task->reworkOf, $this->clock->now()));
+            $this->bus->dispatch(new BuildClaimedTask($slotClaim->project, $slotClaim->task, $slotClaim->slot, $task->reworkBranch, $task->reworkOf, $slotClaim->claimedAt));
         }
         // Boundary: the send after the claim committed, because a slot whose build was never queued would stay held with nothing building in it. The release parks the task and queues the slot's fills, then the failure goes on to Messenger.
         catch (Throwable $failure) {
-            $this->bus->dispatch(new ReleaseBuildSlot($fill->project, $fill->slot, $task->number, self::NOT_QUEUED));
+            $this->bus->dispatch(new ReleaseBuildSlot($slotClaim->project, $slotClaim->slot, $slotClaim->task, self::NOT_QUEUED));
 
             throw $failure;
         }

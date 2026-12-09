@@ -31,6 +31,9 @@ final readonly class BuildSlot
         public ?Uuid $pastReviewCapStart = null,
         #[ORM\Column(name: 'past_review_cap_older_starts', type: Types::BIGINT, nullable: true)]
         public ?int $pastReviewCapOlderStarts = null,
+        // Microseconds since the epoch, exact on every engine, so a queued build compares its own claim with the slot's and an old copy cannot build the same task claimed again later.
+        #[ORM\Column(name: 'claimed_at', type: Types::BIGINT, nullable: true)]
+        public ?int $claimedAt = null,
     ) {
     }
 

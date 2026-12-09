@@ -8,6 +8,7 @@ use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Platform\Contract\ReportableFailure;
 use RuntimeException;
 use Symfony\Component\Messenger\Exception\UnrecoverableExceptionInterface;
+use Throwable;
 
 // Unrecoverable, because a build is never retried by the queue: a retry would start the whole build again in a new clone, and a missing setting stays missing.
 final class ClaimedTaskNotBuilt extends RuntimeException implements ReportableFailure, UnrecoverableExceptionInterface
@@ -22,7 +23,7 @@ final class ClaimedTaskNotBuilt extends RuntimeException implements ReportableFa
         return new self(sprintf('%s did not start: the project has no job image; give it a review_job section with an image.', self::named($claimed)));
     }
 
-    public static function stopped(BuildClaimedTask $claimed, BuildStepNotRecorded|PushRemoteRefused $failure): self
+    public static function stopped(BuildClaimedTask $claimed, Throwable $failure): self
     {
         return new self(sprintf('%s stopped: %s', self::named($claimed), $failure->getMessage()), previous: $failure);
     }

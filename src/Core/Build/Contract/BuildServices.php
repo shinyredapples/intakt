@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\Contract;
 
-// The container parameter and service names of this module, so config and code never spell one twice.
+// The container parameter names of this module, so config and code never spell one twice.
 final readonly class BuildServices
 {
     public const string ROUTING = 'intakt.build.routing';
@@ -14,8 +14,6 @@ final readonly class BuildServices
     public const string SLOTS = 'intakt.build.slots';
 
     public const string CLONES_DIRECTORY = 'intakt.build.clones_directory';
-
-    public const string FINISHED_CLAIMS = 'intakt.build.finished_claims';
 
     public const string TOOL_TIME_LIMIT = 'intakt.build.tool_time_limit_seconds';
 

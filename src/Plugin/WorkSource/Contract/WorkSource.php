@@ -20,6 +20,9 @@ interface WorkSource
     // Every open pull request of the project except drafts, also one a person opened, because each needs CI and may conflict when it lands. Null when the listing came back short, because a count over part of it would let a fresh build start past the limit on heads in flight.
     public function openPullRequestCount(string $project): ?int;
 
+    // Whether the listing still holds the task as eligible, ready or held, by the rule it lists tasks by, so a build queued for a task that lost its label or its trust starts nothing. Null when the listing came back short.
+    public function stillLists(string $project, int $number): ?bool;
+
     // Holds the tasks that wait on this one with the reason, because building on a missing base wastes the build.
     public function failedForGood(string $project, int $number, string $reason): void;
 }

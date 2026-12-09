@@ -186,6 +186,20 @@ final class GitHubWorkSourceTest extends KernelTestCase
         self::assertSame([], $this->closes->closed);
     }
 
+    // By the rule the listing uses: a held task is still listed, a task without the label is not, and a short listing cannot say.
+    public function testTheWorkSourceStillListsAReadyOrHeldTaskButNotOneWithoutItsLabel(): void
+    {
+        $this->reads->lists([Issues::task(7), Issues::task(8, ['intakt'], ['body' => 'Waits for #7']), Issues::task(9, [])]);
+        $source = $this->source();
+
+        self::assertSame([true, true, false], [$source->stillLists('alpha', 7), $source->stillLists('alpha', 8), $source->stillLists('alpha', 9)]);
+
+        $this->historyFailure = new ForgeReadFailed('GitHub answered 502 to a read of the history.');
+        $this->reads->lists([Issues::task(10)]);
+
+        self::assertNull($source->stillLists('alpha', 10));
+    }
+
     public function testTheTaskThatSortsFirstIsPickedAndIsAReworkWhenATrustedPullRequestClosesIt(): void
     {
         $this->reads->lists([Issues::task(7), Issues::task(8), Issues::pullRequest(12, 'Closes #8')]);

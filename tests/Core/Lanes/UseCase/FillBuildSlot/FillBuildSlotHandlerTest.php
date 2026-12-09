@@ -12,6 +12,8 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
+use Intakt\Core\Lanes\Contract\ClaimStanding;
+use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\BuildStart;
@@ -589,15 +591,48 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     public function testTheClaimAFillTookIsHeldUntilItsSlotIsReleased(): void
     {
         $this->fill(2, [7]);
-        $claims = new SlotHeldClaims($this->slots());
+        $claimedAt = $this->builds->messages[0]->claimedAt;
+        $claims = $this->heldClaims(true);
 
-        self::assertTrue($claims->holds('demo', 7, 2));
-        self::assertFalse($claims->holds('demo', 7, 1));
-        self::assertFalse($claims->holds('other', 7, 2));
+        self::assertSame(ClaimStanding::Held, $claims->standingOf(new SlotClaim('demo', 7, 2, $claimedAt)));
+        self::assertSame(ClaimStanding::Released, $claims->standingOf(new SlotClaim('demo', 7, 1, $claimedAt)));
+        self::assertSame(ClaimStanding::Released, $claims->standingOf(new SlotClaim('other', 7, 2, $claimedAt)));
 
         self::assertTrue($this->slots()->release(2, 'demo', 7));
 
-        self::assertFalse($claims->holds('demo', 7, 2));
+        self::assertSame(ClaimStanding::Released, $claims->standingOf(new SlotClaim('demo', 7, 2, $claimedAt)));
+    }
+
+    // Microseconds apart, because an old copy of the message names its own claim's moment exactly, and the same task claimed again in the same slot is another claim.
+    public function testAnOldBuildMessageDoesNotHoldTheSameTaskClaimedAgainInItsSlot(): void
+    {
+        $this->tasks()->record('demo', 7);
+        $this->slots()->open(2);
+        $first = $this->utc(self::WEDNESDAY);
+        $again = $first->modify('+250 microseconds');
+        self::assertTrue($this->slots()->claim(Branch::of('demo', 7, null), new SlotClaim('demo', 7, 2, $first)));
+        self::assertTrue($this->slots()->release(2, 'demo', 7));
+        self::assertTrue($this->slots()->claim(Branch::of('demo', 7, null), new SlotClaim('demo', 7, 2, $again)));
+        $claims = $this->heldClaims(true);
+
+        self::assertSame(ClaimStanding::Released, $claims->standingOf(new SlotClaim('demo', 7, 2, $first)));
+        self::assertSame(ClaimStanding::Held, $claims->standingOf(new SlotClaim('demo', 7, 2, $again)));
+    }
+
+    public function testAClaimOfATaskTheWorkSourceNoLongerListsGivesItsSlotBack(): void
+    {
+        $this->fill(2, [7]);
+
+        self::assertSame(ClaimStanding::NoLongerEligible, $this->heldClaims(false)->standingOf(new SlotClaim('demo', 7, 2, $this->builds->messages[0]->claimedAt)));
+        self::assertEquals([new ReleaseBuildSlot('demo', 2, 7, SlotHeldClaims::NO_LONGER_ELIGIBLE)], $this->builds->releases);
+    }
+
+    public function testAClaimCheckedAgainstAShortListingIsUnreadAndKeepsItsSlot(): void
+    {
+        $this->fill(2, [7]);
+
+        self::assertSame(ClaimStanding::Unread, $this->heldClaims(null)->standingOf(new SlotClaim('demo', 7, 2, $this->builds->messages[0]->claimedAt)));
+        self::assertSame([], $this->builds->releases);
     }
 
     public function testATakenReworkQueuesItsBuildOnThePullRequestsBranch(): void
@@ -764,6 +799,14 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         });
 
         return $source;
+    }
+
+    private function heldClaims(?bool $listed): SlotHeldClaims
+    {
+        $source = self::createStub(WorkSource::class);
+        $source->method('stillLists')->willReturn($listed);
+
+        return new SlotHeldClaims($this->slots(), $source, $this->builds);
     }
 
     private function fillFrom(int $slot, WorkSource $source): void

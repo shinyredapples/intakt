@@ -33,6 +33,12 @@ final readonly class IntakePlan
         return in_array($number, $this->open, true);
     }
 
+    // Ready or held, because both passed the eligibility rule and only the order or a wait sets them apart.
+    public function lists(int $number): bool
+    {
+        return [] !== array_filter([...$this->ready, ...array_map(static fn (HeldIssue $held): QueuedIssue => $held->issue, $this->held)], static fn (QueuedIssue $issue): bool => $number === $issue->number());
+    }
+
     /**
      * @return list<QueuedIssue>
      */

@@ -144,6 +144,11 @@ final readonly class GitHubWorkSource implements WorkSource
         return count(array_filter($open, static fn (BranchPullRequest $pull): bool => !$pull->draft));
     }
 
+    public function stillLists(string $project, int $number): ?bool
+    {
+        return $this->listing->planOf($project)?->lists($number);
+    }
+
     public function failedForGood(string $project, int $number, string $reason): void
     {
         $this->store->failForGood($project, $number, $reason);
