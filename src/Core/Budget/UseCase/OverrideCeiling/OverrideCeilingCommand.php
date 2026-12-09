@@ -90,7 +90,7 @@ final readonly class OverrideCeilingCommand
 
     private function ceilingNotUnderstood(string $ceiling): OverrideNotUnderstood
     {
-        return OverrideNotUnderstood::because($ceiling, sprintf('a ceiling is a percent from %d to %d with at most two decimals, such as 95, 92.5 or 92.25',self::LOWEST_CEILING, self::HIGHEST_CEILING));
+        return OverrideNotUnderstood::because($ceiling, sprintf('a ceiling is a percent from %d to %d with at most two decimals, such as 95, 92.5 or 92.25', self::LOWEST_CEILING, self::HIGHEST_CEILING));
     }
 
     // Formatted back and compared, because createFromFormat() silently rolls February 30 or hour 24 over into the next month or day; the four-digit year keeps the stored text sortable.
