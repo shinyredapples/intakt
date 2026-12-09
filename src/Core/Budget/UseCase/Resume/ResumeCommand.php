@@ -22,7 +22,7 @@ final readonly class ResumeCommand
     public function __invoke(SymfonyStyle $io): int
     {
         if ($this->holds->lift(SharedHold::Pause)) {
-            $io->success('Resumed: the owner\'s pause is lifted, so free build slots take tasks and model calls may start again.');
+            $io->success('Resumed: the owner\'s pause is lifted. A drain or a hold Intakt placed itself stays in effect until it ends.');
 
             return Command::SUCCESS;
         }
