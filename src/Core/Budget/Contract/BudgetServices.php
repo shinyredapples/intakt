@@ -10,6 +10,4 @@ final readonly class BudgetServices
     public const string CEILINGS = 'intakt.budget.ceilings';
     public const string PRICES = 'intakt.budget.prices';
     public const string PRICE_DATE = 'intakt.budget.price_date';
-    public const string DEPLOY_LOCK_DIRECTORY = 'intakt.budget.deploy_lock_directory';
-    public const string DEPLOY_LOCKS = 'intakt.budget.deploy_locks';
-}
+    public const string DEPLOY_LOCK_DIRECTORY = 'intakt.budget.deploy_lock_directory';}

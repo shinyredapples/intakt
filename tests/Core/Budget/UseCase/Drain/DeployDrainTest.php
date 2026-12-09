@@ -10,6 +10,8 @@ use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\TableNotFoundException;
 use Intakt\Core\Budget\Contract\BudgetServices;
 use Intakt\Core\Budget\Contract\SharedHold;
+use Intakt\Core\Budget\Infrastructure\DeployLock;
+use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
 use Intakt\Core\Budget\Infrastructure\OwnerHolds;
 use Intakt\Core\Budget\UseCase\Drain\DeployDrain;
@@ -17,9 +19,11 @@ use Intakt\Core\Budget\UseCase\Drain\OneDeployAtATime;
 use Intakt\Core\Budget\UseCase\Undrain\UndrainCommand;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\PinnableClock;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\ArrayInput;
@@ -27,14 +31,14 @@ use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
-use Symfony\Component\Lock\LockFactory;
-use Symfony\Component\Lock\Store\FlockStore;
 use Symfony\Component\Process\InputStream;
 use Symfony\Component\Process\Process;
 
 // The owner runs in a process with a kernel of its own and signals once its drain is committed, so every case acts in a forced order against a live, an ended or a killed owner on the same lock directory and database.
 #[CoversClass(DeployDrain::class)]
 #[CoversClass(DeployOwnership::class)]
+#[CoversClass(DeployLock::class)]
+#[CoversClass(DeployLockUnreadable::class)]
 #[CoversClass(OneDeployAtATime::class)]
 #[CoversClass(UndrainCommand::class)]
 #[UsesClass(OwnerHolds::class)]
@@ -45,7 +49,11 @@ final class DeployDrainTest extends KernelTestCase
 
     private const string FIXTURE = __DIR__.'/../../Fixtures/deploy-owner.php';
 
+    private const string START = '2026-12-09 12:00:00';
+
     private ?Process $owner = null;
+
+    private ?int $ownerChild = null;
 
     private InputStream $ownerInput;
 
@@ -64,6 +72,7 @@ final class DeployDrainTest extends KernelTestCase
         }
 
         self::assertSame(self::OWNER_UNTIL, $this->drainUntil());
+        self::assertGreaterThanOrEqual(new DateTimeImmutable(self::START)->modify('+2 seconds'), $this->clock()->now());
     }
 
     public function testASecondDeployInAProcessOfItsOwnIsRefusedOnTheSameLockDirectory(): void
@@ -76,9 +85,7 @@ final class DeployDrainTest extends KernelTestCase
         self::assertSame(1, $second->getExitCode());
         self::assertStringStartsWith('refused:', $second->getOutput());
         self::assertSame(self::OWNER_UNTIL, $this->drainUntil());
-        $lockFiles = glob($this->lockDirectory().'/sf.intakt-deploy.*.lock');
-        self::assertIsArray($lockFiles);
-        self::assertCount(1, $lockFiles);
+        self::assertSame(['intakt-deploy.lock'], array_values(array_diff((array) scandir($this->lockDirectory()), ['.', '..'])));
     }
 
     public function testUndrainLeavesTheDrainOfALiveDeployInPlace(): void
@@ -106,6 +113,20 @@ final class DeployDrainTest extends KernelTestCase
         self::assertNull($this->drainUntil());
     }
 
+    public function testTheOwnerUndrainsTheDrainOfAKilledDeployWhoseChildProcessStillRuns(): void
+    {
+        $owner = $this->ownerStarted('child');
+
+        $owner->signal(SIGKILL);
+        $owner->wait();
+        $undrain = $this->console('intakt:undrain');
+
+        self::assertNotNull($this->ownerChild);
+        self::assertTrue(posix_kill($this->ownerChild, 0), 'The deploy\'s child ended with it.');
+        self::assertSame(Command::SUCCESS, $undrain->getStatusCode(), $undrain->getDisplay());
+        self::assertNull($this->drainUntil());
+    }
+
     public function testADeployThatEndedLetsTheNextDeployOwnTheInstall(): void
     {
         $owner = $this->ownerStarted();
@@ -119,26 +140,100 @@ final class DeployDrainTest extends KernelTestCase
         self::assertSame('2999-06-01 00:00:00', $this->drainUntil());
     }
 
-    public function testUndrainLeavesTheDrainInPlaceWhenTheDeployLockCannotBeRead(): void
+    public function testADeployThatStartsWhileAnUndrainLiftsWaitsAndPlacesItsDrainAfterTheLift(): void
     {
         $this->holds()->place(SharedHold::Drain, new DateTimeImmutable('2999-01-01T00:00Z'));
         $directory = $this->scratchDirectory();
-        $locks = new LockFactory(new FlockStore($directory));
-        // A file where the directory was, so opening the lock file fails for any user, root included.
+        $clock = new PinnableClock(new MockClock(self::START));
+        $undrainHolding = $this->ownership($directory)->claim();
+        self::assertNotNull($undrainHolding);
+        // The undrain finishes its lift during the deploy's first wait, the order a lift of milliseconds and a deploy started meanwhile take.
+        $clock->workOnEachSleep(function () use (&$undrainHolding): void {
+            if ($undrainHolding instanceof DeployLock) {
+                self::assertTrue($this->holds()->lift(SharedHold::Drain));
+                $undrainHolding->release();
+                $undrainHolding = null;
+            }
+        });
+
+        $placed = new DeployDrain(new DeployOwnership($directory, $clock), $this->holds())->place(new DateTimeImmutable('2999-06-01T00:00Z'));
+        $placed->release();
+
+        self::assertNull($undrainHolding);
+        self::assertSame('2999-06-01 00:00:00', $this->drainUntil());
+    }
+
+    public function testADeployIsRefusedWhenTheLockStaysHeldThroughItsWait(): void
+    {
+        $directory = $this->scratchDirectory();
+        $clock = new MockClock(self::START);
+        $held = $this->ownership($directory)->claim();
+        self::assertNotNull($held);
+
+        try {
+            $this->expectException(OneDeployAtATime::class);
+            new DeployDrain(new DeployOwnership($directory, $clock), $this->holds())->place(new DateTimeImmutable('2999-06-01T00:00Z'))->release();
+        } finally {
+            $held->release();
+            self::assertSame('2026-12-09 12:00:02', $clock->now()->format('Y-m-d H:i:s'));
+            self::assertNull($this->drainUntil());
+        }
+    }
+
+    public function testUndrainLeavesTheDrainInPlaceWhenTheLockDirectoryIsAFileFromTheStart(): void
+    {
+        $this->holds()->place(SharedHold::Drain, new DateTimeImmutable('2999-01-01T00:00Z'));
+        $directory = $this->scratchDirectory();
+        // A file where the directory should be before anything is built, so opening the lock file fails for any user, root included.
         rmdir($directory);
         touch($directory);
-        $output = new BufferedOutput();
 
-        $status = new UndrainCommand($this->holds(), new DeployOwnership($locks))(new SymfonyStyle(new ArrayInput([]), $output));
+        [$status, $display] = $this->undrainOn($directory);
 
         self::assertSame(Command::FAILURE, $status);
-        self::assertStringContainsString('The deploy lock could not be read', $output->fetch());
+        self::assertStringContainsString('The deploy lock could not be read, so the drain stays in effect', $display);
         self::assertSame(self::OWNER_UNTIL, $this->drainUntil());
+    }
+
+    public function testUndrainLeavesTheDrainInPlaceWhenTheLockDirectoryCannotBeMade(): void
+    {
+        $this->holds()->place(SharedHold::Drain, new DateTimeImmutable('2999-01-01T00:00Z'));
+        $file = $this->scratchDirectory().'/a-file';
+        touch($file);
+
+        [$status, $display] = $this->undrainOn($file.'/locks');
+
+        self::assertSame(Command::FAILURE, $status);
+        self::assertStringContainsString('The deploy lock could not be read', $display);
+        self::assertSame(self::OWNER_UNTIL, $this->drainUntil());
+    }
+
+    public function testUndrainLiftsTheDrainWhenTheLockDirectoryIsMissing(): void
+    {
+        $this->holds()->place(SharedHold::Drain, new DateTimeImmutable('2999-01-01T00:00Z'));
+
+        [$status] = $this->undrainOn($this->scratchDirectory().'/not/yet');
+
+        self::assertSame(Command::SUCCESS, $status);
+        self::assertNull($this->drainUntil());
+    }
+
+    public function testADeployWhoseLockCannotBeReadPlacesNoDrain(): void
+    {
+        $file = $this->scratchDirectory().'/a-file';
+        touch($file);
+
+        try {
+            $this->expectException(DeployLockUnreadable::class);
+            new DeployDrain($this->ownership($file), $this->holds())->place(new DateTimeImmutable('2999-06-01T00:00Z'))->release();
+        } finally {
+            self::assertNull($this->drainUntil());
+        }
     }
 
     public function testADeployWhoseDrainCannotBePlacedGivesItsOwnershipBack(): void
     {
-        $ownership = new DeployOwnership(new LockFactory(new FlockStore($this->scratchDirectory())));
+        $ownership = $this->ownership($this->scratchDirectory());
         $tableless = new OwnerHolds(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]), new MockClock());
 
         try {
@@ -156,27 +251,53 @@ final class DeployDrainTest extends KernelTestCase
     protected function setUp(): void
     {
         EmptyDatabase::rowsIn(self::getContainer());
+        $this->clock()->pinAt(self::START);
     }
 
     protected function tearDown(): void
     {
         $this->owner?->stop(0);
+
+        if (null !== $this->ownerChild) {
+            posix_kill($this->ownerChild, SIGKILL);
+        }
+
         new Filesystem()->remove($this->scratch);
         parent::tearDown();
     }
 
     // Waits for the owner's line, because it prints it only after its drain committed under the lock, which forces every order below.
-    private function ownerStarted(): Process
+    private function ownerStarted(string ...$arguments): Process
     {
-        $owner = new Process([PHP_BINARY, self::FIXTURE, 'own', '2999-01-01T00:00Z']);
+        $owner = new Process([PHP_BINARY, self::FIXTURE, 'own', '2999-01-01T00:00Z', ...$arguments]);
         $this->ownerInput = new InputStream();
         $owner->setInput($this->ownerInput);
         $owner->start();
         $this->owner = $owner;
         $owner->waitUntil(static fn (string $type, string $output): bool => str_contains($output, "\n"));
-        self::assertSame('owner'.PHP_EOL, $owner->getOutput(), $owner->getErrorOutput());
+        self::assertMatchesRegularExpression('/^owner( child (\d+))?\n$/', $owner->getOutput(), $owner->getErrorOutput());
+
+        if (1 === preg_match('/^owner child (\d+)$/', trim($owner->getOutput()), $child)) {
+            $this->ownerChild = (int) $child[1];
+        }
 
         return $owner;
+    }
+
+    /**
+     * @return array{int, string}
+     */
+    private function undrainOn(string $directory): array
+    {
+        $output = new BufferedOutput();
+        $status = new UndrainCommand($this->holds(), $this->ownership($directory))(new SymfonyStyle(new ArrayInput([]), $output));
+
+        return [$status, $output->fetch()];
+    }
+
+    private function ownership(string $directory): DeployOwnership
+    {
+        return new DeployOwnership($directory, new MockClock(self::START));
     }
 
     private function deployDrain(): DeployDrain
@@ -185,6 +306,14 @@ final class DeployDrainTest extends KernelTestCase
         self::assertInstanceOf(DeployDrain::class, $drain);
 
         return $drain;
+    }
+
+    private function clock(): PinnableClock
+    {
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(PinnableClock::class, $clock);
+
+        return $clock;
     }
 
     private function drainUntil(): ?string
@@ -212,7 +341,10 @@ final class DeployDrainTest extends KernelTestCase
 
     private function lockDirectory(): string
     {
-        return self::getContainer()->getParameter(BudgetServices::DEPLOY_LOCK_DIRECTORY);
+        $directory = self::getContainer()->getParameter(BudgetServices::DEPLOY_LOCK_DIRECTORY);
+        self::assertIsString($directory);
+
+        return $directory;
     }
 
     private function holds(): OwnerHolds

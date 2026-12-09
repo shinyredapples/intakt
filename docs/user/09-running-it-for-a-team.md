@@ -92,7 +92,7 @@ A runbook moves a project from an earlier build loop to Intakt, and back. It nee
 
 ## Holding work
 
-`intakt:pause "tomorrow 08:00"` (UTC) holds builds and reviews; `intakt:drain` holds builds and merges; running builds finish. `intakt:resume`, `intakt:undrain` end each (not a deploy's drain) ([details](../reference/user-manual.md#draining-and-undraining)).
+`intakt:pause "tomorrow 08:00"` (UTC) holds builds and reviews; `intakt:drain` holds builds and merges; running builds finish. `intakt:resume`, `intakt:undrain` end each (planned deploys keep theirs) ([details](../reference/user-manual.md#draining-and-undraining)).
 
 A drain over two hours puts a card on **You**: check whether its update stalled ([details](../reference/user-manual.md#the-dashboard)).
 

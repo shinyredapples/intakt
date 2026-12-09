@@ -80,13 +80,6 @@ services:
     Symfony\Component\Semaphore\Store\LockStore: ~
     Symfony\Component\Semaphore\SemaphoreFactory:
         arguments: ['@Symfony\Component\Semaphore\Store\LockStore']
-    # A store of its own on the data volume, because the deploy lock must be seen by the next container, while the other locks stay in this container's var/locks.
-    !php/const Intakt\Core\Budget\Contract\BudgetServices::DEPLOY_LOCKS:
-        class: Symfony\Component\Lock\LockFactory
-        arguments:
-            - !service
-                class: Symfony\Component\Lock\Store\FlockStore
-                arguments: ['%intakt.budget.deploy_lock_directory%']
 
     # Built by the host's processor count when first needed, because the cached container may come from another machine.
     Intakt\Core\Build\Domain\GatesAtOnce:

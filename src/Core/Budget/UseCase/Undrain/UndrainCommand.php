@@ -5,14 +5,14 @@ declare(strict_types=1);
 namespace Intakt\Core\Budget\UseCase\Undrain;
 
 use Intakt\Core\Budget\Contract\SharedHold;
+use Intakt\Core\Budget\Infrastructure\DeployLock;
+use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
 use Intakt\Core\Budget\Infrastructure\OwnerHolds;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Style\SymfonyStyle;
-use Symfony\Component\Lock\Exception\LockAcquiringException;
-use Symfony\Component\Lock\LockInterface;
 
 #[AsCommand(name: 'intakt:undrain', description: 'End the owner\'s drain before its end, unless a running deploy owns it; an owner pause stays in effect')]
 final readonly class UndrainCommand
@@ -28,13 +28,13 @@ final readonly class UndrainCommand
     {
         try {
             $ownership = $this->ownership->claim();
-        } catch (LockAcquiringException $unreadable) {
-            $io->error(OutputFormatter::escape(sprintf('The deploy lock could not be read, so the drain stays in effect: %s', $unreadable->getPrevious()?->getMessage() ?? $unreadable->getMessage())));
+        } catch (DeployLockUnreadable $unreadable) {
+            $io->error(OutputFormatter::escape(sprintf('The deploy lock could not be read, so the drain stays in effect: %s', $unreadable->getMessage())));
 
             return Command::FAILURE;
         }
 
-        if (!$ownership instanceof LockInterface) {
+        if (!$ownership instanceof DeployLock) {
             $io->error('A running deploy owns the drain, so it stays in effect until the deploy ends. If the deploy\'s process was killed, run intakt:undrain again once it is gone.');
 
             return Command::FAILURE;
@@ -43,8 +43,8 @@ final readonly class UndrainCommand
         return $this->liftHolding($ownership, $io);
     }
 
-    // Held across the delete, so a deploy that starts meanwhile places its drain after this lift instead of losing it to it.
-    private function liftHolding(LockInterface $ownership, SymfonyStyle $io): int
+    // Held across the delete, so a deploy that starts meanwhile waits for this lift (DeployOwnership::claim() waits a moment) and places its drain after it instead of losing it to it.
+    private function liftHolding(DeployLock $ownership, SymfonyStyle $io): int
     {
         try {
             $lifted = $this->holds->lift(SharedHold::Drain);

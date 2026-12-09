@@ -1865,7 +1865,7 @@ It says whether a drain was lifted; with none in effect it changes nothing and s
 
 **A running deploy owns the drain.** A deploy drains the install while it holds the deploy lock, a file in `var/data/locks` on the data volume, so only one deploy runs at a time: a second one is refused and changes nothing.
 
-While a deploy holds the lock, undrain fails with `A running deploy owns the drain` and the drain stays. A deploy whose process was killed holds nothing, so the next undrain lifts its drain. If the lock cannot be read, undrain fails and the drain stays. The deploy command that takes the lock is planned; nothing starts a deploy yet.
+While a deploy holds the lock, undrain fails with `A running deploy owns the drain` and the drain stays. A deploy whose process was killed holds nothing, even while a command it started still runs, so the next undrain lifts its drain. A deploy that starts while undrain is lifting waits up to two seconds for it and then drains. If the lock cannot be read, undrain fails and the drain stays. The deploy command that takes the lock is planned; nothing starts a deploy yet.
 
 ## Summarizing a branch
 

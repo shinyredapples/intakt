@@ -46,7 +46,7 @@ $drain = $kernel->getContainer()->get('test.intakt.deploy_drain');
 $until = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i\Z', $argv[2] ?? '', new DateTimeZone('UTC'));
 
 if (false === $until) {
-    echo 'usage: deploy-owner.php own <YYYY-MM-DDTHH:MMZ> | demo', PHP_EOL;
+    echo 'usage: deploy-owner.php own <YYYY-MM-DDTHH:MMZ> [child] | demo', PHP_EOL;
 
     exit(2);
 }
@@ -59,6 +59,14 @@ try {
     exit(1);
 }
 
-echo 'owner', PHP_EOL;
+// A child like the commands a deploy runs, so a test can kill the owner while the child lives on.
+if ('child' === ($argv[3] ?? null)) {
+    $child = new Process(['sleep', '60']);
+    $child->start();
+    echo 'owner child ', $child->getPid(), PHP_EOL;
+} else {
+    echo 'owner', PHP_EOL;
+}
+
 stream_get_contents(STDIN);
 $ownership->release();
