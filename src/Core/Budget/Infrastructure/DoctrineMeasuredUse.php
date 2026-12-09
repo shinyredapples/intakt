@@ -59,7 +59,7 @@ final readonly class DoctrineMeasuredUse implements MeasuredUse
     }
 
     #[Override]
-    public function of(Account $account, UsageWindow $window): ?WindowUse
+    public function of(Account $account, UsageWindow $window, ?DateTimeImmutable $at = null): ?WindowUse
     {
         $latest = $this->entities->getRepository(WindowReadingRecord::class)->findOneBy(
             ['provider' => $account->provider, 'account' => $account->name, 'usageWindow' => $window],
@@ -69,7 +69,7 @@ final readonly class DoctrineMeasuredUse implements MeasuredUse
             return null;
         }
 
-        $age = $this->clock->now()->getTimestamp() - $latest->takenAt->getTimestamp();
+        $age = ($at ?? $this->clock->now())->getTimestamp() - $latest->takenAt->getTimestamp();
 
         return new WindowUse($latest->usage(), $latest->takenAt, max(0, $age));
     }
