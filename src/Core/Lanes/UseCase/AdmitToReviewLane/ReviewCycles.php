@@ -11,12 +11,11 @@ use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\ReviewCycleLimit;
 use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
-use Intakt\Core\Lanes\Infrastructure\RedCiSendBacks;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\Infrastructure\UsedReviewCycles;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
-use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\PublicationHolds;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -28,14 +27,13 @@ final readonly class ReviewCycles
     private ReviewCycleLimit $limit;
 
     public function __construct(
-        private ChangeRequests $requests,
+        private UsedReviewCycles $used,
         private PublicationHolds $publications,
         private ReviewLaneHeads $heads,
         private Ledger $ledger,
         private LoggerInterface $logger,
         #[Autowire(param: LanesServices::REVIEW_CYCLE_LIMIT)]
         int $limit,
-        private RedCiSendBacks $redCi,
     ) {
         $this->limit = new ReviewCycleLimit($limit);
     }
@@ -95,7 +93,7 @@ final readonly class ReviewCycles
     {
         $outOfCycles = [];
         foreach ($candidates as $looked) {
-            $cycles = $this->requests->completedCycles($looked->head->project, $looked->head->change) + $this->redCi->countedCycles($looked->head->project, $looked->head->change);
+            $cycles = $this->used->of($looked->head->project, $looked->head->change);
             if ($this->limit->hasRunOutAfter($cycles)) {
                 $outOfCycles[] = [$looked, $cycles];
             }

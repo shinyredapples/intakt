@@ -33,7 +33,10 @@ use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\AdmitToReviewLane;
+use Intakt\Core\Lanes\Infrastructure\RedCiSendBacks;
+use Intakt\Core\Lanes\Infrastructure\UsedReviewCycles;
 use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\ReviewCycles;
+use Intakt\Core\Lanes\UseCase\SendBackRedHead\SendBackRedHead;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
@@ -208,6 +211,9 @@ use Symfony\Component\Messenger\Exception\HandlerFailedException;
 #[UsesClass(ReviewLaneHead::class)]
 #[UsesClass(AdmitToReviewLane::class)]
 #[UsesClass(ReviewCycles::class)]
+#[UsesClass(UsedReviewCycles::class)]
+#[UsesClass(RedCiSendBacks::class)]
+#[UsesClass(SendBackRedHead::class)]
 #[UsesClass(LookAtQueuedHead::class)]
 #[UsesClass(ReviewAdmission::class)]
 #[UsesClass(ReviewLaneChoice::class)]
@@ -2081,9 +2087,11 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $look = new LookAtQueuedHead($this->checks, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger));
 
-        $cycles = new ReviewCycles(self::createStub(ChangeRequests::class), self::getContainer()->get(PublicationHolds::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger, 3);
+        $used = new UsedReviewCycles(self::createStub(ChangeRequests::class), new RedCiSendBacks(new InMemoryLedger()));
+        $cycles = new ReviewCycles($used, self::getContainer()->get(PublicationHolds::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger, 3);
+        $sendBack = new SendBackRedHead(new RedCiSendBacks(new InMemoryLedger()), $used, self::getContainer()->get(PublicationHolds::class), $this->reviewLaneHeads(), $this->logger);
 
-        return new AdmitToReviewLane($look, $this->reviewLaneHeads(), new ReviewAdmission(), $cycles, self::getContainer()->get(LockFactory::class), $this->clock)(1);
+        return new AdmitToReviewLane($look, $this->reviewLaneHeads(), new ReviewAdmission(), $cycles, self::getContainer()->get(LockFactory::class), $this->clock, $sendBack)(1);
     }
 
     private function queuedInTheReviewLane(string $change): ReviewLaneHead

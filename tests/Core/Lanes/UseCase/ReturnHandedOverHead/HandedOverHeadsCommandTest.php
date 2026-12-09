@@ -7,14 +7,18 @@ namespace Intakt\Tests\Core\Lanes\UseCase\ReturnHandedOverHead;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\PushedHead;
+use Intakt\Core\Lanes\Domain\RedCiSendBack;
 use Intakt\Core\Lanes\Domain\ReviewCycleLimit;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
+use Intakt\Core\Lanes\Infrastructure\RedCiSendBacks;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\Infrastructure\UsedReviewCycles;
 use Intakt\Core\Lanes\UseCase\ReturnHandedOverHead\HandedOverHeadsCommand;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -32,6 +36,9 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 #[UsesClass(ReviewLaneHead::class)]
 #[UsesClass(PushedHead::class)]
 #[UsesClass(ReviewCycleLimit::class)]
+#[UsesClass(UsedReviewCycles::class)]
+#[UsesClass(RedCiSendBacks::class)]
+#[UsesClass(RedCiSendBack::class)]
 final class HandedOverHeadsCommandTest extends KernelTestCase
 {
     private const string HANDED_OVER = 'https://github.com/acme/widgets/pull/7';
@@ -39,6 +46,7 @@ final class HandedOverHeadsCommandTest extends KernelTestCase
     private const int CYCLE_LIMIT = 3;
 
     private int $completedCycles = 0;
+    private InMemoryLedger $ledger;
     private MockClock $clock;
     private BufferedOutput $output;
 
@@ -96,8 +104,27 @@ final class HandedOverHeadsCommandTest extends KernelTestCase
         $exit = $this->command('alpha', self::HANDED_OVER);
 
         self::assertSame(Command::FAILURE, $exit);
-        self::assertStringContainsString(sprintf('completed %d review cycles (limit 3)', $cycles), $this->output->fetch());
+        self::assertStringContainsString(sprintf('used %d review cycles (limit 3)', $cycles), (string) preg_replace('/\s+/', ' ', $this->output->fetch()));
         self::assertNotNull($this->heads()->queued('alpha', new ChangeId(self::HANDED_OVER))?->handedOverAt);
+    }
+
+    public function testAHeadWhoseChangeACountedRedCiSendBackBroughtToTheLimitIsNotPutBack(): void
+    {
+        $this->completedCycles = self::CYCLE_LIMIT - 1;
+        $this->sentBackRedInARow(RedCiSendBack::FREE_IN_A_ROW + 1);
+
+        $exit = $this->command('alpha', self::HANDED_OVER);
+
+        self::assertSame(Command::FAILURE, $exit);
+        self::assertStringContainsString('used 3 review cycles (limit 3)', (string) preg_replace('/\s+/', ' ', $this->output->fetch()));
+    }
+
+    public function testFreeRedCiSendBacksLeaveTheChangeItsLastCycleToPutBack(): void
+    {
+        $this->completedCycles = self::CYCLE_LIMIT - 1;
+        $this->sentBackRedInARow(RedCiSendBack::FREE_IN_A_ROW);
+
+        self::assertSame(Command::SUCCESS, $this->command('alpha', self::HANDED_OVER));
     }
 
     #[TestWith(['alpha', self::QUEUED], 'a head still queued')]
@@ -139,6 +166,7 @@ final class HandedOverHeadsCommandTest extends KernelTestCase
         new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
         $this->clock = new MockClock('2026-12-07 10:00:00 UTC');
         $this->output = new BufferedOutput();
+        $this->ledger = new InMemoryLedger();
         $heads = $this->heads();
         $heads->queue(new PushedHead('alpha', new ChangeId(self::HANDED_OVER), new CommitId(str_repeat('1', 40))), $this->clock->now());
         $heads->queue(new PushedHead('alpha', new ChangeId(self::QUEUED), new CommitId(str_repeat('2', 40))), $this->clock->now());
@@ -156,9 +184,18 @@ final class HandedOverHeadsCommandTest extends KernelTestCase
     {
         $requests = self::createStub(ChangeRequests::class);
         $requests->method('completedCycles')->willReturn($this->completedCycles);
-        $command = new HandedOverHeadsCommand($this->heads(), $requests, $this->clock, self::CYCLE_LIMIT);
+        $command = new HandedOverHeadsCommand($this->heads(), new UsedReviewCycles($requests, new RedCiSendBacks($this->ledger)), $this->clock, self::CYCLE_LIMIT);
 
         return $command(new SymfonyStyle(new ArrayInput([]), $this->output), $project, $change);
+    }
+
+    private function sentBackRedInARow(int $sendBacks): void
+    {
+        $head = $this->heads()->queued('alpha', new ChangeId(self::HANDED_OVER));
+        self::assertInstanceOf(ReviewLaneHead::class, $head);
+        for ($earlier = 0; $earlier < $sendBacks; ++$earlier) {
+            self::assertTrue(new RedCiSendBacks($this->ledger)->record(RedCiSendBack::after($head, $this->completedCycles, $earlier)));
+        }
     }
 
     private function heads(): ReviewLaneHeads

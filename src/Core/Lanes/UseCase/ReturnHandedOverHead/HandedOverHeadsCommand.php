@@ -9,7 +9,7 @@ use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Lanes\Domain\ReviewCycleLimit;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
-use Intakt\Core\Review\Contract\ChangeRequests;
+use Intakt\Core\Lanes\Infrastructure\UsedReviewCycles;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Console\Attribute\Argument;
@@ -26,7 +26,7 @@ final readonly class HandedOverHeadsCommand
 
     public function __construct(
         private ReviewLaneHeads $heads,
-        private ChangeRequests $requests,
+        private UsedReviewCycles $used,
         private ClockInterface $clock,
         #[Autowire(param: LanesServices::REVIEW_CYCLE_LIMIT)]
         int $limit,
@@ -78,9 +78,9 @@ final readonly class HandedOverHeadsCommand
             return $this->notHandedOver($io, $project, $change);
         }
 
-        $cycles = $this->requests->completedCycles($project, $change);
+        $cycles = $this->used->of($project, $change);
         if ($this->limit->hasRunOutAfter($cycles)) {
-            $io->error(sprintf('Change %s of project %s has completed %d review cycles (limit %d), so the review lane would hand its head over again; it stays handed over.', $change, $project, $cycles, $this->limit->cycles));
+            $io->error(sprintf('Change %s of project %s has used %d review cycles (limit %d), so the review lane would hand its head over again; it stays handed over.', $change, $project, $cycles, $this->limit->cycles));
 
             return Command::FAILURE;
         }

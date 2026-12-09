@@ -28,6 +28,7 @@ use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
 use Intakt\Core\Lanes\UseCase\SendBackRedHead\SendBackRedHead;
 use Intakt\Core\Lanes\Domain\RedCiSendBack;
 use Intakt\Core\Lanes\Infrastructure\RedCiSendBacks;
+use Intakt\Core\Lanes\Infrastructure\UsedReviewCycles;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ChangeRequests;
@@ -68,6 +69,7 @@ use Symfony\Component\Lock\LockFactory;
 #[CoversClass(SendBackRedHead::class)]
 #[CoversClass(RedCiSendBacks::class)]
 #[CoversClass(RedCiSendBack::class)]
+#[CoversClass(UsedReviewCycles::class)]
 #[UsesClass(CiRun::class)]
 #[UsesClass(CiRunOrigin::class)]
 #[UsesClass(ReviewCycleLimit::class)]
@@ -717,7 +719,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $entry = $this->queued('red');
         self::assertTrue($this->heads()->handOver($entry, $entry->looks, $this->clock->now()));
 
-        new SendBackRedHead(new RedCiSendBacks($this->recordsTo), $this->requests, $this->publications(), $this->heads(), new NullLogger())($entry);
+        $this->sendBack()($entry);
 
         self::assertSame([], $this->sendBacks());
     }
@@ -759,7 +761,17 @@ final class AdmitToReviewLaneTest extends KernelTestCase
      */
     private function admitWith(HeadChecks $forge, int $freeSlots): array
     {
-        return new AdmitToReviewLane($this->lookingThrough($forge), $this->heads(), new ReviewAdmission(), $this->cycles(), self::getContainer()->get(LockFactory::class), $this->clock, new SendBackRedHead(new RedCiSendBacks($this->recordsTo), $this->requests, $this->publications(), $this->heads(), new NullLogger()))($freeSlots);
+        return new AdmitToReviewLane($this->lookingThrough($forge), $this->heads(), new ReviewAdmission(), $this->cycles(), self::getContainer()->get(LockFactory::class), $this->clock, $this->sendBack())($freeSlots);
+    }
+
+    private function sendBack(): SendBackRedHead
+    {
+        return new SendBackRedHead(new RedCiSendBacks($this->recordsTo), $this->usedCycles(), $this->publications(), $this->heads(), new NullLogger());
+    }
+
+    private function usedCycles(): UsedReviewCycles
+    {
+        return new UsedReviewCycles($this->requests, new RedCiSendBacks($this->recordsTo));
     }
 
     // Built from runs directly, because the recorded GitHub answers name one head only, and a change sent back pushes new ones.
@@ -797,7 +809,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
     private function cycles(): ReviewCycles
     {
-        return new ReviewCycles($this->requests, $this->publications(), $this->heads(), $this->recordsTo, new NullLogger(), self::CYCLE_LIMIT, new RedCiSendBacks($this->recordsTo));
+        return new ReviewCycles($this->usedCycles(), $this->publications(), $this->heads(), $this->recordsTo, new NullLogger(), self::CYCLE_LIMIT);
     }
 
     private function publications(): ChangePublications

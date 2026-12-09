@@ -8,7 +8,7 @@ use Intakt\Core\Lanes\Domain\RedCiSendBack;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\RedCiSendBacks;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
-use Intakt\Core\Review\Contract\ChangeRequests;
+use Intakt\Core\Lanes\Infrastructure\UsedReviewCycles;
 use Intakt\Core\Review\Contract\PublicationHolds;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Psr\Log\LoggerInterface;
@@ -19,7 +19,7 @@ final readonly class SendBackRedHead
 {
     public function __construct(
         private RedCiSendBacks $sendBacks,
-        private ChangeRequests $requests,
+        private UsedReviewCycles $used,
         private PublicationHolds $publications,
         private ReviewLaneHeads $heads,
         private LoggerInterface $logger,
@@ -52,7 +52,7 @@ final readonly class SendBackRedHead
             return;
         }
 
-        $cycles = $this->requests->completedCycles($red->project, $red->change) + $this->sendBacks->countedCycles($red->project, $red->change);
+        $cycles = $this->used->of($red->project, $red->change);
         $sendBack = RedCiSendBack::after($red, $cycles, $this->sendBacks->inARowAt($red->project, $red->change, $cycles));
 
         if (!$this->sendBacks->record($sendBack)) {
