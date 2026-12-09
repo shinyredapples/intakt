@@ -26,12 +26,12 @@ final class ReviewsPageQueriesTest extends WebTestCase
 
     private RoundFixture $fixture;
 
-    // Eight, as for one round, because the endings of the unjudged rounds come from one lookup per page read, the shell takes the controller's project names instead of reading them again, and it reads the owner notices and the handed-over tasks once each for the You count, whatever the rounds.
-    public function testTheReviewsPageWithThreeRoundsRunsEightQueries(): void
+    // Nine, as for one round, because the endings of the unjudged rounds come from one lookup per page read, the shell takes the controller's project names instead of reading them again, and it reads the outage notices, the drains in effect and the handed-over tasks once each for the You count, whatever the rounds.
+    public function testTheReviewsPageWithThreeRoundsRunsNineQueries(): void
     {
         $this->givenRounds(3);
 
-        self::assertSame(8, $this->queriesOfTheReviewsPage());
+        self::assertSame(9, $this->queriesOfTheReviewsPage());
     }
 
     protected function setUp(): void

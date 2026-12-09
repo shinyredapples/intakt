@@ -22,7 +22,7 @@ The build slots on Messenger are built (plan T56, issue #4167, part 2 of #1568),
 
 The fill holds new tasks at the in-flight limit (issue #4460, part 2 of #4417, [In-flight limit](#in-flight-limit)), and lets expiring room lift it (issue #4544, part 3 of #4417).
 
-The `urgent` exception to the review cap is built (issue #4547, part 1 of #4498), and so are pause and drain in the fill (issue #4499, part 3 of #1570, [Pause and drain in the fill](#pause-and-drain-in-the-fill)); the owner places a pause with `intakt:pause` (issue #4637, part of T69) and a drain with `intakt:drain` (issue #4638). The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
+The `urgent` exception to the review cap is built (issue #4547, part 1 of #4498), and so are pause and drain in the fill (issue #4499, part 3 of #1570, [Pause and drain in the fill](#pause-and-drain-in-the-fill)); the owner places a pause with `intakt:pause` (issue #4637, part of T69) and a drain with `intakt:drain` (issue #4638); a drain over two hours old is an owner notice ([below](#a-long-drain-is-an-owner-notice)). The design states both limits and why they differ in `docs/design/05-architecture/03-choosing-work.md` (step 5).
 
 ## The task's state machine
 
@@ -126,6 +126,12 @@ The claim reads the holds again inside its transaction, right after the claim an
 On SQLite the claim holds the write lock by then, so a hold committed after the walk's check is seen, and one placed later waits for the commit. A hold that lands after a claim committed counts as placed after that start: the slot keeps its task until its build ends.
 
 On a row-locking database the hold writer does not wait for the admission lock. A claim that read the holds before a hold committed counts as a start made before it and keeps its slot; a claim whose read comes after the commit sees the hold and refuses, because each statement sees the rows committed before it starts. The review lane reads no hold, so it goes on during a drain.
+
+### A long drain is an owner notice
+
+Built in issue #4632 (part 4 of #351, plan T69). Lanes reads nothing new for it: the Budget module's `OwnerNotices` reads the same two hold tables `sharedInEffect()` reads and adds a `DrainNotice` once the drains in effect, joined with the earlier drains that overlapped them without a gap, began more than two hours before its clock.
+
+The Dashboard lists it on Waiting on you and counts it on Needs you and the You badge; it leaves on the first read after the drain ends ([Measured use](measured-use.md#cooldowns-shared-holds-and-outage-notices)).
 
 ## The review cap in the fill
 
