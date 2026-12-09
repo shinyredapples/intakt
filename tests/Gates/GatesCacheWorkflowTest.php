@@ -22,7 +22,7 @@ final class GatesCacheWorkflowTest extends TestCase
         self::assertSame('${{ runner.temp }}/gates-cache', $restore['with']['path'] ?? null);
         self::assertSame('${{ steps.gates-cache-name.outputs.name }}', $restore['with']['key'] ?? null);
         // Because a pull request's own ref names no saved entry: only main's runs save.
-        self::assertSame('gates-${{ runner.os }}-main-${{ hashFiles(\'composer.lock\', \'config/gates/**\') }}-', $restore['with']['restore-keys'] ?? null);
+        self::assertSame("gates-\${{ runner.os }}-main-\${{ hashFiles('composer.lock', 'config/gates/**') }}-\ngates-\${{ runner.os }}-main-\n", $restore['with']['restore-keys'] ?? null);
     }
 
     public function testTheGatesCacheKeyHashesTheLockAndEverythingUnderTheGatesConfiguration(): void

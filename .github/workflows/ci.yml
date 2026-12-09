@@ -180,7 +180,9 @@ jobs:
         with:
           path: ${{ runner.temp }}/gates-cache
           key: ${{ steps.gates-cache-name.outputs.name }}
-          restore-keys: gates-${{ runner.os }}-main-${{ hashFiles('composer.lock', 'config/gates/**') }}-
+          restore-keys: |
+            gates-${{ runner.os }}-main-${{ hashFiles('composer.lock', 'config/gates/**') }}-
+            gates-${{ runner.os }}-main-
       # The gate tests run processes in a new user namespace and mount a fresh /proc there. The seccomp profile is
       # Docker's default plus unshare (only together with a new user namespace) and mount. systempaths=unconfined is
       # needed because the kernel refuses a new /proc in a user namespace while Docker's masks cover parts of the old
