@@ -94,6 +94,14 @@ A runbook moves a project from an earlier build loop to Intakt, and back. It nee
 
 `intakt:pause "tomorrow 08:00"` (UTC) holds new builds and reviews until then, while approved work merges; `intakt:resume` ends it early ([details](../reference/user-manual.md#pausing-and-resuming)).
 
+## Draining before an update
+
+You plan to stop Intakt in an hour to update it, and you want the builds that run to finish first.
+
+1. Run `intakt:drain "+2 hours"`. Free build slots take no new task, while running builds finish and reviews go on.
+2. Wait until no build runs, then update.
+3. Run `intakt:undrain`, or let the drain end by itself. A pause you set stays until you resume ([details](../reference/user-manual.md#draining-and-undraining)).
+
 ## What comes next
 
 Reviewing and posting on GitHub are planned, and so is Intakt building tasks itself. Part of the build lane is in place: Intakt saves where each task stands across restarts and gives each free build slot its next task. Nothing runs a build yet. [The plan](../plan.md) shows the order.

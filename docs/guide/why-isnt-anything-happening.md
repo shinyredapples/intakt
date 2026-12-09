@@ -26,6 +26,7 @@ flowchart TD
 | Nothing new starts for a few seconds during an update | Intakt's control process restarts once to switch to the new version; running jobs and reviews keep going (planned) | nothing: work resumes by itself, and results that arrived meanwhile are read once |
 | **Draining** everywhere | an update that changes stored data, which the old version could not read, pauses all work while it switches (planned) | nothing: it resumes in minutes; only if such an update fails after work has resumed does work stay paused until a newer version is installed, and Intakt tells you |
 | **Paused** | someone paused the install (`intakt:pause`) | wait, or run `intakt:resume` |
+| **Draining** after `intakt:drain` | someone drained the install, so running builds finish and free slots stay empty | wait, or run `intakt:undrain`; a pause set beside it stays until `intakt:resume` |
 | **budget** badge | the AI allowance is near its limit, or this week is spending fast | wait for the refill, or add an account ([costs](accounts-and-costs.md)) |
 | **Only one Developer** is running | the week's pace says slow down | normal; it speeds up when there is room |
 | Developers paused, reviews waiting | finished work is piling up for review, so building more would only go stale | nothing: building resumes as reviews finish. An `urgent` task can still start |

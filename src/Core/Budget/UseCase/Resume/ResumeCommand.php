@@ -10,7 +10,7 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
-#[AsCommand(name: 'intakt:resume', description: 'End the owner\'s pause before its end, so free build slots take tasks again')]
+#[AsCommand(name: 'intakt:resume', description: 'End the owner\'s pause before its end; an owner drain stays in effect')]
 final readonly class ResumeCommand
 {
     public function __construct(
