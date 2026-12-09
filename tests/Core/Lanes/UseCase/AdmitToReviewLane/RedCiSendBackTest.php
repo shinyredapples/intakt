@@ -46,6 +46,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\LockInterface;
 
 #[Group('persistence')]
 #[CoversClass(SendBackRedCi::class)]
@@ -196,7 +197,7 @@ final class RedCiSendBackTest extends KernelTestCase
         $requests = self::createStub(ChangeRequests::class);
         $requests->method('publishedRequests')->willReturnCallback(function () use (&$publishable): int {
             $lock = $this->publications()->tryToHold('widgets', self::CHANGE);
-            $publishable = null !== $lock;
+            $publishable = $lock instanceof LockInterface;
             $lock?->release();
 
             return 0;
