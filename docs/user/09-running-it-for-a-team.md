@@ -10,9 +10,9 @@ Your team saw the Trends page and wants Intakt on its own repository, with its o
 
 The demo's sample project was set up for you. Your own project lives in the project file: the file `INTAKT_CONFIG` names, or `config/intakt.yaml` when that variable is not set. Under `docker compose`, `INTAKT_CONFIG` names `/app/var/data/intakt.yaml` on the data volume, so editing `config/intakt.yaml` in your clone changes nothing there.
 
-The dashboard's **Add a project** walks through the same steps: it checks the repository address, shows which watched projects fail to boot, and checks a weekly share and an issue label. It keeps nothing yet, so a project and its `weekly_share` ([orders build slots](../reference/user-manual.md#the-weekly-share)) go in the project file below.
+The dashboard's **Add a project** (on the Projects page, or "add" in the search) walks through the same steps: it checks the repository address, shows which watched projects fail to boot, and checks a weekly share and an issue label. It keeps nothing yet, so a project and its `weekly_share` ([orders build slots](../reference/user-manual.md#the-weekly-share)) go in the project file below.
 
-This chapter's commands run on an install started from a clone with PHP, not in the demo container, which sees only its data volume.
+This chapter's commands run on an install started from a clone with PHP, not in the demo container, which sees only its data volume, never the repository on your machine that Intakt must read.
 
 1. Copy `config/intakt.example.yaml` to `config/intakt.yaml`, or to the file `INTAKT_CONFIG` names.
 2. Under `projects:`, give your project a name and map its three tiers to models ([chapter 7](07-keys-providers-and-costs.md#tiers-how-a-project-picks-its-models)).
@@ -22,8 +22,6 @@ This chapter's commands run on an install started from a clone with PHP, not in 
    - `majority`: more than half approve,
    - `one-strong-plus-one`: at least two approve, one of them a strong reviewer.
 5. Run `php bin/console cache:clear`.
-
-The release image ships `gitleaks`, so a container install needs no scanner from the host to publish verdicts.
 
 Optional `rules` add reviewers to a bigger change or to sensitive paths, for example a security reviewer for anything under `config/`.
 
