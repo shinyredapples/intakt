@@ -176,7 +176,7 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
             self::fail('Expected the take to be refused.');
         } catch (AdmittedHeadTakenOutsideRoundTransaction) {
         } finally {
-            // DBAL still counts the transaction the server already ended, and only a reconnect forgets it.
+            // Closed because DBAL still counts the transaction the server already ended, and only a reconnect forgets it.
             $connection->close();
         }
 
@@ -204,21 +204,6 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
         return self::getContainer()->get(EntityManagerInterface::class);
     }
 
-    private function pdo(): PDO
-    {
-        $native = $this->manager()->getConnection()->getNativeConnection();
-        if (!$native instanceof PDO) {
-            self::markTestSkipped('Ends the transaction through PDO, which the configured driver does not use.');
-        }
-
-        return $native;
-    }
-
-    private function roundCount(): int
-    {
-        return $this->manager()->getRepository(StartedRound::class)->count([]);
-    }
-
     private function admitted(ReviewLaneHeads $heads): AdmittedHead
     {
         $heads->queue(new PushedHead('demo', new ChangeId('7'), $this->change()->head), $this->clock->now());
@@ -227,6 +212,16 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
         [$admitted] = $heads->chooseAllForReview(new ReviewLaneChoice([new LookedHead($head, HeadLook::Finished)], [], []), $this->clock->now());
 
         return $admitted;
+    }
+
+    private function pdo(): PDO
+    {
+        $native = $this->manager()->getConnection()->getNativeConnection();
+        if (!$native instanceof PDO) {
+            self::markTestSkipped('Ends the transaction through PDO, which the configured driver does not use.');
+        }
+
+        return $native;
     }
 
     private function change(): OpenChange
@@ -247,5 +242,10 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
                 };
             }
         };
+    }
+
+    private function roundCount(): int
+    {
+        return $this->manager()->getRepository(StartedRound::class)->count([]);
     }
 }
