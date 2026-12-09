@@ -36,7 +36,9 @@ use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\RecordingCommandBus;
 use Intakt\Tests\Support\KernelTestCase;
 use LogicException;
 use PDO;
+use PgSql\Connection as PgSqlConnection;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use SensitiveParameter;
@@ -55,6 +57,7 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(PendingHeads::class)]
 #[UsesClass(DiscardedRounds::class)]
 #[UsesClass(QueuedRound::class)]
+#[Group('persistence')]
 final class ReviewLaneLostTransactionTest extends KernelTestCase
 {
     private MockClock $clock;
@@ -63,8 +66,7 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
     {
         $heads = new ReviewLaneHeads($this->manager());
         $admitted = $this->admitted($heads);
-        $native = $this->manager()->getConnection()->getNativeConnection();
-        self::assertInstanceOf(PDO::class, $native);
+        $native = $this->pdo();
         $rounds = new StartedRounds($this->manager(), new PendingHeads($this->manager(), $this->clock), new DiscardedRounds(new RecordingCommandBus(), new NullLogger()));
 
         try {
@@ -88,8 +90,7 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
     {
         $heads = new ReviewLaneHeads($this->manager());
         $admitted = $this->admitted($heads);
-        $native = $this->manager()->getConnection()->getNativeConnection();
-        self::assertInstanceOf(PDO::class, $native);
+        $native = $this->pdo();
         $rounds = new StartedRounds($this->manager(), new PendingHeads($this->manager(), $this->clock), new DiscardedRounds(new RecordingCommandBus(), new NullLogger()));
 
         try {
@@ -156,6 +157,41 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
         (void) $heads->takeAdmitted($admitted);
     }
 
+    public function testANativePostgreSqlRollbackLeavesTheHeadQueuedUntilTheRoundRetryCommits(): void
+    {
+        $connection = $this->manager()->getConnection();
+        $native = $connection->getNativeConnection();
+        if (!$native instanceof PgSqlConnection) {
+            self::markTestSkipped('Needs the native pgsql driver: a DATABASE_URL for PostgreSQL ending in ?driver=pgsql.');
+        }
+
+        $heads = new ReviewLaneHeads($this->manager());
+        $admitted = $this->admitted($heads);
+        $connection->beginTransaction();
+        pg_query($native, 'ROLLBACK');
+        self::assertTrue($connection->isTransactionActive());
+
+        try {
+            (void) $heads->takeAdmitted($admitted);
+            self::fail('Expected the take to be refused.');
+        } catch (AdmittedHeadTakenOutsideRoundTransaction) {
+        } finally {
+            // DBAL still counts the transaction the server already ended, and only a reconnect forgets it.
+            $connection->close();
+        }
+
+        self::assertSame([0, true], [$this->roundCount(), $heads->queued('demo', new ChangeId('7')) instanceof ReviewLaneHead]);
+
+        new StartedRounds($this->manager(), new PendingHeads($this->manager(), $this->clock), new DiscardedRounds(new RecordingCommandBus(), new NullLogger()))
+            ->takingAfterStart(static function () use ($heads, $admitted): void {
+                if (!$heads->takeAdmitted($admitted)) {
+                    throw new LogicException('The take matched no head.');
+                }
+            })->startOnce('demo', $this->change(), static fn (): QueuedRound => RecordingCommandBus::queued(1));
+
+        self::assertSame([1, null], [$this->roundCount(), $heads->queued('demo', new ChangeId('7'))]);
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
@@ -166,6 +202,21 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
     private function manager(): EntityManagerInterface
     {
         return self::getContainer()->get(EntityManagerInterface::class);
+    }
+
+    private function pdo(): PDO
+    {
+        $native = $this->manager()->getConnection()->getNativeConnection();
+        if (!$native instanceof PDO) {
+            self::markTestSkipped('Ends the transaction through PDO, which the configured driver does not use.');
+        }
+
+        return $native;
+    }
+
+    private function roundCount(): int
+    {
+        return $this->manager()->getRepository(StartedRound::class)->count([]);
     }
 
     private function admitted(ReviewLaneHeads $heads): AdmittedHead
