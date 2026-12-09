@@ -77,7 +77,7 @@ Under the title "Board", one line in muted text says what is going on. On a new 
 
 The line says nothing of what waits for you, which the Needs you card says.
 
-While something waits for you (an item the Waiting on you page, below, lists: a task handed over to you or an outage), a **Needs you** card under the title and any banners shows the waiting octopus and the number of decisions ("1 decision", "3 decisions").
+While something waits for you (an item the Waiting on you page, below, lists: a task handed over to you, an outage or a long drain), a **Needs you** card under the title and any banners shows the waiting octopus and the number of decisions ("1 decision", "3 decisions").
 
 The card also shows "Oldest since" the time the oldest one began waiting (UTC, with its date when it is from an earlier day), and opens the Waiting on you page; the board's own octopus is then hidden.
 
@@ -95,7 +95,7 @@ A card whose latest round (the one it shows and opens) was stored as a replay (a
 
 Each round keeps its own mark: a round started before its project was marked as a replay stays live, so a card whose latest round is live has no label. A replay round started after a live round of the same change gives its card the label.
 
-Waiting on you is pinned as the first column and is a little wider than the others. It is meant for cards that wait for you. No card waits there yet (hand-overs and outage notices are listed on the Waiting on you page, below, not as cards), so it holds no card and counts 0.
+Waiting on you is pinned as the first column and is a little wider than the others. It is meant for cards that wait for you. No card waits there yet (hand-overs, outage notices and a long drain are listed on the Waiting on you page, below, not as cards), so it holds no card and counts 0.
 
 Every column on the board without a card, on a new install and after, says in one line what will appear in it and when, for example "What only you can decide appears here when Intakt asks you" in Waiting on you and "Reviews appear here while a panel reviews a change" in In review.
 
@@ -129,9 +129,9 @@ Above the columns, the board shows one quiet status line: "Running smoothly · N
 
 Above the status line, the board shows one red banner for each pull request whose head failed in the watcher (the same heads as "Pull requests that failed" on `/reviews`): "Pull request 7 of alpha failed.", then how many failures in a row and the next try (UTC), or that it was handed over to the Maintainer, and the cause, with any credential in it replaced by `[redacted]`. **See the failed pull requests** opens that section of `/reviews`, and **Open health** opens `/projects/health`, as does the same link on a `Main of <project> does not boot` banner. The project filter hides the banners of other projects. The board does not update them live: a banner goes away on the next load of the board after the watcher reads the head again, starts its round or forgets the pull request. Below 761 pixels a banner is one line with the pull request and project; tapping it shows the rest, also on a board without the live connection, and tapping it again closes it.
 
-**Waiting on you** (`/waiting`) lists every item only you can act on, oldest first. Today these are tasks handed over to you when their pull request used all its rework runs (see [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request)) and usage outages: an AI account whose usage Intakt has not read for 3 hours since its last reading (the same outage it warns about in its log, see [Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)).
+**Waiting on you** (`/waiting`) lists every item only you can act on, oldest first. Today these are tasks handed over to you when their pull request used all its rework runs (see [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request)) and usage outages: an AI account whose usage Intakt has not read for 3 hours since its last reading (the same outage it warns about in its log, see [Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)), and a drain older than two hours.
 
-Both kinds count on the board's Needs you card and in the You badge.
+All of them count on the board's Needs you card and in the You badge.
 
 An outage item stays only while the outage lasts: once a newer usage reading of that account arrives, the item leaves the page (nothing is deleted). An open page changes by itself while live updates run, otherwise on its next load.
 
@@ -147,6 +147,15 @@ An outage item is a card with the Maintainer (a tortoise, with its name "Maintai
 The button opens the public status page of the account's provider (Anthropic's for Anthropic and Claude Code accounts, OpenAI's for OpenAI and Codex accounts) and says that it shows whether the provider reports trouble. Other providers have none, so their button reads "See the queue on the board" and says that it shows the build queue on the board (the board has no filter for one account).
 
 Both outage buttons add that the card leaves when readings return, because readings usually return by themselves.
+
+A drain is meant for the minutes an update takes, so one that has held new builds for more than two hours gets a Maintainer card for all projects. Its start is the earliest of the drains in effect, or of an earlier drain that was still in effect when one of them began.
+
+- A first line with the drain's start ("A drain has held new builds since 2026-11-02 08:00 UTC, more than two hours").
+- "All projects" and how long it has waited, counted from two hours after the drain's start.
+- What is held: no free build slot takes a task until the drain ends (its UTC end is named). Running builds finish, and review rounds and queued reviewers go on. Check whether the update it was placed for has stalled.
+- The button "See the queue on the board", which says that the build queue waits while the drain lasts and that the card leaves when the drain ends.
+
+The card appears on the next load of a page once the drain is more than two hours old (at exactly two hours it does not), and leaves on the first load after the drain ends. It is never listed under You handled today. Nothing places a drain yet ([Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)), so the card waits for the drain control.
 
 A hand-over item is a card with the Developer (a beaver, with its name "Developer" written beside it) and these parts:
 
@@ -1587,7 +1596,7 @@ The proxy comes from its own image, which you build once on the machine that run
 docker build -t intakt-egress-proxy docker/egress-proxy
 ```
 
-It has not yet run against a real Docker Engine; it is first checked when jobs run on a machine with Docker. Use Docker Engine 25.0.5 or later: older engines answer DNS lookups for outside names even on a network without a way out.
+Build it again after an update that changes `docker/egress-proxy/`. Use Docker Engine 25.0.5 or later: older engines answer DNS lookups for outside names even on a network without a way out.
 
 Intakt needs the Docker Engine's socket at `/var/run/docker.sock` for this. Without it a job fails with `The Docker Engine is not reachable: there is no socket at /var/run/docker.sock.`
 
@@ -1777,7 +1786,7 @@ Besides the ceilings, Intakt can hold work back in these ways (the tables are cr
 - **Budget back-off:** no new call starts on any account, but pull requests that are already approved still merge, since merging calls no model.
 - **Pause:** the same as a budget back-off: nothing new starts, approved pull requests still merge. A free build slot takes no task ([Running a build](#running-a-build)), and unlike a back-off it also keeps new review rounds and queued reviewers waiting. You place it with `intakt:pause` and lift it with `intakt:resume` ([Pausing and resuming](#pausing-and-resuming)).
 - **Failure back-off:** no new call starts on any account and nothing merges (once holds are checked, see below). Intakt starts it by itself for 15 minutes, and only for a fault no single item causes. Today these come from the pull requests Intakt watches: GitHub refuses Intakt's credentials (an answer of 401; a rate limit does not count), the disk is full, the lock store fails while a pull request is being locked or unlocked, two different pull requests fail with the same error within an hour, or handing a pull request over to the Maintainer itself fails. The log gets an error naming the reason.
-- **Drain:** nothing new starts and nothing merges, so work in progress can finish before an update. A free build slot takes no task, while the review lane goes on queuing pushed work.
+- **Drain:** nothing new starts and nothing merges, so work in progress can finish before an update. A free build slot takes no task, while the review lane goes on queuing pushed work. A drain in effect for more than two hours shows on the Waiting on you page ([The dashboard](#the-dashboard)).
 - **Watchdog halt:** while any card of the watchdog stands, the decision answers `halted` for every start and every merge, of every project ([Halting the project](#halting-the-project-and-clearing-your-card)). It does not end by itself: only you clear it.
 
 When several are in effect, the strictest wins: a watchdog halt, then drain, then failure back-off, then pause, then budget back-off, then an account's cooldown, then the ceilings. Each one except the watchdog halt ends by itself at the time it was given (your pause also when you resume). A free build slot is the one exception to that order: a pause wins over a drain there, so its log line names `pause` when both are in effect.
