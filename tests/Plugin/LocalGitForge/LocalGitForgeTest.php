@@ -776,6 +776,21 @@ final class LocalGitForgeTest extends TestCase
         self::assertSame('feature', $change->id->value);
     }
 
+    // Measured on PHP's peak, because the archive of a large commit held as one string would exhaust the worker that exports it.
+    public function testAnExportOfALargeCommitKeepsItsArchiveOutOfPhpMemory(): void
+    {
+        $bytes = 32 * 1024 ** 2;
+        $large = $this->repository->commitFile('large.bin', random_bytes($bytes));
+        gc_collect_cycles();
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+
+        $size = $this->forge()->withExportOf(new CommitId($large), static fn (string $export): int|false => filesize($export.'/large.bin'));
+
+        self::assertSame($bytes, $size);
+        self::assertLessThan(4 * 1024 ** 2, memory_get_peak_usage() - $before);
+    }
+
     protected function setUp(): void
     {
         $this->environment = $_ENV;

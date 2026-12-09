@@ -129,7 +129,14 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         $filesystem->mkdir($directory, 0o700);
 
         try {
-            $this->extract($this->read([...self::SNAPSHOT_AS_COMMITTED, 'archive', '--worktree-attributes', '--format=tar', $commit->hash]), $directory);
+            $archive = $directory.'.tar';
+
+            try {
+                $this->read([...self::SNAPSHOT_AS_COMMITTED, 'archive', '--worktree-attributes', '--format=tar', '--output='.$archive, $commit->hash]);
+                $this->extract($archive, $directory);
+            } finally {
+                $filesystem->remove($archive);
+            }
 
             return $work((string) realpath($directory));
         } finally {
@@ -403,11 +410,10 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return $arguments[$position] ?? '';
     }
 
-    // Without the archive's owners, because they name the committer's machine rather than the install's user.
+    // Without the archive's owners, because they name the committer's machine rather than the install's user. From the file git wrote beside the export, so PHP never holds the archive, which can be as large as the commit.
     private function extract(string $archive, string $directory): void
     {
-        $tar = new Process(['tar', '--extract', '--no-same-owner', '--file=-', '--directory='.$directory], timeout: self::TIMEOUT_SECONDS);
-        $tar->setInput($archive);
+        $tar = new Process(['tar', '--extract', '--no-same-owner', '--file='.$archive, '--directory='.$directory], timeout: self::TIMEOUT_SECONDS);
         $tar->run();
 
         if (!$tar->isSuccessful()) {
