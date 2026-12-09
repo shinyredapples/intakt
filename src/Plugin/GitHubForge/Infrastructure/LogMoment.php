@@ -24,4 +24,10 @@ final readonly class LogMoment
     {
         return $end->wholeSecond ? $this->second > $end->second : $end->isBefore($this);
     }
+
+    // A start given in whole seconds says only which second the step began in, so a line of that second may still be the step before's.
+    public function sharesTheWholeSecondOf(self $start): bool
+    {
+        return $start->wholeSecond && $this->second === $start->second;
+    }
 }

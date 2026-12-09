@@ -12,7 +12,11 @@ final readonly class CiLogExcerpt
     // Enough for the line that names a failure and the trace under it, because the cap on characters comes with delivery.
     private const int MAX_LINES = 20;
     private const string MOMENT = '/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/';
+    // GitHub writes whole-second step moments with this fraction, so it says no more than a moment without one.
+    private const string WHOLE_SECOND_FRACTION = '000';
     private const string FAILURE = '/\b(?:errors?|fail(?:ed|ures?)?|fatal|expected|exception)\b|AssertionError/i';
+    // A count of none, as in `0 errors` or `Failures: 0`, reports that nothing failed.
+    private const string NONE_COUNTED = '/\b(?:0|no)\s+(?:errors?|fail(?:ed|ures?)|exceptions?)\b|\b(?:errors?|failures?|exceptions?)\s*[:=]\s*0(?!\.?\d)/i';
     private const string MARKER = '##[';
     private const string ERROR_MARKER = '##[error]';
     private const string COMMAND_ECHO = '##[group]Run ';
@@ -36,9 +40,11 @@ final readonly class CiLogExcerpt
             return null;
         }
 
-        $lines = $this->linesOfStep($log, $step['start'], $step['end']);
+        if ($step['start']->isPast($step['end'])) {
+            throw new ForgeReadFailed('GitHub answered a failed job step that completed before it started.');
+        }
 
-        return new FailedStepExcerpt($step['name'], $this->fromFirstFailure($lines) ?? array_slice(array_column($lines, 'text'), -self::MAX_LINES));
+        return new FailedStepExcerpt($step['name'], $this->linesOfStep($log, $step['start'], $step['end']));
     }
 
     /**
@@ -52,22 +58,22 @@ final readonly class CiLogExcerpt
     {
         $failed = null;
         foreach ($this->steps($job) as $step) {
-            if ('failure' === $this->conclusionOf($step) && (null === $failed || $this->numberOf($step) < $this->numberOf($failed))) {
+            if ('failure' === $this->conclusionOf($step['step']) && (null === $failed || $step['number'] < $failed['number'])) {
                 $failed = $step;
             }
         }
 
         return null === $failed ? null : [
-            'name' => $this->textOf($failed, 'name'),
-            'start' => $this->moment($this->textOf($failed, 'started_at')),
-            'end' => $this->moment($this->textOf($failed, 'completed_at')),
+            'name' => $this->textOf($failed['step'], 'name'),
+            'start' => $this->moment($this->textOf($failed['step'], 'started_at')),
+            'end' => $this->moment($this->textOf($failed['step'], 'completed_at')),
         ];
     }
 
     /**
      * @param array<mixed> $job
      *
-     * @return list<array<mixed>>
+     * @return list<array{number: int, step: array<mixed>}>
      *
      * @throws ForgeReadFailed
      */
@@ -78,13 +84,9 @@ final readonly class CiLogExcerpt
             throw new ForgeReadFailed('GitHub answered a job without a list of steps.');
         }
 
-        foreach ($steps as $step) {
-            if (!is_array($step) || !is_int($step['number'] ?? null)) {
-                throw new ForgeReadFailed('GitHub answered a job step without its number.');
-            }
-        }
-
-        return $steps;
+        return array_map(static fn (mixed $step): array => is_array($step) && is_int($step['number'] ?? null)
+            ? ['number' => $step['number'], 'step' => $step]
+            : throw new ForgeReadFailed('GitHub answered a job step without its number.'), $steps);
     }
 
     /**
@@ -97,14 +99,6 @@ final readonly class CiLogExcerpt
         $conclusion = $step['conclusion'] ?? null;
 
         return null === $conclusion || is_string($conclusion) ? $conclusion : throw new ForgeReadFailed('GitHub answered a job step with a conclusion that is no text.');
-    }
-
-    /**
-     * @param array<mixed> $step
-     */
-    private function numberOf(array $step): int
-    {
-        return is_int($step['number']) ? $step['number'] : 0;
     }
 
     /**
@@ -128,35 +122,58 @@ final readonly class CiLogExcerpt
             throw new ForgeReadFailed('GitHub answered a moment this forge cannot read.');
         }
 
-        $fraction = rtrim($parts[2], '0');
+        $fraction = $parts[2];
 
-        // Read as a whole second when only zeros, because GitHub writes whole-second step moments as `.000`.
-        return new LogMoment($this->moments->parse($parts[1].$parts[3])->getTimestamp(), (int) str_pad($fraction, 9, '0'), '' === $fraction);
+        return new LogMoment(
+            $this->moments->parse($parts[1].$parts[3])->getTimestamp(),
+            (int) str_pad($fraction, 9, '0'),
+            '' === $fraction || self::WHOLE_SECOND_FRACTION === $fraction,
+        );
     }
 
     /**
+     * Keeps at most twice the excerpt's lines, because a step's log can be far longer than its excerpt.
+     *
      * @param iterable<string> $log
      *
-     * @return list<array{text: string, candidate: bool}>
+     * @return list<string>
      *
      * @throws ForgeReadFailed
      */
     private function linesOfStep(iterable $log, LogMoment $start, LogMoment $end): array
     {
-        $lines = [];
+        $last = [];
+        $excerpt = null;
         $inCommandEcho = false;
-        foreach ($this->window($log, $start, $end) as $text) {
+        foreach ($this->window($log, $start, $end) as [$moment, $text]) {
+            $mayBeTheStepBefore = $moment->sharesTheWholeSecondOf($start);
+            if (null !== $excerpt && self::MAX_LINES === count($excerpt) && !$mayBeTheStepBefore) {
+                return $excerpt;
+            }
+
             $inCommandEcho = str_starts_with($text, self::COMMAND_ECHO) || ($inCommandEcho && !str_starts_with($text, self::GROUP_END));
-            $lines[] = ['text' => $text, 'candidate' => !$inCommandEcho && $this->namesAFailure($text)];
+            // The step's own command echo in its first second shows that every line before it there was the step before's.
+            if ($mayBeTheStepBefore && str_starts_with($text, self::COMMAND_ECHO)) {
+                [$last, $excerpt] = [[], null];
+            }
+
+            $last = array_slice([...$last, $text], -self::MAX_LINES);
+            if (null === $excerpt && !$inCommandEcho && $this->namesAFailure($text)) {
+                $excerpt = [];
+            }
+
+            if (null !== $excerpt && count($excerpt) < self::MAX_LINES) {
+                $excerpt[] = $text;
+            }
         }
 
-        return $lines;
+        return $excerpt ?? $last;
     }
 
     /**
      * @param iterable<string> $log
      *
-     * @return iterable<string>
+     * @return iterable<array{LogMoment, string}>
      *
      * @throws ForgeReadFailed
      */
@@ -170,7 +187,7 @@ final readonly class CiLogExcerpt
             }
 
             if (null !== $moment && !$moment->isBefore($start)) {
-                yield $text;
+                yield [$moment, $text];
             }
         }
     }
@@ -202,18 +219,6 @@ final readonly class CiLogExcerpt
             return true;
         }
 
-        return !str_starts_with($text, self::MARKER) && 1 === preg_match(self::FAILURE, $text);
-    }
-
-    /**
-     * @param list<array{text: string, candidate: bool}> $lines
-     *
-     * @return list<string>|null
-     */
-    private function fromFirstFailure(array $lines): ?array
-    {
-        $first = array_find_key($lines, static fn (array $line): bool => $line['candidate']);
-
-        return null === $first ? null : array_slice(array_column($lines, 'text'), $first, self::MAX_LINES);
+        return !str_starts_with($text, self::MARKER) && 1 === preg_match(self::FAILURE, (string) preg_replace(self::NONE_COUNTED, '', $text));
     }
 }

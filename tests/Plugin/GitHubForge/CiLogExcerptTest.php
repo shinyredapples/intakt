@@ -34,6 +34,117 @@ final class CiLogExcerptTest extends TestCase
         yield 'a moment in no form GitHub sends' => [['steps' => [self::step(1, 'failure', '10:00:04Z', 'yesterday')]]];
         yield 'a moment with second 99' => [['steps' => [self::step(1, 'failure', '10:00:04Z', '10:00:99Z')]]];
         yield 'a fraction of ten digits' => [['steps' => [self::step(1, 'failure', '10:00:04Z', '10:00:07.1234567891Z')]]];
+        yield 'a completion before its start' => [['steps' => [self::step(1, 'failure', '10:00:07.750Z', '10:00:07.500Z')]]];
+        yield 'a whole-second completion before the second of its start' => [['steps' => [self::step(1, 'failure', '10:00:07.250Z', '10:00:06Z')]]];
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function possibleWindows(): iterable
+    {
+        yield 'a completion at its start' => ['10:00:07.500Z', '10:00:07.500Z'];
+        yield 'a whole-second completion in the second of a later fractional start' => ['10:00:07.750Z', '10:00:07Z'];
+        yield 'a fractional completion in the whole second of its start' => ['10:00:07Z', '10:00:07.250Z'];
+    }
+
+    public function testACountOfNoFailuresNamesNoFailure(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            '10:00:05.1000000Z Checked configuration: 0 errors',
+            '10:00:05.2000000Z Tests: 5, Assertions: 5, Failures: 0, Errors: 0.',
+            '10:00:05.3000000Z No errors found',
+            ...array_fill(0, 20, '10:00:06.1000000Z Preparing test cases'),
+            '10:00:07.2000000Z Expected 2, got 1',
+            '10:00:07.8000000Z ##[error]Cleanup failed',
+        ]);
+
+        self::assertSame(['Expected 2, got 1', '##[error]Cleanup failed'], $excerpt?->lines);
+    }
+
+    public function testACountOfSomeFailuresNamesAFailure(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            '10:00:05.1000000Z Running',
+            '10:00:05.2000000Z Tests: 5, Assertions: 5, Failures: 10.',
+        ]);
+
+        self::assertSame(['Tests: 5, Assertions: 5, Failures: 10.'], $excerpt?->lines);
+    }
+
+    public function testASevenDigitCompletionOfOnlyZerosIsComparedExactly(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07.0000000Z', [
+            '10:00:07.0000000Z Expected 2, got 1',
+            '10:00:07.0000001Z ##[error]Cleanup failed',
+        ]);
+
+        self::assertSame(['Expected 2, got 1'], $excerpt?->lines);
+    }
+
+    public function testADiagnosticOfTheStepBeforeInTheWholeSecondOfTheStartIsLeftOut(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            '10:00:04.0500000Z Error: cache entry not found, the step goes on without it',
+            '10:00:04.1000000Z ##[group]Run vendor/bin/phpunit',
+            '10:00:04.1010000Z vendor/bin/phpunit',
+            '10:00:04.1020000Z ##[endgroup]',
+            '10:00:06.0000000Z There was 1 failure:',
+            '10:00:06.0010000Z Failed asserting that 1 is identical to 2.',
+        ]);
+
+        self::assertSame(['There was 1 failure:', 'Failed asserting that 1 is identical to 2.'], $excerpt?->lines);
+    }
+
+    public function testACommandEchoAfterTheWholeSecondOfTheStartLeavesTheExcerptAsItIs(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            '10:00:04.5000000Z Error: in the first second, without an echo before it',
+            '10:00:05.1000000Z ##[group]Run nested/action',
+            '10:00:05.2000000Z ##[endgroup]',
+        ]);
+
+        self::assertSame(['Error: in the first second, without an echo before it', '##[group]Run nested/action', '##[endgroup]'], $excerpt?->lines);
+    }
+
+    public function testReadingStopsOnceTheExcerptIsFull(): void
+    {
+        $log = (static function (): iterable {
+            yield '2026-12-01T10:00:05.0000000Z Error: boom';
+            for ($n = 1; $n <= 20; ++$n) {
+                yield sprintf('2026-12-01T10:00:05.%07dZ trace %d', $n, $n);
+            }
+
+            throw new \LogicException('The log was read past a full excerpt.');
+        })();
+
+        $excerpt = new CiLogExcerpt(new GitHubMoments())->of(['steps' => [self::step(1, 'failure', '10:00:04Z', '10:00:07Z')]], $log);
+
+        self::assertCount(20, $excerpt?->lines ?? []);
+    }
+
+    public function testALongStepWithoutAFailureLineIsReadWithinBoundedMemory(): void
+    {
+        $log = (static function (): iterable {
+            for ($n = 0; $n < 30000; ++$n) {
+                yield '2026-12-01T10:00:05.0000000Z '.str_repeat('x', 1024);
+            }
+        })();
+        memory_reset_peak_usage();
+        $baseline = memory_get_usage();
+
+        $excerpt = new CiLogExcerpt(new GitHubMoments())->of(['steps' => [self::step(1, 'failure', '10:00:04Z', '10:00:07Z')]], $log);
+
+        self::assertCount(20, $excerpt?->lines ?? []);
+        self::assertLessThan(16 * 1024 * 1024, memory_get_peak_usage() - $baseline);
+    }
+
+    #[DataProvider('possibleWindows')]
+    public function testAStepThatCouldHaveRunInItsWindowIsRead(string $start, string $end): void
+    {
+        $excerpt = $this->excerpt($start, $end, []);
+
+        self::assertSame([], $excerpt?->lines);
     }
 
     public function testTheExcerptStartsAtTheFirstFailureLineOfTheFailedStep(): void
