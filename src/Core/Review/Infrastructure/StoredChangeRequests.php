@@ -5,7 +5,12 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Infrastructure;
 
 use DateTimeImmutable;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Review\Contract\ChangeRequests;
+use Intakt\Core\Review\Contract\RedCiSentBack;
+use Intakt\Core\Review\Domain\CycleTally;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
@@ -18,6 +23,8 @@ final readonly class StoredChangeRequests implements ChangeRequests
     public function __construct(
         private ReviewRounds $rounds,
         private VerdictForTheLoop $verdicts,
+        private Ledger $ledger,
+        private LedgerPayloads $payloads,
     ) {
     }
 
@@ -39,6 +46,11 @@ final readonly class StoredChangeRequests implements ChangeRequests
 
     public function completedCycles(string $project, string $change): int
     {
+        return CycleTally::of($this->publishedRequests($project, $change), $this->redCiSendBacksOf($project, $change));
+    }
+
+    public function publishedRequests(string $project, string $change): int
+    {
         return count(array_filter(
             $this->rounds->ofEverySpelling($project, $change),
             fn (ReviewRound $round): bool => RoundState::Judged === $round->state() && $round->publishedAt() instanceof DateTimeImmutable && $this->asksForChanges($round),
@@ -50,5 +62,21 @@ final readonly class StoredChangeRequests implements ChangeRequests
         $verdict = $this->verdicts->of($round);
 
         return HeadStatus::Failure === $verdict->status && null !== $verdict->comment;
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function redCiSendBacksOf(string $project, string $change): array
+    {
+        $sentBack = [];
+        foreach ($this->ledger->readOfKindAbout(LedgerEventKind::RedCiSentBack, $project) as $recorded) {
+            $payload = $this->payloads->of($recorded, RedCiSentBack::class);
+            if ($payload instanceof RedCiSentBack && $payload->isOf($change)) {
+                $sentBack[] = $payload->requestsBefore;
+            }
+        }
+
+        return $sentBack;
     }
 }
