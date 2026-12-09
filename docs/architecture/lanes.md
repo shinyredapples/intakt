@@ -113,7 +113,7 @@ PostgreSQL waits for the admission lock without limit by default. With a `lock_t
 
 Built in issue #4499 (part 3 of #1570). `UseCase\FillBuildSlot\BuildHolds` reads the install-wide holds through the Budget module's `Holds::sharedInEffect()` and keeps only `pause` and `drain`. A back-off is left to the call a build makes, not to the slot.
 
-**Where the holds come from.** `intakt:pause <until>` and `intakt:drain <until>` write the owner's pause and drain to Budget's `budget_owner_hold` table, and `intakt:resume` and `intakt:undrain` delete one each, leaving the other (issues #4637 and #4638, [Measured use](measured-use.md#cooldowns-shared-holds-and-outage-notices)). `sharedInEffect()` reads that table beside the appended `budget_shared_hold` on every call, so each of the reads below sees a hold or a lift committed before it, with no change in Lanes.
+**Where the holds come from.** `intakt:pause <until>` and `intakt:drain <until>` write the owner's pause and drain to Budget's `budget_owner_hold` table, and `intakt:resume` and `intakt:undrain` delete one each, leaving the other (undrain only while no deploy holds the [deploy lock](#deploy-ownership); issues #4637 and #4638, [Measured use](measured-use.md#cooldowns-shared-holds-and-outage-notices)). `sharedInEffect()` reads that table beside the appended `budget_shared_hold` on every call, so each of the reads below sees a hold or a lift committed before it, with no change in Lanes.
 
 **Pause wins over drain.** Both stop admission the same way; `BuildHolds` names `pause` when both are in effect, whichever was placed first, as the reference loop does. The start guard keeps its own order (drain first, because a drain also stops merges).
 
