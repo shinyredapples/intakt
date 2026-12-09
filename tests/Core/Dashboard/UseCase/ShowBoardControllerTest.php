@@ -9,6 +9,7 @@ use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Budget\Contract\Cost;
+use Intakt\Core\Budget\Contract\DrainNotice;
 use Intakt\Core\Budget\Contract\OutageNotice;
 use Intakt\Core\Budget\Contract\OwnerNotices;
 use Intakt\Core\Dashboard\Domain\Board;
@@ -103,7 +104,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
     use RemovedTeamNames;
 
     /**
-     * @var list<OutageNotice>
+     * @var list<OutageNotice|DrainNotice>
      */
     private array $notices = [];
 
@@ -930,6 +931,16 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('Oldest since 1 Nov, 11:00 UTC', $this->browser->request('GET', '/?board=1')->filter('a.needs-you .meta')->text());
     }
 
+    public function testALongDrainIsADecisionOnNeedsYouAndTheYouBadgeSinceItBecameANotice(): void
+    {
+        self::clockAt('2026-11-01T12:00:00+00:00');
+        $this->noticesAre(new DrainNotice(new DateTimeImmutable('2026-11-01T08:00:00+00:00'), new DateTimeImmutable('2026-11-01T14:00:00+00:00'), new DateTimeImmutable('2026-11-01T10:00:00+00:00')));
+
+        $page = $this->browser->request('GET', '/?board=1');
+
+        self::assertSame(['1 decision', 'Oldest since 10:00 UTC', '1'], [$page->filter('a.needs-you .decisions')->text(), $page->filter('a.needs-you .meta')->text(), $page->filter('a[href="/waiting"]:not(.needs-you) .count')->first()->text('missing')]);
+    }
+
     public function testAHandedOverTaskIsADecisionOnNeedsYouAndTheYouBadge(): void
     {
         self::clockAt('2026-10-28T13:00:00+00:00');
@@ -1316,7 +1327,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         return $this->column($page, $name)->filter('.col-cards .card .top .num')->each(static fn (Crawler $number): string => $number->text());
     }
 
-    private function noticesAre(OutageNotice ...$notices): void
+    private function noticesAre(OutageNotice|DrainNotice ...$notices): void
     {
         $this->notices = array_values($notices);
     }
