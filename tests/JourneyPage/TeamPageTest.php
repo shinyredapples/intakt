@@ -66,6 +66,20 @@ final class TeamPageTest extends TestCase
         self::assertSame('#'.$this->element($page, 'main')->id, $this->element($page, 'a.skip')->getAttribute('href'));
     }
 
+    public function testEachPageSetsItsThemeFromTheSharedScriptBeforeTheStylesheet(): void
+    {
+        foreach (['index.html', 'team.html'] as $name) {
+            $head = $this->element($this->page($name), 'head');
+            $scripts = $head->querySelectorAll('script');
+
+            self::assertCount(1, $scripts, $name);
+            self::assertSame('assets/theme.js', $scripts[0]->getAttribute('src'), $name);
+            self::assertFalse($scripts[0]->hasAttribute('defer') || $scripts[0]->hasAttribute('async'), $name.': a deferred script paints the wrong theme first');
+            self::assertSame($scripts[0], $this->element($head, 'script, link[rel="stylesheet"]'), $name);
+            self::assertCount(0, $this->page($name)->querySelectorAll('body script'), $name);
+        }
+    }
+
     private function page(string $name): HTMLDocument
     {
         return HTMLDocument::createFromFile(self::PAGES.'/'.$name);
