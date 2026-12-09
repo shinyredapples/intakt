@@ -63,7 +63,9 @@ The nudge is `PATCH` with `state` `closed`, then `open`, each answer checked to 
 
 ### Feedback of red CI
 
-`Plugin/Forge/Contract/FailedCiFeedback::of(project, ChangeId, CommitId)` returns a `CiFeedback` for a red head of the pull request being reworked: `failedJobs` and an `excerpt` (`CiFeedback::excerpt()`), or no excerpt (`CiFeedback::withheld()`), whose `text()` is one line with the number of failed jobs and never a job name (with no failed job, a line saying none was found). A failed listing is `ForgeReadFailed`, a limited one `ForgeRateLimited`. `GitHubFailedCiFeedback` implements it; the rework input reads it ([Build rework](build-rework.md#the-builder-input)), and the test environment serves a recording (`tests/Core/Build/RecordedCiFeedback`), because the local git forge runs no CI.
+`Plugin/Forge/Contract/FailedCiFeedback::of(project, ChangeId, CommitId)` returns a `CiFeedback` for a red head of the pull request being reworked: `failedJobs` and an `excerpt` (`CiFeedback::excerpt()`), or no excerpt (`CiFeedback::withheld()`), whose `text()` is one line with the number of failed jobs and never a job name (with no failed job, a line saying none was found).
+
+A failed listing is `ForgeReadFailed`, a limited one `ForgeRateLimited`. `GitHubFailedCiFeedback` implements it; the rework input reads it ([Build rework](build-rework.md#the-builder-input)), and the test environment serves a recording (`tests/Core/Build/RecordedCiFeedback`), because the local git forge runs no CI.
 
 `GitHubCalls::stream()` hands a caller the client's own stream of an answer, so the job log is read in chunks and dropped at its size limit instead of being held whole. Tests: `tests/Plugin/GitHubForge/GitHubFailedCiFeedbackTest.php`.
 
