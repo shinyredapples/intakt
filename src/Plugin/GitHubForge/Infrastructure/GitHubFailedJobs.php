@@ -173,7 +173,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
             throw new ForgeReadFailed('GitHub listed a run without its pull requests.');
         }
 
-        return array_values(array_map(static fn (mixed $pull): int => is_array($pull) && is_int($pull['number'] ?? null) && $pull['number'] > 0 ? $pull['number'] : throw new ForgeReadFailed('GitHub listed a pull request of a run without its number.'), $pulls));
+        return array_map(static fn (mixed $pull): int => is_array($pull) && is_int($pull['number'] ?? null) && $pull['number'] > 0 ? $pull['number'] : throw new ForgeReadFailed('GitHub listed a pull request of a run without its number.'), $pulls);
     }
 
     /**

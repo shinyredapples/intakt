@@ -200,12 +200,11 @@ final class GitHubFailedJobsTest extends TestCase
 
     public function testACompleteListingOfExactlyOnePageIsRead(): void
     {
-        $listing = json_decode($this->fixture('runs_other_pull_request_newer.json'), true, flags: JSON_THROW_ON_ERROR);
+        $runs = $this->decodedRuns('runs_other_pull_request_newer.json');
         for ($index = 0; $index < 98; ++$index) {
-            $listing['workflow_runs'][] = array_replace($listing['workflow_runs'][0], ['id' => 1000 + $index, 'run_number' => 100 + $index]);
+            $runs[] = array_replace($runs[0], ['id' => 1000 + $index, 'run_number' => 100 + $index]);
         }
-        $listing['total_count'] = 100;
-        $this->answers = ['runs' => json_encode($listing, JSON_THROW_ON_ERROR), 'jobs/511' => $this->fixture('jobs_511.json')];
+        $this->answers = ['runs' => json_encode(['total_count' => 100, 'workflow_runs' => $runs], JSON_THROW_ON_ERROR), 'jobs/511' => $this->fixture('jobs_511.json')];
 
         self::assertSame(2, $this->countOfPullRequestSeven());
     }
@@ -225,12 +224,24 @@ final class GitHubFailedJobsTest extends TestCase
     #[DataProvider('malformedNewestRuns')]
     public function testAMalformedNewestRunFailsTheReadInsteadOfHidingAnOlderFailure(array $patch): void
     {
-        $listing = json_decode($this->fixture('runs_shared_success_newer.json'), true, flags: JSON_THROW_ON_ERROR);
-        $listing['workflow_runs'][0] = array_replace($listing['workflow_runs'][0], $patch);
-        $this->answers = ['runs' => json_encode($listing, JSON_THROW_ON_ERROR)];
+        $runs = $this->decodedRuns('runs_shared_success_newer.json');
+        $runs[0] = array_replace($runs[0], $patch);
+        $this->answers = ['runs' => $this->listing('workflow_runs', $runs)];
 
         $this->expectException(ForgeReadFailed::class);
         $this->countOfPullRequestSeven();
+    }
+
+    /**
+     * @return list<array<mixed>>
+     */
+    private function decodedRuns(string $fixture): array
+    {
+        $listing = json_decode($this->fixture($fixture), true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($listing);
+        self::assertIsArray($listing['workflow_runs']);
+
+        return array_map(static fn (mixed $run): array => is_array($run) ? $run : throw new LogicException('A recorded run is no object.'), array_values($listing['workflow_runs']));
     }
 
     private function fixture(string $name): string
@@ -279,7 +290,7 @@ final class GitHubFailedJobsTest extends TestCase
     }
 
     /**
-     * @param list<array<string, mixed>> $entries
+     * @param list<array<mixed>> $entries
      */
     private function listing(string $key, array $entries): string
     {
