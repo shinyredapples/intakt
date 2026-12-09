@@ -42,6 +42,7 @@ final readonly class CountedVotes
             || null === $dissenter
             || !$codeVerdicts[$dissenter]?->proof() instanceof ApprovalProof
             || !$this->everyCodeReviewerVoted($codeVerdicts)
+            || !$this->everyOtherLaneApproved($codeVerdicts)
             || !$this->asksOnlyForUntaggedP2OrP3($dissenter, $codeVerdicts[$dissenter])
             || !$this->anotherApproved($dissenter, $codeVerdicts)
             || !$this->onlyUntaggedP2OrP3($judged->actList)) {
@@ -60,6 +61,15 @@ final readonly class CountedVotes
     private function everyCodeReviewerVoted(array $codeVerdicts): bool
     {
         return array_all(array_keys($codeVerdicts), fn (string $id): bool => array_key_exists($id, $this->votes));
+    }
+
+    // Every vote outside the Code lane must approve, because the Technical writer blocks on top of the quorum: converting the dissent beside a writer that did not approve would turn the round's changes into blocked and drop its findings from publication.
+    /**
+     * @param array<string, ?Verdict> $codeVerdicts
+     */
+    private function everyOtherLaneApproved(array $codeVerdicts): bool
+    {
+        return array_all($this->votes, static fn (Decision $vote, string $id): bool => array_key_exists($id, $codeVerdicts) || Decision::Approve === $vote);
     }
 
     // Changes as counted, so a vote the judge left blocked (a finding it never marked, a failed review) never converges.

@@ -220,6 +220,27 @@ final class CountedVotesTest extends TestCase
         self::assertSame([], [...$counted->openP2s]);
     }
 
+    /**
+     * @return iterable<string, array{Decision}>
+     */
+    public static function writerVotesThatDoNotApprove(): iterable
+    {
+        yield 'blocked' => [Decision::Blocked];
+        yield 'changes' => [Decision::Changes];
+    }
+
+    #[DataProvider('writerVotesThatDoNotApprove')]
+    public function testADissentBesideATechnicalWriterThatDidNotApproveStaysChanges(Decision $writer): void
+    {
+        $p2 = $this->finding('F1', Severity::P2);
+        $votes = new CountedVotes([self::APPROVER => Decision::Approve, self::DISSENTER => Decision::Changes, self::WRITER => $writer]);
+
+        $counted = $votes->withSplitApproval(2, [self::APPROVER => $this->approval(), self::DISSENTER => $this->changes($p2)], $this->acted([$p2]));
+
+        self::assertSame([self::APPROVER => Decision::Approve, self::DISSENTER => Decision::Changes, self::WRITER => $writer], $counted->votes);
+        self::assertSame([], [...$counted->openP2s]);
+    }
+
     private function finding(string $id, Severity $severity): Finding
     {
         return new Finding($id, $severity, 'src/A.php', 1, null, 'Broken.', FixableBy::Developer, false, 'A requirement of the task.', null, kind: FindingKind::Logic);
