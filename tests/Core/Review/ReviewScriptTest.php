@@ -17,6 +17,7 @@ use ReflectionClassConstant;
 use RuntimeException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Finder;
+use Symfony\Component\Finder\SplFileInfo;
 use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
@@ -44,8 +45,8 @@ final class ReviewScriptTest extends TestCase
     private string $bin = '';
     private string $prompt = '';
     private string $head = '';
-    /** @var array<array-key, mixed>|null */
-    private ?array $inherited = null;
+    /** @var array<array-key, mixed> */
+    private array $inherited = [];
 
     public function testAClaudeCodeReviewOfACleanCheckoutRunsTheCliInTheCheckoutWithThePromptAndOnlyFileReads(): void
     {
@@ -581,7 +582,7 @@ final class ReviewScriptTest extends TestCase
         self::assertSame($seen, [$run->getExitCode(), $this->outputFile('review.log'), is_file($this->folder.'/environment') ? $this->recorded('environment') : '', is_file($this->folder.'/options') ? $this->recorded('options') : '']);
         self::assertFileDoesNotExist($this->folder.'/function');
         $names = array_map(static fn (string $line): string => explode('=', $line, 2)[0], explode("\n", trim($seen[2])));
-        $ofTheScript = array_values(array_diff($names, array_keys($this->givenToTheScript($cleared)), ['PWD']));
+        $ofTheScript = array_values(array_diff($names, $this->namesGivenToTheScript($cleared), ['PWD']));
         self::assertSame(self::OF_THE_SCRIPT, $ofTheScript);
     }
 
@@ -1073,6 +1074,7 @@ final class ReviewScriptTest extends TestCase
         if (0 === posix_geteuid()) {
             self::markTestSkipped('This user ignores file permissions (superuser), so no checkout is read-only.');
         }
+        $this->inherited = $_ENV;
         $this->folder = sys_get_temp_dir().'/intakt-review-script-'.bin2hex(random_bytes(6));
         $this->source = $this->folder.'/source';
         $this->checkout = $this->folder.'/checkout';
@@ -1094,9 +1096,7 @@ final class ReviewScriptTest extends TestCase
         if ('' === $this->folder) {
             return;
         }
-        if (null !== $this->inherited) {
-            $_ENV = $this->inherited;
-        }
+        $_ENV = $this->inherited;
         $this->changeTheCheckoutsModes(static fn (int $mode): int => $mode | 0o200);
         new Filesystem()->remove($this->folder);
     }
@@ -1159,18 +1159,15 @@ final class ReviewScriptTest extends TestCase
         return new ExecutableFinder()->find($command) ?? throw new RuntimeException($command.' is not on the path.');
     }
 
-    // Every command of the path but the CLIs, because a git or sed there may itself call any other command of the path.
+    // Every command of the path but the CLIs, because a git there may call any other; linked from the last folder to the first, so a doubled name leads where a shell finds it.
     private function thePathWithoutAnyCli(): string
     {
         $tools = $this->folder.'/tools';
-        new Filesystem()->mkdir($tools);
-        foreach (explode(':', (string) getenv('PATH')) as $folder) {
-            foreach (is_dir($folder) ? (scandir($folder) ?: []) : [] as $name) {
-                if (!in_array($name, ['.', '..', 'claude', 'codex'], true) && !file_exists($tools.'/'.$name) && !is_link($tools.'/'.$name)) {
-                    symlink($folder.'/'.$name, $tools.'/'.$name);
-                }
-            }
-        }
+        $folders = array_reverse(array_values(array_filter(explode(':', (string) getenv('PATH')), is_dir(...))));
+        $commands = iterator_to_array(new Finder()->in($folders)->depth(0)->notName(['claude', 'codex']), false);
+        array_walk($commands, static function (SplFileInfo $command) use ($tools): void {
+            new Filesystem()->symlink($command->getPathname(), $tools.'/'.$command->getFilename());
+        });
 
         return $tools;
     }
@@ -1188,7 +1185,6 @@ final class ReviewScriptTest extends TestCase
     // Through $_ENV, because Symfony Process hands it to the children, and tearDown puts back what the test process held.
     private function givenTheTestProcessInherits(string $name, string $value): void
     {
-        $this->inherited ??= $_ENV;
         $_ENV[$name] = $value;
     }
 
@@ -1346,11 +1342,13 @@ final class ReviewScriptTest extends TestCase
     /**
      * @param array<string, false> $cleared
      *
-     * @return array<array-key, mixed>
+     * @return list<array-key>
      */
-    private function givenToTheScript(array $cleared): array
+    private function namesGivenToTheScript(array $cleared): array
     {
-        return array_filter([...getenv(), ...$_ENV, ...$this->jobEnvironment(), ...$cleared], static fn (mixed $value): bool => false !== $value);
+        $environment = [...getenv(), ...$_ENV, ...$this->jobEnvironment(), ...$cleared];
+
+        return array_values(array_diff(array_keys($environment), array_keys($environment, false, true)));
     }
 
     private function assertRefused(Process $run, string $reason): void
