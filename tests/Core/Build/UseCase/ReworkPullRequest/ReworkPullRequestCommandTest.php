@@ -88,9 +88,6 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
-use Intakt\Core\Review\Contract\RedCiSentBack;
-use Intakt\Tests\Support\StoredSerializerFactory;
-use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -104,6 +101,7 @@ use Intakt\Core\Review\Contract\HeadActList;
 use Intakt\Core\Review\Contract\PromptAssembly;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\PromptPart;
+use Intakt\Core\Review\Contract\RedCiSentBack;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeText;
@@ -136,6 +134,7 @@ use Intakt\Tests\Core\Build\UseCase\HandOverTask\PostedTaskLabels;
 use Intakt\Tests\Core\Build\UseCase\SizeTask\PostedTaskComments;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -149,6 +148,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Serializer\Encoder\JsonEncoder;
 
 #[Group('persistence')]
 #[CoversClass(ReworkPullRequestCommand::class)]
