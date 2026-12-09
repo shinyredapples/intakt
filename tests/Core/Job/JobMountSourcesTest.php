@@ -164,7 +164,7 @@ final class JobMountSourcesTest extends TestCase
         return $folders;
     }
 
-    // The image's ENV lines, then the example's environment, as env takes them, with php replaced by the stand-in.
+    // Started under env -i with only the image's ENV lines and the example's environment, because a value from the test's own environment could hide one the example lacks.
     /**
      * @return list<string>
      */
@@ -200,7 +200,9 @@ final class JobMountSourcesTest extends TestCase
         preg_match('/```yaml\n(.*?)\n```/s', $this->section(), $example);
         $service = Yaml::parse($example[1] ?? '');
         self::assertIsArray($service);
-        $service = $service['services']['intakt'] ?? null;
+        $services = $service['services'] ?? null;
+        self::assertIsArray($services);
+        $service = $services['intakt'] ?? null;
         self::assertIsArray($service);
         self::assertContains('intakt-data:'.self::DATA_VOLUME, (array) ($service['volumes'] ?? []));
         $environment = [];
