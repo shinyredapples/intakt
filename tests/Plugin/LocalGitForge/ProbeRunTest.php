@@ -482,7 +482,7 @@ final class ProbeRunTest extends TestCase
         $outcome = $this->probeAt($head, "<?php\n");
 
         self::assertSame(ProbeState::PathBroken, $outcome->state);
-        self::assertStringContainsString('tests that is not a plain folder', $outcome->output);
+        self::assertSame('The commit has a tests/Probe that is not a plain folder, so the probe cannot be placed in it.', $outcome->output);
     }
 
     #[TestWith([0])]
