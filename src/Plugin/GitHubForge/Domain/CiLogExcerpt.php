@@ -38,26 +38,7 @@ final readonly class CiLogExcerpt
             return array_map($this->cleaned(...), $this->rawLinesOf($log));
         }
 
-        // A whole-second end may stand for any moment of that second, so a line later in it may still be the step's.
-        $latest = str_ends_with($until, str_repeat('0', self::FRACTION_DIGITS)) ? substr($until, 0, -self::FRACTION_DIGITS).str_repeat('9', self::FRACTION_DIGITS) : $until;
-        $lines = [];
-        $moment = null;
-        $closed = false;
-        foreach ($this->rawLinesOf($log) as $line) {
-            // A line without a moment continues the line before it, so it belongs to that line's step.
-            $moment = 1 === preg_match(self::TIMESTAMP, $line, $match) ? $match[1].'.'.$this->fraction($match[2] ?? '') : $moment;
-            if (null === $moment || $moment < $from || $moment > $latest) {
-                continue;
-            }
-
-            // After the step's end second began, the first failing line closes the window, because a later step's cleanup failure cannot be told from the step's own there, and it must never replace the step's failure.
-            $closed = $closed || ($moment > $until && 1 === preg_match(self::FAILURE, $this->cleaned($line)));
-            if (!$closed) {
-                $lines[] = $this->cleaned($line);
-            }
-        }
-
-        return $lines;
+        return $this->linesBetween($this->rawLinesOf($log), $from, $until);
     }
 
     #[NoDiscard]
@@ -105,11 +86,6 @@ final readonly class CiLogExcerpt
         return $utc instanceof DateTimeImmutable ? $utc->format(self::SECOND).'.'.$this->fraction($utc->format('u')) : null;
     }
 
-    private function fraction(string $digits): string
-    {
-        return str_pad(substr($digits, 0, self::FRACTION_DIGITS), self::FRACTION_DIGITS, '0');
-    }
-
     /**
      * @return list<string>
      */
@@ -118,5 +94,51 @@ final readonly class CiLogExcerpt
         $split = preg_split('/\R/u', mb_scrub($log, 'UTF-8'));
 
         return false === $split ? [] : $split;
+    }
+
+    /**
+     * @param list<string> $lines
+     *
+     * @return list<string>
+     */
+    private function linesBetween(array $lines, string $from, string $until): array
+    {
+        $latest = $this->latestOf($until);
+        $kept = [];
+        $moment = null;
+        foreach ($lines as $line) {
+            // A line without a moment continues the line before it, so it belongs to that line's step.
+            $moment = $this->lineMomentOf($line) ?? $moment;
+            if (null === $moment || $moment < $from || $moment > $latest) {
+                continue;
+            }
+
+            // After the step's end second began, the first failing line closes the window, because a later step's cleanup failure cannot be told from the step's own there, and it must never replace the step's failure.
+            if ($moment > $until && 1 === preg_match(self::FAILURE, $this->cleaned($line))) {
+                break;
+            }
+
+            $kept[] = $this->cleaned($line);
+        }
+
+        return $kept;
+    }
+
+    private function fraction(string $digits): string
+    {
+        return str_pad(substr($digits, 0, self::FRACTION_DIGITS), self::FRACTION_DIGITS, '0');
+    }
+
+    // A whole-second end may stand for any moment of that second, so a line later in it may still be the step's.
+    private function latestOf(string $until): string
+    {
+        $whole = str_repeat('0', self::FRACTION_DIGITS);
+
+        return str_ends_with($until, $whole) ? substr($until, 0, -self::FRACTION_DIGITS).str_repeat('9', self::FRACTION_DIGITS) : $until;
+    }
+
+    private function lineMomentOf(string $line): ?string
+    {
+        return 1 === preg_match(self::TIMESTAMP, $line, $match) ? $match[1].'.'.$this->fraction($match[2] ?? '') : null;
     }
 }

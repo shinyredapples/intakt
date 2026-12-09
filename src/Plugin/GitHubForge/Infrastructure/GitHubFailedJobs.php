@@ -49,7 +49,7 @@ final readonly class GitHubFailedJobs
         $runs = $this->listed($this->read($repository->path().'/actions/runs', ['head_sha' => $head->hash, 'per_page' => GitHubWatchReads::PAGE_SIZE]), 'workflow_runs');
 
         $jobs = [];
-        foreach ($this->failedRuns($this->newestPerWorkflow($runs, $repository, $change, $head)) as $run) {
+        foreach ($this->failedRuns($this->newestPerWorkflow($this->ofHead($runs, $head), $repository, $change)) as $run) {
             $jobs = [...$jobs, ...$this->failedJobsOf($repository, $this->positive($run, 'id'), $this->revisions->of($repository, $run, $change))];
         }
 
@@ -146,14 +146,20 @@ final readonly class GitHubFailedJobs
      *
      * @return list<array<mixed>>
      */
-    private function newestPerWorkflow(array $runs, RepositoryAddress $repository, ChangeId $change, CommitId $head): array
+    private function ofHead(array $runs, CommitId $head): array
+    {
+        return array_values(array_filter($runs, fn (array $run): bool => strtolower($this->text($run, 'head_sha')) === $head->hash));
+    }
+
+    /**
+     * @param list<array<mixed>> $runs
+     *
+     * @return list<array<mixed>>
+     */
+    private function newestPerWorkflow(array $runs, RepositoryAddress $repository, ChangeId $change): array
     {
         $newest = [];
         foreach ($runs as $run) {
-            if (strtolower($this->text($run, 'head_sha')) !== $head->hash) {
-                continue;
-            }
-
             // Per workflow and event, and for a run that does not name the reworked pull request also per the pull requests it names, so any newer run of this pull request replaces the failure it reran, whatever other pull requests it also names, and a run that does not name it never hides its failure.
             $pulls = $this->revisions->names($repository, $run, $change) ? 'reworked' : $this->revisions->pullNumbersOf($run);
             $key = json_encode([$this->positive($run, 'workflow_id'), $this->text($run, 'event'), $pulls], JSON_THROW_ON_ERROR);
