@@ -202,19 +202,22 @@ final readonly class PhpProfile
      */
     private static function ruleOf(?string $platform, ?string $constraint): array
     {
+        // The requirement is parsed first, so an invalid one is refused before an unparseable platform version can throw.
+        $rule = null === $constraint ? null : [$constraint, self::parsed($constraint)];
+
         if (null === $platform) {
-            return null === $constraint ? throw JobImageNotBuilt::withoutPhpRecord() : [$constraint, self::parsed($constraint)];
+            return $rule ?? throw JobImageNotBuilt::withoutPhpRecord();
         }
 
         // Every patch of that minor for two parts, because Composer's own platform check reads a two-part version so.
         $exact = 3 === count(explode('.', $platform));
         $pinned = new VersionParser()->parseConstraints($exact ? $platform : $platform.'.*');
 
-        if (null === $constraint) {
+        if (null === $rule) {
             return [$platform, $pinned];
         }
 
-        $required = self::parsed($constraint);
+        [$constraint, $required] = $rule;
 
         if (!$required->matches($pinned)) {
             throw JobImageNotBuilt::platformOutsideRequire($platform, $constraint);
