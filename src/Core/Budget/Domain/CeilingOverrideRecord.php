@@ -18,7 +18,7 @@ final class CeilingOverrideRecord
 {
     public const int ACCOUNT_LENGTH = 255;
 
-    // Of two placements in one second the higher position is the newer one.
+    // Of two placements in one second the higher position is the newer one, because the database counts rows in the order they were stored.
     #[ORM\Id]
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]
     #[ORM\Column]

@@ -62,7 +62,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
     {
         $this->override('codex.spare', 'weekly', '92.5', '2026-12-08T10:00:01Z')->assertCommandIsSuccessful();
 
-        self::assertSame(['weekly' => 92.5], new DoctrineCeilingOverrides($this->entities)->activeFor(new Account(Provider::Codex, 'spare'), new DateTimeImmutable(self::NOW)));
+        self::assertSame(['weekly' => 92.5], new DoctrineCeilingOverrides($this->entities)->activeFor(new Account(Provider::Codex, 'spare'), new DateTimeImmutable('2026-12-08T10:00:00Z')));
     }
 
     #[TestWith(['main'], 'no provider')]
@@ -158,12 +158,13 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         EmptyDatabase::rowsIn(self::getContainer());
     }
 
-    private function override(string $account, string $window, string $ceiling, string $until): CommandTester
+    // Variadic, so each call reads like the command line it stands for: account, window, ceiling, until.
+    private function override(string ...$arguments): CommandTester
     {
         $kernel = self::$kernel;
         self::assertNotNull($kernel);
         $tester = new CommandTester(new Application($kernel)->find('intakt:budget:override'));
-        $tester->execute(['account' => $account, 'window' => $window, 'ceiling' => $ceiling, 'until' => $until]);
+        $tester->execute(array_combine(['account', 'window', 'ceiling', 'until'], $arguments));
 
         return $tester;
     }
@@ -189,6 +190,10 @@ final class OverrideCeilingCommandTest extends KernelTestCase
     {
         $rows = $this->entities->getConnection()->fetchAllAssociative('SELECT provider, account, usage_window, ceiling, until, placed_at FROM budget_ceiling_override ORDER BY position');
 
-        return array_map(static fn (array $row): array => array_replace($row, ['ceiling' => (float) $row['ceiling']]), $rows);
+        return array_map(static function (array $row): array {
+            self::assertIsNumeric($row['ceiling']);
+
+            return array_replace($row, ['ceiling' => (float) $row['ceiling']]);
+        }, $rows);
     }
 }
