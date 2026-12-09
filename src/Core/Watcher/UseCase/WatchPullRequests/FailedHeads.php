@@ -56,7 +56,7 @@ final readonly class FailedHeads
         }
 
         if ($this->causedBy($failure, HeadNotFetched::class)) {
-            $this->waitForTheHead($project, $head);
+            $this->waitForTheHead($project, $head, $failure);
 
             return;
         }
@@ -92,10 +92,11 @@ final readonly class FailedHeads
     }
 
     // No failure and no install-wide report, because the clone fetches the head itself on the next try; the line shows the pull request as waiting for its head instead of failed (#4724).
-    private function waitForTheHead(string $project, OpenChange $head): void
+    private function waitForTheHead(string $project, OpenChange $head, Throwable $missing): void
     {
         $until = $this->clock->now()->modify(sprintf('+%d seconds', self::FIRST_WAIT_SECONDS));
-        $this->logger->info('A head waits until the clone can fetch it.', ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash]);
+        // With the exception, because a fetch that keeps failing (a remote without credentials) shows only here.
+        $this->logger->info('A head waits until the clone can fetch it.', ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash, 'exception' => $missing]);
         $this->pending->waitUntil($project, $head, $until);
         $this->ledger->headAwaited($project, $head, $until);
     }
