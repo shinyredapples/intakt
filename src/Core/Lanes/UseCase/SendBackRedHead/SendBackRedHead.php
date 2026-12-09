@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\SendBackRedHead;
 
+use DateTimeImmutable;
 use Intakt\Core\Lanes\Domain\RedCiSendBack;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\RedCiSendBacks;
@@ -64,6 +65,6 @@ final readonly class SendBackRedHead
     {
         $queued = $this->heads->queued($red->project, new ChangeId($red->change));
 
-        return $queued instanceof ReviewLaneHead && $queued->id->equals($red->id) && null === $queued->handedOverAt;
+        return $queued instanceof ReviewLaneHead && $queued->id->equals($red->id) && !$queued->handedOverAt instanceof DateTimeImmutable;
     }
 }

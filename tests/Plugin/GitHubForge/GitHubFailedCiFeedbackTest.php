@@ -14,6 +14,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Domain\CiDefinition;
 use Intakt\Plugin\GitHubForge\Domain\CiLogExcerpt;
 use Intakt\Plugin\GitHubForge\Domain\CiScan;
+use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Domain\FailedJob;
 use Intakt\Plugin\GitHubForge\Domain\SecretReferences;
 use Intakt\Plugin\GitHubForge\Domain\TokenPermissions;
@@ -21,7 +22,6 @@ use Intakt\Plugin\GitHubForge\Domain\WorkflowBlockValue;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowFileScan;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowInlineValue;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowReader;
-use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
@@ -129,8 +129,8 @@ final class GitHubFailedCiFeedbackTest extends TestCase
     {
         $this->headWith(self::CLEAN);
         // Built at run time, so the repository holds no credential-shaped text.
-        $shape = 'gh'.'p_'.str_repeat('Ab3', 12);
-        $unredacted = 'npm'.'_'.str_repeat('aB3dE', 7).'x';
+        $shape = 'ghp_'.str_repeat('Ab3', 12);
+        $unredacted = 'npm_'.str_repeat('aB3dE', 7).'x';
         $this->log = "error: the push used {$shape}\nerror: the install used {$unredacted}\nerror: the tests failed\n";
 
         $excerpt = (string) $this->feedback()->excerpt;

@@ -103,7 +103,7 @@ final readonly class GitHubFailedJobs
      */
     private function failedRuns(array $runs): array
     {
-        return array_values(array_filter($runs, fn (array $run): bool => $this->hasFailed($run)));
+        return array_values(array_filter($runs, $this->hasFailed(...)));
     }
 
     /**
@@ -115,7 +115,7 @@ final readonly class GitHubFailedJobs
 
         return array_values(array_map(
             fn (array $job): FailedJob => new FailedJob($this->positive($job, 'id'), $this->text($job, 'name'), $this->failedStepOf($job)),
-            array_filter($jobs, fn (array $job): bool => $this->hasFailed($job)),
+            array_filter($jobs, $this->hasFailed(...)),
         ));
     }
 
@@ -164,7 +164,7 @@ final readonly class GitHubFailedJobs
 
     /**
      * @param array<string, int|string> $query
-     * @param array<string, mixed>       $options
+     * @param array<string, mixed>      $options
      */
     private function request(string $path, array $query, array $options): ResponseInterface
     {
