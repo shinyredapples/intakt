@@ -9,6 +9,7 @@ use Intakt\Plugin\GitHubForge\Domain\FailedStepExcerpt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CiLogExcerpt;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\LogMoment;
+use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -115,7 +116,7 @@ final class CiLogExcerptTest extends TestCase
                 yield sprintf('2026-12-01T10:00:05.%07dZ trace %d', $n, $n);
             }
 
-            throw new \LogicException('The log was read past a full excerpt.');
+            throw new LogicException('The log was read past a full excerpt.');
         })();
 
         $excerpt = new CiLogExcerpt(new GitHubMoments())->of(['steps' => [self::step(1, 'failure', '10:00:04Z', '10:00:07Z')]], $log);
