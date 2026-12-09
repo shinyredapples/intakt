@@ -12,7 +12,7 @@ Plan task T47. `Plugin/WorkSource` is the contract. `Plugin/GitHubWorkSource` ho
   - the plan's ready and held tasks as `OpenTask`s: the priority, the trusted waits resolved to tasks (each a `TaskNumber`) through every open pull request of each task as `PullRequestsOfTasks::allOf()` reads them now, and the address of the lowest of them (a `TaskChange`);
   - every open `Milestone` with its number, title, due date and open tasks (each a `TaskNumber`).
 - `WorkSource::openPullRequestCount(project)` answers the number of the project's open pull requests the in-flight limit counts (every one, whoever opened it; drafts are not counted), or null for a short listing or a failed read ([In-flight limit](lanes.md#in-flight-limit)).
-- `WorkSource::stillLists(project, number)` answers whether the plan still holds the task as ready or held, so eligible by the listing's own rule (label, trust, not an idea), or null for a short listing; a lane build checks it before it starts ([The build of a taken claim](lanes.md#the-build-of-a-taken-claim)).
+- `WorkSource::stillLists(project, number)` answers whether the plan still holds the task as ready or held (label, trust, not an idea) and its author and last editor still have write access, the check the pick runs (`isStillSteered()`), or null for a short listing or a write-access check that could not answer; a lane build checks it before it starts ([The build of a taken claim](lanes.md#the-build-of-a-taken-claim)).
 - `WorkSource::failedForGood(project, number, reason)` records that a task failed for good, so the tasks that wait on it are held with that reason.
 
 ## The `eligibility_label` key

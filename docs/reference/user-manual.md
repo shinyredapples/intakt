@@ -29,7 +29,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
 - Checking a build's bundle before a push with `intakt:check:run`: the project's check in a fresh clone, starting from a saved dependency install of the same lock files when one fits, and a stop for a file that lost most of its content, and checking a build's pull request text with `intakt:check:pull-request-text` (see [The check before a push](#the-check-before-a-push))
 - Scanning one GitHub Actions workflow file for anything beyond a hosted runner with a read-only token and no secrets, with `intakt:forge:workflow-risk` (see [below](#scanning-a-workflow-file-for-ci-risk)), listing the changed files that are part of the CI definition with `intakt:forge:ci-paths`, and scanning the head's, main's and the merged workflows of a change with `intakt:forge:ci-scan`, and holding a risky CI change until your `approve <sha>` with `intakt:forge:push-approval`, which shows its complete diff on the task's issue; `intakt:build:task` does not call it yet, although it pushes builds (see [below](#holding-a-risky-ci-change-for-your-approval))
 - Building a project's job image with `intakt:job:build-image`, from its devcontainer, its Dockerfile or `composer.json`, and checking that it has the project's PHP and extensions, and with `--kind=review` the image of a review job, which a project names in its `review_job` section; with `INTAKT_CONTAINER_ENGINE` set the `claude_code` reviews run in that image (see [Job images](#job-images))
-- Taking tasks from GitHub issues: the code that chooses the next task feeds the build lane, which starts the build of each task it claims ([Running a build](#running-a-build)). `intakt:queue:show` ([Showing the queue of tasks](#showing-the-queue-of-tasks)) and `intakt:umbrellas:close` ([Closing finished umbrellas](#closing-finished-umbrellas)) read it too.
+- Taking tasks from GitHub issues: the code that chooses the next task feeds the build lane, which starts the build of each new task it claims (reworks come later; [Running a build](#running-a-build)). `intakt:queue:show` ([Showing the queue of tasks](#showing-the-queue-of-tasks)) and `intakt:umbrellas:close` ([Closing finished umbrellas](#closing-finished-umbrellas)) read it too.
 
   It considers an open issue with the project's eligibility label (`intakt`, unless the project's `watch` section names another `eligibility_label`), applied by an account with write access, and passes over one that also has the `idea` label. Before it picks a task it asks GitHub again whether the issue's author and its last editor still have write access, and it passes over a task when either has lost it.
 
@@ -2533,7 +2533,7 @@ The same number is how many build slots the build lane has. `php bin/console int
 
 A queue worker (`messenger:consume async`) gives each free slot to an urgent task first, otherwise to the next task the work source picks for the project furthest behind its share, with the same write-access check before the pick; two tasks that rework one pull request count as one branch, and no two slots take the same branch ([The build lane](../architecture/lanes.md#build-slots)).
 
-Once a slot takes a task, a queue worker builds it with the same steps as `intakt:build:task`: from the project's `https://github.com/<owner>/<name>` (its `watch.github` entry), in its `review_job` image, on the pull request's branch for a rework and on `intakt/issue-<number>` otherwise, cloned into a new folder under `var/builds` that is removed once the build ends.
+Once a slot takes a task, a queue worker builds it with the same steps as `intakt:build:task`: from the project's `https://github.com/<owner>/<name>` (its `watch.github` entry), in its `review_job` image, on `intakt/issue-<number>`, cloned into a new folder under `var/builds` that is removed once the build ends. A task that reworks an open pull request takes its slot but gets no build yet.
 
 A project without a `github` entry or a `review_job` image gets no build; the message goes to the failed queue with the reason ([details](../architecture/build-task.md#started-by-the-build-lane)). The slot stays taken after the build for now.
 
@@ -2541,11 +2541,11 @@ While a pause or a drain is in effect, a queue worker gives no free slot a task,
 
 When a task's build cannot start for a reason of its own, `php bin/console intakt:lanes:release <project> <task> <reason>` gives its slot back: a queue worker parks the task, keeps the reason with it, and lets the slot take the next task of the order; a parked task is not picked again for now. The command refuses a project that is not configured, an empty reason and a task that holds no slot.
 
-A queue worker that is killed loses nothing: the slots and tasks are read again from the database, so the message it was handling finishes the job when it is handed out again: 90 minutes after the killed worker took it, the message becomes eligible for redelivery (the queue's redelivery wait, `redeliver_timeout`).
+A queue worker that is killed loses no queued build: the slots and tasks are read again from the database, so the message it was handling finishes the job when it is handed out again: 90 minutes after the killed worker took it, the message becomes eligible for redelivery (the queue's redelivery wait, `redeliver_timeout`).
 
 A build can run longer than that wait, so a copy of its message may be handed out while it runs. That copy finds the build's lock held and comes back ten minutes later, and a copy handed out after the build ended builds nothing. Only a build whose worker died runs again, once ([The build lane](../architecture/lanes.md)).
 
-Before it starts, and again right before the build, the queue worker checks that the slot still holds this claim and that the task still carries its label. If not, nothing is built, and a task that lost its label gives its slot back. A slot whose build was never queued (a worker stopped between the claim and the send) stays taken until freeing slots is built.
+Before it starts, and again right before the build, the queue worker checks that the slot still holds this claim, that the task still carries its label, and that its author and last editor still have write access. If not, nothing is built, and the slot stays taken for now. A slot whose build was never queued (a worker stopped between the claim and the send) stays taken until freeing slots is built.
 
 A running queue worker then picks it up ([Release and recovery](../architecture/lanes.md#release-and-recovery)).
 
@@ -2624,7 +2624,7 @@ An accepted bundle loses its attribution: from each new commit (main's own commi
 
 ## Pushing an accepted build
 
-Intakt pushes an accepted build's branch itself: [`intakt:build:task`](#building-one-task) does it as its push step and opens the pull request in the step after it; the build lane calls it for each task that takes a build slot.
+Intakt pushes an accepted build's branch itself: [`intakt:build:task`](#building-one-task) does it as its push step and opens the pull request in the step after it; the build lane calls it for each new task that takes a build slot.
 
 The push signs every new commit with Intakt's own SSH key (the file `/app/var/data/keys/signing_key`, on the volume you mount at `/app/var/data`, which `ssh-keygen` from OpenSSH reads; a build never sees it; it must be an ed25519 key, any other type stops the push) and checks that every commit of the branch carries a signature of that key alone, so a commit signed by another key, or not signed, stops the push.
 

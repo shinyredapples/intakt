@@ -198,7 +198,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   Otherwise it names the running changes, one per project and change however many reviewers run on it (compared as exact strings, so `1` and `01` are two changes; a round from before the ledger named its change is one place of its own, named "round <id> of <project>" as on its board card), as the Code reviewers' (only reviewers are lanes until T56): "The Code reviewers are reviewing change 3 of sample."
 
-  Two changes are joined by "and", and past two it names the first two in the order of `activeRounds()` and the rest counted ("change 1 of sample, change 2 of sample and 4 more changes"); with no open round it says "A build is running." or "N builds are running." while that many build tasks are in flight (a build has no lane yet, so it is counted, never named; #2732), and "Nothing is running." otherwise.
+  Two changes are joined by "and", and past two it names the first two in the order of `activeRounds()` and the rest counted ("change 1 of sample, change 2 of sample and 4 more changes"); with no open round it says "A build is running." or "N builds are running." while that many build tasks are in flight (counted, never named; #2732), and "Nothing is running." otherwise.
 
   A project or change name wider than 32 display columns (`mb_strimwidth`, so a wide character such as CJK counts as two) is cut to fit 31 columns and an ellipsis; lanes and cards show it whole.
 
