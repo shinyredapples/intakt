@@ -785,25 +785,6 @@ final class ProbeRunTest extends TestCase
         return new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Probe.php', $probe), ProbeBudget::forOneReview()));
     }
 
-    // Retried for a moment, because the kernel ends a PID namespace's processes shortly after its first one.
-    /**
-     * @return list<string>
-     */
-    private function processesNamed(string $token): array
-    {
-        for ($attempt = 0; $attempt < 30; ++$attempt) {
-            $found = array_values(array_filter((array) glob('/proc/[0-9]*/cmdline'), static fn (string $file): bool => str_contains((string) @file_get_contents($file), $token)));
-
-            if ([] === $found) {
-                return [];
-            }
-
-            usleep(100_000);
-        }
-
-        return $found;
-    }
-
     private function gitMetadata(): string
     {
         $git = $this->repository->path.'/.git';
@@ -814,5 +795,27 @@ final class ProbeRunTest extends TestCase
     private function at(string $commit): BootAt
     {
         return new BootAt('alpha', new ChangeSource($this->repository->path, 'main'), new CommitId($commit), 'intakt-boot');
+    }
+
+    // Retried for a moment, because the kernel ends a PID namespace's processes shortly after its first one.
+    /**
+     * @return list<string>
+     */
+    private function processesNamed(string $token): array
+    {
+        $found = [];
+
+        for ($attempt = 0; $attempt < 30; ++$attempt) {
+            $files = glob('/proc/[0-9]*/cmdline');
+            $found = false === $files ? [] : array_values(array_filter($files, static fn (string $file): bool => str_contains((string) @file_get_contents($file), $token)));
+
+            if ([] === $found) {
+                return [];
+            }
+
+            usleep(100_000);
+        }
+
+        return $found;
     }
 }

@@ -139,6 +139,18 @@ final readonly class ProbeRun
         return array_values(array_unique(array_map(static fn (string $folder): string => (string) realpath($folder), $folders)));
     }
 
+    // Before the install, so a linked folder is a broken path whatever the lock and costs no install, and again after it, because the install runs the commit's Composer plugins, which can replace a folder with a link.
+    private function linkedFolderIn(ProbeSandbox $sandbox): ?ProbeOutcome
+    {
+        foreach ([dirname(self::HARNESS[0]), ProbeFile::FOLDER] as $folder) {
+            if (!$this->snapshots->hasPlainFolder($sandbox->snapshot, $folder)) {
+                return ProbeOutcome::pathBroken(sprintf('The commit has a %s that is not a plain folder, so the probe cannot be placed in it.', $folder));
+            }
+        }
+
+        return null;
+    }
+
     // A composer that cannot run is the step's fault whatever the lock; a failed install is told apart by whose lock it used.
     private function installFailureIn(ProbeSandbox $sandbox, ProbeState $lockFailure): ?ProbeOutcome
     {
@@ -155,18 +167,6 @@ final readonly class ProbeRun
     private function lockFailed(ProbeState $lockFailure, string $reason): ProbeOutcome
     {
         return ProbeState::MainLockFailed === $lockFailure ? ProbeOutcome::mainLockFailed($reason) : ProbeOutcome::headLockFailed($reason);
-    }
-
-    // Before the install, so a linked folder is a broken path whatever the lock and costs no install, and again after it, because the install runs the commit's Composer plugins, which can replace a folder with a link.
-    private function linkedFolderIn(ProbeSandbox $sandbox): ?ProbeOutcome
-    {
-        foreach ([dirname(self::HARNESS[0]), ProbeFile::FOLDER] as $folder) {
-            if (!$this->snapshots->hasPlainFolder($sandbox->snapshot, $folder)) {
-                return ProbeOutcome::pathBroken(sprintf('The commit has a %s that is not a plain folder, so the probe cannot be placed in it.', $folder));
-            }
-        }
-
-        return null;
     }
 
     /**
