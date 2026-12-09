@@ -153,7 +153,13 @@ final readonly class GitHubWorkSource implements WorkSource
 
         try {
             return $this->steering->isStillSteered($project, $issue);
-        } catch (ItemNotAsPlanned|ForgeReadFailed|ForgeRateLimited|TrustNotChecked $failure) {
+        } catch (ItemNotAsPlanned $changed) {
+            // Forgotten as the pick does, because the stored vouching would otherwise answer every retry with the same planned item.
+            $this->logger->warning('Task #{number} of project {project} is not the item it was planned with, so its queued build waits and the next listing reads it again: {reason}', ['number' => $number, 'project' => $project, 'reason' => $changed->getMessage(), 'exception' => $changed]);
+            $this->forgetVouching($project, $number);
+
+            return null;
+        } catch (ForgeReadFailed|ForgeRateLimited|TrustNotChecked $failure) {
             $this->logger->warning('The write-access check of task #{number} of project {project} failed, so its queued build waits: {reason}', ['number' => $number, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
             return null;
@@ -323,17 +329,23 @@ final readonly class GitHubWorkSource implements WorkSource
         }
     }
 
-    // Nothing is picked even once the item is forgotten, because a task behind it would be picked out of order; a refused forget is only logged, because the tick is fail-closed either way.
+    // Nothing is picked even once the item is forgotten, because a task behind it would be picked out of order.
     private function readAgainOnTheNextListing(string $project, QueuedIssue $issue, ItemNotAsPlanned $changed): WorkPick
     {
         $this->logger->warning('Task #{number} of project {project} is not the item it was planned with, so nothing is picked and the next listing reads it again: {reason}', ['number' => $issue->number(), 'project' => $project, 'reason' => $changed->getMessage(), 'exception' => $changed]);
-        try {
-            $this->store->forgetVouchingOf($project, $issue->number());
-        } catch (ProjectHeldByAnotherWriter $held) {
-            $this->logger->warning('Task #{number} of project {project} could not be forgotten, so the next listing may plan it as before: {reason}', ['number' => $issue->number(), 'project' => $project, 'reason' => $held->getMessage(), 'exception' => $held]);
-        }
+        $this->forgetVouching($project, $issue->number());
 
         return WorkPick::nothing(NothingPicked::TrustNotChecked);
+    }
+
+    // A refused forget is only logged, because both callers wait either way.
+    private function forgetVouching(string $project, int $number): void
+    {
+        try {
+            $this->store->forgetVouchingOf($project, $number);
+        } catch (ProjectHeldByAnotherWriter $held) {
+            $this->logger->warning('Task #{number} of project {project} could not be forgotten, so the next listing may plan it as before: {reason}', ['number' => $number, 'project' => $project, 'reason' => $held->getMessage(), 'exception' => $held]);
+        }
     }
 
     // Null when the task failed for good, so the next one is tried; a refused read ends the tick, because a failure may be stored that it did not see. The pull requests were read before the failures, so a failure recorded during that forge read is still seen.

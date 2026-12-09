@@ -214,6 +214,19 @@ final class GitHubWorkSourceTest extends KernelTestCase
         self::assertFalse($source->stillLists('alpha', 5));
     }
 
+    public function testALabelANonWriterPutBackWhileTheBuildWaitedIsReadAgainByTheNextListing(): void
+    {
+        $this->reads->lists([Issues::task(5)]);
+        $source = $this->source();
+        self::assertTrue($source->stillLists('alpha', 5));
+        $this->appliersOf = [5 => ['intakt' => 'triager']];
+        $this->reads->listsUnchanged();
+        self::assertNull($source->stillLists('alpha', 5));
+        $this->reads->lists([Issues::task(5)]);
+
+        self::assertFalse($source->stillLists('alpha', 5));
+    }
+
     public function testTheTaskThatSortsFirstIsPickedAndIsAReworkWhenATrustedPullRequestClosesIt(): void
     {
         $this->reads->lists([Issues::task(7), Issues::task(8), Issues::pullRequest(12, 'Closes #8')]);
