@@ -2,11 +2,17 @@
 
 declare(strict_types=1);
 
-final class Reading {}
+final class Reading
+{
+}
 
-final class Metrics {}
+final class Metrics
+{
+}
 
-final class Down {}
+final class Down
+{
+}
 
 /**
  * @template-covariant T of Reading|Metrics = never

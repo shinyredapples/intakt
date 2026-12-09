@@ -7,7 +7,7 @@ Versions: `phpstan/phpstan` 2.4.0 fails; 2.3.7 (Intakt's lock) passes; PHP 8.5.
 `Check.php` is the smallest shape: a class template `T of Reading|Metrics`, a constructor parameter typed `T|Down`, and a static factory with its own `S of Reading|Metrics` that returns `self<S>` from `new self($source)`. Level max reports
 
 ```
-Check.php:32:Method Check::passed() should return Check<S of Metrics|Reading> but returns Check<Metrics|Reading>. [identifier=return.type]
+Check.php:38:Method Check::passed() should return Check<S of Metrics|Reading> but returns Check<Metrics|Reading>. [identifier=return.type]
 ```
 
 The same file with a single-class bound (`T of Reading`, `S of Reading`) passes on 2.4.0, and so does a class bound that differs from the method's (`T of Reading|Metrics|Down` with a constructor parameter typed `T`).
