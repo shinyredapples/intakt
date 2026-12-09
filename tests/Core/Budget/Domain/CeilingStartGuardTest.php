@@ -308,7 +308,7 @@ final class CeilingStartGuardTest extends TestCase
             }
         };
         $this->clock->sleep(CeilingStartGuard::PARALLEL_TRUSTED_FOR_SECONDS);
-        $decision = (new CeilingStartGuard($this->readings, $clock, ['five-hour' => 90.0, 'weekly' => 90.0]))->decide($this->account(), 1);
+        $decision = new CeilingStartGuard($this->readings, $clock, ['five-hour' => 90.0, 'weekly' => 90.0])->decide($this->account(), 1);
 
         self::assertSame([StartDecision::Start, 1], [$decision, $clock->reads]);
     }
@@ -345,7 +345,7 @@ final class CeilingStartGuardTest extends TestCase
             }
         };
 
-        $room = (new CeilingStartGuard($this->readings, $moving, ['five-hour' => 90.0, 'weekly' => 90.0]))->roomOf($this->account());
+        $room = new CeilingStartGuard($this->readings, $moving, ['five-hour' => 90.0, 'weekly' => 90.0])->roomOf($this->account());
 
         self::assertSame([UsageWindow::FiveHour, true, 1], [$room->atCeiling, $room->trusted, $moving->reads]);
     }
