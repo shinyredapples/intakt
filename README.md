@@ -58,25 +58,27 @@ Building Intakt led to 11 pull requests of its own, fixing 12 bugs, merged upstr
   The octopus conducts: Tech lead, Developer, Code reviewer, Judge, Security engineer, Designer, AI engineer, Maintainer and Technical writer, in that order.
 </p>
 
+What each one does for you, and which ones work today: [meet the team](https://shinyredapples.github.io/intakt/team.html).
+
 ## Status
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/roadmap-dark.svg" width="420" height="245">
-    <img src="docs/assets/roadmap-light.svg" alt="Intakt roadmap: started 24 Oct by a custom build loop; done: M0 Unblock, M1 Review core, M2 Panel and rounds, M3 Agents and memory, M4 Live dashboard, M5 Demo (the hackathon release, 22 Nov); we are here, with the octopus: M6 Reviewer for the loop (reviews the build loop's changes); next: M7 Builder half (Intakt builds as well as reviews), M8 Switch (Intakt builds itself)" width="420" height="245" loading="lazy">
+    <img src="docs/assets/roadmap-light.svg" alt="Intakt roadmap: started 24 Oct by a custom build loop; done: M0 Unblock, M1 Review core, M2 Panel and rounds, M3 Agents and memory, M4 Live dashboard, M5 Demo (the first release, 22 Nov), M6 Reviewer for the loop (reviews the build loop's changes, 9 Dec); we are here, with the octopus: M7 Builder half (Intakt builds as well as reviews); next: M8 Switch (Intakt builds itself)" width="420" height="245" loading="lazy">
   </picture>
 </p>
 
-**Works today:** the review loop. A panel of reviewers from different AI labs reviews a branch, a judge makes one list to fix, and the dashboard shows each round live.
+**Works today:** the review loop. A panel of reviewers from different AI labs reviews a branch, a judge makes one list to fix, and the dashboard shows each round live. Since 2026-12-09 Intakt is the whole review panel of the build loop that develops it (M6 Reviewer for the loop).
 
-**Next:** Intakt's review replacing one of the reviewers in the loop that builds it, then Intakt building tasks as well as reviewing them ([the plan](docs/plan.md)).
+**Next:** Intakt building tasks as well as reviewing them (M7 Builder half), then building itself (M8 Switch) ([the plan](docs/plan.md)).
 
 ## Documentation
 
 - [Intakt in plain words](docs/guide/README.md): friendly guides with diagrams, from the big picture to troubleshooting.
 - [User guide](docs/user/README.md): a developer's day with Intakt in nine short chapters; the [complete reference](docs/reference/user-manual.md) for owners and [technical pages](docs/architecture/README.md) for how it works and how it is built; [design](docs/design/README.md): what Intakt does and why.
 - [Showcase](docs/showcase/README.md), [journey](docs/journey.md) and [highlights](https://shinyredapples.github.io/intakt/highlights/) (built from [`docs/highlights.d/`](docs/highlights.d/)): this repository built by an AI loop, in figures.
-- Started for the Symfony AI & MCP Hackathon (November 2026): [what was planned, built and comes next](docs/hackathon.md); [video](docs/video.md), [spec](docs/spec.md), [plan](docs/plan.md).
+- [The plan](docs/plan.md): the milestones and their tasks. History: [how Intakt started](docs/hackathon.md), [video](docs/video.md), [spec](docs/spec.md).
 - [Contributing](CONTRIBUTING.md) (and [how your issue or pull request is handled](CONTRIBUTING.md#how-your-issue-or-pull-request-is-handled)), [AGENTS.md](AGENTS.md), [why the AI can't wreck your project](docs/guide/why-the-ai-cant-wreck-your-project.md) and [releases](https://github.com/shinyredapples/intakt/releases) ([how a release is cut](docs/releasing.md)).
 
 ## License

@@ -4,32 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Intakt: AI code review by a panel from different AI labs</title>
-<meta name="description" content="AI code review by a panel from different AI labs. Every finding must quote the code it is about, and a judge makes one list to fix. MIT licensed, built on Symfony AI and the MCP Bundle.">
+<meta name="description" content="AI code review by a panel from different AI labs. Every finding must quote the code it is about, and a judge makes one list to fix. Run it from the dashboard or from your coding agent.">
 <link rel="icon" href="assets/favicon-32.png">
 <script>(function(){var t;try{t=localStorage.getItem('intakt-theme')}catch(e){}document.documentElement.dataset.theme=(t==='light'||t==='dark')?t:(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')})()</script>
 <link rel="stylesheet" href="assets/site.css">
 <style>
-/* The stage: the conductor in the spotlight, then the cast steps forward one by one, each holding a real piece of the demo review. Shared tokens, fonts and the moon toggle live in assets/site.css. */
-:root, [data-theme="light"] { --stage: #DDF3EA; --stage-floor: #C4EFE2; --stage-ink: #0A2B23; --stage-soft: #2E5249; --stage-line: rgba(10, 43, 35, .35); --stage-hover: rgba(10, 43, 35, .07); --spot: #DDF3EA; }
-[data-theme="dark"] { --stage: #0E2B24; --stage-floor: #1D3B34; --stage-ink: #E6ECEA; --stage-soft: #9FD9C6; --stage-line: rgba(255, 255, 255, .35); --stage-hover: rgba(255, 255, 255, .1); --spot: #1D3B34; }
-.wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
-h1, h2, h3 { font-family: var(--f-head); margin: 0; }
-h2 { font-size: clamp(30px, 6vw, 48px); line-height: 1.08; font-weight: 600; letter-spacing: -.015em; }
-h3 { font-size: 23px; line-height: 1.2; font-weight: 600; }
-p { margin: 0; }
+/* The stage: the conductor in the spotlight, then the cast steps forward one by one, each holding a real piece of the demo review. Shared tokens, fonts, the top bar, buttons, the footer and the moon toggle live in assets/site.css. */
 
 /* Stage */
-.bar, .stage { background: var(--stage); color: var(--stage-ink); }
 .stage { position: relative; overflow: hidden; padding-bottom: 150px; }
-.bar .top { display: flex; align-items: center; gap: 12px; padding: 14px 0; }
-.bar .top .logo { display: flex; }
-.bar .top .logo img { height: 34px; width: auto; }
-.bar nav { margin-left: auto; display: flex; gap: 4px; align-items: center; }
-.bar nav a { color: var(--stage-ink); text-decoration: none; font-weight: 600; padding: 10px; border-radius: var(--r-btn); }
-.bar nav a:hover { background: var(--stage-hover); }
-.bar nav .opt { display: none; }
-.bar .theme { background: transparent; border-color: var(--stage-line); color: var(--stage-ink); }
-[data-theme="dark"] :is(.bar, .stage) :focus-visible { outline-color: var(--amber); }
 .show { text-align: center; padding-top: 6px; position: relative; }
 .show .octo { width: min(66vw, 300px); margin: 0 auto; position: relative; }
 .show .octo::before { content: ""; position: absolute; left: 50%; bottom: 2%; width: 118%; aspect-ratio: 4 / 1; translate: -50% 0; background: var(--stage-floor); border-radius: 50%; }
@@ -38,10 +21,6 @@ p { margin: 0; }
 .show .pitch { font-size: clamp(20px, 4.4vw, 26px); line-height: 1.35; margin: 18px auto 0; max-width: 36ch; }
 .show .lede { color: var(--stage-soft); font-size: 19px; margin: 14px auto 0; max-width: 34ch; }
 .show .acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 26px; }
-.btn { display: inline-flex; align-items: center; min-height: 50px; padding: 0 22px; border-radius: var(--r-round); font-weight: 700; text-decoration: none; }
-.btn.amber { background: var(--amber); color: #0A2B23; }
-.btn.ghost { border: 1.5px solid var(--stage-line); color: var(--stage-ink); }
-.btn:hover { filter: brightness(1.06); }
 
 /* Video, overlapping the stage edge */
 .film { margin: -118px auto 0; position: relative; max-width: 900px; }
@@ -94,27 +73,18 @@ pre.cmd { margin: 0; background: #0A2B23; color: #E6ECEA; border-radius: var(--r
 .start .then { font-size: 18px; max-width: 46ch; }
 .start .then code { font-size: 15px; background: var(--tint); padding: 1px 6px; border-radius: var(--r-chip); }
 .start .more { color: var(--muted); margin-top: 12px; }
-.built .count { margin-top: 20px; max-width: 48ch; }
 
-/* Built on */
+/* Open source */
 .built { display: grid; gap: 26px; margin-top: 28px; }
-.pieces { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; margin: 0; }
-.pieces li { padding: 10px 14px; border-radius: var(--r-round); background: var(--tint); font-weight: 600; }
-.pieces li span { font-weight: 400; color: var(--muted); }
+.built .count { max-width: 48ch; font-size: 19px; }
+.more-team { margin-top: 10px; color: var(--muted); }
 .links { list-style: none; padding: 0; margin: 0; display: grid; border-top: 1px solid var(--hairline); }
 .links a { display: flex; justify-content: space-between; align-items: center; min-height: 56px; border-bottom: 1px solid var(--hairline); font-family: var(--f-head); font-size: 21px; font-weight: 500; text-decoration: none; color: var(--ink); padding: 0 4px; }
 .links a span { font: 15px var(--f-body); color: var(--muted); text-align: right; }
 .links a:hover { color: var(--link); }
 
-footer { margin-top: 90px; background: var(--stage); color: var(--stage-soft); padding: 30px 0 40px; font-size: 15px; }
-footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; }
-footer a { color: var(--stage-ink); }
-footer :focus-visible { outline-color: var(--stage-ink); }
-[data-theme="dark"] footer :focus-visible { outline-color: var(--amber); }
 
 @media (min-width: 760px) {
-  .wrap { padding: 0 32px; }
-  .bar nav .opt { display: inline-flex; }
   .stage { padding-bottom: 210px; }
   .film { margin-top: -170px; }
   .role { grid-template-columns: 300px 1fr; column-gap: 48px; align-items: center; }
@@ -140,7 +110,7 @@ footer :focus-visible { outline-color: var(--stage-ink); }
     <header class="top">
       <a class="logo" href="./"><img class="lt" src="assets/intakt-lockup-small.svg" alt="Intakt" width="120" height="34"><img class="dk" src="assets/intakt-lockup-small-dark.svg" alt="Intakt" width="120" height="34"></a>
       <nav aria-label="Site">
-        <a class="opt" href="highlights/">Highlights</a>
+        <a class="opt" href="team.html">Team</a>
         <a class="opt" href="journey/">Journey</a>
         <a href="https://github.com/shinyredapples/intakt">GitHub</a>
         <button class="theme" type="button" data-theme-toggle aria-label="Dark mode" aria-pressed="false">
@@ -184,6 +154,7 @@ footer :focus-visible { outline-color: var(--stage-ink); }
   <section class="act" aria-labelledby="how-h">
     <div class="wrap">
       <h2 id="how-h">Meet the panel</h2>
+      <p class="more-team">The panel is part of a larger team. <a href="team.html">Meet the whole team</a></p>
       <ol class="cast">
         <li class="role">
           <div class="spot">
@@ -262,23 +233,14 @@ docker compose up -d --wait</code></pre>
     </div>
   </section>
 
-  <section class="act" aria-labelledby="built-h">
+  <section class="act" aria-labelledby="open-h">
     <div class="wrap">
-      <h2 id="built-h">Built on Symfony AI and the MCP Bundle</h2>
+      <h2 id="open-h">Open source</h2>
       <div class="built">
-        <div>
-          <ul class="pieces">
-            <li>Platform <span>every model call</span></li>
-            <li>Agent <span>the reviewers</span></li>
-            <li>Store <span>project memory</span></li>
-            <li>AI Bundle <span>providers</span></li>
-            <li>MCP Bundle <span>your agent's tools</span></li>
-          </ul>
-          <p class="count">Building Intakt led to <a href="https://github.com/shinyredapples/intakt#found-and-fixed-upstream">11 pull requests of its own, fixing 12 bugs, merged upstream</a> in Symfony, Symfony AI and Doctrine.</p>
-        </div>
+        <p class="count">Intakt is MIT licensed. Building it led to <a href="https://github.com/shinyredapples/intakt#found-and-fixed-upstream">11 pull requests of its own, fixing 12 bugs, merged upstream</a> in the projects it uses.</p>
         <ul class="links">
           <li><a href="https://github.com/shinyredapples/intakt">GitHub <span>the code, MIT</span></a></li>
-          <li><a href="highlights/">Highlights <span>every Symfony feature used</span></a></li>
+          <li><a href="team.html">Meet the team <span>every role, and what works today</span></a></li>
           <li><a href="journey/">Journey <span>how it was built</span></a></li>
           <li><a href="https://github.com/shinyredapples/intakt/blob/main/upstream/README.md">Upstream reports <span>bugs found and filed</span></a></li>
           <li><a href="https://github.com/shinyredapples/intakt/blob/main/docs/guide/README.md">Docs <span>guides in plain words</span></a></li>
@@ -292,7 +254,7 @@ docker compose up -d --wait</code></pre>
   <div class="wrap">
     <img src="assets/intakt-small.svg" alt="" width="32" height="32">
     <span><a href="https://github.com/shinyredapples/intakt/blob/main/LICENSE">MIT license</a>.</span>
-    <a href="https://github.com/shinyredapples/intakt/blob/main/docs/hackathon.md">Built for the Symfony AI &amp; MCP Hackathon</a>
+    <a href="team.html">Meet the team</a>
   </div>
 </footer>
 <script src="assets/theme.js"></script>

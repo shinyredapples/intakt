@@ -79,8 +79,8 @@ $files = [
     'journey/index.md' => (string) preg_replace(MermaidTimeline::BLOCK, '![Timeline](timeline.svg)', str_replace('](journey/', '](', $journey)),
 ];
 
-// The front page and its assets have no front matter, so Jekyll copies them unchanged and runs no Liquid on them.
-$sources = [$root.'/docs/pages/index.html'];
+// The front page, the other pages beside it and their assets have no front matter, so Jekyll copies them unchanged and runs no Liquid on them.
+$sources = array_values(array_unique([$root.'/docs/pages/index.html', ...(glob($root.'/docs/pages/*.html') ?: [])]));
 
 if (is_dir($root.'/docs/pages/assets')) {
     // Walks every subfolder of assets/, so each file keeps its relative path under the site's assets/.
