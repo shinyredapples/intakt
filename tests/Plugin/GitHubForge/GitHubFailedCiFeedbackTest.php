@@ -182,6 +182,37 @@ final class GitHubFailedCiFeedbackTest extends TestCase
         self::assertSame([1, null], [$feedback->failedJobs, $feedback->excerpt]);
     }
 
+    public function testARunThatNamesThisAndAnotherPullRequestOnAnotherBaseWithholdsTheLog(): void
+    {
+        $this->headWith(self::CLEAN);
+
+        $feedback = $this->feedbackWith([['id' => 10, 'workflow_id' => 1, 'event' => 'pull_request', 'head_sha' => $this->head, 'status' => 'completed', 'conclusion' => 'failure', 'pull_requests' => [['number' => 7, 'base' => ['sha' => $this->main]], ['number' => 83, 'base' => ['sha' => str_repeat('b', 40)]]]]]);
+
+        self::assertSame([1, null], [$feedback->failedJobs, $feedback->excerpt]);
+    }
+
+    public function testARunThatNamesThisAndAnotherPullRequestOnTheSameBaseGetsTheExcerpt(): void
+    {
+        $this->headWith(self::CLEAN);
+
+        $feedback = $this->feedbackWith([['id' => 10, 'workflow_id' => 1, 'event' => 'pull_request', 'head_sha' => $this->head, 'status' => 'completed', 'conclusion' => 'failure', 'pull_requests' => [['number' => 7, 'base' => ['sha' => $this->main]], ['number' => 83, 'base' => ['sha' => $this->main]]]]]);
+
+        self::assertNotNull($feedback->excerpt);
+    }
+
+    public function testANewerPassedRunOfAnotherPullRequestOfTheSameHeadLeavesThisPullRequestsFailure(): void
+    {
+        $this->headWith(self::CLEAN);
+        $run = ['workflow_id' => 1, 'event' => 'pull_request', 'head_sha' => $this->head, 'status' => 'completed'];
+
+        $feedback = $this->feedbackWith([
+            $run + ['id' => 10, 'conclusion' => 'failure', 'pull_requests' => [['number' => 7, 'base' => ['sha' => $this->main]]]],
+            $run + ['id' => 11, 'conclusion' => 'success', 'pull_requests' => [['number' => 83, 'base' => ['sha' => $this->main]]]],
+        ]);
+
+        self::assertSame(1, $feedback->failedJobs);
+    }
+
     public function testARunOfThisPullRequestIsClearedAgainstTheBaseItRanOn(): void
     {
         $risky = $this->repository->commitFile('.github/workflows/ci.yml', self::SELF_HOSTED);
@@ -221,6 +252,25 @@ final class GitHubFailedCiFeedbackTest extends TestCase
         $this->log = str_repeat("x\n", GitHubFailedJobs::LOG_BYTES);
 
         self::assertSame(GitHubFailedJobs::LOG_BYTES, strlen($this->jobs()->logOf('alpha', new FailedJob(100, 'check', null, RunRevision::pushed()))));
+    }
+
+    public function testACredentialThatTheLogLimitCutsLeavesNoFragmentInTheExcerpt(): void
+    {
+        $this->headWith(self::CLEAN);
+        // Built at run time, so the repository holds no credential-shaped text.
+        $line = self::STEP_LINE.'error: the install used npm_'.str_repeat('aB3dE', 7).'x';
+        // The limit falls eleven bytes into the credential, a fragment no redaction pattern recognises.
+        $this->log = str_repeat("x\n", intdiv(GitHubFailedJobs::LOG_BYTES - strlen($line) + 25, 2)).$line."\n";
+
+        self::assertStringNotContainsString('npm_', (string) $this->feedback()->excerpt);
+    }
+
+    public function testALogCutAtTheLimitEndsAtItsLastWholeLine(): void
+    {
+        $this->headWith(self::CLEAN);
+        $this->log = str_repeat("x\n", intdiv(GitHubFailedJobs::LOG_BYTES, 2) - 1).'yz'.str_repeat('w', 10)."\n";
+
+        self::assertSame("x\n", substr($this->jobs()->logOf('alpha', new FailedJob(100, 'check', null, RunRevision::pushed())), -2));
     }
 
     protected function setUp(): void

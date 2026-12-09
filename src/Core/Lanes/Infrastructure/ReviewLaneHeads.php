@@ -38,8 +38,8 @@ final readonly class ReviewLaneHeads
     // Every pending, finished or red look raises run_seen_look, so a look that found a run since the entry was read always changes it.
     private const string NO_RUN_SEEN_SINCE = 'run_seen_look = ?';
     private const string COLUMNS = 'id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look';
-    // Red is the same entry, not handed over, whose latest mark a look set without a finished moment, because a newer look that found the head green sets that moment and an older red look can no longer take it away.
-    private const string STILL_RED = 'id = ? AND handed_over_at IS NULL AND ci_finished_at IS NULL AND ci_mark_look IS NOT NULL';
+    // Red is the same entry, not handed over, whose latest mark a look set without a finished moment, because a newer look that found the head green sets that moment and an older red look can no longer take it away; and no newer look found a run since that mark, because a pending rerun may still turn the head green.
+    private const string STILL_RED = 'id = ? AND handed_over_at IS NULL AND ci_finished_at IS NULL AND ci_mark_look IS NOT NULL AND run_seen_look = ci_mark_look';
 
     public function __construct(
         private EntityManagerInterface $manager,

@@ -69,7 +69,7 @@ final readonly class GitHubFailedJobs
                 if (strlen($log) >= self::LOG_BYTES) {
                     $response->cancel();
 
-                    return substr($log, 0, self::LOG_BYTES);
+                    return $this->wholeLinesOf(substr($log, 0, self::LOG_BYTES));
                 }
             }
         } catch (ExceptionInterface $failure) {
@@ -77,6 +77,14 @@ final readonly class GitHubFailedJobs
         }
 
         return $log;
+    }
+
+    // The line the limit cut through is dropped, because a credential cut in two leaves a fragment neither redaction nor the secret scan recognises.
+    private function wholeLinesOf(string $cut): string
+    {
+        $ends = array_filter([strrpos($cut, "\n"), strrpos($cut, "\r")], static fn (int|false $end): bool => false !== $end);
+
+        return [] === $ends ? '' : substr($cut, 0, max($ends) + 1);
     }
 
     /**
@@ -152,14 +160,28 @@ final readonly class GitHubFailedJobs
                 continue;
             }
 
-            // Per workflow and event, as the review lane folds them, so a passed rerun replaces the failure it reran.
-            $key = $this->positive($run, 'workflow_id').' '.$this->text($run, 'event');
+            // Per workflow, event and the pull requests the run names, so a passed rerun replaces the failure it reran, and a passed run of another pull request of the same head does not.
+            $key = json_encode([$this->positive($run, 'workflow_id'), $this->text($run, 'event'), $this->pullNumbersOf($run)], JSON_THROW_ON_ERROR);
             if (!isset($newest[$key]) || $this->positive($run, 'id') > $this->positive($newest[$key], 'id')) {
                 $newest[$key] = $run;
             }
         }
 
         return array_values($newest);
+    }
+
+    /**
+     * @param array<mixed> $run
+     *
+     * @return list<mixed>
+     */
+    private function pullNumbersOf(array $run): array
+    {
+        $pulls = is_array($run['pull_requests'] ?? null) ? $run['pull_requests'] : [];
+        $numbers = array_map(static fn (mixed $pull): mixed => is_array($pull) ? ($pull['number'] ?? null) : null, array_values($pulls));
+        sort($numbers);
+
+        return $numbers;
     }
 
     /**

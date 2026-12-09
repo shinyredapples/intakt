@@ -1875,7 +1875,7 @@ A Developer's instructions name the task, your decisions on it and, for a rework
 
 A rework for red CI gets the excerpt only when the workflow scan finds every job of the change's, main's and the merged workflows on a GitHub-hosted runner with a read-only token and no secrets, also scanned against the base each failed pull request run used. The excerpt holds the lines of each job's first failed step.
 
-It is redacted, a line that still holds a credential-shaped string is dropped, and it is cut to 30 lines of 300 characters per job (at most 3 jobs) and 8000 characters. Otherwise, or when the scan or a log cannot be read, a failed run belongs to another pull request, or a log names a private key, it gets one line with the number of failed jobs and no job names.
+It is redacted, a line that still holds a credential-shaped string is dropped, and it is cut to 30 lines of 300 characters per job (at most 3 jobs) and 8000 characters. Otherwise, or when the scan or a log cannot be read, a failed run belongs to another pull request or to several pull requests on different bases, or a log names a private key, it gets one line with the number of failed jobs and no job names.
 
 ## What a reviewer can read
 

@@ -7,7 +7,7 @@ namespace Intakt\Plugin\GitHubForge\Infrastructure;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\GitHubForge\Domain\RunRevision;
 
-// Only a push of the head or a pull request run that names the reworked pull request and its base commit has a revision, because another pull request of the same head runs its workflows merged into a base the scan never read.
+// Only a push of the head, or a pull request run that names the reworked pull request and whose every named pull request has that same base commit, has a revision, because a run of another pull request of the same head, or one GitHub lists for several bases, runs its workflows merged into a base the scan may never have read.
 final readonly class GitHubRunRevisions
 {
     private const string COMMIT = '/^[0-9a-f]{40}$/i';
@@ -22,28 +22,17 @@ final readonly class GitHubRunRevisions
             return RunRevision::pushed();
         }
 
-        $pulls = 'pull_request' === $event && is_array($run['pull_requests'] ?? null) ? $run['pull_requests'] : [];
-        foreach ($pulls as $pull) {
-            $base = is_array($pull) ? $this->baseOf($repository, $pull, $change) : null;
-            if (null !== $base) {
-                return RunRevision::mergedInto($base);
-            }
-        }
+        $pulls = 'pull_request' === $event && is_array($run['pull_requests'] ?? null) ? array_values($run['pull_requests']) : [];
+        $bases = array_unique(array_map($this->baseOf(...), $pulls), SORT_REGULAR);
+        $named = array_filter($pulls, static fn (mixed $pull): bool => is_array($pull) && is_int($pull['number'] ?? null) && $pull['number'] > 0 && $repository->pullRequest($pull['number'])->value === $change->value);
+        $base = 1 === count($bases) ? reset($bases) : null;
 
-        return null;
+        return [] !== $named && is_string($base) ? RunRevision::mergedInto($base) : null;
     }
 
-    /**
-     * @param array<mixed> $pull
-     */
-    private function baseOf(RepositoryAddress $repository, array $pull, ChangeId $change): ?string
+    private function baseOf(mixed $pull): ?string
     {
-        $number = $pull['number'] ?? null;
-        if (!is_int($number) || $number < 1 || $repository->pullRequest($number)->value !== $change->value) {
-            return null;
-        }
-
-        $base = is_array($pull['base'] ?? null) ? ($pull['base']['sha'] ?? null) : null;
+        $base = is_array($pull) && is_array($pull['base'] ?? null) ? ($pull['base']['sha'] ?? null) : null;
 
         return is_string($base) && 1 === preg_match(self::COMMIT, $base) ? strtolower($base) : null;
     }

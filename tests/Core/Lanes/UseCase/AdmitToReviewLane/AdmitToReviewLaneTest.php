@@ -741,6 +741,20 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame([], $this->sendBacks());
     }
 
+    public function testARedLookOlderThanALookThatFoundARerunPendingSendsNothingBack(): void
+    {
+        $this->push('red', self::RED_ONE);
+        $read = $this->queued('red');
+        $older = (int) $this->heads()->startLook($read);
+        $this->heads()->recordFailed($read, $older);
+        $newer = (int) $this->heads()->startLook($read);
+        $this->heads()->recordPending($read, $this->clock->now(), $newer);
+
+        $this->sendBack()($read);
+
+        self::assertSame([], $this->sendBacks());
+    }
+
     public function testAHandedOverRedHeadIsNotSentBack(): void
     {
         $this->push('red', self::RED_ONE);
