@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Lanes\Infrastructure;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Contract\HeadWait;
@@ -304,6 +305,57 @@ final class ReviewLaneHeadsTest extends KernelTestCase
         $this->heads()->takeForReview($this->queued());
 
         self::assertSame([], $this->heads()->waits());
+    }
+
+    public function testAHeadQueuedAsNewForAChangeWithoutAnEntryIsQueued(): void
+    {
+        $this->heads()->queueNew($this->pushed(self::FIRST), $this->at('10:00'));
+
+        self::assertSame([self::FIRST, 1], [$this->queued()->head, $this->rows()]);
+    }
+
+    public function testAHeadQueuedAsNewForAChangeHoldingANewerHeadIsRefusedAndTheNewerHeadStays(): void
+    {
+        $this->heads()->queue($this->pushed(self::SECOND), $this->at('10:00'));
+
+        try {
+            $this->heads()->queueNew($this->pushed(self::FIRST), $this->at('10:10'));
+            self::fail('The insert must be refused while the change holds an entry.');
+        } catch (UniqueConstraintViolationException) {
+        }
+
+        self::assertSame([self::SECOND, '10:00', 1], [$this->queued()->head, $this->queued()->lookAgainAt->format('H:i'), $this->rows()]);
+    }
+
+    public function testClearingTheFinishedMarkOfTheQueuedCommitLetsItWaitForCiAgain(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $this->heads()->recordFinished($this->queued(), $this->at('10:01'), 1);
+
+        $this->heads()->clearFinished('alpha', new ChangeId('7'), self::FIRST);
+
+        self::assertSame([[HeadWait::ForCi], null], [$this->heads()->waits(), $this->queued()->ciFinishedAt]);
+    }
+
+    public function testClearingTheFinishedMarkOfAnOlderCommitLeavesTheNewerHeadsMark(): void
+    {
+        $this->heads()->queue($this->pushed(self::SECOND), $this->at('10:00'));
+        $this->heads()->recordFinished($this->queued(), $this->at('10:01'), 1);
+
+        $this->heads()->clearFinished('alpha', new ChangeId('7'), self::FIRST);
+
+        self::assertSame([[HeadWait::ForReviewer], '10:01'], [$this->heads()->waits(), $this->queued()->ciFinishedAt?->format('H:i')]);
+    }
+
+    public function testForgettingAChangeRemovesOnlyItsOwnEntry(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $this->heads()->queue(new PushedHead('alpha', new ChangeId('8'), new CommitId(self::FIRST)), $this->at('10:00'));
+        $this->heads()->queue(new PushedHead('beta', new ChangeId('7'), new CommitId(self::FIRST)), $this->at('10:00'));
+
+        $this->heads()->forget('alpha', new ChangeId('7'));
+
+        self::assertSame([null, 2], [$this->heads()->queued('alpha', new ChangeId('7')), $this->rows()]);
     }
 
     protected function setUp(): void
