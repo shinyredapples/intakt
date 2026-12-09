@@ -813,6 +813,6 @@ final class ProbeRunTest extends TestCase
 
     private function at(string $commit): BootAt
     {
-        return new BootAt(new ChangeSource($this->repository->path, 'main'), new CommitId($commit));
+        return new BootAt('alpha', new ChangeSource($this->repository->path, 'main'), new CommitId($commit), 'intakt-boot');
     }
 }

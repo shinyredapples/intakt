@@ -30,7 +30,7 @@ final class ProbeQueryOnTheBusTest extends KernelTestCase
     {
         $queries = self::getContainer()->get('query.bus');
         self::assertInstanceOf(MessageBusInterface::class, $queries);
-        $at = new BootAt(new ChangeSource('/nonexistent', 'main'), new CommitId(str_repeat('a', 40)));
+        $at = new BootAt('alpha', new ChangeSource('/nonexistent', 'main'), new CommitId(str_repeat('a', 40)), 'intakt-boot');
 
         $outcome = $queries->dispatch(new RunProbe($at, $at->commit, new ProbeFile('Check.php', "<?php\n"), new ProbeBudget(0, 300)))->last(HandledStamp::class)?->getResult();
 
