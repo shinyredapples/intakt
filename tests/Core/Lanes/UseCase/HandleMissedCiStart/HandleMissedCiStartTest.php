@@ -17,6 +17,8 @@ use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\NoRunsLook;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
+use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\SendBackRedCi;
+use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\UncountedFailedJobs;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
@@ -44,6 +46,7 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(MissedCiStart::class)]
 #[CoversClass(ReviewLaneHeads::class)]
 #[UsesClass(LookAtQueuedHead::class)]
+#[UsesClass(SendBackRedCi::class)]
 #[UsesClass(HeadLook::class)]
 #[UsesClass(CiState::class)]
 #[UsesClass(GitHubCiRuns::class)]
@@ -550,6 +553,6 @@ final class HandleMissedCiStartTest extends KernelTestCase
 
     private function looking(HeadChecks $forge): LookAtQueuedHead
     {
-        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart($this->pull, $this->heads(), $this->ledger, new NullLogger()));
+        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart($this->pull, $this->heads(), $this->ledger, new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), $this->ledger, new NullLogger()));
     }
 }

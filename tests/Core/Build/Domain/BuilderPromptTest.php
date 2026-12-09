@@ -112,6 +112,20 @@ final class BuilderPromptTest extends TestCase
         self::assertStringNotContainsString('UNTRUSTED check names', $prompt);
     }
 
+    public function testAHeadTheReviewLaneSentBackForRedCiGetsOneLineWithItsFailedJobCount(): void
+    {
+        $prompt = $this->promptFor(new BuildBrief($this->plant(1), new Decisions(), new Rework([], null, $this->plant(31), failedJobs: 3)));
+
+        self::assertSame(1, substr_count($prompt, "The review lane sent this head back for red CI: 3 CI jobs failed.\n"));
+    }
+
+    public function testAReworkTheLaneDidNotSendBackForRedCiGetsNoFailedJobCount(): void
+    {
+        $prompt = $this->promptFor(new BuildBrief($this->plant(1), new Decisions(), new Rework([], null, $this->plant(31))));
+
+        self::assertStringNotContainsString('sent this head back for red CI', $prompt);
+    }
+
     public function testThePromptForABugTaskTellsTheBuilderToWriteAndCommitTheFailingRegressionTestBeforeTheFix(): void
     {
         $prompt = $this->promptFor(new BuildBrief($this->plant(1), new Decisions(), null, TaskKind::Bug));

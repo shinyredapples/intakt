@@ -106,6 +106,7 @@ final readonly class BuilderPrompt
             ...$this->actListOf($rework),
             ...$this->otherReviewsOf($rework),
             ...$this->failedChecksOf($rework),
+            ...$this->failedJobsOf($rework),
             ...$this->ciLogOf($rework),
             new PromptPart('The published pull request text to edit:', $this->cut->fenced(UntrustedSource::PullRequestText, $rework->publishedText)),
         ];
@@ -171,6 +172,19 @@ final readonly class BuilderPrompt
         $names = array_map(static fn (FailedCheck $check): string => $check->name, $rework->failedChecks);
 
         return [new PromptPart('The checks that failed on this head:', $this->cut->fenced(UntrustedSource::CheckNames, implode("\n", $names)))];
+    }
+
+    // A number the code counted, not outside text, so it needs no fence.
+    /**
+     * @return list<PromptPart>
+     */
+    private function failedJobsOf(Rework $rework): array
+    {
+        if (null === $rework->failedJobs) {
+            return [];
+        }
+
+        return [new PromptPart(sprintf('The review lane sent this head back for red CI: %d CI jobs failed.', $rework->failedJobs))];
     }
 
     /**

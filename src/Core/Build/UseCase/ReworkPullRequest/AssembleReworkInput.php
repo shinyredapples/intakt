@@ -9,6 +9,7 @@ use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\HeadActList;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
@@ -17,7 +18,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadReviews;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 
-// Reads and records only, because the rework run builds and pushes (#4396); the input is the task, the head's act list, other reviews, failed check names (#4395, D2) and the branch.
+// Reads and records only, because the rework run builds and pushes (#4396); the input is the task, the head's act list, other reviews, failed check names (#4395, D2), the review lane's failed-job count for the head (#4672) and the branch.
 final readonly class AssembleReworkInput
 {
     public function __construct(
@@ -65,7 +66,22 @@ final readonly class AssembleReworkInput
             $published->title."\n\n".$published->body,
             $failedChecks,
             $this->reviews->writtenOn($request->project, $change->id, $change->head),
+            $this->failedJobsOf($request, $change),
         );
+    }
+
+    // The newest send-back of this exact head, because a count recorded for an older head says nothing about the work that is there now.
+    private function failedJobsOf(ReworkRequest $request, OpenChange $change): ?int
+    {
+        $failedJobs = null;
+        foreach ($this->ledger->readOfKindAbout(LedgerEventKind::RedCiSentBack, $request->project) as $recorded) {
+            $payload = json_decode($recorded->event->payload, true);
+            if (is_array($payload) && $change->head->hash === ($payload['head'] ?? null) && is_string($payload['change'] ?? null) && ChangeAddress::sameChange($payload['change'], $change->id->value) && is_int($payload['failed_jobs'] ?? null)) {
+                $failedJobs = $payload['failed_jobs'];
+            }
+        }
+
+        return $failedJobs;
     }
 
     // Counts only, because the texts are outside text and the ledger rows are read by people and models later.

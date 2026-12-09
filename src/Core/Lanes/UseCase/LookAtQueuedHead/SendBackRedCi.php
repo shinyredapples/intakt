@@ -1,0 +1,62 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Lanes\UseCase\LookAtQueuedHead;
+
+use Intakt\Core\Lanes\Domain\ReviewLaneHead;
+use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\FailedJobs;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Psr\Log\LoggerInterface;
+
+// Red CI goes back to the builder before any reviewer, with one line giving the number of failed jobs: see docs/plan.md, T57. The excerpt the workflow scan may allow is a later part of #4428, so this step always sends the count.
+final readonly class SendBackRedCi
+{
+    public function __construct(
+        private FailedJobs $jobs,
+        private ReviewLaneHeads $heads,
+        private Ledger $ledger,
+        private LoggerInterface $logger,
+    ) {
+    }
+
+    // The head leaves the queue and its record is appended in one transaction, so a send-back is never half done; a head whose count could not be read, or whose record the ledger refused, stays queued and due, and the next turn sends it back.
+    public function __invoke(ReviewLaneHead $red, int $look): void
+    {
+        $failedJobs = $this->failedJobsOf($red);
+        if (null === $failedJobs) {
+            return;
+        }
+
+        $this->heads->atomically(fn (): bool => $this->heads->sendBack($red, $look) && $this->recorded($red, $failedJobs));
+    }
+
+    private function failedJobsOf(ReviewLaneHead $red): ?int
+    {
+        try {
+            return $this->jobs->countOf($red->project, new ChangeId($red->change), $red->commitId());
+        } catch (ChangeNotFound|ForgeReadFailed|ForgeRateLimited $failure) {
+            $this->logger->warning('Could not count the failed CI jobs of a red head, so it stays queued and the next turn sends it back.', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head, 'reason' => $failure->getMessage()]);
+
+            return null;
+        }
+    }
+
+    private function recorded(ReviewLaneHead $red, int $failedJobs): bool
+    {
+        $payload = json_encode(['project' => $red->project, 'change' => $red->change, 'head' => $red->head, 'failed_jobs' => $failedJobs], JSON_THROW_ON_ERROR);
+        $recorded = $this->ledger->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, $payload, $red->project));
+        if (!$recorded->succeeded()) {
+            $this->logger->warning('The send-back of a red head was not recorded, so the head stays queued and the next turn sends it back.', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head, 'reason' => $recorded->failure]);
+        }
+
+        return $recorded->succeeded();
+    }
+}

@@ -380,6 +380,28 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertStringContainsString('Add the thing', $prompt);
     }
 
+    public function testTheBuildJobOfAHeadTheReviewLaneSentBackForRedCiGetsItsFailedJobCount(): void
+    {
+        $this->openedHere();
+        $this->sentBackForRedCi('0000000000000000000000000000000000000000', 5);
+        $this->sentBackForRedCi(self::HEAD, 2);
+
+        $this->rework();
+
+        $prompt = new Filesystem()->readFile($this->folder.'/received/prompt.md');
+        self::assertSame(1, substr_count($prompt, 'The review lane sent this head back for red CI: 2 CI jobs failed.'));
+    }
+
+    public function testTheBuildJobGetsNoFailedJobCountTheLaneRecordedForAnOlderHead(): void
+    {
+        $this->openedHere();
+        $this->sentBackForRedCi('0000000000000000000000000000000000000000', 5);
+
+        $this->rework();
+
+        self::assertStringNotContainsString('sent this head back for red CI', new Filesystem()->readFile($this->folder.'/received/prompt.md'));
+    }
+
     public function testThePreviewOfABugTasksReworkIsThePromptItsBuildJobGets(): void
     {
         $this->openedHere();
@@ -1157,6 +1179,13 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $this->listRedPullRequest();
         $this->opened(self::PULL, Opening::Created);
+    }
+
+    // Shaped as the review lane's SendBackRedCi records it.
+    private function sentBackForRedCi(string $head, int $failedJobs): void
+    {
+        $payload = ['project' => 'acme', 'change' => self::PULL, 'head' => $head, 'failed_jobs' => $failedJobs];
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, json_encode($payload, JSON_THROW_ON_ERROR), 'acme'))->succeeded());
     }
 
     // Shaped as PushRecords records an opening, because the opening check reads only those rows.

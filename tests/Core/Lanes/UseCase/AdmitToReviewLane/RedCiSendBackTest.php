@@ -1,0 +1,263 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Lanes\UseCase\AdmitToReviewLane;
+
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Lanes\Domain\AdmittedHead;
+use Intakt\Core\Lanes\Domain\HeadLook;
+use Intakt\Core\Lanes\Domain\LookedHead;
+use Intakt\Core\Lanes\Domain\PushedHead;
+use Intakt\Core\Lanes\Domain\ReviewAdmission;
+use Intakt\Core\Lanes\Domain\ReviewCycleLimit;
+use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
+use Intakt\Core\Lanes\Domain\ReviewLaneHead;
+use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\AdmitToReviewLane;
+use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\ReviewCycles;
+use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
+use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
+use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\SendBackRedCi;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\ChangeRequests;
+use Intakt\Core\Review\Domain\CycleTally;
+use Intakt\Core\Review\Infrastructure\StoredChangeRequests;
+use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CiStartNudges;
+use Intakt\Plugin\Forge\Contract\CiState;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\FailedJobs;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\HeadChecks;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
+use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
+use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
+use Intakt\Tests\Support\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\NullLogger;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Lock\LockFactory;
+
+#[Group('persistence')]
+#[CoversClass(SendBackRedCi::class)]
+#[CoversClass(LookAtQueuedHead::class)]
+#[CoversClass(ReviewLaneHeads::class)]
+#[UsesClass(AdmitToReviewLane::class)]
+#[UsesClass(ReviewCycles::class)]
+#[UsesClass(ReviewCycleLimit::class)]
+#[UsesClass(ReviewAdmission::class)]
+#[UsesClass(ReviewLaneHead::class)]
+#[UsesClass(ReviewLaneChoice::class)]
+#[UsesClass(LookedHead::class)]
+#[UsesClass(HeadLook::class)]
+#[UsesClass(PushedHead::class)]
+#[UsesClass(AdmittedHead::class)]
+#[UsesClass(CiState::class)]
+#[UsesClass(GitHubCiRuns::class)]
+#[UsesClass(GitHubMoments::class)]
+#[UsesClass(RepositoryAddress::class)]
+#[UsesClass(HandleMissedCiStart::class)]
+#[UsesClass(ChangePublications::class)]
+#[UsesClass(StoredChangeRequests::class)]
+#[UsesClass(CycleTally::class)]
+final class RedCiSendBackTest extends KernelTestCase
+{
+    private const string RED = 'runs_failed.json';
+    private const string GREEN = 'runs_green.json';
+    private const string CHANGE = 'https://github.com/acme/widgets/pull/7';
+    private const int FAILED_JOBS = 3;
+
+    private MockClock $clock;
+    private Ledger $ledger;
+    private FailedJobs $jobs;
+
+    public function testARedHeadWithAFreeReviewSlotIsSentBackWithItsFailedJobCountAndNoReviewerStarts(): void
+    {
+        $this->push('1');
+
+        self::assertSame([[], null], [$this->admit(self::RED, 1), $this->queued()]);
+        self::assertSame([['project' => 'widgets', 'change' => self::CHANGE, 'head' => $this->head('1'), 'failed_jobs' => self::FAILED_JOBS]], $this->sendBacks());
+    }
+
+    public function testTwoRedCiSendBacksInARowUseNoCycleAndTheThirdCountsAgainstTheCap(): void
+    {
+        foreach (['1', '2'] as $head) {
+            $this->push($head);
+            self::assertSame([], $this->admit(self::RED, 1));
+        }
+        $this->push('3');
+        self::assertCount(1, $this->admit(self::GREEN, 1), 'Two red-CI send-backs in a row leave a limit of one cycle unused.');
+
+        $this->push('4');
+        self::assertSame([], $this->admit(self::RED, 1));
+        $this->push('5');
+
+        self::assertSame([], $this->admit(self::GREEN, 1));
+        self::assertSame([$this->head('5'), '10:00:00'], [$this->queued()?->head, $this->queued()?->handedOverAt?->format('H:i:s')]);
+        self::assertSame([3, 1], [count($this->sendBacks()), $this->changeRequests()->completedCycles('widgets', self::CHANGE)]);
+    }
+
+    public function testANewerLookThatFoundTheHeadGreenDuringTheFailedJobReadKeepsItQueuedAndUncharged(): void
+    {
+        $this->push('1');
+        $jobs = self::createStub(FailedJobs::class);
+        $jobs->method('countOf')->willReturnCallback(function (): int {
+            $entry = $this->queued();
+            self::assertInstanceOf(ReviewLaneHead::class, $entry);
+            $this->heads()->recordFinished($entry, $this->clock->now(), (int) $this->heads()->startLook($entry));
+
+            return self::FAILED_JOBS;
+        });
+        $this->jobs = $jobs;
+
+        self::assertSame([], $this->admit(self::RED, 1));
+        self::assertSame(['10:00:00', []], [$this->queued()?->ciFinishedAt?->format('H:i:s'), $this->sendBacks()]);
+    }
+
+    public function testARefusedRecordLeavesTheRedHeadQueuedAndTheNextTurnSendsItBackOnce(): void
+    {
+        $this->push('1');
+        $this->ledger = new InMemoryLedger(0);
+        $this->admit(self::RED, 1);
+        self::assertSame($this->head('1'), $this->queued()?->head);
+
+        $this->ledger = new InMemoryLedger();
+        $this->clock->sleep(60);
+        $this->admit(self::RED, 1);
+
+        self::assertSame([null, 1], [$this->queued(), count($this->sendBacks())]);
+    }
+
+    public function testAFailedJobCountTheForgeDidNotGiveLeavesTheRedHeadQueuedAndDue(): void
+    {
+        $this->push('1');
+        $jobs = self::createStub(FailedJobs::class);
+        $jobs->method('countOf')->willThrowException(new ForgeRateLimited($this->clock->now()->modify('+1 hour')));
+        $this->jobs = $jobs;
+
+        $this->admit(self::RED, 1);
+
+        self::assertSame([[$this->head('1')], []], [array_map(static fn (ReviewLaneHead $head): string => $head->head, $this->heads()->due($this->clock->now())), $this->sendBacks()]);
+    }
+
+    public function testAZeroFailedJobCountIsStillASendBack(): void
+    {
+        $this->push('1');
+        $jobs = self::createStub(FailedJobs::class);
+        $jobs->method('countOf')->willReturn(0);
+        $this->jobs = $jobs;
+
+        $this->admit(self::RED, 1);
+
+        self::assertSame([null, 0], [$this->queued(), $this->sendBacks()[0]['failed_jobs'] ?? null]);
+    }
+
+    protected function setUp(): void
+    {
+        EmptyDatabase::in(self::getContainer());
+        $manager = self::getContainer()->get(EntityManagerInterface::class);
+        new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
+        $this->clock = new MockClock('2026-12-06 10:00:00 UTC');
+        $this->ledger = self::getContainer()->get(Ledger::class);
+        $jobs = self::createStub(FailedJobs::class);
+        $jobs->method('countOf')->willReturn(self::FAILED_JOBS);
+        $this->jobs = $jobs;
+    }
+
+    private function head(string $digit): string
+    {
+        return str_repeat($digit, 40);
+    }
+
+    private function push(string $digit): void
+    {
+        $this->heads()->queue(new PushedHead('widgets', new ChangeId(self::CHANGE), new CommitId($this->head($digit))), $this->clock->now());
+    }
+
+    private function queued(): ?ReviewLaneHead
+    {
+        return $this->heads()->queued('widgets', new ChangeId(self::CHANGE));
+    }
+
+    /**
+     * @return list<AdmittedHead>
+     */
+    private function admit(string $runs, int $freeSlots): array
+    {
+        $look = new LookAtQueuedHead($this->recorded($runs), $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), $this->ledger, new NullLogger()), new SendBackRedCi($this->jobs, $this->heads(), $this->ledger, new NullLogger()));
+        // The install's stored change requests, so the red-CI send-backs count against the cap as the shipped count reads them; a limit of one makes the third send-back's cycle the last.
+        $cycles = new ReviewCycles($this->changeRequests(), new ChangePublications(self::getContainer()->get(LockFactory::class)), $this->heads(), $this->ledger, new NullLogger(), 1);
+
+        return new AdmitToReviewLane($look, $this->heads(), new ReviewAdmission(), $cycles, self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
+    }
+
+    private function changeRequests(): ChangeRequests
+    {
+        return self::getContainer()->get(ChangeRequests::class);
+    }
+
+    // Replays what GitHub answered through the real mapping, with the recorded run moved to the head asked about, so each pushed head gets its own CI.
+    private function recorded(string $runs): HeadChecks
+    {
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willReturnCallback(fn (string $project, CommitId $head): CiState => new CiState(
+            $head,
+            new GitHubCiRuns(new GitHubMoments(), new MockClock('2026-11-25 10:00:00 UTC'))->ofHead(new RepositoryAddress('acme', 'widgets'), $head, ['workflow_runs' => $this->runsOn($runs, $head), 'check_suites' => $this->fixture('suites_none.json')]),
+        ));
+
+        return $forge;
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function runsOn(string $fixture, CommitId $head): array
+    {
+        $listing = $this->fixture($fixture);
+        self::assertIsArray($listing['workflow_runs']);
+        $listing['workflow_runs'] = array_map(static fn (mixed $run): mixed => is_array($run) ? ['head_sha' => $head->hash] + $run : $run, $listing['workflow_runs']);
+
+        return $listing;
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function fixture(string $name): array
+    {
+        $content = file_get_contents(dirname(__DIR__, 4).'/Plugin/GitHubForge/Fixtures/'.$name);
+        self::assertIsString($content);
+        $answer = json_decode($content, true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($answer);
+
+        return $answer;
+    }
+
+    /**
+     * @return list<array<mixed>>
+     */
+    private function sendBacks(): array
+    {
+        $payloads = [];
+        foreach ($this->ledger->readOfKindAbout(LedgerEventKind::RedCiSentBack, 'widgets') as $recorded) {
+            $payload = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
+            self::assertIsArray($payload);
+            $payloads[] = $payload;
+        }
+
+        return $payloads;
+    }
+
+    private function heads(): ReviewLaneHeads
+    {
+        return new ReviewLaneHeads(self::getContainer()->get(EntityManagerInterface::class));
+    }
+}

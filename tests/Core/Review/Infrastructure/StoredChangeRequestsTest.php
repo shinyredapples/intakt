@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
@@ -12,6 +14,7 @@ use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\MarkVerdictsStale;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Domain\CycleTally;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\StoredChangeRequests;
 use Intakt\Core\Review\UseCase\MarkVerdictsStale\MarkVerdictsStaleHandler;
@@ -27,10 +30,12 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Messenger\MessageBusInterface;
 
 #[Group('persistence')]
 #[CoversClass(StoredChangeRequests::class)]
+#[CoversClass(CycleTally::class)]
 #[UsesClass(ReviewRounds::class)]
 #[UsesClass(VerdictForTheLoop::class)]
 #[UsesClass(CommitId::class)]
@@ -160,9 +165,59 @@ final class StoredChangeRequestsTest extends KernelTestCase
         self::assertSame(0, $this->requests()->completedCycles('beta', RoundFixture::CHANGE));
     }
 
+    public function testTwoRedCiSendBacksInARowCompleteNoCycleAndTheThirdCompletesOne(): void
+    {
+        $this->sentBackForRedCi(RoundFixture::CHANGE, 2);
+        self::assertSame(0, $this->requests()->completedCycles('alpha', RoundFixture::CHANGE));
+
+        $this->sentBackForRedCi(RoundFixture::CHANGE, 1);
+
+        self::assertSame(1, $this->requests()->completedCycles('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testAfterTheThirdRedCiSendBackTheNextTwoAreFreeAgain(): void
+    {
+        $this->sentBackForRedCi(RoundFixture::CHANGE, 5);
+
+        self::assertSame(1, $this->requests()->completedCycles('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testAPublishedRequestForChangesStartsAFreshAllowanceOfTwoFreeRedCiSendBacks(): void
+    {
+        $this->sentBackForRedCi(RoundFixture::CHANGE, 2);
+        $this->clock()->sleep(1);
+        $this->judgedAt(SampleIdentity::HEAD, $this->changes());
+        $this->clock()->sleep(1);
+        $this->sentBackForRedCi(RoundFixture::CHANGE, 2);
+
+        self::assertSame(1, $this->requests()->completedCycles('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testRedCiSendBacksOfAnotherChangeOrProjectCompleteNoCycleHere(): void
+    {
+        $this->sentBackForRedCi('https://github.com/acme/widget/pull/99', 3);
+
+        self::assertSame([0, 0], [$this->requests()->completedCycles('alpha', RoundFixture::CHANGE), $this->requests()->completedCycles('beta', 'https://github.com/acme/widget/pull/99')]);
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
+    }
+
+    // Recorded as the review lane's SendBackRedCi records it, one second apart, so the row has an order.
+    private function sentBackForRedCi(string $change, int $times): void
+    {
+        foreach (range(1, $times) as $ignored) {
+            $payload = json_encode(['project' => 'alpha', 'change' => $change, 'head' => SampleIdentity::HEAD, 'failed_jobs' => 2], JSON_THROW_ON_ERROR);
+            self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, $payload, 'alpha'))->succeeded());
+            $this->clock()->sleep(1);
+        }
+    }
+
+    private function clock(): MockClock
+    {
+        return $this->fixture->clock;
     }
 
     private function changes(): Verdict
@@ -198,6 +253,6 @@ final class StoredChangeRequestsTest extends KernelTestCase
     {
         $ledger = new RoundLedgerReading($this->fixture->ledger(), $this->fixture->ledgerPayloads(), new ConfiguredPrices([]));
 
-        return new StoredChangeRequests($this->fixture->transactions(), new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $this->fixture->findingStore(), $ledger, new ChangeDecision()));
+        return new StoredChangeRequests($this->fixture->transactions(), new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $this->fixture->findingStore(), $ledger, new ChangeDecision()), $this->fixture->ledger());
     }
 }
