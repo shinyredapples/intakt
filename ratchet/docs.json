@@ -522,8 +522,7 @@
       "dd32cd6d8a0db01d": 120,
       "ddcd72a247ef1315": 116,
       "e1f47f6de5726ca7": 624,
-      "fc54159a17e99610": 274,
-      "ffea2193d833d1a2": 168
+      "fc54159a17e99610": 274
     },
     "docs/architecture/mirror.md": {
       "4974c4ae97844afa": 81,
@@ -1422,7 +1421,6 @@
       "60c1b9f6f6b77f37": 266,
       "784436b3bb2450f7": 84,
       "cc7066cd3e879ede": 92,
-      "ccd905c0ea8a7244": 126,
       "ec0adc1229ce7b94": 133
     },
     "docs/guide/symfony-in-intakt.md": {
@@ -1980,7 +1978,7 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14721,
+    "docs/guide/a-tour-of-the-dashboard.md": 14710,
     "docs/guide/accounts-and-costs.md": 2995,
     "docs/guide/demo-walkthrough.md": 1980,
     "docs/guide/glossary.md": 2239,

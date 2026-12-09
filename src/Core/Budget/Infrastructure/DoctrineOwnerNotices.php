@@ -6,23 +6,35 @@ namespace Intakt\Core\Budget\Infrastructure;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Doctrine\DBAL\ParameterType;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\DrainNotice;
 use Intakt\Core\Budget\Contract\EndedOutageNotice;
 use Intakt\Core\Budget\Contract\OutageNotice;
 use Intakt\Core\Budget\Contract\OwnerNotices;
 use Intakt\Core\Budget\Contract\OwnerNoticesOfTheDay;
+use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Domain\OutageNoticeRecord;
+use Intakt\Core\Budget\Domain\OwnerHoldRecord;
+use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Intakt\Core\Budget\Domain\WindowReadingRecord;
 use Override;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 
 #[AsAlias(OwnerNotices::class)]
 final readonly class DoctrineOwnerNotices implements OwnerNotices
 {
+    private const string AT = 'utc_datetime_immutable';
+
+    // A drain is meant for the minutes an update takes (#351), so one past two hours has likely stalled and needs the owner; at exactly two hours it is not yet older.
+    private const string LONG_DRAIN = '+2 hours';
+
     public function __construct(
         private EntityManagerInterface $entities,
+        private ClockInterface $clock,
     ) {
     }
 
@@ -41,10 +53,10 @@ final readonly class DoctrineOwnerNotices implements OwnerNotices
             ->getQuery()
             ->getResult();
 
-        return array_map(
+        return $this->withLongDrain(array_map(
             static fn (OutageNoticeRecord $record): OutageNotice => new OutageNotice(new Account($record->provider, $record->account), $record->lastReadingAt, $record->noticedAt),
             $records,
-        );
+        ));
     }
 
     #[Override]
@@ -86,7 +98,7 @@ final readonly class DoctrineOwnerNotices implements OwnerNotices
             ->getArrayResult();
 
         return new OwnerNoticesOfTheDay(
-            $this->waitingOf($rows),
+            $this->withLongDrain($this->waitingOf($rows)),
             $this->endedNewestFirstOf($rows),
         );
     }
@@ -100,6 +112,76 @@ final readonly class DoctrineOwnerNotices implements OwnerNotices
             ->andWhere('reading.account = notice.account')
             ->andWhere('reading.takenAt > notice.lastReadingAt')
             ->getDQL();
+    }
+
+    // Placed in the list by its notice moment; a stable sort keeps an outage noticed at the same moment first.
+    /**
+     * @param list<OutageNotice> $outages
+     *
+     * @return list<OutageNotice|DrainNotice>
+     */
+    private function withLongDrain(array $outages): array
+    {
+        $drain = $this->longDrain();
+        if (!$drain instanceof DrainNotice) {
+            return $outages;
+        }
+
+        $notices = [...$outages, $drain];
+        usort($notices, static fn (OutageNotice|DrainNotice $one, OutageNotice|DrainNotice $other): int => $one->noticedAt <=> $other->noticedAt);
+
+        return $notices;
+    }
+
+    // Both hold stores admit a drain, so both count; the drain runs from the earliest start of the drains in effect to the latest end. One statement past the entity manager, because the owner's holds are written that way too.
+    private function longDrain(): ?DrainNotice
+    {
+        $now = $this->clock->now();
+        $connection = $this->entities->getConnection();
+        $inEffect = 'SELECT placed_at, until FROM %s WHERE hold = :drain AND until > :now';
+        $row = $connection->fetchAssociative(
+            sprintf('SELECT MIN(placed_at) AS placed_at, MAX(until) AS until FROM ('.$inEffect.' UNION ALL '.$inEffect.') drains', $this->tableOf(SharedHoldRecord::class), $this->tableOf(OwnerHoldRecord::class)),
+            ['drain' => SharedHold::Drain->value, 'now' => $now],
+            ['drain' => ParameterType::STRING, 'now' => self::AT],
+        );
+        if (false === $row || null === $row['placed_at']) {
+            return null;
+        }
+
+        $placedAt = $this->unbrokenStartFrom($this->momentOf($row['placed_at']));
+        $noticedAt = $placedAt->modify(self::LONG_DRAIN);
+        // The stored start keeps whole seconds, so the clock is cut to them too; otherwise a drain would count as older than two hours up to a second early.
+        $nowToTheSecond = $now->setTime((int) $now->format('G'), (int) $now->format('i'), (int) $now->format('s'));
+
+        return $noticedAt < $nowToTheSecond ? new DrainNotice($placedAt, $this->momentOf($row['until']), $noticedAt) : null;
+    }
+
+    /**
+     * @param class-string $record
+     */
+    private function tableOf(string $record): string
+    {
+        return $this->entities->getClassMetadata($record)->getTableName();
+    }
+
+    private function momentOf(mixed $column): DateTimeImmutable
+    {
+        $moment = $this->entities->getConnection()->convertToPHPValue($column, self::AT);
+        assert($moment instanceof DateTimeImmutable);
+
+        return $moment;
+    }
+
+    // A drain that ended after a later one began left no moment without a drain, so the queue has waited since the earlier start; each step goes strictly back in time, so it ends. A drain ending at the very moment another starts does not join them.
+    private function unbrokenStartFrom(DateTimeImmutable $start): DateTimeImmutable
+    {
+        $overlapping = 'SELECT placed_at FROM %s WHERE hold = :drain AND placed_at < :start AND until > :start';
+        $statement = sprintf('SELECT MIN(placed_at) FROM ('.$overlapping.' UNION ALL '.$overlapping.') drains', $this->tableOf(SharedHoldRecord::class), $this->tableOf(OwnerHoldRecord::class));
+        while (is_string($earlier = $this->entities->getConnection()->fetchOne($statement, ['drain' => SharedHold::Drain->value, 'start' => $start], ['drain' => ParameterType::STRING, 'start' => self::AT]))) {
+            $start = $this->momentOf($earlier);
+        }
+
+        return $start;
     }
 
     private function utcDayOf(DateTimeImmutable $moment): DateTimeImmutable

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Infrastructure;
 
+use Intakt\Core\Budget\Contract\DrainNotice;
 use Intakt\Core\Budget\Contract\OutageNotice;
 use Intakt\Core\Budget\Contract\OwnerNotices;
 use Intakt\Core\Dashboard\Domain\HandOverItem;
@@ -28,7 +29,7 @@ final readonly class WaitingCount
     }
 
     /**
-     * @return list<OutageNotice>
+     * @return list<OutageNotice|DrainNotice>
      */
     public function stillRunningOldestFirst(): array
     {
