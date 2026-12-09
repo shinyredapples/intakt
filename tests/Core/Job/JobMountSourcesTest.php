@@ -49,16 +49,6 @@ final class JobMountSourcesTest extends TestCase
 
     private string $directory;
 
-    protected function setUp(): void
-    {
-        $this->directory = sys_get_temp_dir().'/intakt-job-mounts-'.bin2hex(random_bytes(6));
-    }
-
-    protected function tearDown(): void
-    {
-        new Filesystem()->remove($this->directory);
-    }
-
     public function testTheManualListsEveryFolderAJobIsHanded(): void
     {
         self::assertSame($this->foldersInTheCode(), $this->foldersListedInTheManual());
@@ -107,6 +97,16 @@ final class JobMountSourcesTest extends TestCase
         sort($callers);
         sort($known);
         self::assertSame($known, $callers, 'A new class hands a job a folder: add its folder to the manual\'s "'.self::SECTION.'" and its origin to this test.');
+    }
+
+    protected function setUp(): void
+    {
+        $this->directory = sys_get_temp_dir().'/intakt-job-mounts-'.bin2hex(random_bytes(6));
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->directory);
     }
 
     /**
@@ -164,9 +164,8 @@ final class JobMountSourcesTest extends TestCase
         return $folders;
     }
 
+    // The image's ENV lines, then the example's environment, as env takes them, with php replaced by the stand-in.
     /**
-     * The image's ENV lines, then the example's environment, as `env` takes them; a name without a value is passed from the shell, so it gets a value only when the shell sets it.
-     *
      * @return list<string>
      */
     private function composeExampleEnvironment(bool $secretsSetInTheShell): array
@@ -175,31 +174,45 @@ final class JobMountSourcesTest extends TestCase
         $filesystem->mkdir($this->directory.'/data');
         $filesystem->dumpFile($this->directory.'/bin/php', "#!/bin/bash\necho \"\$*\" >> ".escapeshellarg($this->directory.'/php-calls')."\nexit ".self::STOPPED_AT_THE_MIGRATIONS."\n");
         $filesystem->chmod($this->directory.'/bin/php', 0755);
-
-        preg_match('/^ENV (.+?)(?<!\\\\)$/ms', $filesystem->readFile(dirname(__DIR__, 3).'/Dockerfile'), $instruction);
-        preg_match_all('/([A-Z_]+)=("[^"]*"|\S+)/', $instruction[1] ?? '', $pairs, PREG_SET_ORDER);
-        self::assertNotEmpty($pairs, 'The Dockerfile has no ENV instruction.');
-        $environment = ['PATH' => $this->directory.'/bin:'.getenv('PATH')];
-
-        foreach ($pairs as [, $name, $value]) {
-            $environment[$name] = trim($value, '"');
-        }
-
-        preg_match('/```yaml\n(.*?)\n```/s', $this->section(), $example);
-        $service = Yaml::parse($example[1] ?? '')['services']['intakt'] ?? [];
-        self::assertContains('intakt-data:'.self::DATA_VOLUME, $service['volumes'] ?? []);
-
-        foreach ($service['environment'] ?? [] as $name => $value) {
-            if (null === $value && $secretsSetInTheShell) {
-                $value = str_repeat('a', 64);
-            }
-
-            if (is_string($value)) {
-                $environment[$name] = str_starts_with($value, self::DATA_VOLUME.'/') ? $this->directory.'/data'.substr($value, strlen(self::DATA_VOLUME)) : $value;
-            }
-        }
+        $environment = ['PATH' => $this->directory.'/bin:'.getenv('PATH'), ...$this->imageEnvironment(), ...$this->exampleEnvironment($secretsSetInTheShell)];
 
         return array_map(static fn (string $name, string $value): string => $name.'='.$value, array_keys($environment), $environment);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function imageEnvironment(): array
+    {
+        preg_match('/^ENV (.+?)(?<!\\\\)$/ms', new Filesystem()->readFile(dirname(__DIR__, 3).'/Dockerfile'), $instruction);
+        preg_match_all('/([A-Z_]+)=("[^"]*"|\S+)/', $instruction[1] ?? '', $pairs, PREG_SET_ORDER);
+        self::assertNotEmpty($pairs, 'The Dockerfile has no ENV instruction.');
+
+        return array_combine(array_column($pairs, 1), array_map(static fn (string $value): string => trim($value, '"'), array_column($pairs, 2)));
+    }
+
+    // A name without a value is passed from the shell, so it gets one only when the shell sets it; a path on the data volume moves to the scratch folder.
+    /**
+     * @return array<string, string>
+     */
+    private function exampleEnvironment(bool $secretsSetInTheShell): array
+    {
+        preg_match('/```yaml\n(.*?)\n```/s', $this->section(), $example);
+        $service = Yaml::parse($example[1] ?? '');
+        self::assertIsArray($service);
+        $service = $service['services']['intakt'] ?? null;
+        self::assertIsArray($service);
+        self::assertContains('intakt-data:'.self::DATA_VOLUME, (array) ($service['volumes'] ?? []));
+        $environment = [];
+
+        foreach ((array) ($service['environment'] ?? []) as $name => $value) {
+            $value ??= $secretsSetInTheShell ? str_repeat('a', 64) : null;
+            if (is_string($value)) {
+                $environment[(string) $name] = str_starts_with($value, self::DATA_VOLUME.'/') ? $this->directory.'/data'.substr($value, strlen(self::DATA_VOLUME)) : $value;
+            }
+        }
+
+        return $environment;
     }
 
     private function section(): string
