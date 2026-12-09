@@ -116,9 +116,20 @@ final class PhpInImageTest extends TestCase
     // The runner records a failed log check when the marked lines are missing, so the probe cannot pass by keeping the check from logging.
     public function testAProbeWithoutAReadableStartCheckLogIsRefused(): void
     {
-        $this->expectExceptionObject(JobImageNotBuilt::reducedMode('intakt-job/demo:main', [StartCheck::Log]));
+        $this->expectExceptionObject(JobImageNotBuilt::startCheckUnverified('intakt-job/demo:main'));
 
         $this->verify('{"version": "8.5.12", "extensions": ["intl", "pdo_sqlite"]}', [StartCheck::Log]);
+    }
+
+    // The failed check wins over the probe's end, because it is the likelier cause and the user needs its name.
+    public function testAProbeThatFailedAStartCheckAndExitedNonzeroIsRefusedWithTheFailedCheck(): void
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturn(new JobResult(new JobEnd(JobCause::Exited, 1), new JobOutput(), [StartCheck::Work]));
+
+        $this->expectExceptionObject(JobImageNotBuilt::reducedMode('intakt-job/demo:main', [StartCheck::Work]));
+
+        new PhpInImage($runner)->verify('intakt-job/demo:main', self::IMAGE, PhpProfile::fromComposerJson(self::COMPOSER_JSON));
     }
 
     public function testAProbeAnswerWithoutAVersionIsRefused(): void

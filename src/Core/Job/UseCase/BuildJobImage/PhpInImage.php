@@ -15,6 +15,7 @@ use Intakt\Core\Job\Contract\JobOutputRefused;
 use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Job\Contract\StartCheck;
 
 // Asks the built image itself, because a devcontainer or a Dockerfile brings whatever PHP it names and a floating minor tag moves.
 final readonly class PhpInImage
@@ -67,13 +68,17 @@ final readonly class PhpInImage
             JobEgress::none(),
         ));
 
-        if (JobCause::Exited !== $result->end->cause || 0 !== $result->end->exitCode) {
-            throw JobImageNotBuilt::probeFailed($tag, $result->end);
+        // The runner's reading of the marked start-check log, not the probe's answer, because the image's PHP writes that answer (#4700); before the probe's end, because a failed check is the likelier cause of a failed probe and the error names it.
+        if (in_array(StartCheck::Log, $result->failedStartChecks, true)) {
+            throw JobImageNotBuilt::startCheckUnverified($tag);
         }
 
-        // The runner's reading of the marked start-check log, not the probe's answer, because the image's PHP writes that answer (#4700).
         if ([] !== $result->failedStartChecks) {
             throw JobImageNotBuilt::reducedMode($tag, $result->failedStartChecks);
+        }
+
+        if (JobCause::Exited !== $result->end->cause || 0 !== $result->end->exitCode) {
+            throw JobImageNotBuilt::probeFailed($tag, $result->end);
         }
 
         return $this->answerOf($tag, $result->output->contents(self::ANSWER));
