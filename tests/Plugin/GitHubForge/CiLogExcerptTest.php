@@ -16,6 +16,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
+// The fixtures are written in the format of GitHub's job API answer and job log (seven fractional digits, `##[group]Run ` echoes, the byte order mark) because no real CI log can be fetched here, so names, numbers and moments are made up.
 #[CoversClass(CiLogExcerpt::class)]
 #[CoversClass(LogMoment::class)]
 #[CoversClass(StepLineSelection::class)]
@@ -51,6 +52,16 @@ final class CiLogExcerptTest extends TestCase
         yield 'a completion at its start' => ['10:00:07.500Z', '10:00:07.500Z'];
         yield 'a whole-second completion in the second of a later fractional start' => ['10:00:07.750Z', '10:00:07Z'];
         yield 'a fractional completion in the whole second of its start' => ['10:00:07Z', '10:00:07.250Z'];
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function numericOffsets(): iterable
+    {
+        yield 'a zero offset' => ['2026-12-01T10:00:04.5000000+00:00', '2026-12-01T10:00:07.5000000+00:00'];
+        yield 'a zero offset written with a minus' => ['2026-12-01T10:00:04.5000000-00:00', '2026-12-01T10:00:07.5000000-00:00'];
+        yield 'an offset of two hours' => ['2026-12-01T12:00:04.5000000+02:00', '2026-12-01T12:00:07.5000000+02:00'];
     }
 
     public function testACountOfNoFailuresNamesNoFailure(): void
@@ -210,6 +221,75 @@ final class CiLogExcerptTest extends TestCase
         ]);
 
         self::assertSame(['Fatal error: boom', '##[group]Run inner cleanup', '##[endgroup]'], $excerpt?->lines);
+    }
+
+    public function testASkippedStepInTheStartSecondIsNotCountedBeforeTheCompositeStepsOwnEcho(): void
+    {
+        $excerpt = $this->excerptAfter([
+            self::step(1, 'success', '10:00:02Z', '10:00:04Z'),
+            self::step(2, 'skipped', '10:00:04Z', '10:00:04Z'),
+        ], ['10:00:04Z', '10:00:07Z'], [
+            '10:00:04.1000000Z ##[group]Run ./composite-action',
+            '10:00:04.1100000Z ##[endgroup]',
+            '10:00:04.2000000Z Fatal error: boom',
+            '10:00:04.3000000Z ##[group]Run inner cleanup',
+            '10:00:04.3100000Z ##[endgroup]',
+        ]);
+
+        self::assertSame(['Fatal error: boom', '##[group]Run inner cleanup', '##[endgroup]'], $excerpt?->lines);
+    }
+
+    public function testAColouredAssertionInTheLastWholeSecondIsKeptAsItIsBeforeACleanupError(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            '10:00:05.1000000Z Running',
+            "10:00:07.2000000Z \e[31;1mExpected 2, got 1\e[0m",
+            '10:00:07.8000000Z ##[error]Cleanup failed',
+        ]);
+
+        self::assertSame(["\e[31;1mExpected 2, got 1\e[0m", '##[error]Cleanup failed'], $excerpt?->lines);
+    }
+
+    public function testAColouredCommandEchoIsNoFailureLine(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            "10:00:04.1000000Z \e[36;1m##[group]Run make fail-fast\e[0m",
+            "10:00:04.1010000Z \e[36;1mmake fail-fast\e[0m",
+            '10:00:04.1020000Z ##[endgroup]',
+            '10:00:05.0000000Z FAILED tests/test_sum.py::test_adds',
+        ]);
+
+        self::assertSame(['FAILED tests/test_sum.py::test_adds'], $excerpt?->lines);
+    }
+
+    public function testAColouredOwnEchoOfTheStepStartsOverInTheStartSecond(): void
+    {
+        $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:07Z', '10:00:07Z')], ['10:00:07Z', '10:00:08Z'], [
+            '10:00:07.1000000Z ##[group]Run prepare',
+            '10:00:07.1100000Z ##[endgroup]',
+            '10:00:07.2000000Z Expected configuration is ready',
+            "10:00:07.3000000Z \e[36;1m##[group]Run tests\e[0m",
+            '10:00:07.3100000Z ##[endgroup]',
+            '10:00:08.8000000Z Expected 2, got 1',
+        ]);
+
+        self::assertSame(['Expected 2, got 1'], $excerpt?->lines);
+    }
+
+    #[DataProvider('numericOffsets')]
+    public function testAFractionalMomentWithANumericOffsetIsReadAsItsUtcInstant(string $start, string $end): void
+    {
+        $lines = [
+            '10:00:04.4000000Z Error: from the step before',
+            '10:00:04.6000000Z Error: from the failed step',
+            '10:00:07.6000000Z Error: from the step after',
+        ];
+
+        self::assertSame(
+            $this->excerpt('10:00:04.5000000Z', '10:00:07.5000000Z', $lines)?->lines,
+            $this->excerpt($start, $end, $lines)?->lines,
+        );
+        self::assertSame(['Error: from the failed step'], $this->excerpt($start, $end, $lines)?->lines);
     }
 
     public function testTooFewEchoesInTheStartSecondResetNothing(): void

@@ -13,6 +13,7 @@ final readonly class CiLogExcerpt
     // GitHub writes whole-second step moments with this fraction, so it says no more than a moment without one.
     private const string WHOLE_SECOND_FRACTION = '000';
     private const string BOM = "\u{FEFF}";
+    private const string ZERO_OFFSET = '/^[+-]00:00$/';
 
     public function __construct(private GitHubMoments $moments)
     {
@@ -118,9 +119,11 @@ final readonly class CiLogExcerpt
         }
 
         $fraction = $parts[2];
+        // Written as `Z` before parsing, because the parser reads only a moment that formats back to its text and formats a zero offset as `Z`.
+        $offset = (string) preg_replace(self::ZERO_OFFSET, 'Z', $parts[3]);
 
         return new LogMoment(
-            $this->moments->parse($parts[1].$parts[3])->getTimestamp(),
+            $this->moments->parse($parts[1].$offset)->getTimestamp(),
             (int) str_pad($fraction, 9, '0'),
             '' === $fraction || self::WHOLE_SECOND_FRACTION === $fraction,
         );
@@ -134,11 +137,22 @@ final readonly class CiLogExcerpt
     private function ownEcho(array $steps, int $failed, LogMoment $start): ?int
     {
         // Counts only steps before, because only a step that completed in or after the start second can have printed there, and each opens with one echo.
-        $earlier = array_filter($steps, static fn (array $step): bool => $step['number'] < $failed);
+        $earlier = array_filter($steps, fn (array $step): bool => $step['number'] < $failed && !$this->wasSkipped($step['step']));
         $overlapping = array_filter($earlier, fn (array $step): bool => false === $this->optionalMoment($step['step'], 'completed_at')?->isBeforeTheSecondOf($start));
         $startedInTheSecond = array_filter($earlier, fn (array $step): bool => true === $this->optionalMoment($step['step'], 'started_at')?->sharesTheWholeSecondOf($start));
 
         return [] === $overlapping ? null : count($startedInTheSecond) + 1;
+    }
+
+    // Left out of both counts, because GitHub gives a skipped step moments but prints no echo and no output for it.
+    /**
+     * @param array<mixed> $step
+     *
+     * @throws ForgeReadFailed
+     */
+    private function wasSkipped(array $step): bool
+    {
+        return 'skipped' === $this->conclusionOf($step);
     }
 
     /**

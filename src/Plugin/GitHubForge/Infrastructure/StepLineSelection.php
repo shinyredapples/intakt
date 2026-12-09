@@ -19,6 +19,8 @@ final class StepLineSelection
     private const string ERROR_MARKER = '##[error]';
     private const string COMMAND_ECHO = '##[group]Run ';
     private const string GROUP_END = '##[endgroup]';
+    // Taken out before a line is classified, because a colour code in front of a word hides the word and a marker from the patterns.
+    private const string ANSI_ESCAPE = '/\e\[[^A-Za-z]*[A-Za-z]/';
 
     /** @var list<string> */
     private array $last = [];
@@ -42,15 +44,16 @@ final class StepLineSelection
 
     public function take(LogMoment $moment, string $text): void
     {
-        $echo = str_starts_with($text, self::COMMAND_ECHO);
-        $this->inCommandEcho = $echo || ($this->inCommandEcho && !str_starts_with($text, self::GROUP_END));
+        $visible = (string) preg_replace(self::ANSI_ESCAPE, '', $text);
+        $echo = str_starts_with($visible, self::COMMAND_ECHO);
+        $this->inCommandEcho = $echo || ($this->inCommandEcho && !str_starts_with($visible, self::GROUP_END));
         $this->inTheStartSecond = $moment->sharesTheWholeSecondOf($this->start);
         if ($echo && $this->inTheStartSecond && $this->startsTheStep()) {
             [$this->last, $this->excerpt] = [[], null];
         }
 
         $this->last = array_slice([...$this->last, $text], -self::MAX_LINES);
-        $this->excerpt = $this->excerptWith($text);
+        $this->excerpt = $this->excerptWith($text, $visible);
     }
 
     /**
@@ -72,10 +75,10 @@ final class StepLineSelection
     /**
      * @return list<string>|null
      */
-    private function excerptWith(string $text): ?array
+    private function excerptWith(string $text, string $visible): ?array
     {
         if (null === $this->excerpt) {
-            return !$this->inCommandEcho && $this->namesAFailure($text) ? [$text] : null;
+            return !$this->inCommandEcho && $this->namesAFailure($visible) ? [$text] : null;
         }
 
         return count($this->excerpt) < self::MAX_LINES ? [...$this->excerpt, $text] : $this->excerpt;
