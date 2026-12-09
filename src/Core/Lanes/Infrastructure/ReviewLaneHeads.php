@@ -53,6 +53,33 @@ final readonly class ReviewLaneHeads
         }
     }
 
+    // One insert guarded by the change's unique key, so a newer head a listing queued meanwhile is never replaced: the insert throws instead.
+    /**
+     * @throws UniqueConstraintViolationException
+     */
+    public function queueNew(PushedHead $pushed, DateTimeImmutable $at): void
+    {
+        $this->insert($pushed, $at);
+    }
+
+    // Matched on the exact commit, so a newer head queued for the change keeps the finished CI a look found for it.
+    public function clearFinished(string $project, ChangeId $change, string $head): void
+    {
+        $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET ci_finished_at = NULL WHERE project = ? AND change_id = ? AND head = ? AND ci_finished_at IS NOT NULL',
+            [$project, $change->value, $head],
+        );
+    }
+
+    // Whatever head it holds, because a closed pull request is never listed again and its entry would wait, or hold the review cap, for good.
+    public function forget(string $project, ChangeId $change): void
+    {
+        $this->connection()->executeStatement(
+            'DELETE FROM review_lane_head WHERE project = ? AND change_id = ?',
+            [$project, $change->value],
+        );
+    }
+
     public function queued(string $project, ChangeId $change): ?ReviewLaneHead
     {
         $row = $this->connection()->fetchAssociative(

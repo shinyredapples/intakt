@@ -119,6 +119,7 @@ use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\RoundStatusLabel;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -1974,6 +1975,76 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertNull($this->reviewLaneHeads()->queued('alpha', new ChangeId('7')));
     }
 
+    public function testAStaleRoundsHeadQueuedAgainLeavesANewerHeadAListingQueuedMeanwhile(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->queries->headBoot = BootOutcome::failed('The server did not start.');
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T10:05:00Z'));
+        $this->tick();
+        $this->queries->headBoot = BootOutcome::booted();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T10:10:00Z'));
+        $lane = $this->installedReviewLane()->admission();
+        // Queued by hand inside the admission, because only that forces a listing's newer head between this tick's decision and its queueing the stale round's head again.
+        $admission = self::createStub(ReviewLaneAdmission::class);
+        $admission->method('admitAmong')->willReturnCallback(function (string $project, array $candidates) use ($lane): array {
+            $this->reviewLaneHeads()->queue(new PushedHead('alpha', new ChangeId('7'), new CommitId(str_repeat(self::NEXT_GREEN, 40))), $this->clock->now());
+
+            self::assertContainsOnlyInstancesOf(OpenChange::class, $candidates);
+
+            return $lane->admitAmong($project, array_values($candidates));
+        });
+        $this->admission = $admission;
+        $this->handler = $this->handler();
+
+        $this->tick();
+
+        self::assertCount(1, $this->commands->started, 'Only the first round started.');
+        self::assertSame(str_repeat(self::NEXT_GREEN, 40), $this->queuedInTheReviewLane('7')->head);
+    }
+
+    public function testAGreenHeadThatFailsToBootLeavesNoFinishedMarkHoldingTheReviewCap(): void
+    {
+        $this->queries->headBoot = BootOutcome::failed('The server did not start.');
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame([], $this->commands->started);
+        self::assertSame(str_repeat(self::GREEN, 40), $this->queuedInTheReviewLane('7')->head);
+        self::assertSame(0, $this->finishedMarks());
+    }
+
+    public function testAHeadMarkedFinishedWhileTheLaneLockWasHeldLosesTheMarkWhenItsNextReadIsRed(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+        $lane = self::getContainer()->get(LockFactory::class)->createLock(AdmitToReviewLane::LANE_LOCK);
+        self::assertTrue($lane->acquire(false));
+        $this->tick();
+        $lane->release();
+        self::assertSame(1, $this->finishedMarks(), 'The look marked the head finished while the lane lock was held.');
+        $this->checks = new RecordedChecks([str_repeat(self::GREEN, 40) => 'rerun-red']);
+        $this->handler = $this->handler();
+
+        $this->tick();
+
+        self::assertSame([], $this->commands->started);
+        self::assertSame([LedgerEventKind::HeadRed], $this->ledger->kinds());
+        self::assertSame(0, $this->finishedMarks());
+    }
+
+    public function testAClosedPullRequestsHeadLeavesTheReviewLane(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->queuedInTheReviewLane('1');
+        $this->listing->opens('alpha');
+
+        $this->tick();
+
+        self::assertSame([LedgerEventKind::HeadPending, LedgerEventKind::HeadForgotten], $this->ledger->kinds());
+        self::assertNull($this->reviewLaneHeads()->queued('alpha', new ChangeId('1')));
+    }
+
     public function testAHeadThatReturnsAndFailsToBootWithdrawsTheApprovalsOfItsRoundAlreadyFoundStale(): void
     {
         $this->startRoundOnGreenHead();
@@ -2199,6 +2270,14 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $connection->executeStatement("CREATE TRIGGER reject_queue BEFORE UPDATE ON review_lane_head BEGIN SELECT RAISE(ABORT, 'queue unavailable'); END");
     }
 
+    private function finishedMarks(): int
+    {
+        $marks = $this->entities->getConnection()->fetchOne('SELECT COUNT(*) FROM review_lane_head WHERE ci_finished_at IS NOT NULL');
+        self::assertIsNumeric($marks);
+
+        return (int) $marks;
+    }
+
     private function reviewLaneHeads(): ReviewLaneHeads
     {
         return new ReviewLaneHeads($this->entities);
@@ -2298,7 +2377,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $authors = self::createStub(AuthorTrust::class);
         $authors->method('isAuthorTrusted')->willReturnCallback(fn (): bool => $this->trustCheckDown ? throw new RuntimeException('The permission API is down.') : $this->authorTrusted);
         $gate = new BootGate($this->queries, $authors, new BootResults($this->queries, $this->entities, $this->clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class));
-        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($this->queries, $this->commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending), $starts), $starts, $backOff);
+        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($this->queries, $this->commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending), $starts, $queue), $starts, $backOff);
         $projects = new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']]);
         // Without opening records the recognition writes to a ledger of its own, because those tests read only the lines of the heads.
         $recognition = $this->openings instanceof Ledger ? new ChangesHandedToIntakt($this->openings, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands) : new ChangesHandedToIntakt(new InMemoryLedger(), new WatcherLedger(new InMemoryLedger()), $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands);

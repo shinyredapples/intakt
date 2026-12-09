@@ -51,7 +51,7 @@ final readonly class ChangedHeads
         $this->recordForgotten($project, $this->pending->forgetClosed($project));
     }
 
-    // Recorded inside that transaction, so a line the ledger refuses brings the rows and the listing's record back, and the next tick forgets them again; without the line, the card of a failed head would promise a try that never comes.
+    // Recorded inside that transaction, so a line the ledger refuses, or a lane entry that cannot be removed, brings the rows and the listing's record back, and the next tick forgets them again; the lane entry goes too, because a closed pull request's entry would otherwise hold the review cap for good; without the line, the card of a failed head would promise a try that never comes.
     /**
      * @param list<OpenChange> $closed
      */
@@ -59,6 +59,7 @@ final readonly class ChangedHeads
     {
         foreach ($closed as $head) {
             $this->ledger->headForgotten($project, $head);
+            $this->reviewLane->forget($project, $head->id);
         }
     }
 

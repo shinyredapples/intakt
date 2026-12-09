@@ -6,7 +6,7 @@ The boot step boots one commit and answers `booted`, `failed` or `crashed`, neve
 
 ## Details
 
-The boot step boots one commit of a project once with `bin/instance` ([Instance and probes](instance-and-probes.md)) and reports the outcome (plan task T58, part 1). It is the harness side of the boot gate in [Reviews](../design/05-architecture/07-reviews.md). `BootGate` ([below](#the-gate-decision)) decides from it whether a head goes back. The watcher passes every head whose CI is green through `BootGate` before that head's round starts, and boots the head only when its pull request author is trusted ([In the watcher](#in-the-watcher)).
+The boot step boots one commit of a project once with `bin/instance` ([Instance and probes](instance-and-probes.md)) and reports the outcome (plan task T58, part 1). It is the harness side of the boot gate in [Reviews](../design/05-architecture/07-reviews.md). `BootGate` ([below](#the-gate-decision)) decides from it whether a head goes back. The watcher passes every green head, and a pending one the review lane admitted by age, through `BootGate` before its round starts, booting it only when its author is trusted ([In the watcher](#in-the-watcher)).
 
 ## Contract
 

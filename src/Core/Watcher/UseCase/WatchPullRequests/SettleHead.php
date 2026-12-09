@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
+use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 
 final readonly class SettleHead
@@ -14,6 +15,7 @@ final readonly class SettleHead
         private StaleVerdicts $stale,
         private HeadsWithoutRound $withoutRound,
         private RoundStarts $starts,
+        private ReviewLaneQueue $reviewLane,
     ) {
     }
 
@@ -43,6 +45,7 @@ final readonly class SettleHead
         // Withdrawn before the stale check, because that check throws when the repository cannot be read and the head's next boot may pass or crash, so a withdrawal not owed by then would never be sent.
         $this->stale->noteRefusedHead($project, $decision);
         $this->stale->noteMovedHead($project, $decision->change);
+        $this->releaseTheCap($project, $decision);
         // Settled only after the stale check, because an unchanged listing never names the head again, so a failed check must leave it queued.
         $this->withoutRound->settled($project->name, $decision);
     }
@@ -53,5 +56,13 @@ final readonly class SettleHead
         $boots = $decision->startsRound() || ($admitted instanceof AdmittedReviewHead && $decision->startsRoundOnceAdmitted());
 
         return $boots ? $this->gate->admit($project, $decision) : $decision;
+    }
+
+    // Before the head is settled, because a settled head is never offered to the lane again, so a finished mark a look wrote would hold the review cap until the next push; a failed write leaves the head pending for the next tick.
+    private function releaseTheCap(WatchedProject $project, HeadDecision $decision): void
+    {
+        if ($decision->goesBack()) {
+            $this->reviewLane->clearFinished($project->name, $decision->change->id, $decision->change->head);
+        }
     }
 }

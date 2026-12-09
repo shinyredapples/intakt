@@ -46,11 +46,11 @@ final readonly class RoundStarts
         $this->recordQueued($project->name);
     }
 
-    // For a green head the lane did not admit. A standing round took it from the queue already, so a listing that moved only its title ends its wait as a start would. A stale round on the same head (its approvals withdrawn) left no turn in the lane, so the head is queued again and the lane admits its fresh round on a later tick. Without a round the head stays due, because the lane holds it or the next listing queues it.
+    // For a green head the lane did not admit. A standing round took it from the queue already, so a listing that moved only its title ends its wait as a start would. A stale round on the same head (its approvals withdrawn) left no turn in the lane, so the head is queued again, unless a listing queued a newer head meanwhile, and the lane admits its fresh round on a later tick. Without a round the head stays due, because the lane holds it or the next listing queues it.
     public function waitForTheLane(WatchedProject $project, HeadDecision $decision): void
     {
         if (true === $this->rounds->roundAt($project->name, $decision->change)?->isStale()) {
-            $this->reviewLane->queue($project->name, $decision->change->id, $decision->change->head);
+            $this->reviewLane->queueAgainUnlessReplaced($project->name, $decision->change->id, $decision->change->head);
 
             return;
         }

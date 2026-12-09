@@ -378,7 +378,7 @@ A refused acknowledgement is logged as an error and the tick goes on with the ne
 
 After every listing `ChangedHeads` queues each seen head that differs from it, so a head whose write failed, or whose worker stopped first, is queued by a later tick; the open listing and the status pass stay as they were.
 
-Nothing removes a queued head whose pull request closed yet. The watcher no longer offers it for admission, so no look marks its CI again: it keeps the mark its last look wrote, and one marked finished keeps holding the review cap.
+When the watcher forgets a closed pull request (`PendingHeads::forgetClosed()`), `ChangedHeads` removes its entry through `ReviewLaneQueue::forget()` in the same transaction, so a closed pull request holds no review cap. A head that goes back (red CI or a failed boot) loses its finished mark through `ReviewLaneQueue::clearFinished()`, matched on its exact commit, so it holds no cap either until a look finds its CI finished again.
 
 **A look at a queued head.** `UseCase\LookAtQueuedHead\LookAtQueuedHead` reads the head's CI through the Forge contract `HeadChecks::ciStateOf()` and folds it with `Domain\HeadLook::of()`.
 

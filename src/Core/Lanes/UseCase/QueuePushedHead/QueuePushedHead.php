@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Lanes\UseCase\QueuePushedHead;
 
 use Doctrine\DBAL\Exception;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
@@ -32,5 +33,25 @@ final readonly class QueuePushedHead implements ReviewLaneQueue
 
             throw $failure;
         }
+    }
+
+    public function queueAgainUnlessReplaced(string $project, ChangeId $change, CommitId $head): void
+    {
+        try {
+            $this->heads->queueNew(new PushedHead($project, $change, $head), $this->clock->now());
+        } catch (UniqueConstraintViolationException) {
+            // The change holds an entry already, for this head or a newer one a listing queued meanwhile, and either must stay as it is.
+            return;
+        }
+    }
+
+    public function clearFinished(string $project, ChangeId $change, CommitId $head): void
+    {
+        $this->heads->clearFinished($project, $change, $head->hash);
+    }
+
+    public function forget(string $project, ChangeId $change): void
+    {
+        $this->heads->forget($project, $change);
     }
 }
