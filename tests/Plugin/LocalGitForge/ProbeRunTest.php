@@ -857,7 +857,7 @@ final class ProbeRunTest extends TestCase
         self::assertInstanceOf(Process::class, $process);
         self::assertTrue($errors->started(), $errors->output());
         self::assertSame(1, $process->getExitCode());
-        self::assertSame('', $process->getOutput());
+        self::assertSame(0, strlen($process->getOutput()));
     }
 
     // The output reaches the caller chunk by chunk and is not kept, so a probe that prints a lot within its limit cannot fill the worker's memory.
