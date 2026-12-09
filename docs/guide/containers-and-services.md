@@ -30,7 +30,9 @@ The image is the box's contents: the language, the tools, the package managers, 
 
 Intakt can build such an image (the `intakt:job:build-image` command). The only job that runs in it yet is the check after the build: a small PHP job in the new image.
 
-For a review, Intakt can also add the AI companies' tools to your own Dockerfile or devcontainer image (the `--kind=review` option), because a reviewer needs them and your image may not have them. A job never gets another PHP than the one `composer.json` asks for: without a PHP version there, no image is built at all, and after every build Intakt runs that PHP job to ask the image's PHP for its version and extensions, and refuses an image that does not match.
+For a review, Intakt can also add the AI companies' tools to your own Dockerfile or devcontainer image (the `--kind=review` option), because a reviewer needs them and your image may not have them.
+
+A job never gets another PHP than the one `composer.json` asks for: without a PHP version there, no image is built at all, and after every build Intakt runs that PHP job to ask the image's PHP for its version and extensions, and refuses an image that does not match.
 
 Intakt also refuses an image when the start check of that check job failed, or when its result could not be read, because it cannot trust the job's answer then.
 
