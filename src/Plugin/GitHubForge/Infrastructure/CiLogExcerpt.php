@@ -38,7 +38,7 @@ final readonly class CiLogExcerpt
 
         $lines = $this->linesOfStep($log, $step['start'], $step['end']);
 
-        return new FailedStepExcerpt($step['name'], $this->fromFirstFailure($lines) ?? \array_slice(array_column($lines, 'text'), -self::MAX_LINES));
+        return new FailedStepExcerpt($step['name'], $this->fromFirstFailure($lines) ?? array_slice(array_column($lines, 'text'), -self::MAX_LINES));
     }
 
     /**
@@ -74,12 +74,12 @@ final readonly class CiLogExcerpt
     private function steps(array $job): array
     {
         $steps = $job['steps'] ?? null;
-        if (!\is_array($steps) || !array_is_list($steps)) {
+        if (!is_array($steps) || !array_is_list($steps)) {
             throw new ForgeReadFailed('GitHub answered a job without a list of steps.');
         }
 
         foreach ($steps as $step) {
-            if (!\is_array($step) || !\is_int($step['number'] ?? null)) {
+            if (!is_array($step) || !is_int($step['number'] ?? null)) {
                 throw new ForgeReadFailed('GitHub answered a job step without its number.');
             }
         }
@@ -96,7 +96,7 @@ final readonly class CiLogExcerpt
     {
         $conclusion = $step['conclusion'] ?? null;
 
-        return null === $conclusion || \is_string($conclusion) ? $conclusion : throw new ForgeReadFailed('GitHub answered a job step with a conclusion that is no text.');
+        return null === $conclusion || is_string($conclusion) ? $conclusion : throw new ForgeReadFailed('GitHub answered a job step with a conclusion that is no text.');
     }
 
     /**
@@ -104,7 +104,7 @@ final readonly class CiLogExcerpt
      */
     private function numberOf(array $step): int
     {
-        return \is_int($step['number']) ? $step['number'] : 0;
+        return is_int($step['number']) ? $step['number'] : 0;
     }
 
     /**
@@ -116,7 +116,7 @@ final readonly class CiLogExcerpt
     {
         $text = $step[$key] ?? null;
 
-        return \is_string($text) ? $text : throw new ForgeReadFailed(\sprintf('GitHub answered a failed job step without its %s.', $key));
+        return is_string($text) ? $text : throw new ForgeReadFailed(sprintf('GitHub answered a failed job step without its %s.', $key));
     }
 
     /**
@@ -168,7 +168,7 @@ final readonly class CiLogExcerpt
     {
         $line = rtrim($raw, "\r\n");
 
-        return str_starts_with($line, self::BOM) ? substr($line, \strlen(self::BOM)) : $line;
+        return str_starts_with($line, self::BOM) ? substr($line, strlen(self::BOM)) : $line;
     }
 
     /**
@@ -202,6 +202,6 @@ final readonly class CiLogExcerpt
     {
         $first = array_find_key($lines, static fn (array $line): bool => $line['candidate']);
 
-        return null === $first ? null : \array_slice(array_column($lines, 'text'), $first, self::MAX_LINES);
+        return null === $first ? null : array_slice(array_column($lines, 'text'), $first, self::MAX_LINES);
     }
 }

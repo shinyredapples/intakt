@@ -147,7 +147,7 @@ final class CiLogExcerptTest extends TestCase
 
     public function testWithoutAFailureLineTheExcerptIsTheLastLinesOfTheStep(): void
     {
-        $lines = array_map(static fn (int $n): string => \sprintf('10:00:05.%07dZ line %d', $n, $n), range(1, 25));
+        $lines = array_map(static fn (int $n): string => sprintf('10:00:05.%07dZ line %d', $n, $n), range(1, 25));
 
         $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', $lines);
 
@@ -156,7 +156,7 @@ final class CiLogExcerptTest extends TestCase
 
     public function testTheExcerptHoldsAtMostTwentyLinesFromTheFirstFailure(): void
     {
-        $lines = array_map(static fn (int $n): string => \sprintf('10:00:05.%07dZ trace %d', $n, $n), range(1, 30));
+        $lines = array_map(static fn (int $n): string => sprintf('10:00:05.%07dZ trace %d', $n, $n), range(1, 30));
 
         $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', ['10:00:05.0000000Z Error: boom', ...$lines]);
 
@@ -231,7 +231,7 @@ final class CiLogExcerptTest extends TestCase
 
     private function recorded(string $name): ?FailedStepExcerpt
     {
-        $job = json_decode((string) file_get_contents(__DIR__.'/Fixtures/'.$name.'.json'), true, flags: \JSON_THROW_ON_ERROR);
+        $job = json_decode((string) file_get_contents(__DIR__.'/Fixtures/'.$name.'.json'), true, flags: JSON_THROW_ON_ERROR);
         self::assertIsArray($job);
 
         return new CiLogExcerpt(new GitHubMoments())->of($job, (array) file(__DIR__.'/Fixtures/'.$name.'.log'));
@@ -242,7 +242,7 @@ final class CiLogExcerptTest extends TestCase
      */
     private function excerpt(string $start, string $end, array $lines): ?FailedStepExcerpt
     {
-        $log = array_map(static fn (string $line): string => self::moment($line), $lines);
+        $log = array_map(self::moment(...), $lines);
 
         return new CiLogExcerpt(new GitHubMoments())->of(['steps' => [self::step(1, 'failure', $start, $end)]], $log);
     }
