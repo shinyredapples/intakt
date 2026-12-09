@@ -261,7 +261,7 @@ final class ProbeRunTest extends TestCase
         try {
             $sandbox = new CommitSnapshots()->sandboxOf($snapshot, []);
             $errors = new SandboxErrors(8196);
-            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'touch "$COMPOSER_CACHE_DIR/written-by-plugin" 2>/dev/null; echo "$COMPOSER_CACHE_READ_ONLY"'], 30), $errors, self::collectingInto($output));
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'touch "$COMPOSER_CACHE_DIR/written-by-plugin" 2>/dev/null; echo "$COMPOSER_CACHE_READ_ONLY"'], 30), $errors, $this->collectingInto($output));
         } finally {
             putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
         }
@@ -289,7 +289,7 @@ final class ProbeRunTest extends TestCase
         try {
             $sandbox = new CommitSnapshots()->sandboxOf($snapshot, []);
             $errors = new SandboxErrors(8196);
-            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'if [ -n "${COMPOSER_CACHE_DIR+set}" ]; then mkdir -p "$COMPOSER_CACHE_DIR"; echo set; else echo unset; fi'], 30), $errors, self::collectingInto($output));
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'if [ -n "${COMPOSER_CACHE_DIR+set}" ]; then mkdir -p "$COMPOSER_CACHE_DIR"; echo set; else echo unset; fi'], 30), $errors, $this->collectingInto($output));
         } finally {
             putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
         }
@@ -319,7 +319,7 @@ final class ProbeRunTest extends TestCase
         try {
             $sandbox = new CommitSnapshots()->sandboxOf($snapshot, [$this->repository->path]);
             $errors = new SandboxErrors(8196);
-            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'if [ -e '.$marker.' ]; then echo visible; else echo hidden; fi; echo "${COMPOSER_CACHE_DIR-unset}"'], 30), $errors, self::collectingInto($output));
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'if [ -e '.$marker.' ]; then echo visible; else echo hidden; fi; echo "${COMPOSER_CACHE_DIR-unset}"'], 30), $errors, $this->collectingInto($output));
         } finally {
             putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
         }
@@ -352,7 +352,7 @@ final class ProbeRunTest extends TestCase
         try {
             $sandbox = new CommitSnapshots()->sandboxOf($snapshotLink, [$covered]);
             $errors = new SandboxErrors(8196);
-            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'echo "$COMPOSER_CACHE_DIR"; cat "$COMPOSER_CACHE_DIR/package.zip"; echo; pwd -P'], 30), $errors, self::collectingInto($output));
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'echo "$COMPOSER_CACHE_DIR"; cat "$COMPOSER_CACHE_DIR/package.zip"; echo; pwd -P'], 30), $errors, $this->collectingInto($output));
         } finally {
             putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
         }
@@ -378,7 +378,7 @@ final class ProbeRunTest extends TestCase
         try {
             $sandbox = new CommitSnapshots()->sandboxOf($snapshot, []);
             $errors = new SandboxErrors(8196);
-            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'echo "${COMPOSER_CACHE_DIR-unset} ${COMPOSER_CACHE_READ_ONLY-writable}"'], 30), $errors, self::collectingInto($output));
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->stepIn($sandbox, ['sh', '-c', 'echo "${COMPOSER_CACHE_DIR-unset} ${COMPOSER_CACHE_READ_ONLY-writable}"'], 30), $errors, $this->collectingInto($output));
         } finally {
             putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
         }
@@ -404,7 +404,7 @@ final class ProbeRunTest extends TestCase
 
         try {
             $errors = new SandboxErrors(8196);
-            $process = new CommitSnapshots()->finished(new CommitSnapshots()->offlineStepIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['echo', 'probe ran'], 30), $errors, self::collectingInto($output));
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->offlineStepIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['echo', 'probe ran'], 30), $errors, $this->collectingInto($output));
         } finally {
             putenv(false === $previous ? 'COMPOSER_CACHE_DIR' : 'COMPOSER_CACHE_DIR='.$previous);
             new Filesystem()->remove([$snapshot, $snapshot.'-home']);
@@ -547,7 +547,7 @@ final class ProbeRunTest extends TestCase
 
         try {
             $errors = new SandboxErrors(8196);
-            $process = new CommitSnapshots()->finished(new CommitSnapshots()->offlineStepIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['echo', 'ran'], 30), $errors, self::collectingInto($output));
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->offlineStepIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['echo', 'ran'], 30), $errors, $this->collectingInto($output));
         } finally {
             putenv('PATH='.$previous);
             new Filesystem()->remove([$tools, $snapshot, $snapshot.'-home']);
@@ -592,7 +592,7 @@ final class ProbeRunTest extends TestCase
 
         try {
             $errors = new SandboxErrors(8196);
-            $process = new CommitSnapshots()->finished(new CommitSnapshots()->offlineStepIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['sh', '-c', 'echo found'], 30), $errors, self::collectingInto($output));
+            $process = new CommitSnapshots()->finished(new CommitSnapshots()->offlineStepIn(new CommitSnapshots()->sandboxOf($snapshot, []), ['sh', '-c', 'echo found'], 30), $errors, $this->collectingInto($output));
         } finally {
             putenv('PATH='.$previous);
             new Filesystem()->remove([$snapshot, $snapshot.'-home']);
@@ -930,7 +930,7 @@ final class ProbeRunTest extends TestCase
     /**
      * @return Closure(string): void
      */
-    private static function collectingInto(string &$output): Closure
+    private function collectingInto(string &$output): Closure
     {
         return static function (string $chunk) use (&$output): void {
             $output .= $chunk;
