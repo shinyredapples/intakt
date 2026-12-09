@@ -153,7 +153,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
     }
 
     /**
-     * @return list<array<string, mixed>>
+     * @return list<array<mixed>>
      */
     private function payloadsOf(LedgerEventKind $kind): array
     {
