@@ -63,6 +63,16 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
         self::assertSame(90, $use->ageInSeconds);
     }
 
+    public function testAReadingsAgeFollowsTheSuppliedInstantAfterTheClockHasMoved(): void
+    {
+        $this->record($this->reading($this->claude('main'), UsageWindow::FiveHour, 42.0));
+        $decided = $this->clock->now()->modify('+30 seconds');
+
+        $this->clock->sleep(600);
+
+        self::assertSame(30, $this->measured->of($this->claude('main'), UsageWindow::FiveHour, $decided)?->ageInSeconds);
+    }
+
     public function testAWindowWithoutAReadingHasNoMeasuredUse(): void
     {
         self::assertNull($this->measured->of($this->claude('main'), UsageWindow::Weekly));

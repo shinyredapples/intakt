@@ -318,7 +318,7 @@ The list pages never refresh themselves: reload them to see newer rounds. Trends
 
 The review page of a round that is not judged yet and has not ended listens to the live-update hub and changes by itself (see below). On `/reviews`, two rounds of one change appear as two rows of the same project; both link to the same review page. On a review page, one action is offered at a time.
 
-While a round is in review (until the judge has called it or it has ended) the next round cannot be started and only "Stop" shows, also before the first reviewer starts and while the judge works. Otherwise the button "Start round N" (N is the number of the next round) starts the change's next round from the repository and base recorded when its latest round started.
+While a round is in review (until the Code reviewers' verdict step has called it or it has ended) the next round cannot be started and only "Stop" shows, also before the first reviewer starts and while the verdict step works. Otherwise the button "Start round N" (N is the number of the next round) starts the change's next round from the repository and base recorded when its latest round started.
 
 It then returns to the page with a short notice floating at the bottom of the window, "Started round N.", that leaves the page where it was and goes away after five seconds on a page with live updates (or a line above the page with the reason it could not start; a failure Intakt has no reason for shows the error page instead, with a reference the log carries too).
 
@@ -342,7 +342,7 @@ The review page uses plain words, while the CLI, the MCP tools and these docs ke
 
 ### The review page's main view and Full record
 
-`/reviews/<round id>` is the review's main view, with one message. Under the title it shows the task sentence, then the owl's card once the latest round is judged or has ended: `Pass N · Checked` (just `Pass N` for a pass that ended without the judge's call), then **Approved**, **Changes needed**, **Blocked:** or **Failed:** with the reason.
+`/reviews/<round id>` is the review's main view, with one message. Under the title it shows the task sentence, then the owl's card once the latest round is judged or has ended: `Pass N · Checked` (just `Pass N` for a pass that ended without the Code reviewers' verdict step's call), then **Approved**, **Changes needed**, **Blocked:** or **Failed:** with the reason.
 
 On a judged pass the card then shows the number to fix in large type (`0 to fix` on an Approved pass), an urgency bar with one segment per finding, urgent first, and the counts in words under it. Each count has its shape: a triangle for urgent, a dot for should fix, a ring for nice to have. A finding whose urgency was not recorded is counted on a line of its own.
 
@@ -358,9 +358,11 @@ Pass 2 in review reads Pass 1, Fix, Pass 2, Merge with Pass 2 current. A pass th
 
 The findings to fix of the last judged pass stand in three groups, **Urgent** (P1), **Should fix** (P2) and **Nice to have** (P3), each headed by its shape from the card's legend and its count. They stand side by side from 1024 px wide and stack, Urgent first, on narrower screens. A group with no finding keeps its place and says "None"; findings whose urgency was not recorded get a fourth group, **Urgency not recorded**, so none is hidden. Each finding is one row: its short title (the first sentence for a finding recorded without one) and its file and line, with the P number in the row's tooltip. A finding with a recorded kind starts with its kind symbol, named in text for a screen reader; one recorded without a kind has no symbol. There is no explanation text and nothing folds. The whole row opens the finding's own page. The state block lists the findings to fix while a round is in review, each by its kind symbol and short title, or by its whole text and no symbol when it was recorded without them, so the groups wait until no round is in review and the findings never show twice on one screen.
 
-When the judge's call arrives while the main view is open, it changes without a reload, as a reload would show it: the owl's card comes in, the path moves on to Fix or Merge, the state block goes and the finding groups take its place.
+When The Code reviewers' verdict step's call arrives while the main view is open, it changes without a reload, as a reload would show it: the owl's card comes in, the path moves on to Fix or Merge, the state block goes and the finding groups take its place.
 
-`/reviews/<round id>/record` is the **Full record**, reached by that link: the Replay line, the line of facts, the Timeline with each round's tables, findings and the judge's call, and the Live log, as described above, with the same live updates, and a **Back to the review** link. It opens the newest round when the judge has decided it, and also the round its address names, so a link to a finding's card, such as those of the state block, never lands inside a folded pass. An unknown round id gets `404 Not Found` on both views.
+`/reviews/<round id>/record` is the **Full record**, reached by that link. It holds the Replay line, the line of facts, the Timeline with each round's tables, findings and the Code reviewers' verdict step's call, and the Live log, as described above. It has the same live updates and a **Back to the review** link.
+
+The Full record opens the newest round once the verdict step has decided it, and also the round its address names. So a link to a finding's card, such as those of the state block, never lands inside a folded pass. An unknown round id gets `404 Not Found` on both views.
 
 `/reviews/<round id>/findings/<finding id>` is a finding's own page: its urgency, how many reviewers reported it, its short title (the first sentence for an older finding) with the kind symbol when the kind is recorded, its file and line, a "Where it sits" map when the finding names a file or quotes code (the file name over a few placeholder rows with the finding's line marked and "Line N" under them, or five unmarked rows and "Line not recorded" when the line is not known, and beside it, under "Quoted by the reviewer", every code span of the finding's text as the reviewer wrote it; left out when there is neither), its whole text when that goes on, each reviewer who reported it with the model, the role and the severity they gave (also when they reported it under an id the judge merged into it; a reviewer who gave several severities shows each), and the judge's call with the merged ids and how many reports it kept once (one per reviewer and per id that reviewer reported; the number of ids instead when Intakt did not record who reported what). A pass judged before Intakt recorded who reported what says so. It answers `404 Not Found` for an unknown round, a pass that is not judged and an id that is not one of the pass's judged findings (a merged id has no page of its own). The code around the finding is not shown, because Intakt does not store it: the rows of the map stand for lines without their text. The page is as it was when opened; it takes no live updates of its own.
 
@@ -392,21 +394,21 @@ Each bar can be reached with the Tab key, and pointing at it or focusing it show
 
 A figure with nothing to read it from (no judged round, no judged round whose act-list severities are all recorded, no judged round that records who reported what, no priced round) has no tile, never a 0; a chart without data is left out. The recorded demo review fills the reviewer and judge charts on its own, so a played demo run shows them without a key; the per-day chart is then left out, since the replay is one day. A round counts in the reviewer and judge charts only when every finding the judge named is among the findings it recorded; the per-day chart counts every started round in the selected data. When the ledger holds rounds played back into the replay project (`intakt:demo:replay`), a **Demo review** toggle sits next to the title. It is on (pressed, with a check mark) while those rounds are counted; pressing it opens `/trends?demo=0`, which counts without them and shows the toggle off, and pressing it again counts them again. Before any review has run the page shows the waiting octopus and one button, **Start the first review**: on the compose demo it starts the sample review exactly as the setup wizard's Ready step does; on an install without the sample change it opens the first review on that step (`/setup?step=5#step-first-review`), which says what is missing.
 
-At the bottom of the page, **Up next** lists the review rounds the board shows in review now, from the same state the board reads, so it lists them also before the first round is judged and with the demo review left out of the figures. A round that ended without the judge's call is the one exception: the board keeps it under In review, Up next does not list it.
+At the bottom of the page, **Up next** lists the review rounds the board shows in review now, from the same state the board reads, so it lists them also before the first round is judged and with the demo review left out of the figures. A round that ended without the Code reviewers' verdict step's call is the one exception: the board keeps it under In review, Up next does not list it.
 
-Under **In progress** are the rounds where a reviewer has started, each with the roles of the reviewers that started (a round stays there after its reviewers answered, until the judge decides it); under **Waiting to start** are the rounds no reviewer has started yet, then the rounds the watcher has queued for a pull request whose review has not opened yet ("Pull request 7", "Queued, not started yet").
+Under **In progress** are the rounds where a reviewer has started, each with the roles of the reviewers that started (a round stays there after its reviewers answered, until the Code reviewers' verdict step decides it); under **Waiting to start** are the rounds no reviewer has started yet, then the rounds the watcher has queued for a pull request whose review has not opened yet ("Pull request 7", "Queued, not started yet").
 
 Within each group the rounds come newest first, and in Waiting to start the queued-only rows come after the rounds whose review has opened. Each started round's row names the change ("Unnamed change" for a round started before Intakt recorded it), the project and, when one was recorded, the round number, and is a link to the round's review page that the Tab key reaches.
 
 A queued round's row has no link, because its review page only exists once its review opens; from then on it is listed with its link. The watcher usually opens the review as it queues the round, so such a round is listed with its link at once, under Waiting to start until a reviewer starts. With no round in review or queued it reads "Nothing running or queued.".
 
-While the page is open, a round that opens, a reviewer that starts, a round the judge decides or a step of the demo's playback moves the list over the live connection (above), without a reload. When the live connection is down, the list stays as the page loaded it, and a reload shows newer rounds.
+While the page is open, a round that opens, a reviewer that starts, a round the Code reviewers' verdict step decides or a step of the demo's playback moves the list over the live connection (above), without a reload. When the live connection is down, the list stays as the page loaded it, and a reload shows newer rounds.
 
 ### Live updates (in progress)
 
 While a review runs, Intakt sends each reviewer's tool calls, its text and each round's progress ("1 of 2 reviewers finished", "Checked."; sent when the round opens and on every change) to the live-update hub built into FrankenPHP. The round's state also counts how many reviewers started, from the same state as the finished count, and each update changes both together.
 
-So a Full record you opened before the reviewers started says "2 of 2 reviewers started" under Reviewers and "2 of 2 reviewers finished" in the round once the judge decides, without a reload (the main view's state block counts the same way until the judge decides, when it gives way to the owl's card and the finding groups).
+So a Full record you opened before the reviewers started says "2 of 2 reviewers started" under Reviewers and "2 of 2 reviewers finished" in the round once the Code reviewers' verdict step decides, without a reload (the main view's state block counts the same way until the verdict step decides, when it gives way to the owl's card and the finding groups).
 
 A reviewer's text before a tool call (what it says it reads next) is sent in one piece when it calls that tool. Its answer is never sent as the text it wrote. Once Intakt has read it, the review hands the live updates the verdict and each finding's severity, file and line, kind and title, or, when the answer could not be read as a verdict at all, only a note that it could not be read.
 
@@ -420,11 +422,11 @@ The reviewer is then asked once more (the second try's text replaces it, as belo
 
 The review page of a round that is not judged yet and has not ended (blocked with no outcome in time, or because its judging failed) shows them without a reload: the round's "N of M reviewers finished" line and its "N of M reviewers started" line under Reviewers, and the same count in the current state block.
 
-The block goes once the judge decides, and the round's head turns from muted "In progress" to its outcome, or to muted "Checked" when it has no recorded outcome.
+The block goes once the Code reviewers' verdict step decides, and the round's head turns from muted "In progress" to its outcome, or to muted "Checked" when it has no recorded outcome.
 
 Each finished reviewer's outcome shows with its icon ("Approved", "Changes requested", "Blocked" or "Failed"; muted "answered" when its outcome could not be read, muted "stopped" for a stopped one) in the reviewer table as a reload shows it, and in the current state block, with why a failed or blocked one ended. The finding count of a reviewer the table already listed appears after a reload.
 
-The round's findings show with the judge's call on each once the judge decides, and the live log beside the timeline shows each started reviewer's tool calls and text.
+The round's findings show with the verdict step's call on each once the Code reviewers' verdict step decides, and the live log beside the timeline shows each started reviewer's tool calls and text.
 
 A reviewer that starts after you opened the page appears with its first live update of any kind (a tool call, streamed text, an answer or a retry notice), under its role and model, and gets a row in the current state block named the same way (`running`, or its outcome once it finishes, or `stopped`).
 
@@ -1265,7 +1267,9 @@ accounts:
 
 Before each model call Intakt ranks the provider's accounts by measured room: an account that a reading from the last 30 minutes shows at its five-hour or weekly ceiling (or that is cooling down) is left out, the others rank by the window that resets soonest, an account whose last reading is older than 30 minutes or missing (even one that showed a ceiling) after every account with a recent reading, and a paid account (an API key) after every subscription account; your order breaks a tie. When every account is left out, no call is sent and the reviewer waits until the first account can start again (at most one day): for each account that is the reset of its ceiling or the end of its cooldown, the later of the two when both apply (and for an account at both its five-hour and weekly ceilings, the later of the two resets; a five-hour window below its configured ceiling and held only by the weekly pace is free at the earliest of its own reset, the weekly reset and the moment the pace, which rises as the week goes on, lifts its ceiling above its use), and the wait is the earliest of those across the accounts. A reviewer tier with substitutes moves to its first substitute with room instead of waiting. A call refused after it started still moves on to the next ranked account.
 
-**The recorded pick.** Each model call writes its pick to the ledger as an `account_picked` event about each provider it reaches: the account the call starts on (`picked`, `null` when no account could start) and each account left out (`left_out`), with its cause (`short-window-ceiling`, `weekly-ceiling` or `cooling-down`) and when it ends (`resets_at`, `null` when no reading names it). A review that makes several model calls writes several rows. A call refused because every account of the provider is left out is recorded too, also when the reviewer then moves to a substitute, whose provider then gets a row of its own. A provider whose every key is rejected, or that is switched off, writes no row. `php bin/console intakt:ledger:events` lists these events.
+**The recorded pick.** Each model call writes its pick to the ledger as an `account_picked` event about each provider it reaches: the account the call starts on (`picked`, `null` when no account could start) and each account left out (`left_out`), with its cause (`short-window-ceiling`, `weekly-ceiling` or `cooling-down`) and when it ends (`resets_at`; for a window at its ceiling whose reading names no reset, the reading's time plus the window's length, and `null` only when no reading gives an end).
+
+A review that makes several model calls writes several rows. A call refused because every account of the provider is left out is recorded too, also when the reviewer then moves to a substitute, whose provider then gets a row of its own. A provider whose every key is rejected, or that is switched off, writes no row. `php bin/console intakt:ledger:events` lists these events.
 
 The account `default` reads the variables in the table above. Any other account reads the same variables with its name in capitals appended: `team` reads `ANTHROPIC_API_KEY_TEAM` (for `openai_compatible`, `OPENAI_COMPATIBLE_BASE_URL_TEAM` and `OPENAI_COMPATIBLE_API_KEY_TEAM`; for `claude_code`, `CLAUDE_CODE_OAUTH_TOKEN_TEAM`, with its own folder `var/claude-code-team/`). A name starts with a lowercase letter and holds only lowercase letters, digits and underscores, and is listed once; anything else stops Intakt from starting. A provider you do not list has its `default` account only. An account whose variables are not all set is switched off with a line such as `Account "team" of provider "anthropic" is disabled: set ANTHROPIC_API_KEY_TEAM to enable it.`; the provider is switched off only when none of its accounts is set.
 
@@ -1762,7 +1766,9 @@ The one-hour comparison is against the earlier reading that would become the wee
 
 From these readings Intakt can decide whether one more call may start on an account:
 
-- No call starts while a window is at or above its ceiling. An old reading still counts until its window resets, since use only grows until then; once the reset time has passed, the reading no longer counts. A reading without a reset time stops counting once it is older than its window is long (five hours or a week).
+- No call starts while a window is at or above its ceiling. An old reading still counts until its window resets, since use only grows until then; once the reset time has passed, the reading no longer counts. A reading without a reset time is treated as resetting one window length (five hours or a week) after it was taken: it stops counting then.
+- The start decision itself is only a status; the release moment is reported by the account ranking (the wait when every account is left out, and the recorded pick), which uses that same reset.
+- A window held only by the weekly pace is released at the earliest of that reset, the weekly reset and the moment the rising pace lifts its ceiling.
 - The weekly window is paced: the pace is the weekly ceiling times the share of the week that has passed, counting the current five hours as passed. While the weekly use is ahead of the pace, the five-hour ceiling shrinks in the same proportion (for example, a weekly use of twice the pace halves it).
 - With no call running, one call starts below the ceilings, even with no reading or an old one.
 - A second call at the same time needs a reading of both windows taken within the last 5 minutes, and both windows more than 10 points below their ceilings (at a ceiling of 90%, a use of 80% is not enough). Without a reading of both windows from the last 30 minutes, only one call runs at a time.
@@ -1862,6 +1868,20 @@ php bin/console intakt:undrain
 ```
 
 It says whether a drain was lifted; with none in effect it changes nothing and still succeeds. Undrain lifts only your drain: a pause you placed stays, and so does a back-off Intakt placed itself. Resume likewise leaves your drain in place. The drain is stored in the database like the pause.
+
+### Overriding a ceiling
+
+Record a ceiling for one window of one account until a time you choose. Replace `<until>` with a future UTC time, such as `2030-01-31T18:00:00Z`:
+
+```bash
+php bin/console intakt:budget:override claude_code.main five-hour 95 <until>
+```
+
+The account is written as company and name, the window is `five-hour` or `weekly`, and the ceiling is a percent from 1 to 100 written in digits with at most two decimals (`95`, `92.5` or `92.25`). A value with more decimals, such as `92.123` or `0.99999999999999999999`, is refused rather than rounded.
+
+The expiry is required and must be a UTC time written exactly as `YYYY-MM-DDTHH:MM:SSZ`, ahead of now. Anything else, an impossible date such as February 30 included, is refused and nothing is recorded. So is an account name longer than 255 characters.
+
+On success the command prints what it recorded and until when. Each override is stored in the database (the table comes with `doctrine:migrations:migrate`); a newer one for the same window counts first, and an older one still before its expiry counts again once the newer one expires. Recording is all it does so far: the start decisions and the account ranking still use the configured ceilings above, and reading the overrides there comes in a later change.
 
 ## Summarizing a branch
 
