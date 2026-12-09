@@ -130,6 +130,28 @@ final class OwnerHoldsTest extends KernelTestCase
         self::assertSame([], $this->freshHolds());
     }
 
+    public function testLiftingTheOwnerDrainKeepsADrainIntaktPlacedUntilItsEnd(): void
+    {
+        $this->holds->hold(SharedHold::Drain, $this->later('+1 hour'));
+        $this->owner->place(SharedHold::Drain, $this->later('+3 hours'));
+
+        self::assertTrue($this->owner->lift(SharedHold::Drain));
+        self::assertSame([SharedHold::Drain], $this->freshHolds());
+        $this->clock->sleep(3600);
+        self::assertSame([], $this->freshHolds());
+    }
+
+    public function testLiftingOneOwnerHoldLeavesTheOtherInEffect(): void
+    {
+        $this->owner->place(SharedHold::Pause, $this->later('+2 hours'));
+        $this->owner->place(SharedHold::Drain, $this->later('+2 hours'));
+
+        self::assertTrue($this->owner->lift(SharedHold::Pause));
+        self::assertSame([SharedHold::Drain], $this->freshHolds());
+        self::assertTrue($this->owner->lift(SharedHold::Drain));
+        self::assertSame([], $this->freshHolds());
+    }
+
     public function testTheOwnerPauseTakesItsPlaceAmongThePlacedHoldsInTheOrderTheyWin(): void
     {
         $this->holds->hold(SharedHold::BudgetBackOff, $this->later('+1 hour'));
