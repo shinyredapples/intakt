@@ -29,17 +29,18 @@ final class StepLineSelection
     private bool $inCommandEcho = false;
     private int $echoesInTheStartSecond = 0;
     private bool $inTheStartSecond = false;
+    private bool $namedEchoSeen = false;
 
-    // Takes the own echo's count in the start second from the caller, because only the job's step list shows which echo opens the step.
-    public function __construct(private readonly LogMoment $start, private readonly ?int $ownEcho)
+    // Takes the own echo's count in the start second and the step's name from the caller, because only the job's step list shows which echo opens the step.
+    public function __construct(private readonly LogMoment $start, private readonly ?int $ownEcho, private readonly string $stepName)
     {
     }
 
-    // Not yet while the step's own echo is still to come in its start second, because that echo drops what came before it.
+    // Not yet while the step's own echo can still come in its start second, because that echo drops what came before it.
     public function isComplete(): bool
     {
         return self::MAX_LINES === count($this->excerpt ?? [])
-            && (null === $this->ownEcho || $this->echoesInTheStartSecond >= $this->ownEcho || !$this->inTheStartSecond);
+            && (null === $this->ownEcho || $this->namedEchoSeen || !$this->inTheStartSecond);
     }
 
     public function take(LogMoment $moment, string $text): void
@@ -48,7 +49,7 @@ final class StepLineSelection
         $echo = str_starts_with($visible, self::COMMAND_ECHO);
         $this->inCommandEcho = $echo || ($this->inCommandEcho && !str_starts_with($visible, self::GROUP_END));
         $this->inTheStartSecond = $moment->sharesTheWholeSecondOf($this->start);
-        if ($echo && $this->inTheStartSecond && $this->startsTheStep()) {
+        if ($echo && $this->inTheStartSecond && $this->startsTheStep($visible)) {
             [$this->last, $this->excerpt] = [[], null];
         }
 
@@ -64,12 +65,18 @@ final class StepLineSelection
         return $this->excerpt ?? $this->last;
     }
 
-    // Each step opens with one echo, so any echo but the step's own is an earlier step's or the step's own inner command.
-    private function startsTheStep(): bool
+    // Each step opens with at least one echo, so the step's own is echo k+1 at the earliest. A later echo that carries the step's
+    // name (GitHub names an unnamed step after the echo) starts it instead, because an earlier composite step prints an inner echo too.
+    private function startsTheStep(string $visible): bool
     {
         ++$this->echoesInTheStartSecond;
+        if (null === $this->ownEcho || $this->namedEchoSeen || $this->echoesInTheStartSecond < $this->ownEcho) {
+            return false;
+        }
 
-        return $this->echoesInTheStartSecond === $this->ownEcho;
+        $this->namedEchoSeen = '##[group]'.$this->stepName === $visible;
+
+        return $this->namedEchoSeen || $this->echoesInTheStartSecond === $this->ownEcho;
     }
 
     /**

@@ -180,7 +180,7 @@ final readonly class CiLogExcerpt
      */
     private function linesOfStep(iterable $log, array $step, ?int $ownEcho): array
     {
-        $selection = new StepLineSelection($step['start'], $ownEcho);
+        $selection = new StepLineSelection($step['start'], $ownEcho, $step['name']);
         // Stops right after the line that completes the excerpt, because reading one line more can fail or wait on the forge.
         foreach ($this->window($log, $step['start'], $step['end']) as [$moment, $text]) {
             $selection->take($moment, $text);

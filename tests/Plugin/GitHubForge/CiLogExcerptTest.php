@@ -239,6 +239,38 @@ final class CiLogExcerptTest extends TestCase
         self::assertSame(['Fatal error: boom', '##[group]Run inner cleanup', '##[endgroup]'], $excerpt?->lines);
     }
 
+    public function testAnErrorAfterTheInnerEchoOfAnEarlierCompositeStepIsLeftOutAtTheEchoThatCarriesTheStepsName(): void
+    {
+        $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:04Z', '10:00:04Z')], ['10:00:04Z', '10:00:07Z'], [
+            '10:00:04.1000000Z ##[group]Run ./prepare-action',
+            '10:00:04.1100000Z ##[endgroup]',
+            '10:00:04.1200000Z ##[group]Run inner setup',
+            '10:00:04.1300000Z ##[endgroup]',
+            '10:00:04.1400000Z Error: cache entry not found, the step goes on without it',
+            '10:00:04.2000000Z ##[group]Run tests',
+            '10:00:04.2100000Z ##[endgroup]',
+            '10:00:06.0000000Z There was 1 failure:',
+        ]);
+
+        self::assertSame(['There was 1 failure:'], $excerpt?->lines);
+    }
+
+    public function testAnEchoThatCarriesTheStepsNameAfterItsOwnNamedEchoDropsNothing(): void
+    {
+        $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:04Z', '10:00:04Z')], ['10:00:04Z', '10:00:07Z'], [
+            '10:00:04.1000000Z ##[group]Run tests',
+            '10:00:04.1100000Z ##[endgroup]',
+            '10:00:04.1200000Z Error: from the step before',
+            '10:00:04.2000000Z ##[group]Run tests',
+            '10:00:04.2100000Z ##[endgroup]',
+            '10:00:04.3000000Z Fatal error: boom',
+            '10:00:04.4000000Z ##[group]Run tests',
+            '10:00:04.4100000Z ##[endgroup]',
+        ]);
+
+        self::assertSame(['Fatal error: boom', '##[group]Run tests', '##[endgroup]'], $excerpt?->lines);
+    }
+
     public function testAColouredAssertionInTheLastWholeSecondIsKeptAsItIsBeforeACleanupError(): void
     {
         $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
