@@ -12,7 +12,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
 
-// The steps a boot and a probe share: a throwaway snapshot of a commit with a scratch home, its composer install and its processes, so what runs there never writes into the repository or the install's home.
+// The steps of a probe run: a throwaway export of a commit with a scratch home, its composer install in the sandbox and its processes, so what runs there never writes into the repository or the install's home.
 final readonly class CommitSnapshots
 {
     // Plugins stay on, because symfony/runtime writes vendor/autoload_runtime.php as one; a plugin is the commit's code like the code bin/instance boots.
@@ -36,29 +36,7 @@ final readonly class CommitSnapshots
         return new LocalGitForge(LocalRepository::existingAt($source->repository, $source->base), new NameStatusParser());
     }
 
-    // One empty home beside each snapshot, removed with it, so what Composer or the commit's code writes there (an auth.json, a config) reaches neither the install's home nor the next run; without a filesystem sandbox the commit's code can still compute the install's real home and read it, only what the environment and Composer hand over is removed here.
-    /**
-     * @template T
-     *
-     * @param Closure(string): T $work
-     *
-     * @return T
-     */
-    public function withSnapshotOf(LocalGitForge $forge, CommitId $commit, Closure $work): mixed
-    {
-        return $forge->withSnapshotOf($commit, function (string $snapshot) use ($work): mixed {
-            $filesystem = new Filesystem();
-            $filesystem->mkdir($this->homeOf($snapshot), 0o700);
-
-            try {
-                return $work($snapshot);
-            } finally {
-                $filesystem->remove($this->homeOf($snapshot));
-            }
-        });
-    }
-
-    // The same scratch home beside an export of the commit, which has no .git, for a step that must have no way back into the repository.
+    // One empty home beside an export of the commit, which has no .git, removed with it, so what Composer or the commit's code writes there (an auth.json, a config) reaches neither the install's home nor the next run, and the step has no way back into the repository.
     /**
      * @template T
      *
@@ -78,11 +56,6 @@ final readonly class CommitSnapshots
                 $filesystem->remove($this->homeOf($export));
             }
         });
-    }
-
-    public function install(string $snapshot, int $seconds): ComposerInstall
-    {
-        return $this->installEnd($this->run(self::INSTALL, $snapshot, $seconds));
     }
 
     /**
