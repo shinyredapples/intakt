@@ -2,7 +2,9 @@
 
 ### In short
 
-A review starts from one of three doors: the `intakt:review` command, the MCP `start_review` tool or the dashboard button. Intakt opens a round with one reviewer per panel member and queues each as its own message, so workers review in parallel. Each reviewer reads the change with read-only tools and returns a verdict. When all are in, the verdict step sorts the findings into the act list and follow-ups, and the quorum policy decides the outcome from the counted votes.
+A review starts from one of three doors: the `intakt:review` command, the MCP `start_review` tool or the dashboard button. Intakt opens a round with one reviewer per panel member and queues each as its own message, so workers review in parallel. Each reviewer reads the change with read-only tools and returns a verdict.
+
+When all are in, the verdict step sorts the findings into the act list and follow-ups, and the quorum policy decides the outcome from the counted votes. Every step is a ledger event, and the dashboard's review page is rendered from those events.
 
 Worth knowing:
 
@@ -92,17 +94,19 @@ The votes are counted once, when the verdict step is done: `DecidedRounds::recor
 
 The console and the review page show that result as the outcome. The published verdict differs from it in one case: `LoopReviewComment::verdict()` publishes an approval whose act list holds a P1 as `changes`. So two approvals beside one reviewer's P1 under a majority quorum show `approve` on the console and the page, and are published as `changes` naming the P1.
 
-A reviewer without a verdict still votes `blocked`. A reviewer missing from `votes` (a row written before votes were counted) votes as its verdict was given. A `changes` verdict that is a failed review counts as `blocked`.
+A reviewer without a verdict still votes `blocked`. A reviewer missing from `votes` (a row written before votes were counted) votes as its verdict was given.
 
-One of its findings carries a reserved failure id such as `no-tools`, which a model can name itself in its answer (`Verdict::isFailedReview()`). `FindingLedger::recordVerdict()` records none of its findings, so nothing of it can be on the act list. An `approve` or `blocked` verdict keeps its decision.
+A `changes` verdict is a failed review when one of its findings carries a reserved failure id such as `no-tools`, which a model can name itself in its answer (`Verdict::isFailedReview()`). It counts as `blocked` because `FindingLedger::recordVerdict()` records none of its findings, so nothing of it can be on the act list. An `approve` or `blocked` verdict keeps its decision.
 
-Any other `changes` verdict counts as `changes` when one of its findings is on the act list. It counts as approval, with its findings as follow-ups, when they are all P3 and the verdict step marked every one `defer` or `reject`, or `act` for a gate gap, which is a follow-up too (`DecidedFindings::$followUps` and `DecidedFindings::$rejected`).
+Any other `changes` verdict counts as `changes` when one of its findings is on the act list. It counts as approval when its findings are all P3 and the verdict step marked every one `defer` or `reject`, or `act` for a gate gap. Otherwise it counts as `blocked`, so the Developer is never sent back with nothing to act on.
 
-Otherwise it counts as `blocked`, so the Developer is never sent back with nothing to act on.
+That rule decides only the vote. Deferred findings and gate gaps marked `act` become follow-ups (`DecidedFindings::$followUps`). Rejected findings stay rejected (`DecidedFindings::$rejected`) and are not follow-ups.
 
 That covers a verdict whose finding the quote check dropped: the verdict step never saw it, so a dropped P3 never approves and a dropped P2 does not send the round back. It also covers a P3 finding the verdict step gave no mark (an unreadable answer marks nothing, so it approves nothing) and a finding that matches no reported one. A `changes` verdict without findings is never approval.
 
-A reviewer's finding is matched to the reported findings by id when it is a repeat of an id it was shown. Otherwise it is matched by every field the ledger keeps except the id and the `repeat` flag: severity, file, line, symbol, text, requirement, who can fix it (`fixable_by`), `regression`, `gate_gap` and evidence (probe and output, compared by value; no evidence matches only no evidence).
+A reviewer's finding is matched to the reported findings by id when it is a repeat of an id it was shown. Otherwise it is matched by the fields `Domain\CountedVote` compares, because the ledger gives a new finding an id of its own.
+
+Those fields are severity, file, line, symbol, text, requirement, who can fix it (`fixable_by`), `regression`, `gate_gap` and evidence (probe and output, compared by value; no evidence matches only no evidence). Other stored fields, such as the title and the kind, are not compared.
 
 The change's finding ledger does not keep which reviewer reported which id. The `reviewer_findings_recorded` rows of the event ledger, written when the round completes, are read only by the dashboard's Trends page. So every match counts: a reported finding alike in all those fields that is on the act list keeps a new finding's vote at `changes`, but never a repeat's.
 
@@ -118,7 +122,7 @@ Tests: `tests/Core/Review/Domain/CountedVoteTest.php` covers both sides of each 
 
 - Deferred or rejected P3s approve; a P3 on the act list or a P2 gives `changes`.
 - A dropped P2, a dropped P3, an unmatched P3 or a P3 without a mark gives `blocked`; a dropped finding beside an act one gives `changes`.
-- A repeat is matched by its shown id only; a repeat of an id not shown is matched by content, because the ledger gives new findings its own ids.
+- A repeat is matched by its shown id only; a repeat of an id not shown is matched by content, because the ledger gives each new finding an id of its own.
 - A deferred P3 approves beside another reviewer's P2 of the same text, and that P2 still gives `changes`.
 - Through a real `FindingLedger`, a deferred P3 approves beside another reviewer's P3 on the act list that differs only in its evidence, or only in `regression`, or only in `gate_gap`, and that one gives `changes`.
 - Two findings alike in every field give `changes` when either is on the act list.
