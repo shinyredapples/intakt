@@ -46,7 +46,7 @@ flowchart TD
     complete -->|no| wait["The round stays collecting"]
     complete -->|yes| collected["Round complete: findings join the change's finding list"]
     collected --> verdictStep["DecideRound: the quote check drops findings with a checkable quote when none of their quoted fragments is in the change; plain code marks act every P1 and P2 finding all reviewers raised under one decision, and the verdict step marks the rest act, defer or reject, with no model call when none is left (a P3 that is a local edit in a touched file is act); every P1 and P2 it was given reaches the act list whatever its mark; a P1 or P2 marked defer or reject keeps the verdict step's note, if it gave one; an act list entry that merged findings keeps its own note, or else the first note of a finding it merged"]
-    verdictStep --> act["Act list (every kept P1 and P2, and the P3s marked act that are no gate gap), follow-ups (the P3s marked defer, and a gate-gap P3 marked act), the quote check's dropped findings, of any severity, with their reasons and the changed lines nearest to each quote, each reviewer's counted vote, the P2s a split approval leaves open and a key for each P1 in judge_done"]
+    verdictStep --> act["Act list (every kept P1 and P2, and the P3s marked act that are neither a gate gap nor an owner's proposal), follow-ups (the P3s marked defer, and a gate-gap P3 or an owner's proposal marked act), the quote check's dropped findings, of any severity, with their reasons and the changed lines nearest to each quote, each reviewer's counted vote, the P2s a split approval leaves open and a key for each P1 in judge_done"]
     act --> recurring["recurring_p1_found for each round on another head than the first that flagged the same P1 key"]
     recurring --> ledger
     act --> quorum["The quorum policy decides from the counted votes"]
@@ -98,7 +98,7 @@ A reviewer without a verdict still votes `blocked`. A reviewer missing from `vot
 
 A `changes` verdict is a failed review when one of its findings carries a reserved failure id such as `no-tools`, which a model can name itself in its answer (`Verdict::isFailedReview()`). It counts as `blocked` because `FindingLedger::recordVerdict()` records none of its findings, so nothing of it can be on the act list. An `approve` or `blocked` verdict keeps its decision.
 
-Any other `changes` verdict counts as `changes` when one of its findings is on the act list. It counts as approval when its findings are all P3 and the verdict step marked every one `defer` or `reject`, or `act` for a gate gap. Otherwise it counts as `blocked`, so the Developer is never sent back with nothing to act on.
+Any other `changes` verdict counts as `changes` when one of its findings is on the act list. It counts as approval when its findings are all P3 and the verdict step marked every one `defer` or `reject`, or `act` for a gate gap or an owner's proposal. Otherwise it counts as `blocked`, so the Developer is never sent back with nothing to act on.
 
 That rule decides only the vote. Deferred findings, and gate gaps or owner proposals marked `act`, become follow-ups (`DecidedFindings::$followUps`). Rejected findings stay rejected (`DecidedFindings::$rejected`) and are not follow-ups.
 
