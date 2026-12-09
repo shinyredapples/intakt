@@ -49,7 +49,7 @@ final readonly class GitHubFailedJobs
         $runs = $this->listed($this->read($repository->path().'/actions/runs', ['head_sha' => $head->hash, 'per_page' => GitHubWatchReads::PAGE_SIZE]), 'workflow_runs');
 
         $jobs = [];
-        foreach ($this->failedRuns($this->newestPerWorkflow($runs, $head)) as $run) {
+        foreach ($this->failedRuns($this->newestPerWorkflow($runs, $repository, $change, $head)) as $run) {
             $jobs = [...$jobs, ...$this->failedJobsOf($repository, $this->positive($run, 'id'), $this->revisions->of($repository, $run, $change))];
         }
 
@@ -146,7 +146,7 @@ final readonly class GitHubFailedJobs
      *
      * @return list<array<mixed>>
      */
-    private function newestPerWorkflow(array $runs, CommitId $head): array
+    private function newestPerWorkflow(array $runs, RepositoryAddress $repository, ChangeId $change, CommitId $head): array
     {
         $newest = [];
         foreach ($runs as $run) {
@@ -154,8 +154,9 @@ final readonly class GitHubFailedJobs
                 continue;
             }
 
-            // Per workflow, event and the pull requests the run names, so a passed rerun replaces the failure it reran, and a passed run of another pull request of the same head does not.
-            $key = json_encode([$this->positive($run, 'workflow_id'), $this->text($run, 'event'), $this->revisions->pullNumbersOf($run)], JSON_THROW_ON_ERROR);
+            // Per workflow and event, and for a run that does not name the reworked pull request also per the pull requests it names, so any newer run of this pull request replaces the failure it reran, whatever other pull requests it also names, and a run that does not name it never hides its failure.
+            $pulls = $this->revisions->names($repository, $run, $change) ? 'reworked' : $this->revisions->pullNumbersOf($run);
+            $key = json_encode([$this->positive($run, 'workflow_id'), $this->text($run, 'event'), $pulls], JSON_THROW_ON_ERROR);
             if (!isset($newest[$key]) || $this->positive($run, 'id') > $this->positive($newest[$key], 'id')) {
                 $newest[$key] = $run;
             }

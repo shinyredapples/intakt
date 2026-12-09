@@ -213,6 +213,20 @@ final class GitHubFailedCiFeedbackTest extends TestCase
         self::assertSame(1, $feedback->failedJobs);
     }
 
+    public function testANewerPassedRunThatAlsoNamesAnotherPullRequestReplacesThisPullRequestsFailure(): void
+    {
+        $this->headWith(self::CLEAN);
+        $run = ['workflow_id' => 1, 'event' => 'pull_request', 'head_sha' => $this->head, 'status' => 'completed'];
+        $pull = ['number' => 7, 'base' => ['sha' => $this->main]];
+
+        $feedback = $this->feedbackWith([
+            $run + ['id' => 10, 'conclusion' => 'failure', 'pull_requests' => [$pull]],
+            $run + ['id' => 11, 'conclusion' => 'success', 'pull_requests' => [$pull, ['number' => 83, 'base' => ['sha' => $this->main]]]],
+        ]);
+
+        self::assertSame(0, $feedback->failedJobs);
+    }
+
     public function testARunOfThisPullRequestIsClearedAgainstTheBaseItRanOn(): void
     {
         $risky = $this->repository->commitFile('.github/workflows/ci.yml', self::SELF_HOSTED);

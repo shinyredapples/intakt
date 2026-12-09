@@ -24,10 +24,19 @@ final readonly class GitHubRunRevisions
 
         $pulls = 'pull_request' === $event && is_array($run['pull_requests'] ?? null) ? array_values($run['pull_requests']) : [];
         $bases = array_unique(array_map($this->baseOf(...), $pulls), SORT_REGULAR);
-        $named = array_filter($pulls, static fn (mixed $pull): bool => is_array($pull) && is_int($pull['number'] ?? null) && $pull['number'] > 0 && $repository->pullRequest($pull['number'])->value === $change->value);
         $base = 1 === count($bases) ? reset($bases) : null;
 
-        return [] !== $named && is_string($base) ? RunRevision::mergedInto($base) : null;
+        return $this->names($repository, $run, $change) && is_string($base) ? RunRevision::mergedInto($base) : null;
+    }
+
+    /**
+     * @param array<mixed> $run
+     */
+    public function names(RepositoryAddress $repository, array $run, ChangeId $change): bool
+    {
+        $pulls = is_array($run['pull_requests'] ?? null) ? $run['pull_requests'] : [];
+
+        return [] !== array_filter($pulls, static fn (mixed $pull): bool => is_array($pull) && is_int($pull['number'] ?? null) && $pull['number'] > 0 && $repository->pullRequest($pull['number'])->value === $change->value);
     }
 
     // Sorted, so the same pull requests listed in another order name the same run group.
