@@ -1216,7 +1216,9 @@ accounts:
     anthropic: [default, team]
 ```
 
-Before each model call Intakt ranks the provider's accounts by measured room. An account that a reading from the last 30 minutes shows at its five-hour or weekly ceiling, or that is cooling down, is left out. The others rank by the window that resets soonest. An account whose last reading is older than 30 minutes or missing (even one that showed a ceiling) comes after every account with a recent reading, and a paid account (an API key) after every subscription account. Your order breaks a tie.
+Before each model call Intakt ranks the provider's accounts by measured room. An account that a reading from the last 30 minutes shows at its five-hour or weekly ceiling, or that is cooling down, is left out. The others rank by the window that resets soonest.
+
+An account whose last reading is older than 30 minutes or missing (even one that showed a ceiling) comes after every account with a recent reading, and a paid account (an API key) after every subscription account. Your order breaks a tie.
 
 When every account is left out, no call is sent and the reviewer waits until the first account can start again, at most one day. The wait is the earliest of these moments across the accounts:
 
