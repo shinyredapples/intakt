@@ -10,7 +10,6 @@ use Intakt\Core\Review\Contract\MarkVerdictsStale;
 use Intakt\Core\Review\Contract\RoundVerdicts;
 use Intakt\Core\Review\Contract\Standing;
 use Intakt\Core\Review\Contract\VerdictsOfRound;
-use Intakt\Core\Watcher\Domain\FailedBoot;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -40,10 +39,10 @@ final readonly class StaleVerdicts
         }
     }
 
-    // Only the round on the refused head itself, because no identity tells Review that a head stopped booting; the rounds of earlier heads booted, so the moved-head check judges them. It reads no repository, because it runs before that check and must owe the withdrawal even when that check then fails.
+    // Only the round on the refused head itself, because no identity tells Review that a head stopped booting or that CI still running when the lane admitted it by age turned red; the rounds of earlier heads booted, so the moved-head check judges them. It reads no repository, because it runs before that check and must owe the withdrawal even when that check then fails.
     public function noteRefusedHead(WatchedProject $project, HeadDecision $decision): void
     {
-        $round = $decision->failedBoot instanceof FailedBoot ? $this->rounds->roundAt($project->name, $decision->change) : null;
+        $round = $decision->goesBack() ? $this->rounds->roundAt($project->name, $decision->change) : null;
 
         if (!$round instanceof StartedRound) {
             return;

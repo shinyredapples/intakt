@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Closure;
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
 use Doctrine\ORM\EntityManagerInterface;
@@ -34,11 +35,11 @@ final readonly class StartedRounds
         return new self($this->entities, $this->pending, $this->discarded, $take);
     }
 
-    // One transaction for the round, its record and the end of the wait, so a crash or a failed start leaves the head due and nothing half done; a round queued before the rollback is discarded even when the rollback fails, because its checkout lives outside the database.
+    // One transaction for the round, its record and the end of the wait, so a crash or a failed start leaves the head due and nothing half done; a round queued before the rollback is discarded even when the rollback fails, because its checkout lives outside the database. A head whose CI still runs keeps waiting until its read-again time instead, because CI that turns red must still reach the round it started.
     /**
      * @param Closure(): QueuedRound $start
      */
-    public function startOnce(string $project, OpenChange $change, Closure $start): void
+    public function startOnce(string $project, OpenChange $change, Closure $start, ?DateTimeImmutable $readAgainAt = null): void
     {
         $connection = $this->entities->getConnection();
         $connection->beginTransaction();
@@ -51,7 +52,7 @@ final readonly class StartedRounds
 
             $this->takeFor($queued, $stored);
             $this->record($project, $change, $queued);
-            $this->endTheWait($project, $change, $stored);
+            $this->endTheWait($project, $change, $stored, $readAgainAt);
             $connection->commit();
             // Boundary: rolls back, discards the kept snapshot and rethrows, because a round that was not recorded must leave nothing behind.
         } catch (Throwable $failure) {
@@ -235,9 +236,15 @@ final readonly class StartedRounds
     }
 
     // Decided from the same read as the start, because another tick records the owed line without the change lock: a second read could find the line taken and forget the head whose start was just suppressed. The head then stays due, so a later tick starts its fresh round.
-    private function endTheWait(string $project, OpenChange $change, ?StartedRound $stored): void
+    private function endTheWait(string $project, OpenChange $change, ?StartedRound $stored, ?DateTimeImmutable $readAgainAt): void
     {
         if ($stored instanceof StartedRound && $this->awaitsReplacement($stored)) {
+            return;
+        }
+
+        if ($readAgainAt instanceof DateTimeImmutable) {
+            $this->pending->waitUntil($project, $change, $readAgainAt);
+
             return;
         }
 

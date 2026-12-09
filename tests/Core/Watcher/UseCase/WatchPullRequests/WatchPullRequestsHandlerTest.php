@@ -311,6 +311,25 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertNull($this->reviewLaneHeads()->queued('alpha', new ChangeId('1')));
     }
 
+    public function testAHeadAdmittedByAgeWhoseCiThenTurnsRedOnAnUnchangedListingLosesTheApprovalsOfItsRound(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->clock->sleep(30 * 60);
+        $this->tick();
+        self::assertCount(1, $this->commands->started, 'The lane admitted the pending head by age.');
+        $this->checks = new RecordedChecks([str_repeat(self::PENDING, 40) => 'pending-then-red']);
+        $this->handler = $this->handler();
+        $this->clock->sleep(61);
+
+        $this->tick();
+
+        self::assertSame([LedgerEventKind::HeadPending, LedgerEventKind::RoundQueued, LedgerEventKind::HeadRed, LedgerEventKind::VerdictsStale], $this->ledger->kinds());
+        self::assertSame(['round-1'], $this->commands->markedStale);
+        self::assertTrue($this->storedStale(self::PENDING));
+        self::assertSame(0, $this->entities->getRepository(PendingHead::class)->count([]));
+    }
+
     public function testAGreenHeadStartsNoRoundWhileTheLaneLockIsHeldAndStartsItOnTheNextTick(): void
     {
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
