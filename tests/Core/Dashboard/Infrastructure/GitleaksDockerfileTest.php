@@ -45,7 +45,7 @@ final class GitleaksDockerfileTest extends TestCase
         self::assertMatchesRegularExpression('/^FROM base\n(?:.*\n)*COPY --from=gitleaks \/usr\/bin\/gitleaks \/usr\/local\/bin\/gitleaks$/m', $this->file('Dockerfile'));
     }
 
-    // docker/smoke-test.sh reads the first FROM line as the base image.
+    // Because docker/smoke-test.sh takes the base image from the first FROM line.
     public function testFrankenPhpStaysTheFirstStage(): void
     {
         self::assertMatchesRegularExpression('/\AFROM dunglas\/frankenphp:|\A(?:#.*\n)+FROM dunglas\/frankenphp:/', $this->file('Dockerfile'));
@@ -76,6 +76,14 @@ final class GitleaksDockerfileTest extends TestCase
         return $stage;
     }
 
+    private function file(string $path): string
+    {
+        $contents = file_get_contents(dirname(__DIR__, 4).'/'.$path);
+        self::assertIsString($contents);
+
+        return $contents;
+    }
+
     private function stageOf(string $dockerfile): ?string
     {
         if (1 !== preg_match_all(self::STAGE, $dockerfile, $matches)) {
@@ -92,13 +100,5 @@ final class GitleaksDockerfileTest extends TestCase
         }
 
         return $match[1];
-    }
-
-    private function file(string $path): string
-    {
-        $contents = file_get_contents(dirname(__DIR__, 4).'/'.$path);
-        self::assertIsString($contents);
-
-        return $contents;
     }
 }
