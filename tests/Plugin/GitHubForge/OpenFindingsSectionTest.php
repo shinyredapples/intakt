@@ -6,12 +6,14 @@ namespace Intakt\Tests\Plugin\GitHubForge;
 
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\GitHubForge\Domain\OpenFindingsSection;
+use Intakt\Plugin\GitHubWorkSource\Domain\IssueReferences;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(OpenFindingsSection::class)]
 #[UsesClass(CommitId::class)]
+#[UsesClass(IssueReferences::class)]
 final class OpenFindingsSectionTest extends TestCase
 {
     private const string HEAD = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -115,6 +117,40 @@ final class OpenFindingsSectionTest extends TestCase
         $body = "Before.\n<!-- intakt-open-findings -->\nOld list.\n<!-- /intakt-open-findings -->\n\n<!-- intakt-open-findings -->\nA person's note.";
 
         self::assertSame("Before.\n".self::MARKED."\n\n<!-- intakt-open-findings -->\nA person's note.", $this->bodyFor($body));
+    }
+
+    public function testAFenceLineInsideAnHtmlCommentLeavesALaterFencedExampleAlone(): void
+    {
+        $body = "<!--\n```\n-->\nMarker example:\n\n```\n<!-- intakt-open-findings -->\nKeep this example.\n<!-- /intakt-open-findings -->\n```";
+
+        self::assertSame($body."\n\n".self::MARKED, $this->bodyFor($body));
+        self::assertNull($this->bodyFor($body."\n\n".self::MARKED));
+    }
+
+    public function testMarkersInsideAPreBlockAreLeftInIt(): void
+    {
+        $body = "<pre>\n<!-- intakt-open-findings -->\nKeep this example.\n<!-- /intakt-open-findings -->\n</pre>";
+
+        self::assertSame($body."\n\n".self::MARKED, $this->bodyFor($body));
+    }
+
+    public function testAnUnclosedHtmlCommentIsClosedBeforeTheAppendedSection(): void
+    {
+        $first = (string) $this->bodyFor("Notes:\n<!--\nhidden draft");
+
+        self::assertSame("Notes:\n<!--\nhidden draft\n-->\n\n".self::MARKED, $first);
+        self::assertNull($this->bodyFor($first));
+    }
+
+    public function testClosingKeywordsInTheSectionAreBrokenSoTheyCloseNothing(): void
+    {
+        $joiner = "\u{2060}";
+        $section = new OpenFindingsSection('- [P2] a.php:1: Fixes #12, closed: #3 and resolves owner/repo#4.');
+        $written = (string) $section->bodyFor(['head' => ['sha' => self::HEAD], 'body' => 'Adds the thing.'], new CommitId(self::HEAD));
+
+        self::assertStringContainsString("Fixes{$joiner} #12, closed{$joiner}: #3 and resolves{$joiner} owner/repo#4.", $written);
+        self::assertSame([], new IssueReferences()->closedBy($written));
+        self::assertNull($section->bodyFor(['head' => ['sha' => self::HEAD], 'body' => $written], new CommitId(self::HEAD)));
     }
 
     public function testAPullRequestThatMovedPastTheJudgedHeadIsLeftAlone(): void
