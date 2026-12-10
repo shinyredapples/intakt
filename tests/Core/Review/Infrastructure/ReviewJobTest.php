@@ -216,6 +216,25 @@ final class ReviewJobTest extends TestCase
         );
     }
 
+    public function testADiffFileNameFollowsTheLoginOnTheCommand(): void
+    {
+        $request = new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), 'PLANT-prompt', new AccountLogin(new Account(Provider::ClaudeCode, Account::DEFAULT), 'PLANT-login-token'), 900, 'intakt-diff-0.diff');
+
+        (void) $this->reviews($this->answered(self::CLAUDE_ANSWER))->run($request);
+
+        self::assertSame([ReviewJob::PROMPT, 'claude_code', 'claude-sonnet-5-5', ReviewJob::LOGIN, 'intakt-diff-0.diff'], array_slice([...($this->ran?->command ?? [])], 6));
+    }
+
+    public function testADiffFileNameWithoutALoginKeepsAnEmptyLoginSlotOnTheCommand(): void
+    {
+        $request = new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), 'PLANT-prompt', null, 900, 'intakt-diff-0.diff');
+
+        (void) $this->reviews($this->answered(self::CLAUDE_ANSWER))->run($request);
+
+        self::assertSame([ReviewJob::PROMPT, 'claude_code', 'claude-sonnet-5-5', '', 'intakt-diff-0.diff'], array_slice([...($this->ran?->command ?? [])], 6));
+        self::assertCount(2, $this->ran?->inputs ?? []);
+    }
+
     public function testTheJobRunsWithTheTimeLimitOfItsRequest(): void
     {
         $request = new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), 'PLANT-prompt', null, 900);

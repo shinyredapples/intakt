@@ -198,6 +198,67 @@ final class ReviewerInJobTest extends TestCase
         self::assertEquals(Verdict::cutApproval(), $verdict);
     }
 
+    public function testAClaudeCodeJobWithADiffOverTheCeilingFindsTheWholeDiffInTheFileItsCutNoticeNames(): void
+    {
+        $diff = $this->diffOf(PromptCut::CEILING_BYTES + 1);
+
+        $this->jobVerdictOf($this->approving(), request: $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', $diff), [], 1)));
+
+        self::assertSame('0', $this->seen['exit'], $this->seen['log']);
+        self::assertMatchesRegularExpression('/^intakt-diff-[0-9a-f]{32}\.diff$/', $this->seen['root']);
+        self::assertSame($diff, $this->seen['diffFile']);
+        self::assertStringContainsString('The whole text is in the file '.$this->seen['root'].' at the root of the checkout;', $this->seen['prompt']);
+        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n".$this->seen['root'], $this->seen['command']);
+    }
+
+    public function testATechnicalWritersClaudeCodeJobFindsTheDocsDiffOfItsLaneInTheFile(): void
+    {
+        $diff = $this->diffOf(PromptCut::CEILING_BYTES + 1);
+
+        $this->jobVerdictOf($this->approving(), 'technical-writer', $this->requestIn(ReviewLane::Docs, brief: new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', $diff), [], 1)));
+
+        self::assertSame('0', $this->seen['exit'], $this->seen['log']);
+        self::assertSame($diff, $this->seen['diffFile']);
+        self::assertStringContainsString('The whole text is in the file '.$this->seen['root'], $this->seen['prompt']);
+    }
+
+    // Kept until the proof of a complete read of the file decides otherwise (#4796), because the prompt still cut the diff.
+    public function testAnApprovalOfADiffOverTheCeilingAfterAReadOfTheCheckoutIsStillACutApproval(): void
+    {
+        $answer = $this->jobVerdictOf($this->approving($this->readOf(ReviewJob::CHECKOUT.'/src/Cart.php')), request: $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', $this->diffOf(PromptCut::CEILING_BYTES + 1)), [], 1)));
+
+        self::assertSame('0', $this->seen['exit'], $this->seen['log']);
+        self::assertEquals(Verdict::cutApproval(), $answer->verdict());
+        self::assertEquals(Verdict::cutApproval(), $answer->counted($answer->verdict(), Provider::ClaudeCode));
+    }
+
+    public function testAClaudeCodeJobWithADiffOfExactlyTheCeilingGetsNoDiffFile(): void
+    {
+        $this->jobVerdictOf($this->approving(), request: $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', $this->diffOf(PromptCut::CEILING_BYTES)), [], 1)));
+
+        self::assertSame('0', $this->seen['exit'], $this->seen['log']);
+        self::assertSame('', $this->seen['root']);
+        self::assertStringNotContainsString('The whole text is in the file', $this->seen['prompt']);
+        self::assertStringEndsWith("\n".ReviewJob::LOGIN, $this->seen['command']);
+    }
+
+    public function testAClaudeCodeJobWhoseTaskAloneIsCutGetsNoDiffFile(): void
+    {
+        $this->jobVerdictOf($this->approving(), request: $this->requestIn(ReviewLane::Code, str_repeat('a', PromptCut::CEILING_BYTES + 1)));
+
+        self::assertSame('', $this->seen['root']);
+        self::assertStringNotContainsString('The whole text is in the file', $this->seen['prompt']);
+    }
+
+    public function testACodexJobWithADiffOverTheCeilingGetsNoDiffFile(): void
+    {
+        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"), $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', $this->diffOf(PromptCut::CEILING_BYTES + 1)), [], 1)));
+
+        self::assertSame('0', $this->seen['exit'], $this->seen['log']);
+        self::assertSame('', $this->seen['root']);
+        self::assertStringNotContainsString('The whole text is in the file', $this->seen['prompt']);
+    }
+
     public function testACodeLaneFindingThatStartsWithProposalKeepsItsSeverity(): void
     {
         $verdict = $this->reviewInJob($this->answering("```json\n".self::PROPOSAL_ONLY."\n```"));
@@ -754,6 +815,8 @@ final class ReviewerInJobTest extends TestCase
             $this->seen['command'] = implode("\n", array_slice([...$spec->command], 3));
             $this->seen['config'] = (string) file_get_contents($clone.'/.git/config');
             $this->seen['commits'] = trim($this->git($clone, 'rev-list', '--all'));
+            $this->seen['root'] = implode("\n", array_diff((array) scandir($clone), ['.', '..', '.git', 'src']));
+            $this->seen['diffFile'] = '' === $this->seen['root'] ? '' : (string) file_get_contents($clone.'/'.$this->seen['root']);
             $this->changeModes($clone, static fn (int $mode): int => $mode & ~0o222);
             file_put_contents($this->folder.'/answer.txt', implode("\n", array_map(static fn (array $event): string => json_encode($event, JSON_THROW_ON_ERROR), $events))."\n");
             $record = 'git rev-parse HEAD > "$RECORD/head"; printf "%s\n" "$@" > "$RECORD/arguments"; ';
@@ -780,6 +843,14 @@ final class ReviewerInJobTest extends TestCase
         $runner->method('run')->willReturn(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $answer, ReviewJob::LOG => "claude_code exited with 0\n"])));
 
         return $runner;
+    }
+
+    // A valid diff of the given size, so the cut falls inside an added line.
+    private function diffOf(int $bytes): string
+    {
+        $start = "diff --git a/src/Cart.php b/src/Cart.php\n--- a/src/Cart.php\n+++ b/src/Cart.php\n@@ -1 +1,2 @@\n <?php\n+// ";
+
+        return $start.str_repeat('a', $bytes - strlen($start) - 1)."\n";
     }
 
     private function codexApproveCiting(string $file, int $line, string $side = 'added'): string
@@ -896,6 +967,7 @@ final class ReviewerInJobTest extends TestCase
     {
         [$checkout, $prompt, $login] = array_map(static fn (JobInput $input): string => $input->hostPath, $spec->inputs);
         [, , , , , , , $provider, $model] = [...$spec->command];
+        $diffFile = array_slice([...$spec->command], 10);
         $proxy = 'http://egress-proxy:3128';
         $environment = [
             'HOME' => $this->folder.'/job',
@@ -914,7 +986,7 @@ final class ReviewerInJobTest extends TestCase
             'RECORD' => $this->folder,
         ];
         new Filesystem()->copy($prompt, $this->folder.'/prompt.md');
-        $run = new Process(['/bin/sh', '-c', (string) file_get_contents(self::SCRIPT), 'intakt-review', $checkout, $this->head, $this->folder.'/prompt.md', $provider, $model, $login], null, $environment, timeout: 20);
+        $run = new Process(['/bin/sh', '-c', (string) file_get_contents(self::SCRIPT), 'intakt-review', $checkout, $this->head, $this->folder.'/prompt.md', $provider, $model, $login, ...$diffFile], null, $environment, timeout: 20);
         $run->run();
 
         return $run;

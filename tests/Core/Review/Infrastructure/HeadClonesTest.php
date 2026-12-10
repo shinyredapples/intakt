@@ -133,6 +133,45 @@ final class HeadClonesTest extends TestCase
         self::assertSame("one\ntwo\n", file_get_contents($second.'/example.txt'));
     }
 
+    public function testTheDiffIsPlacedWholeAtTheClonesRootUnderANameOfTheFormTheJobAllows(): void
+    {
+        $clones = new HeadClones($this->filesystem, $this->root.'/clones');
+        $clone = $clones->cloneAt($this->root.'/source', $this->committed("one\n"));
+
+        $name = $clones->placeTheDiffIn($clone, "diff --git a/x b/x\n");
+
+        self::assertMatchesRegularExpression('/^intakt-diff-[0-9a-f]{32}\.diff$/D', $name);
+        self::assertSame("diff --git a/x b/x\n", file_get_contents($clone.'/'.$name));
+        self::assertFalse(is_link($clone.'/'.$name));
+    }
+
+    public function testTwoDiffsInOneCloneGetTwoNames(): void
+    {
+        $clones = new HeadClones($this->filesystem, $this->root.'/clones');
+        $clone = $clones->cloneAt($this->root.'/source', $this->committed("one\n"));
+
+        self::assertNotSame($clones->placeTheDiffIn($clone, "a\n"), $clones->placeTheDiffIn($clone, "b\n"));
+    }
+
+    public function testADiffThatCannotBeCreatedInTheCloneFails(): void
+    {
+        if (0 === posix_geteuid()) {
+            self::markTestSkipped('This user ignores file permissions (superuser), so no folder is read-only.');
+        }
+        $clones = new HeadClones($this->filesystem, $this->root.'/clones');
+        $clone = $clones->cloneAt($this->root.'/source', $this->committed("one\n"));
+        chmod($clone, 0o500);
+
+        try {
+            $clones->placeTheDiffIn($clone, "diff\n");
+            self::fail('A diff was placed in a read-only clone.');
+        } catch (IOException $failed) {
+            self::assertStringStartsWith('The diff file cannot be created', $failed->getMessage());
+        } finally {
+            chmod($clone, 0o700);
+        }
+    }
+
     protected function setUp(): void
     {
         $this->filesystem = new Filesystem();

@@ -20,6 +20,11 @@ final readonly class HeadClones
 {
     private const int GIT_SECONDS = 300;
 
+    // docker/job/review.sh allows only this form: the prefix, 32 lowercase hex digits and the suffix.
+    private const string DIFF_FILE_PREFIX = 'intakt-diff-';
+
+    private const string DIFF_FILE_SUFFIX = '.diff';
+
     public function __construct(
         private Filesystem $filesystem,
         // Under the project folder like the jobs' prompts and output directories, because the engine mounts host paths.
@@ -79,6 +84,25 @@ final readonly class HeadClones
         }
 
         return [] !== array_intersect($paths, $regular);
+    }
+
+    // A random name of the form the job's script allows, created anew (never opened when it exists), so no file of the head is overwritten or named; a short write fails the job, because a part of the diff would read as the whole.
+    /**
+     * @throws IOException
+     */
+    public function placeTheDiffIn(string $clone, string $diff): string
+    {
+        $name = self::DIFF_FILE_PREFIX.bin2hex(random_bytes(16)).self::DIFF_FILE_SUFFIX;
+        $path = $clone.'/'.$name;
+        // @, because a file that exists already is a failure this method reports itself.
+        $file = @fopen($path, 'x');
+        if (false === $file) {
+            throw new IOException('The diff file cannot be created in the review checkout.', path: $path);
+        }
+        $written = fwrite($file, $diff);
+        $closed = fclose($file);
+
+        return strlen($diff) === $written && $closed ? $name : throw new IOException('The diff file was not written whole.', path: $path);
     }
 
     public function remove(string $clone): void

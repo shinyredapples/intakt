@@ -79,6 +79,23 @@ final class PromptCutTest extends TestCase
         self::assertSame(PromptCut::CEILING_BYTES / 2, mb_substr_count($fenced, 'é'));
     }
 
+    public function testACutTextWithACopyNamesTheFileOutsideTheFence(): void
+    {
+        $text = str_repeat('a', PromptCut::CEILING_BYTES + 1);
+
+        $fenced = $this->cut()->fencedWithCopyIn(UntrustedSource::Diff, $text, 'intakt-diff-0.diff');
+
+        self::assertEquals(new Fence()->wrap(UntrustedSource::Diff, str_repeat('a', PromptCut::CEILING_BYTES))->cutWithCopyIn(PromptCut::CEILING_BYTES, PromptCut::CEILING_BYTES + 1, 'intakt-diff-0.diff'), $fenced);
+        self::assertMatchesRegularExpression('/<<<END fence-[0-9a-f]{16}>>>\n\nIntakt cut this text: .* The whole text is in the file intakt-diff-0\.diff at the root of the checkout;/', $fenced->rendered());
+    }
+
+    public function testATextAtTheCeilingWithACopyIsJustItsFence(): void
+    {
+        $text = str_repeat('a', PromptCut::CEILING_BYTES);
+
+        self::assertEquals(new Fence()->wrap(UntrustedSource::Diff, $text), $this->cut()->fencedWithCopyIn(UntrustedSource::Diff, $text, 'intakt-diff-0.diff'));
+    }
+
     private function cut(): PromptCut
     {
         return new PromptCut(new Fence());
