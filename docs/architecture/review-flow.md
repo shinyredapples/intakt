@@ -137,7 +137,7 @@ The other tests:
 - `PublishVerdictTest`, for a `reviewer-for-loop` project: a deferred P3 is published as `2 of 2 reviewers approve; findings to act on: 0.` with `success`, and a P2 beside a deferred P3 is published as changes naming only the P2.
 - `LedgerRoundsTest`: the page counts the recorded vote, and an older row without votes decides as given.
 - `RoundLedgerPayloadsTest` and `RoundLedgerReadingTest`: the `votes` written and read back.
-- `VerdictTest`, `SymfonyAiVendorTest` and `ReviewerVerdictTest`: a P3-only `changes` from a blind CLI or on cut input is refused, and so is one whose P2 names no requirement in round 2. A `changes` with a P1, with a P2 that names a requirement, or with that P2 in round 1 is kept.
+- `VerdictTest`, `SymfonyAiVendorTest` and `ReviewerVerdictTest`: a P3-only `changes` from a blind CLI or on cut input is refused, and so is one whose P2 names no requirement in round 2. A `changes` with a P1, with a P2 that names a requirement, or with that P2 in round 1 is kept, unless each such finding claims a name is missing: an unread `changes` whose only P1 has a `search_target` of kind `name` is refused, since the checkout may refute it into an approval (`VerdictTest`).
 
 **A split vote converges from the second reviewed head** (#4609, D1 of #4601; design: [Reviews](../design/05-architecture/07-reviews.md#review-convergence)). After the counted votes, `JudgedRounds` passes them to `Domain\CountedVotes::withSplitApproval()` with the round's reviewed-head position, each Code reviewer's verdict as given and the act list.
 
