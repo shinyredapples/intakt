@@ -11,6 +11,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
+use Intakt\Plugin\GitHubForge\Infrastructure\FailedRun;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubFailedJobs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
@@ -36,6 +37,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 
 #[CoversClass(GitHubFailedJobs::class)]
+#[UsesClass(FailedRun::class)]
 #[UsesClass(PartIssueCalls::class)]
 #[UsesClass(IssueRead::class)]
 #[UsesClass(NextLinks::class)]

@@ -106,6 +106,15 @@ final class MainWorkflowHistoryTest extends TestCase
         self::assertFalse($this->heldStill());
     }
 
+    public function testAHeldStillMainGivesEachOfItsStatesSinceTheMergeBaseNewestFirst(): void
+    {
+        $base = $this->repository->objectAt('main');
+        $this->repository->checkout('main');
+        $tip = $this->repository->commitFile('src/Other.php', "<?php\n");
+
+        self::assertSame([$tip, $base], $this->states());
+    }
+
     public function testAHeadMissingFromTheRepositoryIsNotRead(): void
     {
         $this->head = str_repeat('e', 40);
@@ -113,6 +122,14 @@ final class MainWorkflowHistoryTest extends TestCase
         $this->expectException(CommitNotRead::class);
 
         $this->heldStill();
+    }
+
+    // A microsecond is over before git has started, so the read times out every time.
+    public function testAGitReadThatTimesOutIsNotRead(): void
+    {
+        $this->expectException(CommitNotRead::class);
+
+        new MainWorkflowHistory(new HardenedGit(), 0.000001)->statesHeldStillSince($this->repository->path.'/.git', $this->head);
     }
 
     protected function setUp(): void
@@ -130,8 +147,16 @@ final class MainWorkflowHistoryTest extends TestCase
 
     private function heldStill(): bool
     {
+        return [] !== $this->states();
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function states(): array
+    {
         $this->repository->checkout('main');
 
-        return new MainWorkflowHistory(new HardenedGit())->heldStillSince($this->repository->path.'/.git', $this->head);
+        return new MainWorkflowHistory(new HardenedGit())->statesHeldStillSince($this->repository->path.'/.git', $this->head);
     }
 }

@@ -40,6 +40,7 @@ use Intakt\Plugin\GitHubForge\Domain\WorkflowSide;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\CiLogExcerpt;
+use Intakt\Plugin\GitHubForge\Infrastructure\FailedRun;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiFailureExcerpts;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubFailedJobs;
@@ -76,6 +77,7 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 #[CoversClass(GitHubJobLogs::class)]
 #[CoversClass(GitHubFailedJobs::class)]
 #[CoversClass(GitHubCalls::class)]
+#[CoversClass(FailedRun::class)]
 #[UsesClass(CiFailureExcerpt::class)]
 #[UsesClass(CiLogExcerpt::class)]
 #[UsesClass(FailedStepExcerpt::class)]
@@ -151,6 +153,9 @@ final class GitHubCiFailureExcerptsTest extends TestCase
 
     private int $downloadStatus = 200;
 
+    // Null for main as the mirror holds it, the base a run merged with when nothing moved since.
+    private ?string $runBase = null;
+
     public function testAHeadWhoseThreeWorkflowSidesScanCleanGetsItsFailedStepWithTheTokenItPrintedRedacted(): void
     {
         $this->log = str_replace('Failed asserting that 1 is identical to 2.', 'Failed asserting that 1 is identical to 2 with '.$this->token(), $this->log);
@@ -217,6 +222,50 @@ final class GitHubCiFailureExcerptsTest extends TestCase
 
     public function testAMainThatChangedOnlyOtherFilesSinceTheHeadBranchedStillGivesTheExcerpt(): void
     {
+        $this->repository->checkout('main');
+        $this->repository->commitFile('src/Other.php', "<?php\n");
+
+        self::assertNotNull($this->excerpt());
+    }
+
+    // Main gained a self-hosted workflow on GitHub after the mirror was fetched, and a run merged the head with it: the mirror still scans clean.
+    public function testARunThatMergedTheHeadWithAMainTheMirrorHasNotFetchedGivesNoExcerptAndReadsNoJob(): void
+    {
+        $this->runBase = str_repeat('f', 40);
+
+        self::assertNull($this->excerpt());
+        self::assertSame([self::RUNS], $this->requests);
+    }
+
+    public function testARunThatNamesNoBaseGivesNoExcerptAndReadsNoJob(): void
+    {
+        $this->runBase = '';
+
+        self::assertNull($this->excerpt());
+        self::assertSame([self::RUNS], $this->requests);
+    }
+
+    public function testARunBaseInCapitalLettersIsTheSameCommit(): void
+    {
+        $this->runBase = strtoupper($this->repository->objectAt('main'));
+
+        self::assertNotNull($this->excerpt());
+    }
+
+    public function testARunThatMergedTheHeadWithAMainBeforeTheHeadBranchedGivesNoExcerpt(): void
+    {
+        $this->runBase = $this->repository->objectAt('main');
+        $this->repository->checkout('main');
+        $this->repository->commitFile('src/Main.php', "<?php\n");
+        $this->repository->checkout('head');
+        $this->head = $this->repository->merge('main');
+
+        self::assertNull($this->excerpt());
+    }
+
+    public function testARunThatMergedTheHeadWithAnEarlierMainWhoseWorkflowsHeldStillGivesTheExcerpt(): void
+    {
+        $this->runBase = $this->repository->objectAt('main');
         $this->repository->checkout('main');
         $this->repository->commitFile('src/Other.php', "<?php\n");
 
@@ -394,7 +443,10 @@ final class GitHubCiFailureExcerptsTest extends TestCase
      */
     private function failedRun(): array
     {
-        return ['id' => 511, 'workflow_id' => 10, 'run_number' => 4, 'run_attempt' => 1, 'event' => 'pull_request', 'head_sha' => $this->head, 'status' => 'completed', 'conclusion' => 'failure', 'created_at' => '2026-12-01T09:59:58Z', 'pull_requests' => [['number' => 7]]];
+        $base = $this->runBase ?? $this->repository->objectAt('main');
+        $pull = ['number' => 7, ...('' === $base ? [] : ['base' => ['ref' => 'main', 'sha' => $base]])];
+
+        return ['id' => 511, 'workflow_id' => 10, 'run_number' => 4, 'run_attempt' => 1, 'event' => 'pull_request', 'head_sha' => $this->head, 'status' => 'completed', 'conclusion' => 'failure', 'created_at' => '2026-12-01T09:59:58Z', 'pull_requests' => [$pull]];
     }
 
     private function scan(): CiScan
