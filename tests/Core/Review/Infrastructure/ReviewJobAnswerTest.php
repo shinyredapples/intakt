@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
+use Intakt\Core\Review\Infrastructure\ClaudeCodeShownLines;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeWholeFileResults;
 use Intakt\Core\Review\Infrastructure\ReportedUsage;
 use Intakt\Core\Review\Infrastructure\ReviewJob;
@@ -21,6 +22,7 @@ use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 #[CoversClass(ReviewJobAnswer::class)]
 #[CoversClass(ClaudeCodeJobEvents::class)]
 #[CoversClass(ClaudeCodeWholeFileResults::class)]
+#[CoversClass(ClaudeCodeShownLines::class)]
 #[CoversClass(ReportedUsage::class)]
 #[CoversClass(UnreadableJobAnswer::class)]
 #[UsesClass(ReviewJob::class)]
@@ -228,7 +230,7 @@ final class ReviewJobAnswerTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{string}>
+     * @return iterable<string, array{string|list<array<string, string>>}>
      */
     public static function deliveredFormsOfTheWholeFile(): iterable
     {

@@ -427,8 +427,7 @@ final class ReviewerInJobTest extends TestCase
         $answer = $this->jobVerdictOf($this->approving([...$this->readOf(ReviewJob::CHECKOUT.'/src/Cart.php'), ...self::readOfTheRest()]), request: $this->requestOfALargeDiff());
 
         self::assertSame('0', $this->seen['exit'], $this->seen['log']);
-        self::assertMatchesRegularExpression('/\Aintakt-rest-of-diff-[0-9a-f]{16}\.txt\z/', $this->seen['rest']);
-        self::assertNotSame($keyed, $this->seen['rest']);
+        self::assertMatchesRegularExpression('/\A'.preg_quote(substr($keyed, 0, -4), '/').'-[0-9a-f]{16}\.txt\z/', $this->seen['rest']);
         self::assertSame(Decision::Approve, $answer->counted($answer->verdict(), Provider::ClaudeCode)->verdict);
     }
 
@@ -879,6 +878,14 @@ final class ReviewerInJobTest extends TestCase
         return $runner;
     }
 
+    private function restOfDiffNamedIn(JobSpec $spec): string
+    {
+        $command = [...$spec->command];
+        $at = array_search(self::REST_OPTION, $command, true);
+
+        return false === $at ? '' : $command[$at + 1];
+    }
+
     // Escaped as inside a JSON string, because they replace text in the encoded events.
     /**
      * @return array<string, string>
@@ -895,14 +902,6 @@ final class ReviewerInJobTest extends TestCase
             self::REST_NUMBERED => $inJson(implode("\n", $numbered)),
             self::REST_FIRST_LINE => $inJson($numbered[0]),
         ];
-    }
-
-    private function restOfDiffNamedIn(JobSpec $spec): string
-    {
-        $command = [...$spec->command];
-        $at = array_search(self::REST_OPTION, $command, true);
-
-        return false === $at ? '' : $command[$at + 1];
     }
 
     // Without the script, because only what the job's CLI answered matters.

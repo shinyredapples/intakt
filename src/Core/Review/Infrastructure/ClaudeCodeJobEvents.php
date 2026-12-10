@@ -118,7 +118,7 @@ final readonly class ClaudeCodeJobEvents
 
     // Each tool result of the user events once, with what its event says of it, so every check of a result (its success, its uniqueness, its whole-file proof, the text the model was given) reads the same decoding; the CLI's own description counts only for an event that holds this result alone, because it writes one per event.
     /**
-     * @return list<array{id: mixed, succeeded: bool, described: mixed, delivered: ?string}>
+     * @return list<array{id: mixed, succeeded: bool, described: mixed, delivered: mixed}>
      */
     private function toolResults(): array
     {
@@ -131,7 +131,7 @@ final readonly class ClaudeCodeJobEvents
                     'id' => $block['tool_use_id'] ?? null,
                     'succeeded' => $this->succeeded($block),
                     'described' => 1 === count($blocks) ? $event['tool_use_result'] ?? null : null,
-                    'delivered' => $this->deliveredBy($block),
+                    'delivered' => $block['content'] ?? null,
                 ];
             }
         }
@@ -139,24 +139,8 @@ final readonly class ClaudeCodeJobEvents
         return $results;
     }
 
-    // The text of the result as the model receives it: a string, or text blocks only, because an image or any other block is no text the lines of a file could be checked against.
     /**
-     * @param array<mixed> $block
-     */
-    private function deliveredBy(array $block): ?string
-    {
-        $content = $block['content'] ?? null;
-        if (is_string($content)) {
-            return $content;
-        }
-
-        $texts = is_array($content) ? array_map(static fn (mixed $part): mixed => is_array($part) && 'text' === ($part[self::TYPE] ?? null) ? $part['text'] ?? null : null, $content) : [];
-
-        return [] !== $texts && array_all($texts, static fn (mixed $text): bool => is_string($text)) ? implode('', $texts) : null;
-    }
-
-    /**
-     * @param list<array{id: mixed, succeeded: bool, described: mixed, delivered: ?string}> $results
+     * @param list<array{id: mixed, succeeded: bool, described: mixed, delivered: mixed}> $results
      *
      * @return list<array{string, string}>
      */

@@ -139,7 +139,7 @@ final class HeadClonesTest extends TestCase
         $clones = new HeadClones($this->filesystem, $this->root.'/clones');
         $clone = $clones->cloneAt($this->root.'/source', $this->committed("one\n"));
 
-        $name = $clones->addBesideTheHead($clone, 'rest-', 'abc', "the rest\n");
+        $name = $clones->addBesideTheHead($clone, 'rest-abc.txt', "the rest\n");
 
         self::assertSame('rest-abc.txt', $name);
         self::assertSame("the rest\n", file_get_contents($clone.'/'.$name));
@@ -167,9 +167,9 @@ final class HeadClonesTest extends TestCase
         $occupy($clone.'/rest-abc.txt');
         $before = $this->entryOf($clone.'/rest-abc.txt');
 
-        $name = $clones->addBesideTheHead($clone, 'rest-', 'abc', "the rest\n");
+        $name = $clones->addBesideTheHead($clone, 'rest-abc.txt', "the rest\n");
 
-        self::assertMatchesRegularExpression('/\Arest-[0-9a-f]{16}\.txt\z/', $name);
+        self::assertMatchesRegularExpression('/\Arest-abc-[0-9a-f]{16}\.txt\z/', $name);
         self::assertSame("the rest\n", file_get_contents($clone.'/'.$name));
         self::assertSame($before, $this->entryOf($clone.'/rest-abc.txt'));
         self::assertFileDoesNotExist($clone.'/nowhere');
@@ -181,7 +181,7 @@ final class HeadClonesTest extends TestCase
 
         $this->expectException(IOException::class);
 
-        $clones->addBesideTheHead($this->root.'/missing', 'rest-', 'abc', "the rest\n");
+        $clones->addBesideTheHead($this->root.'/missing', 'rest-abc.txt', "the rest\n");
     }
 
     protected function setUp(): void

@@ -20,10 +20,8 @@ final readonly class HeadClones
 {
     private const int GIT_SECONDS = 300;
 
-    // The keyed name and then random ones, because a random name of 16 hex digits is taken only by a head that guessed it.
+    // The given name and then random ones, because a name with 16 random hex digits is taken only by a head that guessed them.
     private const int NAME_TRIES = 4;
-
-    private const string BESIDE_SUFFIX = '.txt';
 
     public function __construct(
         private Filesystem $filesystem,
@@ -86,22 +84,20 @@ final readonly class HeadClones
         return [] !== array_intersect($paths, $regular);
     }
 
-    // At the clone's top, so the job's CLI reads it like the head's files; named by the key first, so the same key gives the same name, and by a random name when the head already holds that path (a file, a folder or a link), because a new file must never replace an entry of the head.
+    // At the clone's top, so the job's CLI reads it like the head's files; under the given name while it is free, so the same name gives the same prompt, and else under that name with random hex digits before its extension, because a new file must never replace an entry of the head (a file, a folder or a link). Returns the name the file got.
     /**
-     * @return string the name of the new file
-     *
      * @throws IOException
      */
-    public function addBesideTheHead(string $clone, string $prefix, string $key, string $content): string
+    public function addBesideTheHead(string $clone, string $name, string $content): string
     {
         for ($try = 1; $try <= self::NAME_TRIES; ++$try) {
-            $name = $prefix.(1 === $try ? $key : bin2hex(random_bytes(8))).self::BESIDE_SUFFIX;
-            if ($this->createdNew($clone.'/'.$name, $content)) {
-                return $name;
+            $tried = 1 === $try ? $name : $this->randomizedName($name);
+            if ($this->createdNew($clone.'/'.$tried, $content)) {
+                return $tried;
             }
         }
 
-        throw new IOException(sprintf('No unused name for a file beside the head starting with "%s".', $prefix));
+        throw new IOException(sprintf('No unused name for "%s" beside the head.', $name));
     }
 
     public function remove(string $clone): void
@@ -125,6 +121,15 @@ final readonly class HeadClones
     private function run(GitCall $call): string
     {
         return new Process([...$call->command], $call->directory, [...$call->environment], null, self::GIT_SECONDS)->mustRun()->getOutput();
+    }
+
+    // Before the extension, so the file keeps its kind and its prefix.
+    private function randomizedName(string $name): string
+    {
+        $extension = pathinfo($name, PATHINFO_EXTENSION);
+        $stem = '' === $extension ? $name : substr($name, 0, -strlen('.'.$extension));
+
+        return $stem.'-'.bin2hex(random_bytes(8)).('' === $extension ? '' : '.'.$extension);
     }
 
     // Opened with 'x', so an existing entry is never replaced; a link is refused before, because PHP resolves a dangling link to its target and would create that; no race, because the clone's folder is this process's own until the job starts. The warning of a taken name is no failure, because the caller tries another name.

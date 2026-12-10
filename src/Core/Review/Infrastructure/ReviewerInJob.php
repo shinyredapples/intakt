@@ -96,7 +96,7 @@ final readonly class ReviewerInJob implements JobReviewer
             return null;
         }
 
-        return $this->clones->addBesideTheHead($clone, self::REST_OF_DIFF_PREFIX, substr(hash('sha256', $request->brief->change->diff), 0, 16), $leftOut);
+        return $this->clones->addBesideTheHead($clone, self::REST_OF_DIFF_PREFIX.substr(hash('sha256', $request->brief->change->diff), 0, 16).'.txt', $leftOut);
     }
 
     private function messagesOf(ReviewRequest $request, ?string $rest): MessageBag

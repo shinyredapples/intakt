@@ -9,11 +9,8 @@ final readonly class ClaudeCodeWholeFileResults
 {
     private const string TYPE = 'type';
 
-    // One line of the CLI's numbered Read output: the line number, padded with spaces, then a tab or an arrow, then the file's line.
-    private const string NUMBERED_LINE = '/\A *(?<number>[0-9]+)(?:\t|→)(?<line>.*)\z/su';
-
     /**
-     * @param list<array{id: mixed, succeeded: bool, described: mixed, delivered: ?string}> $results
+     * @param list<array{id: mixed, succeeded: bool, described: mixed, delivered: mixed}> $results
      */
     public function __construct(
         private array $results,
@@ -39,11 +36,23 @@ final readonly class ClaudeCodeWholeFileResults
         return $whole;
     }
 
-    // Only the pinned CLI's own fields of a text read (`startLine`, `numLines`, `totalLines`, `truncatedByTokenCap`), because anything missing or of another type is no answer it gives for a whole read; and only when the delivered text holds the described content line by line, because the description is metadata beside what the model received.
+    // Only when the delivered text holds the described content line by line, because the description is metadata beside what the model received; a line the CLI shortened no longer matches, so such a read is no whole read.
     /**
      * @return array{path: string, text: string}|null
      */
-    private function wholeFileIn(mixed $result, ?string $delivered): ?array
+    private function wholeFileIn(mixed $described, mixed $delivered): ?array
+    {
+        $file = $this->describedWhole($described);
+        $text = null === $file ? null : new ClaudeCodeShownLines($delivered)->text();
+
+        return null !== $file && null !== $text && rtrim($text, "\n") === rtrim($file['content'], "\n") ? ['path' => $file['filePath'], 'text' => $text] : null;
+    }
+
+    // Only the pinned CLI's own fields of a text read (`startLine`, `numLines`, `totalLines`, `truncatedByTokenCap`), because anything missing or of another type is no answer it gives for a whole read.
+    /**
+     * @return array{filePath: string, content: string}|null
+     */
+    private function describedWhole(mixed $result): ?array
     {
         $file = is_array($result) && 'text' === ($result[self::TYPE] ?? null) ? $result['file'] ?? null : null;
 
@@ -52,23 +61,7 @@ final readonly class ClaudeCodeWholeFileResults
         }
 
         $uncut = !array_key_exists('truncatedByTokenCap', $file) || false === $file['truncatedByTokenCap'];
-        $counted = is_int($file['numLines'] ?? null) && $file['numLines'] >= 0 && $file['numLines'] === ($file['totalLines'] ?? null);
-        $text = null === $delivered ? null : $this->linesShownIn($delivered);
 
-        return $uncut && $counted && null !== $text && rtrim($text, "\n") === rtrim($file['content'], "\n") ? ['path' => $file['filePath'], 'text' => $text] : null;
-    }
-
-    // The file's lines from the numbered output, from line 1 up to the first line that is not the next numbered one, because the CLI may append its own note after the file; a line the CLI shortened no longer matches the content, so the read is no whole read.
-    private function linesShownIn(string $delivered): string
-    {
-        $lines = [];
-        foreach (explode("\n", $delivered) as $at => $line) {
-            if (1 !== preg_match(self::NUMBERED_LINE, $line, $match) || (string) ($at + 1) !== $match['number']) {
-                break;
-            }
-            $lines[] = $match['line'];
-        }
-
-        return implode("\n", $lines);
+        return $uncut && is_int($file['numLines'] ?? null) && $file['numLines'] >= 0 && $file['numLines'] === ($file['totalLines'] ?? null) ? ['filePath' => $file['filePath'], 'content' => $file['content']] : null;
     }
 }
