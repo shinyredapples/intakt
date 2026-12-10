@@ -21,7 +21,7 @@ final readonly class ChunkedRun
 
     private const int KILL = 9;
 
-    // Between looks at a step that closed its pipes but has not ended, because proc_get_status() cannot wait for the exit.
+    // Between looks at a step that closed its pipes but has not ended, because proc_get_status() cannot wait for the exit, and after a failed wait for its pipes, so a wait that fails for good does not spin.
     private const int EXIT_POLL_MICROSECONDS = 10_000;
 
     // Null when the step passed its limit, which is its own failure; its first process is then killed at once, because that ends the sandbox's PID namespace and every process the step started.
@@ -56,7 +56,7 @@ final readonly class ChunkedRun
         return $this->exitCodeAfter($process, $deadline);
     }
 
-    // An interrupted wait counts as nothing readable yet, because a signal to the worker is no reason to end the step.
+    // A failed wait, interrupted or permanent (a descriptor at or above FD_SETSIZE), pauses briefly and then offers every open pipe, because the pipes are non-blocking: a read returns at once with what is there, and a finished pipe still reaches its end.
     /**
      * @param list<resource> $read
      */
@@ -71,8 +71,11 @@ final readonly class ChunkedRun
         $write = null;
         $except = null;
 
+        $all = $read;
+
         if (false === @stream_select($read, $write, $except, intdiv($left, 1_000_000), $left % 1_000_000)) {
-            $read = [];
+            usleep(min($left, self::EXIT_POLL_MICROSECONDS));
+            $read = $all;
         }
 
         return true;
