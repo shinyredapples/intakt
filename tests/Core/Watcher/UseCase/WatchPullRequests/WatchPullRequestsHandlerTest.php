@@ -1838,6 +1838,17 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertNull($this->queuedInTheReviewLane('7')->ciFinishedAt);
     }
 
+    public function testAHeadThatFailsToBootIsNotDueForAnotherLaneLookAtOnce(): void
+    {
+        $this->queueGreenHeadWhileTheForgeIsPaused();
+        $this->markFinishedWhileTheLaneLockIsHeld();
+        $this->queries->headBoot = BootOutcome::failed('The server did not start.');
+
+        $this->tick();
+
+        self::assertGreaterThan($this->clock->now(), $this->queuedInTheReviewLane('7')->lookAgainAt);
+    }
+
     public function testClearingTheMarkOfAnotherCommitLeavesTheFinishedMarkOfTheQueuedHeadAlone(): void
     {
         $this->queueGreenHeadWhileTheForgeIsPaused();

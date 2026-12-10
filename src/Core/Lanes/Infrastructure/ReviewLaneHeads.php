@@ -269,13 +269,13 @@ final readonly class ReviewLaneHeads
         );
     }
 
-    // Matched by its commit, so a head pushed since keeps its own mark; ci_mark_look stays, so a look that started before this clear cannot write its older result back.
-    public function clearFinishedMark(string $project, ChangeId $change, CommitId $head): void
+    // Matched by its commit, so a head pushed since keeps its own mark; ci_mark_look stays, so a look that started before this clear cannot write its older result back. The next look moves out of reach of the turn that follows, so a head sent back is not marked finished again at once.
+    public function clearFinishedMark(string $project, ChangeId $change, CommitId $head, DateTimeImmutable $lookAgainAt): void
     {
         $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_finished_at = NULL WHERE project = ? AND change_id = ? AND head = ? AND handed_over_at IS NULL AND ci_finished_at IS NOT NULL',
-            [$project, $change->value, $head->hash],
-            [Types::STRING, Types::STRING, Types::STRING],
+            'UPDATE review_lane_head SET ci_finished_at = NULL, look_again_at = ? WHERE project = ? AND change_id = ? AND head = ? AND handed_over_at IS NULL AND ci_finished_at IS NOT NULL',
+            [$lookAgainAt, $project, $change->value, $head->hash],
+            [self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
         );
     }
 

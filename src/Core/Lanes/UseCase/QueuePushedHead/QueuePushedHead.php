@@ -16,6 +16,8 @@ use Symfony\Component\Clock\ClockInterface;
 // Due at once, so the lane's next turn looks at the pushed head's CI first thing.
 final readonly class QueuePushedHead implements ReviewLaneQueue
 {
+    private const int LOOK_AGAIN_AFTER_SENT_BACK_SECONDS = 60;
+
     public function __construct(
         private ReviewLaneHeads $heads,
         private ClockInterface $clock,
@@ -36,6 +38,6 @@ final readonly class QueuePushedHead implements ReviewLaneQueue
 
     public function clearFinishedMark(string $project, ChangeId $change, CommitId $head): void
     {
-        $this->heads->clearFinishedMark($project, $change, $head);
+        $this->heads->clearFinishedMark($project, $change, $head, $this->clock->now()->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SENT_BACK_SECONDS)));
     }
 }
