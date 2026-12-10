@@ -2009,6 +2009,10 @@ php bin/console intakt:undrain
 
 It says whether a drain was lifted; with none in effect it changes nothing and still succeeds. Undrain lifts only your drain: a pause you placed stays, and so does a back-off Intakt placed itself. Resume likewise leaves your drain in place. The drain is stored in the database like the pause.
 
+A running deploy keeps its drain. Before it lifts anything, undrain takes the deploy lock, `deploy/intakt-deploy.lock` in the install's share directory (`APP_SHARE_DIR`, `var/share` by default, then the environment, so `var/share/prod/deploy/` in production). While another process of the install holds that lock, undrain fails with `A deploy is running`, and the drain stays. The deploy command that takes this lock is planned (`intakt:drain --wait`).
+
+Once that deploy has ended, or you stopped it (also with `kill -9`), the operating system gives the lock up, and undrain works again. A command the deploy started does not keep the lock, even while it still runs. When the lock cannot be checked (its folder is a file or cannot be made, or the file cannot be opened), undrain fails with `cannot be checked` and the reason, and the drain stays: fix the folder and run it again.
+
 ### Overriding a ceiling
 
 Record a ceiling for one window of one account until a time you choose. Replace `<until>` with a future UTC time, such as `2030-01-31T18:00:00Z`:
