@@ -15,11 +15,15 @@ use Symfony\Component\Process\Process;
 #[CoversClass(JobTools::class)]
 final class JobToolsTest extends TestCase
 {
+    private const string SETCAP_REMOVES = "#!/bin/sh\n[ \"\$1\" = -r ] && : > \"\$2.cap\"\n";
+    private const string SETCAP_KEEPS = "#!/bin/sh\n";
+    private const string SETCAP_FAILS = "#!/bin/sh\nexit 3\n";
+
     private string $root = '';
 
     public function testACapabilityOnAProgramIsRemoved(): void
     {
-        $this->givenTheTools(setcapRemoves: true);
+        $this->givenTheTools(setcap: self::SETCAP_REMOVES);
         $this->givenAProgram('/bin/frankenphp', capability: true);
 
         $process = $this->runTheStep();
@@ -30,7 +34,7 @@ final class JobToolsTest extends TestCase
 
     public function testACapabilityThatStaysFailsTheBuildAndNamesTheFile(): void
     {
-        $this->givenTheTools(setcapRemoves: false);
+        $this->givenTheTools(setcap: self::SETCAP_KEEPS);
         $this->givenAProgram('/bin/frankenphp', capability: true);
         $this->givenAProgram('/bin/plain', capability: false);
 
@@ -42,7 +46,7 @@ final class JobToolsTest extends TestCase
 
     public function testALinkIsResolvedToItsTarget(): void
     {
-        $this->givenTheTools(setcapRemoves: true);
+        $this->givenTheTools(setcap: self::SETCAP_REMOVES);
         $this->givenAProgram('/elsewhere/frankenphp', capability: true);
         new Filesystem()->symlink($this->root.'/elsewhere/frankenphp', $this->root.'/bin/frankenphp');
 
@@ -54,7 +58,20 @@ final class JobToolsTest extends TestCase
 
     public function testAHiddenProgramIsCovered(): void
     {
-        $this->givenTheTools(setcapRemoves: false);
+        $this->givenTheTools(setcap: self::SETCAP_REMOVES);
+        $this->givenAProgram('/bin/.hidden', capability: true);
+        $this->givenAProgram('/bin/..twodots', capability: true);
+
+        $process = $this->runTheStep();
+
+        self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        self::assertFalse($this->hasCapability('/bin/.hidden'));
+        self::assertFalse($this->hasCapability('/bin/..twodots'));
+    }
+
+    public function testAHiddenProgramThatKeepsItsCapabilityFailsTheBuild(): void
+    {
+        $this->givenTheTools(setcap: self::SETCAP_KEEPS);
         $this->givenAProgram('/bin/.hidden', capability: true);
         $this->givenAProgram('/bin/..twodots', capability: true);
 
@@ -64,22 +81,76 @@ final class JobToolsTest extends TestCase
         self::assertSame(sprintf("file capabilities left on: %1\$s/bin/.hidden %1\$s/bin/..twodots\n", $this->root), $process->getErrorOutput());
     }
 
-    public function testAnEmptyPathEntryIsTheWorkingFolder(): void
+    public function testEmptyAndRelativePathEntriesAreSkipped(): void
     {
-        $this->givenTheTools(setcapRemoves: false);
+        $this->givenTheTools(setcap: self::SETCAP_KEEPS);
         $this->givenAProgram('/work/frankenphp', capability: true);
+        $this->givenAProgram('/work/bin/frankenphp', capability: true);
 
-        $leading = $this->runTheStep(':'.$this->path());
-        $trailing = $this->runTheStep($this->path().':');
+        foreach ([':'.$this->path(), $this->path().':', $this->root.'/tools::'.$this->root.'/bin', $this->path().':.', $this->path().':bin'] as $path) {
+            $process = $this->runTheStep($path);
 
-        self::assertSame("file capabilities left on: ./frankenphp\n", $leading->getErrorOutput());
-        self::assertSame("file capabilities left on: ./frankenphp\n", $trailing->getErrorOutput());
+            self::assertSame(0, $process->getExitCode(), $path.': '.$process->getErrorOutput());
+        }
+        self::assertTrue($this->hasCapability('/work/frankenphp'));
+        self::assertTrue($this->hasCapability('/work/bin/frankenphp'));
+    }
+
+    public function testAPathFolderWithGlobCharactersIsReadAsItself(): void
+    {
+        $this->givenTheTools(setcap: self::SETCAP_REMOVES);
+        $this->givenAProgram('/[bin]/frankenphp', capability: true);
+        $this->givenAProgram('/b/plain', capability: false);
+
+        $process = $this->runTheStep($this->root.'/tools:'.$this->root.'/[bin]');
+
+        self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        self::assertFalse($this->hasCapability('/[bin]/frankenphp'));
+    }
+
+    public function testAPathFolderWithGlobCharactersThatKeepsACapabilityFailsTheBuild(): void
+    {
+        $this->givenTheTools(setcap: self::SETCAP_KEEPS);
+        $this->givenAProgram('/[bin]/frankenphp', capability: true);
+        $this->givenAProgram('/b/plain', capability: false);
+
+        $process = $this->runTheStep($this->root.'/tools:'.$this->root.'/[bin]');
+
+        self::assertSame(1, $process->getExitCode());
+        self::assertSame(sprintf("file capabilities left on: %s/[bin]/frankenphp\n", $this->root), $process->getErrorOutput());
+    }
+
+    public function testALinkToANameEndingInANewlineReachesThatFile(): void
+    {
+        $this->givenTheTools(setcap: self::SETCAP_REMOVES);
+        $this->givenAProgram("/elsewhere/frankenphp\n", capability: true);
+        $this->givenAProgram('/elsewhere/frankenphp', capability: false);
+        new Filesystem()->symlink($this->root."/elsewhere/frankenphp\n", $this->root.'/bin/frankenphp');
+
+        $process = $this->runTheStep();
+
+        self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        self::assertFalse($this->hasCapability("/elsewhere/frankenphp\n"));
+    }
+
+    public function testAFailedSetcapFailsTheBuildAndNamesTheFile(): void
+    {
+        $this->givenTheTools(
+            setcap: self::SETCAP_FAILS,
+        );
+        $this->givenAProgram('/bin/frankenphp', capability: true);
+
+        $process = $this->runTheStep();
+
+        self::assertSame(1, $process->getExitCode());
+        self::assertSame(sprintf("setcap failed on %s/bin/frankenphp\n", $this->root), $process->getErrorOutput());
+        self::assertTrue($this->hasCapability('/bin/frankenphp'));
     }
 
     public function testAFailedGetcapFailsTheBuildAndNamesTheFile(): void
     {
         $this->givenTheTools(
-            setcapRemoves: true,
+            setcap: self::SETCAP_REMOVES,
             getcapFailsOn: 'frankenphp',
         );
         $this->givenAProgram('/bin/frankenphp', capability: true);
@@ -91,10 +162,25 @@ final class JobToolsTest extends TestCase
         self::assertTrue($this->hasCapability('/bin/frankenphp'));
     }
 
+    public function testAGetcapDiagnosticOnAZeroExitFailsTheBuild(): void
+    {
+        $this->givenTheTools(
+            setcap: self::SETCAP_REMOVES,
+            getcapWarnsOn: 'frankenphp',
+        );
+        $this->givenAProgram('/bin/frankenphp', capability: true);
+
+        $process = $this->runTheStep();
+
+        self::assertSame(1, $process->getExitCode());
+        self::assertSame(sprintf("getcap failed on %1\$s/bin/frankenphp: Failed to get capabilities of file '%1\$s/bin/frankenphp'\n", $this->root), $process->getErrorOutput());
+        self::assertTrue($this->hasCapability('/bin/frankenphp'));
+    }
+
     protected function setUp(): void
     {
         $this->root = sys_get_temp_dir().'/intakt-file-caps-'.bin2hex(random_bytes(4));
-        new Filesystem()->mkdir([$this->root.'/bin', $this->root.'/tools', $this->root.'/elsewhere', $this->root.'/work']);
+        new Filesystem()->mkdir([$this->root.'/bin', $this->root.'/tools', $this->root.'/elsewhere', $this->root.'/work', $this->root.'/b']);
     }
 
     protected function tearDown(): void
@@ -102,11 +188,11 @@ final class JobToolsTest extends TestCase
         new Filesystem()->remove($this->root);
     }
 
-    private function givenTheTools(bool $setcapRemoves, string $getcapFailsOn = 'no-such-file'): void
+    private function givenTheTools(string $setcap, string $getcapFailsOn = 'no-such-file', string $getcapWarnsOn = 'no-such-file'): void
     {
         $filesystem = new Filesystem();
-        $filesystem->dumpFile($this->root.'/tools/getcap', sprintf("#!/bin/sh\ncase \"\$1\" in */%s) exit 1 ;; esac\nif [ -s \"\$1.cap\" ]; then echo \"\$1 cap_net_bind_service=ep\"; fi\n", $getcapFailsOn));
-        $filesystem->dumpFile($this->root.'/tools/setcap', $setcapRemoves ? "#!/bin/sh\n[ \"\$1\" = -r ] && : > \"\$2.cap\"\n" : "#!/bin/sh\n");
+        $filesystem->dumpFile($this->root.'/tools/getcap', sprintf("#!/bin/sh\ncase \"\$1\" in */%s) exit 1 ;; */%s) echo \"Failed to get capabilities of file '\$1'\" >&2; exit 0 ;; esac\nif [ -s \"\$1.cap\" ]; then echo \"\$1 cap_net_bind_service=ep\"; fi\n", $getcapFailsOn, $getcapWarnsOn));
+        $filesystem->dumpFile($this->root.'/tools/setcap', $setcap);
         $filesystem->chmod([$this->root.'/tools/getcap', $this->root.'/tools/setcap'], 0o755);
         $filesystem->symlink(new ExecutableFinder()->find('readlink') ?? self::fail('readlink is missing.'), $this->root.'/tools/readlink');
     }
