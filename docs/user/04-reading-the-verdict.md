@@ -26,7 +26,7 @@ Plain code decides the outcome from the votes and the list, never from how a rev
 
 When the reviewers agree, the Code reviewers' verdict step needs no model call: every reviewer approves, or every reviewer raises the same urgent and should-fix findings. A nice-to-have (P3) still needs the model, even when every reviewer approves.
 
-So does a finding not every reviewer raised. When the reviewers give the same decision, an urgent or should-fix finding every reviewer raised is on the list without the call, which gets only the P3 findings and the ones that remain unshared after the quote check. When their decisions differ, the call gets every finding the quote check kept. When the quote check keeps none, no model call runs.
+So does a finding not every reviewer raised. When the reviewers give the same decision, an urgent or should-fix finding every reviewer raised is on the list without the call, which gets only the P3 findings and the ones that remain unshared after the checks below. When their decisions differ, the call gets every finding the checks kept. When the checks keep none, no model call runs.
 
 ## The list To fix
 
@@ -51,7 +51,13 @@ Reviewers sometimes report a problem in code that does not exist. Before the owl
 
 A dropped finding still shows on the page, apart from the others, marked **Quote not found in the code**. Open its **Quoted code** to see what it quoted and the changed lines that come closest. File names, numbers and suggested-fix blocks are not checked.
 
-When a finding says something is missing or not implemented, the reviewer also records what it searched for: a name, a file or a test, written exactly. Intakt keeps it with the finding. Nothing shows it or checks it yet.
+## When a finding says a name is missing
+
+When a finding says something is missing or not implemented, the reviewer also records what it searched for: a name, a file or a test, written exactly.
+
+For a name, plain code searches every PHP file of the branch, unchanged ones too, before the owl sees the finding. If one of them declares that name, the finding is wrong. It is dropped and does not hold the review back.
+
+The **Full record** shows it apart, marked **Refuted by the checkout**, with the file and line that declare the name. A name that is only used, imported or mentioned in a comment does not count. Searches for files and tests are not checked yet.
 
 ## What the owl may drop, and what it may not
 

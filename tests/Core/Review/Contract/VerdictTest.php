@@ -13,6 +13,8 @@ use Intakt\Core\Review\Contract\FindingKind;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FollowUpNote;
 use Intakt\Core\Review\Contract\ResolvedFinding;
+use Intakt\Core\Review\Contract\SearchTarget;
+use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictOrigin;
@@ -30,6 +32,7 @@ use Symfony\Component\Validator\Validation;
 #[UsesClass(Evidence::class)]
 #[UsesClass(VerdictOrigin::class)]
 #[UsesClass(FindingIds::class)]
+#[UsesClass(SearchTarget::class)]
 final class VerdictTest extends TestCase
 {
     public function testAFailureVerdictIsIntaktsAndAReviewersAnswerIsNot(): void
@@ -72,6 +75,23 @@ final class VerdictTest extends TestCase
             $failed->mayCountAsApproval(),
             Verdict::unreadApproval()->mayCountAsApproval(),
         ]);
+    }
+
+    public function testAChangesVerdictWhoseOtherFindingsAreP3sMayCountAsApprovalWhenItsP2ClaimsANameIsMissing(): void
+    {
+        self::assertTrue($this->changesWith($this->missingName(Severity::P2, SearchTargetKind::Name), $this->missingName(Severity::P3, null))->mayCountAsApproval());
+    }
+
+    public function testAChangesVerdictWhoseP2ClaimsAFileIsMissingNeverCountsAsApproval(): void
+    {
+        self::assertFalse($this->changesWith($this->missingName(Severity::P2, SearchTargetKind::File))->mayCountAsApproval());
+    }
+
+    public function testAnUnreadChangesWhoseOnlyP1ClaimsANameIsMissingIsRefused(): void
+    {
+        $refusal = Verdict::unreadApproval();
+
+        self::assertSame($refusal, $this->changesWith($this->missingName(Severity::P1, SearchTargetKind::Name))->countedAsRead(null, $refusal));
     }
 
     public function testAReviewersBlockedVerdictOfOnlyP3FindingsMayCountAsApprovalBecauseItIsRecordedAsChanges(): void
@@ -236,6 +256,18 @@ final class VerdictTest extends TestCase
     private function changes(Severity ...$severities): Verdict
     {
         return new Verdict(Decision::Changes, array_map(static fn (Severity $severity): Finding => new Finding('A', $severity, null, null, null, 'Text.', FixableBy::Builder, false, null, null), array_values($severities)), [], []);
+    }
+
+    private function changesWith(Finding ...$findings): Verdict
+    {
+        return new Verdict(Decision::Changes, array_values($findings), [], []);
+    }
+
+    private function missingName(Severity $severity, ?SearchTargetKind $kind): Finding
+    {
+        $target = null === $kind ? null : new SearchTarget($kind, 'VerdictStepDone');
+
+        return new Finding('A', $severity, null, null, null, 'VerdictStepDone is missing.', FixableBy::Builder, false, null, null, search_target: $target);
     }
 
     private function finding(): Finding
