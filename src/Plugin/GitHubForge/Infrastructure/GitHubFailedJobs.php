@@ -7,6 +7,10 @@ namespace Intakt\Plugin\GitHubForge\Infrastructure;
 use DateTimeImmutable;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\CiRun;
+use Intakt\Plugin\Forge\Contract\CiRunOrigin;
+use Intakt\Plugin\Forge\Contract\CiRunState;
+use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\FailedJobs;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
@@ -35,7 +39,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $number = $this->numberIn($repository, $change);
         $listed = $this->listed($repository->path().'/actions/runs', ['head_sha' => $head->hash, 'per_page' => GitHubWatchReads::PAGE_SIZE], 'workflow_runs');
         $runs = $this->runsOfPullRequest($number, $head, $listed);
-        $failedRuns = array_filter($this->newestOfEachWorkflowAndEvent($runs), fn (array $run): bool => $this->failed($run, self::PASSED));
+        $failedRuns = array_filter($this->decidingRunOfEachWorkflowAndEvent($head, $runs), fn (array $run): bool => $this->failed($run, self::PASSED));
 
         return array_sum(array_map(fn (array $run): int => $this->failedJobsOf($repository, $run), $failedRuns));
     }
@@ -89,18 +93,70 @@ final readonly class GitHubFailedJobs implements FailedJobs
      *
      * @return array<string, array<mixed>>
      */
-    private function newestOfEachWorkflowAndEvent(array $runs): array
+    private function decidingRunOfEachWorkflowAndEvent(CommitId $head, array $runs): array
     {
-        $newest = [];
+        $groups = [];
         foreach ($runs as $run) {
             // The workflow's ID is an integer, so the first colon ends it and no event name can make two keys meet.
-            $key = $this->positive($run, 'workflow_id').':'.$this->text($run, 'event');
-            if (!isset($newest[$key]) || $this->isNewer($run, $newest[$key])) {
-                $newest[$key] = $run;
+            $groups[$this->positive($run, 'workflow_id').':'.$this->text($run, 'event')][] = $run;
+        }
+
+        return array_map(fn (array $group): array => $this->decidingRunOf($head, $group), $groups);
+    }
+
+    // The newest run speaks for its workflow and event, except a cancelled one over an older failure: CiState lets that failure decide, so the count is of the run that made the head red.
+    /**
+     * @param non-empty-list<array<mixed>> $group
+     *
+     * @return array<mixed>
+     */
+    private function decidingRunOf(CommitId $head, array $group): array
+    {
+        $newest = $this->newestOf($group);
+        if (CiRunState::Cancelled !== $this->stateOf($newest) || CiRunState::Failed !== new CiState($head, array_map($this->ciRunOf(...), $group))->decidingState()) {
+            return $newest;
+        }
+
+        return $this->newestOf(array_values(array_filter($group, fn (array $run): bool => CiRunState::Failed === $this->stateOf($run))));
+    }
+
+    /**
+     * @param list<array<mixed>> $runs
+     *
+     * @return array<mixed>
+     */
+    private function newestOf(array $runs): array
+    {
+        $newest = $runs[0] ?? throw new ForgeReadFailed('GitHub listed no run to decide.');
+        foreach ($runs as $run) {
+            if ($this->isNewer($run, $newest)) {
+                $newest = $run;
             }
         }
 
         return $newest;
+    }
+
+    // Every run of the group shares one workflow and event, so only its state, time and number matter to the fold.
+    /**
+     * @param array<mixed> $run
+     */
+    private function ciRunOf(array $run): CiRun
+    {
+        return new CiRun(new CiRunOrigin((string) $this->positive($run, 'workflow_id'), $this->text($run, 'event'), null), $this->stateOf($run), $this->createdAt($run), $this->positive($run, 'run_number'));
+    }
+
+    // Queued and running are one state here, because only a completed run can be counted.
+    /**
+     * @param array<mixed> $run
+     */
+    private function stateOf(array $run): CiRunState
+    {
+        if (!$this->failed($run, self::PASSED)) {
+            return 'completed' === $this->text($run, 'status') ? CiRunState::Succeeded : CiRunState::Unfinished;
+        }
+
+        return self::CANCELLED === $this->text($run, 'conclusion') ? CiRunState::Cancelled : CiRunState::Failed;
     }
 
     /**
@@ -125,9 +181,10 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $id = $this->positive($run, 'id');
         // Only the latest attempt, because a rerun that passed must not count the jobs its earlier attempt failed.
         $jobs = $this->listed($repository->path().'/actions/runs/'.$id.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
-        // A failed run has at least one job, so an empty latest listing means a rerun has begun and its jobs are not listed yet.
+        $cancelled = self::CANCELLED === $this->text($run, 'conclusion');
+        // A failed run has at least one job, so an empty latest listing means a rerun has begun and its jobs are not listed yet; a run cancelled before any job started has none, and that is final.
         if ([] === $jobs) {
-            throw new ForgeReadFailed(sprintf('GitHub listed no jobs for the failed run %d.', $id));
+            return $cancelled ? 1 : throw new ForgeReadFailed(sprintf('GitHub listed no jobs for the failed run %d.', $id));
         }
         $attempt = $this->positive($run, 'run_attempt');
         foreach ($jobs as $job) {
@@ -140,9 +197,12 @@ final readonly class GitHubFailedJobs implements FailedJobs
             }
         }
 
-        $passed = self::CANCELLED === $this->text($run, 'conclusion') ? self::PASSED : [...self::PASSED, self::CANCELLED];
+        if (!$cancelled) {
+            return count(array_filter($jobs, fn (array $job): bool => $this->failed($job, [...self::PASSED, self::CANCELLED])));
+        }
 
-        return count(array_filter($jobs, fn (array $job): bool => $this->failed($job, $passed)));
+        // At least one, because the review lane sends a cancelled head back by this count and a run cancelled between its jobs left none of them failed.
+        return max(1, count(array_filter($jobs, fn (array $job): bool => $this->failed($job, self::PASSED))));
     }
 
     /**

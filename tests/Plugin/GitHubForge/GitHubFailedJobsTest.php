@@ -6,6 +6,9 @@ namespace Intakt\Tests\Plugin\GitHubForge;
 
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\CiRun;
+use Intakt\Plugin\Forge\Contract\CiRunOrigin;
+use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
@@ -46,6 +49,9 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 #[UsesClass(GitHubCalls::class)]
 #[UsesClass(CheckedInstallationTokens::class)]
 #[UsesClass(InstallationTokens::class)]
+#[UsesClass(CiState::class)]
+#[UsesClass(CiRun::class)]
+#[UsesClass(CiRunOrigin::class)]
 final class GitHubFailedJobsTest extends TestCase
 {
     private const string PULL = 'https://github.com/acme/widget/pull/7';
@@ -182,11 +188,40 @@ final class GitHubFailedJobsTest extends TestCase
         $this->countOfPullRequestSeven();
     }
 
-    public function testANewerCancelledRunOfTheSameWorkflowAndEventReplacesAnOlderFailureAndCountsItsOwnCancelledJobs(): void
+    public function testAnOlderFailedRunDecidesOverANewerCancelledRunOfTheSameWorkflowAndEventAndOnlyItsFailedJobsCount(): void
     {
+        $job = ['run_id' => 701, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'failure'];
         $this->answers = [
             'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled'), $this->workflowRun(701, 7, 'failure')]),
-            'jobs/702' => $this->listing('jobs', [['id' => 1, 'run_id' => 702, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'cancelled']]),
+            'jobs/701' => $this->listing('jobs', [['id' => 1, ...$job], ['id' => 2, ...$job]]),
+            'jobs/702' => $this->listing('jobs', [['id' => 3, 'run_id' => 702, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'cancelled']]),
+        ];
+
+        self::assertSame([2, [self::RUNS, 'GET /repos/acme/widget/actions/runs/701/jobs']], [$this->countOfPullRequestSeven(), $this->requests]);
+    }
+
+    public function testANewerFailedRunOfTheSameWorkflowAndEventDecidesOverAnOlderCancelledRun(): void
+    {
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'failure'), $this->workflowRun(701, 7, 'cancelled')]),
+            'jobs/702' => $this->listing('jobs', [['id' => 1, 'run_id' => 702, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'failure']]),
+        ];
+
+        self::assertSame([1, [self::RUNS, 'GET /repos/acme/widget/actions/runs/702/jobs']], [$this->countOfPullRequestSeven(), $this->requests]);
+    }
+
+    public function testACancelledRunWhoseLatestAttemptListsNoJobsCountsAsOneFailedJob(): void
+    {
+        $this->answers = ['runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled')]), 'jobs/702' => '{"total_count":0,"jobs":[]}'];
+
+        self::assertSame(1, $this->countOfPullRequestSeven());
+    }
+
+    public function testACancelledRunWhoseJobsAllPassedStillCountsAsOneFailedJob(): void
+    {
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled')]),
+            'jobs/702' => $this->listing('jobs', [['id' => 1, 'run_id' => 702, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'success']]),
         ];
 
         self::assertSame(1, $this->countOfPullRequestSeven());
