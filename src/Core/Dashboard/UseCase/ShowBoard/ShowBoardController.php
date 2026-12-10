@@ -12,6 +12,7 @@ use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\SetupStep;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
+use Intakt\Core\Dashboard\Infrastructure\LedgerWaitingHeads;
 use Intakt\Core\Dashboard\Infrastructure\LivePageRendering;
 use Intakt\Core\Dashboard\Infrastructure\RememberedForgeVerdict;
 use Intakt\Core\Dashboard\Infrastructure\SampleChangeSource;
@@ -45,6 +46,7 @@ final readonly class ShowBoardController
         private ClockInterface $clock,
         private ServerStatus $server,
         private RememberedForgeVerdict $forge,
+        private LedgerWaitingHeads $waitingHeads,
     ) {
     }
 
@@ -72,6 +74,7 @@ final readonly class ShowBoardController
             'board' => $board,
             'failing' => array_map($this->redacted(...), $this->failingHeads->in($events)),
             'failing_mains' => array_map($this->redactedMain(...), $this->failingMains->in($events)),
+            'not_fetched' => $this->waitingHeads->notFetchedIn($events),
             'working' => $board->whoIsWorking(),
             'waiting' => $waiting,
             'handed_over' => $handedOver,
