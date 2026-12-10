@@ -53,11 +53,9 @@ A dropped finding still shows on the page, apart from the others, marked **Quote
 
 ## When a finding says a name is missing
 
-When a finding says something is missing or not implemented, the reviewer also records what it searched for: a name, a file or a test, written exactly.
+Such a finding also records the name, file or test it searched for. Before the owl sees it, plain code searches every PHP file of the branch for that name. If exactly one file declares it, as the finding's own file would read a short class name, the finding is dropped and does not hold the review back. A use, an import, a comment or a method without a body does not count.
 
-For a name, plain code searches every PHP file of the branch, unchanged ones too, before the owl sees the finding. If exactly one of them declares that very name, the finding is wrong. A short class name is read the way PHP reads it in the file the finding points at, so a test class with the same short name in another place does not count. It is dropped and does not hold the review back.
-
-The **Full record** shows it apart, marked **Refuted by the checkout**, with the file and line that declare the name. A name that is only used, imported or mentioned in a comment does not count, and neither does a method without a body. Searches for files and tests are not checked yet.
+The **Full record** shows it marked **Refuted by the checkout**, with the declaring file and line. Files and tests are not checked yet.
 
 ## What the owl may drop, and what it may not
 

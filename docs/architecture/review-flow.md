@@ -290,7 +290,7 @@ When a declaration is found, the finding is kept as a `DroppedFinding` with `dro
 
 When none is found (no PHP file declares it, two do, the checkout is gone, or the target is not certain), the finding skips the quote check, because a claim that a name is missing quotes the very name the change lacks, and goes to the verdict step.
 
-Tests: `tests/Core/Review/Infrastructure/DeclaredNamesTest.php` (each declaration form and kind against references, imports, aliases, trait uses, bodiless methods, other owners and namespaces, a fixture in another namespace, two declarations, an uncertain cited file, a file that is not PHP or does not parse, `.git`, a symbolic link and a checkout that is gone), `DecideRoundTest` (the stored refutation, its redaction and an undeclared name reaching the verdict step) and `tests/Core/Dashboard/UseCase/MergedActEntryPageTest.php` (a replayed round approves when its only finding claims `VerdictStepDone` is missing, and requests changes for a name the checkout only references).
+Tests: `tests/Core/Review/Infrastructure/DeclaredNamesTest.php` (each declaration form and kind against references, imports, trait uses, bodiless methods, other scopes, a fixture in another namespace, two declarations, an uncertain cited file, unparsable or non-PHP files, `.git` and links), `DecideRoundTest` (the stored, redacted refutation; an undeclared name reaches the verdict step) and `tests/Core/Dashboard/UseCase/MergedActEntryPageTest.php` (a replayed round approves when its only finding claims `VerdictStepDone` is missing, and requests changes for a name the checkout only references).
 
 ## Quote check
 

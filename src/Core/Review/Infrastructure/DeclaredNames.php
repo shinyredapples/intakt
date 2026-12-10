@@ -54,18 +54,6 @@ final readonly class DeclaredNames
         return null === $code ? null : PhpNameScope::of($code);
     }
 
-    /**
-     * @return list<string>
-     */
-    private function phpFilesOf(CheckoutFileNames $names): array
-    {
-        $phpNames = array_filter($names->namesOfFiles(), static fn (string $name): bool => str_ends_with($name, self::PHP_FILE));
-        $paths = array_merge([], ...array_map($names->pathsNamed(...), array_values($phpNames)));
-        sort($paths);
-
-        return $paths;
-    }
-
     // Read behind no link, so a link to a file outside the head never proves anything; tokenized only when the text holds the name at all, because most files do not.
     /**
      * @return list<string>
@@ -82,5 +70,17 @@ final readonly class DeclaredNames
             static fn (array $declaration): string => $path.':'.$declaration['line'],
             array_filter($this->declarations->in($code), $sought->isDeclaredBy(...)),
         ));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function phpFilesOf(CheckoutFileNames $names): array
+    {
+        $phpNames = array_filter($names->namesOfFiles(), static fn (string $name): bool => str_ends_with($name, self::PHP_FILE));
+        $paths = array_merge([], ...array_map($names->pathsNamed(...), array_values($phpNames)));
+        sort($paths);
+
+        return $paths;
     }
 }

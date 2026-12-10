@@ -2254,7 +2254,11 @@ Only the other findings go to the judge: P3 findings and those not every reviewe
 
 First of all, plain code (no model) checks a finding that says a name is missing: one whose `search_target` has the `kind` `name`. It searches every PHP file of the reviewed checkout, unchanged ones too, for a declaration of that exact `value`.
 
-`Some\Namespace\Name` matches only a class, interface, trait or enum of that name in that namespace. A bare `Name` is first resolved the way PHP resolves it in the finding's `file` (that file's namespace and `use` imports); without such a PHP file in the checkout, nothing refutes it. `Owner::member` matches only a method, constant or enum case of that class, and `Owner::member()` only a method with a body. A bare function, a call, an import, a comment, a string, an interface or abstract method is not a declaration. The finding is refuted only when exactly one file declares it, so a test fixture with the same short name in another namespace, or a second copy, keeps the finding.
+`Some\Namespace\Name` matches only a class, interface, trait or enum of that name in that namespace. A bare `Name` is first resolved the way PHP resolves it in the finding's `file` (that file's namespace and `use` imports); without such a PHP file in the checkout, nothing refutes it.
+
+`Owner::member` matches only a method, constant or enum case of that class, and `Owner::member()` only a method with a body. A bare function, a call, an import, a comment, a string or a method without a body is not a declaration.
+
+The finding is refuted only when exactly one file declares it, so a test fixture with the same short name in another namespace, or a second copy, keeps the finding.
 
 When one is found, the finding is dropped as refuted, with the reason `the checkout declares <name> at <file>:<line>`: it never reaches the judge or the Developer's list, and it counts as set aside for its reviewer's vote. When none is found (or two are), it skips the quote check below and goes to the judge, since it quotes the name the change lacks. Files that are not PHP, and `file` and `test` targets, are not checked.
 

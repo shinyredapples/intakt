@@ -280,13 +280,13 @@ final class DeclaredNamesTest extends TestCase
         new Filesystem()->remove($this->root);
     }
 
-    private function declarationOf(string $name, ?string $citedFile): ?string
-    {
-        return new DeclaredNames(new PhpDeclarations())->declarationOf($this->root, $name, $citedFile);
-    }
-
     private function checkOut(string $path, string $code): void
     {
         new Filesystem()->dumpFile($this->root.'/'.$path, $code);
+    }
+
+    private function declarationOf(string $name, ?string $citedFile): ?string
+    {
+        return new DeclaredNames(new PhpDeclarations())->declarationOf($this->root, $name, $citedFile);
     }
 }

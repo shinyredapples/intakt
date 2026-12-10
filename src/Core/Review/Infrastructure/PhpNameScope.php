@@ -14,8 +14,9 @@ final readonly class PhpNameScope
 {
     private const string SEPARATOR = '\\';
 
+    // Each import's qualified name under its lower-case alias, because PHP matches an alias in any letter case.
     /**
-     * @param array<string, string> $imports the qualified name under its lower-case alias, because PHP matches an alias in any letter case
+     * @param array<string, string> $imports
      */
     private function __construct(
         private string $namespace,

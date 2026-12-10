@@ -105,7 +105,7 @@ final readonly class PhpDeclarations
         $name = $this->nameAfter($tokens, $at);
         $pending = $name instanceof PhpToken ? $name->text : self::ANONYMOUS;
 
-        return [['pending' => $pending] + $scope, $this->declared($scope['namespace'], null, $name, self::CLASS_LIKE_KIND)];
+        return [['pending' => $pending] + $scope, $this->declared(self::CLASS_LIKE_KIND, ['namespace' => $scope['namespace'], 'owner' => null], $name)];
     }
 
     /**
@@ -120,7 +120,7 @@ final readonly class PhpDeclarations
 
         [$kind, $names] = $this->memberNamesAt($tokens, $at, $owner);
 
-        return array_merge([], ...array_map(fn (PhpToken $name): array => $this->declared($scope['namespace'], $owner, $name, $kind), $names));
+        return array_merge([], ...array_map(fn (PhpToken $name): array => $this->declared($kind, ['namespace' => $scope['namespace'], 'owner' => $owner], $name), $names));
     }
 
     /**
@@ -140,12 +140,15 @@ final readonly class PhpDeclarations
         return isset($tokens[$at]) && $tokens[$at]->is($kind);
     }
 
+    // The place is one array, because the namespace and the class-like together say where a name is declared, null as owner at the top of the namespace.
     /**
+     * @param array{namespace: string, owner: ?string} $place
+     *
      * @return list<array{namespace: string, owner: ?string, name: string, kind: string, line: int}>
      */
-    private function declared(string $namespace, ?string $owner, ?PhpToken $name, string $kind): array
+    private function declared(string $kind, array $place, ?PhpToken $name): array
     {
-        return $name instanceof PhpToken ? [['namespace' => $namespace, 'owner' => $owner, 'name' => $name->text, 'kind' => $kind, 'line' => $name->line]] : [];
+        return $name instanceof PhpToken ? [[...$place, 'name' => $name->text, 'kind' => $kind, 'line' => $name->line]] : [];
     }
 
     // An import of a function or a constant follows `use`, so it declares nothing.
