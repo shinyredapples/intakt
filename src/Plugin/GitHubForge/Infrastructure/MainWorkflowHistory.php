@@ -21,10 +21,6 @@ final readonly class MainWorkflowHistory
     }
 
     /**
-     * False whenever it cannot prove the answer: a base that is no commit id, one main does not contain, or a git call that fails.
-     *
-     * @param string $main a commit id from MirrorWorkflows::mainOf()
-     *
      * @throws RepositoryAttributesRefused
      */
     public function statesHeldStillSince(string $repository, string $main, string $base): bool
@@ -43,7 +39,7 @@ final readonly class MainWorkflowHistory
      */
     private function isOnTheHistoryOf(string $repository, string $main, string $base): bool
     {
-        // Exit 0 only: 1 means not an ancestor and any other code is a failed read, and both refuse.
+        // Because exit 1 means not an ancestor and any other code is a failed read, only exit 0 proves it.
         return 0 === $this->run($repository, ['merge-base', '--is-ancestor', $base, $main])->getExitCode();
     }
 
@@ -52,7 +48,7 @@ final readonly class MainWorkflowHistory
      */
     private function nothingChangedAfter(string $repository, string $main, string $base): bool
     {
-        // The first-parent walk lists each commit main went through, with its diff against the previous one, so a change and its later revert are two entries.
+        // Because the walk diffs each commit main went through against its predecessor, a change and its later revert show up as two entries.
         $process = $this->run($repository, [
             'log', '--first-parent', '--diff-merges=first-parent', '--no-renames', '--ignore-submodules=none',
             '--name-only', '-z', '--format=', $base.'..'.$main, '--', self::GITHUB_FOLDER,

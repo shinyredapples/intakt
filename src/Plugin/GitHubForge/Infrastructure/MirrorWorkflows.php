@@ -42,11 +42,10 @@ final readonly class MirrorWorkflows
     }
 
     /**
-     * Main as the commit it is now, so a caller scans and walks the history of the same commit even if a refresh moves the branch between its two reads.
-     *
      * @throws CommitNotRead
      * @throws RepositoryAttributesRefused
      */
+    // Because a refresh can move the branch, a caller pins it once and scans and walks the history of that one commit.
     public function mainOf(string $repository): string
     {
         $repository = $this->absolute($repository);
@@ -55,8 +54,6 @@ final readonly class MirrorWorkflows
     }
 
     /**
-     * @param string $main a commit id from mainOf()
-     *
      * @throws CommitNotRead
      * @throws RepositoryAttributesRefused
      */

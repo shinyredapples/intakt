@@ -8,7 +8,7 @@ use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Plugin\GitHubForge\Domain\CiScan;
 use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
 
-// A CI log excerpt reaches a model only when every workflow that could have produced it was scanned and stays inside the envelope; anything unproven refuses.
+// Because an excerpt reaches a model only when every workflow that could have produced the log was scanned and stays inside the envelope, anything unproven refuses.
 final readonly class CiExcerptEligibility
 {
     private const string COMMIT_ID = '/\A([0-9a-f]{40}|[0-9a-f]{64})\z/';

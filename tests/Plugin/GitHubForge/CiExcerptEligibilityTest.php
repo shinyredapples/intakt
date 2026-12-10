@@ -178,6 +178,7 @@ final class CiExcerptEligibilityTest extends TestCase
         $reader = new WorkflowReader(new WorkflowInlineValue(), new WorkflowBlockValue());
         $scan = new CiScan(new WorkflowFileScan($reader, new TokenPermissions(), new SecretReferences()), new CiDefinition($reader));
         $git = new HardenedGit();
+
         return new CiExcerptEligibility(new MirrorWorkflows($git), new MainWorkflowHistory($git), $scan);
     }
 
