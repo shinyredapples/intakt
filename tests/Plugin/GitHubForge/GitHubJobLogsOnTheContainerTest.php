@@ -29,7 +29,7 @@ final class GitHubJobLogsOnTheContainerTest extends KernelTestCase
         self::assertSame(HttpClient::create()::class, $downloads::class);
     }
 
-    // The lookup's 302 carries the signed address in its response headers, and the framework's client records those for the profiler's http_client collector.
+    // Because the lookup's 302 carries the signed address in its headers, and only an http_client collector would store them (the allow-list in ProfileOnlyRequestMeasuresPass drops it).
     public function testTheLookupsRedirectHeadersReachNoProfileBecauseNoHttpCollectorIsRegistered(): void
     {
         self::bootKernel();
