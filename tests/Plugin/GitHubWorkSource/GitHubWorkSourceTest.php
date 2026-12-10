@@ -204,7 +204,6 @@ final class GitHubWorkSourceTest extends KernelTestCase
         self::assertNull($source->stillLists('alpha', 10));
     }
 
-    // Forced order: a trusted pull request opens after the fresh pick (GPT's probe on 8b4a5be4c).
     public function testATaskWithAPullRequestOpenedAfterItsPickIsNoLongerListedForAFreshBuild(): void
     {
         $this->reads->lists([Issues::task(7)]);
@@ -216,7 +215,6 @@ final class GitHubWorkSourceTest extends KernelTestCase
         self::assertFalse($source->stillLists('alpha', 7));
     }
 
-    // Forced order: the task fails for good after its pick (GPT's probe on 8b4a5be4c).
     public function testATaskFailedForGoodAfterItsPickIsNoLongerListed(): void
     {
         $this->reads->lists([Issues::task(7)]);

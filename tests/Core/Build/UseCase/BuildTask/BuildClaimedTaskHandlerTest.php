@@ -474,7 +474,6 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertSame([], $this->clonedInto);
     }
 
-    // Forced order: the slot is released inside the first ledger read (GPT's probe on 8b4a5be4c).
     public function testAClaimReleasedDuringTheFirstLedgerReadBuildsNothing(): void
     {
         $ledger = new InMemoryLedger();

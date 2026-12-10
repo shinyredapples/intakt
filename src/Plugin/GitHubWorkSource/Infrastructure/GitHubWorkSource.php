@@ -139,7 +139,7 @@ final readonly class GitHubWorkSource implements WorkSource
         return count(array_filter($open, static fn (BranchPullRequest $pull): bool => !$pull->draft));
     }
 
-    // Through the pick's own steps, so a queued build is refused whatever the pick now refuses: unlisted, unsteered, an open pull request, a failure for good. A read that could not answer is a short listing.
+    // Through the pick's own steps, so a queued build is refused whatever the pick now refuses: unlisted, unsteered, an open pull request, a failure for good. A read that could not answer is a short listing; the listed update time, so the build reads no later revision.
     public function stillLists(string $project, int $number): DateTimeImmutable|false|null
     {
         $plan = $this->listing->planOf($project);
@@ -152,27 +152,14 @@ final readonly class GitHubWorkSource implements WorkSource
             return false;
         }
 
-        try {
-            $revision = $this->steering->steeredRevisionOf($project, $issue);
-        } catch (ItemNotAsPlanned $changed) {
-            // Forgotten as the pick does, because the stored vouching would otherwise answer every retry with the same planned item.
-            $this->logger->warning('Task #{number} of project {project} is not the item it was planned with, so its queued build waits and the next listing reads it again: {reason}', ['number' => $number, 'project' => $project, 'reason' => $changed->getMessage(), 'exception' => $changed]);
-            $this->forgetVouching($project, $number);
-
-            return null;
-        } catch (ForgeReadFailed|ForgeRateLimited|TrustNotChecked $failure) {
-            $this->logger->warning('The write-access check of task #{number} of project {project} failed, so its queued build waits: {reason}', ['number' => $number, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
-
-            return null;
-        }
-
-        $pick = false === $revision ? null : $this->pickWithRework($project, $issue, $plan);
+        $steered = $this->stillSteeredOrEndOfTick($project, $issue);
+        $pick = true === $steered ? $this->pickWithRework($project, $issue, $plan) : ($steered ?: null);
 
         return match (true) {
             !$pick instanceof WorkPick => false,
             !$pick->task instanceof Task => null,
             null !== $pick->task->reworkOf => false,
-            default => $revision,
+            default => $issue->updatedAt(),
         };
     }
 
