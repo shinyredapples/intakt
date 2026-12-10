@@ -49,6 +49,19 @@ final readonly class CeilingStartGuard
         };
     }
 
+    // Both outcomes read the same readings at the placement instant, so the weekly pace and the reset check cannot differ between them; a first call is the question, because a budget back-off is what a refused first call placed.
+    public function relievedBy(CeilingOverrideRecord $override): bool
+    {
+        $at = $override->placedAt;
+        $account = new Account($override->provider, $override->account);
+        $uses = $this->currentUsesOf($account, $at);
+        $before = $this->overrides->activeFor($account, $at);
+        $after = $before->withNewest($override->usageWindow, $override->ceiling, $override->until);
+
+        return $this->windowAtCeiling($uses, $this->limitsAt($uses, $before, $at), 0.0) instanceof UsageWindow
+            && !$this->windowAtCeiling($uses, $this->limitsAt($uses, $after, $at), 0.0) instanceof UsageWindow;
+    }
+
     // A reading older than the probe interval counts as unknown, and so does an account without a current reading; unlike decide(), an old reading at the ceiling leaves no account out, because an unknown account must stay eligible when no trusted one has room.
     public function roomOf(Account $account): AccountRoom
     {

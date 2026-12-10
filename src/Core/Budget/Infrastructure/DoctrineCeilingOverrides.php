@@ -7,10 +7,12 @@ namespace Intakt\Core\Budget\Infrastructure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Domain\ActiveCeilingOverrides;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Domain\CeilingOverrides;
+use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Override;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 
@@ -27,6 +29,19 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
         $this->entities->persist($override);
         $this->entities->flush();
         // The owner's command stores one override per run, so the row is not kept in the identity map.
+        $this->entities->detach($override);
+    }
+
+    // One transaction, so no start sees the override without the release or the release without the override; only the budget back-off rows end, because a failure back-off has its own expiry and is no ceiling's business.
+    public function recordEndingBudgetBackOff(CeilingOverrideRecord $override): void
+    {
+        $this->entities->wrapInTransaction(function () use ($override): void {
+            $this->entities->createQuery('UPDATE '.SharedHoldRecord::class.' h SET h.until = :at WHERE h.hold = :hold AND h.until > :at')
+                ->setParameter('at', $override->placedAt, 'utc_datetime_immutable')
+                ->setParameter('hold', SharedHold::BudgetBackOff)
+                ->execute();
+            $this->entities->persist($override);
+        });
         $this->entities->detach($override);
     }
 

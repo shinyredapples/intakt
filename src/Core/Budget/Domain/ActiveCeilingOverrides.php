@@ -36,6 +36,11 @@ final readonly class ActiveCeilingOverrides
         return $ceilings;
     }
 
+    public function withNewest(UsageWindow $window, float $ceiling, DateTimeImmutable $until): self
+    {
+        return new self([['window' => $window, 'ceiling' => $ceiling, 'until' => $until], ...$this->placements]);
+    }
+
     /**
      * @return list<DateTimeImmutable>
      */

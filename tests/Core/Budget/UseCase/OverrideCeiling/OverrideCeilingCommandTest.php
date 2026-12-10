@@ -9,10 +9,13 @@ use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\AccountRanking;
+use Intakt\Core\Budget\Contract\Holds;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\LeftOutCause;
 use Intakt\Core\Budget\Contract\MeasuredUse;
+use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Contract\StartDecision;
+use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Budget\Contract\Usage;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WindowReading;
@@ -20,7 +23,10 @@ use Intakt\Core\Budget\Domain\ActiveCeilingOverrides;
 use Intakt\Core\Budget\Domain\CeilingOverrideAccountTooLong;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
+use Intakt\Core\Budget\Domain\BudgetGuard;
 use Intakt\Core\Budget\Domain\MeasuredRoomRanking;
+use Intakt\Core\Budget\Domain\SharedHoldRecord;
+use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\DoctrineCeilingOverrides;
 use Intakt\Core\Budget\UseCase\OverrideCeiling\OverrideCeilingCommand;
 use Intakt\Core\Budget\UseCase\OverrideCeiling\OverrideCeilingInput;
@@ -43,6 +49,9 @@ use Symfony\Component\Console\Tester\CommandTester;
 #[CoversClass(OverrideNotUnderstood::class)]
 #[CoversClass(CeilingStartGuard::class)]
 #[UsesClass(DoctrineCeilingOverrides::class)]
+#[UsesClass(SharedHoldRecord::class)]
+#[UsesClass(DoctrineHolds::class)]
+#[UsesClass(BudgetGuard::class)]
 #[UsesClass(ActiveCeilingOverrides::class)]
 #[UsesClass(MeasuredRoomRanking::class)]
 #[UsesClass(CeilingOverrideRecord::class)]
@@ -109,6 +118,54 @@ final class OverrideCeilingCommandTest extends KernelTestCase
 
         self::assertEquals([[$this->main()], []], [$before->inOrder, $before->leftOut]);
         self::assertEquals([[], [new LeftOutAccount($this->main(), LeftOutCause::AtShortWindowCeiling, new DateTimeImmutable('2026-12-08T12:00:00Z'))]], [$after->inOrder, $after->leftOut]);
+    }
+
+    public function testAnOverrideThatLiftsTheAccountEndsTheBudgetBackOffAndExpiresIntoTheCeilingAgain(): void
+    {
+        $this->readMainAt(92.0);
+        $this->hold(SharedHold::BudgetBackOff, '2026-12-08T11:00:00Z');
+        $before = $this->startGuard()->decide($this->main(), 0);
+
+        $this->override('claude_code.main', 'five-hour', '95', '2026-12-08T10:20:00Z')->assertCommandIsSuccessful();
+        $placed = $this->startGuard()->decide($this->main(), 0);
+        $this->clock->pinAt('2026-12-08T10:20:00Z');
+
+        self::assertSame([StartDecision::BudgetBackedOff, StartDecision::Start, StartDecision::AtCeiling], [$before, $placed, $this->startGuard()->decide($this->main(), 0)]);
+    }
+
+    public function testAnOverrideThatLiftsTheAccountKeepsTheCrashBackOff(): void
+    {
+        $this->readMainAt(92.0);
+        $this->hold(SharedHold::BudgetBackOff, '2026-12-08T11:00:00Z');
+        $this->hold(SharedHold::FailureBackOff, '2026-12-08T10:30:00Z');
+
+        $this->override('claude_code.main', 'five-hour', '95', '2026-12-08T10:20:00Z')->assertCommandIsSuccessful();
+
+        self::assertSame([StartDecision::FailureBackedOff, StartDecision::FailureBackedOff], [$this->startGuard()->decide($this->main(), 0), $this->startGuard()->decideMerge()]);
+        $holds = self::getContainer()->get(Holds::class);
+        self::assertInstanceOf(Holds::class, $holds);
+        self::assertSame([SharedHold::FailureBackOff], $holds->sharedInEffect());
+    }
+
+    public function testAnOverrideThatLeavesTheAccountAtItsCeilingKeepsTheBudgetBackOff(): void
+    {
+        $this->readMainAt(92.0);
+        $this->hold(SharedHold::BudgetBackOff, '2026-12-08T11:00:00Z');
+
+        $this->override('claude_code.main', 'five-hour', '91', '2026-12-08T10:20:00Z')->assertCommandIsSuccessful();
+
+        self::assertSame(StartDecision::BudgetBackedOff, $this->startGuard()->decide($this->main(), 0));
+    }
+
+    public function testABudgetBackOffPlacedAfterTheLiftingOverrideInTheSameSecondTakesEffect(): void
+    {
+        $this->readMainAt(92.0);
+        $this->hold(SharedHold::BudgetBackOff, '2026-12-08T11:00:00Z');
+        $this->override('claude_code.main', 'five-hour', '95', '2026-12-08T10:20:00Z')->assertCommandIsSuccessful();
+
+        $this->hold(SharedHold::BudgetBackOff, '2026-12-08T11:30:00Z');
+
+        self::assertSame(StartDecision::BudgetBackedOff, $this->startGuard()->decide($this->main(), 0));
     }
 
     #[TestWith(['main'], 'no provider')]
@@ -235,6 +292,21 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         self::assertInstanceOf(MeasuredUse::class, $measured);
         $measured->record(new WindowReading($this->main(), UsageWindow::FiveHour, new Usage($fiveHour, new DateTimeImmutable('2026-12-08T12:00:00Z'))));
         $measured->record(new WindowReading($this->main(), UsageWindow::Weekly, new Usage(10.0, new DateTimeImmutable('2026-12-14T08:00:00Z'))));
+    }
+
+    private function hold(SharedHold $hold, string $until): void
+    {
+        $holds = self::getContainer()->get(Holds::class);
+        self::assertInstanceOf(Holds::class, $holds);
+        $holds->hold($hold, new DateTimeImmutable($until));
+    }
+
+    private function startGuard(): StartGuard
+    {
+        $guard = self::getContainer()->get(StartGuard::class);
+        self::assertInstanceOf(StartGuard::class, $guard);
+
+        return $guard;
     }
 
     private function main(): Account

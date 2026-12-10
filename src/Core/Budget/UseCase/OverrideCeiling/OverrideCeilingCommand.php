@@ -11,6 +11,7 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Domain\CeilingOverrideAccountTooLong;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
+use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Infrastructure\DoctrineCeilingOverrides;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -27,6 +28,7 @@ final readonly class OverrideCeilingCommand
 
     public function __construct(
         private DoctrineCeilingOverrides $overrides,
+        private CeilingStartGuard $guard,
         private ClockInterface $clock,
     ) {
     }
@@ -43,7 +45,13 @@ final readonly class OverrideCeilingCommand
             return Command::FAILURE;
         }
 
-        $this->overrides->record($override);
+        $relieving = $this->guard->relievedBy($override);
+        if ($relieving) {
+            $this->overrides->recordEndingBudgetBackOff($override);
+        } else {
+            $this->overrides->record($override);
+        }
+
         $io->success(sprintf(
             'Recorded a %s ceiling of %s%% for %s until %s UTC. Start decisions and the account ranking use it until then, and from then on an older override still in force or else the configured ceiling.',
             $override->usageWindow->value,
@@ -51,6 +59,9 @@ final readonly class OverrideCeilingCommand
             $input->account,
             $override->until->format('Y-m-d H:i:s'),
         ));
+        if ($relieving) {
+            $io->note('The override lifts the account from its ceiling, so a budget back-off in effect ended with it. A crash back-off keeps its own expiry.');
+        }
 
         return Command::SUCCESS;
     }
