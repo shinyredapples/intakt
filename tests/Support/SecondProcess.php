@@ -51,6 +51,11 @@ final class SecondProcess
 
         while (!is_file($this->folder.'/'.$name)) {
             if (hrtime(true) > $deadline) {
+                // Only the parent stops the child; the child itself hands this failure to the parent as its outcome.
+                if ($this->id !== posix_getpid()) {
+                    $this->stop();
+                }
+
                 throw new RuntimeException(sprintf('The mark "%s" never came.', $name));
             }
 
@@ -69,18 +74,22 @@ final class SecondProcess
     }
 
     // A failure comes as its class and message, because an exception object cannot cross from the forked process.
+    // Bounded like a mark, so a child that stalls after its last mark fails the test instead of hanging the run; the child is killed and its folder removed either way.
     public function outcome(): string
     {
-        while (!$this->hasEnded()) {
-            usleep(5_000);
+        $this->waitForItsEndAtMost(self::LONGEST_WAIT);
+
+        if (!$this->hasEnded()) {
+            $this->stop();
+
+            throw new RuntimeException(sprintf('The second process did not end within %d seconds.', (int) self::LONGEST_WAIT));
         }
 
-        $outcome = (string) file_get_contents($this->folder.'/'.self::OUTCOME);
-        $marks = glob($this->folder.'/*');
-        array_map(unlink(...), false === $marks ? [] : $marks);
-        rmdir($this->folder);
+        $file = $this->folder.'/'.self::OUTCOME;
+        $outcome = is_file($file) ? (string) file_get_contents($file) : null;
+        $this->removeFolder();
 
-        return $outcome;
+        return $outcome ?? throw new RuntimeException('The second process ended without an outcome.');
     }
 
     /**
@@ -103,11 +112,28 @@ final class SecondProcess
         exit(1);
     }
 
+    // -1 means the process can no longer be waited for (already reaped, or not a child), so it counts as ended rather than polled forever.
     private function hasEnded(): bool
     {
         $status = 0;
-        $this->ended = $this->ended || $this->id === pcntl_waitpid($this->id, $status, WNOHANG);
+        $this->ended = $this->ended || 0 !== pcntl_waitpid($this->id, $status, WNOHANG);
 
         return $this->ended;
+    }
+
+    private function stop(): void
+    {
+        posix_kill($this->id, SIGKILL);
+        $status = 0;
+        pcntl_waitpid($this->id, $status);
+        $this->ended = true;
+        $this->removeFolder();
+    }
+
+    private function removeFolder(): void
+    {
+        $marks = glob($this->folder.'/*');
+        array_map(unlink(...), false === $marks ? [] : $marks);
+        rmdir($this->folder);
     }
 }
