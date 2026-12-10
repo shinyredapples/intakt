@@ -458,6 +458,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     private function answer(string $url): MockResponse
     {
         return match (true) {
+            1 === preg_match('#/pulls/(\d+)#', $url, $pull) => $this->pullOfTheListing((int) $pull[1]),
             str_contains($url, '/pulls') => new MockResponse($this->fixture('pulls_open.json'), ['response_headers' => ['ETag' => 'W/"recorded"']]),
             str_contains($url, 'head_sha='.self::GREEN) => new MockResponse($this->fixture('runs_green_head_2.json')),
             str_contains($url, '/actions/runs') => new MockResponse($this->fixture($this->firstHeadRuns)),
@@ -523,6 +524,16 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $verdicts = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
 
         return new PublishVerdictHandler($fixture->transactions(), new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), $handed, $verdicts, new OwnerAsks($handed, $protected, $fixture->ledger()), new ScriptedGitHub()->forge(), new ChangePublications($locks), $mirror, new NullLogger());
+    }
+
+    // Taken from the listing's fixture, so the read that confirms a cancelled head sees the same pull request the tick listed.
+    private function pullOfTheListing(int $number): MockResponse
+    {
+        $listed = json_decode($this->fixture('pulls_open.json'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($listed);
+        $pull = array_find($listed, static fn (mixed $one): bool => is_array($one) && $number === ($one['number'] ?? null));
+
+        return is_array($pull) ? new MockResponse((string) json_encode(['state' => 'open'] + $pull)) : new MockResponse('{}', ['http_code' => 404]);
     }
 
     private function fixture(string $name): string
