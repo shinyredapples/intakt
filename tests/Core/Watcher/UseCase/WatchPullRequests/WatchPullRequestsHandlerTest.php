@@ -32,6 +32,7 @@ use Intakt\Core\Lanes\Domain\ReviewAdmission;
 use Intakt\Core\Lanes\Domain\ReviewCap;
 use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
+use Intakt\Core\Lanes\Infrastructure\ClosedChangeHeads;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\AdmitToReviewLane;
 use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\ReviewCycles;
@@ -209,6 +210,7 @@ use Symfony\Component\Messenger\Exception\HandlerFailedException;
 #[UsesClass(LedgerEvent::class)]
 #[UsesClass(UtcDateTimeImmutableType::class)]
 #[UsesClass(QueuePushedHead::class)]
+#[UsesClass(ClosedChangeHeads::class)]
 #[UsesClass(PushedHead::class)]
 #[UsesClass(ReviewLaneHeads::class)]
 #[UsesClass(ReviewLaneHead::class)]
@@ -340,7 +342,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
         $this->tick();
-        $lane = new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger);
+        $lane = new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger, new ClosedChangeHeads($this->entities));
         $queue = self::createStub(ReviewLaneQueue::class);
         $queue->method('queue')->willReturnCallback(static function (string $project, ChangeId $change, CommitId $head) use ($lane): void {
             $lane->queue($project, $change, $head);
@@ -1611,7 +1613,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
     public function testAClosedPullRequestsHeadLeavesTheReviewLane(): void
     {
-        new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger)->queue('beta', new ChangeId('1'), new CommitId(str_repeat(self::PENDING, 40)));
+        new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger, new ClosedChangeHeads($this->entities))->queue('beta', new ChangeId('1'), new CommitId(str_repeat(self::PENDING, 40)));
         $this->listing->opens('alpha', RecordedForge::change('1', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('2', self::PENDING, '2026-11-02T09:00:00Z'));
         $this->tick();
         $this->lookAtTheReviewLaneWhileItsLockIsHeld();
@@ -2363,7 +2365,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses, $this->connectivity);
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new ClosedChangeHeads($this->entities))), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses, $this->connectivity);
     }
 
     // Each lookup goes to the stored rounds except one of a change the test made unreadable, because the decisions need one pull request's lookup to fail alone.

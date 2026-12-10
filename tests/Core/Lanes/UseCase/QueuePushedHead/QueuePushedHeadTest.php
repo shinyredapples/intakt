@@ -9,6 +9,7 @@ use Doctrine\DBAL\Exception\TableNotFoundException;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
+use Intakt\Core\Lanes\Infrastructure\ClosedChangeHeads;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -25,6 +26,7 @@ use Symfony\Component\Clock\MockClock;
 #[Group('persistence')]
 #[CoversClass(QueuePushedHead::class)]
 #[UsesClass(ReviewLaneHeads::class)]
+#[UsesClass(ClosedChangeHeads::class)]
 #[UsesClass(ReviewLaneHead::class)]
 #[UsesClass(PushedHead::class)]
 final class QueuePushedHeadTest extends KernelTestCase
@@ -36,7 +38,7 @@ final class QueuePushedHeadTest extends KernelTestCase
 
     public function testAPushedHeadIsQueuedDueAtTheClocksNow(): void
     {
-        new QueuePushedHead($this->heads(), $this->clock, new NullLogger())->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), new ClosedChangeHeads(self::getContainer()->get(EntityManagerInterface::class)))->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
 
         $queued = $this->heads()->queued('alpha', new ChangeId('7'));
 
@@ -45,7 +47,7 @@ final class QueuePushedHeadTest extends KernelTestCase
 
     public function testALaterPushOfTheSameChangeReplacesTheQueuedHeadAndIsDueAtItsOwnTime(): void
     {
-        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger());
+        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), new ClosedChangeHeads(self::getContainer()->get(EntityManagerInterface::class)));
         $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
         $this->clock->sleep(90);
 
@@ -67,12 +69,12 @@ final class QueuePushedHeadTest extends KernelTestCase
 
         $this->expectException(TableNotFoundException::class);
 
-        new QueuePushedHead(new ReviewLaneHeads($unwritable), $this->clock, $logger)->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        new QueuePushedHead(new ReviewLaneHeads($unwritable), $this->clock, $logger, new ClosedChangeHeads($unwritable))->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
     }
 
     public function testAClosedPullRequestsEntryLeavesTheQueueWhileAnOpenOneStays(): void
     {
-        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger());
+        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), new ClosedChangeHeads(self::getContainer()->get(EntityManagerInterface::class)));
         $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
         $queue->queue('alpha', new ChangeId('8'), new CommitId(self::NEXT));
 
@@ -93,7 +95,7 @@ final class QueuePushedHeadTest extends KernelTestCase
 
         $this->expectException(TableNotFoundException::class);
 
-        new QueuePushedHead(new ReviewLaneHeads($unwritable), $this->clock, $logger)->forgetClosed('alpha', [new ChangeId('7')]);
+        new QueuePushedHead(new ReviewLaneHeads($unwritable), $this->clock, $logger, new ClosedChangeHeads($unwritable))->forgetClosed('alpha', [new ChangeId('7')]);
     }
 
     protected function setUp(): void

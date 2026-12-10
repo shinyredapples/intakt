@@ -306,27 +306,6 @@ final class ReviewLaneHeadsTest extends KernelTestCase
         self::assertSame([], $this->heads()->waits());
     }
 
-    public function testForgettingClosedPullRequestsKeepsTheOpenOnesAndOtherProjects(): void
-    {
-        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
-        $this->heads()->queue(new PushedHead('alpha', new ChangeId('8'), new CommitId(self::FIRST)), $this->at('10:00'));
-        $this->heads()->queue(new PushedHead('beta', new ChangeId('8'), new CommitId(self::FIRST)), $this->at('10:00'));
-
-        $this->heads()->forgetClosed('alpha', [new ChangeId('7')]);
-
-        self::assertSame([['alpha', '7'], ['beta', '8']], $this->manager()->getConnection()->fetchAllNumeric('SELECT project, change_id FROM review_lane_head ORDER BY project, change_id'));
-    }
-
-    public function testAListingWithNoOpenPullRequestForgetsEveryEntryOfItsProjectOnly(): void
-    {
-        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
-        $this->heads()->queue(new PushedHead('beta', new ChangeId('7'), new CommitId(self::FIRST)), $this->at('10:00'));
-
-        $this->heads()->forgetClosed('alpha', []);
-
-        self::assertSame(['beta'], $this->manager()->getConnection()->fetchFirstColumn('SELECT project FROM review_lane_head'));
-    }
-
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());

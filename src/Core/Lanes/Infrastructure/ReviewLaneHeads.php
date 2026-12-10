@@ -6,7 +6,6 @@ namespace Intakt\Core\Lanes\Infrastructure;
 
 use Closure;
 use DateTimeImmutable;
-use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Types\Types;
@@ -267,21 +266,6 @@ final readonly class ReviewLaneHeads
             [$red->id, $look],
             [UuidType::NAME, Types::INTEGER],
         );
-    }
-
-    // Every entry of the project whose pull request the listing no longer names, handed over or not, because a closed pull request gets no review and an entry marked finished would hold the review cap for good.
-    /**
-     * @param list<ChangeId> $open
-     */
-    public function forgetClosed(string $project, array $open): void
-    {
-        $stillOpen = array_map(static fn (ChangeId $change): string => $change->value, $open);
-        // An empty NOT IN list is no valid SQL, so a listing with no open pull request removes the project's every entry.
-        [$closed, $parameters, $types] = [] === $stillOpen
-            ? ['', [$project], [Types::STRING]]
-            : [' AND change_id NOT IN (?)', [$project, $stillOpen], [Types::STRING, ArrayParameterType::STRING]];
-
-        $this->connection()->executeStatement('DELETE FROM review_lane_head WHERE project = ?'.$closed, $parameters, $types);
     }
 
     // Postpones only while no look has marked the entry's CI since it was read and nothing moved its due time, so an older pending look never hides a head a newer look found finished or red, nor one a turn chose after this one read it.
