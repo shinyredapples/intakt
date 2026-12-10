@@ -20,6 +20,7 @@ use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use NoDiscard;
 use PDO;
 use PgSql\Connection as PgSqlConnection;
@@ -265,6 +266,16 @@ final readonly class ReviewLaneHeads
             'DELETE FROM review_lane_head WHERE id = ? AND looks = ? AND handed_over_at IS NULL',
             [$red->id, $look],
             [UuidType::NAME, Types::INTEGER],
+        );
+    }
+
+    // Matched by its commit, so a head pushed since keeps its own mark; ci_mark_look stays, so a look that started before this clear cannot write its older result back.
+    public function clearFinishedMark(string $project, ChangeId $change, CommitId $head): void
+    {
+        $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET ci_finished_at = NULL WHERE project = ? AND change_id = ? AND head = ? AND handed_over_at IS NULL AND ci_finished_at IS NOT NULL',
+            [$project, $change->value, $head->hash],
+            [Types::STRING, Types::STRING, Types::STRING],
         );
     }
 
