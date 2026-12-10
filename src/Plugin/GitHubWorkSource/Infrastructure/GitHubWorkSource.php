@@ -153,7 +153,7 @@ final readonly class GitHubWorkSource implements WorkSource
         }
 
         $steered = $this->stillSteeredOrEndOfTick($project, $issue);
-        $pick = true === $steered ? $this->pickWithRework($project, $issue, $plan) : ($steered ?: null);
+        $pick = true === $steered ? $this->pickWithRework($project, $issue, $plan) : $steered;
 
         return match (true) {
             !$pick instanceof WorkPick => false,
