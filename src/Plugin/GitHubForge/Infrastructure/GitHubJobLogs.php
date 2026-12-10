@@ -99,7 +99,7 @@ final readonly class GitHubJobLogs
      *
      * @throws ForgeReadFailed
      */
-    private function safe(array $locations, int $job): string
+    private function safe(#[SensitiveParameter] array $locations, int $job): string
     {
         $address = 1 === count($locations) ? Uri::parse($locations[0]) : null;
         if (!$address instanceof Uri || 'https' !== $address->getScheme() || '' === (string) $address->getHost() || null !== $address->getUserInfo()) {

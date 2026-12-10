@@ -121,6 +121,24 @@ final class GitHubJobLogsTest extends TestCase
         }
     }
 
+    public function testARejectedRedirectLeavesTheSignedAddressOutOfTheTrace(): void
+    {
+        $previous = ini_set('zend.exception_ignore_args', '0');
+        $this->apiAnswer = $this->redirectTo([self::SIGNED, 'https://other.example.com/logs.txt']);
+
+        try {
+            iterator_to_array($this->linesOfJob(42));
+            self::fail('Two locations are ambiguous.');
+        } catch (ForgeReadFailed $failed) {
+            self::assertStringNotContainsString('sig=', $failed->getTraceAsString());
+            $own = array_filter($failed->getTrace(), static fn (array $frame): bool => GitHubJobLogs::class === ($frame['class'] ?? null));
+            self::assertNotSame([], $own);
+            self::assertStringNotContainsString('sig=', print_r(array_column($own, 'args'), true));
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $previous);
+        }
+    }
+
     public function testAFailureAfterTheDownloadAnsweredLeavesTheResponseOutOfTheTrace(): void
     {
         $previous = ini_set('zend.exception_ignore_args', '0');
