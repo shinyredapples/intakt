@@ -61,6 +61,12 @@ A P3 finding a reviewer marks as a gap in a `bin/check` gate is never on the lis
 
 A rejected finding is also remembered, when the project memory has an embedding model. Reviewers of later changes to the same file are told it is settled and why, until that file changes. A reviewer may still raise it, and then has to show why the reason no longer holds.
 
+## When the change is too long
+
+A change over about 100 kilobytes does not fit a reviewer's prompt, so Intakt cuts it and says so. A Claude subscription reviewer running in a review job also gets the whole change as a file in its copy of the code, and the cut notice names that file.
+
+Reading that file does not make an approval count yet. A reviewer that approves a cut change is still `blocked` with `cut-approval`, so split a change that large when you can.
+
 ## The next pass keeps the ids
 
 You fix F1 and F2, commit to the same branch, and press **Start round 2** on the review page. The path grows: Pass 1, Fix, Pass 2.
