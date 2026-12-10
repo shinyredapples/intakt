@@ -375,7 +375,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertDirectoryDoesNotExist($this->clonedInto[0][1]);
     }
 
-    // Forced order: the step after the clone and the next ledger read both fail (GPT 1 on c4234a55b).
+    // Forced order, because only both failing shows the run is marked and its clone removed (GPT 1 on c4234a55b).
     public function testABuildWhoseFailureCannotBeClassifiedIsMarkedAndItsCloneRemoved(): void
     {
         $ledger = new InMemoryLedger(3);
