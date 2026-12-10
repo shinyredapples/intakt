@@ -66,6 +66,18 @@ final readonly class LookAtQueuedHead
         return CiRunState::Cancelled !== $ci->decidingState() || $this->isStillTheHeadOf($queued) ? $ci : null;
     }
 
+    // The forge's answer is untrusted, so an answer about another head counts as no read at all.
+    private function answersFor(ReviewLaneHead $queued, CiState $ci): bool
+    {
+        if ($ci->head->equals($queued->commitId())) {
+            return true;
+        }
+
+        $this->logger->warning('The forge answered the CI of another head.', ['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head, 'answered' => $ci->head->hash]);
+
+        return false;
+    }
+
     // A push after the head was queued cancels its run and starts the replacement on the new head, out of the CI read's sight, so the cancellation sends back only a head that a listing read after the CI read still names; any other answer counts as no read, and the next listing queues the new head.
     private function isStillTheHeadOf(ReviewLaneHead $queued): bool
     {
@@ -82,18 +94,6 @@ final readonly class LookAtQueuedHead
         }
 
         $this->logger->info('A cancelled queued head is no longer its pull request\'s head, so it is not sent back.', ['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head]);
-
-        return false;
-    }
-
-    // The forge's answer is untrusted, so an answer about another head counts as no read at all.
-    private function answersFor(ReviewLaneHead $queued, CiState $ci): bool
-    {
-        if ($ci->head->equals($queued->commitId())) {
-            return true;
-        }
-
-        $this->logger->warning('The forge answered the CI of another head.', ['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head, 'answered' => $ci->head->hash]);
 
         return false;
     }

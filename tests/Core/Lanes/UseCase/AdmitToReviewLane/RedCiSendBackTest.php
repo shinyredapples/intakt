@@ -304,7 +304,7 @@ final class RedCiSendBackTest extends KernelTestCase
         return $forge;
     }
 
-    // The pull request at the head the test names, or none once it closed.
+    // Records its read next to the CI read's, so a test can show the listing comes after the CI it confirms.
     private function listing(): OpenChanges
     {
         $changes = self::createStub(OpenChanges::class);
