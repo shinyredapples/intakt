@@ -38,18 +38,29 @@ final readonly class GitHubCiRuns
         $suites = $this->onHead($head, $this->entries($answers['check_suites'], 'check_suites'));
         // Every suite is built before any is left out, because a malformed suite must fail the read instead of vanishing.
         $built = array_map(fn (array $suite): CiRun => $this->suiteOf($repository, $suite, $runsBySuite), $suites);
-        $neverStarted = array_filter($suites, fn (array $suite): bool => $this->neverStarted($suite, $runsBySuite));
         $runs = array_map(fn (array $run): CiRun => $this->workflowRunOf($repository, $run), $workflowRuns);
-        $startedSuites = array_values(array_diff_key($built, $neverStarted));
+        $neverStartedKeys = array_keys(array_filter($suites, fn (array $suite): bool => $this->neverStarted($suite, $runsBySuite)));
+        $suitesThatMayStillStart = $this->without($built, $neverStartedKeys);
 
         // A suite that never starts is not CI, so it holds the head only while other CI still runs, and never past the ceiling (Actions' queued workflows stay covered by their runs).
-        if ($this->settled($head, [...$runs, ...$startedSuites])) {
-            return [...$runs, ...$startedSuites];
+        if ($this->settled($head, [...$runs, ...$suitesThatMayStillStart])) {
+            return [...$runs, ...$suitesThatMayStillStart];
         }
 
-        $abandoned = array_filter($neverStarted, $this->abandoned(...));
+        $abandonedKeys = array_keys(array_filter($suites, fn (array $suite): bool => $this->neverStarted($suite, $runsBySuite) && $this->abandoned($suite)));
 
-        return [...$runs, ...array_values(array_diff_key($built, $abandoned))];
+        return [...$runs, ...$this->without($built, $abandonedKeys)];
+    }
+
+    /**
+     * @param list<CiRun> $suites
+     * @param list<int>   $keys
+     *
+     * @return list<CiRun>
+     */
+    private function without(array $suites, array $keys): array
+    {
+        return array_values(array_diff_key($suites, array_flip($keys)));
     }
 
     /**
