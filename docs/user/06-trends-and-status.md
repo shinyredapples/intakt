@@ -73,7 +73,7 @@ When the board is wider than its window, a small map above the columns names tho
 
 When nobody works, it says "No reviewer is working right now: reviewers appear here while they review a change".
 
-A quiet "waits for its head" banner means Intakt is still fetching a pull request's newest commit. Nothing failed.
+A "waits for its head" banner means the clone lacks a pull request's newest commit or base. Nothing failed.
 
 ## When the Status page says new work is paused
 

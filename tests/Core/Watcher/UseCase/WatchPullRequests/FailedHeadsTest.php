@@ -205,6 +205,22 @@ final class FailedHeadsTest extends KernelTestCase
         self::assertEquals($this->clock->now(), $this->pending->waitingSince('alpha', $moved));
     }
 
+    public function testAnEditOfThePullRequestThatKeepsItsCommitKeepsTheStartOfItsWait(): void
+    {
+        $head = RecordedForge::change('8', 'b', '2026-11-04T09:00:00Z');
+        $this->pending->enqueue('alpha', [$head]);
+        $failedHeads = $this->failedHeadsWith(new DashboardLedger(), self::createStub(InstallWideFailures::class), new NullLogger());
+        $failedHeads->backOff('alpha', $head, new ForgeReadFailed('missing', 0, new HeadNotFetched($head->head)));
+        $firstWait = $this->clock->now();
+        $this->clock->sleep(1860);
+        $edited = RecordedForge::change('8', 'b', '2026-11-04T09:31:00Z');
+
+        $this->pending->enqueue('alpha', [$edited]);
+        $failedHeads->backOff('alpha', $edited, new ForgeReadFailed('missing', 0, new HeadNotFetched($edited->head)));
+
+        self::assertEquals($firstWait, $this->pending->waitingSince('alpha', $edited));
+    }
+
     public function testAHeadStillQueuedWhenItsStepFailsGetsARetryCard(): void
     {
         $head = RecordedForge::change('7', 'a', '2026-11-04T09:00:00Z');

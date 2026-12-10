@@ -1686,6 +1686,31 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame(str_repeat(self::BASE, 40), $bootedBeforeTheStart[0]->main->hash);
     }
 
+    public function testATrustedHeadWhoseBootFetchFailsWaitsAndIsBootedOnTheNextTickBeforeItsRoundStarts(): void
+    {
+        $bootedBeforeTheStart = [];
+        $this->commands->whileStarting = function () use (&$bootedBeforeTheStart): void {
+            $bootedBeforeTheStart = $this->queries->bootedHeads;
+        };
+        $green = RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z');
+        $this->listing->opens('alpha', $green);
+        $this->queries->headFetchable = false;
+        $this->tick();
+        self::assertSame([], $this->commands->started);
+        self::assertSame([LedgerEventKind::HeadPending], $this->ledger->kinds());
+        self::assertSame(HeadPendingCause::HeadNotFetched->value, $this->ledger->payloads()[0]['cause']);
+        $this->queries->headFetchable = true;
+
+        $this->clock->modify('+61 seconds');
+        $this->tick();
+
+        self::assertCount(1, $this->commands->started);
+        self::assertCount(1, $bootedBeforeTheStart);
+        self::assertSame(str_repeat(self::GREEN, 40), $bootedBeforeTheStart[0]->head->commit->hash);
+        self::assertSame([LedgerEventKind::HeadPending, LedgerEventKind::RoundQueued], $this->ledger->kinds());
+        self::assertSame(0, new PendingHeads($this->entities, $this->clock)->failuresOf('alpha', $green));
+    }
+
     public function testAnUntrustedAuthorsGreenHeadIsNeverBootedAndItsRoundStillStarts(): void
     {
         $this->authorTrusted = false;

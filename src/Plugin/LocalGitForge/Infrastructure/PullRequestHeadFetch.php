@@ -75,14 +75,14 @@ final readonly class PullRequestHeadFetch
         return 1 === preg_match(self::PULL_REQUEST, trim($change->value), $match) ? $match[1] : null;
     }
 
-    // Read from the clone's config, because the clone, not the watch, names where it was cloned from.
+    // Read from the clone's config, because the clone, not the watch, names where it was cloned from; as `git remote get-url` reads it, because that is the URL a fetch uses: the first of several, with `insteadOf` applied, where `git config --get` returns the last one as written.
     /**
      * @throws RepositoryAttributesRefused
      * @throws RuntimeException
      */
     private function fetchesFrom(LocalRepository $repository): bool
     {
-        $call = $this->hardened->call($repository->path, 'config', '--get', 'remote.'.self::REMOTE.'.url');
+        $call = $this->hardened->call($repository->path, 'remote', 'get-url', self::REMOTE);
         $process = new Process([...$call->command], $call->directory, [...$call->environment], timeout: self::CONFIG_TIMEOUT_SECONDS);
         $process->run();
 

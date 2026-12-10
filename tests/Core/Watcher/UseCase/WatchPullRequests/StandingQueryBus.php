@@ -20,6 +20,7 @@ use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
+use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Override;
 use RuntimeException;
 use Symfony\Component\Messenger\Envelope;
@@ -39,6 +40,7 @@ final class StandingQueryBus implements MessageBusInterface
     public bool $fetched = true;
     public BootOutcome $mainBoot;
     public BootOutcome $headBoot;
+    public bool $headFetchable = true;
     public bool $gateDown = false;
 
     public function __construct(
@@ -83,8 +85,13 @@ final class StandingQueryBus implements MessageBusInterface
         return $this->gateDown ? throw new RuntimeException('The main commit cannot be read.') : $this->recorded->commits->base;
     }
 
+    // Thrown as LocalGitForge throws a head its boot fetch cannot bring in, before the head counts as booted.
     private function bootHead(BootHarnessAtMain $query): BootOutcome
     {
+        if (!$this->headFetchable) {
+            throw new ForgeReadFailed('The head is not in the local repository.', 0, new HeadNotFetched($query->head->commit));
+        }
+
         $this->bootedHeads[] = $query;
 
         return $this->headBoot;

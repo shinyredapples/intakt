@@ -172,6 +172,23 @@ final class PullRequestHeadFetchTest extends TestCase
         $this->removeSnapshot($queued->checkoutRoot);
     }
 
+    public function testAnOriginWhoseFirstUrlIsSshIsNeverFetchedWhateverUrlsFollowIt(): void
+    {
+        $head = $this->pushPullRequestHead();
+        $this->git($this->clone, 'fetch', '--quiet', 'origin', '+refs/pull/7/head:refs/remotes/origin/pull/7');
+        // Git fetches from the first URL, so a local path added after it must not make Intakt fetch from the SSH one.
+        $this->git($this->clone, 'remote', 'set-url', 'origin', 'git@github.com:acme/shop.git');
+        $this->git($this->clone, 'config', '--add', 'remote.origin.url', $this->remote);
+        $reviews = $this->createMock(ChangeReviews::class);
+        $reviews->expects(self::once())->method('start')->willReturn('round-1');
+
+        $queued = new StartReviewAtHeadHandler($this->review($reviews))($this->startAt($head));
+
+        self::assertSame('round-1', $queued->roundId);
+        self::assertSame('', $this->git($this->clone, 'for-each-ref', 'refs/intakt/pull'));
+        $this->removeSnapshot($queued->checkoutRoot);
+    }
+
     public function testARelativeLocalOriginIsNeverFetchedAndItsMissingHeadWaits(): void
     {
         // Git records an absolute path when it clones a local source, so only a hand-edited config holds a relative one, and Git would resolve it against a directory Intakt does not choose.
