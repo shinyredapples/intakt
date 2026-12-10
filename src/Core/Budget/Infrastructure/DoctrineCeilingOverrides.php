@@ -32,7 +32,7 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
         $this->entities->detach($override);
     }
 
-    // Read before the command decides whether the override frees the account: a hold placed after this read has a higher position and is never ended by that decision.
+    // Read before the command decides whether the override frees the account, because a hold placed after this read has a higher position and the decision never saw it.
     public function latestHoldPosition(): int
     {
         return (int) $this->entities->createQuery('SELECT MAX(h.position) FROM '.SharedHoldRecord::class.' h')->getSingleScalarResult();
@@ -41,6 +41,7 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
     // One transaction, so no start sees the override without the release or the release without the override; only the budget back-off rows up to the position the decision saw end, because a failure back-off has its own expiry and a later budget back-off is a new decision.
     public function recordEndingBudgetBackOff(CeilingOverrideRecord $override, int $decidedAtPosition): int
     {
+        /** @var int $ended */
         $ended = $this->entities->wrapInTransaction(function () use ($override, $decidedAtPosition): int {
             $ended = $this->entities->createQuery('UPDATE '.SharedHoldRecord::class.' h SET h.until = :at WHERE h.hold = :hold AND h.until > :at AND h.position <= :position')
                 ->setParameter('at', $override->placedAt, 'utc_datetime_immutable')
@@ -49,7 +50,7 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
                 ->execute();
             $this->entities->persist($override);
 
-            return (int) $ended;
+            return is_int($ended) ? $ended : 0;
         });
         $this->entities->detach($override);
 
