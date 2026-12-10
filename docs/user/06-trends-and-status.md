@@ -73,7 +73,7 @@ When the board is wider than its window, a small map above the columns names tho
 
 When nobody works, it says "No reviewer is working right now: reviewers appear here while they review a change".
 
-A "waits for its head" banner means the clone lacks a pull request's newest commit or base. Nothing failed.
+A "waits for its head" banner means a pull request waits for a fetch from its origin. Nothing failed.
 
 ## When the Status page says new work is paused
 

@@ -32,7 +32,7 @@
 {# Not broken, because a head the clone has not fetched yet clears by itself and counts no failure (#4724). #}
 {% for head in not_fetched %}
     {% set headline = 'Pull request ' ~ head.change ~ ' of ' ~ head.project ~ ' waits for its head' %}
-    {% embed 'dashboard/components/banner.html.twig' with {icon: 'clock', project: head.project, short: headline, title: headline ~ '.', text: 'Waiting since ' ~ head.waiting_since|date('H:i', 'UTC') ~ ' UTC: the clone cannot read the new commit or a current base yet' ~ (head.read_again_at is null ? '' : ', next try at ' ~ head.read_again_at|date('H:i', 'UTC') ~ ' UTC') ~ '. The log names the cause.'} only %}
+    {% embed 'dashboard/components/banner.html.twig' with {icon: 'clock', project: head.project, short: headline, title: headline ~ '.', text: 'Waiting since ' ~ head.waiting_since|date('H:i', 'UTC') ~ ' UTC for a fetch from its origin' ~ (head.read_again_at is null ? '' : ', next try at ' ~ head.read_again_at|date('H:i', 'UTC') ~ ' UTC') ~ '. The log names the cause.'} only %}
         {% block action %}<a class="btn quiet sm" href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_HEALTH')) }}">Open health</a>{% endblock %}
     {% endembed %}
 {% endfor %}

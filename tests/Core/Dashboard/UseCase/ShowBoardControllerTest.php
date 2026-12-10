@@ -1071,7 +1071,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/');
 
         self::assertCount(0, $page->filter('.banner.broken'));
-        self::assertSame('Pull request 7 of alpha waits for its head. Waiting since 12:00 UTC: the clone cannot read the new commit or a current base yet, next try at 12:01 UTC. The log names the cause.', $page->filter('.banner p')->text());
+        self::assertSame('Pull request 7 of alpha waits for its head. Waiting since 12:00 UTC for a fetch from its origin, next try at 12:01 UTC. The log names the cause.', $page->filter('.banner p')->text());
     }
 
     public function testABackingOffHeadsBannerNamesItsPullRequestItsCauseAndItsNextTry(): void

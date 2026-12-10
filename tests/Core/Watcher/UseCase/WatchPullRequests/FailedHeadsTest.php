@@ -209,7 +209,20 @@ final class FailedHeadsTest extends KernelTestCase
     {
         $head = RecordedForge::change('8', 'b', '2026-11-04T09:00:00Z');
         $this->pending->enqueue('alpha', [$head]);
-        $failedHeads = $this->failedHeadsWith(new DashboardLedger(), self::createStub(InstallWideFailures::class), new NullLogger());
+        $logger = new class extends AbstractLogger {
+            /** @var list<mixed> */
+            public array $levels = [];
+
+            /** @var list<mixed> */
+            public array $since = [];
+
+            public function log(mixed $level, string|Stringable $message, array $context = []): void
+            {
+                $this->levels[] = $level;
+                $this->since[] = $context['waitingSince'] ?? null;
+            }
+        };
+        $failedHeads = $this->failedHeadsWith(new DashboardLedger(), self::createStub(InstallWideFailures::class), $logger);
         $failedHeads->backOff('alpha', $head, new ForgeReadFailed('missing', 0, new HeadNotFetched($head->head)));
         $firstWait = $this->clock->now();
         $this->clock->sleep(1860);
@@ -219,6 +232,8 @@ final class FailedHeadsTest extends KernelTestCase
         $failedHeads->backOff('alpha', $edited, new ForgeReadFailed('missing', 0, new HeadNotFetched($edited->head)));
 
         self::assertEquals($firstWait, $this->pending->waitingSince('alpha', $edited));
+        self::assertSame([LogLevel::INFO, LogLevel::WARNING], $logger->levels);
+        self::assertSame([$firstWait->format(DATE_ATOM), $firstWait->format(DATE_ATOM)], $logger->since);
     }
 
     public function testAHeadStillQueuedWhenItsStepFailsGetsARetryCard(): void
