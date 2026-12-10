@@ -185,7 +185,9 @@ The concurrency group `install-check` runs one check at a time and never cancels
 
   A step names the key `gates-<runner OS>-<branch>-<hash of composer.lock and every file under config/gates/>-<commit>`, and a pull request's own ref never has a saved entry. The hash covers `config/gates/src/` too, Intakt's fixers in `config/gates/src/PhpCsFixer/` included: PHP CS Fixer's own cache signature holds its version and the rules but not the code of custom fixers, so a narrower key would let a run skip files after a fixer changed.
 
-  The restore tries the same-hash prefix first; a pull request then falls back to main's newest entry of any hash, so an older entry with the same hash wins over a newer one with another hash. Main's own runs have no such fallback (the second restore key is empty there, and `actions/cache` drops empty keys): they start cold after a change to the hash, so the entry they save holds no analyser caches of an older hash. After a pull request's fallback each analyser reuses the results in the archive that still match its own inputs and starts cold where its own cache is invalidated.
+  The restore tries the same-hash prefix first; a pull request then falls back to main's newest entry of any hash, so an older entry with the same hash wins over a newer one with another hash. After a pull request's fallback each analyser reuses the results in the archive that still match its own inputs and starts cold where its own cache is invalidated.
+
+  Main's own runs have no such fallback (the second restore key is empty there, and `actions/cache` drops empty keys): they start cold after a change to the hash, so the entry they save holds no analyser caches of an older hash.
 
   The `cs` gate also names its cache file after a hash of those fixers, PHPStan its folder after a hash of `config/gates/src/PhpStan/*.php`, and Rector its folder after a hash of `config/gates/rector.php` and `composer.lock`, because Rector does not notice changed dependencies (see [Quality gates](quality-gates.md)).
 
