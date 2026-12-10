@@ -1,0 +1,188 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Plugin\GitHubForge;
+
+use Intakt\Core\Git\Contract\GitCall;
+use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Plugin\GitHubForge\Domain\CiDefinition;
+use Intakt\Plugin\GitHubForge\Domain\CiFinding;
+use Intakt\Plugin\GitHubForge\Domain\CiScan;
+use Intakt\Plugin\GitHubForge\Domain\CiScanResult;
+use Intakt\Plugin\GitHubForge\Domain\CiWorkflows;
+use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
+use Intakt\Plugin\GitHubForge\Domain\ContainedTrigger;
+use Intakt\Plugin\GitHubForge\Domain\HostedRunnerLabel;
+use Intakt\Plugin\GitHubForge\Domain\SecretReferences;
+use Intakt\Plugin\GitHubForge\Domain\TokenPermissions;
+use Intakt\Plugin\GitHubForge\Domain\WorkflowBlockValue;
+use Intakt\Plugin\GitHubForge\Domain\WorkflowEntry;
+use Intakt\Plugin\GitHubForge\Domain\WorkflowFile;
+use Intakt\Plugin\GitHubForge\Domain\WorkflowFileScan;
+use Intakt\Plugin\GitHubForge\Domain\WorkflowFinding;
+use Intakt\Plugin\GitHubForge\Domain\WorkflowFormNotRead;
+use Intakt\Plugin\GitHubForge\Domain\WorkflowInlineValue;
+use Intakt\Plugin\GitHubForge\Domain\WorkflowLine;
+use Intakt\Plugin\GitHubForge\Domain\WorkflowMapping;
+use Intakt\Plugin\GitHubForge\Domain\WorkflowReader;
+use Intakt\Plugin\GitHubForge\Domain\WorkflowRisk;
+use Intakt\Plugin\GitHubForge\Domain\WorkflowScalar;
+use Intakt\Plugin\GitHubForge\Domain\WorkflowSequence;
+use Intakt\Plugin\GitHubForge\Domain\WorkflowSide;
+use Intakt\Plugin\GitHubForge\Infrastructure\CiExcerptEligibility;
+use Intakt\Plugin\GitHubForge\Infrastructure\MainWorkflowHistory;
+use Intakt\Plugin\GitHubForge\Infrastructure\MirrorWorkflows;
+use Intakt\Tests\Core\Git\TemporaryRepository;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+
+#[CoversClass(CiExcerptEligibility::class)]
+#[UsesClass(MirrorWorkflows::class)]
+#[UsesClass(MainWorkflowHistory::class)]
+#[UsesClass(HardenedGit::class)]
+#[UsesClass(GitCall::class)]
+#[UsesClass(CiScan::class)]
+#[UsesClass(CiScanResult::class)]
+#[UsesClass(CiWorkflows::class)]
+#[UsesClass(CiFinding::class)]
+#[UsesClass(CiDefinition::class)]
+#[UsesClass(CommitNotRead::class)]
+#[UsesClass(WorkflowFile::class)]
+#[UsesClass(WorkflowFileScan::class)]
+#[UsesClass(WorkflowReader::class)]
+#[UsesClass(WorkflowInlineValue::class)]
+#[UsesClass(WorkflowBlockValue::class)]
+#[UsesClass(TokenPermissions::class)]
+#[UsesClass(SecretReferences::class)]
+#[UsesClass(WorkflowLine::class)]
+#[UsesClass(WorkflowEntry::class)]
+#[UsesClass(WorkflowMapping::class)]
+#[UsesClass(WorkflowScalar::class)]
+#[UsesClass(WorkflowSequence::class)]
+#[UsesClass(WorkflowFinding::class)]
+#[UsesClass(WorkflowFormNotRead::class)]
+#[UsesClass(WorkflowRisk::class)]
+#[UsesClass(WorkflowSide::class)]
+#[UsesClass(HostedRunnerLabel::class)]
+#[UsesClass(ContainedTrigger::class)]
+final class CiExcerptEligibilityTest extends TestCase
+{
+    private TemporaryRepository $repository;
+    private string $base;
+
+    public function testARunTiedToContainedHeadMainAndMergedWorkflowsMayCarryAnExcerpt(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+
+        self::assertTrue($this->allows($head, $this->base));
+    }
+
+    public function testAContainedWorkflowTheHeadAddsStaysEligible(): void
+    {
+        $head = $this->repository->commitFile('.github/workflows/lint.yml', $this->fixture('contained.yml'));
+
+        self::assertTrue($this->allows($head, $this->base));
+    }
+
+    public function testARiskyWorkflowOnTheHeadRefusesTheExcerpt(): void
+    {
+        $head = $this->repository->commitFile('.github/workflows/deploy.yml', $this->fixture('risky.yml'));
+
+        self::assertFalse($this->allows($head, $this->base));
+    }
+
+    public function testARiskyWorkflowOnMainRefusesTheExcerpt(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->repository->checkout('main');
+        $this->repository->commitFile('.github/workflows/deploy.yml', $this->fixture('risky.yml'));
+
+        self::assertFalse($this->allows($head, $this->base));
+    }
+
+    public function testAWorkflowThatCannotBeReadRefusesTheExcerpt(): void
+    {
+        symlink('ci.yml', $this->repository->path.'/.github/workflows/linked.yml');
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+
+        self::assertFalse($this->allows($head, $this->base));
+    }
+
+    public function testAHeadThatConflictsWithMainRefusesTheExcerpt(): void
+    {
+        $head = $this->repository->commitFile('.github/workflows/ci.yml', $this->fixture('contained.yml')."# head\n");
+        $this->repository->checkout('main');
+        $this->repository->commitFile('.github/workflows/ci.yml', $this->fixture('contained.yml')."# main\n");
+
+        self::assertFalse($this->allows($head, $this->base));
+    }
+
+    public function testARunBaseBehindAWorkflowChangeOnMainRefusesTheExcerpt(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->repository->checkout('main');
+        $this->repository->commitFile('.github/workflows/ci.yml', $this->fixture('contained.yml')."# newer\n");
+
+        self::assertFalse($this->allows($head, $this->base));
+    }
+
+    public function testARunBaseThatMainDoesNotContainRefusesTheExcerpt(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+
+        self::assertFalse($this->allows($head, $head));
+    }
+
+    public function testMissingOrNamedRevisionsRefuseTheExcerpt(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+
+        self::assertFalse($this->allows('', $this->base));
+        self::assertFalse($this->allows($head, ''));
+        self::assertFalse($this->allows('head', $this->base));
+        self::assertFalse($this->allows($head, 'main'));
+    }
+
+    public function testARepositoryWhoseHeadNamesNoBranchRefusesTheExcerpt(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->repository->checkoutDetached($head);
+
+        self::assertFalse($this->eligibility()->allowsAnExcerptOfRun($this->repository->path.'/.git', $head, $this->base));
+    }
+
+    protected function setUp(): void
+    {
+        $this->repository = new TemporaryRepository();
+        $this->repository->commitFile('.github/workflows/ci.yml', $this->fixture('contained.yml'));
+        $this->base = $this->repository->objectAt('main');
+        $this->repository->checkoutNewBranch('head');
+    }
+
+    protected function tearDown(): void
+    {
+        $this->repository->remove();
+    }
+
+    private function allows(string $head, string $base): bool
+    {
+        $this->repository->checkout('main');
+
+        return $this->eligibility()->allowsAnExcerptOfRun($this->repository->path.'/.git', $head, $base);
+    }
+
+    private function eligibility(): CiExcerptEligibility
+    {
+        $reader = new WorkflowReader(new WorkflowInlineValue(), new WorkflowBlockValue());
+        $scan = new CiScan(new WorkflowFileScan($reader, new TokenPermissions(), new SecretReferences()), new CiDefinition($reader));
+        $git = new HardenedGit();
+        return new CiExcerptEligibility(new MirrorWorkflows($git), new MainWorkflowHistory($git), $scan);
+    }
+
+    private function fixture(string $name): string
+    {
+        return (string) file_get_contents(__DIR__.'/Fixtures/workflows/'.$name);
+    }
+}

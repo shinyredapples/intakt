@@ -166,6 +166,21 @@ final class MirrorWorkflowsTest extends TestCase
         self::assertSame([], $this->readAgainst('head')->changedPaths);
     }
 
+    public function testAPinnedMainIsReadAndNotTheBranchThatMovedAfterwards(): void
+    {
+        $this->repository->checkout('main');
+        $this->repository->commitFile('.github/workflows/nightly.yaml', "pinned nightly\n");
+        $git = $this->repository->path.'/.git';
+        $workflows = new MirrorWorkflows(new HardenedGit());
+        $pinned = $workflows->mainOf($git);
+        $this->repository->resetTo('head');
+
+        $read = $workflows->ofPinned($git, $pinned, 'head');
+
+        self::assertSame(['.github/workflows/ci.yml' => "main's ci\n", '.github/workflows/nightly.yaml' => "pinned nightly\n"], $this->texts($read->main));
+        self::assertSame(['.github/workflows/nightly.yaml'], $read->changedPaths);
+    }
+
     protected function setUp(): void
     {
         $this->repository = new TemporaryRepository();

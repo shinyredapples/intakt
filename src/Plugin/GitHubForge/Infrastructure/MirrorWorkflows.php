@@ -38,8 +38,32 @@ final readonly class MirrorWorkflows
      */
     public function of(string $repository, string $head): CiWorkflows
     {
+        return $this->ofPinned($repository, $this->mainOf($repository), $head);
+    }
+
+    /**
+     * Main as the commit it is now, so a caller scans and walks the history of the same commit even if a refresh moves the branch between its two reads.
+     *
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    public function mainOf(string $repository): string
+    {
         $repository = $this->absolute($repository);
-        $main = $this->commit($repository, $this->mainBranch($repository));
+
+        return $this->commit($repository, $this->mainBranch($repository));
+    }
+
+    /**
+     * @param string $main a commit id from mainOf()
+     *
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    public function ofPinned(string $repository, string $main, string $head): CiWorkflows
+    {
+        $repository = $this->absolute($repository);
+        $main = $this->commit($repository, $main);
         $head = $this->commit($repository, $head);
         $merged = $this->merged($repository, $main, $head);
 
