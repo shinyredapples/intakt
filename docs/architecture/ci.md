@@ -158,7 +158,9 @@ The concurrency group `install-check` runs one check at a time and never cancels
 
   On a pull request `main` is skipped and the other jobs run as before. The gates cache is saved by full push runs on main and by the nightly and manual runs on exactly `refs/heads/main` (each run adds an entry of its own), so pull requests restore the newest such entry.
 
-  Such a run also saves after `Run the gates` (id `gates`) failed or timed out, not when cancelled: each analyser's cache is named after its own code, config and lock (the gates cache bullet below). On nightly and manual runs `Time the gates` ends that step 16 minutes after the job's first step (at most 15 minutes, at least 1; 20 elsewhere). A timeout stops only the `docker run` client, so `Stop the gates container` removes the container before the save; if it is still there, nothing is saved.
+  Such a run also saves after `Run the gates` (id `gates`) failed or timed out, not when cancelled: each analyser's cache is named after its own code, config and lock (the gates cache bullet below).
+
+  On nightly and manual runs `Time the gates` ends that step 16 minutes after the job's first step (at most 15 minutes, at least 1; 20 elsewhere). A timeout stops only the `docker run` client, so `Stop the gates container` removes the container before the save; if it is still there, nothing is saved.
 - **Nightly full run and `nightly-failed`:** `ci.yml` also runs on `schedule` (03:43 UTC daily) and on `workflow_dispatch` (`gh workflow run ci.yml`). Neither is a pull request, so on `refs/heads/main`, as the `ref` job reads it exactly, the fork guard lets the five check jobs run. A manual run on another branch, a case variant of `main` or a tag starts none of them and fails in `ref`.
 
   Each decision step takes the path of a direct push to main: the `main` job is skipped (it runs on `push` only), so `full` is unset and `check`, `journeys`, `changes`, `persistence` and `image` all run, with the engines, the journeys, the app image and the upgrade check against `HEAD~1`.
