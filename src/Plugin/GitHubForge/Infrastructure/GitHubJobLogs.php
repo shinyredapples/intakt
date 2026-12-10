@@ -64,7 +64,7 @@ final readonly class GitHubJobLogs
             $status = $response->getStatusCode();
             $locations = $response->getHeaders(false)['location'] ?? [];
         } catch (ExceptionInterface $failure) {
-            throw new ForgeReadFailed(sprintf('GitHub could not be reached for the log of job %d (%s).', $job, $failure::class));
+            throw $this->unreachable($job, $failure);
         }
 
         if (self::REDIRECT !== $status) {
@@ -86,6 +86,12 @@ final readonly class GitHubJobLogs
         }
     }
 
+    // Not chained to the client's exception, because its trace holds the request options with the bearer token.
+    private function unreachable(int $job, ExceptionInterface $failure): ForgeReadFailed
+    {
+        return new ForgeReadFailed(sprintf('GitHub could not be reached for the log of job %d (%s).', $job, $failure::class));
+    }
+
     // Only one absolute HTTPS address without user info, because the log must not travel in the clear and the download sends no credentials of any kind.
     /**
      * @param list<string> $locations
@@ -95,7 +101,7 @@ final readonly class GitHubJobLogs
     private function safe(array $locations, int $job): string
     {
         $address = 1 === count($locations) ? Uri::parse($locations[0]) : null;
-        if (null === $address || 'https' !== $address->getScheme() || '' === (string) $address->getHost() || null !== $address->getUserInfo()) {
+        if (!$address instanceof Uri || 'https' !== $address->getScheme() || '' === (string) $address->getHost() || null !== $address->getUserInfo()) {
             throw new ForgeReadFailed(sprintf('GitHub redirected the log of job %d to no single HTTPS address.', $job));
         }
 
@@ -138,7 +144,7 @@ final readonly class GitHubJobLogs
                 }
 
                 $lines = explode("\n", $pending);
-                $pending = (string) array_pop($lines);
+                $pending = array_pop($lines);
                 foreach ($lines as $line) {
                     yield $line;
                 }

@@ -52,13 +52,6 @@ final class GitHubJobLogsTest extends TestCase
 
     private RecordedDownloads $downloads;
 
-    protected function setUp(): void
-    {
-        $this->apiAnswer = $this->redirectTo([self::SIGNED]);
-        $this->downloadAnswer = new MockResponse("first\nsecond\n");
-        $this->downloads = new RecordedDownloads(new MockHttpClient($this->answerDownload(...)));
-    }
-
     public function testTheLogIsAskedForWithTheInstallationTokenAndItsRedirectIsNotFollowed(): void
     {
         iterator_to_array($this->linesOfJob(42));
@@ -168,6 +161,20 @@ final class GitHubJobLogsTest extends TestCase
         }
     }
 
+    public function testAnUnreachableLookupFailsTheReadWithoutChainingTheRequestThatHeldTheToken(): void
+    {
+        $this->apiAnswer = new MockResponse([], ['error' => 'Connection reset']);
+
+        try {
+            iterator_to_array($this->linesOfJob(42));
+            self::fail('GitHub could not be reached.');
+        } catch (ForgeReadFailed $failed) {
+            self::assertSame([true, null], [str_contains($failed->getMessage(), 'could not be reached'), $failed->getPrevious()]);
+        }
+
+        self::assertSame([], $this->downloadRequests);
+    }
+
     public function testAJobIdThatIsNotPositiveFailsWithoutARequest(): void
     {
         $this->assertReadFails(0, 'positive job ID');
@@ -218,6 +225,13 @@ final class GitHubJobLogsTest extends TestCase
             self::assertStringNotContainsString('logs.example.com', $failed->getMessage());
             self::assertNull($failed->getPrevious());
         }
+    }
+
+    protected function setUp(): void
+    {
+        $this->apiAnswer = $this->redirectTo([self::SIGNED]);
+        $this->downloadAnswer = new MockResponse("first\nsecond\n");
+        $this->downloads = new RecordedDownloads(new MockHttpClient($this->answerDownload(...)));
     }
 
     /**
