@@ -146,13 +146,13 @@ final readonly class CiLogExcerpt
         foreach ($earlier as $step) {
             $this->optionalMoment($step['step'], 'started_at');
             $completed = $this->optionalMoment($step['step'], 'completed_at');
-            if (null === $completed || $this->wasSkipped($step['step'])) {
+            if (!$completed instanceof LogMoment || $this->wasSkipped($step['step'])) {
                 continue;
             }
 
             $shared = $shared || !$completed->isBeforeTheSecondOf($start);
             // Kept as a lower bound, because a completion given to the fraction shows where that step's output ended, echo or not.
-            $earlierEnd = $completed->isExact() && (null === $earlierEnd || $earlierEnd->isBefore($completed)) ? $completed : $earlierEnd;
+            $earlierEnd = $completed->isExact() && (!$earlierEnd instanceof LogMoment || $earlierEnd->isBefore($completed)) ? $completed : $earlierEnd;
         }
 
         return [$shared ? StartSecond::Shared : StartSecond::Own, $earlierEnd];
@@ -197,7 +197,7 @@ final readonly class CiLogExcerpt
         $selection = new StepLineSelection($step['start'], $startSecond);
         // Stops right after the line that completes the excerpt, because reading one line more can fail or wait on the forge.
         foreach ($this->window($log, $step['start'], $step['end']) as [$moment, $text]) {
-            if (null !== $earlierEnd && !$earlierEnd->isBefore($moment)) {
+            if ($earlierEnd instanceof LogMoment && !$earlierEnd->isBefore($moment)) {
                 continue;
             }
 
