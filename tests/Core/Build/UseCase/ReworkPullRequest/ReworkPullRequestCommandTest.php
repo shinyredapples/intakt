@@ -101,6 +101,7 @@ use Intakt\Core\Review\Contract\HeadActList;
 use Intakt\Core\Review\Contract\PromptAssembly;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\PromptPart;
+use Intakt\Core\Review\Contract\RedCiCause;
 use Intakt\Core\Review\Contract\RedCiSentBack;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -399,7 +400,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     public function testTheBuildJobOfAHeadSentBackForACancelledRunIsToldTheRunWasCancelledAndNotThatATestFailed(): void
     {
         $this->openedHere();
-        $this->sentBackForRedCi(self::HEAD, 1, true);
+        $this->sentBackForRedCi(self::HEAD, 1, RedCiCause::CiCancelled);
 
         $this->rework();
 
@@ -1197,9 +1198,9 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     }
 
     // Shaped as the review lane's SendBackRedCi records it, because the rework input reads only those rows.
-    private function sentBackForRedCi(string $head, int $failedJobs, bool $ciCancelled = false): void
+    private function sentBackForRedCi(string $head, int $failedJobs, RedCiCause $cause = RedCiCause::CiFailed): void
     {
-        $payload = StoredSerializerFactory::create()->serialize(new RedCiSentBack('acme', self::PULL, $head, $failedJobs, 0, $ciCancelled), JsonEncoder::FORMAT);
+        $payload = StoredSerializerFactory::create()->serialize(new RedCiSentBack('acme', self::PULL, $head, $failedJobs, 0, $cause), JsonEncoder::FORMAT);
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, $payload, 'acme'))->succeeded());
     }
 

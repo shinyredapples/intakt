@@ -12,6 +12,7 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\PublicationHolds;
+use Intakt\Core\Review\Contract\RedCiCause;
 use Intakt\Core\Review\Contract\RedCiSentBack;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
@@ -40,15 +41,14 @@ final readonly class SendBackRedCi
     }
 
     // The head leaves the queue and its record is appended in one transaction, so a send-back is never half done; a head whose count could not be read, or whose record the ledger refused, stays queued and due, and the next turn sends it back.
-    // $ciCancelled says that a cancelled run nothing replaced made the head red, so the ledger and the builder tell a timeout or a stopped run from a failed test.
-    public function __invoke(ReviewLaneHead $red, int $look, bool $ciCancelled = false): void
+    public function __invoke(ReviewLaneHead $red, int $look, RedCiCause $cause): void
     {
         $failedJobs = $this->failedJobsOf($red);
         if (null === $failedJobs) {
             return;
         }
 
-        $this->withPublicationsHeld($red, fn (): bool => $this->heads->atomically(fn (): bool => $this->heads->sendBack($red, $look) && $this->recorded(new RedCiSentBack($red->project, $red->change, $red->head, $failedJobs, $this->requests->publishedRequests($red->project, $red->change), $ciCancelled))));
+        $this->withPublicationsHeld($red, fn (): bool => $this->heads->atomically(fn (): bool => $this->heads->sendBack($red, $look) && $this->recorded(new RedCiSentBack($red->project, $red->change, $red->head, $failedJobs, $this->requests->publishedRequests($red->project, $red->change), $cause))));
     }
 
     private function failedJobsOf(ReviewLaneHead $red): ?int

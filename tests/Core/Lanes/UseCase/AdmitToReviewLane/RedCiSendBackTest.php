@@ -88,7 +88,7 @@ final class RedCiSendBackTest extends KernelTestCase
         $this->push('1');
 
         self::assertSame([[], null], [$this->admit(self::RED, 1), $this->queued()]);
-        self::assertSame([['project' => 'widgets', 'change' => self::CHANGE, 'head' => $this->head('1'), 'failed_jobs' => self::FAILED_JOBS, 'requests_before' => 0, 'ci_cancelled' => false]], $this->sendBacks());
+        self::assertSame([['project' => 'widgets', 'change' => self::CHANGE, 'head' => $this->head('1'), 'failed_jobs' => self::FAILED_JOBS, 'requests_before' => 0, 'cause' => 'ci_failed']], $this->sendBacks());
     }
 
     public function testAHeadWhoseOnlyRunWasCancelledAndNeverReplacedIsSentBackWithTheCancelledCause(): void
@@ -96,7 +96,7 @@ final class RedCiSendBackTest extends KernelTestCase
         $this->push('1');
 
         self::assertSame([[], null], [$this->admit(self::CANCELLED, 1), $this->queued()]);
-        self::assertSame([[self::FAILED_JOBS, true]], array_map(static fn (array $sentBack): array => [$sentBack['failed_jobs'] ?? null, $sentBack['ci_cancelled'] ?? null], $this->sendBacks()));
+        self::assertSame([[self::FAILED_JOBS, 'ci_cancelled']], array_map(static fn (array $sentBack): array => [$sentBack['failed_jobs'] ?? null, $sentBack['cause'] ?? null], $this->sendBacks()));
     }
 
     public function testTwoRedCiSendBacksInARowUseNoCycleAndTheThirdCountsAgainstTheCap(): void

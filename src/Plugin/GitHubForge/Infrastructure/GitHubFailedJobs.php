@@ -14,6 +14,7 @@ use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\FailedJobs;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\GitHubForge\Domain\DecidingWorkflowRun;
 use JsonException;
 use Override;
 
@@ -104,40 +105,17 @@ final readonly class GitHubFailedJobs implements FailedJobs
         return array_map(fn (array $group): array => $this->decidingRunOf($head, $group), $groups);
     }
 
-    // The newest run speaks for its workflow and event, except a cancelled one over an older failure: CiState lets that failure decide, so the count is of the run that made the head red.
     /**
-     * @param non-empty-list<array<mixed>> $group
+     * @param list<array<mixed>> $group
      *
      * @return array<mixed>
      */
     private function decidingRunOf(CommitId $head, array $group): array
     {
-        $newest = $this->newestOf($group);
-        if (CiRunState::Cancelled !== $this->stateOf($newest) || CiRunState::Failed !== new CiState($head, array_map($this->ciRunOf(...), $group))->decidingState()) {
-            return $newest;
-        }
-
-        return $this->newestOf(array_values(array_filter($group, fn (array $run): bool => CiRunState::Failed === $this->stateOf($run))));
+        return $group[DecidingWorkflowRun::indexIn(new CiState($head, array_map($this->ciRunOf(...), $group)))];
     }
 
-    /**
-     * @param list<array<mixed>> $runs
-     *
-     * @return array<mixed>
-     */
-    private function newestOf(array $runs): array
-    {
-        $newest = $runs[0] ?? throw new ForgeReadFailed('GitHub listed no run to decide.');
-        foreach ($runs as $run) {
-            if ($this->isNewer($run, $newest)) {
-                $newest = $run;
-            }
-        }
-
-        return $newest;
-    }
-
-    // Every run of the group shares one workflow and event, so only its state, time and number matter to the fold.
+    // Every run of the group shares one workflow and event, so only its state, time and number matter to the fold; the number orders two runs of one second, because GitHub gives creation times in whole seconds.
     /**
      * @param array<mixed> $run
      */
@@ -262,16 +240,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $value = $entry[$key] ?? null;
 
         return is_int($value) && $value > 0 ? $value : throw new ForgeReadFailed(sprintf('GitHub answered without a positive "%s".', $key));
-    }
-
-    // Newest by creation, and by run number within one second, because GitHub gives creation times in whole seconds.
-    /**
-     * @param array<mixed> $run
-     * @param array<mixed> $other
-     */
-    private function isNewer(array $run, array $other): bool
-    {
-        return [$this->createdAt($run), $this->positive($run, 'run_number')] > [$this->createdAt($other), $this->positive($other, 'run_number')];
     }
 
     /**

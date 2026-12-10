@@ -125,7 +125,7 @@ A run of another pull request on the same head thus neither hides nor adds a fai
 
 It groups the kept runs by `workflow_id` and `event`; the newest by `created_at` decides, and the higher `run_number` breaks a tie within one second. A newer passed run that lists pull requests 7 and 83 thus replaces an older failure that lists only 7, while a newer passed run that lists only 83 leaves it.
 
-When the newest run of a group is `cancelled`, the group's runs are folded with `CiState::decidingState()`, the watcher's rule: if that gives `Failed`, the newest failed run of the group decides instead, so an older failure followed by a newer cancelled run counts the failure's jobs, as the watcher made the head red for it.
+When the newest run of a group is `cancelled`, `Plugin/GitHubForge/Domain/DecidingWorkflowRun` folds the group's runs with `CiState::decidingState()`, the watcher's rule: if that gives `Failed`, the newest failed run of the group decides instead, so an older failure followed by a newer cancelled run counts the failure's jobs, as the watcher made the head red for it.
 
 For each deciding run that is `completed` with a conclusion other than `success`, `neutral` or `skipped` (a `cancelled` run included, because an unreplaced one makes the head red), it reads `GET .../actions/runs/<id>/jobs?filter=latest&per_page=100` (the latest attempt only).
 

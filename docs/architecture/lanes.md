@@ -486,7 +486,7 @@ With no free slot nothing is chosen, so no head is handed over. Pending CI, red 
 
 ### Sending red CI back
 
-Built in issue #4672 (part 2 of #4428). After a `Failed` look records its mark, `LookAtQueuedHead` hands the head, the look's number and whether `CiState::decidingState()` was `Cancelled` (a cancelled run nothing replaced) to `UseCase\LookAtQueuedHead\SendBackRedCi`, before admission picks any head, so no reviewer starts on red CI. It always sends the one-line failed-job count; the excerpt the workflow scan may allow is a later part of #4428.
+Built in issue #4672 (part 2 of #4428). After a `Failed` look records its mark, `LookAtQueuedHead` hands the head, the look's number and a `Review/Contract/RedCiCause` (`CiCancelled` when `CiState::decidingState()` was `Cancelled`, a cancelled run nothing replaced, else `CiFailed`) to `UseCase\LookAtQueuedHead\SendBackRedCi`, before admission picks any head, so no reviewer starts on red CI. It always sends the one-line failed-job count; the excerpt the workflow scan may allow is a later part of #4428.
 
 It reads the count with the Forge contract `FailedJobs::countOf()` for the exact project, change and head. `ChangeNotFound`, `ForgeReadFailed` or `ForgeRateLimited` is logged as a warning and the head stays queued and due, so the next turn tries again.
 
@@ -494,13 +494,13 @@ Then it tries the change's verdict publication lock (`Review/Contract/Publicatio
 
 Held from the count read through the commit, the lock keeps a request for changes from being published between the read and the send-back's row, so the row's place among the requests is the place it took.
 
-In one transaction (`atomically()`) under that lock, `ReviewLaneHeads::sendBack(entry, look)` deletes the row only while it has the entry's id, `looks` still equals the look's number and it is not handed over, and the step appends `red_ci_sent_back` ([Ledger](ledger.md)). The row is `Review/Contract/RedCiSentBack` serialized: project, change, head, `failed_jobs`, `requests_before`, the change's published requests for changes (`ChangeRequests::publishedRequests()`) read in that transaction, and `ci_cancelled`, true when a cancelled run made the head red (false in rows written before #4792).
+In one transaction (`atomically()`) under that lock, `ReviewLaneHeads::sendBack(entry, look)` deletes the row only while it has the entry's id, `looks` still equals the look's number and it is not handed over, and the step appends `red_ci_sent_back` ([Ledger](ledger.md)). The row is `Review/Contract/RedCiSentBack` serialized: project, change, head, `failed_jobs`, `requests_before`, the change's published requests for changes (`ChangeRequests::publishedRequests()`) read in that transaction, and `cause`, `ci_cancelled` or `ci_failed` (a row written before #4792 has none and reads as `ci_failed`).
 
 A later look that started during the count read (a rerun found green or running), a replacement or a hand-over refuses the delete and nothing is recorded; a refused append is logged and rolls the delete back, so the next turn sends the head back once.
 
-The builder gets the count through the existing rework path: `Build/UseCase/ReworkPullRequest/AssembleReworkInput` reads the newest `red_ci_sent_back` row of the pull request's exact head into `Rework::$failedJobs` and `Rework::$ciCancelled`, and `BuilderPrompt` adds one part, "The review lane sent this head back for red CI before any review; the number of CI jobs that failed:", with the number fenced ([Build rework](build-rework.md)).
+The builder gets the count through the existing rework path: `Build/UseCase/ReworkPullRequest/AssembleReworkInput` reads the newest `red_ci_sent_back` row of the pull request's exact head into `Rework::$failedJobs` and `Rework::$redCiCause`, and `BuilderPrompt` adds one part, "The review lane sent this head back for red CI before any review; the number of CI jobs that failed:", with the number fenced ([Build rework](build-rework.md)).
 
-For a row with `ci_cancelled` the part reads instead "The review lane sent this head back before any review because its CI run was cancelled and no newer run replaced it (a job ran out of time, or someone stopped the run), not because a test failed; the number of CI jobs that were cancelled or failed:".
+For a row with the cause `ci_cancelled` the part reads instead "The review lane sent this head back before any review because its CI run was cancelled and no newer run replaced it (a job ran out of time, or someone stopped the run), not because a test failed; the number of CI jobs that were cancelled or failed:".
 
 The cycle count reads the same rows ([Review flow](review-flow.md#a-published-verdict)): two red-CI send-backs in a row are free, the third counts as one cycle against the [review cycle limit](#the-review-cycle-limit), and every counted cycle starts a new row. As for admission, nothing calls the step outside its tests yet (#4475).
 

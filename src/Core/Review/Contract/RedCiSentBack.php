@@ -14,8 +14,8 @@ final readonly class RedCiSentBack
         public string $head,
         public int $failedJobs,
         public int $requestsBefore,
-        // False by default, because rows written before #4792 never name a cancelled run.
-        public bool $ciCancelled = false,
+        // A failure by default, because rows written before #4792 carry no cause.
+        public RedCiCause $cause = RedCiCause::CiFailed,
     ) {
     }
 

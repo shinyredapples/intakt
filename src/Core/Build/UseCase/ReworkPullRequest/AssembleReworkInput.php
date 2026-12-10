@@ -11,6 +11,7 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Review\Contract\HeadActList;
+use Intakt\Core\Review\Contract\RedCiCause;
 use Intakt\Core\Review\Contract\RedCiSentBack;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
@@ -70,7 +71,7 @@ final readonly class AssembleReworkInput
             $failedChecks,
             $this->reviews->writtenOn($request->project, $change->id, $change->head),
             $sentBack?->failedJobs,
-            $sentBack?->ciCancelled ?? false,
+            $sentBack->cause ?? RedCiCause::CiFailed,
         );
     }
 
