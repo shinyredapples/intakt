@@ -37,7 +37,7 @@ final readonly class CiLogExcerpt
     }
 
     /**
-     * @param list<array{number: int, step: array<mixed>}>                         $steps
+     * @param list<array{number: int, step: array<mixed>}>                       $steps
      * @param array{number: int, name: string, start: LogMoment, end: LogMoment} $step
      *
      * @throws ForgeReadFailed
