@@ -53,7 +53,7 @@ final readonly class KeptSnapshots
     {
         $kept = null === $this->keptDirectory ? false : realpath($this->keptDirectory);
 
-        return array_values(array_filter([realpath(sys_get_temp_dir()), $kept]));
+        return array_values(array_filter([realpath(sys_get_temp_dir()), $kept], is_string(...)));
     }
 
     // Run inside the snapshot, because git finds its repository from there, and neither caller names the repository; a failure is returned, never thrown, because the round is settled already.

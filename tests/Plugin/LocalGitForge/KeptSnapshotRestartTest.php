@@ -38,7 +38,7 @@ final class KeptSnapshotRestartTest extends TestCase
         $snapshot = $this->forge()->keepSnapshotOf($this->head());
 
         self::assertSame(realpath($this->kept), dirname($snapshot));
-        self::assertSame([], glob($this->firstTemp.'/*') ?: []);
+        self::assertSame([], array_values(array_diff((array) scandir($this->firstTemp), ['.', '..'])));
     }
 
     public function testAnOpenRoundStillReadsItsHeadAfterTheTemporaryFolderIsReplaced(): void
@@ -79,7 +79,7 @@ final class KeptSnapshotRestartTest extends TestCase
         $this->repository->checkoutNewBranch('sample');
         $this->repository->commitFile('src/Feature.php', "<?php\n");
         $this->originalTemp = getenv('TMPDIR');
-        $base = (string) $this->originalTemp ?: sys_get_temp_dir();
+        $base = false === $this->originalTemp || '' === $this->originalTemp ? sys_get_temp_dir() : $this->originalTemp;
         $this->kept = $base.'/intakt-kept-test-'.bin2hex(random_bytes(6));
         $this->firstTemp = $base.'/intakt-first-'.bin2hex(random_bytes(6));
         $this->secondTemp = $base.'/intakt-second-'.bin2hex(random_bytes(6));
