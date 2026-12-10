@@ -188,6 +188,53 @@ final class EntrypointProcessesTest extends TestCase
         self::assertStringNotContainsString('started:', $this->entrypoint->getErrorOutput());
     }
 
+    public function testTheDockerSweepEndsBeforeAnyConsumerStarts(): void
+    {
+        // Held until the test releases it, so a consumer started beside the sweep would note that it started before the sweep ended.
+        $this->startEntrypoint(environment: ['INTAKT_CONTAINER_ENGINE' => 'docker', 'HOLD_SWEEP' => '1']);
+        $this->waitForFile($this->directory.'/sweep');
+
+        new Filesystem()->touch($this->directory.'/release-sweep');
+        $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1]);
+
+        self::assertSame(['started', 'ended'], $this->linesOf('sweep'));
+        self::assertSame(['after', 'after', 'after', 'after'], $this->linesOf('consumer-starts'));
+    }
+
+    #[DataProvider('installsWithoutTheDockerEngine')]
+    public function testAnInstallWithoutTheDockerEngineStartsItsConsumersWithoutASweep(false|string $engine): void
+    {
+        $this->startEntrypoint(environment: ['INTAKT_CONTAINER_ENGINE' => $engine]);
+
+        $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1]);
+
+        self::assertFileDoesNotExist($this->directory.'/sweep');
+    }
+
+    /**
+     * @return iterable<string, array{false|string}>
+     */
+    public static function installsWithoutTheDockerEngine(): iterable
+    {
+        yield 'the engine unset' => [false];
+        yield 'the engine left empty' => [''];
+        // Refused by the review that would use it, so the start does not ask an engine it cannot name.
+        yield 'another engine' => ['podman'];
+    }
+
+    public function testAFailedSweepStopsTheStartWithItsReasonBeforeAnyConsumerStarts(): void
+    {
+        $this->startEntrypoint(environment: ['INTAKT_CONTAINER_ENGINE' => 'docker', 'SWEEP_FAILURE' => 'The Docker Engine is not reachable']);
+        $this->entrypoint->setTimeout(self::SECONDS_TO_WAIT);
+
+        $this->entrypoint->wait();
+
+        self::assertSame(1, $this->entrypoint->getExitCode());
+        self::assertStringContainsString('The Docker Engine is not reachable', $this->entrypoint->getErrorOutput());
+        self::assertStringContainsString('could not sweep the resources of ended jobs', $this->entrypoint->getErrorOutput());
+        self::assertFileDoesNotExist($this->directory.'/consumer-starts');
+    }
+
     public function testAnEntrypointATestLeftStoppedStillStopsEveryProcessWhenTheTestEnds(): void
     {
         $this->startEntrypoint();
@@ -238,6 +285,8 @@ final class EntrypointProcessesTest extends TestCase
             // In the test's folder, because every start removes the cache it builds again, and this one runs in the checkout.
             'APP_CACHE_DIR' => $this->directory.'/cache',
             'APP_BUILD_DIR' => false,
+            // Cleared, so a value in the test runner's own environment cannot start a sweep.
+            'INTAKT_CONTAINER_ENGINE' => false,
             'MESSENGER_CONSUMERS' => '2',
             'WORKER_MEMORY_CEILING_MB' => '256',
             'APP_SECRET' => self::SECRET,
@@ -268,8 +317,8 @@ final class EntrypointProcessesTest extends TestCase
     }
 
     /**
-     * @param list<string>          $command
-     * @param array<string, string> $environment
+     * @param list<string>                $command
+     * @param array<string, false|string> $environment
      */
     private function startEntrypoint(array $command = ['docker/entrypoint.sh'], array $environment = []): void
     {
@@ -285,7 +334,8 @@ final class EntrypointProcessesTest extends TestCase
         $filesystem = new Filesystem();
         $loop = "while :; do sleep 1; done\n";
 
-        $filesystem->dumpFile($programs.'/php', "#!/bin/bash\ncase \"\$*\" in '-r '*) printf 'APP_ENV=test\\nAPP_CACHE_DIR=%s\\nAPP_BUILD_DIR=\\n' \"\$APP_CACHE_DIR\"; exit 0;; *migrate*|*cache:warmup*) exit 0;; esac\n".$loop);
+        // The sweep notes its start and end, waits while HOLD_SWEEP is set until the test releases it, and fails with SWEEP_FAILURE; each consumer notes whether the sweep had ended when it started, so a consumer started beside the held sweep shows.
+        $filesystem->dumpFile($programs.'/php', "#!/bin/bash\nfolder=\$".self::STAND_IN_FOLDER."\ncase \"\$*\" in '-r '*) printf 'APP_ENV=test\\nAPP_CACHE_DIR=%s\\nAPP_BUILD_DIR=\\nINTAKT_CONTAINER_ENGINE=%s\\n' \"\$APP_CACHE_DIR\" \"\${INTAKT_CONTAINER_ENGINE:-}\"; exit 0;; *migrate*|*cache:warmup*) exit 0;; *intakt:job:sweep*) echo started >> \"\$folder/sweep\"; [[ -z \${HOLD_SWEEP:-} ]] || for _ in {1..600}; do [[ -e \$folder/release-sweep ]] && break; sleep 0.1; done; [[ -z \${SWEEP_FAILURE:-} ]] || { echo \"\$SWEEP_FAILURE\" >&2; exit 1; }; echo ended >> \"\$folder/sweep\"; exit 0;; *messenger:consume*) if [[ -e \$folder/sweep ]] && grep -q ended \"\$folder/sweep\"; then echo after >> \"\$folder/consumer-starts\"; else echo before >> \"\$folder/consumer-starts\"; fi;; esac\n".$loop);
         $filesystem->dumpFile($programs.'/frankenphp', "#!/bin/bash\ncase \"\$*\" in *validate*) exit 0;; esac\n".$loop);
         // The entrypoint's one second poll runs a tenth as long, so a restart takes tenths of a second; the 0.1 second steps of its stop and every other sleep keep their length, so the grace period stays 8 seconds.
         $filesystem->dumpFile($programs.'/sleep', "#!/bin/bash\n[[ \"\$*\" == 1 ]] && set -- 0.1\nexec \"\$(PATH=\${PATH#*:} command -v sleep)\" \"\$@\"\n");
@@ -299,11 +349,32 @@ final class EntrypointProcessesTest extends TestCase
     {
         $programs = $this->directory.'/rejecting-stubs';
         $filesystem = new Filesystem();
-        $filesystem->dumpFile($programs.'/php', "#!/bin/bash\ncase \"\$*\" in '-r '*) printf 'APP_ENV=test\\nAPP_CACHE_DIR=%s\\nAPP_BUILD_DIR=\\n' \"\$APP_CACHE_DIR\"; exit 0;; *migrate*|*cache:warmup*) exit 0;; esac\necho \"started: php \$*\" >&2\nexec sleep 300\n");
+        $filesystem->dumpFile($programs.'/php', "#!/bin/bash\ncase \"\$*\" in '-r '*) printf 'APP_ENV=test\\nAPP_CACHE_DIR=%s\\nAPP_BUILD_DIR=\\nINTAKT_CONTAINER_ENGINE=\\n' \"\$APP_CACHE_DIR\"; exit 0;; *migrate*|*cache:warmup*) exit 0;; esac\necho \"started: php \$*\" >&2\nexec sleep 300\n");
         $filesystem->dumpFile($programs.'/frankenphp', "#!/bin/bash\ncase \"\$*\" in *validate*) echo '".self::CADDYFILE_REJECTED."' >&2; exit 1;; esac\necho \"started: frankenphp \$*\" >&2\nexec sleep 300\n");
         $filesystem->chmod([$programs.'/php', $programs.'/frankenphp'], 0755);
 
         return $programs;
+    }
+
+    private function waitForFile(string $file): void
+    {
+        $deadline = hrtime(true) + self::SECONDS_TO_WAIT * 1_000_000_000;
+
+        while (hrtime(true) < $deadline && !file_exists($file)) {
+            usleep(10_000);
+        }
+
+        self::assertFileExists($file, $this->entrypoint->getErrorOutput());
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function linesOf(string $file): array
+    {
+        $lines = @file($this->directory.'/'.$file, FILE_IGNORE_NEW_LINES);
+
+        return is_array($lines) ? $lines : [];
     }
 
     private function childrenStartedBeforeTheStopFile(): string

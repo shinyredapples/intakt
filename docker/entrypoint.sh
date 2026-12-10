@@ -75,6 +75,9 @@ kernel_dir() {
     echo "$dir/$2"
 }
 
+# Kept from the last read of the kernel's values, so the sweep below follows the same .env files and environment as the console it runs in.
+container_engine=
+
 # The cache and build folders are removed by hand, because cache:clear kept the image's container after the seed; the warmup runs in a new process so it reads the current keys and project file.
 rebuild_container() {
     local out env cache build
@@ -83,13 +86,14 @@ rebuild_container() {
     out=$(kernel_values)
     mapfile -t values <<< "$out"
     # The read prints each value behind its name; anything else (a line more or less, another order) would shift a value into another one's place, so nothing is removed then.
-    if [[ ${#values[@]} -ne 3 || ${values[0]} != APP_ENV=* || ${values[1]} != APP_CACHE_DIR=* || ${values[2]} != APP_BUILD_DIR=* ]]; then
-        echo "intakt: the read of the kernel's environment and folders did not print exactly APP_ENV, APP_CACHE_DIR and APP_BUILD_DIR, so its old container cannot be removed" >&2
+    if [[ ${#values[@]} -ne 4 || ${values[0]} != APP_ENV=* || ${values[1]} != APP_CACHE_DIR=* || ${values[2]} != APP_BUILD_DIR=* || ${values[3]} != INTAKT_CONTAINER_ENGINE=* ]]; then
+        echo "intakt: the read of the kernel's environment, folders and container engine did not print exactly APP_ENV, APP_CACHE_DIR, APP_BUILD_DIR and INTAKT_CONTAINER_ENGINE, so its old container cannot be removed" >&2
         exit 1
     fi
     env=${values[0]#APP_ENV=}
     cache=${values[1]#APP_CACHE_DIR=}
     build=${values[2]#APP_BUILD_DIR=}
+    container_engine=${values[3]#INTAKT_CONTAINER_ENGINE=}
     if [[ -z $env || $env == */* ]]; then
         echo "intakt: could not read the kernel's environment, so its old container cannot be removed" >&2
         exit 1
@@ -99,7 +103,7 @@ rebuild_container() {
     php bin/console cache:warmup --no-interaction
 }
 
-# Prints APP_ENV, APP_CACHE_DIR and APP_BUILD_DIR as NAME=value, one per line, as bin/console sees them: Symfony Runtime loads the dotenv files with the runtime options bin/console gets (a dotenv_path, an APP_ENV a dotenv file sets), and a value in the environment wins. The environment is APP_ENV also when an env_var_name option names another variable, because bin/console passes APP_ENV to the kernel. A value with a control character ends the read before anything is printed, because a line break would read as two values and bash drops a NUL byte, so either would name another folder. Built from the options here instead of through vendor/autoload_runtime.php, which takes the project folder from where vendor really lies; the project folder is the working folder, as for bin/console in the image.
+# Prints APP_ENV, APP_CACHE_DIR, APP_BUILD_DIR and INTAKT_CONTAINER_ENGINE as NAME=value, one per line, as bin/console sees them: Symfony Runtime loads the dotenv files with the runtime options bin/console gets (a dotenv_path, an APP_ENV a dotenv file sets), and a value in the environment wins. The environment is APP_ENV also when an env_var_name option names another variable, because bin/console passes APP_ENV to the kernel. A value with a control character ends the read before anything is printed, because a line break would read as two values and bash drops a NUL byte, so either would name another folder. Built from the options here instead of through vendor/autoload_runtime.php, which takes the project folder from where vendor really lies; the project folder is the working folder, as for bin/console in the image.
 kernel_values() {
     php -r '
         require "vendor/autoload.php";
@@ -110,10 +114,10 @@ kernel_values() {
         $options += ["project_dir" => getcwd()];
         new Symfony\Component\Runtime\SymfonyRuntime($options);
         $lines = "";
-        foreach (["APP_ENV", "APP_CACHE_DIR", "APP_BUILD_DIR"] as $name) {
+        foreach (["APP_ENV", "APP_CACHE_DIR", "APP_BUILD_DIR", "INTAKT_CONTAINER_ENGINE"] as $name) {
             $value = $_SERVER[$name] ?? "";
             if (!is_string($value) || 1 === preg_match("/[\\x00-\\x1f\\x7f]/", $value)) {
-                fwrite(STDERR, "intakt: $name holds a control character, so the folder it names cannot be read and nothing is removed\n");
+                fwrite(STDERR, "intakt: $name holds a control character, so its value cannot be read and nothing is removed\n");
                 exit(1);
             }
             $lines .= "$name=$value\n";
@@ -163,6 +167,12 @@ if [[ -n ${INTAKT_SAMPLE_REPOSITORY:-} ]]; then
 # The project file is read only while the container is compiled, so every start builds it again before any worker acts on old projects: the image compiled its own without a project file, and a restart after the file was changed or removed still holds the projects the last start compiled.
 else
     rebuild_container
+fi
+
+# Before any process starts, because a restart, an update or a host reboot ends workers without their cleanup, and the job containers, egress proxies and networks they left would hold their names until a sweep by hand; what a live job holds keeps its lock and stays. Only for the Docker engine, so an install without one (the demo) starts without a socket.
+if [[ $container_engine == docker ]] && ! php bin/console intakt:job:sweep --no-interaction; then
+    echo "intakt: could not sweep the resources of ended jobs from the Docker Engine, so nothing is started; the reason is above" >&2
+    exit 1
 fi
 
 # Validating first prints why FrankenPHP rejects the Caddyfile, which the web process alone would end on without a reason.
