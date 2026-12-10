@@ -123,7 +123,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
     public function testAnOverrideThatLiftsTheAccountEndsTheBudgetBackOffAndExpiresIntoTheCeilingAgain(): void
     {
         $this->readMainAt(92.0);
-        $this->hold(SharedHold::BudgetBackOff, '2026-12-08T11:00:00Z');
+        $this->hold(SharedHold::BudgetBackOff, new DateTimeImmutable('2026-12-08T11:00:00Z'));
         $before = $this->startGuard()->decide($this->main(), 0);
 
         $this->override('claude_code.main', 'five-hour', '95', '2026-12-08T10:20:00Z')->assertCommandIsSuccessful();
@@ -136,8 +136,8 @@ final class OverrideCeilingCommandTest extends KernelTestCase
     public function testAnOverrideThatLiftsTheAccountKeepsTheCrashBackOff(): void
     {
         $this->readMainAt(92.0);
-        $this->hold(SharedHold::BudgetBackOff, '2026-12-08T11:00:00Z');
-        $this->hold(SharedHold::FailureBackOff, '2026-12-08T10:30:00Z');
+        $this->hold(SharedHold::BudgetBackOff, new DateTimeImmutable('2026-12-08T11:00:00Z'));
+        $this->hold(SharedHold::FailureBackOff, new DateTimeImmutable('2026-12-08T10:30:00Z'));
 
         $this->override('claude_code.main', 'five-hour', '95', '2026-12-08T10:20:00Z')->assertCommandIsSuccessful();
 
@@ -150,7 +150,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
     public function testAnOverrideThatLeavesTheAccountAtItsCeilingKeepsTheBudgetBackOff(): void
     {
         $this->readMainAt(92.0);
-        $this->hold(SharedHold::BudgetBackOff, '2026-12-08T11:00:00Z');
+        $this->hold(SharedHold::BudgetBackOff, new DateTimeImmutable('2026-12-08T11:00:00Z'));
 
         $this->override('claude_code.main', 'five-hour', '91', '2026-12-08T10:20:00Z')->assertCommandIsSuccessful();
 
@@ -160,10 +160,10 @@ final class OverrideCeilingCommandTest extends KernelTestCase
     public function testABudgetBackOffPlacedAfterTheLiftingOverrideInTheSameSecondTakesEffect(): void
     {
         $this->readMainAt(92.0);
-        $this->hold(SharedHold::BudgetBackOff, '2026-12-08T11:00:00Z');
+        $this->hold(SharedHold::BudgetBackOff, new DateTimeImmutable('2026-12-08T11:00:00Z'));
         $this->override('claude_code.main', 'five-hour', '95', '2026-12-08T10:20:00Z')->assertCommandIsSuccessful();
 
-        $this->hold(SharedHold::BudgetBackOff, '2026-12-08T11:30:00Z');
+        $this->hold(SharedHold::BudgetBackOff, new DateTimeImmutable('2026-12-08T11:30:00Z'));
 
         self::assertSame(StartDecision::BudgetBackedOff, $this->startGuard()->decide($this->main(), 0));
     }
@@ -294,11 +294,11 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $measured->record(new WindowReading($this->main(), UsageWindow::Weekly, new Usage(10.0, new DateTimeImmutable('2026-12-14T08:00:00Z'))));
     }
 
-    private function hold(SharedHold $hold, string $until): void
+    private function hold(SharedHold $hold, DateTimeImmutable $until): void
     {
         $holds = self::getContainer()->get(Holds::class);
         self::assertInstanceOf(Holds::class, $holds);
-        $holds->hold($hold, new DateTimeImmutable($until));
+        $holds->hold($hold, $until);
     }
 
     private function startGuard(): StartGuard
