@@ -82,7 +82,7 @@ The dashboard has no login. By default it answers only on `localhost` ([adding a
 
 A copy of the Intakt repository can run its CI on your own runner: set the repository variable `CI_RUNS_ON` to its labels. The runner must be ephemeral: one job per clean machine, without network access to your other machines.
 
-A push to main that passed with the same tree as this repository's pull request into main only saves caches.
+A push to main whose tree already passed as a pull request only saves caches.
 
 Nightly, or on demand, full CI checks main. A nightly failure opens or updates the issue "Nightly CI failed on main".
 
@@ -90,11 +90,11 @@ Steps: [Running Intakt's CI on your own runner](../reference/self-hosted-ci.md).
 
 ## Moving a project over from another build loop
 
-A runbook moves a project from an earlier build loop to Intakt, and back. It needs Intakt to build tasks on its own, so it cannot run on the current code. Read it in [the takeover runbook](../reference/takeover.md).
+A [runbook](../reference/takeover.md) moves a project from an earlier build loop to Intakt, and back. It needs Intakt to build tasks on its own, so it cannot run on the current code.
 
 ## Holding work
 
-`intakt:pause "tomorrow 08:00"` (UTC) holds builds and reviews; `intakt:drain` holds builds and merges, letting running builds finish. `intakt:resume`, `intakt:undrain` end each ([details](../reference/user-manual.md#draining-and-undraining)).
+`intakt:pause "tomorrow 08:00"` (UTC) holds builds and reviews; `intakt:drain` holds builds and merges, letting running builds finish. `intakt:resume`, `intakt:undrain` end each; undrain keeps a running deploy's drain until it ends or is killed ([details](../reference/user-manual.md#draining-and-undraining)).
 
 A drain held over two hours puts a card on **You**: check whether its update stalled ([details](../reference/user-manual.md#the-dashboard)).
 

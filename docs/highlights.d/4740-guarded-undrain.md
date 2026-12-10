@@ -1,0 +1,3 @@
+## Symfony components
+
+| Process `waitUntil()` and `signal()`, Filesystem `mkdir()` | `intakt:undrain` leaves a running deploy's drain in place: the deploy lock lives in the kernel's share directory, made with Filesystem's `mkdir()` only when it is taken; `DeployDrainTest` starts a test owner, waits for its claim with `waitUntil()`, runs `intakt:undrain` in another process, then kills the owner with `signal()` and undrains (the lock itself is PHP's `flock()` on a close-on-exec handle, not Symfony Lock, so an exec'd child never inherits it) | in progress | T69 (#4740, part of #4716), `src/Core/Budget/Infrastructure/DeployOwnership.php`, `tests/Core/Budget/UseCase/Drain/DeployDrainTest.php` |
