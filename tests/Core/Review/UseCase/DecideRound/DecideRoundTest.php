@@ -24,6 +24,8 @@ use Intakt\Core\Review\Contract\NearLine;
 use Intakt\Core\Review\Contract\QuoteNearLines;
 use Intakt\Core\Review\Contract\RoundDecided;
 use Intakt\Core\Review\Contract\RoundProgress;
+use Intakt\Core\Review\Contract\SearchTarget;
+use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
@@ -38,6 +40,7 @@ use Intakt\Core\Review\Domain\RoundTransition;
 use Intakt\Core\Review\Infrastructure\AddedLinesInCheckout;
 use Intakt\Core\Review\Infrastructure\ChangeText;
 use Intakt\Core\Review\Infrastructure\CheckedOutFile;
+use Intakt\Core\Review\Infrastructure\DeclaredNames;
 use Intakt\Core\Review\Infrastructure\DiffAddedLines;
 use Intakt\Core\Review\Infrastructure\DiffHunks;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
@@ -106,8 +109,11 @@ use Throwable;
 #[UsesClass(HeldCredentialRedactor::class)]
 #[UsesClass(HeldCredentials::class)]
 #[UsesClass(Redaction::class)]
+#[UsesClass(DeclaredNames::class)]
 final class DecideRoundTest extends KernelTestCase
 {
+    private const string THING_CLASS = "<?php\n\nnamespace App;\n\nfinal class Thing\n{\n}\n";
+
     private RoundFixture $fixture;
     private ?TemporaryRepository $checkout = null;
 
@@ -804,7 +810,7 @@ final class DecideRoundTest extends KernelTestCase
         $this->fixture->judge(new ScriptedDecision(new VerdictStepCall([])))($this->judgingOf($round));
 
         self::assertSame(
-            [['id' => 'F1', 'severity' => 'P1', 'text' => '`grepName` is not defined.', 'file' => 'src/Thing.php', 'line' => 1, 'reason' => 'none of its 1 quoted code fragments is in the change', 'nearest' => [], 'gate_gap' => false]],
+            [['id' => 'F1', 'severity' => 'P1', 'text' => '`grepName` is not defined.', 'file' => 'src/Thing.php', 'line' => 1, 'reason' => 'none of its 1 quoted code fragments is in the change', 'nearest' => [], 'gate_gap' => false, 'drop_kind' => 'quote']],
             $this->judgeDonePayloads()[0]['dropped'],
         );
     }
@@ -827,7 +833,7 @@ final class DecideRoundTest extends KernelTestCase
         }
 
         self::assertSame(
-            [['id' => 'F1', 'severity' => 'P1', 'text' => '`newThing` is not defined.', 'file' => 'src/Thing.php', 'line' => 1, 'reason' => 'none of its 1 quoted code fragments is in the change', 'nearest' => [['quote' => '[redacted]Thing', 'lines' => [['file' => 'src/Thing.php', 'line' => 1, 'text' => '$thing = [redacted] Thing();']]]], 'gate_gap' => false]],
+            [['id' => 'F1', 'severity' => 'P1', 'text' => '`newThing` is not defined.', 'file' => 'src/Thing.php', 'line' => 1, 'reason' => 'none of its 1 quoted code fragments is in the change', 'nearest' => [['quote' => '[redacted]Thing', 'lines' => [['file' => 'src/Thing.php', 'line' => 1, 'text' => '$thing = [redacted] Thing();']]]], 'gate_gap' => false, 'drop_kind' => 'quote']],
             $this->judgeDonePayloads()[0]['dropped'],
         );
     }
@@ -840,7 +846,7 @@ final class DecideRoundTest extends KernelTestCase
         $this->fixture->judge(new ScriptedDecision(new VerdictStepCall([])))($this->judgingOf($round));
 
         self::assertSame(
-            [['id' => 'F1', 'severity' => 'P1', 'text' => '`newThing` is not defined.', 'file' => 'src/Thing.php', 'line' => 1, 'reason' => 'none of its 1 quoted code fragments is in the change', 'nearest' => [['quote' => 'newThing', 'lines' => [['file' => 'src/Thing.php', 'line' => 1, 'text' => 'new']]]], 'gate_gap' => false]],
+            [['id' => 'F1', 'severity' => 'P1', 'text' => '`newThing` is not defined.', 'file' => 'src/Thing.php', 'line' => 1, 'reason' => 'none of its 1 quoted code fragments is in the change', 'nearest' => [['quote' => 'newThing', 'lines' => [['file' => 'src/Thing.php', 'line' => 1, 'text' => 'new']]]], 'gate_gap' => false, 'drop_kind' => 'quote']],
             $this->judgeDonePayloads()[0]['dropped'],
         );
     }
@@ -853,6 +859,60 @@ final class DecideRoundTest extends KernelTestCase
 
         self::assertSame([], $this->judgeDonePayloads()[0]['dropped']);
         self::assertSame(['F1'], $this->judgeDonePayloads()[0]['act']);
+    }
+
+    public function testAFindingClaimingADeclaredNameIsMissingIsStoredAsRefutedWithTheDeclarationAndNeverReachesTheJudge(): void
+    {
+        $this->checkOutThingHolding(self::THING_CLASS);
+        $round = $this->roundReporting([$this->claimingMissing('A', 'Thing')]);
+        $judge = new ScriptedDecision(new VerdictStepCall([]));
+
+        $this->fixture->judge($judge)($this->judgingOf($round));
+
+        self::assertNull($judge->asked);
+        self::assertSame(
+            [['id' => 'F1', 'severity' => 'P2', 'text' => 'The `Thing` class is not declared.', 'file' => 'src/Thing.php', 'line' => 1, 'reason' => 'the checkout declares Thing at src/Thing.php:5', 'nearest' => [], 'gate_gap' => false, 'drop_kind' => 'declared_name']],
+            $this->judgeDonePayloads()[0]['dropped'],
+        );
+        self::assertSame(['approve', 'approve'], array_values((array) $this->judgeDonePayloads()[0]['votes']));
+    }
+
+    public function testAFindingClaimingAnUndeclaredNameIsMissingReachesTheJudgeThoughTheChangeLacksItsQuote(): void
+    {
+        $this->checkOutThingHolding(self::THING_CLASS);
+        $round = $this->roundReporting([$this->claimingMissing('A', 'GhostThing')]);
+        $judge = new ScriptedDecision(new VerdictStepCall([]));
+
+        $this->fixture->judge($judge)($this->judgingOf($round));
+
+        $asked = $judge->asked;
+        self::assertInstanceOf(VerdictStepRequest::class, $asked);
+        self::assertSame([['F1', 'The `GhostThing` class is not declared.']], $this->idsAndTexts($asked));
+        self::assertSame([], $this->judgeDonePayloads()[0]['dropped']);
+        self::assertSame(['F1'], $this->judgeDonePayloads()[0]['act']);
+    }
+
+    public function testAHeldCredentialInTheSearchedNameIsRecordedRedactedInTheRefutation(): void
+    {
+        $this->checkOutThingHolding(self::THING_CLASS);
+        $round = $this->roundReporting([$this->claimingMissing('A', 'Thing')]);
+        $previous = $_SERVER['APP_SECRET'] ?? null;
+        $_SERVER['APP_SECRET'] = 'Thing';
+
+        try {
+            $this->fixture->judge(new ScriptedDecision(new VerdictStepCall([])))($this->judgingOf($round));
+        } finally {
+            if (null === $previous) {
+                unset($_SERVER['APP_SECRET']);
+            } else {
+                $_SERVER['APP_SECRET'] = $previous;
+            }
+        }
+
+        $dropped = $this->judgeDonePayloads()[0]['dropped'];
+        self::assertIsArray($dropped);
+        self::assertIsArray($dropped[0]);
+        self::assertSame('the checkout declares [redacted] at src/[redacted].php:5', $dropped[0]['reason']);
     }
 
     public function testADroppedFindingIsNeverMergedWithARealOneAtItsPlace(): void
@@ -1013,6 +1073,11 @@ final class DecideRoundTest extends KernelTestCase
         $this->checkout = new TemporaryRepository();
         $this->checkout->commitFile('src/Thing.php', $content);
         $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes([]), $this->checkout->path);
+    }
+
+    private function claimingMissing(string $id, string $name): Finding
+    {
+        return new Finding($id, Severity::P2, 'src/Thing.php', 1, null, 'The `'.$name.'` class is not declared.', FixableBy::Builder, false, null, null, search_target: new SearchTarget(SearchTargetKind::Name, $name));
     }
 
     // At one place, so a finding that is dropped would otherwise be merged with the other.

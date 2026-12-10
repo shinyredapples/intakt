@@ -50,6 +50,7 @@ use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\TrackedFinding;
 use Intakt\Core\Review\Infrastructure\AddedLinesInCheckout;
 use Intakt\Core\Review\Infrastructure\ChangeText;
+use Intakt\Core\Review\Infrastructure\DeclaredNames;
 use Intakt\Core\Review\Infrastructure\DiffAddedLines;
 use Intakt\Core\Review\Infrastructure\DiffHunks;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
@@ -57,6 +58,7 @@ use Intakt\Core\Review\Infrastructure\EscalationAgent;
 use Intakt\Core\Review\Infrastructure\EscalationPrompt;
 use Intakt\Core\Review\Infrastructure\FindingKeys;
 use Intakt\Core\Review\Infrastructure\KeptVerdicts;
+use Intakt\Core\Review\Infrastructure\PhpDeclarations;
 use Intakt\Core\Review\Infrastructure\SettledCode;
 use Intakt\Core\Review\Infrastructure\StopRequests;
 use Intakt\Core\Review\UseCase\DecideRound\DecidedRounds;
@@ -349,7 +351,7 @@ final readonly class RoundFixture
     {
         $rejected = $this->rejectedFindingsOn($settlements);
 
-        return new DecideRoundHandler(new DecidedRounds($this->rounds($this->entities), $this->storedFindingsOn($this->entities), $this->roundLedger($this->ledger), new ChangeText(new DiffPaths()), new DiffHunks(new DiffPaths()), new AddedLinesInCheckout(new DiffAddedLines(new DiffPaths()), $this->container->get(Redactor::class)), new DiffPaths(), new StoredVerdicts($this->serializer), $this->noFailedJudgings(), $this->recordRecurringP1s($this->ledger), $rejected, new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([]))), $vendor, $this->events, $this->container->get(Redactor::class), $rejected);
+        return new DecideRoundHandler(new DecidedRounds($this->rounds($this->entities), $this->storedFindingsOn($this->entities), $this->roundLedger($this->ledger), new ChangeText(new DiffPaths()), new DiffHunks(new DiffPaths()), new AddedLinesInCheckout(new DiffAddedLines(new DiffPaths()), $this->container->get(Redactor::class)), new DiffPaths(), new StoredVerdicts($this->serializer), $this->noFailedJudgings(), $this->recordRecurringP1s($this->ledger), $rejected, new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([])), new DeclaredNames(new PhpDeclarations())), $vendor, $this->events, $this->container->get(Redactor::class), $rejected);
     }
 
     public function rejectedFindings(): RejectedFindings

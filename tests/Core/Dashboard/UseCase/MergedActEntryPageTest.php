@@ -27,11 +27,16 @@ use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
+use Intakt\Core\Review\Contract\SearchTarget;
+use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Contract\VerdictStepDone;
+use Intakt\Core\Review\Domain\CountedVote;
 use Intakt\Core\Review\Domain\OnePerPlace;
+use Intakt\Core\Review\Infrastructure\DeclaredNames;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\ReviewChange;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
@@ -61,6 +66,9 @@ use Symfony\Component\Serializer\SerializerInterface;
 #[CoversClass(ReviewReport::class)]
 #[CoversClass(RoundLedger::class)]
 #[CoversClass(StoredFindings::class)]
+#[CoversClass(DecideRoundHandler::class)]
+#[CoversClass(CountedVote::class)]
+#[CoversClass(DeclaredNames::class)]
 #[UsesClass(LedgerRounds::class)]
 #[UsesClass(RoundFinding::class)]
 #[UsesClass(OnePerPlace::class)]
@@ -69,7 +77,11 @@ final class MergedActEntryPageTest extends WebTestCase
 {
     private const string DISCOUNT_DIFF = "diff --git a/src/discount.js b/src/discount.js\n@@ -10,6 +10,6 @@\n-  if (total >= 100) {\n+  if (total > 100) {\n@@ -40,3 +40,3 @@\n-old\n+new\n";
 
+    private const string SOURCE_CHECKOUT = __DIR__.'/../../../../src';
+
     private KernelBrowser $browser;
+
+    private string $checkoutRoot = __DIR__;
 
     private RoundFixture $fixture;
 
@@ -142,6 +154,33 @@ final class MergedActEntryPageTest extends WebTestCase
         self::assertSame('Dropped before the verdict step: none of its 1 quoted code fragments is in the change', $page->filter('[data-dropped] .fc-reason')->text());
     }
 
+    // The checkout is this repository's src folder, where the change touches nothing, so the declaration sits in unchanged code.
+    public function testAReplayedRoundApprovesWhenItsOnlyFindingClaimsADeclaredClassIsMissing(): void
+    {
+        $this->checkoutRoot = self::SOURCE_CHECKOUT;
+
+        $review = $this->reviewed([$this->claimingMissing('VerdictStepDone')]);
+        $page = $this->browser->request('GET', '/reviews/'.$review->roundId.'/record');
+
+        self::assertSame(Decision::Approve, $review->decision);
+        self::assertSame([], $review->actList);
+        self::assertSame([['P2', 'F1', 'The verdict step records a VerdictStepDone class that is not declared.', 'Refuted by the checkout']], $this->pageRows($page->filter('[data-dropped]')));
+        self::assertSame('Dropped before the verdict step: the checkout declares VerdictStepDone at Core/Review/Contract/VerdictStepDone.php:11', $page->filter('[data-dropped] .fc-reason')->text());
+    }
+
+    // EventDispatcherInterface is imported and called in the src folder but declared only in vendor/, outside this checkout, so a reference alone must never refute the claim.
+    public function testAReplayedRoundStillRequestsChangesWhenTheClaimedNameIsOnlyReferenced(): void
+    {
+        $this->checkoutRoot = self::SOURCE_CHECKOUT;
+
+        $review = $this->reviewed([$this->claimingMissing('EventDispatcherInterface')]);
+        $page = $this->browser->request('GET', '/reviews/'.$review->roundId.'/record');
+
+        self::assertSame(Decision::Changes, $review->decision);
+        self::assertSame(['F1'], array_map(static fn (Finding $finding): string => $finding->id, $review->actList));
+        self::assertCount(0, $page->filter('[data-dropped]'));
+    }
+
     protected function setUp(): void
     {
         $this->browser = self::createClient(server: ['HTTP_HOST' => 'localhost:7780']);
@@ -152,6 +191,13 @@ final class MergedActEntryPageTest extends WebTestCase
     private function judgeDoneOf(ChangeReview $review): ?VerdictStepDone
     {
         return new RoundLedgerReading($this->fixture->ledger(), $this->fixture->ledgerPayloads(), new ConfiguredPrices([]))->judgeDoneOf($review->roundId);
+    }
+
+    private function claimingMissing(string $name): Finding
+    {
+        $text = 'The verdict step records a `'.$name.'` class that is not declared.';
+
+        return new Finding('A', Severity::P2, 'src/Thing.php', 1, null, $text, FixableBy::Builder, false, null, null, search_target: new SearchTarget(SearchTargetKind::Name, $name));
     }
 
     private function findingAt(string $id, Severity $severity): Finding
@@ -217,7 +263,7 @@ final class MergedActEntryPageTest extends WebTestCase
         );
         $panel = new Panel($members, QuorumPolicy::All);
 
-        return new ChangeReviewRequest('alpha', __DIR__, RoundFixture::TASK, $diff, new RequestedRound(RoundFixture::CHANGE), SampleIdentity::of(RoundFixture::TASK, $panel), $panel);
+        return new ChangeReviewRequest('alpha', $this->checkoutRoot, RoundFixture::TASK, $diff, new RequestedRound(RoundFixture::CHANGE), SampleIdentity::of(RoundFixture::TASK, $panel), $panel);
     }
 
     /**

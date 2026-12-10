@@ -13,6 +13,8 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FollowUp;
 use Intakt\Core\Review\Contract\Mark;
+use Intakt\Core\Review\Contract\SearchTarget;
+use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
@@ -88,6 +90,46 @@ final class CountedVoteTest extends TestCase
         $vote = $this->counted($reported, ['F1' => Mark::Act], [$dropped])->of($this->changes($this->finding('A', Severity::P2, 'One.'), $this->finding('B', Severity::P2, 'Call `ghost`.')));
 
         self::assertSame(Decision::Changes, $vote);
+    }
+
+    public function testAChangesVerdictWhoseOnlyP2TheCheckoutRefutedCountsAsApproval(): void
+    {
+        $p2 = $this->claimingMissing('F1', 'Cart');
+
+        $vote = new CountedVote([$p2], [], $this->judgedRefuting([$p2], [], [$p2]))->of($this->changes($this->claimingMissing('A', 'Cart')));
+
+        self::assertSame(Decision::Approve, $vote);
+    }
+
+    public function testARefutedFindingBesideOneOnTheActListStillCountsAsChanges(): void
+    {
+        $refuted = $this->claimingMissing('F2', 'Cart');
+        $reported = [$this->finding('F1', Severity::P2, 'One.'), $refuted];
+
+        $vote = new CountedVote($reported, [], $this->judgedRefuting($reported, ['F1' => Mark::Act], [$refuted]))->of($this->changes($this->finding('A', Severity::P2, 'One.'), $this->claimingMissing('B', 'Cart')));
+
+        self::assertSame(Decision::Changes, $vote);
+    }
+
+    public function testAFindingDifferingFromAnActedOneOnlyInItsSearchTargetCountsByItsOwnDisposition(): void
+    {
+        $refuted = $this->claimingMissing('F1', 'Cart');
+        $acted = $this->claimingMissing('F2', 'Basket');
+        $reported = [$refuted, $acted];
+
+        $vote = new CountedVote($reported, [], $this->judgedRefuting($reported, ['F2' => Mark::Act], [$refuted]))->of($this->changes($this->claimingMissing('A', 'Cart')));
+
+        self::assertSame(Decision::Approve, $vote);
+    }
+
+    public function testARefutedFindingBesideAP3TheJudgeGaveNoMarkCountsAsBlocked(): void
+    {
+        $refuted = $this->claimingMissing('F2', 'Cart');
+        $reported = [$this->finding('F1', Severity::P3, 'One.'), $refuted];
+
+        $vote = new CountedVote($reported, [], $this->judgedRefuting($reported, [], [$refuted]))->of($this->changes($this->finding('A', Severity::P3, 'One.'), $this->claimingMissing('B', 'Cart')));
+
+        self::assertSame(Decision::Blocked, $vote);
     }
 
     public function testARepeatOfAShownIdIsFoundUnderThatIdThoughAnotherReviewersTextWasKept(): void
@@ -310,6 +352,25 @@ final class CountedVoteTest extends TestCase
         $judgement = new VerdictStepCall(array_map(static fn (string $id, Mark $mark): DecidedFinding => new DecidedFinding($id, $mark), array_keys($marks), $marks));
 
         return DecidedFindings::of($judgement, $kept, array_map(static fn (Finding $finding): DroppedFinding => DroppedFinding::of($finding, 'none of its 1 quoted code fragments is in the change'), $dropped));
+    }
+
+    // One text for every claim, so only the search target tells two of them apart.
+    private function claimingMissing(string $id, string $name): Finding
+    {
+        return new Finding($id, Severity::P2, 'src/A.php', 7, null, 'The class is not declared.', FixableBy::Builder, false, null, null, search_target: new SearchTarget(SearchTargetKind::Name, $name));
+    }
+
+    /**
+     * @param list<Finding>       $reported
+     * @param array<string, Mark> $marks
+     * @param list<Finding>       $refuted
+     */
+    private function judgedRefuting(array $reported, array $marks, array $refuted): DecidedFindings
+    {
+        $kept = array_values(array_filter($reported, static fn (Finding $finding): bool => !in_array($finding, $refuted, true)));
+        $judgement = new VerdictStepCall(array_map(static fn (string $id, Mark $mark): DecidedFinding => new DecidedFinding($id, $mark), array_keys($marks), $marks));
+
+        return DecidedFindings::of($judgement, $kept, array_map(static fn (Finding $finding): DroppedFinding => DroppedFinding::refuted($finding, 'the checkout declares Cart at src/Cart.php:12'), $refuted));
     }
 
     private function changes(Finding ...$findings): Verdict

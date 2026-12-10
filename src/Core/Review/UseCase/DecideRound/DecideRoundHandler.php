@@ -13,6 +13,7 @@ use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\RoundDecided;
 use Intakt\Core\Review\Contract\SameCause;
+use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Contract\VerdictStepRequest;
@@ -50,7 +51,7 @@ final readonly class DecideRoundHandler
             return;
         }
 
-        [$findings, $dropped] = $this->sortedByQuotes($round, $this->rounds->findingsOf($round));
+        [$findings, $dropped] = $this->sortedByChecks($round, $this->rounds->findingsOf($round));
         $judgement = new CausesInOneHunk()->checked($this->judgementOf($round, $findings), $findings, $this->rounds->hunksOf($round));
         $judged = DecidedFindings::of($judgement, $findings, $dropped);
         // Hashed before the round is announced judged, because a listener removes the checkout; the announcement only after a committed judge transition, because a listener drops what an unjudged round still needs, such as its kept snapshot.
@@ -59,13 +60,13 @@ final readonly class DecideRoundHandler
         }
     }
 
-    // Before the judge and the act list, so a finding quoting code the change does not hold is neither judged nor merged with a real one at its place; its reason goes with the round.
+    // Before the judge and the act list, so a finding the checkout refutes or one quoting code the change does not hold is neither judged nor merged with a real one at its place; its reason goes with the round.
     /**
      * @param list<Finding> $findings
      *
      * @return array{list<Finding>, list<DroppedFinding>}
      */
-    private function sortedByQuotes(ReviewRound $round, array $findings): array
+    private function sortedByChecks(ReviewRound $round, array $findings): array
     {
         if ([] === $findings) {
             return [[], []];
@@ -78,7 +79,16 @@ final readonly class DecideRoundHandler
         $addedLines = null;
 
         foreach ($findings as $finding) {
-            $reason = $quotes->reasonToDrop($finding, $change);
+            $refuted = $this->refutedByTheCheckout($round, $finding);
+
+            if ($refuted instanceof DroppedFinding) {
+                $dropped[] = $refuted;
+
+                continue;
+            }
+
+            // Not for a claim that a name is missing, because it quotes the very name the change lacks, and the checkout found no declaration of it.
+            $reason = $this->claimsAMissingName($finding) ? null : $quotes->reasonToDrop($finding, $change);
 
             if (null === $reason) {
                 $kept[] = $finding;
@@ -93,6 +103,25 @@ final readonly class DecideRoundHandler
         }
 
         return [$kept, $dropped];
+    }
+
+    // Searched in the head's checkout while it still exists, which the round's announcement removes; the reason is redacted, because the searched name is the reviewer's text and the judge_done row is printed and served as it is stored.
+    private function refutedByTheCheckout(ReviewRound $round, Finding $finding): ?DroppedFinding
+    {
+        $target = $finding->search_target;
+
+        if (!$this->claimsAMissingName($finding) || null === $target) {
+            return null;
+        }
+
+        $declaration = $this->rounds->declarationOf($round, $target->value);
+
+        return null === $declaration ? null : DroppedFinding::refuted($finding, $this->redactor->redact(sprintf('the checkout declares %s at %s', $target->value, $declaration)));
+    }
+
+    private function claimsAMissingName(Finding $finding): bool
+    {
+        return SearchTargetKind::Name === $finding->search_target?->kind;
     }
 
     /**

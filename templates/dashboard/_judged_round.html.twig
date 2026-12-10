@@ -34,6 +34,10 @@
             <div class="fc-body">
                 {{ include('dashboard/_finding_card_text.html.twig', {finding: finding}, with_context = false) }}
                 <p class="fc-place{% if finding.place is not null %} mono{% endif %}">{{ finding.place ?? 'File and line not recorded' }}</p>
+                {% if finding.refutedByTheCheckout %}
+                <p class="fc-call">Refuted by the checkout</p>
+                <p class="fc-reason">Dropped before the verdict step: {{ finding.droppedBecause }}</p>
+                {% else %}
                 <p class="fc-call">Quote not found in the code</p>
                 {#- The quotes are the ones the quote check counted (RoundFinding::$quotes), never read again from the text here, so the list matches the count in the reason. -#}
                 <details class="fc-quotes">
@@ -57,6 +61,7 @@
                     {% endif %}
                     <p class="fc-reason">Dropped before the verdict step: {{ finding.droppedBecause }}</p>
                 </details>
+                {% endif %}
             </div>
         </li>
         {% endfor %}

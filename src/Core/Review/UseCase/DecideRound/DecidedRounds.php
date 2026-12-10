@@ -18,6 +18,7 @@ use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\Infrastructure\AddedLinesInCheckout;
 use Intakt\Core\Review\Infrastructure\ChangeText;
+use Intakt\Core\Review\Infrastructure\DeclaredNames;
 use Intakt\Core\Review\Infrastructure\DiffHunks;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
@@ -43,7 +44,13 @@ final readonly class DecidedRounds
         private RecordRecurringP1s $recurringP1s,
         private RejectedFindings $rejected,
         private RoundLedgerReading $judgedRounds,
+        private DeclaredNames $declaredNames,
     ) {
+    }
+
+    public function declarationOf(ReviewRound $round, string $name): ?string
+    {
+        return $this->declaredNames->declarationOf($round->checkoutRoot(), $name);
     }
 
     /**

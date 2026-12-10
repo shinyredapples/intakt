@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Domain;
 
+use Intakt\Core\Review\Contract\DropKind;
 use Intakt\Core\Review\Contract\FindingKind;
 use Intakt\Core\Review\Contract\NearLine;
 use Intakt\Core\Review\Contract\QuoteNearLines;
@@ -29,8 +30,15 @@ final readonly class RoundFinding
         private array $nearest = [],
         private ?string $title = null,
         private ?FindingKind $kind = null,
+        private ?DropKind $dropKind = null,
     ) {
         $this->call = JudgeCall::NotActedOn;
+    }
+
+    // A refuted card shows its recorded reason in place of the quotes, because the claim was disproved by a declaration, not by the change's text.
+    public function refutedByTheCheckout(): bool
+    {
+        return DropKind::DeclaredName === $this->dropKind;
     }
 
     /**

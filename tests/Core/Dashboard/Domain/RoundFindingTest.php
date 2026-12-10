@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Dashboard\Domain;
 
 use Intakt\Core\Dashboard\Domain\FindingUrgency;
 use Intakt\Core\Dashboard\Domain\RoundFinding;
+use Intakt\Core\Review\Contract\DropKind;
 use Intakt\Core\Review\Contract\FindingKind;
 use Intakt\Core\Review\Contract\NearLine;
 use Intakt\Core\Review\Contract\QuoteNearLines;
@@ -215,6 +216,16 @@ final class RoundFindingTest extends TestCase
         $finding = $this->droppedWith(new QuoteNearLines($long, [$forLong]), new QuoteNearLines($short, [$forShort]));
 
         self::assertSame([[$forLong], [$forShort]], [$finding->nearLinesOf($long), $finding->nearLinesOf($short)]);
+    }
+
+    public function testAFindingTheCheckoutRefutedIsRefutedByTheCheckout(): void
+    {
+        self::assertTrue(new RoundFinding('F1', 'P2', 'Add `Cart`.', dropKind: DropKind::DeclaredName)->refutedByTheCheckout());
+    }
+
+    public function testAFindingDroppedForItsQuotesIsNotRefutedByTheCheckout(): void
+    {
+        self::assertFalse(new RoundFinding('F1', 'P2', 'Call `ghostName`.', dropKind: DropKind::Quote)->refutedByTheCheckout());
     }
 
     private function droppedWith(QuoteNearLines ...$nearest): RoundFinding
