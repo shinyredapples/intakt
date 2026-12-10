@@ -10,9 +10,9 @@ One meerkat stands for each reviewer, labelled with its model's AI lab (or the m
 
 Under an approval, a line says how Intakt knows the reviewer read the change: "read the checkout" when it opened files of the change, or "cited the change" when it named a line the change adds or removes. A Claude Code reviewer, and a Codex reviewer inside Intakt, read the checkout; a Codex reviewer in a review job cites the change. A reviewer with its own file tools shows no such line.
 
-A review from before Intakt recorded the model labels each meerkat with the reviewer's tier instead, such as "Strong tier". Pointing at the label says "strong tier, model not recorded", and the **Full record** keeps the same words.
+A review from before Intakt recorded the model labels each meerkat with the reviewer's tier instead, such as "Strong tier". Pointing at the label, or the **Full record**, says "strong tier, model not recorded".
 
-A line under the faces says whether the reviewers agree; it appears only when at least one reviewer gave a verdict. Below it the findings stand in three groups: Urgent, Should fix and Nice to have. You have a list, and you want to know which item to open first and whether each one is real. This chapter reads the verdict with you, top to bottom.
+A line under the faces says whether the reviewers agree; it appears only when at least one reviewer gave a verdict. Below it the findings stand in three groups: Urgent, Should fix and Nice to have. This chapter reads them with you, top to bottom: which to open first, and whether each is real.
 
 ## The verdict step's call
 
@@ -26,7 +26,7 @@ Plain code decides the outcome from the votes and the list, never from how a rev
 
 When the reviewers agree, the Code reviewers' verdict step needs no model call: every reviewer approves, or every reviewer raises the same urgent and should-fix findings. A nice-to-have (P3) still needs the model, even when every reviewer approves.
 
-So does a finding not every reviewer raised. When the reviewers give the same decision, an urgent or should-fix finding every reviewer raised is on the list without the call, which gets only the P3 findings and the ones that remain unshared after the checks below. When their decisions differ, the call gets every finding the checks kept. When the checks keep none, no model call runs.
+So does a finding not every reviewer raised. When the decisions agree, an urgent or should-fix finding every reviewer raised is listed without the call, which gets only the P3 findings and the unshared ones left after the checks below. When the decisions differ, the call gets every finding the checks kept; when they keep none, no call runs.
 
 ## The list To fix
 
@@ -47,15 +47,13 @@ Start with the P1 cards. In the demo, F1 brings back a discount bug and F2 lets 
 
 ## Why every finding quotes the code
 
-Reviewers sometimes report a problem in code that does not exist. Before the owl sees any finding, plain code reads the code it quotes between backticks and looks for those names in the change. A finding whose quotes are all missing is dropped.
+Reviewers sometimes report a problem in code that does not exist. Before the owl sees a finding, plain code looks for the names it quotes between backticks in the change. A finding whose quotes are all missing is dropped.
 
 A dropped finding still shows on the page, apart from the others, marked **Quote not found in the code**. Open its **Quoted code** to see what it quoted and the changed lines that come closest. File names, numbers and suggested-fix blocks are not checked.
 
 ## When a finding says a name is missing
 
-Such a finding also records the name, file or test it searched for. Before the owl sees it, plain code searches every PHP file of the branch for that name. If exactly one file declares it, as the finding's own file would read a short class name, the finding is dropped and does not hold the review back. A use, an import, a comment or a method without a body does not count.
-
-The **Full record** shows it marked **Refuted by the checkout**, with the declaring file and line. Files and tests are not checked yet.
+Such a finding also records what it searched for. Before the owl sees it, plain code searches the branch's PHP files for that name, read as the finding's own file reads it. If exactly one file declares it, the finding is dropped, marked **Refuted by the checkout** with that file and line. A use, an import or a comment does not count. Missing files and tests are not checked yet.
 
 ## What the owl may drop, and what it may not
 
@@ -63,7 +61,7 @@ The owl marks each finding to fix now, to defer to a follow-up, or to reject. It
 
 A P3 finding a reviewer marks as a gap in a `bin/check` gate is never on the list: it goes to the follow-ups, even when the owl says to fix it now, and only a reject drops it. Those cards read **Dropped: deferred to a follow-up issue** or **Dropped: rejected or not marked by the Code reviewers' verdict step**.
 
-A rejected finding is also remembered, when the project memory has an embedding model. Reviewers of later changes to the same file are told it is settled and why, until that file changes. A reviewer may still raise it, and then has to show why the reason no longer holds.
+A rejected finding is also remembered, when the project memory has an embedding model. Reviewers of later changes to the same file are told it is settled and why, until that file changes. A reviewer may still raise it, showing why the reason no longer holds.
 
 ## When the change is too long
 
