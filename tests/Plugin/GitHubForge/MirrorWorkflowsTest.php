@@ -6,6 +6,7 @@ namespace Intakt\Tests\Plugin\GitHubForge;
 
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Plugin\GitHubForge\Domain\CiRunRevisions;
 use Intakt\Plugin\GitHubForge\Domain\CiWorkflows;
 use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowFile;
@@ -17,6 +18,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(MirrorWorkflows::class)]
+#[UsesClass(CiRunRevisions::class)]
 #[UsesClass(CiWorkflows::class)]
 #[UsesClass(CommitNotRead::class)]
 #[UsesClass(WorkflowFile::class)]
@@ -191,7 +193,7 @@ final class MirrorWorkflowsTest extends TestCase
         $merge = $this->repository->craftMerge($head, '.github/workflows/extra.yml', "forge's merge\n");
         $this->repository->checkout('main');
 
-        $read = new MirrorWorkflows(new MirrorCommits(new HardenedGit()))->ofRunMerge($this->repository->path.'/.git', $base, $head, $merge);
+        $read = new MirrorWorkflows(new MirrorCommits(new HardenedGit()))->ofRunMerge($this->repository->path.'/.git', new CiRunRevisions($head, $base, $merge));
 
         self::assertSame(['.github/workflows/ci.yml' => "main's ci\n", '.github/workflows/extra.yml' => "forge's merge\n"], $this->texts($read->merged));
         self::assertSame(['.github/workflows/ci.yml' => "main's ci\n"], $this->texts($read->main));
@@ -209,7 +211,7 @@ final class MirrorWorkflowsTest extends TestCase
 
         foreach ([[$head, $base, $merge], [$base, $head, $head], [$base, $base, $merge]] as [$runBase, $runHead, $runMerge]) {
             try {
-                $workflows->ofRunMerge($this->repository->path.'/.git', $runBase, $runHead, $runMerge);
+                $workflows->ofRunMerge($this->repository->path.'/.git', new CiRunRevisions($runHead, $runBase, $runMerge));
                 self::fail('The read did not fail.');
             } catch (CommitNotRead $notRead) {
                 self::assertSame(sprintf('%s is not the merge of the run head into the run base', $runMerge), $notRead->getMessage());

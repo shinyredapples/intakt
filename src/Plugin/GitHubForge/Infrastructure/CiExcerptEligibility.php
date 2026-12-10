@@ -7,6 +7,7 @@ namespace Intakt\Plugin\GitHubForge\Infrastructure;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitIdMalformed;
+use Intakt\Plugin\GitHubForge\Domain\CiRunRevisions;
 use Intakt\Plugin\GitHubForge\Domain\CiScan;
 use Intakt\Plugin\GitHubForge\Domain\CiWorkflows;
 use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
@@ -23,18 +24,18 @@ final readonly class CiExcerptEligibility
     }
 
     // The run's own head, base and the merge commit it checked out, not branch names, so the scan is tied to the revisions the log came from.
-    public function allowsAnExcerptOfRun(string $repository, string $runHead, string $runBase, string $runMerge): bool
+    public function allowsAnExcerptOfRun(string $repository, CiRunRevisions $run): bool
     {
         try {
-            $head = $this->commits->exact($repository, new CommitId($runHead));
+            $head = $this->commits->exact($repository, new CommitId($run->head));
             $main = new CommitId($this->workflows->mainOf($repository));
-            $base = $this->commits->exact($repository, new CommitId($runBase));
-            $merge = $this->commits->exact($repository, new CommitId($runMerge));
+            $base = $this->commits->exact($repository, new CommitId($run->base));
+            $this->commits->exact($repository, new CommitId($run->merge));
 
             // The run's merge as well, because main may have taken the head since in a merge that kept main's workflows, so the merge with main can differ from what ran.
             return $this->history->statesHeldStillSince($repository, $main, $base)
                 && $this->staysInTheEnvelope($this->workflows->ofPinned($repository, $main->hash, $head->hash))
-                && $this->staysInTheEnvelope($this->workflows->ofRunMerge($repository, $base->hash, $head->hash, $merge->hash));
+                && $this->staysInTheEnvelope($this->workflows->ofRunMerge($repository, $run));
         } catch (CommitIdMalformed|CommitNotRead|RepositoryAttributesRefused) {
             return false;
         }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
+use Intakt\Plugin\GitHubForge\Domain\CiRunRevisions;
 use Intakt\Plugin\GitHubForge\Domain\CiWorkflows;
 use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowFile;
@@ -59,8 +60,15 @@ final readonly class MirrorWorkflows
         $repository = $this->commits->absolute($repository);
         $main = $this->commit($repository, $main);
         $head = $this->commit($repository, $head);
+        $merged = $this->merged($repository, $main, $head);
 
-        return $this->workflowsOf($repository, $main, $head, $this->merged($repository, $main, $head));
+        return new CiWorkflows(
+            $this->workflowsAt($repository, $head),
+            $this->workflowsAt($repository, $main),
+            null === $merged ? [WorkflowFile::unread(self::WORKFLOWS, 'the head does not merge with main without a conflict')] : $this->workflowsAt($repository, $merged),
+            // Against the head, because pushing it runs its own files even where main already holds or has reverted them; against the merge too, because that is what the change brings to main.
+            $this->changedPaths($repository, $main, $head, ...(null === $merged ? [] : [$merged])),
+        );
     }
 
     /**
@@ -68,33 +76,23 @@ final readonly class MirrorWorkflows
      * @throws RepositoryAttributesRefused
      */
     // The forge's own merge commit, not one rebuilt here, because another git version or rename detection can merge the same two commits into a different tree.
-    public function ofRunMerge(string $repository, string $base, string $head, string $merge): CiWorkflows
+    public function ofRunMerge(string $repository, CiRunRevisions $run): CiWorkflows
     {
         $repository = $this->commits->absolute($repository);
-        $base = $this->commit($repository, $base);
-        $head = $this->commit($repository, $head);
-        $merge = $this->commit($repository, $merge);
+        $base = $this->commit($repository, $run->base);
+        $head = $this->commit($repository, $run->head);
+        $merge = $this->commit($repository, $run->merge);
         $parents = $this->commits->run($repository, ['rev-list', '--parents', '--max-count=1', '--end-of-options', $merge]);
 
         if (!$parents->isSuccessful() || sprintf('%s %s %s', $merge, $base, $head) !== trim($parents->getOutput())) {
             throw CommitNotRead::because(sprintf('%s is not the merge of the run head into the run base', $merge));
         }
 
-        return $this->workflowsOf($repository, $base, $head, $merge);
-    }
-
-    /**
-     * @throws CommitNotRead
-     * @throws RepositoryAttributesRefused
-     */
-    private function workflowsOf(string $repository, string $main, string $head, ?string $merged): CiWorkflows
-    {
         return new CiWorkflows(
             $this->workflowsAt($repository, $head),
-            $this->workflowsAt($repository, $main),
-            null === $merged ? [WorkflowFile::unread(self::WORKFLOWS, 'the head does not merge with main without a conflict')] : $this->workflowsAt($repository, $merged),
-            // Against the head, because pushing it runs its own files even where main already holds or has reverted them; against the merge too, because that is what the change brings to main.
-            $this->changedPaths($repository, $main, $head, ...(null === $merged ? [] : [$merged])),
+            $this->workflowsAt($repository, $base),
+            $this->workflowsAt($repository, $merge),
+            $this->changedPaths($repository, $base, $head, $merge),
         );
     }
 
