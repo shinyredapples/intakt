@@ -21,7 +21,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\MockClock;
 
-// Two processes on one database file in rollback journal mode, as the watcher and a worker of an install: the worker holds SQLite's write lock from before the start until the start has had time to fail.
+// Two processes on one database file, as the watcher and a worker of an install, because SQLite makes a writer wait only for another process; the worker holds the write lock from before the start until the start has had time to fail.
 #[CoversClass(StartedRounds::class)]
 #[UsesClass(PendingHeads::class)]
 #[UsesClass(DiscardedRounds::class)]
@@ -69,7 +69,7 @@ final class StartedRoundsOnSqliteTest extends KernelTestCase
             self::markTestSkipped('Only SQLite takes one write lock for the whole database.');
         }
 
-        // Rollback journal mode, the mode of a database file an install created before it chose another.
+        // Rollback journal mode, because a new database file starts in it and the install that failed ran in it.
         self::assertSame('delete', $connection->fetchOne('PRAGMA journal_mode=DELETE'));
     }
 }

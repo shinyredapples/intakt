@@ -14,7 +14,7 @@ final class SecondProcess
     private const float LONGEST_WAIT = 10.0;
     private const string OUTCOME = 'outcome';
 
-    private ?int $status = null;
+    private bool $ended = false;
 
     private function __construct(private readonly string $folder, private readonly int $id)
     {
@@ -68,7 +68,7 @@ final class SecondProcess
         }
     }
 
-    // What the work returned, or the failure it threw as its class and message.
+    // A failure comes as its class and message, because an exception object cannot cross from the forked process.
     public function outcome(): string
     {
         while (!$this->hasEnded()) {
@@ -76,7 +76,8 @@ final class SecondProcess
         }
 
         $outcome = (string) file_get_contents($this->folder.'/'.self::OUTCOME);
-        array_map(unlink(...), glob($this->folder.'/*') ?: []);
+        $marks = glob($this->folder.'/*');
+        array_map(unlink(...), false === $marks ? [] : $marks);
         rmdir($this->folder);
 
         return $outcome;
@@ -104,16 +105,9 @@ final class SecondProcess
 
     private function hasEnded(): bool
     {
-        if (null !== $this->status) {
-            return true;
-        }
-
         $status = 0;
+        $this->ended = $this->ended || $this->id === pcntl_waitpid($this->id, $status, WNOHANG);
 
-        if ($this->id === pcntl_waitpid($this->id, $status, WNOHANG)) {
-            $this->status = $status;
-        }
-
-        return null !== $this->status;
+        return $this->ended;
     }
 }
