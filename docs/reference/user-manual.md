@@ -1977,7 +1977,9 @@ From the second it is recorded until its expiry, the override replaces the confi
 
 From the expiry second an older override of that window still before its own expiry applies, or else the configured ceiling. A lowered override's expiry can free the account, and a raised one's expiry can hold it back again.
 
-An override that lifts the account from its ceiling also ends the budget back-off in effect, at the second it is recorded, and the command says so. It lifts the account when, on the readings of that second and with the weekly pace, the account is at its ceiling without the override and is not with it. An override that leaves the account at its ceiling ends nothing. A crash back-off keeps its own expiry, and a budget back-off placed after the override takes effect as usual. When the override expires and the account is at its ceiling again, starts are refused again.
+An override that lifts the account from its ceiling also ends the budget back-off in effect, at the second it is recorded, and the command says so.
+
+The override lifts the account when, on the readings of that second and with the weekly pace, the account is at its ceiling without the override and is not with it. An override that leaves the account at its ceiling ends nothing. A crash back-off keeps its own expiry, and a budget back-off placed after the override takes effect as usual. When the override expires and the account is at its ceiling again, starts are refused again.
 
 ## Summarizing a branch
 
