@@ -50,6 +50,8 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 - **Why:** no usable verdict came, even after one more try (an unreadable answer, say); a timed-out review job fails at once, even offline. It never approves.
 - **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
 
+A watched head stays at `error` after a fix: push a new commit (`git commit --allow-empty` does).
+
 ## The network is down
 
 - **What you see:** a start is refused ("offline"), or a reviewer shows **Waiting for the network** and its interruptions.
@@ -58,8 +60,8 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 ## The round ends with "no outcome in time"
 
-- **What you see:** the review ends blocked with the reason "no outcome in time".
-- **Why:** the round did not end within its upper wait. Most often no background worker was running.
+- **What you see:** the review ends blocked with this reason.
+- **Why:** the round did not end within its upper wait. Usually no background worker was running.
   Rarely, its verdict step failed and was parked behind over 500 other messages, so Intakt waited instead of reporting "the judging failed".
 - **What to do:** the container runs its workers for you. Outside it, start one with `php bin/console messenger:consume async`, then review again.
 
@@ -72,7 +74,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 ## A finding you expected is not on the list
 
 - **What you see:** a reviewer mentioned a problem, but it is not under To fix.
-- **Why:** the finding quoted code that is not in the change, so it was dropped, or the owl deferred or rejected a P3.
+- **Why:** the finding quoted code outside the change and was dropped, or the owl deferred or rejected a P3.
 - **What to do:** look for its card marked **Quote not found in the code** or **Dropped**, and open **Quoted code**.
 
 ## Your agent cannot start a review
@@ -156,8 +158,8 @@ After **Play the demo run**, "The demo run is starting" shows above the title, t
 ## A page says "The form token is missing or wrong"
 
 - **What you see:** after pressing a button, a page with that sentence and "Go back, reload the page and press the button again."
-- **Why:** the dashboard could not match the press to the page that showed the button, for example a page from another browser session. Nothing happened.
-- **What to do:** do what it says: go back, reload, press again.
+- **Why:** the press did not match the page that showed the button (another browser session, say). Nothing happened.
+- **What to do:** go back, reload, press again.
 
 More cases, and the exact wording of every reason, are in the [complete reference](../reference/user-manual.md).
 
