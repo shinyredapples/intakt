@@ -37,9 +37,9 @@ final readonly class CiLogExcerpt
             throw new ForgeReadFailed('GitHub answered a failed job step that completed before it started.');
         }
 
-        [$startSecond, $earlierEnd] = $this->startSecondOf($steps, $step['number'], $step['start']);
+        $selection = new StepLineSelection($step['start'], ...$this->startSecondOf($steps, $step['number'], $step['start']));
 
-        return new FailedStepExcerpt($step['name'], $this->linesOfStep($log, $step, $startSecond, $earlierEnd));
+        return new FailedStepExcerpt($step['name'], $this->linesOfStep($log, $step, $selection));
     }
 
     /**
@@ -140,20 +140,17 @@ final readonly class CiLogExcerpt
     {
         // Looks only at steps before, because only a step that completed in or after the start second can have printed there.
         $earlier = array_filter($steps, static fn (array $step): bool => $step['number'] < $failed);
-        $shared = false;
-        $earlierEnd = null;
+        $completions = [];
         // Reads both moments of every earlier step, skipped ones too, because a moment GitHub would not send is an answer this forge cannot read.
         foreach ($earlier as $step) {
             $this->optionalMoment($step['step'], 'started_at');
             $completed = $this->optionalMoment($step['step'], 'completed_at');
-            if (!$completed instanceof LogMoment || $this->wasSkipped($step['step'])) {
-                continue;
-            }
-
-            $shared = $shared || !$completed->isBeforeTheSecondOf($start);
-            // Kept as a lower bound, because a completion given to the fraction shows where that step's output ended, echo or not.
-            $earlierEnd = $completed->isExact() && (!$earlierEnd instanceof LogMoment || $earlierEnd->isBefore($completed)) ? $completed : $earlierEnd;
+            $completions[] = $this->wasSkipped($step['step']) ? null : $completed;
         }
+
+        $completions = array_filter($completions);
+        $shared = array_any($completions, static fn (LogMoment $completed): bool => !$completed->isBeforeTheSecondOf($start));
+        $earlierEnd = array_reduce($completions, static fn (?LogMoment $end, LogMoment $completed): ?LogMoment => $completed->endsExactlyAfter($end) ? $completed : $end);
 
         return [$shared ? StartSecond::Shared : StartSecond::Own, $earlierEnd];
     }
@@ -192,15 +189,10 @@ final readonly class CiLogExcerpt
      *
      * @throws ForgeReadFailed
      */
-    private function linesOfStep(iterable $log, array $step, StartSecond $startSecond, ?LogMoment $earlierEnd): array
+    private function linesOfStep(iterable $log, array $step, StepLineSelection $selection): array
     {
-        $selection = new StepLineSelection($step['start'], $startSecond);
         // Stops right after the line that completes the excerpt, because reading one line more can fail or wait on the forge.
         foreach ($this->window($log, $step['start'], $step['end']) as [$moment, $text]) {
-            if ($earlierEnd instanceof LogMoment && !$earlierEnd->isBefore($moment)) {
-                continue;
-            }
-
             $selection->take($moment, $text);
             if ($selection->isComplete()) {
                 break;

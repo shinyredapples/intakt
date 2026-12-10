@@ -31,9 +31,10 @@ final readonly class LogMoment
         return $start->wholeSecond && $this->second === $start->second;
     }
 
-    public function isExact(): bool
+    // Only a completion given to the fraction shows where a step's output ended, so only such a one bounds the steps after it.
+    public function endsExactlyAfter(?self $end): bool
     {
-        return !$this->wholeSecond;
+        return !$this->wholeSecond && (!$end instanceof self || $end->isBefore($this));
     }
 
     public function isBeforeTheSecondOf(self $other): bool

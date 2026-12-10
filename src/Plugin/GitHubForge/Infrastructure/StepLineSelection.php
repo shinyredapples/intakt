@@ -30,8 +30,8 @@ final class StepLineSelection
     private bool $inCommandEcho = false;
     private bool $inTheStartSecond = false;
 
-    // Takes from the caller whether an earlier step can have printed in the start second, because only the job's step list shows it.
-    public function __construct(private readonly LogMoment $start, private readonly StartSecond $startSecond)
+    // Takes from the caller whether an earlier step can have printed in the start second, and where an earlier step's output ended exactly, because only the job's step list shows it.
+    public function __construct(private readonly LogMoment $start, private readonly StartSecond $startSecond, private readonly ?LogMoment $earlierEnd)
     {
     }
 
@@ -47,6 +47,11 @@ final class StepLineSelection
      */
     public function take(LogMoment $moment, string $text): void
     {
+        // Left out, because a line at or before an earlier step's exact completion is that step's output, echo or not.
+        if ($this->earlierEnd instanceof LogMoment && !$this->earlierEnd->isBefore($moment)) {
+            return;
+        }
+
         $visible = preg_replace(self::ANSI_ESCAPE, '', $text) ?? throw new ForgeReadFailed('GitHub answered a log line this forge cannot read its colour codes from.');
         $echo = str_starts_with($visible, self::COMMAND_ECHO);
         $this->inCommandEcho = $echo || ($this->inCommandEcho && !str_starts_with($visible, self::GROUP_END));
