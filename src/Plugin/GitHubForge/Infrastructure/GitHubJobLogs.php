@@ -16,7 +16,7 @@ use Uri\Rfc3986\Uri;
 // Line by line under size and time limits, so a flooded log is never held whole (docs/design/05-architecture/14-threat-model.md#ci-log-excerpts).
 final readonly class GitHubJobLogs
 {
-    // Enough for a long job up to its failed step; a larger log gives the count instead of holding the lane.
+    // Because a long job's log up to its failed step fits, while a larger one would hold the lane, so it gives the count instead.
     public const int MAX_BYTES = 16 * 1024 * 1024;
     // A longer line is no failure a builder can read, and would be held whole while it is put together.
     public const int MAX_LINE_BYTES = 64 * 1024;

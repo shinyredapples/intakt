@@ -318,7 +318,7 @@ final class GitHubCiFailureExcerptsTest extends TestCase
         $calls = new GitHubCalls(new MockHttpClient($this->answer(...), 'https://api.github.com'), $readings, $tokens);
         $checkedTokens = new CheckedInstallationTokens($readBack, $tokens);
         $repositories = new WatchedRepositories(['widget' => ['github' => 'acme/widget']]);
-        $checkout = $this->createStub(BuildCheckout::class);
+        $checkout = self::createStub(BuildCheckout::class);
         $checkout->method('mirrorOf')->willReturn($this->repository->path.'/.git');
 
         return new GitHubCiFailureExcerpts(
@@ -331,18 +331,6 @@ final class GitHubCiFailureExcerptsTest extends TestCase
             new Redaction(),
             new NullLogger(),
         );
-    }
-
-    private function scan(): CiScan
-    {
-        $reader = new WorkflowReader(new WorkflowInlineValue(), new WorkflowBlockValue());
-
-        return new CiScan(new WorkflowFileScan($reader, new TokenPermissions(), new SecretReferences()), new CiDefinition($reader));
-    }
-
-    private function scanOfTheHead(): CiScanResult
-    {
-        return $this->scan()->of(new MirrorWorkflows(new HardenedGit())->of($this->repository->path.'/.git', $this->head));
     }
 
     /**
@@ -369,11 +357,33 @@ final class GitHubCiFailureExcerptsTest extends TestCase
     }
 
     /**
+     * @param list<array<mixed>> $entries
+     */
+    private function listing(string $key, array $entries): string
+    {
+        $entries = array_map(fn (array $entry): array => 'jobs' === $key ? [...$entry, 'run_attempt' => $this->jobAttempt] : $entry, $entries);
+
+        return json_encode(['total_count' => count($entries), $key => $entries], JSON_THROW_ON_ERROR);
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function failedRun(): array
     {
         return ['id' => 511, 'workflow_id' => 10, 'run_number' => 4, 'run_attempt' => 1, 'event' => 'pull_request', 'head_sha' => $this->head, 'status' => 'completed', 'conclusion' => 'failure', 'created_at' => '2026-12-01T09:59:58Z', 'pull_requests' => [['number' => 7]]];
+    }
+
+    private function scan(): CiScan
+    {
+        $reader = new WorkflowReader(new WorkflowInlineValue(), new WorkflowBlockValue());
+
+        return new CiScan(new WorkflowFileScan($reader, new TokenPermissions(), new SecretReferences()), new CiDefinition($reader));
+    }
+
+    private function scanOfTheHead(): CiScanResult
+    {
+        return $this->scan()->of(new MirrorWorkflows(new HardenedGit())->of($this->repository->path.'/.git', $this->head));
     }
 
     /**
@@ -387,17 +397,7 @@ final class GitHubCiFailureExcerptsTest extends TestCase
         return [...$job, 'id' => $id, 'run_id' => 511, 'run_attempt' => $this->jobAttempt];
     }
 
-    /**
-     * @param list<array<mixed>> $entries
-     */
-    private function listing(string $key, array $entries): string
-    {
-        $entries = array_map(fn (array $entry): array => 'jobs' === $key ? [...$entry, 'run_attempt' => $this->jobAttempt] : $entry, $entries);
-
-        return json_encode(['total_count' => count($entries), $key => $entries], JSON_THROW_ON_ERROR);
-    }
-
-    // Lines without a moment before the job's first line, which the excerpt passes over but the download still counts.
+    // Lines without a moment, so the excerpt passes over them while the download still counts their bytes.
     private function filler(int $bytes): string
     {
         $line = str_repeat('x', GitHubJobLogs::MAX_LINE_BYTES - 1)."\n";
