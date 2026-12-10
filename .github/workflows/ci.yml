@@ -173,11 +173,10 @@ jobs:
           restore-keys: composer-${{ runner.os }}-
       # The analysers' result caches (INTAKT_GATES_CACHE), so a run analyses only what changed. The key hashes composer.lock
       # and everything under config/gates/, Intakt's fixers included, since PHP CS Fixer's own cache signature ignores
-      # their code. Only runs on main (push, nightly, manual) save them, keyed by commit and run, since an entry cannot be
-      # overwritten; every run restores main's newest. A run on main whose gates failed or hit their step timeout (on the
-      # nightly and manual runs at most 15 minutes, ending 16 minutes into the job) still saves what the analysers
-      # finished, so a cold cache fills up across runs. That is safe because each analyser's cache folder is named after
-      # its own code, config and lock (#4656). A cancelled run saves nothing.
+      # their code. Only runs on main (push, nightly, manual) save them, keyed by commit and run since an entry cannot be
+      # overwritten; every run restores main's newest. A run on main whose gates failed or timed out still saves what
+      # they finished, so a cold cache fills up across runs: each analyser's cache folder is named after its own code,
+      # config and lock (#4656). A cancelled run saves nothing.
       - name: Name the gates cache
         id: gates-cache-name
         env:
