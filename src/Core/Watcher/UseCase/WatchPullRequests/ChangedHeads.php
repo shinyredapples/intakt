@@ -53,6 +53,17 @@ final readonly class ChangedHeads
         $this->removeClosedFromTheReviewLane($project, $openBefore);
     }
 
+    // Recorded inside that transaction, so a line the ledger refuses brings the rows and the listing's record back, and the next tick forgets them again; without the line, the card of a failed head would promise a try that never comes.
+    /**
+     * @param list<OpenChange> $closed
+     */
+    private function recordForgotten(string $project, array $closed): void
+    {
+        foreach ($closed as $head) {
+            $this->ledger->headForgotten($project, $head);
+        }
+    }
+
     // Compared with the open set before the listing, because a closed pull request's pending row may be gone already while its lane entry still holds the review cap; inside the listing's transaction, so a failed delete brings the listing's record back and the next tick finds the closure again.
     /**
      * @param list<OpenChange> $openBefore
@@ -65,17 +76,6 @@ final readonly class ChangedHeads
             if (!in_array($before->id->value, $stillOpen, true)) {
                 $this->reviewLane->removeClosed($project, $before->id);
             }
-        }
-    }
-
-    // Recorded inside that transaction, so a line the ledger refuses brings the rows and the listing's record back, and the next tick forgets them again; without the line, the card of a failed head would promise a try that never comes.
-    /**
-     * @param list<OpenChange> $closed
-     */
-    private function recordForgotten(string $project, array $closed): void
-    {
-        foreach ($closed as $head) {
-            $this->ledger->headForgotten($project, $head);
         }
     }
 

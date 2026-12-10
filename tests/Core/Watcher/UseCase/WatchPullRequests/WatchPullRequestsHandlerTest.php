@@ -1801,7 +1801,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->queueGreenHeadWhileTheForgeIsPaused();
         $this->markFinishedWhileTheLaneLockIsHeld();
 
-        (new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger))->clearFinishedMark('alpha', new ChangeId('7'), new CommitId(str_repeat(self::RED, 40)));
+        new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger)->clearFinishedMark('alpha', new ChangeId('7'), new CommitId(str_repeat(self::RED, 40)));
 
         self::assertInstanceOf(DateTimeImmutable::class, $this->queuedInTheReviewLane('7')->ciFinishedAt);
     }

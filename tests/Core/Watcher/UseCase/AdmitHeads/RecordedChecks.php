@@ -36,7 +36,7 @@ final class RecordedChecks implements HeadChecks
     {
     }
 
-    // The same commit read again later, as a rerun of its CI finishes differently.
+    // Replaced because a rerun of the same commit can finish differently from its first run.
     public function replay(string $head, string $recording): void
     {
         $this->recordings[$head] = $recording;
