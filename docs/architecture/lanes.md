@@ -428,7 +428,9 @@ After every listing `ChangedHeads` queues each seen head that differs from it, s
 
 **Closed pull requests.** In the listing's transaction, right after `PendingHeads::forgetClosed()`, `ChangedHeads` hands the changes of every open pull request the last complete listing names (`FindChangedPullRequests::openOf()`, also after an unchanged listing) to `Contract\ClosedChangeCleanup::forgetClosed(project, open changes)`.
 
-`UseCase\ForgetClosedHeads\ForgetClosedHeads` implements it with `Infrastructure\ClosedChangeHeads::forget()`, which reads the project's queued change IDs, compares them with the open ones and deletes the closed ones in batches of 500, so a long listing never reaches a driver's parameter limit; handed over or not, and with no open pull request every row of the project goes. So an entry marked finished stops holding the review cap once its pull request closes or merges. A failed delete is logged as an error and rethrown, so the listing's record rolls back and the next tick removes the entries again.
+`UseCase\ForgetClosedHeads\ForgetClosedHeads` implements it with `Infrastructure\ClosedChangeHeads::forget()`: it reads the project's queued change IDs and deletes the closed ones in batches of 500, handed over or not, so a long listing never reaches a driver's parameter limit. An entry marked finished stops holding the review cap once its pull request closes or merges.
+
+A failed delete is logged as an error and rethrown, so the listing's record rolls back and the next tick removes the entries again.
 
 **A look at a queued head.** `UseCase\LookAtQueuedHead\LookAtQueuedHead` reads the head's CI through the Forge contract `HeadChecks::ciStateOf()` and folds it with `Domain\HeadLook::of()`.
 
