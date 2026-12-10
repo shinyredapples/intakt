@@ -1838,7 +1838,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertNull($this->queuedInTheReviewLane('7')->ciFinishedAt);
     }
 
-    public function testAHeadThatFailsToBootIsNotDueForAnotherLaneLookAtOnce(): void
+    public function testAHeadThatFailsToBootIsNotDueForAnotherLaneLookUntilAPush(): void
     {
         $this->queueGreenHeadWhileTheForgeIsPaused();
         $this->markFinishedWhileTheLaneLockIsHeld();
@@ -1846,7 +1846,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $this->tick();
 
-        self::assertGreaterThan($this->clock->now(), $this->queuedInTheReviewLane('7')->lookAgainAt);
+        self::assertGreaterThan($this->clock->now()->modify('+30 days'), $this->queuedInTheReviewLane('7')->lookAgainAt);
     }
 
     public function testClearingTheMarkOfAnotherCommitLeavesTheFinishedMarkOfTheQueuedHeadAlone(): void

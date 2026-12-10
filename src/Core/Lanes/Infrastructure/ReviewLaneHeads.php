@@ -268,7 +268,7 @@ final readonly class ReviewLaneHeads
         );
     }
 
-    // Matched by its commit, so a head pushed since keeps its own mark; ci_mark_look stays, so a look that started before this clear cannot write its older result back. The next look moves out of reach of the turn that follows, so a head sent back is not marked finished again at once.
+    // Matched by its commit, so a head pushed since keeps its own mark; ci_mark_look stays, so a look that started before this clear cannot write its older result back. The next look moves out of reach until a push replaces the entry, so a head sent back is not marked finished again.
     public function clearFinishedMark(PushedHead $sentBack, DateTimeImmutable $lookAgainAt): void
     {
         $this->connection()->executeStatement(

@@ -16,7 +16,8 @@ use Symfony\Component\Clock\ClockInterface;
 // Due at once, so the lane's next turn looks at the pushed head's CI first thing.
 final readonly class QueuePushedHead implements ReviewLaneQueue
 {
-    private const int LOOK_AGAIN_AFTER_SENT_BACK_SECONDS = 60;
+    // A head sent back is looked at again only after a push replaces it, which makes it due at once; until then a green look would mark it finished again.
+    private const int LOOK_AGAIN_AFTER_SENT_BACK_SECONDS = 31_536_000;
 
     public function __construct(
         private ReviewLaneHeads $heads,
