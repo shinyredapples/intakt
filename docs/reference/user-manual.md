@@ -1710,6 +1710,12 @@ It prints where the image comes from, the build's output, and for example `Image
 
 A review job will run a reviewer's command-line tool, which your own Dockerfile or devcontainer image may not have. Add `--kind=review` to either command to get a review job's image: your Dockerfile (or the devcontainer's `image`) followed by Intakt's steps that install `curl`, `git`, Node.js and the Claude Code and Codex command-line tools with `apt-get` and `npm`, so the image's last stage must be Debian or Ubuntu based. A generated image has them already and stays as it is. A Dockerfile that sets `# escape=` to a backtick in its parser directives at the top (also after another directive such as `# check=skip=all; error=true`; an ordinary comment such as `# maintainer=Example Team` ends the directives, so a backtick line after it is a comment), or whose last line ends with a backslash that continues it (an escaped backslash, `\\`, does not), is refused with the reason.
 
+The review image's steps end by removing file capabilities from every program in the absolute folders on its `PATH`. A job runs without capabilities, and a program that carries one, such as FrankenPHP's `frankenphp`, could not start there. The build fails if a program keeps one.
+
+If the boot gate says main does not boot and its log shows `exec: /usr/local/bin/frankenphp: Operation not permitted` (or another program), there are two causes. Either the review image was built before that step, or a program on its `PATH` carries a file capability the build did not remove. Build it again with the same `--kind=review` command.
+
+If that build stops with `file capabilities left on: <files>`, `setcap failed on <file>` or `getcap failed on <file>`, the image's `setcap` or `getcap` did not work on that file: fix it in your Dockerfile and build again.
+
 Give each project the image its review jobs run in (the build lane's builds run in it too), in `config/intakt.yaml` (or the file `INTAKT_CONFIG` names), and run `php bin/console cache:clear`:
 
 ```yaml
