@@ -133,6 +133,14 @@ final readonly class GitHubCiRuns
     }
 
     /**
+     * @param array<mixed> $run
+     */
+    private function workflowRunOf(RepositoryAddress $repository, array $run): CiRun
+    {
+        return new CiRun($this->workflowOriginOf($repository, $run), $this->workflowRunStateOf($run), $this->createdAt($run), $this->runNumberOf($run));
+    }
+
+    /**
      * @param list<CiRun> $others
      */
     private function settled(CommitId $head, array $others): bool
@@ -149,14 +157,6 @@ final readonly class GitHubCiRuns
     private function abandoned(array $suite): bool
     {
         return $this->createdAt($suite) < $this->clock->now()->modify('-'.self::ABANDONED_AFTER);
-    }
-
-    /**
-     * @param array<mixed> $run
-     */
-    private function workflowRunOf(RepositoryAddress $repository, array $run): CiRun
-    {
-        return new CiRun($this->workflowOriginOf($repository, $run), $this->workflowRunStateOf($run), $this->createdAt($run), $this->runNumberOf($run));
     }
 
     /**
