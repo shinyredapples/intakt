@@ -138,7 +138,7 @@ final class GatesCacheWorkflowTest extends TestCase
             chmod($cache.'/phpstan', 0o700);
             symlink($temp.'/outside', $cache.'/link');
         }
-        // Rejects any other docker call, then runs the container's command on the host with its paths and uid mapped.
+        // Because the test has no docker: the fake rejects any other call and runs the container's command here, paths and uid mapped.
         $fake = <<<'BASH'
             docker() {
               if [ "$*" != "run --rm --user 1000:1000 --volume $RUNNER_TEMP/gates-cache:/gates-cache $CI_IMAGE ${*:8}" ]; then echo "unexpected: $*"; return 97; fi
