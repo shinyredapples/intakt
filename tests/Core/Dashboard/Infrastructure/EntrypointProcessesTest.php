@@ -194,6 +194,11 @@ final class EntrypointProcessesTest extends TestCase
         $this->startEntrypoint(environment: ['INTAKT_CONTAINER_ENGINE' => 'docker', 'HOLD_SWEEP' => '1']);
         $this->waitForFile($this->directory.'/sweep');
 
+        // A sweep sent to the background would let the consumers start now, while this one is still held.
+        usleep(1_500_000);
+        self::assertFileDoesNotExist($this->directory.'/consumer-starts');
+        self::assertSame(['started'], $this->linesOf('sweep'));
+
         new Filesystem()->touch($this->directory.'/release-sweep');
         $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1]);
 
