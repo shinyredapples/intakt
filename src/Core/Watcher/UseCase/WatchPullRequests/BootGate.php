@@ -14,6 +14,7 @@ use Intakt\Core\Watcher\Domain\FailedBoot;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use LogicException;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
@@ -22,7 +23,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 use Throwable;
 
-// A head goes back only when it fails while main boots, because a head that boots, a boot step that crashed and a main that does not boot all say nothing against the head; nothing here throws, because the gate must never stop the review.
+// A head goes back only when it fails while main boots, because a head that boots, a boot step that crashed and a main that does not boot all say nothing against the head; nothing here throws but a head the clone cannot fetch yet, because the gate must never stop the review.
 #[AsAlias(HeadGate::class)]
 final readonly class BootGate implements HeadGate
 {
@@ -55,8 +56,12 @@ final readonly class BootGate implements HeadGate
     {
         try {
             return $this->judged($project, $green);
-            // Boundary: logs any failure of the gate and starts the review without it, because the boot only gates a review and must never stop it.
+            // Boundary: logs any failure of the gate and starts the review without it, because the boot only gates a review and must never stop it; a head the clone cannot fetch yet goes up as the wait for it, because the review could not start on it either and a later fetch must not let it start unbooted.
         } catch (Throwable $failure) {
+            if (HeadNotFetched::isCauseOf($failure)) {
+                throw $failure;
+            }
+
             $this->logger->error('The boot gate failed, so the review starts without it.', ['exception' => $failure]);
 
             return $green;
@@ -79,7 +84,7 @@ final readonly class BootGate implements HeadGate
             return $green;
         }
 
-        $head = $this->results->ofHead(new BootAt($project->name, $project->source, $green->change->head, $image), $main);
+        $head = $this->results->ofHead(new BootAt($project->name, $project->source, $green->change->head, $image, $green->change->id), $main);
 
         return BootState::Failed === $head->state ? $green->sentBackFor(new FailedBoot($head->reason)) : $green;
     }

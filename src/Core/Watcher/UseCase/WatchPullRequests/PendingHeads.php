@@ -75,12 +75,13 @@ final readonly class PendingHeads
         $this->waitUntil($project, $decision->change, $decision->readAgainAt ?? throw new LogicException('Only a pending head is kept.'));
     }
 
-    // Only while the row still holds this head, in one statement, because a newer head the listing queued meanwhile is due now and must not wait for this one's time; the failures stay, because a wait is no failure.
-    public function waitUntil(string $project, OpenChange $head, DateTimeImmutable $until): void
+    // Only while the row still holds this head, in one statement, because a newer head the listing queued meanwhile is due now and must not wait for this one's time; the failures stay, because a wait is no failure; true only when the row changed, because a wait for a head a listing closed meanwhile must write no line.
+    public function waitUntil(string $project, OpenChange $head, DateTimeImmutable $until): bool
     {
-        $this->entities->createQueryBuilder()
+        $changed = $this->entities->createQueryBuilder()
             ->update(PendingHead::class, 'p')
             ->set('p.readAgainAt', ':readAgainAt')
+            ->set('p.waitingSince', "''")
             ->where('p.project = :project AND p.change = :change AND p.head = :head')
             ->setParameter('readAgainAt', PendingHead::momentOf($until))
             ->setParameter('project', $project)
@@ -89,6 +90,33 @@ final readonly class PendingHeads
             ->getQuery()
             ->execute();
         $this->dropLoaded($this->keyOf($project, $head));
+
+        return 1 === $changed;
+    }
+
+    // Like waitUntil(), but the run's start is set at the first wait for this commit and kept on later ones, so a wait that never ends shows since when; false when the row no longer holds the head.
+    public function waitForTheHead(string $project, OpenChange $head, DateTimeImmutable $until): bool
+    {
+        $changed = $this->entities->createQueryBuilder()
+            ->update(PendingHead::class, 'p')
+            ->set('p.readAgainAt', ':readAgainAt')
+            ->set('p.waitingSince', "CASE WHEN p.waitingSince = '' THEN :now ELSE p.waitingSince END")
+            ->where('p.project = :project AND p.change = :change AND p.head = :head')
+            ->setParameter('readAgainAt', PendingHead::momentOf($until))
+            ->setParameter('now', PendingHead::momentOf($this->clock->now()))
+            ->setParameter('project', $project)
+            ->setParameter('change', $head->id->value)
+            ->setParameter('head', $head->head->hash)
+            ->getQuery()
+            ->execute();
+        $this->dropLoaded($this->keyOf($project, $head));
+
+        return 1 === $changed;
+    }
+
+    public function waitingSince(string $project, OpenChange $head): ?DateTimeImmutable
+    {
+        return $this->stored($project, $head)?->waitingSinceOf($head);
     }
 
     public function failuresOf(string $project, OpenChange $head): int
@@ -103,6 +131,7 @@ final readonly class PendingHeads
             ->update(PendingHead::class, 'p')
             ->set('p.readAgainAt', ':readAgainAt')
             ->set('p.failures', ':failures')
+            ->set('p.waitingSince', "''")
             ->where('p.project = :project AND p.change = :change AND p.head = :head AND p.updatedAt = :updatedAt')
             ->setParameter('readAgainAt', PendingHead::momentOf($until))
             ->setParameter('failures', $failures)

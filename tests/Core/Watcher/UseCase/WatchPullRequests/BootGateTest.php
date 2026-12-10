@@ -32,6 +32,8 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
@@ -47,8 +49,10 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
+use Throwable;
 
 #[Group('persistence')]
 #[CoversClass(BootGate::class)]
@@ -83,6 +87,7 @@ final class BootGateTest extends KernelTestCase
     private array $asked = [];
     private BootOutcome $main;
     private BootOutcome $head;
+    private ?Throwable $headFails = null;
     private CommitId|string $mainCommit;
     private bool $busDown = false;
     /** @var array<string, string> */
@@ -132,6 +137,16 @@ final class BootGateTest extends KernelTestCase
         $this->head = BootOutcome::crashed('composer could not run');
 
         self::assertTrue($this->gate()->admit($this->project(), $this->green())->startsRound());
+    }
+
+    public function testAHeadTheCloneCannotFetchYetIsThrownAsTheWaitForItAndStartsNoRound(): void
+    {
+        $missing = new CommitId(str_repeat('b', 40));
+        $this->headFails = new ForgeReadFailed('The head is not in the local repository.', 0, new HeadNotFetched($missing));
+
+        $this->expectException(HandlerFailedException::class);
+
+        $this->gate()->admit($this->project(), $this->green());
     }
 
     public function testAHeadIsNotBootedAndGoesToReviewWhenMainFailsToBoot(): void
@@ -353,6 +368,7 @@ final class BootGateTest extends KernelTestCase
         return match (true) {
             $query instanceof MainCommit => $this->mainCommit,
             $query instanceof BootHarness => $this->main,
+            $this->headFails instanceof Throwable => throw new HandlerFailedException(new Envelope($query), [$this->headFails]),
             default => $this->head,
         };
     }

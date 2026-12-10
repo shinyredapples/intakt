@@ -12,6 +12,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Watcher\Contract\HeadPendingCause;
 use Symfony\Component\Uid\Uuid;
 
 final class DashboardLedger implements Ledger
@@ -410,6 +411,11 @@ final class DashboardLedger implements Ledger
     public function keepHeadPendingUntil(string $project, string $change, string $readAgainAt): void
     {
         $this->add(LedgerEventKind::HeadPending, ['project' => $project, 'change' => $change, 'head' => 'a', 'read_again_at' => $readAgainAt]);
+    }
+
+    public function awaitHead(string $project, string $change, string $head): void
+    {
+        $this->add(LedgerEventKind::HeadPending, ['project' => $project, 'change' => $change, 'head' => $head, 'read_again_at' => '2026-10-28T12:01:00+00:00', 'cause' => HeadPendingCause::HeadNotFetched->value]);
     }
 
     public function recordRedHead(string $project, string $change, string $head): void
