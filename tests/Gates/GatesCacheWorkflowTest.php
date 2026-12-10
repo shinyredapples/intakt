@@ -7,6 +7,7 @@ namespace Intakt\Tests\Gates;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Process\Process;
 use Symfony\Component\Yaml\Yaml;
 
@@ -98,7 +99,7 @@ final class GatesCacheWorkflowTest extends TestCase
     #[DataProvider('gatesTimes')]
     public function testTheGatesOnMainsNightlyAndManualRunsEndWithTimeLeftToSave(string $main, int $elapsed, string $output): void
     {
-        self::assertSame($output, $this->outputOf('Time the gates', ['MAIN' => $main, 'STARTED' => (string) (time() - $elapsed)]));
+        self::assertSame($output, $this->outputOf('Time the gates', ['MAIN' => $main, 'STARTED' => (string) (new NativeClock()->now()->getTimestamp() - $elapsed)]));
     }
 
     public function testTheGatesContainerGetsTheRestoredDirectoryAsItsCache(): void
