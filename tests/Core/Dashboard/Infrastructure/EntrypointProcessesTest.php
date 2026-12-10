@@ -194,8 +194,14 @@ final class EntrypointProcessesTest extends TestCase
         $this->startEntrypoint(environment: ['INTAKT_CONTAINER_ENGINE' => 'docker', 'HOLD_SWEEP' => '1']);
         $this->waitForFile($this->directory.'/sweep');
 
-        // A sweep sent to the background would let the consumers start now, while this one is still held.
-        usleep(1_500_000);
+        // A sweep sent to the background would let the entrypoint go on at once to validate the Caddyfile, its next command, which notes that it ran before the sweep ended; proving that it never runs needs a time limit, so the hold lasts 1.5 seconds.
+        $deadline = hrtime(true) + 1_500_000_000;
+
+        while (hrtime(true) < $deadline && !file_exists($this->directory.'/validate-starts')) {
+            usleep(10_000);
+        }
+
+        self::assertSame([], $this->linesOf('validate-starts'));
         self::assertFileDoesNotExist($this->directory.'/consumer-starts');
         self::assertSame(['started'], $this->linesOf('sweep'));
 
@@ -210,6 +216,7 @@ final class EntrypointProcessesTest extends TestCase
         }
 
         self::assertSame(['started', 'ended'], $this->linesOf('sweep'));
+        self::assertSame(['after'], $this->linesOf('validate-starts'));
         self::assertSame(['after', 'after', 'after', 'after'], $this->linesOf('consumer-starts'));
     }
 
@@ -372,7 +379,24 @@ final class EntrypointProcessesTest extends TestCase
             '',
         ]);
         $filesystem->dumpFile($programs.'/php', $script.$loop);
-        $filesystem->dumpFile($programs.'/frankenphp', "#!/bin/bash\ncase \"\$*\" in *validate*) exit 0;; esac\n".$loop);
+        // The validation notes the same way whether the sweep had ended, only when a sweep ran, so the starts without one stay as they were.
+        $frankenphp = implode("\n", [
+            '#!/bin/bash',
+            'folder=$'.self::STAND_IN_FOLDER,
+            'case "$*" in',
+            '*validate*)',
+            '    if [[ -e $folder/sweep ]]; then',
+            '        if grep -q ended "$folder/sweep"; then',
+            '            echo after >> "$folder/validate-starts"',
+            '        else',
+            '            echo before >> "$folder/validate-starts"',
+            '        fi',
+            '    fi',
+            '    exit 0;;',
+            'esac',
+            '',
+        ]);
+        $filesystem->dumpFile($programs.'/frankenphp', $frankenphp.$loop);
         // The entrypoint's one second poll runs a tenth as long, so a restart takes tenths of a second; the 0.1 second steps of its stop and every other sleep keep their length, so the grace period stays 8 seconds.
         $filesystem->dumpFile($programs.'/sleep', "#!/bin/bash\n[[ \"\$*\" == 1 ]] && set -- 0.1\nexec \"\$(PATH=\${PATH#*:} command -v sleep)\" \"\$@\"\n");
         $filesystem->chmod([$programs.'/php', $programs.'/frankenphp', $programs.'/sleep'], 0755);

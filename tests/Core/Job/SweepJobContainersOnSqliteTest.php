@@ -20,6 +20,7 @@ use Intakt\Core\Job\UseCase\SweepJobContainers\SweepJobContainersCommand;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
@@ -39,6 +40,7 @@ use Symfony\Component\Lock\Store\FlockStore;
 #[UsesClass(JobLocks::class)]
 #[UsesClass(JobNetwork::class)]
 #[UsesClass(JobOutputDirectories::class)]
+#[Group('persistence')]
 final class SweepJobContainersOnSqliteTest extends KernelTestCase
 {
     private string $root = '';
