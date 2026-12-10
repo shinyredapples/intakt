@@ -249,7 +249,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     {
         try {
             $this->fetch?->fetchBase($this->repository, $id);
-        } catch (NetworkGitFailed|RepositoryAttributesRefused|ExceptionInterface $fetchFailure) {
+        } catch (NetworkGitFailed|RepositoryAttributesRefused|ExceptionInterface|BaseNotCurrent $fetchFailure) {
             throw new ForgeReadFailed(sprintf('The base %s of change "%s" could not be brought current from the remote.', $this->repository->baseBranch, $id->value), 0, new HeadNotFetched($head, $fetchFailure));
         }
     }

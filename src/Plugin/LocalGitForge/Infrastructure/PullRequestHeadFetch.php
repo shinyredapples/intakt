@@ -60,14 +60,59 @@ final readonly class PullRequestHeadFetch
      * @throws NetworkGitFailed
      * @throws RepositoryAttributesRefused
      * @throws RuntimeException
+     * @throws BaseNotCurrent
      */
     public function fetchBase(LocalRepository $repository, ChangeId $change): void
     {
         $tracking = $this->baseRefOf($repository, $change);
 
         if (null !== $tracking && $this->fetchesFrom($repository)) {
-            $this->fetchRefspec($repository, sprintf('+refs/heads/%s:%s', $repository->baseBranch, $tracking));
+            $branch = 'refs/heads/'.$repository->baseBranch;
+            $this->fetchRefspec($repository, sprintf('+%s:%s', $branch, $tracking));
+            $this->confirmCurrent($repository, $branch, $tracking);
         }
+    }
+
+    // Checked after the fetch, because git exits 0 when it rejects a ref update (a shallow origin's "shallow update not allowed") and leaves the tracking ref at the old commit; asked over the same transport as the fetch, and never fixed by deepening, because the watched clone must not turn shallow. A base that moves between the fetch and the check differs too, which is a wait that the next try clears.
+    /**
+     * @throws NetworkGitFailed
+     * @throws RepositoryAttributesRefused
+     * @throws RuntimeException
+     * @throws BaseNotCurrent
+     */
+    private function confirmCurrent(LocalRepository $repository, string $branch, string $tracking): void
+    {
+        $advertised = $this->advertisedTipOf($repository, $branch);
+        $tracked = $this->trackedTipOf($repository, $tracking);
+
+        if ('' === $advertised || $advertised !== $tracked) {
+            throw BaseNotCurrent::of($tracking, $tracked, $advertised);
+        }
+    }
+
+    /**
+     * @throws NetworkGitFailed
+     * @throws RepositoryAttributesRefused
+     * @throws RuntimeException
+     */
+    private function advertisedTipOf(LocalRepository $repository, string $branch): string
+    {
+        $listing = $this->network->run($this->hardened->call($repository->path, 'ls-remote', '--', self::REMOTE, $branch));
+
+        return 1 === preg_match('/^([0-9a-f]{40,64})\t'.preg_quote($branch, '/').'$/m', $listing, $match) ? $match[1] : '';
+    }
+
+    /**
+     * @throws RepositoryAttributesRefused
+     * @throws RuntimeException
+     */
+    private function trackedTipOf(LocalRepository $repository, string $tracking): string
+    {
+        $call = $this->hardened->call($repository->path, 'rev-parse', '--verify', '--quiet', '--end-of-options', $tracking.'^{commit}');
+        $process = new Process([...$call->command], $call->directory, [...$call->environment], timeout: self::CONFIG_TIMEOUT_SECONDS);
+        $process->run();
+
+        return $process->isSuccessful() ? trim($process->getOutput()) : '';
     }
 
     private function numberOf(ChangeId $change): ?string

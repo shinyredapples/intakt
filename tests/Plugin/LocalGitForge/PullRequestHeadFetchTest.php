@@ -29,6 +29,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
 use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
+use Intakt\Plugin\LocalGitForge\Infrastructure\BaseNotCurrent;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
 use Intakt\Plugin\LocalGitForge\Infrastructure\PullRequestHeadFetch;
@@ -49,6 +50,7 @@ use Symfony\Component\Process\Process;
 #[CoversClass(PullRequestHeadFetch::class)]
 #[CoversClass(LocalGitForge::class)]
 #[CoversClass(HeadNotFetched::class)]
+#[CoversClass(BaseNotCurrent::class)]
 #[UsesClass(LocalChangeReview::class)]
 #[UsesClass(InstanceBoot::class)]
 #[UsesClass(RecordingBootJobs::class)]
@@ -271,6 +273,32 @@ final class PullRequestHeadFetchTest extends TestCase
 
         self::assertCount(2, explode("\n", $this->git($this->clone, 'merge-base', '--all', $base, $head)));
         self::assertSame(HeadMoveKind::CleanMergeOfBase, $forge->headMoveSince(new CommitId($earlier), $change)->kind);
+    }
+
+    public function testABaseUpdateTheFetchRejectsFromAShallowOriginIsAWaitAndNeverAStaleBase(): void
+    {
+        $stale = $this->git($this->clone, 'rev-parse', 'HEAD');
+        $this->author->commitFile('src/OnMain.php', "<?php\n");
+        $current = $this->push('refs/heads/main');
+        // Git exits 0 from this fetch while it rejects the update with "shallow update not allowed", so the tracking ref would stay at the clone's first commit.
+        $shallow = sys_get_temp_dir().'/intakt-shallow-'.bin2hex(random_bytes(6));
+        $this->git(sys_get_temp_dir(), 'clone', '--quiet', '--bare', '--depth=1', 'file://'.$this->remote, $shallow);
+        $this->git($this->clone, 'remote', 'set-url', 'origin', $shallow);
+        $forge = new LocalGitForge(LocalRepository::existingAt($this->clone, 'main'), new NameStatusParser(), fetch: new PullRequestHeadFetch(new NetworkGit(new MockClock(), new NullLogger())));
+
+        try {
+            $change = $forge->changeAt(new ChangeId(self::PULL_REQUEST), new CommitId($stale));
+        } catch (ForgeReadFailed $failure) {
+            self::assertInstanceOf(HeadNotFetched::class, $failure->getPrevious());
+            self::assertInstanceOf(BaseNotCurrent::class, $failure->getPrevious()->getPrevious());
+            self::assertFileDoesNotExist($this->clone.'/.git/shallow', 'The clone must not turn shallow.');
+
+            return;
+        } finally {
+            new Filesystem()->remove($shallow);
+        }
+
+        self::assertSame($current, $change->baseTip?->hash);
     }
 
     public function testAHeadTheRemoteDoesNotHoldIsAWaitForTheHeadAndStartsNoRound(): void
