@@ -99,8 +99,8 @@ final readonly class SymfonyAiVendor implements Vendor
 
             return match (true) {
                 $failure instanceof MaxOutputTokensException, $failure instanceof VerdictUnreadable => $timed($this->withMoreRoom($answering, $tier), $this->inNewConversation($request)),
-                $failure instanceof ChangesWithoutFindings => $timed($answering, $this->askedToNameFindings($request)),
-                $failure instanceof ApprovalWithoutRead => $timed($answering, $this->askedToReadFirst($request)),
+                $failure instanceof ChangesWithoutFindings => $timed($answering, $this->inNewConversation($request, askedToNameFindings: true)),
+                $failure instanceof ApprovalWithoutRead => $timed($answering, $this->inNewConversation($request, askedToReadFirst: true)),
                 $failure instanceof ProviderUnreachable => $timed($answering, $this->inNewConversation($request)),
                 $answering->provider->streams() && !$failure->getPrevious() instanceof RetryableExceptionInterface => $this->unstreamedAfter($failure, fn (): Verdict => $unstreamed($this->inNewConversation($request))),
                 default => throw $failure,
@@ -219,8 +219,8 @@ final readonly class SymfonyAiVendor implements Vendor
         return $answering->withMaxOutput(self::RETRY_ROOM * ($answering->maxOutput ?? $tier->defaultMaxOutput()));
     }
 
-    // A new conversation, because the stopped one is stored under its id and the store refuses a second start under it.
-    private function inNewConversation(ReviewRequest $request): ReviewRequest
+    // A new conversation, because the stopped one is stored under its id and the store refuses a second start under it; a retry after a refused answer is told what that answer lacked, so the same reviewer does not repeat it.
+    private function inNewConversation(ReviewRequest $request, bool $askedToNameFindings = false, bool $askedToReadFirst = false): ReviewRequest
     {
         $stopped = $request->conversation;
         $conversation = new ReviewerConversation(
@@ -229,41 +229,9 @@ final readonly class SymfonyAiVendor implements Vendor
             $stopped->round,
             $stopped->reviewerId,
             askedAgain: true,
+            askedToNameFindings: $askedToNameFindings,
             lane: $stopped->lane,
-        );
-
-        return new ReviewRequest($request->checkout, $request->brief, $conversation, $request->agentSession?->anew(), $request->job);
-    }
-
-    // Told what its answer lacked, so the same reviewer names its findings or approves instead of repeating an empty changes answer.
-    private function askedToNameFindings(ReviewRequest $request): ReviewRequest
-    {
-        $refused = $request->conversation;
-        $conversation = new ReviewerConversation(
-            $refused->rolePrompt,
-            new UuidV7(UuidV7::generate($this->clock->now())),
-            $refused->round,
-            $refused->reviewerId,
-            askedAgain: true,
-            askedToNameFindings: true,
-            lane: $refused->lane,
-        );
-
-        return new ReviewRequest($request->checkout, $request->brief, $conversation, $request->agentSession?->anew(), $request->job);
-    }
-
-    // Told why its approval was refused, so the same reviewer reads the change with the review tools before it answers again.
-    private function askedToReadFirst(ReviewRequest $request): ReviewRequest
-    {
-        $refused = $request->conversation;
-        $conversation = new ReviewerConversation(
-            $refused->rolePrompt,
-            new UuidV7(UuidV7::generate($this->clock->now())),
-            $refused->round,
-            $refused->reviewerId,
-            askedAgain: true,
-            askedToReadFirst: true,
-            lane: $refused->lane,
+            askedToReadFirst: $askedToReadFirst,
         );
 
         return new ReviewRequest($request->checkout, $request->brief, $conversation, $request->agentSession?->anew(), $request->job);

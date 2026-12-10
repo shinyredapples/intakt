@@ -463,10 +463,35 @@ final class ClaudeCodeReviewerTest extends KernelTestCase
 
     public function testTheSubscriptionReviewerCannotApproveAChangeItNeverRead(): void
     {
-        $verdict = $this->vendor(RecordedClaudeCodeCli::replaying('tool-use'))->review('alpha', Tier::Strong, $this->request())->verdict;
+        $cli = RecordedClaudeCodeCli::replaying('tool-use');
+
+        $verdict = $this->vendor($cli)->review('alpha', Tier::Strong, $this->request())->verdict;
 
         self::assertSame(Decision::Blocked, $verdict->verdict);
         self::assertStringContainsString('without reading the change through the review tools', $verdict->findings[0]->text);
+        self::assertCount(2, $cli->payloads);
+    }
+
+    public function testAnInProcessReviewerThatApprovesUnreadIsAskedOnceMoreAndItsReadApprovalCounts(): void
+    {
+        $cli = RecordedClaudeCodeCli::replayingInTurn('review-server-connected-unread', 'review-server-read');
+        $ledger = new InMemoryLedger();
+
+        $verdict = $this->vendor($cli, $ledger)->review('alpha', Tier::Strong, $this->request())->verdict;
+
+        self::assertSame([Decision::Approve, ApprovalProof::CheckoutRead], [$verdict->verdict, $verdict->proof()]);
+        self::assertSame(['started', 'settled', 'started', 'settled'], array_column($ledger->payloads(), 'phase'));
+    }
+
+    public function testAnInProcessReviewerThatApprovesUnreadTwiceIsBlockedAfterASecondCallToldToReadFirst(): void
+    {
+        $cli = RecordedClaudeCodeCli::replayingInTurn('review-server-connected-unread', 'review-server-connected-unread');
+
+        $verdict = $this->vendor($cli)->review('alpha', Tier::Strong, $this->request())->verdict;
+
+        self::assertSame([Decision::Blocked, Verdict::UNREAD_APPROVAL], [$verdict->verdict, $verdict->findings[0]->id]);
+        self::assertCount(2, $cli->payloads);
+        self::assertSame([false, true], array_map(static fn (array|string $payload): bool => str_contains(json_encode($payload, JSON_THROW_ON_ERROR), 'Intakt refused that approval'), $cli->payloads));
     }
 
     public function testACliThatExitsMidStreamEndsTheReviewerAsBlocked(): void
