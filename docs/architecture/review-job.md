@@ -75,7 +75,9 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 
      `ReviewerInJob` counts a read only when one of these paths is a regular file (mode `100644` or `100755`) in the head's tree (`HeadClones::holdsARegularFileOf()`), so a link, a submodule or a path the head does not hold does not count.
 
-     A successful `Read` may show only part of a file (an `offset` or `limit`, or a page the CLI cut at its token cap), so `completelyReadFiles` (`ClaudeCodeJobEvents::completelyReadFiles()`, #4795) holds only the `readFiles` calls whose result proves a whole, uncut read. That proof (`ClaudeCodeWholeFileResults`) is the CLI's own `tool_use_result` on the user event that holds the call's `tool_result`, in the shape of the pinned Claude Code: `type` `text` and a `file` whose `filePath` is the call's path, whose `content` is text, whose `startLine` is 1, whose `numLines` is an integer equal to `totalLines`, and whose `truncatedByTokenCap` is missing or `false`.
+     A successful `Read` may show only part of a file (an `offset` or `limit`, or a page the CLI cut at its token cap), so `completelyReadFiles` (`ClaudeCodeJobEvents::completelyReadFiles()`, #4795) holds only the `readFiles` calls whose result proves a whole, uncut read.
+
+     That proof (`ClaudeCodeWholeFileResults`) is the CLI's own `tool_use_result` on the user event that holds the call's `tool_result`, in the shape of the pinned Claude Code: `type` `text` and a `file` whose `filePath` is the call's path, whose `content` is text, whose `startLine` is 1, whose `numLines` is an integer equal to `totalLines`, and whose `truncatedByTokenCap` is missing or `false`.
 
      The event must hold that one `tool_result` alone, and the call must get exactly one `tool_result` in the stream. A missing, failed or doubled result, a result of another file, a value of another type and several partial reads that add up to the whole file prove nothing. Nothing counts these paths yet: an approval still needs only a `readFiles` path that is a regular file of the head. `ReviewJobAnswerTest` covers each case.
 
