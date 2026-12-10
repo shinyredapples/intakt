@@ -22,8 +22,11 @@ final readonly class FencedText
 
     private string $note;
 
+    private int $contentBytes;
+
     public function __construct(UntrustedSource $source, string $content)
     {
+        $this->contentBytes = strlen($content);
         $boundary = $this->boundaryFor($content);
         $this->fence = sprintf("<<<UNTRUSTED %s %s>>>\n%s\n<<<END %s>>>", $source->value, $boundary, $content, $boundary);
         $this->note = '';
@@ -35,10 +38,10 @@ final readonly class FencedText
         return clone ($this, ['note' => sprintf(self::CUT_NOTE, $shownBytes, $allBytes)]);
     }
 
-    // For a reader whose own tool record can prove that it read the file holding the rest whole, so an approval can count after that read.
-    public function restIn(int $shownBytes, int $allBytes, string $file, int $fileLines): self
+    // For a reader whose own tool record can prove that it read the file holding the rest whole, so an approval can count after that read; the shown bytes are this text's own content.
+    public function restIn(int $allBytes, string $file, int $fileLines): self
     {
-        return clone ($this, ['note' => sprintf(self::REST_NOTE, $shownBytes, $allBytes, $file, $fileLines)]);
+        return clone ($this, ['note' => sprintf(self::REST_NOTE, $this->contentBytes, $allBytes, $file, $fileLines)]);
     }
 
     // For a reader with no tools, which cannot be told to read the rest itself.

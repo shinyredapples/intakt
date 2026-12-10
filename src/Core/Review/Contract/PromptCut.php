@@ -29,7 +29,7 @@ final readonly class PromptCut
         // Counted as the job's Read tool counts them (split at each line feed), so a read with this limit covers the file whole.
         $fileLines = substr_count($this->fencedRestOf($source, $text), "\n") + 1;
 
-        return $this->cuts($text) ? $fenced->restIn(strlen($this->head($text)), strlen($text), $file, $fileLines) : $fenced;
+        return $this->cuts($text) ? $fenced->restIn(strlen($text), $file, $fileLines) : $fenced;
     }
 
     // The file a reader with a file tool gets: in a fence of its own like the part the prompt shows, because it reaches the model as the same untrusted text; empty for a text that is not cut.

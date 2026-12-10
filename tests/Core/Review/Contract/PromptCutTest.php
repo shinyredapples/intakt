@@ -110,7 +110,7 @@ final class PromptCutTest extends TestCase
 
         $fenced = $this->cut()->fencedWithRestIn(UntrustedSource::Diff, $text, '/input/checkout/rest.txt')->rendered();
 
-        // The opening marker, the rest's 5000 lines, the empty line after its last line feed and the closing marker.
+        // 5003, because the empty line after the rest's last line feed counts too, as the CLI counts it.
         self::assertSame(5_003, count(explode("\n", $this->cut()->fencedRestOf(UntrustedSource::Diff, $text))));
         self::assertStringContainsString('read that whole file in one read, without an offset and with a limit of 5003, the number of lines it has,', $fenced);
     }
