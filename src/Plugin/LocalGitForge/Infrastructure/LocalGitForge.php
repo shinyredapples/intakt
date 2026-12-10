@@ -76,10 +76,11 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         $this->fetchIfMissing($id, $head);
         $this->bringBaseCurrent($id, $head);
 
-        // Resolved to a commit once, because a fetch between the diff and the clean-merge check must not change the base they read.
-        $commits = new CommitRange($this->mergeBase($head, $this->baseOf($id)), $head);
+        // Resolved to a commit once and kept with the change, because a fetch between the diff and the clean-merge check must not change the base they read.
+        $tip = $this->baseOf($id);
+        $commits = new CommitRange($this->mergeBase($head, $tip), $head);
 
-        return new Change($id, $commits, $this->diff($commits));
+        return new Change($id, $commits, $this->diff($commits), new CommitId($tip));
     }
 
     // Public, because the boot gate reads a head without a diff and must fetch it as changeAt() does, or a trusted head the clone lacks would crash its boot (#4724).
@@ -148,8 +149,8 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
             return new HeadMove(HeadMoveKind::Rewritten, new Paths());
         }
 
-        // The change's merge base stands for the base as it was read, because a merged base commit is an ancestor of the base tip exactly when it is one of their merge base.
-        $kind = $this->isCleanMergeOfBase($earlier, $head, $change->commits->base->hash) ? HeadMoveKind::CleanMergeOfBase : HeadMoveKind::Commits;
+        // The base's tip as the change's read resolved it, because with several merge bases git picks one that may leave out a merged commit of the base; the merge base only for a change read without its tip.
+        $kind = $this->isCleanMergeOfBase($earlier, $head, ($change->baseTip ?? $change->commits->base)->hash) ? HeadMoveKind::CleanMergeOfBase : HeadMoveKind::Commits;
 
         return new HeadMove($kind, $this->pathsBetween(new CommitRange($earlier, $head)));
     }

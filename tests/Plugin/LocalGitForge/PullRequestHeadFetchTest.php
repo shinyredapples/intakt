@@ -172,17 +172,16 @@ final class PullRequestHeadFetchTest extends TestCase
         $this->removeSnapshot($queued->checkoutRoot);
     }
 
-    public function testARelativeLocalOriginIsFetched(): void
+    public function testARelativeLocalOriginIsNeverFetchedAndItsMissingHeadWaits(): void
     {
+        // Git records an absolute path when it clones a local source, so only a hand-edited config holds a relative one, and Git would resolve it against a directory Intakt does not choose.
         $this->git($this->clone, 'remote', 'set-url', 'origin', '../'.basename($this->remote));
         $head = $this->pushPullRequestHead();
-        $reviews = $this->createMock(ChangeReviews::class);
-        $reviews->expects(self::once())->method('start')->willReturn('round-1');
 
-        $queued = new StartReviewAtHeadHandler($this->review($reviews))($this->startAt($head));
+        $failure = $this->failureOf(fn () => new StartReviewAtHeadHandler($this->review(self::createStub(ChangeReviews::class)))($this->startAt($head)));
 
-        self::assertSame($head, $this->git($this->clone, 'rev-parse', 'refs/intakt/pull/7'));
-        $this->removeSnapshot($queued->checkoutRoot);
+        self::assertInstanceOf(HeadNotFetched::class, $failure->getPrevious());
+        self::assertSame('', $this->git($this->clone, 'for-each-ref', 'refs/intakt/pull'));
     }
 
     public function testATrustedHeadTheFetchCannotBringInIsAWaitAndNoCrashedBoot(): void
@@ -235,6 +234,25 @@ final class PullRequestHeadFetchTest extends TestCase
 
         $fetch->fetchBase($repository, new ChangeId(self::PULL_REQUEST));
 
+        self::assertSame(HeadMoveKind::CleanMergeOfBase, $forge->headMoveSince(new CommitId($earlier), $change)->kind);
+    }
+
+    public function testACleanMergeOfABaseCommitIsReadAsSuchWhenTheBaseAndTheHeadHaveTwoMergeBases(): void
+    {
+        $root = $this->git($this->clone, 'rev-parse', 'HEAD');
+        $tree = $this->git($this->clone, 'rev-parse', 'HEAD^{tree}');
+        // Dated so that git's pick of one merge base leaves out the merged commit, as the reviewer's history did.
+        $merged = $this->commitTree($tree, '2022-01-01T00:00:00Z', $root);
+        $shared = $this->commitTree($tree, '2023-01-01T00:00:00Z', $root);
+        $earlier = $this->commitTree($tree, '2024-01-01T00:00:00Z', $shared);
+        $base = $this->commitTree($tree, '2024-01-01T00:00:00Z', $shared, $merged);
+        $head = $this->commitTree($tree, '2025-01-01T00:00:00Z', $earlier, $merged);
+        $this->git($this->clone, 'update-ref', 'refs/heads/main', $base);
+        $forge = new LocalGitForge(LocalRepository::existingAt($this->clone, 'main'), new NameStatusParser());
+
+        $change = $forge->changeAt(new ChangeId('feature'), new CommitId($head));
+
+        self::assertCount(2, explode("\n", $this->git($this->clone, 'merge-base', '--all', $base, $head)));
         self::assertSame(HeadMoveKind::CleanMergeOfBase, $forge->headMoveSince(new CommitId($earlier), $change)->kind);
     }
 
@@ -321,6 +339,20 @@ final class PullRequestHeadFetchTest extends TestCase
     private function git(string $directory, string ...$arguments): string
     {
         $process = new Process(['git', '-c', 'protocol.file.allow=always', ...$arguments], $directory, ['GIT_DIR' => false, 'GIT_WORK_TREE' => false, 'GIT_INDEX_FILE' => false]);
+        $process->mustRun();
+
+        return trim($process->getOutput());
+    }
+
+    private function commitTree(string $tree, string $date, string ...$parents): string
+    {
+        $arguments = ['-c', 'user.name=Tester', '-c', 'user.email=test@localhost', 'commit-tree', $tree, '-m', $date];
+
+        foreach ($parents as $parent) {
+            array_push($arguments, '-p', $parent);
+        }
+
+        $process = new Process(['git', ...$arguments], $this->clone, ['GIT_AUTHOR_DATE' => $date, 'GIT_COMMITTER_DATE' => $date, 'GIT_DIR' => false, 'GIT_WORK_TREE' => false, 'GIT_INDEX_FILE' => false]);
         $process->mustRun();
 
         return trim($process->getOutput());

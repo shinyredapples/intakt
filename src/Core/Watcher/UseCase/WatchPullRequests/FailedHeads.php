@@ -96,25 +96,16 @@ final readonly class FailedHeads
     private function waitForTheHead(string $project, OpenChange $head, Throwable $missing): void
     {
         $until = $this->clock->now()->modify(sprintf('+%d seconds', self::FIRST_WAIT_SECONDS));
-        // A warning when the fetch itself failed (a remote that refuses or cannot be reached), because such a wait never ends by itself; a head the remote does not hold yet is the ordinary race with the listing. The board shows how long a head has waited.
-        $this->logger->log($this->fetchFailed($missing) ? LogLevel::WARNING : LogLevel::INFO, 'A head waits until the clone can fetch it.', ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash, 'exception' => $missing]);
         // One transaction, and the line only when the row still held the head, because a pull request closed during the fetch must not wait again after its head_forgotten line.
         $this->connection->transactional(function () use ($project, $head, $until): void {
-            if ($this->pending->waitUntil($project, $head, $until)) {
+            if ($this->pending->waitForTheHead($project, $head, $until)) {
                 $this->ledger->headAwaited($project, $head, $until);
             }
         });
-    }
-
-    private function fetchFailed(Throwable $failure): bool
-    {
-        for ($cause = $failure; $cause instanceof Throwable; $cause = $cause->getPrevious()) {
-            if ($cause instanceof HeadNotFetched) {
-                return $cause->getPrevious() instanceof Throwable;
-            }
-        }
-
-        return false;
+        $since = $this->pending->waitingSince($project, $head);
+        // With the exception, because a fetch that keeps failing (a remote without credentials) shows only here; a warning once this head has waited longer than a failing head ever would, counted from its first wait, so a wait that never ends is not lost among info lines.
+        $overdue = null !== $since && $this->clock->now()->getTimestamp() - $since->getTimestamp() > self::LONGEST_WAIT_SECONDS;
+        $this->logger->log($overdue ? LogLevel::WARNING : LogLevel::INFO, 'A head waits until the clone can fetch it.', ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash, 'waitingSince' => $since?->format(DATE_ATOM), 'exception' => $missing]);
     }
 
     // Scrubbed first, because a message may carry bytes of a path or a tool's output that are not UTF-8, and the ledger line must still be written; redacted as a log line is, because the cause is stored and shown on a card.

@@ -81,6 +81,7 @@ final readonly class PendingHeads
         $changed = $this->entities->createQueryBuilder()
             ->update(PendingHead::class, 'p')
             ->set('p.readAgainAt', ':readAgainAt')
+            ->set('p.waitingSince', 'NULL')
             ->where('p.project = :project AND p.change = :change AND p.head = :head')
             ->setParameter('readAgainAt', PendingHead::momentOf($until))
             ->setParameter('project', $project)
@@ -91,6 +92,31 @@ final readonly class PendingHeads
         $this->dropLoaded($this->keyOf($project, $head));
 
         return 1 === $changed;
+    }
+
+    // Like waitUntil(), but the run's start is set at the first wait for this commit and kept on later ones, so a wait that never ends shows since when; false when the row no longer holds the head.
+    public function waitForTheHead(string $project, OpenChange $head, DateTimeImmutable $until): bool
+    {
+        $changed = $this->entities->createQueryBuilder()
+            ->update(PendingHead::class, 'p')
+            ->set('p.readAgainAt', ':readAgainAt')
+            ->set('p.waitingSince', 'COALESCE(p.waitingSince, :now)')
+            ->where('p.project = :project AND p.change = :change AND p.head = :head')
+            ->setParameter('readAgainAt', PendingHead::momentOf($until))
+            ->setParameter('now', PendingHead::momentOf($this->clock->now()))
+            ->setParameter('project', $project)
+            ->setParameter('change', $head->id->value)
+            ->setParameter('head', $head->head->hash)
+            ->getQuery()
+            ->execute();
+        $this->dropLoaded($this->keyOf($project, $head));
+
+        return 1 === $changed;
+    }
+
+    public function waitingSince(string $project, OpenChange $head): ?DateTimeImmutable
+    {
+        return $this->stored($project, $head)?->waitingSinceOf($head);
     }
 
     public function failuresOf(string $project, OpenChange $head): int
@@ -105,6 +131,7 @@ final readonly class PendingHeads
             ->update(PendingHead::class, 'p')
             ->set('p.readAgainAt', ':readAgainAt')
             ->set('p.failures', ':failures')
+            ->set('p.waitingSince', 'NULL')
             ->where('p.project = :project AND p.change = :change AND p.head = :head AND p.updatedAt = :updatedAt')
             ->setParameter('readAgainAt', PendingHead::momentOf($until))
             ->setParameter('failures', $failures)

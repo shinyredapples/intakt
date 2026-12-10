@@ -1385,7 +1385,7 @@ With a `watch` section, Intakt reads its open pull requests every minute (run `p
 
 When the commit is not there yet, Intakt fetches the pull request's head (`refs/pull/<n>/head`, kept as `refs/intakt/pull/<n>`) from that clone's `origin` remote in the same try, so the clone needs no fetch job outside Intakt.
 
-Intakt fetches only from an `origin` that is an `https` address or a local path. An SSH `origin` (such as `git@github.com:...`) is never fetched, so such a clone still needs a fetch job outside Intakt. The fetch does not read your user git configuration, so for a private repository the clone's own configuration must give git its credentials.
+Intakt fetches only from an `origin` that is an `https` address, a `file://` URL or an absolute local path. Any other `origin`, such as SSH (`git@github.com:...`) or a relative path, is never fetched, so such a clone still needs a fetch job outside Intakt. The fetch does not read your user git configuration, so for a private repository the clone's own configuration must give git its credentials.
 
 A head still missing after the fetch (the fetch failed, or the commit is no longer on GitHub) is waiting for its head, not failing: the ledger records `head_pending` with the cause `head_not_fetched` and the next try, `intakt:status` lists it under `guard_decisions` as `waiting_for_head`, it gets no failure card and no failure in a row, and it is tried again a minute later.
 

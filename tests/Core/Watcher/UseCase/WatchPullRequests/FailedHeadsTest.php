@@ -51,6 +51,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\AbstractLogger;
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use Stringable;
 use Symfony\Component\Clock\MockClock;
@@ -157,29 +158,51 @@ final class FailedHeadsTest extends KernelTestCase
         self::assertSame([], $this->pending->dueFor('alpha'));
     }
 
-    public function testAHeadWhoseFetchFailedIsLoggedAsAWarningAndOneTheRemoteLacksAsInfoBothCountingNoFailure(): void
+    public function testAHeadWaitingForItsHeadLongerThanHalfAnHourSinceItsFirstWaitIsLoggedAsAWarningAndStillCountsNoFailure(): void
     {
-        $fresh = RecordedForge::change('7', 'a', '2026-11-04T09:45:00Z');
-        // Listed an hour ago, so a warning by the listing's age would show here as well.
-        $overdue = RecordedForge::change('8', 'b', '2026-11-04T09:00:00Z');
-        $this->pending->enqueue('alpha', [$fresh, $overdue]);
+        // Listed an hour ago, so a warning counted from the listing would already show at the first wait.
+        $head = RecordedForge::change('8', 'b', '2026-11-04T09:00:00Z');
+        $this->pending->enqueue('alpha', [$head]);
         $logger = new class extends AbstractLogger {
             /** @var list<mixed> */
             public array $levels = [];
 
+            /** @var list<mixed> */
+            public array $since = [];
+
             public function log(mixed $level, string|Stringable $message, array $context = []): void
             {
                 $this->levels[] = $level;
+                $this->since[] = $context['waitingSince'] ?? null;
             }
         };
         $failedHeads = $this->failedHeadsWith(new DashboardLedger(), self::createStub(InstallWideFailures::class), $logger);
+        $firstWait = $this->clock->now()->format(DATE_ATOM);
 
-        $failedHeads->backOff('alpha', $overdue, new ForgeReadFailed('missing', 0, new HeadNotFetched($overdue->head)));
-        $failedHeads->backOff('alpha', $fresh, new ForgeReadFailed('missing', 0, new HeadNotFetched($fresh->head, new RuntimeException('could not read from remote'))));
+        $failedHeads->backOff('alpha', $head, new ForgeReadFailed('missing', 0, new HeadNotFetched($head->head)));
+        $this->clock->sleep(1800);
+        $failedHeads->backOff('alpha', $head, new ForgeReadFailed('missing', 0, new HeadNotFetched($head->head)));
+        $this->clock->sleep(60);
+        $failedHeads->backOff('alpha', $head, new ForgeReadFailed('missing', 0, new HeadNotFetched($head->head)));
 
-        self::assertSame([LogLevel::INFO, LogLevel::WARNING], $logger->levels);
-        self::assertSame(0, $this->pending->failuresOf('alpha', $fresh));
-        self::assertSame(0, $this->pending->failuresOf('alpha', $overdue));
+        self::assertSame([LogLevel::INFO, LogLevel::INFO, LogLevel::WARNING], $logger->levels);
+        self::assertSame([$firstWait, $firstWait, $firstWait], $logger->since);
+        self::assertSame(0, $this->pending->failuresOf('alpha', $head));
+    }
+
+    public function testANewListingOfTheHeadStartsItsWaitAnew(): void
+    {
+        $head = RecordedForge::change('8', 'b', '2026-11-04T09:00:00Z');
+        $this->pending->enqueue('alpha', [$head]);
+        $failedHeads = $this->failedHeadsWith(new DashboardLedger(), self::createStub(InstallWideFailures::class), new NullLogger());
+        $failedHeads->backOff('alpha', $head, new ForgeReadFailed('missing', 0, new HeadNotFetched($head->head)));
+        $this->clock->sleep(3600);
+        $moved = RecordedForge::change('8', 'c', '2026-11-04T10:30:00Z');
+
+        $this->pending->enqueue('alpha', [$moved]);
+        $failedHeads->backOff('alpha', $moved, new ForgeReadFailed('missing', 0, new HeadNotFetched($moved->head)));
+
+        self::assertEquals($this->clock->now(), $this->pending->waitingSince('alpha', $moved));
     }
 
     public function testAHeadStillQueuedWhenItsStepFailsGetsARetryCard(): void
