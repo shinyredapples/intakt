@@ -122,11 +122,11 @@ final class GatesCacheWorkflowTest extends TestCase
     }
 
     /**
-     * @return array{timeout-minutes?: int, steps: list<array<string, mixed>>}
+     * @return array{timeout-minutes?: int, steps: list<array{name?: string, id?: string, timeout-minutes?: string}>}
      */
     private function checkJob(): array
     {
-        /** @var array{jobs: array{check: array{timeout-minutes?: int, steps: list<array<string, mixed>>}}} $workflow */
+        /** @var array{jobs: array{check: array{timeout-minutes?: int, steps: list<array{name?: string, id?: string, timeout-minutes?: string}>}}} $workflow */
         $workflow = Yaml::parseFile(self::WORKFLOW);
 
         return $workflow['jobs']['check'];
