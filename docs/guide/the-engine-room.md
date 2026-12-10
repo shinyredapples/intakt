@@ -66,7 +66,7 @@ Planned: within one priority and milestone, a task that more other tasks wait on
 
 **The review cap** (partly built: the build lane leaves a slot free while it is full; new work joins the review line, not yet the cap) stops the Developers from running too far ahead: when a few pieces of finished work with passing checks wait for a reviewer (2 by default), the Developers pause. Waiting work goes stale (main moves on), so building more only creates waste.
 
-An `urgent` task still starts while it is full, one at a time.
+An `urgent` task still starts while it is full, one at a time. Work whose pull request is closed or merged leaves the review line the next time Intakt lists the pull requests, so it never keeps the cap full.
 
 Only work waiting for a reviewer, or being read by one, counts (work being read is not counted yet). Work waiting for its checks, with failed checks, waiting to be merged, waiting for *you* or on hold doesn't count, because no reviewer can move it.
 
@@ -281,6 +281,6 @@ While a slot drains, the dashboard says "draining" on that slot; it usually take
 | **Hold** | a pause with a reason, which lifts by itself when the reason is gone |
 | **Hand-over** | the task goes to the Maintainer, which decides what happens next; the second time, it splits the task or, when it cannot, passes it to you (planned) |
 | **Owner cap** | at most a few things wait for you at once, so you're never flooded; more work of that kind waits its turn |
-| **Review cap** (partly built) | at most a few pieces of finished work wait for a reviewer (or are being reviewed) before the Developers pause; work waiting for its checks or to be merged doesn't count |
+| **Review cap** (partly built) | at most a few pieces of finished work wait for a reviewer (or are being reviewed) before the Developers pause; work waiting for its checks or to be merged, or whose pull request closed, doesn't count |
 | **In-flight limit** | at most this many open pull requests per project, whatever they wait for, before new tasks of the project wait; the number of build slots by default, 0 for no limit |
 | **Parked** | a job that is waiting for something outside (CI, you) and has given its bench back |
