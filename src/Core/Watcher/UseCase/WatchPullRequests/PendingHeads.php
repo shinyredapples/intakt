@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query;
@@ -70,9 +71,19 @@ final readonly class PendingHeads
         return true === $pending?->isDueAt($this->clock->now()) ? $pending->openChange() : null;
     }
 
-    public function keep(string $project, HeadDecision $decision): void
+    // One transaction, and the line only when the row still held the head, because the update takes the row's write lock: a listing that closes the pull request meanwhile waits for it, so its head_forgotten line always comes after this one.
+    /**
+     * @param Closure(): void $record
+     */
+    public function keepAndRecord(string $project, HeadDecision $decision, Closure $record): void
     {
-        $this->waitUntil($project, $decision->change, $decision->readAgainAt ?? throw new LogicException('Only a pending head is kept.'));
+        $until = $decision->readAgainAt ?? throw new LogicException('Only a head read again is kept.');
+
+        $this->entities->getConnection()->transactional(function () use ($project, $decision, $until, $record): void {
+            if ($this->waitUntil($project, $decision->change, $until)) {
+                $record();
+            }
+        });
     }
 
     // Only while the row still holds this head, in one statement, because a newer head the listing queued meanwhile is due now and must not wait for this one's time; the failures stay, because a wait is no failure; true only when the row changed, because a wait for a head a listing closed meanwhile must write no line.
