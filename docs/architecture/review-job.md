@@ -105,13 +105,13 @@ As in the app's own process, a line of the answer that is no event is skipped, a
 
 ## The rest of a cut diff
 
-A diff over `PromptCut::CEILING_BYTES` (100000 bytes) is cut in the prompt as in the app's own process. For a `claude_code` job, `ReviewerInJob` takes the bytes after the cut point (`PromptCut::rest()`, the same `mb_strcut` point, so the prompt's part and the file's fenced part together are the whole diff). It fences them as untrusted diff text like the prompt's part (`ReviewerPrompt::diffLeftOutOf()`, `Fence::wrap()` with `UntrustedSource::Diff`), so the file holds the fence's markers and the rest between them.
+A diff over `PromptCut::CEILING_BYTES` (100000 bytes) is cut in the prompt as in the app's own process. For a `claude_code` job, `ReviewerInJob` takes the bytes after the cut point (`PromptCut::rest()`, the same `mb_strcut` point, so the prompt's part and the file's fenced part together are the whole diff). It fences them as untrusted diff text like the prompt's part (`ReviewerPrompt::diffLeftOutOf()`, `PromptCut::fencedRestOf()` with `UntrustedSource::Diff`), so the file holds the fence's markers and the rest between them.
 
 It writes that text at the top of the clone (`HeadClones::addBesideTheHead()`) as `intakt-rest-of-diff-<first 16 hex digits of the diff's SHA-256>.txt`, and passes the name as `ReviewJobRequest::$restOfDiff`. The file is opened with `fopen` mode `x` and a link is refused first, so no entry of the head is replaced or followed.
 
 When the head already holds that path (a file, a folder or a link), the same name with 16 random hex digits before `.txt` (`intakt-rest-of-diff-<diff digits>-<random digits>.txt`) is tried, up to three times; then `addBesideTheHead()` throws an `IOException`, which ends the review before the job starts, after the clone is removed.
 
-The prompt's note after the diff's fence names the file at `/input/checkout/<name>` and asks for one read of the whole file, without an offset and with a limit of the file's number of lines, because the CLI's `Read` without a limit shows only the first 2000 lines (`ReviewerPrompt::messagesInJobFor()`, `PromptCut::fencedWithRestIn()`, `FencedText::restIn()`). The count is taken from the same bytes the job gets (`PromptCut::fencedRestOf()`, one more than the line feeds, as the CLI counts `totalLines`).
+The prompt's note after the diff's fence names the file at `/input/checkout/<name>` and asks for one read of the whole file, without an offset and with a limit of the file's number of lines, because the CLI's `Read` without a limit shows only the first 2000 lines (`ReviewerPrompt::messagesInJobFor()`, `PromptCut::fencedWithRestIn()`, `FencedText::restIn()`). The count is taken from the same fenced bytes the job gets: one more than their line feeds, as the CLI counts `totalLines`.
 
 Because the CLI shows each line of a `Read` result after its line number and a tab or `→`, the note also says that this prefix is no part of the line: the fence opens at line 1 and closes at the last line, each matched after the prefix (`FencedText::NUMBERED_FENCE`).
 
