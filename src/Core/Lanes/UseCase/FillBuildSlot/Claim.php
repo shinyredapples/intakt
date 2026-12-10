@@ -15,4 +15,10 @@ enum Claim: string
     case CapOpened = 'cap_opened';
     case CapClosed = 'cap_closed';
     case OnHold = 'on_hold';
+
+    // A start on expiring room holds the slot like any other take, so its build starts too.
+    public function isTaken(): bool
+    {
+        return self::Taken === $this || self::TakenOnExpiringRoom === $this;
+    }
 }

@@ -27,4 +27,4 @@ A step that fails throws `BuildCloneNotMade` with git's message (or, for a sourc
 
 The [build job](build-job.md) (`intakt:build:run`) takes a build clone made here as its input. Two callers make one. The console command: the person who runs it says whether the task's author has write access (`--trusted-author`), and the comment for an ignored source line is printed, not posted on the issue.
 
-And [`intakt:build:task`](build-task.md), whose `GitBuildCheckout` calls the use case with the branch and, for a rework, its head, so its clone never has a source. The rest of the build lane (plan task T56) and the work intake (plan task T47) are not built yet.
+And [`intakt:build:task`](build-task.md), whose `GitBuildCheckout` calls the use case with the branch and, for a rework, its head, so its clone never has a source. The build lane makes one through it too, once a slot's claim committed ([Started by the build lane](build-task.md#started-by-the-build-lane)).
