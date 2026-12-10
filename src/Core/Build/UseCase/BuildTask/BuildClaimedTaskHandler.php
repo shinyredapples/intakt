@@ -82,7 +82,7 @@ final readonly class BuildClaimedTaskHandler
         return 'build-claimed-task-'.hash('sha256', strlen($claimed->project).':'.$claimed->project.':'.$claimed->issue);
     }
 
-    // A claim whose build already ran, one released while its message waited, or one of a task the work source no longer lists builds nothing: a second run of the same claim would build the task twice, the slot may hold another claim by now, and a task that lost its label is not to be built. The update time of the issue revision the check vouched for, which alone may be built. Impure, because it is asked again under the lock, when any of the three may have changed.
+    // A claim already built, released, or of a task no longer eligible builds nothing. Returns the vouched revision's update time; impure, because it is asked again under the lock.
     /**
      * @phpstan-impure
      */
@@ -128,13 +128,13 @@ final readonly class BuildClaimedTaskHandler
         );
     }
 
-    // A fresh folder for every build, because the clone step refuses a folder that exists, and a worker that died during an earlier build of the same task may have left its folder behind.
+    // A fresh folder per build, because the clone step refuses an existing one, which a dead worker may have left.
     private function cloneFolderFor(BuildClaimedTask $claimed): string
     {
         return sprintf('%s/slot-%d-issue-%d-%s', $this->clones, $claimed->slot, $claimed->issue, bin2hex(random_bytes(6)));
     }
 
-    // Marked when the build returned, or stopped or failed after it recorded a step, because the queue never retries a build: a run that stopped stays stopped until the lane claims the task again. A failure before the first step (a transient read in admission, an issue changed since the claim check, a refused first append) leaves no mark and goes back to the queue, which retries it. A refused push stays a stop for good, because a retry is refused the same way.
+    // Marked when the build returned, or failed after a step, because the queue never retries a build. A failure before the first step leaves no mark and is retried; a refused push stops for good.
     private function run(BuildClaimedTask $claimed, BuildTaskRequest $request, ?string $newestBefore): void
     {
         try {
@@ -162,7 +162,7 @@ final readonly class BuildClaimedTaskHandler
         $this->markFinished($claimed, $request, null);
     }
 
-    // A mark that cannot be written fails for good with the reason, so the message goes to the failed queue and is not retried: a retry would build the task again. The clone is removed only after the mark, so a worker that dies or throws in the removal leaves a finished build marked.
+    // An unwritten mark fails for good, because a retry would build again. The clone goes after the mark, so a worker dying in the removal leaves the build marked.
     private function markFinished(BuildClaimedTask $claimed, BuildTaskRequest $request, ?Throwable $stop): void
     {
         try {
@@ -190,7 +190,7 @@ final readonly class BuildClaimedTaskHandler
         }
     }
 
-    // The clone is the build's scratch copy: the pushed branch and the ledger keep what the build made, so nothing reads the folder after the run. A folder that cannot be removed is only logged, because its name is random and nothing reads it again.
+    // The pushed branch and the ledger keep what the build made; a folder that cannot be removed is only logged, because its name is random.
     private function removeClone(BuildTaskRequest $request): void
     {
         try {
