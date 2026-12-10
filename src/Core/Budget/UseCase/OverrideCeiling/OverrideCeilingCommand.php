@@ -45,9 +45,10 @@ final readonly class OverrideCeilingCommand
             return Command::FAILURE;
         }
 
-        $relieving = $this->guard->relievedBy($override);
-        if ($relieving) {
-            $this->overrides->recordEndingBudgetBackOff($override);
+        $heldUpTo = $this->overrides->latestHoldPosition();
+        $ended = 0;
+        if ($this->guard->relievedBy($override)) {
+            $ended = $this->overrides->recordEndingBudgetBackOff($override, $heldUpTo);
         } else {
             $this->overrides->record($override);
         }
@@ -59,7 +60,7 @@ final readonly class OverrideCeilingCommand
             $input->account,
             $override->until->format('Y-m-d H:i:s'),
         ));
-        if ($relieving) {
+        if ($ended > 0) {
             $io->note('The override lifts the account from its ceiling, so a budget back-off in effect ended with it. A crash back-off keeps its own expiry.');
         }
 

@@ -96,7 +96,7 @@ For a merge, a clean update from main that leaves the change identical keeps you
 ## Pausing and priorities across projects
 
 - **Pause** (`intakt:pause`) and **drain** (`intakt:drain`) keep free slots empty; a pause holds reviews, a drain merges. `intakt:resume` and `intakt:undrain` end each. [Dashboard](a-tour-of-the-dashboard.md#pausing) pausing is planned.
-- The **override** (`intakt:budget:override`) ends budget waits, not crash back-offs.
+- The **override** (`intakt:budget:override`) ends a budget wait only if it frees the account, never crash back-offs.
 - A drain held over two hours is a card on [Waiting on you](a-tour-of-the-dashboard.md#waiting-on-you).
 - **Shares:** a share only decides which project gets a free build slot, counted in builds started this week. Reviews and pausing open pull requests are not affected yet. The rest is planned ([several projects](several-projects.md)).
 

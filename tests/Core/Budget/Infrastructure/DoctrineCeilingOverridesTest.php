@@ -11,10 +11,12 @@ use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Domain\ActiveCeilingOverrides;
 use Intakt\Core\Budget\Domain\CeilingOverrideAccountTooLong;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
+use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Intakt\Core\Budget\Infrastructure\DoctrineCeilingOverrides;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
@@ -27,6 +29,7 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(DoctrineCeilingOverrides::class)]
 #[CoversClass(CeilingOverrideRecord::class)]
 #[CoversClass(CeilingOverrideAccountTooLong::class)]
+#[CoversClass(SharedHoldRecord::class)]
 #[UsesClass(ActiveCeilingOverrides::class)]
 #[UsesClass(Account::class)]
 #[UsesClass(UsageWindow::class)]
@@ -174,6 +177,26 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
         self::assertSame(['five-hour' => 95.0, 'weekly' => 88.0], $active);
         self::assertSame(1, $interleaving->statements);
         self::assertSame(['five-hour' => 50.0, 'weekly' => 50.0], $this->activeFor($this->claude('main'), self::NOW));
+    }
+
+    // A worker places a budget back-off after the owner's command decided the override frees the account and before the release; that hold is a newer decision and must stay.
+    public function testABudgetBackOffPlacedBetweenTheDecisionAndTheReleaseIsNotEnded(): void
+    {
+        $decided = new SharedHoldRecord(SharedHold::BudgetBackOff, $this->at('+1 hour'), $this->at('-1 hour'));
+        $this->entities->persist($decided);
+        $this->entities->flush();
+        $upTo = $this->overrides->latestHoldPosition();
+
+        $later = new SharedHoldRecord(SharedHold::BudgetBackOff, $this->at('+2 hours'), $this->at(self::NOW));
+        $this->entities->persist($later);
+        $this->entities->flush();
+
+        $ended = $this->overrides->recordEndingBudgetBackOff($this->main(UsageWindow::FiveHour, 95.0, [self::NOW, self::FOR_A_DAY]), $upTo);
+
+        self::assertSame(1, $ended);
+        $this->entities->clear();
+        $untils = array_map(static fn (SharedHoldRecord $hold): int => $hold->until->getTimestamp(), $this->entities->getRepository(SharedHoldRecord::class)->findBy([], ['position' => 'ASC']));
+        self::assertSame([$this->at(self::NOW)->getTimestamp(), $this->at('+2 hours')->getTimestamp()], $untils);
     }
 
     protected function setUp(): void
