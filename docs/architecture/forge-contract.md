@@ -235,8 +235,9 @@ There is no grace period. For a same-origin cancel-in-progress the replacing run
 
 - a fork run pair created in the same second with no pull request on the runs, which no tie orders;
 - a concurrency group shared across origins or workflows, because only a newer run of the same origin replaces;
-- a "Re-run jobs" of the cancelled run after a watcher tick, because it keeps the run id (a new push gives a new head);
-- the review lane's look at a queued head (`LookAtQueuedHead`), which reads no listing again, so a push cancelling a queued head's run can send that head back before the watcher's next listing replaces it.
+- a "Re-run jobs" of the cancelled run after a watcher tick, because it keeps the run id (a new push gives a new head).
+
+A push after a head was listed or queued cancels its run out of the CI read's sight, so the watcher (`AdmitHeads`) and the review lane's look at a queued head (`LookAtQueuedHead`) both list the pull requests again after the CI read, and a cancelled head counts only while that listing still names it ([Lanes](lanes.md)).
 
 `Core/Watcher/Domain/AdmissionDecision::admissionOf()` maps that state to one `HeadAdmission`: `Red` for a failed run (so red CI is never reviewed), `CiCancelled` for a cancelled one (red CI that the ledger names as cancelled, because a job that hit its time limit or a cancel nobody reran is not a failed test), `Pending` for no run or a queued or unfinished one, `Green` for a succeeded one.
 
