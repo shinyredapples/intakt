@@ -459,6 +459,16 @@ final class CiLogExcerptTest extends TestCase
         self::assertSame('Expected 2, got 1', $excerpt?->lines[0] ?? null);
     }
 
+    public function testAColourCodeEndingInATildeLeavesTheErrorMarkerAfterIt(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            '10:00:05.0000000Z Running',
+            "10:00:05.1000000Z \e[201~##[error]boom",
+        ]);
+
+        self::assertSame(["\e[201~##[error]boom"], $excerpt?->lines);
+    }
+
     public function testALongStepWithoutAFailureLineIsReadWithinBoundedMemory(): void
     {
         $log = (static function (): iterable {

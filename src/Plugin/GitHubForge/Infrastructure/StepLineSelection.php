@@ -20,8 +20,8 @@ final class StepLineSelection
     private const string ERROR_MARKER = '##[error]';
     private const string COMMAND_ECHO = '##[group]Run ';
     private const string GROUP_END = '##[endgroup]';
-    // Taken out before a line is classified, because a colour code hides a word or a marker; it stops at the next `ESC` to scan in linear time.
-    private const string ANSI_ESCAPE = '/\e\[[^A-Za-z\e]*[A-Za-z]/';
+    // Taken out before a line is classified, because a colour code hides a word or a marker; ECMA-48 byte ranges end it at its own final byte (`~` too) and never span an `ESC`, so the scan stays linear.
+    private const string ANSI_ESCAPE = '/\e\[[\x30-\x3F]*+[\x20-\x2F]*+[\x40-\x7E]/';
 
     /** @var list<string> */
     private array $last = [];
