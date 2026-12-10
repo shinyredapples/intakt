@@ -32,7 +32,7 @@ final class TeamPageTest extends TestCase
     // docs/plan.md numbers two sections T102 and T103: the M7 ones are the build-path self-check and the canary, so a role's milestone is read from where the plan names it, never from a task number.
     public function testEachStatusMatchesWhereThePlanNamesTheRole(): void
     {
-        $sections = $this->planSections();
+        $sections = $this->planSectionsByHeading();
         $planned = static fn (string $role): bool => [] !== array_filter(array_keys($sections), static fn (string $heading): bool => str_starts_with($heading, $role.' (#'));
 
         foreach ($this->page('team.html')->querySelectorAll('ol.team > li.member') as $member) {
@@ -102,9 +102,8 @@ final class TeamPageTest extends TestCase
         }
     }
 
-    // The body of each `## ` section of docs/plan.md, by its heading.
     /** @return array<string, string> */
-    private function planSections(): array
+    private function planSectionsByHeading(): array
     {
         $sections = [];
         $parts = preg_split('/^## /m', (string) file_get_contents(__DIR__.'/../../docs/plan.md'));
