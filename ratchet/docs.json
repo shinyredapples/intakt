@@ -2,8 +2,7 @@
   "cleanup": "#4053",
   "paragraphs": {
     "README.md": {
-      "14b2a816f801eb36": 98,
-      "9645701a79ecf1c1": 81
+      "14b2a816f801eb36": 98
     },
     "docs/architecture/ai-providers.md": {
       "04adec915e7b1f98": 1438,
@@ -1339,8 +1338,7 @@
     "docs/guide/containers-and-services.md": {
       "3205ec80580f3a4d": 107,
       "382879aa8e70feca": 113,
-      "4f99ed009080f06e": 98,
-      "e4990b0018fdd2f6": 94
+      "4f99ed009080f06e": 98
     },
     "docs/guide/demo-walkthrough.md": {
       "0b2e38a15d59f619": 205,
