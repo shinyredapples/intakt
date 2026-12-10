@@ -43,6 +43,10 @@ final class CiLogExcerptTest extends TestCase
         yield 'a start with an offset of minute 60' => [['steps' => [self::step(1, 'failure', '10:00:04+05:60', '10:00:07Z')]]];
         yield 'a step before with a completion offset of 24 hours' => [['steps' => [self::step(1, 'success', '10:00:02Z', '10:00:03+24:00'), self::step(2, 'failure', '10:00:04Z', '10:00:07Z')]]];
         yield 'a step before with a completion offset of minute 60' => [['steps' => [self::step(1, 'success', '10:00:02Z', '10:00:03+05:60'), self::step(2, 'failure', '10:00:04Z', '10:00:07Z')]]];
+        yield 'a start ending in a line feed after Z' => [['steps' => [self::step(1, 'failure', "10:00:04Z\n", '10:00:07Z')]]];
+        yield 'a start ending in a line feed after an offset' => [['steps' => [self::step(1, 'failure', "10:00:04+00:00\n", '10:00:07Z')]]];
+        yield 'a step before with a completion ending in a line feed after Z' => [['steps' => [self::step(1, 'success', '10:00:02Z', "10:00:03Z\n"), self::step(2, 'failure', '10:00:04Z', '10:00:07Z')]]];
+        yield 'a step before with a completion ending in a line feed after an offset' => [['steps' => [self::step(1, 'success', '10:00:02Z', "10:00:03+00:00\n"), self::step(2, 'failure', '10:00:04Z', '10:00:07Z')]]];
         yield 'a fraction of ten digits' => [['steps' => [self::step(1, 'failure', '10:00:04Z', '10:00:07.1234567891Z')]]];
         yield 'a completion before its start' => [['steps' => [self::step(1, 'failure', '10:00:07.750Z', '10:00:07.500Z')]]];
         yield 'a whole-second completion before the second of its start' => [['steps' => [self::step(1, 'failure', '10:00:07.250Z', '10:00:06Z')]]];
