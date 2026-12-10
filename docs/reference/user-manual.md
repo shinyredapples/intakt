@@ -1691,7 +1691,9 @@ A review job will run a reviewer's command-line tool, which your own Dockerfile 
 
 The review image's steps end by removing file capabilities from every program on its `PATH`. A job runs without capabilities, and a program that carries one, such as FrankenPHP's `frankenphp`, could not start there. The build fails if a program keeps one.
 
-If the boot gate says main does not boot and its log shows `exec: /usr/local/bin/frankenphp: Operation not permitted` (or another program), the review image predates that step: build it again with the same `--kind=review` command. If that build stops with `file capabilities left on: <files>` or `getcap failed on <file>`, the image's `setcap` or `getcap` did not work on that file: fix it in your Dockerfile and build again.
+If the boot gate says main does not boot and its log shows `exec: /usr/local/bin/frankenphp: Operation not permitted` (or another program), there are two causes. Either the review image was built before that step, or a program on its `PATH` carries a file capability the build did not remove. Build it again with the same `--kind=review` command.
+
+If that build stops with `file capabilities left on: <files>`, `setcap failed on <file>` or `getcap failed on <file>`, the image's `setcap` or `getcap` did not work on that file: fix it in your Dockerfile and build again.
 
 Give each project the image its review jobs run in, in `config/intakt.yaml` (or the file `INTAKT_CONFIG` names), and run `php bin/console cache:clear`:
 
