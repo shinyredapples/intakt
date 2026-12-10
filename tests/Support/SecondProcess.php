@@ -51,7 +51,7 @@ final class SecondProcess
 
         while (!is_file($this->folder.'/'.$name)) {
             if (hrtime(true) > $deadline) {
-                // Only the parent stops the child; the child itself hands this failure to the parent as its outcome.
+                // Only the parent stops the child, because the child hands this failure to the parent as its outcome.
                 if ($this->id !== posix_getpid()) {
                     $this->stop();
                 }
@@ -73,8 +73,7 @@ final class SecondProcess
         }
     }
 
-    // A failure comes as its class and message, because an exception object cannot cross from the forked process.
-    // Bounded like a mark, so a child that stalls after its last mark fails the test instead of hanging the run; the child is killed and its folder removed either way.
+    // A failure comes as its class and message, because an exception object cannot cross from the forked process; the wait is bounded, because a child that stalls after its last mark would hang the run.
     public function outcome(): string
     {
         $this->waitForItsEndAtMost(self::LONGEST_WAIT);
