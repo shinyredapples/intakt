@@ -202,6 +202,13 @@ final class EntrypointProcessesTest extends TestCase
         new Filesystem()->touch($this->directory.'/release-sweep');
         $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1]);
 
+        // Waited for because a stand-in shows in the process list a moment before it notes its start.
+        $deadline = hrtime(true) + self::SECONDS_TO_WAIT * 1_000_000_000;
+
+        while (hrtime(true) < $deadline && 4 > count($this->linesOf('consumer-starts'))) {
+            usleep(10_000);
+        }
+
         self::assertSame(['started', 'ended'], $this->linesOf('sweep'));
         self::assertSame(['after', 'after', 'after', 'after'], $this->linesOf('consumer-starts'));
     }
@@ -340,7 +347,31 @@ final class EntrypointProcessesTest extends TestCase
         $loop = "while :; do sleep 1; done\n";
 
         // The sweep notes its start and end, waits while HOLD_SWEEP is set until the test releases it, and fails with SWEEP_FAILURE; each consumer notes whether the sweep had ended when it started, so a consumer started beside the held sweep shows.
-        $filesystem->dumpFile($programs.'/php', "#!/bin/bash\nfolder=\$".self::STAND_IN_FOLDER."\ncase \"\$*\" in '-r '*) printf 'APP_ENV=test\\nAPP_CACHE_DIR=%s\\nAPP_BUILD_DIR=\\nINTAKT_CONTAINER_ENGINE=%s\\n' \"\$APP_CACHE_DIR\" \"\${INTAKT_CONTAINER_ENGINE:-}\"; exit 0;; *migrate*|*cache:warmup*) exit 0;; *intakt:job:sweep*) echo started >> \"\$folder/sweep\"; [[ -z \${HOLD_SWEEP:-} ]] || for _ in {1..600}; do [[ -e \$folder/release-sweep ]] && break; sleep 0.1; done; [[ -z \${SWEEP_FAILURE:-} ]] || { echo \"\$SWEEP_FAILURE\" >&2; exit 1; }; echo ended >> \"\$folder/sweep\"; exit 0;; *messenger:consume*) if [[ -e \$folder/sweep ]] && grep -q ended \"\$folder/sweep\"; then echo after >> \"\$folder/consumer-starts\"; else echo before >> \"\$folder/consumer-starts\"; fi;; esac\n".$loop);
+        $script = implode("\n", [
+            '#!/bin/bash',
+            'folder=$'.self::STAND_IN_FOLDER,
+            'case "$*" in',
+            "'-r '*)",
+            "    printf 'APP_ENV=test\\nAPP_CACHE_DIR=%s\\nAPP_BUILD_DIR=\\nINTAKT_CONTAINER_ENGINE=%s\\n' \"\$APP_CACHE_DIR\" \"\${INTAKT_CONTAINER_ENGINE:-}\"",
+            '    exit 0;;',
+            '*migrate*|*cache:warmup*)',
+            '    exit 0;;',
+            '*intakt:job:sweep*)',
+            '    echo started >> "$folder/sweep"',
+            '    [[ -z ${HOLD_SWEEP:-} ]] || for _ in {1..600}; do [[ -e $folder/release-sweep ]] && break; sleep 0.1; done',
+            '    [[ -z ${SWEEP_FAILURE:-} ]] || { echo "$SWEEP_FAILURE" >&2; exit 1; }',
+            '    echo ended >> "$folder/sweep"',
+            '    exit 0;;',
+            '*messenger:consume*)',
+            '    if [[ -e $folder/sweep ]] && grep -q ended "$folder/sweep"; then',
+            '        echo after >> "$folder/consumer-starts"',
+            '    else',
+            '        echo before >> "$folder/consumer-starts"',
+            '    fi;;',
+            'esac',
+            '',
+        ]);
+        $filesystem->dumpFile($programs.'/php', $script.$loop);
         $filesystem->dumpFile($programs.'/frankenphp', "#!/bin/bash\ncase \"\$*\" in *validate*) exit 0;; esac\n".$loop);
         // The entrypoint's one second poll runs a tenth as long, so a restart takes tenths of a second; the 0.1 second steps of its stop and every other sleep keep their length, so the grace period stays 8 seconds.
         $filesystem->dumpFile($programs.'/sleep', "#!/bin/bash\n[[ \"\$*\" == 1 ]] && set -- 0.1\nexec \"\$(PATH=\${PATH#*:} command -v sleep)\" \"\$@\"\n");
