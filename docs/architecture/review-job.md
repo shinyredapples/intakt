@@ -78,11 +78,13 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 
      A successful `Read` may show only part of a file (an `offset` or `limit`, or a page the CLI cut at its token cap), so `completelyReadFiles` (`ClaudeCodeJobEvents::completelyReadFiles()`, #4795) holds only the `readFiles` calls whose result proves a whole, uncut read.
 
-     `ClaudeCodeJobEvents` decodes each `tool_result` of the user events once, with its id, its error flag and its event's `tool_use_result`, and both lists read that one decoding.
+     `ClaudeCodeJobEvents` decodes each `tool_result` of the user events once, with its id, its error flag, its event's `tool_use_result` and its text as the model got it (the `content` string, or its `text` blocks joined), and both lists read that one decoding.
 
      That proof (`ClaudeCodeWholeFileResults`) is the CLI's own `tool_use_result` on the user event that holds the call's `tool_result`, in the shape of the pinned Claude Code: `type` `text` and a `file` whose `filePath` is the call's path, whose `content` is text, whose `startLine` is 1, whose `numLines` is an integer equal to `totalLines`, and whose `truncatedByTokenCap` is missing or `false`.
 
-     The event must hold that one `tool_result` alone, and the call must get exactly one `tool_result` in the stream. A missing, failed or doubled result, a result of another file, a value of another type and several partial reads that add up to the whole file prove nothing. Only the rest of a cut diff needs these paths ([below](#the-rest-of-a-cut-diff)). `ReviewJobAnswerTest` covers each case.
+     That description is only metadata beside what the model got, so the `tool_result`'s own text must show the same lines: numbered from 1 (spaces, the number, then a tab or `→`), read up to the first line that is not the next number, and equal to `content` but for trailing line ends. A line the CLI shortened, a skipped number, unnumbered text, an image block or no text proves nothing.
+
+     The event must hold that one `tool_result` alone, and the call must get exactly one `tool_result` in the stream. A missing, failed or doubled result, a result of another file, a value of another type and several partial reads that add up to the whole file prove nothing. `completelyReadFiles` maps each such path to the text the model got. Only the rest of a cut diff needs it ([below](#the-rest-of-a-cut-diff)). `ReviewJobAnswerTest` covers each case.
 
      `usage` is that of `claude_code`'s final `result` (without one, or with one that counts nothing, the last valid `message.usage` of each message id in the `assistant` events, because a CLI killed by its time or memory limit writes no `result`) or of each `codex` `turn.completed`, read by the bridges' own extractors.
 
@@ -103,11 +105,13 @@ As in the app's own process, a line of the answer that is no event is skipped, a
 
 ## The rest of a cut diff
 
-A diff over `PromptCut::CEILING_BYTES` (100000 bytes) is cut in the prompt as in the app's own process. For a `claude_code` job, `ReviewerInJob` writes the bytes after the cut point (`PromptCut::rest()`, the same `mb_strcut` point, so the prompt's part and the file together are the whole diff) to `intakt-rest-of-diff-<first 16 hex digits of the diff's SHA-256>.txt` at the top of the clone (`HeadClones::addBesideTheHead()`), and passes that name as `ReviewJobRequest::$restOfDiff`.
+A diff over `PromptCut::CEILING_BYTES` (100000 bytes) is cut in the prompt as in the app's own process. For a `claude_code` job, `ReviewerInJob` takes the bytes after the cut point (`PromptCut::rest()`, the same `mb_strcut` point, so the prompt's part and the file's fenced part together are the whole diff). It fences them as untrusted diff text like the prompt's part (`ReviewerPrompt::diffLeftOutOf()`, `Fence::wrap()` with `UntrustedSource::Diff`), so the file holds the fence's markers and the rest between them.
+
+It writes that text at the top of the clone (`HeadClones::addBesideTheHead()`) as `intakt-rest-of-diff-<first 16 hex digits of the diff's SHA-256>.txt`, and passes the name as `ReviewJobRequest::$restOfDiff`. The file is opened with `fopen` mode `x` and a link is refused first, so no entry of the head is replaced or followed. When the head already holds that path (a file, a folder or a link), a random name `intakt-rest-of-diff-<16 random hex digits>.txt` is tried, up to three times; then `addBesideTheHead()` throws an `IOException`, which ends the review before the job starts, after the clone is removed.
 
 The prompt's note after the diff's fence names the file at `/input/checkout/<name>` and asks for one read of the whole file (`ReviewerPrompt::messagesInJobFor()`, `PromptCut::fencedWithRestIn()`, `FencedText::restIn()`). `JobPrompt::textOf()` replaces the instructions' sentence that refuses an approval of a cut text (`ReviewerPrompt::CUT_APPROVAL_REFUSED`) with one that names that exception, for the plain form only.
 
-The file is untrusted data like the diff. The approval rule stays in plain code: `ReviewerInJob` treats the diff's cut as read only when the answer's `completelyReadFiles` holds that exact name. Then, and only when the task is not cut too, an approval (or a P3-only `changes`) is no `cut-approval` and a converging verdict is not marked as cut. The approval still needs a confirmed read of a regular file of the head, which the rest is not.
+The file is untrusted data like the diff. The approval rule stays in plain code: `ReviewerInJob` treats the diff's cut as read only when the answer's `completelyReadFiles` holds that exact name with exactly the fenced text it wrote. Then, and only when the task is not cut too, an approval (or a P3-only `changes`) is no `cut-approval` and a converging verdict is not marked as cut. The approval still needs a confirmed read of a regular file of the head, which the rest is not.
 
 A `codex` job gets no such file, because its events cannot prove a read (part 3, #4797), so its approval of a cut diff stays `cut-approval`. The in-process reviewer (`ReviewerAgent`) is unchanged.
 
@@ -180,7 +184,7 @@ For the citation it covers a cited added line and the removed line of a deletion
 
 It also covers the three proofs as the vendor counts them from a scripted answer (a Codex approval citing a changed line, one citing nothing, a Claude Code approval with and without a confirmed read), and an answer without `cited`, with line 0 or with a citation without a known `side` (unreadable), and the prompt's advice for a cut text.
 
-For a diff over the ceiling it checks the file's bytes and the note that names it, an approval that counts after a complete read of the file, and `cut-approval` without one (no read, the first lines only, a page cut at the token cap, a whole read of another file), with a cut task, and for a citing Codex job. `ReviewScriptTest` covers the script's checks of `--rest-of-diff`.
+For a diff over the ceiling it checks the file's fenced bytes and the note that names it, another name when the head holds the keyed one as a file or a folder, an approval that counts after a complete read of the file, and `cut-approval` without one (no read, the first lines only, a page cut at the token cap, a whole read of another file, a result whose text shows only the first line, a whole read of other bytes), with a cut task, and for a citing Codex job. `HeadClonesTest` covers the free name, and `ReviewScriptTest` the script's checks of `--rest-of-diff`.
 
 A `claude_code` job's prompt keeps the plain schema, and its answer with `cited` is unreadable. `CitingVerdictTest` covers the citation check itself.
 
