@@ -164,7 +164,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
             new Filesystem()->mkdir($this->keptDirectory, 0o700);
         }
 
-        return $this->addWorktree($head, self::KEPT_SNAPSHOT_PREFIX, $this->keptDirectory ?? sys_get_temp_dir());
+        return $this->addWorktree($head, self::KEPT_SNAPSHOT_PREFIX, $this->keptDirectory);
     }
 
     // Skips a snapshot already gone, because a stopped command removes it before the work returns.

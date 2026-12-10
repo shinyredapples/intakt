@@ -18,6 +18,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\Process;
 
 #[CoversClass(LocalGitForge::class)]
 #[CoversClass(KeptSnapshots::class)]
@@ -46,17 +47,19 @@ final class KeptSnapshotRestartTest extends TestCase
         $snapshot = $this->forge()->keepSnapshotOf($this->head());
         $this->repository->commitFile('src/Feature.php', "<?php // moved on\n");
 
-        putenv('TMPDIR='.$this->secondTemp);
+        $this->restart();
 
-        self::assertSame("<?php\n", file_get_contents($snapshot.'/src/Feature.php'));
+        $output = $this->freshProcess('echo sys_get_temp_dir(), "|", file_get_contents($argv[1]."/src/Feature.php");', [$snapshot]);
+
+        self::assertSame($this->secondTemp."|<?php\n", $output);
     }
 
     public function testTheSnapshotOfARestartedRoundIsRemovedWhenTheRoundIsJudged(): void
     {
         $snapshot = $this->forge()->keepSnapshotOf($this->head());
-        putenv('TMPDIR='.$this->secondTemp);
+        $this->restart();
 
-        new RemoveKeptSnapshot(new KeptSnapshots(new BufferingLogger(), $this->kept))(new RoundDecided('round-1', $snapshot));
+        $this->freshProcess('require $argv[3]."/vendor/autoload.php"; new '.RemoveKeptSnapshot::class.'(new '.KeptSnapshots::class.'(new '.BufferingLogger::class.'(), $argv[2]))(new '.RoundDecided::class.'("round-1", $argv[1]));', [$snapshot, $this->kept, dirname(__DIR__, 3)]);
 
         self::assertDirectoryDoesNotExist($snapshot);
         self::assertCount(1, $this->repository->worktrees());
@@ -92,6 +95,23 @@ final class KeptSnapshotRestartTest extends TestCase
         putenv(false === $this->originalTemp ? 'TMPDIR' : 'TMPDIR='.$this->originalTemp);
         $this->repository->remove();
         new Filesystem()->remove([$this->kept, $this->firstTemp, $this->secondTemp]);
+    }
+
+    // A restart: the first temporary folder is gone and a new PHP process starts with another one.
+    private function restart(): void
+    {
+        new Filesystem()->remove($this->firstTemp);
+    }
+
+    /**
+     * @param list<string> $arguments
+     */
+    private function freshProcess(string $code, array $arguments): string
+    {
+        $process = new Process([PHP_BINARY, '-r', $code, '--', ...$arguments], null, ['TMPDIR' => $this->secondTemp]);
+        $process->mustRun();
+
+        return $process->getOutput();
     }
 
     private function forge(): LocalGitForge

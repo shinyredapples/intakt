@@ -42,7 +42,7 @@ final readonly class LocalChangeReview
         private LocalChangeDescription $description = new LocalChangeDescription(),
         // Optional, because only the pull request of a GitHub watch is fetched; a local branch is read as it is.
         private ?PullRequestHeadFetch $fetch = null,
-        // Optional, because a command that waits for its round keeps no checkout past the call; the dashboard's rounds outlive a restart, so they keep theirs here.
+        // Where a queued round's checkout is kept so it outlives a restart; null (system temp) is only for callers that build this class by hand.
         #[Autowire(param: LocalGitForgeServices::KEPT_SNAPSHOTS_DIRECTORY)]
         private ?string $keptDirectory = null,
     ) {
