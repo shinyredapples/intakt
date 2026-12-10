@@ -563,7 +563,7 @@ A `DecideRound` queued before the stamp existed gets it when a worker receives i
 
 Then, in one transaction, it appends the ledger event `judging_failed` (`Contract\VerdictStepFailed`, the minimal record the status read must keep, part 2 of #1848 builds on it). It appends the `recurring_p1_found` events the failed round held back, and the reuse of a kept verdict or the queued escalation review for each (`RecordRecurringP1s::of()`, see [A recurring P1](#a-recurring-p1)). It dispatches `PublishVerdict`, so the publication is queued once, also when a restarted worker gives the verdict step up again.
 
-It logs the failure at error level after that transaction commits, so a log that cannot be written takes nothing back. The error can still fail the `RecordFailedVerdictStep` message after the commit, leaving a parked verdict step whose retry finds the failure recorded and does no work.
+It logs the failure at error level after that transaction commits, so a log that cannot be written takes nothing back. The error can still fail the `RecordFailedVerdictStep` message after the commit. Once its retries are exhausted, that message is the one parked in the failure transport, and its retry finds the failure recorded and does no work.
 
 The round stays unjudged. `DecidedRounds` asks the model nothing for a round whose failure is recorded, and checks the record again under the round's lock before it marks the round judged. So a verdict step that comes back after a worker restart and succeeds queues no second publication. `DecideRoundHandler` dispatches `RoundDecided` only when that check let the round be marked judged, so a round left unjudged keeps its kept snapshot.
 
