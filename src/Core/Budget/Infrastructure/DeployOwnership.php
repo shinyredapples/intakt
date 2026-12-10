@@ -25,14 +25,14 @@ final readonly class DeployOwnership
      *
      * @return T
      *
-     * @throws DeployInProgress     when another process owns the deploy
-     * @throws DeployLockUnreadable when the lock cannot be opened or taken
+     * @throws DeployInProgress
+     * @throws DeployLockUnreadable
      */
     public function whileOwned(Closure $work): mixed
     {
         $lock = $this->open();
 
-        // Closing gives the lock back, also when the work throws.
+        // Closed in finally, because closing is what gives the lock back, also when the work throws.
         try {
             $this->take($lock);
 
@@ -40,11 +40,6 @@ final readonly class DeployOwnership
         } finally {
             fclose($lock);
         }
-    }
-
-    private function lockFile(): string
-    {
-        return $this->directory.'/'.self::FILE;
     }
 
     /**
@@ -66,6 +61,11 @@ final readonly class DeployOwnership
         }
 
         return $lock;
+    }
+
+    private function lockFile(): string
+    {
+        return $this->directory.'/'.self::FILE;
     }
 
     /**

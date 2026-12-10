@@ -13,14 +13,14 @@ new Dotenv()->bootEnv(dirname(__DIR__, 6).'/.env');
 
 $kernel = new Kernel('test', false);
 $kernel->boot();
-$ownership = $kernel->getContainer()->get('test.service_container')->get(DeployOwnership::class);
-assert($ownership instanceof DeployOwnership);
+$options = getopt('', ['with-child']);
+$withChild = false !== $options && array_key_exists('with-child', $options);
 
-$ownership->whileOwned(static function () use ($argv): void {
+$kernel->getContainer()->get('test.service_container')->get(DeployOwnership::class)->whileOwned(static function () use ($withChild): void {
     echo "claimed\n";
 
     // A child that outlives this owner, as a deploy's command does once its owner is killed; it reports only after its exec, so a lock it could inherit would already be held.
-    if (in_array('--with-child', $argv, true)) {
+    if ($withChild) {
         $child = proc_open(
             [PHP_BINARY, '-r', 'echo getmypid(), "\n"; sleep(600);'],
             [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],

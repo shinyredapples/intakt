@@ -141,14 +141,6 @@ final class DeployDrainTest extends TestCase
         }
     }
 
-    private function killTheOwner(): void
-    {
-        self::assertNotNull($this->owner);
-        $this->owner->signal(self::SIGKILL);
-        $this->owner->wait();
-        self::assertFalse($this->owner->isRunning());
-    }
-
     /**
      * @param list<string> $arguments
      */
@@ -160,9 +152,34 @@ final class DeployDrainTest extends TestCase
         return $process;
     }
 
+    // Joined, because SymfonyStyle wraps its blocks at the terminal width and a phrase may span two lines.
+    private function oneLine(string $output): string
+    {
+        return (string) preg_replace('/\s+/', ' ', $output);
+    }
+
     private function drainsInTheDatabase(): int
     {
-        return (int) new PDO('sqlite:'.$this->directory.'/intakt.db')->query("SELECT COUNT(*) FROM budget_owner_hold WHERE hold = 'drain'")?->fetchColumn();
+        $count = new PDO('sqlite:'.$this->directory.'/intakt.db')->query("SELECT COUNT(*) FROM budget_owner_hold WHERE hold = 'drain'");
+        self::assertNotFalse($count);
+
+        return (int) $count->fetchColumn();
+    }
+
+    private function killTheOwner(): void
+    {
+        self::assertNotNull($this->owner);
+        $this->owner->signal(self::SIGKILL);
+        $this->owner->wait();
+        self::assertFalse($this->owner->isRunning());
+    }
+
+    private function php(): string
+    {
+        $php = new PhpExecutableFinder()->find();
+        self::assertNotFalse($php);
+
+        return $php;
     }
 
     /**
@@ -178,19 +195,5 @@ final class DeployDrainTest extends TestCase
             'APP_LOG_DIR' => $this->directory.'/log',
             'APP_SHARE_DIR' => $this->share,
         ];
-    }
-
-    private function php(): string
-    {
-        $php = new PhpExecutableFinder()->find();
-        self::assertNotFalse($php);
-
-        return $php;
-    }
-
-    // SymfonyStyle wraps its blocks at the terminal width.
-    private function oneLine(string $output): string
-    {
-        return (string) preg_replace('/\s+/', ' ', $output);
     }
 }
