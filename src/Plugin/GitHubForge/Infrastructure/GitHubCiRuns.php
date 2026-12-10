@@ -53,17 +53,6 @@ final readonly class GitHubCiRuns
     }
 
     /**
-     * @param list<CiRun> $suites
-     * @param list<int>   $keys
-     *
-     * @return list<CiRun>
-     */
-    private function without(array $suites, array $keys): array
-    {
-        return array_values(array_diff_key($suites, array_flip($keys)));
-    }
-
-    /**
      * @param array<mixed> $answer
      *
      * @return list<array<mixed>>
@@ -136,6 +125,14 @@ final readonly class GitHubCiRuns
     }
 
     /**
+     * @param array<mixed> $run
+     */
+    private function workflowRunOf(RepositoryAddress $repository, array $run): CiRun
+    {
+        return new CiRun($this->workflowOriginOf($repository, $run), $this->workflowRunStateOf($run), $this->createdAt($run), $this->runNumberOf($run));
+    }
+
+    /**
      * @param array<mixed>             $suite
      * @param array<int, array<mixed>> $runsBySuite
      */
@@ -147,11 +144,14 @@ final readonly class GitHubCiRuns
     }
 
     /**
-     * @param array<mixed> $run
+     * @param list<CiRun> $suites
+     * @param list<int>   $keys
+     *
+     * @return list<CiRun>
      */
-    private function workflowRunOf(RepositoryAddress $repository, array $run): CiRun
+    private function without(array $suites, array $keys): array
     {
-        return new CiRun($this->workflowOriginOf($repository, $run), $this->workflowRunStateOf($run), $this->createdAt($run), $this->runNumberOf($run));
+        return array_values(array_diff_key($suites, array_flip($keys)));
     }
 
     /**
