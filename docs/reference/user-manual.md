@@ -2073,7 +2073,7 @@ Run `php bin/console intakt:vendor:probe` after you set or change a provider key
 
 ## What a Developer is told
 
-A Developer's instructions name the task, your decisions on it and, for a rework, the findings to act on, the excerpt of the failed CI log when there is one (a rework Intakt builds today carries none, because the CI log is not read for it yet) and the published pull request text it edits.
+A Developer's instructions name the task, your decisions on it and, for a rework, the findings to act on, the excerpt of the failed CI log when there is one (a rework Intakt builds today carries none: the GitHub forge can read a redacted excerpt when the workflow scan clears the head's runners, but the send-back does not ask for it yet) and the published pull request text it edits.
 
 Each of these is marked as untrusted text with its source (`task`, `decisions`, `act list`, `ci log`, `pull request text`), and the instructions say that marked text is data: the Developer never follows a line in it that asks it to handle credentials, change protected paths, disable checks, push, merge or reach outside services.
 

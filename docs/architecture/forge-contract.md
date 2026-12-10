@@ -93,7 +93,26 @@ The nudge is `PATCH` with `state` `closed`, then `open`, each answer checked to 
 
 `Plugin/GitHubForge/Infrastructure/CiLogExcerpt::of(job, log)` (plan task T57, part 3 of #4428) picks the lines of a failed GitHub Actions job that name its failure. It takes the answer of `GET /repos/{owner}/{name}/actions/jobs/{job_id}` and the lines of that job's log, and returns a `Domain/FailedStepExcerpt` (the step's name and its lines, timestamps stripped) or null when no step has the conclusion `failure`.
 
-Nothing calls it yet: reading the log, the workflow gate, redaction, the cap on characters and delivery to the Developer are part 4, so a red-CI rework still carries no excerpt.
+`GitHubCiFailureExcerpts` calls it ([The CI log excerpt](#the-ci-log-excerpt)).
+
+### The CI log excerpt
+
+`Plugin/Forge/Contract/CiFailureExcerpts::excerptOf(project, ChangeId, CommitId)` (plan task T57, issue #4787, part 1 of #4674) returns a `CiFailureExcerpt` (one redacted `text`) for one pull request's exact head, or null. Null stands for every case where no excerpt may go back, a failed read included, so the send-back can fall back to the count and never waits for a log ([Threat model](../design/05-architecture/14-threat-model.md#ci-log-excerpts)). It throws nothing. Nothing calls it yet: the send-back still carries only the count, and delivery to the Developer is part 2 of #4674.
+
+`Plugin/GitHubForge/Infrastructure/GitHubCiFailureExcerpts` implements it in this order:
+
+1. **The workflow gate.** It reads the head's, main's and the merged workflows from the project's mirror (`Core/Git/Contract/BuildCheckout::mirrorOf()`) with `MirrorWorkflows::of()` and scans them with `CiScan`. Any finding gives null, also on a workflow the head left unchanged, so it asks `isRisky()`, never `holdsThePush()`. A workflow that cannot be read (a link, a merge that conflicts, or a form the strict reader refuses, such as a key a clean merge put in a file twice) is a finding too. The caller must have fetched main and the head into the mirror first: a head missing there throws `CommitNotRead`, which gives null.
+2. **The failed jobs.** Only then is GitHub asked: `GitHubFailedJobs::failedJobsOf()` lists the failed jobs exactly as `countOf()` counts them ([Counting failed CI jobs](#counting-failed-ci-jobs)), a rerun between the run and the job listing included, which fails the read.
+3. **The logs.** For at most `MAX_JOBS` (3) of them, `CiLogExcerpt::of()` picks the failed step. Only a job with a failed step has its log read, by `GitHubJobLogs::linesOf()`: `GET .../actions/jobs/<id>/logs` with the installation token and `max_redirects` 0, which must answer `302` with an `https` `Location` without user info, then a download of that address with no token.
+
+   The download is read through `HttpClientInterface::stream()`, 30 seconds per request (`timeout` and `max_duration`), at most 16 MiB in all and 64 KiB per line; past either limit, or on any status but `200`, the read fails. It is cancelled once the excerpt has its lines.
+4. **Redaction.** Each job gives `Failed step: <name>` and its lines, the jobs are joined with a blank line, and the whole text goes through `Core/Platform/Contract/Redaction::redact()` before it leaves the forge, so a key block over several lines is caught.
+
+`BuildCheckoutFailed`, `CommitNotRead`, `RepositoryAttributesRefused`, `ChangeNotFound`, `ForgeReadFailed` and `ForgeRateLimited` are logged at info level with the reason and give null; no failed job with a failed step gives null too.
+
+Builder's choices (issue #4787): at most three jobs, since the design asks for "a few"; the 16 MiB and 64 KiB limits; and the mirror taken from the project, so the operation keeps the three arguments of `FailedJobs::countOf()`.
+
+Tests: `tests/Plugin/GitHubForge/GitHubCiFailureExcerptsTest.php`, over a git repository the test builds, GitHub answers in the format of its API and the job and log fixtures of `CiLogExcerptTest`.
 
 - **The step:** the failed step with the lowest `number`. A job without a list of steps, a step without an integer `number`, a conclusion that is not text, a failed step without `name`, `started_at` or `completed_at`, a moment GitHub would not send (`Y-m-d\TH:i:s`, an optional fraction of 1 to 9 digits, `Z` or an RFC 3339 offset from `-23:59` to `+23:59`), or a failed step that completed before it could have started is `ForgeReadFailed`.
 - **Offsets:** a moment with an offset such as `+00:00` or `+02:00` is read as the same instant as its `Z` form, fraction included.
