@@ -24,17 +24,29 @@ final readonly class ClaudeCodeWholeFileResults
     public function byCall(): array
     {
         $results = array_map($this->resultsIn(...), $this->events);
-        $answers = array_count_values(array_filter(array_column(array_merge(...$results), 'tool_use_id'), is_string(...)));
+        $answersPerCall = $this->countAnswersPerCall($results);
         $whole = [];
         foreach ($this->events as $index => $event) {
             $id = 1 === count($results[$index]) ? $results[$index][0]['tool_use_id'] ?? null : null;
             $path = $this->wholeFileIn($event['tool_use_result'] ?? null);
-            if (is_string($id) && null !== $path && 1 === $answers[$id]) {
+            if (is_string($id) && null !== $path && 1 === $answersPerCall[$id]) {
                 $whole[$id] = $path;
             }
         }
 
         return $whole;
+    }
+
+    /**
+     * @param list<list<array<mixed>>> $results the tool results of each event
+     *
+     * @return array<array-key, int>
+     */
+    private function countAnswersPerCall(array $results): array
+    {
+        $ids = array_column(array_merge([], ...$results), 'tool_use_id');
+
+        return array_count_values(array_filter($ids, is_string(...)));
     }
 
     /**
@@ -61,6 +73,6 @@ final readonly class ClaudeCodeWholeFileResults
 
         $uncut = !array_key_exists('truncatedByTokenCap', $file) || false === $file['truncatedByTokenCap'];
 
-        return $uncut && is_int($file['numLines'] ?? null) && $file['numLines'] === ($file['totalLines'] ?? null) ? $file['filePath'] : null;
+        return $uncut && is_int($file['numLines'] ?? null) && $file['numLines'] >= 0 && $file['numLines'] ===($file['totalLines'] ?? null) ? $file['filePath'] : null;
     }
 }

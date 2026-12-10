@@ -238,6 +238,7 @@ final class ReviewJobAnswerTest extends TestCase
         yield 'a read that stops before the end' => [$partial(self::file(['numLines' => 39]))];
         yield 'a read the CLI cut at its token cap' => [$partial(self::file(['truncatedByTokenCap' => true]))];
         yield 'a read whose cut flag is no boolean' => [$partial(self::file(['truncatedByTokenCap' => 'false']))];
+        yield 'a read whose line counts are negative' => [$partial(self::file(['numLines' => -1, 'totalLines' => -1]))];
         yield 'a read whose line counts are text' => [$partial(self::file(['numLines' => '40', 'totalLines' => '40']))];
         yield 'a read whose start line is missing' => [$partial(array_diff_key(self::file(), ['startLine' => true]))];
         yield 'a read without its content' => [$partial(array_diff_key(self::file(), ['content' => true]))];
