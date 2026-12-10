@@ -363,10 +363,10 @@ final class OverrideCeilingCommandTest extends KernelTestCase
     {
         $measured = self::getContainer()->get(MeasuredUse::class);
         self::assertInstanceOf(MeasuredUse::class, $measured);
-        $contending = new class($measured, static function () use ($store, &$secondGotTheLock): void {
+        $contending = new readonly class($measured, static function () use ($store, &$secondGotTheLock): void {
             $secondGotTheLock[] = new LockFactory($store)->createLock('intakt-budget-override-claude_code.main')->acquire(false);
         }) implements MeasuredUse {
-            public function __construct(private readonly MeasuredUse $inner, private readonly Closure $onRead)
+            public function __construct(private MeasuredUse $inner, private Closure $onRead)
             {
             }
 
@@ -384,10 +384,10 @@ final class OverrideCeilingCommandTest extends KernelTestCase
                 return $this->inner->of($account, $window, $at);
             }
         };
-        $releasing = new class($store, function () use (&$storedAtRelease): void {
+        $releasing = new readonly class($store, function () use (&$storedAtRelease): void {
             $storedAtRelease[] = count($this->storedRows());
         }) implements PersistingStoreInterface {
-            public function __construct(private readonly InMemoryStore $inner, private readonly Closure $beforeRelease)
+            public function __construct(private InMemoryStore $inner, private Closure $beforeRelease)
             {
             }
 
@@ -418,8 +418,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         };
         $overrides = self::getContainer()->get(DoctrineCeilingOverrides::class);
         self::assertInstanceOf(DoctrineCeilingOverrides::class, $overrides);
-        /** @var array<string, float> $ceilings */
-        $ceilings = self::getContainer()->getParameter(BudgetServices::CEILINGS);
+        $ceilings = array_map(static fn (int $ceiling): float => $ceiling, self::getContainer()->getParameter(BudgetServices::CEILINGS));
         $guard = new CeilingStartGuard($contending, $this->clock, $ceilings, $overrides);
         $application = new ConsoleApplication();
         $application->addCommand(new OverrideCeilingCommand($overrides, $guard, $this->clock, new LockFactory($releasing)));
