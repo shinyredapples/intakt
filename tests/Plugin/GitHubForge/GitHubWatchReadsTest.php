@@ -374,34 +374,71 @@ final class GitHubWatchReadsTest extends TestCase
         self::assertSame([CiRunState::Succeeded], $this->statesOfHead());
     }
 
-    public function testAQueuedCheckSuiteBeforeItsFirstCheckRunKeepsAGreenHeadUnfinished(): void
+    public function testAHeadIsGreenOnceItsActionsSuiteFinishedGreenWhileTheClaudeSuiteIsStillQueuedWithoutCheckRuns(): void
+    {
+        $this->runs = 'runs_green_created_after_its_queued_suite.json';
+        $this->suites = 'suites_claude_queued_and_actions_green.json';
+        $this->ciNow = '2026-11-11 20:41:00 UTC';
+
+        self::assertSame(['10', 'suite-of-workflow:10'], array_map(static fn (CiRun $run): string => $run->origin->name, $this->state()->runs));
+        self::assertSame(HeadAdmission::Green, new AdmissionDecision()->admissionOf($this->state()));
+    }
+
+    public function testAQueuedCheckSuiteOfNoWorkflowRunWithoutCheckRunsIsLeftOutOnceEveryOtherRunFinished(): void
     {
         $this->suites = 'suites_empty_queue.json';
 
-        self::assertSame([CiRunState::Succeeded, CiRunState::Succeeded, CiRunState::Unfinished], $this->statesOfHead());
+        self::assertSame([CiRunState::Succeeded, CiRunState::Succeeded], $this->statesOfHead());
+    }
+
+    public function testAQueuedCheckSuiteOfNoWorkflowRunWithoutCheckRunsKeepsAHeadWithARunningRunUnfinished(): void
+    {
+        $this->runs = 'runs_in_progress.json';
+        $this->suites = 'suites_empty_queue.json';
+
+        self::assertSame([CiRunState::Unfinished, CiRunState::Unfinished], $this->statesOfHead());
+    }
+
+    public function testAQueuedCheckSuiteOfNoWorkflowRunWithoutCheckRunsAloneOnTheHeadKeepsItPending(): void
+    {
+        $this->runs = 'runs_none.json';
+        $this->suites = 'suites_empty_queue.json';
+
+        self::assertSame(HeadAdmission::Pending, new AdmissionDecision()->admissionOf($this->state()));
     }
 
     public function testAQueuedCheckSuiteOfNoWorkflowRunWithoutCheckRunsIsLeftOutOnceItIsOlderThanTheCeiling(): void
     {
+        $this->runs = 'runs_in_progress.json';
         $this->suites = 'suites_empty_queue.json';
         $this->ciNow = '2026-11-02 09:31:01 UTC';
 
-        self::assertSame([CiRunState::Succeeded, CiRunState::Succeeded], $this->statesOfHead());
-        self::assertSame(HeadAdmission::Green, new AdmissionDecision()->admissionOf($this->state()));
+        self::assertSame([CiRunState::Unfinished], $this->statesOfHead());
     }
 
     public function testAQueuedCheckSuiteOfNoWorkflowRunWithoutCheckRunsStaysUnfinishedAtTheCeiling(): void
     {
+        $this->runs = 'runs_in_progress.json';
         $this->suites = 'suites_empty_queue.json';
         $this->ciNow = '2026-11-02 09:31:00 UTC';
 
-        self::assertSame([CiRunState::Succeeded, CiRunState::Succeeded, CiRunState::Unfinished], $this->statesOfHead());
+        self::assertSame([CiRunState::Unfinished, CiRunState::Unfinished], $this->statesOfHead());
     }
 
     public function testAQueuedCheckSuiteOfNoWorkflowRunPastTheCeilingWithAnInvalidPullRequestNumberRaisesAReadFailure(): void
     {
+        $this->runs = 'runs_in_progress.json';
         $this->suites = 'suites_empty_queue_invalid_number.json';
         $this->ciNow = '2026-11-02 09:31:01 UTC';
+
+        $this->expectException(ForgeReadFailed::class);
+
+        $this->state();
+    }
+
+    public function testAQueuedCheckSuiteOfNoWorkflowRunWithAnInvalidPullRequestNumberRaisesAReadFailureOnceEveryOtherRunFinished(): void
+    {
+        $this->suites = 'suites_empty_queue_invalid_number.json';
 
         $this->expectException(ForgeReadFailed::class);
 
@@ -447,10 +484,11 @@ final class GitHubWatchReadsTest extends TestCase
 
     public function testTwoCheckSuitesOfNoWorkflowRunOfOneAppNeverReplaceEachOther(): void
     {
-        $this->runs = 'runs_none.json';
+        // A running run that links no suite, so the queued suite is still held.
+        $this->runs = 'runs_in_progress.json';
         $this->suites = 'suites_linked_queued_and_newer_green.json';
 
-        [$queued, $green] = $this->state()->runs;
+        [, $queued, $green] = $this->state()->runs;
 
         self::assertSame(CiRunState::Unfinished, $queued->state);
         self::assertFalse($green->isNewerRunOf($queued));
