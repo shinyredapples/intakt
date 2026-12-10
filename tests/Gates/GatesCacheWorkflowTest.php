@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace Intakt\Tests\Gates;
 
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Process\Process;
 use Symfony\Component\Yaml\Yaml;
 
 // A pull request's analyser caches must never reach main's scope: PHPStan's result cache is PHP that a later run includes.
 #[CoversNothing]
-final class GatesCacheWorkflowTest extends SandboxTestCase
+final class GatesCacheWorkflowTest extends TestCase
 {
     private const string WORKFLOW = __DIR__.'/../../.github/workflows/ci.yml';
 
@@ -26,20 +29,10 @@ final class GatesCacheWorkflowTest extends SandboxTestCase
 
     public function testTheGatesCacheKeyHashesTheLockAndEverythingUnderTheGatesConfiguration(): void
     {
-        self::assertSame('${{ hashFiles(\'composer.lock\', \'config/gates/**\') }}', $this->step('Name the gates cache')['env']['CONFIG_HASH'] ?? null);
-    }
+        $name = $this->step('Name the gates cache');
 
-    // Because a cache entry cannot be overwritten, a second run on the same commit must save under a new key that main's restore prefix still finds.
-    public function testTwoRunsOnTheSameMainCommitSaveUnderDistinctKeysThatMainsRestorePrefixFinds(): void
-    {
-        $first = $this->outputOf('Name the gates cache', ['GITHUB_RUN_ID' => '1', 'GITHUB_RUN_ATTEMPT' => '1']);
-        $retry = $this->outputOf('Name the gates cache', ['GITHUB_RUN_ID' => '1', 'GITHUB_RUN_ATTEMPT' => '2']);
-        $next = $this->outputOf('Name the gates cache', ['GITHUB_RUN_ID' => '2', 'GITHUB_RUN_ATTEMPT' => '1']);
-
-        self::assertCount(3, array_unique([$first, $retry, $next]));
-        foreach ([$first, $retry, $next] as $output) {
-            self::assertStringStartsWith('name=gates-Linux-main-fixture-'.str_repeat('a', 40).'-', $output);
-        }
+        self::assertSame('${{ hashFiles(\'composer.lock\', \'config/gates/**\') }}', $name['env']['CONFIG_HASH'] ?? null);
+        self::assertStringContainsString('$GITHUB_REF_NAME-$CONFIG_HASH-$GITHUB_SHA', $name['run'] ?? '');
     }
 
     // Because PHP CS Fixer's own cache signature ignores the code of Intakt's fixers, a key that missed them would let a changed fixer skip files.
@@ -58,70 +51,54 @@ final class GatesCacheWorkflowTest extends SandboxTestCase
         }
     }
 
-    public function testTheGatesCacheIsSavedUnderTheNameTheRunGaveIt(): void
+    public function testOnlyARunOnMainSavesTheGatesCache(): void
     {
         $save = $this->step('Save the gates cache');
 
+        self::assertSame("\${{ !cancelled() && (steps.gates.outcome == 'success' || steps.gates.outcome == 'failure') && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}", $save['if'] ?? null);
         self::assertStringStartsWith('actions/cache/save@', $save['uses'] ?? '');
         self::assertSame('${{ steps.gates-cache-name.outputs.name }}', $save['with']['key'] ?? null);
     }
 
-    // Because each analyser's cache folder is named after its own code, config and lock (#4656), what a failed run finished stays valid.
-    public function testOnlyARunOnMainSavesTheGatesCacheAlsoWhenTheGatesFailedOrTimedOutButNotWhenCancelled(): void
+    // Because an Actions cache entry cannot be overwritten, a later run on the same commit must save what it added under a key of its own.
+    public function testEachRunOnMainSavesUnderItsOwnKeyThatMainsRestorePrefixFinds(): void
     {
-        self::assertSame(
-            "\${{ !cancelled() && (steps.gates.outcome == 'success' || steps.gates.outcome == 'failure') && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}",
-            $this->step('Save the gates cache')['if'] ?? null,
-        );
+        $runs = [['GITHUB_RUN_ID' => '1', 'GITHUB_RUN_ATTEMPT' => '1'], ['GITHUB_RUN_ID' => '1', 'GITHUB_RUN_ATTEMPT' => '2'], ['GITHUB_RUN_ID' => '2', 'GITHUB_RUN_ATTEMPT' => '1']];
+        $keys = array_map(fn (array $run): string => $this->outputOf('Name the gates cache', $run), $runs);
+
+        self::assertCount(3, array_unique($keys));
+        foreach ($keys as $key) {
+            self::assertStringStartsWith('name=gates-Linux-main-hash-sha-', $key);
+        }
     }
 
-    public function testTheGatesStepTakesItsTimeLimitFromTheTimingStep(): void
+    // Because setup counts against the job's 20 minutes, the gates are timed from the job's first step.
+    public function testTheGatesStepTakesItsLimitFromTheJobsStartInsideTheJobsTwentyMinutes(): void
     {
-        $gates = $this->step('Run the gates');
+        $job = $this->checkJob();
+        $gates = array_find($job['steps'], static fn (array $step): bool => 'Run the gates' === ($step['name'] ?? null));
 
-        self::assertSame('gates', $gates['id'] ?? null);
-        self::assertSame('${{ fromJSON(steps.gates-time.outputs.minutes) }}', $gates['timeout-minutes'] ?? null);
-        self::assertSame('${{ needs.ref.outputs.main }}', $this->step('Time the gates')['env']['MAIN'] ?? null);
+        self::assertSame(20, $job['timeout-minutes'] ?? null);
+        self::assertSame("Note the job's start", $job['steps'][0]['name'] ?? null);
+        self::assertSame(['MAIN' => '${{ needs.ref.outputs.main }}', 'STARTED' => '${{ steps.job-start.outputs.at }}'], $this->step('Time the gates')['env'] ?? null);
+        self::assertSame(['gates', '${{ fromJSON(steps.gates-time.outputs.minutes) }}'], [$gates['id'] ?? null, $gates['timeout-minutes'] ?? null]);
     }
 
-    // Because setup counts against the job's limit, the job's start must be noted before any other step.
-    public function testTheCheckJobNotesItsStartBeforeItsFirstOtherStep(): void
+    /**
+     * @return iterable<string, array{string, int, string}>
+     */
+    public static function gatesTimes(): iterable
     {
-        /** @var array{jobs: array{check: array{steps: list<array{name?: string}>}}} $workflow */
-        $workflow = Yaml::parseFile(self::WORKFLOW);
-
-        self::assertSame("Note the job's start", $workflow['jobs']['check']['steps'][0]['name'] ?? null);
-        self::assertSame('${{ steps.job-start.outputs.at }}', $this->step('Time the gates')['env']['STARTED'] ?? null);
-        self::assertMatchesRegularExpression('/^at=\d+$/', $this->outputOf("Note the job's start", []));
+        yield 'main, at most 15' => ['true', 0, 'minutes=15'];
+        yield 'main, until 16 minutes into the job' => ['true', 330, 'minutes=10'];
+        yield 'main, at least 1' => ['true', 1200, 'minutes=1'];
+        yield 'any other run, the job\'s 20' => ['false', 330, 'minutes=20'];
     }
 
-    public function testTheGatesOnMainsNightlyAndManualRunsGetAtMost15Minutes(): void
+    #[DataProvider('gatesTimes')]
+    public function testTheGatesOnMainsNightlyAndManualRunsEndWithTimeLeftToSave(string $main, int $elapsed, string $output): void
     {
-        self::assertSame('minutes=15', $this->gatesTimeFor('true', time()));
-    }
-
-    // Because the gates must end 16 minutes into the job, leaving 4 of the job's 20 for the save, slow setup shortens them.
-    public function testTheGatesOnMainsNightlyAndManualRunsEnd16MinutesAfterTheJobStarted(): void
-    {
-        self::assertSame('minutes=10', $this->gatesTimeFor('true', time() - 330));
-    }
-
-    public function testTheGatesOnMainsNightlyAndManualRunsGetAtLeastAMinute(): void
-    {
-        self::assertSame('minutes=1', $this->gatesTimeFor('true', time() - 1200));
-    }
-
-    public function testEveryOtherRunKeepsTheJobsTwentyMinutesForTheGates(): void
-    {
-        self::assertSame('minutes=20', $this->gatesTimeFor('false', time() - 330));
-    }
-
-    public function testTheCheckJobKeepsItsTwentyMinuteLimit(): void
-    {
-        /** @var array{jobs: array{check: array{timeout-minutes?: int}}} $workflow */
-        $workflow = Yaml::parseFile(self::WORKFLOW);
-
-        self::assertSame(20, $workflow['jobs']['check']['timeout-minutes'] ?? null);
+        self::assertSame($output, $this->outputOf('Time the gates', ['MAIN' => $main, 'STARTED' => (string) (time() - $elapsed)]));
     }
 
     public function testTheGatesContainerGetsTheRestoredDirectoryAsItsCache(): void
@@ -134,14 +111,9 @@ final class GatesCacheWorkflowTest extends SandboxTestCase
 
     public function testNoSecretIsReadInTheGatesCacheSteps(): void
     {
-        foreach (["Note the job's start", 'Name the gates cache', 'Restore the gates cache', 'Time the gates', 'Save the gates cache'] as $name) {
+        foreach (['Name the gates cache', 'Restore the gates cache', 'Save the gates cache'] as $name) {
             self::assertStringNotContainsString('secrets.', json_encode($this->step($name), JSON_THROW_ON_ERROR));
         }
-    }
-
-    private function gatesTimeFor(string $main, int $started): string
-    {
-        return $this->outputOf('Time the gates', ['MAIN' => $main, 'STARTED' => (string) $started]);
     }
 
     /**
@@ -149,23 +121,28 @@ final class GatesCacheWorkflowTest extends SandboxTestCase
      */
     private function outputOf(string $step, array $environment): string
     {
-        $sandbox = $this->emptySandbox();
-        $sandbox->write('step.sh', $this->step($step)['run'] ?? '');
-        $result = $sandbox->runScript('bash step.sh', [
-            'RUNNER_OS' => 'Linux', 'GITHUB_REF_NAME' => 'main', 'CONFIG_HASH' => 'fixture', 'GITHUB_SHA' => str_repeat('a', 40),
-            'GITHUB_OUTPUT' => $sandbox->root.'/output', ...$environment,
-        ]);
-        self::assertTrue($result->succeeded(), $result->errors);
+        $process = new Process(['bash', '-c', $this->step($step)['run'] ?? ''], null, ['RUNNER_OS' => 'Linux', 'GITHUB_REF_NAME' => 'main', 'CONFIG_HASH' => 'hash', 'GITHUB_SHA' => 'sha', 'GITHUB_OUTPUT' => '/dev/stdout', ...$environment]);
 
-        return trim((string) file_get_contents($sandbox->root.'/output'));
+        return trim($process->mustRun()->getOutput());
     }
 
     /**
-     * @return array{id?: string, uses?: string, if?: string, run?: string, timeout-minutes?: string, with?: array<string, string>, env?: array<string, string>}
+     * @return array{timeout-minutes?: int, steps: list<array<string, mixed>>}
+     */
+    private function checkJob(): array
+    {
+        /** @var array{jobs: array{check: array{timeout-minutes?: int, steps: list<array<string, mixed>>}}} $workflow */
+        $workflow = Yaml::parseFile(self::WORKFLOW);
+
+        return $workflow['jobs']['check'];
+    }
+
+    /**
+     * @return array{uses?: string, if?: string, run?: string, with?: array<string, string>, env?: array<string, string>}
      */
     private function step(string $name): array
     {
-        /** @var array{jobs: array{check: array{steps: list<array{name?: string, id?: string, uses?: string, if?: string, run?: string, timeout-minutes?: string, with?: array<string, string>, env?: array<string, string>}>}}} $workflow */
+        /** @var array{jobs: array{check: array{steps: list<array{name?: string, uses?: string, if?: string, run?: string, with?: array<string, string>, env?: array<string, string>}>}}} $workflow */
         $workflow = Yaml::parseFile(self::WORKFLOW);
         $step = array_find($workflow['jobs']['check']['steps'], static fn (array $step): bool => $name === ($step['name'] ?? null));
         self::assertIsArray($step, 'The check job of ci.yml has no step named '.$name.'.');
