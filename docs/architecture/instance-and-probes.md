@@ -35,7 +35,7 @@ How `bin/probe` works:
 
    The scratch home is made with a plain `mkdir` that fails when anything, a link included, already has its name, so a folder planted there is never used as the home (`path_broken`). It runs `composer install` there, in the sandbox below (600 seconds).
 
-   Each step runs through `Infrastructure/ChunkedRun`, which reads each pipe at most 8 KiB at a time and hands each chunk on at once: standard error to the kept tail, the probe's output to its listener. The install's standard output goes to `/dev/null` inside the sandbox command. Symfony's `Process` is not used here: it reads a pipe that keeps delivering full chunks into one string before it calls a listener, so a fast writer would grow the worker's memory by all it writes.
+   Each step runs through `Infrastructure/ChunkedRun`, which reads each pipe 8 KiB at a time and hands each chunk on at once: standard error to the kept tail, the probe's output to its listener. The install's standard output goes to `/dev/null` in the sandbox. Symfony's `Process` is not used here: it reads a pipe that keeps delivering full chunks into one string before it calls a listener, so a fast writer would grow the worker's memory by all it writes.
 
    The export ignores the commit's `.gitattributes`, because the hardened call's attribute source is the empty tree: no `export-ignore` leaves a file out and no `export-subst` rewrites one.
 
