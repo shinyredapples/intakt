@@ -16,7 +16,7 @@ use Symfony\Component\Process\Process;
 final readonly class MirrorWorkflows
 {
     private const string BRANCHES = 'refs/heads/';
-    private const string WORKFLOWS = '.github/workflows';
+    public const string WORKFLOWS = '.github/workflows';
     // GitHub runs the .yml and .yaml files directly in the folder; any case counts, so a spelling the forge may accept is never skipped.
     private const string WORKFLOW_NAME = '#^\.github/workflows/[^/]+\.ya?ml\z#i';
     private const string ENTRY = '/^(\d{6}) (\w+) ([0-9a-f]{40}|[0-9a-f]{64})\t(.*)\z/s';

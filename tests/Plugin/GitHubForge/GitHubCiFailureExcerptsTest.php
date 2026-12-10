@@ -51,6 +51,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokenMinter;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\IssueRead;
 use Intakt\Plugin\GitHubForge\Infrastructure\LogMoment;
+use Intakt\Plugin\GitHubForge\Infrastructure\MainWorkflowHistory;
 use Intakt\Plugin\GitHubForge\Infrastructure\MirrorWorkflows;
 use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
@@ -92,6 +93,7 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 #[UsesClass(CheckedInstallationTokens::class)]
 #[UsesClass(InstallationTokens::class)]
 #[UsesClass(MirrorWorkflows::class)]
+#[UsesClass(MainWorkflowHistory::class)]
 #[UsesClass(HardenedGit::class)]
 #[UsesClass(GitCall::class)]
 #[UsesClass(CiScan::class)]
@@ -199,6 +201,26 @@ final class GitHubCiFailureExcerptsTest extends TestCase
         self::assertNull($this->excerpt());
         self::assertSame([], $this->requests);
         self::assertSame([WorkflowSide::Merged], array_values(array_unique(array_map(static fn (CiFinding $finding): WorkflowSide => $finding->side, $this->scanOfTheHead()->findings), SORT_REGULAR)));
+    }
+
+    // The run merged the head with main while main held the self-hosted workflow, so all three sides scanning clean now says nothing about its runner.
+    public function testASelfHostedWorkflowMainAddedAndRemovedSinceTheHeadBranchedGivesNoExcerptThoughAllThreeSidesScanClean(): void
+    {
+        $this->repository->checkout('main');
+        $this->repository->commitFile('.github/workflows/deploy.yml', self::SELF_HOSTED);
+        $this->repository->removeFile('.github/workflows/deploy.yml');
+
+        self::assertNull($this->excerpt());
+        self::assertSame([], $this->requests);
+        self::assertSame([], $this->scanOfTheHead()->findings);
+    }
+
+    public function testAMainThatChangedOnlyOtherFilesSinceTheHeadBranchedStillGivesTheExcerpt(): void
+    {
+        $this->repository->checkout('main');
+        $this->repository->commitFile('src/Other.php', "<?php\n");
+
+        self::assertNotNull($this->excerpt());
     }
 
     public function testAHeadMissingFromTheMirrorFailsTheScanAndGivesNoExcerpt(): void
@@ -324,6 +346,7 @@ final class GitHubCiFailureExcerptsTest extends TestCase
         return new GitHubCiFailureExcerpts(
             $checkout,
             new MirrorWorkflows(new HardenedGit()),
+            new MainWorkflowHistory(new HardenedGit()),
             $this->scan(),
             new GitHubFailedJobs(new PartIssueCalls($calls, $checkedTokens, new NextLinks()), $repositories, new GitHubMoments()),
             new GitHubJobLogs($calls, $checkedTokens, $repositories),

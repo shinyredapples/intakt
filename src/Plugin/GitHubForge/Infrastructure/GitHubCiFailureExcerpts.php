@@ -30,6 +30,7 @@ final readonly class GitHubCiFailureExcerpts implements CiFailureExcerpts
     public function __construct(
         private BuildCheckout $checkouts,
         private MirrorWorkflows $workflows,
+        private MainWorkflowHistory $history,
         private CiScan $scan,
         private GitHubFailedJobs $failedJobs,
         private GitHubJobLogs $logs,
@@ -52,6 +53,7 @@ final readonly class GitHubCiFailureExcerpts implements CiFailureExcerpts
     }
 
     // Risky at all, not only a risky CI change, because a risky workflow the head left unchanged still ran on its push.
+    // After the scan, so the main it read is one of the states the history covers.
     /**
      * @throws BuildCheckoutFailed
      * @throws CommitNotRead
@@ -59,9 +61,13 @@ final readonly class GitHubCiFailureExcerpts implements CiFailureExcerpts
      */
     private function runsOnThrowawayRunners(string $project, CommitId $head): bool
     {
-        $workflows = $this->workflows->of($this->checkouts->mirrorOf($project), $head->hash);
+        $mirror = $this->checkouts->mirrorOf($project);
+        if ($this->scan->of($this->workflows->of($mirror, $head->hash))->isRisky()) {
+            return false;
+        }
 
-        return !$this->scan->of($workflows)->isRisky();
+        // A run of the head may have merged it with an earlier main, so the scanned sides are the workflows it ran only when main's never changed since.
+        return $this->history->heldStillSince($mirror, $head->hash);
     }
 
     /**
