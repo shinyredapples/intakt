@@ -72,6 +72,10 @@ services:
     Intakt\Core\Budget\Contract\StartGuard: '@Intakt\Core\Budget\Domain\BudgetGuard'
     Intakt\Core\Budget\Contract\AccountRanking: '@Intakt\Core\Budget\Domain\MeasuredRoomRanking'
 
+    # In the share directory, because every process of one install shares it (APP_SHARE_DIR) and clearing the cache must not drop a running deploy's lock file.
+    Intakt\Core\Budget\Infrastructure\DeployOwnership:
+        arguments: ['%kernel.share_dir%/deploy']
+
     # Semaphores over file locks, because every worker runs on this host; Symfony's other semaphore store needs Redis.
     Symfony\Component\Lock\Store\FlockStore:
         arguments: ['%kernel.project_dir%/var/locks']
