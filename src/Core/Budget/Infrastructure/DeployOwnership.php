@@ -53,6 +53,11 @@ final readonly class DeployOwnership
             throw DeployLockUnreadable::at($this->lockFile(), $failure->getMessage());
         }
 
+        // Checked before opening, because opening a FIFO without a reader blocks before the non-blocking lock is ever tried.
+        if (file_exists($this->lockFile()) && !is_file($this->lockFile())) {
+            throw DeployLockUnreadable::at($this->lockFile(), 'it is not a regular file');
+        }
+
         // Close-on-exec ("e"), because a command the owner starts must not inherit the lock and keep it after the owner was killed; never removed, because a new file would let two processes lock different files.
         $lock = @fopen($this->lockFile(), 'ce');
 

@@ -51,7 +51,9 @@ final class DeployDrainTest extends TestCase
     {
         $this->drainTheInstall();
         $this->startTheOwner([]);
-        $this->console(['intakt:undrain']);
+        $refused = $this->console(['intakt:undrain']);
+        self::assertSame(1, $refused->getExitCode(), $refused->getOutput());
+        self::assertSame(1, $this->drainsInTheDatabase());
 
         $this->killTheOwner();
         $undrain = $this->console(['intakt:undrain']);
@@ -100,6 +102,19 @@ final class DeployDrainTest extends TestCase
         self::assertSame(1, $this->drainsInTheDatabase());
     }
 
+    public function testUndrainLeavesTheDrainInPlaceWhenTheLockPathIsAFifoWithNoReader(): void
+    {
+        $this->drainTheInstall();
+        new Filesystem()->mkdir($this->share.'/test/deploy');
+        self::assertTrue(posix_mkfifo($this->share.'/test/deploy/intakt-deploy.lock', 0600));
+
+        $undrain = $this->console(['intakt:undrain']);
+
+        self::assertSame(1, $undrain->getExitCode(), $undrain->getOutput());
+        self::assertStringContainsString('cannot be checked', $this->oneLine($undrain->getOutput()));
+        self::assertSame(1, $this->drainsInTheDatabase());
+    }
+
     protected function setUp(): void
     {
         $this->directory = sys_get_temp_dir().'/intakt-deploy-drain-'.bin2hex(random_bytes(6));
@@ -119,8 +134,10 @@ final class DeployDrainTest extends TestCase
 
     private function drainTheInstall(): void
     {
-        $this->console(['doctrine:migrations:migrate', '--no-interaction'])->mustRun();
-        $this->console(['intakt:drain', '+2 hours'])->mustRun();
+        $migrate = $this->console(['doctrine:migrations:migrate', '--no-interaction']);
+        self::assertSame(0, $migrate->getExitCode(), $migrate->getOutput());
+        $drain = $this->console(['intakt:drain', '+2 hours']);
+        self::assertSame(0, $drain->getExitCode(), $drain->getOutput());
         self::assertSame(1, $this->drainsInTheDatabase());
     }
 
