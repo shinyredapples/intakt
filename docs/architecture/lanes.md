@@ -433,7 +433,11 @@ After every listing `ChangedHeads` queues each seen head that differs from it, s
 
 `WatchPullRequestsHandlerTest::testAGreenHeadThatFailsToBootLeavesNoFinishedMarkHoldingTheReviewCap`, `testAHeadMarkedFinishedWhileTheLaneLockWasHeldLosesTheMarkWhenItsNextReadIsRed` and `testClearingTheMarkOfAnotherCommitLeavesTheFinishedMarkOfTheQueuedHeadAlone` cover it.
 
-Nothing removes a queued head whose pull request closed yet, and with no look running its CI is never marked, so queued heads stay `ForCi` and leave the review cap as before.
+**Closed pull requests.** In the listing's transaction, right after `PendingHeads::forgetClosed()`, `ChangedHeads` hands the changes of every open pull request the last complete listing names (`FindChangedPullRequests::openOf()`, also after an unchanged listing) to `Contract\ClosedChangeCleanup::forgetClosed(project, open changes)`.
+
+`UseCase\ForgetClosedHeads\ForgetClosedHeads` implements it with `Infrastructure\ClosedChangeHeads::forget()`: it reads the project's queued change IDs and deletes the closed ones in batches of 500, handed over or not, so a long listing never reaches a driver's parameter limit. An entry marked finished stops holding the review cap once its pull request closes or merges.
+
+A failed delete is logged as an error and rethrown, so the listing's record rolls back and the next tick removes the entries again.
 
 **A look at a queued head.** `UseCase\LookAtQueuedHead\LookAtQueuedHead` reads the head's CI through the Forge contract `HeadChecks::ciStateOf()` and folds it with `Domain\HeadLook::of()`.
 
@@ -609,6 +613,9 @@ Tests, on SQLite:
 - That case runs on SQLite in `bin/check` and on every engine of CI's persistence job. CI's PostgreSQL job uses `pdo_pgsql`, so the `pg_transaction_status()` arm is proven only by a local run with a `DATABASE_URL` ending in `?driver=pgsql`.
 - `ReviewLaneHeadsTest.php`: `due()` gives only the heads whose time has come, earliest first.
 - `tests/Core/Lanes/UseCase/QueuePushedHead/QueuePushedHeadTest.php`: a pushed head is queued due at the clock's now, a later push replaces it due at its own time, and a head the store cannot write is logged as an error and fails the caller, and `WatchPullRequestsHandlerTest::testTheNextTickQueuesTheLatestHeadAgainAfterTheReviewLaneCouldNotTakeIt` shows the next tick queuing it again.
+- `tests/Core/Lanes/UseCase/ForgetClosedHeads/ForgetClosedHeadsTest.php`: a closed pull request's entry leaves the queue while an open one stays, and a store that cannot delete is logged as an error and fails the caller; `WatchPullRequestsHandlerTest::testAFailedRemovalOfClosedEntriesBringsTheListingBackAndTheNextTickRemovesThemAgain` shows the rollback and the retry.
+- `tests/Core/Lanes/Infrastructure/ClosedChangeHeadsTest.php`: forgetting closed pull requests keeps the open ones and other projects' rows, a listing longer than one batch is forgotten whole, and a listing with no open pull request removes only its own project's rows, and forgetting again changes nothing.
+- `WatchPullRequestsHandlerTest::testAClosedPullRequestsHeadLeavesTheReviewLane` (recorded CI, a `MockClock`, the lane lock held so a look marks the green head finished without a choice): the entry holds a review cap of 1, then a listing without its pull request removes it and the cap admits a build again, while the still-open pull request and another project keep their entries.
 - `tests/Core/Watcher/UseCase/WatchPullRequests/WatchPullRequestsHandlerTest.php` (recorded CI, a `MockClock`, through the watcher's tick): a pushed head with pending CI, after one admission turn with one free slot, stays queued with a look-again time 60 seconds on, starts no round and leaves the lane lock free; a later head of the change replaces the queued one; a listing that moved without a new head, or did not change, queues nothing.
 - The same file's queue tests: `testTheNextTickQueuesTheLatestHeadAfterAnInterruptionBetweenTheListingAndTheQueueWrite` (interruption before the write),
   `testAPushBackToTheLastAcknowledgedHeadIsQueuedAfterAnInterruptionLeftTheNewerHeadInTheReviewLane` (interruption after the write, then a push back),
