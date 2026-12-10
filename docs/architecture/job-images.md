@@ -35,7 +35,7 @@ A project without `composer.json` gets its devcontainer or Dockerfile image unch
 4. `npm install --global <package>@<version> ...` for each dependency of the [CLI manifest](#the-cli-versions), in its order: Claude Code (`@anthropic-ai/claude-code`) and Codex (`@openai/codex`).
 5. For each extension: skipped when `php -m` lists it already (spelled as Composer spells it), otherwise `install-php-extensions <name>`; still missing afterwards, the step prints `missing PHP extension: <name>` and fails the build.
 
-6. `JobTools::withoutFileCapabilities()`: for every file in an absolute folder of the image's `PATH`, hidden files included, a link by its target: `setcap -r` when `getcap` shows a file capability, then `file capabilities left on: <files>` and a failed build when one still has one. `PATH` is split with globbing off, so a folder named `[bin]` is read as itself.
+6. `JobTools::withoutFileCapabilities()`: for every file in an absolute folder of the image's `PATH`, hidden files included, a link by its target: `setcap -r` when `getcap` shows a file capability, then `file capabilities left on: <files>` and a failed build when one still has one. `PATH` is split with globbing off, so a folder named `[bin]` is read as itself. The step starts with `SHELL ["/bin/sh", "-c"]`, so a project's own `SHELL` (Bash with `failglob`, for example) does not run it.
 
 An empty or relative `PATH` entry (leading, trailing, `::`, `.`, `bin`) is skipped and does not fail the build. At run time it resolves against the job's working folder, the checkout mounted then, not a folder of the image, so a build step cannot guard it.
 

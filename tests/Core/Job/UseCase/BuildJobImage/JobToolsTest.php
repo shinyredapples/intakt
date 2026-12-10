@@ -209,7 +209,9 @@ final class JobToolsTest extends TestCase
 
     private function runTheStep(?string $path = null): Process
     {
-        $step = preg_replace('/^RUN /', '', implode("\n", JobTools::withoutFileCapabilities()));
+        $lines = JobTools::withoutFileCapabilities();
+        self::assertSame('SHELL ["/bin/sh", "-c"]', array_shift($lines));
+        $step = preg_replace('/^RUN /', '', implode("\n", $lines));
         $process = new Process(
             ['/bin/sh', '-c', (string) $step],
             cwd: $this->root.'/work',

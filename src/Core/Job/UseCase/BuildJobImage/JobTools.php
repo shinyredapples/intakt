@@ -30,6 +30,8 @@ final readonly class JobTools
     public static function withoutFileCapabilities(): array
     {
         return [
+            // The step is written for /bin/sh; a review image would otherwise run it under the project's own SHELL (Bash with failglob aborts on an unmatched glob).
+            'SHELL ["/bin/sh", "-c"]',
             'RUN set -eu; left=""; \\',
             '    has_caps() { out="$(getcap "$1" 2>&1)" || { echo "getcap failed on $2${out:+: $out}" >&2; exit 1; }; \\',
             '        case "$out" in "") return 1 ;; "$1 "*) return 0 ;; *) echo "getcap failed on $2: $out" >&2; exit 1 ;; esac; }; \\',

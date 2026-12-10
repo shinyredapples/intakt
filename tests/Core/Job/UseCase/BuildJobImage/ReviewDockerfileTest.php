@@ -29,6 +29,17 @@ final class ReviewDockerfileTest extends TestCase
         self::assertStringEndsWith(implode("\n", [...JobTools::steps(), ...JobTools::withoutFileCapabilities()])."\n", $dockerfile);
     }
 
+    public function testTheCapabilityStepRunsUnderShEvenWhenTheProjectSetsAnotherShell(): void
+    {
+        $project = "FROM php:8.5-cli\nSHELL [\"/bin/bash\", \"-O\", \"failglob\", \"-c\"]\n";
+
+        $dockerfile = ReviewDockerfile::after($project);
+
+        self::assertStringStartsWith($project, $dockerfile);
+        self::assertStringContainsString("\nSHELL [\"/bin/sh\", \"-c\"]\nRUN set -eu; left=\"\";", substr($dockerfile, strlen($project)));
+        self::assertSame(1, substr_count($dockerfile, 'SHELL ["/bin/sh", "-c"]'));
+    }
+
     public function testComposerIsCopiedIntoTheLastStageEvenWhenTheProjectCopiesItOnlyIntoABuildStage(): void
     {
         $dockerfile = ReviewDockerfile::after("FROM composer:2 AS composer\nFROM php:8.5-cli AS vendor\nCOPY --from=composer /usr/bin/composer /usr/bin/composer\nFROM php:8.5-cli\n");

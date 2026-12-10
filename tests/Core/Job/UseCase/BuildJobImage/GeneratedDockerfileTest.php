@@ -114,6 +114,13 @@ final class GeneratedDockerfileTest extends TestCase
         self::assertStringEndsWith(implode("\n", JobTools::withoutFileCapabilities())."\n", $dockerfile);
     }
 
+    public function testTheCapabilityStepRunsUnderShDirectlyAfterItsShellLine(): void
+    {
+        $dockerfile = GeneratedDockerfile::for(PhpProfile::fromComposerJson('{"require": {"php": "^8.5"}}'));
+
+        self::assertStringContainsString("\nSHELL [\"/bin/sh\", \"-c\"]\nRUN set -eu; left=\"\";", $dockerfile);
+    }
+
     public function testWithoutExtensionsThereIsNoExtensionStep(): void
     {
         $dockerfile = GeneratedDockerfile::for(PhpProfile::fromComposerJson('{"require": {"php": "^8.5"}}'));
