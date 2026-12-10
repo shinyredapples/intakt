@@ -64,7 +64,7 @@ There are two queues: tasks **waiting to be built** and finished work **waiting 
 
 Planned: within one priority and milestone, a task that more other tasks wait on, counted down the whole chain, goes before an older one; among finished changes waiting for review, the same holds within one priority (the review queue does not look at milestones). For builds it never moves a task ahead of a higher priority or an earlier milestone; for reviews it never moves one ahead of a higher priority. A follow-up made from a reviewer's nice-to-have note joins the next milestone instead of its original's, unless it fixes something that blocked the original or no later milestone is open. That is the default: you can put it on the list of settings the Maintainer may try out within limits you set ([a weekly look at speed and quality](how-intakt-works.md#a-weekly-look-at-speed-and-quality-planned)).
 
-**The review cap** (partly built: the build lane leaves a slot free while it is full; new work joins the review line, not yet the cap) stops the Developers from running too far ahead: when a few pieces of finished work with passing checks wait for a reviewer (2 by default), the Developers pause. Work sent back because its checks turned red or the changed project did not start stops counting at once, so it does not hold the cap until its next push. Waiting work goes stale (main moves on), so building more only creates waste.
+**The review cap** (partly built: the build lane leaves a slot free while it is full; new work joins the review line, not yet the cap) stops the Developers from running too far ahead: when a few pieces of finished work with passing checks wait for a reviewer (2 by default), the Developers pause. Waiting work goes stale (main moves on), so building more only creates waste.
 
 An `urgent` task still starts while it is full, one at a time.
 
@@ -281,6 +281,6 @@ While a slot drains, the dashboard says "draining" on that slot; it usually take
 | **Hold** | a pause with a reason, which lifts by itself when the reason is gone |
 | **Hand-over** | the task goes to the Maintainer, which decides what happens next; the second time, it splits the task or, when it cannot, passes it to you (planned) |
 | **Owner cap** | at most a few things wait for you at once, so you're never flooded; more work of that kind waits its turn |
-| **Review cap** (partly built) | at most a few pieces of finished work wait for a reviewer (or are being reviewed) before the Developers pause; work waiting for its checks or to be merged doesn't count |
+| **Review cap** (partly built) | at most a few pieces of finished work wait for a reviewer (or are being reviewed) before the Developers pause; work waiting for checks, sent back or awaiting merge doesn't count |
 | **In-flight limit** | at most this many open pull requests per project, whatever they wait for, before new tasks of the project wait; the number of build slots by default, 0 for no limit |
 | **Parked** | a job that is waiting for something outside (CI, you) and has given its bench back |

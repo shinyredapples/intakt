@@ -123,7 +123,7 @@ One special case: if the change edits the **CI setup itself** and the new setup 
 
 ## 5. Reviewing
 
-Once CI is green and the changed project starts up, the **Code reviewers** read the change (a change whose CI turns red or that does not start goes back to the Developer and stops waiting for a reviewer): a fixed core panel for every change, plus specialists the change calls for ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
+Once CI passes and the project starts, the **Code reviewers** read the change: a fixed core panel, plus specialists the change calls for ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
 
 ```mermaid
 flowchart TD
