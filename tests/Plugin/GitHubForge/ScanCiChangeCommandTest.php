@@ -30,6 +30,7 @@ use Intakt\Plugin\GitHubForge\Domain\WorkflowRisk;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowScalar;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowSequence;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowSide;
+use Intakt\Plugin\GitHubForge\Infrastructure\MirrorCommits;
 use Intakt\Plugin\GitHubForge\Infrastructure\MirrorWorkflows;
 use Intakt\Plugin\GitHubForge\UseCase\ScanCiChange\ScanCiChangeCommand;
 use Intakt\Tests\Core\Git\TemporaryRepository;
@@ -42,6 +43,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 
 #[CoversClass(ScanCiChangeCommand::class)]
 #[UsesClass(MirrorWorkflows::class)]
+#[UsesClass(MirrorCommits::class)]
 #[UsesClass(HardenedGit::class)]
 #[UsesClass(GitCall::class)]
 #[UsesClass(CiScan::class)]
@@ -171,7 +173,7 @@ final class ScanCiChangeCommandTest extends TestCase
         $reader = new WorkflowReader(new WorkflowInlineValue(), new WorkflowBlockValue());
         $scan = new CiScan(new WorkflowFileScan($reader, new TokenPermissions(), new SecretReferences()), new CiDefinition($reader));
         $application = new Application();
-        $application->addCommand(new ScanCiChangeCommand(new MirrorWorkflows(new HardenedGit()), $scan));
+        $application->addCommand(new ScanCiChangeCommand(new MirrorWorkflows(new MirrorCommits(new HardenedGit())), $scan));
         $tester = new CommandTester($application->find('intakt:forge:ci-scan'));
         $this->repository->checkout('main');
         $tester->execute(['repository' => $this->repository->path.'/.git', 'head' => $head]);

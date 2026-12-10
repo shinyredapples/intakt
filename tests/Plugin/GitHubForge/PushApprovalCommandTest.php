@@ -41,6 +41,7 @@ use Intakt\Plugin\GitHubForge\Domain\WorkflowSequence;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowSide;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\MirrorChange;
+use Intakt\Plugin\GitHubForge\Infrastructure\MirrorCommits;
 use Intakt\Plugin\GitHubForge\Infrastructure\MirrorWorkflows;
 use Intakt\Plugin\GitHubForge\Infrastructure\SecretScan;
 use Intakt\Plugin\GitHubForge\UseCase\ApprovePush\PushApprovalCommand;
@@ -67,6 +68,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(MirrorChange::class)]
 #[UsesClass(BinaryFiles::class)]
 #[UsesClass(MirrorWorkflows::class)]
+#[UsesClass(MirrorCommits::class)]
 #[UsesClass(GitHubIssueComments::class)]
 #[UsesClass(SecretScan::class)]
 #[UsesClass(PushApproval::class)]
@@ -390,7 +392,7 @@ final class PushApprovalCommandTest extends TestCase
         $scan = new CiScan(new WorkflowFileScan($reader, new TokenPermissions(), new SecretReferences()), new CiDefinition($reader));
         $gate = new PushGate(
             new MirrorChange(new HardenedGit(), new BinaryFiles()),
-            new MirrorWorkflows(new HardenedGit()),
+            new MirrorWorkflows(new MirrorCommits(new HardenedGit())),
             $scan,
             $this->issue->comments(),
             new PushApproval(),

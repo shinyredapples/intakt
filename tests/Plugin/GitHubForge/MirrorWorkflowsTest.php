@@ -9,6 +9,7 @@ use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Plugin\GitHubForge\Domain\CiWorkflows;
 use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowFile;
+use Intakt\Plugin\GitHubForge\Infrastructure\MirrorCommits;
 use Intakt\Plugin\GitHubForge\Infrastructure\MirrorWorkflows;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -19,6 +20,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(CiWorkflows::class)]
 #[UsesClass(CommitNotRead::class)]
 #[UsesClass(WorkflowFile::class)]
+#[UsesClass(MirrorCommits::class)]
 #[UsesClass(HardenedGit::class)]
 #[UsesClass(GitCall::class)]
 final class MirrorWorkflowsTest extends TestCase
@@ -123,7 +125,7 @@ final class MirrorWorkflowsTest extends TestCase
         chdir($this->repository->path);
 
         try {
-            $workflows = new MirrorWorkflows(new HardenedGit())->of('.git', 'head');
+            $workflows = new MirrorWorkflows(new MirrorCommits(new HardenedGit()))->of('.git', 'head');
         } finally {
             chdir($directory);
         }
@@ -171,7 +173,7 @@ final class MirrorWorkflowsTest extends TestCase
         $this->repository->checkout('main');
         $this->repository->commitFile('.github/workflows/nightly.yaml', "pinned nightly\n");
         $git = $this->repository->path.'/.git';
-        $workflows = new MirrorWorkflows(new HardenedGit());
+        $workflows = new MirrorWorkflows(new MirrorCommits(new HardenedGit()));
         $pinned = $workflows->mainOf($git);
         $this->repository->resetTo('head');
 
@@ -202,13 +204,13 @@ final class MirrorWorkflowsTest extends TestCase
     {
         $this->repository->checkout($main);
 
-        return new MirrorWorkflows(new HardenedGit())->of($this->repository->path.'/.git', 'head');
+        return new MirrorWorkflows(new MirrorCommits(new HardenedGit()))->of($this->repository->path.'/.git', 'head');
     }
 
     private function failureReading(string $head): string
     {
         try {
-            new MirrorWorkflows(new HardenedGit())->of($this->repository->path.'/.git', $head);
+            new MirrorWorkflows(new MirrorCommits(new HardenedGit()))->of($this->repository->path.'/.git', $head);
         } catch (CommitNotRead $notRead) {
             return $notRead->getMessage();
         }

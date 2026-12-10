@@ -4,13 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
-use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Plugin\GitHubForge\Domain\CiWorkflows;
 use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowFile;
-use Symfony\Component\Filesystem\Path;
-use Symfony\Component\Process\Process;
 
 // Reads the workflows from git objects, never from a checkout, so the scan sees exactly what the forge runs for each commit.
 final readonly class MirrorWorkflows
@@ -28,7 +25,7 @@ final readonly class MirrorWorkflows
     private const int CONFLICT = 1;
 
     public function __construct(
-        private HardenedGit $hardened,
+        private MirrorCommits $commits,
     ) {
     }
 
@@ -48,7 +45,7 @@ final readonly class MirrorWorkflows
     // Because a refresh can move the branch, a caller pins it once and scans and walks the history of that one commit.
     public function mainOf(string $repository): string
     {
-        $repository = $this->absolute($repository);
+        $repository = $this->commits->absolute($repository);
 
         return $this->commit($repository, $this->mainBranch($repository));
     }
@@ -59,7 +56,7 @@ final readonly class MirrorWorkflows
      */
     public function ofPinned(string $repository, string $main, string $head): CiWorkflows
     {
-        $repository = $this->absolute($repository);
+        $repository = $this->commits->absolute($repository);
         $main = $this->commit($repository, $main);
         $head = $this->commit($repository, $head);
         $merged = $this->merged($repository, $main, $head);
@@ -75,25 +72,11 @@ final readonly class MirrorWorkflows
 
     /**
      * @throws CommitNotRead
-     */
-    private function absolute(string $repository): string
-    {
-        // Because git runs inside the repository, where a relative --git-dir would resolve a second time.
-        $directory = getcwd();
-        if (false === $directory) {
-            throw CommitNotRead::because('the current directory is unknown, so the repository path does not resolve');
-        }
-
-        return Path::makeAbsolute($repository, $directory);
-    }
-
-    /**
-     * @throws CommitNotRead
      * @throws RepositoryAttributesRefused
      */
     private function mainBranch(string $repository): string
     {
-        $process = $this->run($repository, ['symbolic-ref', '--quiet', 'HEAD']);
+        $process = $this->commits->run($repository, ['symbolic-ref', '--quiet', 'HEAD']);
         $branch = trim($process->getOutput());
 
         // Main is the branch the repository's HEAD names, because a mirror's HEAD follows the remote's default branch.
@@ -111,7 +94,7 @@ final readonly class MirrorWorkflows
     private function commit(string $repository, string $name): string
     {
         // Resolved once to a commit id, because a branch can move while the scan runs, and every later read must see the same commit.
-        $process = $this->run($repository, ['rev-parse', '--verify', '--quiet', '--end-of-options', $name.'^{commit}']);
+        $process = $this->commits->run($repository, ['rev-parse', '--verify', '--quiet', '--end-of-options', $name.'^{commit}']);
         $commit = trim($process->getOutput());
 
         if (!$process->isSuccessful() || '' === $commit) {
@@ -127,7 +110,7 @@ final readonly class MirrorWorkflows
      */
     private function merged(string $repository, string $main, string $head): ?string
     {
-        $process = $this->run($repository, ['merge-tree', '--write-tree', '--no-messages', $main, $head]);
+        $process = $this->commits->run($repository, ['merge-tree', '--write-tree', '--no-messages', $main, $head]);
 
         return match ($process->getExitCode()) {
             0 => trim($process->getOutput()),
@@ -139,6 +122,7 @@ final readonly class MirrorWorkflows
     /**
      * @return list<WorkflowFile>
      *
+     * @throws CommitNotRead
      * @throws RepositoryAttributesRefused
      */
     private function workflowsAt(string $repository, string $tree): array
@@ -148,7 +132,7 @@ final readonly class MirrorWorkflows
             return $blocked;
         }
 
-        $process = $this->run($repository, ['ls-tree', '-z', '--full-tree', $tree, '--', self::WORKFLOWS.'/']);
+        $process = $this->commits->run($repository, ['ls-tree', '-z', '--full-tree', $tree, '--', self::WORKFLOWS.'/']);
         if (!$process->isSuccessful()) {
             return [WorkflowFile::unread(self::WORKFLOWS, sprintf('git ls-tree failed: %s', trim($process->getErrorOutput())))];
         }
@@ -164,6 +148,7 @@ final readonly class MirrorWorkflows
     /**
      * @return list<WorkflowFile>|null
      *
+     * @throws CommitNotRead
      * @throws RepositoryAttributesRefused
      */
     private function foldersOnTheWay(string $repository, string $tree): ?array
@@ -182,11 +167,12 @@ final readonly class MirrorWorkflows
     /**
      * @return list<WorkflowFile>|null
      *
+     * @throws CommitNotRead
      * @throws RepositoryAttributesRefused
      */
     private function folder(string $repository, string $tree, string $folder): ?array
     {
-        $process = $this->run($repository, ['ls-tree', '-z', '--full-tree', $tree, '--', $folder]);
+        $process = $this->commits->run($repository, ['ls-tree', '-z', '--full-tree', $tree, '--', $folder]);
         if (!$process->isSuccessful()) {
             return [WorkflowFile::unread($folder, sprintf('git ls-tree failed: %s', trim($process->getErrorOutput())))];
         }
@@ -206,6 +192,7 @@ final readonly class MirrorWorkflows
     }
 
     /**
+     * @throws CommitNotRead
      * @throws RepositoryAttributesRefused
      */
     private function workflow(string $repository, string $entry): ?WorkflowFile
@@ -224,7 +211,7 @@ final readonly class MirrorWorkflows
             return WorkflowFile::unread($path, sprintf('a %s entry with mode %s, not a regular file', $type, $mode));
         }
 
-        $process = $this->run($repository, ['cat-file', 'blob', $object]);
+        $process = $this->commits->run($repository, ['cat-file', 'blob', $object]);
 
         return $process->isSuccessful()
             ? new WorkflowFile($path, $process->getOutput())
@@ -255,25 +242,11 @@ final readonly class MirrorWorkflows
      */
     private function pathsBetween(string $repository, string $main, string $change): array
     {
-        $process = $this->run($repository, ['diff-tree', '-r', '-z', '--name-only', '--no-renames', '--ignore-submodules=none', $main, $change]);
+        $process = $this->commits->run($repository, ['diff-tree', '-r', '-z', '--name-only', '--no-renames', '--ignore-submodules=none', $main, $change]);
         if (!$process->isSuccessful()) {
             throw CommitNotRead::because(sprintf('git diff-tree failed: %s', trim($process->getErrorOutput())));
         }
 
         return array_values(array_filter(explode("\0", $process->getOutput()), static fn (string $path): bool => '' !== $path));
-    }
-
-    /**
-     * @param list<string> $arguments
-     *
-     * @throws RepositoryAttributesRefused
-     */
-    private function run(string $repository, array $arguments): Process
-    {
-        $call = $this->hardened->callInBareRepository($repository, ...$arguments);
-        $process = new Process([...$call->command], $call->directory, [...$call->environment]);
-        $process->run();
-
-        return $process;
     }
 }

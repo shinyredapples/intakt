@@ -31,7 +31,10 @@ use Intakt\Plugin\GitHubForge\Domain\WorkflowScalar;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowSequence;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowSide;
 use Intakt\Plugin\GitHubForge\Infrastructure\CiExcerptEligibility;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\CommitIdMalformed;
 use Intakt\Plugin\GitHubForge\Infrastructure\MainWorkflowHistory;
+use Intakt\Plugin\GitHubForge\Infrastructure\MirrorCommits;
 use Intakt\Plugin\GitHubForge\Infrastructure\MirrorWorkflows;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -41,6 +44,9 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(CiExcerptEligibility::class)]
 #[UsesClass(MirrorWorkflows::class)]
 #[UsesClass(MainWorkflowHistory::class)]
+#[UsesClass(MirrorCommits::class)]
+#[UsesClass(CommitId::class)]
+#[UsesClass(CommitIdMalformed::class)]
 #[UsesClass(HardenedGit::class)]
 #[UsesClass(GitCall::class)]
 #[UsesClass(CiScan::class)]
@@ -114,9 +120,28 @@ final class CiExcerptEligibilityTest extends TestCase
     {
         $head = $this->repository->commitFile('.github/workflows/ci.yml', $this->fixture('contained.yml')."# head\n");
         $this->repository->checkout('main');
-        $this->repository->commitFile('.github/workflows/ci.yml', $this->fixture('contained.yml')."# main\n");
+        $main = $this->repository->commitFile('.github/workflows/ci.yml', $this->fixture('contained.yml')."# main\n");
 
-        self::assertFalse($this->allows($head, $this->base));
+        self::assertFalse($this->allows($head, $main));
+    }
+
+    public function testARunBaseOnASideLineThatMainMergedWithoutItsWorkflowsRefusesTheExcerpt(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->repository->checkout('main');
+        $this->repository->checkoutNewBranch('side');
+        $side = $this->repository->commitFile('.github/workflows/ci.yml', $this->fixture('risky.yml'));
+        $this->repository->checkout('main');
+        $this->repository->mergeChanging('side', '.github/workflows/ci.yml', $this->fixture('contained.yml'));
+
+        self::assertFalse($this->allows($head, $side));
+    }
+
+    public function testARepositoryGitCannotRunInRefusesTheExcerpt(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+
+        self::assertFalse($this->eligibility()->allowsAnExcerptOfRun($this->repository->path.'/missing', $head, $this->base));
     }
 
     public function testARunBaseBehindAWorkflowChangeOnMainRefusesTheExcerpt(): void
@@ -143,6 +168,7 @@ final class CiExcerptEligibilityTest extends TestCase
         self::assertFalse($this->allows($head, ''));
         self::assertFalse($this->allows('head', $this->base));
         self::assertFalse($this->allows($head, 'main'));
+        self::assertFalse($this->allows(substr($head, 0, 12), $this->base));
     }
 
     public function testARepositoryWhoseHeadNamesNoBranchRefusesTheExcerpt(): void
@@ -177,9 +203,9 @@ final class CiExcerptEligibilityTest extends TestCase
     {
         $reader = new WorkflowReader(new WorkflowInlineValue(), new WorkflowBlockValue());
         $scan = new CiScan(new WorkflowFileScan($reader, new TokenPermissions(), new SecretReferences()), new CiDefinition($reader));
-        $git = new HardenedGit();
+        $commits = new MirrorCommits(new HardenedGit());
 
-        return new CiExcerptEligibility(new MirrorWorkflows($git), new MainWorkflowHistory($git), $scan);
+        return new CiExcerptEligibility(new MirrorWorkflows($commits), $commits, new MainWorkflowHistory($commits), $scan);
     }
 
     private function fixture(string $name): string
