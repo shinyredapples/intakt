@@ -33,4 +33,15 @@ final readonly class QueuePushedHead implements ReviewLaneQueue
             throw $failure;
         }
     }
+
+    public function forgetClosed(string $project, array $open): void
+    {
+        try {
+            $this->heads->forgetClosed($project, $open);
+        } catch (Exception $failure) {
+            $this->logger->error('Could not take the closed pull requests out of the review lane.', ['project' => $project, 'exception' => $failure]);
+
+            throw $failure;
+        }
+    }
 }

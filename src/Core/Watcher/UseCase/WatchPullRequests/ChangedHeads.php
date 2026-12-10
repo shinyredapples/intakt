@@ -10,6 +10,7 @@ use Doctrine\DBAL\Exception;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 
@@ -45,10 +46,13 @@ final readonly class ChangedHeads
     private function recordListing(string $project, Closure $listChanged): void
     {
         $changed = $listChanged();
+        $open = $this->find->openOf($project);
         // Every open pull request, not only the changed ones, because one listed before its opening record was written may never change again.
-        $this->handedToIntakt->recognizeAmong($project, $this->find->openOf($project));
+        $this->handedToIntakt->recognizeAmong($project, $open);
         $this->pending->enqueue($project, $changed);
         $this->recordForgotten($project, $this->pending->forgetClosed($project));
+        // From every open pull request the listing names, not only the pending heads it forgot, because a head whose round started has no pending row but may still hold a review lane entry.
+        $this->reviewLane->forgetClosed($project, array_map(static fn (OpenChange $change): ChangeId => $change->id, $open));
     }
 
     // Recorded inside that transaction, so a line the ledger refuses brings the rows and the listing's record back, and the next tick forgets them again; without the line, the card of a failed head would promise a try that never comes.

@@ -29,6 +29,7 @@ use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewAdmission;
+use Intakt\Core\Lanes\Domain\ReviewCap;
 use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
@@ -216,6 +217,7 @@ use Symfony\Component\Messenger\Exception\HandlerFailedException;
 #[UsesClass(LookAtQueuedHead::class)]
 #[UsesClass(SendBackRedCi::class)]
 #[UsesClass(ReviewAdmission::class)]
+#[UsesClass(ReviewCap::class)]
 #[UsesClass(ReviewLaneChoice::class)]
 #[UsesClass(LookedHead::class)]
 #[UsesClass(HeadLook::class)]
@@ -1607,6 +1609,26 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame(0, $this->entities->getRepository(PendingHead::class)->count([]));
     }
 
+    public function testAClosedPullRequestsHeadLeavesTheReviewLane(): void
+    {
+        new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger)->queue('beta', new ChangeId('1'), new CommitId(str_repeat(self::PENDING, 40)));
+        $this->listing->opens('alpha', RecordedForge::change('1', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('2', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->lookAtTheReviewLaneWhileItsLockIsHeld();
+        self::assertFalse(new ReviewCap(1)->admitsABuildBeside($this->reviewLaneHeads()->waits()), 'The finished head holds the cap before its pull request closes.');
+        $this->listing->opens('alpha', RecordedForge::change('2', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->clock->modify('+61 seconds');
+
+        $this->tick();
+
+        self::assertNull($this->reviewLaneHeads()->queued('alpha', new ChangeId('1')));
+        self::assertSame(['alpha' => ['2'], 'beta' => ['1']], [
+            'alpha' => $this->entities->getConnection()->fetchFirstColumn("SELECT change_id FROM review_lane_head WHERE project = 'alpha'"),
+            'beta' => $this->entities->getConnection()->fetchFirstColumn("SELECT change_id FROM review_lane_head WHERE project = 'beta'"),
+        ]);
+        self::assertTrue(new ReviewCap(1)->admitsABuildBeside($this->reviewLaneHeads()->waits()), 'The closure frees the cap.');
+    }
+
     public function testAFailedHeadWhosePullRequestClosesIsForgottenInTheLedger(): void
     {
         $this->listing->opens('alpha', RecordedForge::change('6', self::UNREADABLE, '2026-11-02T09:00:00Z'));
@@ -2197,6 +2219,19 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $cycles = new ReviewCycles(self::createStub(ChangeRequests::class), self::getContainer()->get(PublicationHolds::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger, 3);
 
         return new AdmitToReviewLane($look, $this->reviewLaneHeads(), new ReviewAdmission(), $cycles, self::getContainer()->get(LockFactory::class), $this->clock)(1);
+    }
+
+    // The lock held, so the look marks the green head finished and no choice moves it on.
+    private function lookAtTheReviewLaneWhileItsLockIsHeld(): void
+    {
+        $lane = self::getContainer()->get(LockFactory::class)->createLock(AdmitToReviewLane::LANE_LOCK);
+        self::assertTrue($lane->acquire(false));
+
+        try {
+            self::assertSame([], $this->admitToTheReviewLane());
+        } finally {
+            $lane->release();
+        }
     }
 
     private function queuedInTheReviewLane(string $change): ReviewLaneHead
