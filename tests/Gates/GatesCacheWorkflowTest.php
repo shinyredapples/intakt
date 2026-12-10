@@ -23,9 +23,8 @@ final class GatesCacheWorkflowTest extends TestCase
         self::assertStringStartsWith('actions/cache/restore@', $restore['uses'] ?? '');
         self::assertSame('${{ runner.temp }}/gates-cache', $restore['with']['path'] ?? null);
         self::assertSame('${{ steps.gates-cache-name.outputs.name }}', $restore['with']['key'] ?? null);
-        // Because a pull request's own ref names no saved entry: only main's runs save.
-        // Only a pull request falls back to another hash: main would save the stale analyser caches next to its new ones.
-        self::assertSame("gates-\${{ runner.os }}-main-\${{ hashFiles('composer.lock', 'config/gates/**') }}-\n\${{ github.event_name == 'pull_request' && format('gates-{0}-main-', runner.os) || '' }}\n",$restore['with']['restore-keys'] ?? null);
+        // Only main's runs save; only a pull request falls back to another hash, so main never saves stale analyser caches.
+        self::assertSame("gates-\${{ runner.os }}-main-\${{ hashFiles('composer.lock', 'config/gates/**') }}-\n\${{ github.event_name == 'pull_request' && format('gates-{0}-main-', runner.os) || '' }}\n", $restore['with']['restore-keys'] ?? null);
     }
 
     public function testTheGatesCacheKeyHashesTheLockAndEverythingUnderTheGatesConfiguration(): void
