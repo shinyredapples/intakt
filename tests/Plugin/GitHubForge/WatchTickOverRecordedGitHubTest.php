@@ -408,7 +408,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $installWide = new DoctrineInstallWideFailures($this->entities, $doctrine, new DoctrineHolds($this->entities, $clock), $clock, $logger);
         $online = new ScriptedConnectivity();
         $backOff = new HeadBackOff(new FailedHeads($pending, $ledger, $clock, $redactor, $this->entities->getConnection(), $installWide, $logger, $doctrine), $pending, $doctrine, $logger, $online);
-        $decisions = new HeadDecisions(new AdmitHeads($reads, new AdmissionDecision(), $clock, $logger), new AdmissionDecision(), $backOff);
+        $decisions = new HeadDecisions(new AdmitHeads($reads, $reads, new AdmissionDecision(), $clock, $logger), new AdmissionDecision(), $backOff);
         $steering = $this->steering;
         if (!$steering instanceof ChangeLabels) {
             $steering = self::createStub(ChangeLabels::class);

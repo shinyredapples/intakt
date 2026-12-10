@@ -8,9 +8,11 @@ use DateTimeImmutable;
 use Intakt\Core\Watcher\Domain\AdmissionDecision;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
 
@@ -20,6 +22,7 @@ final readonly class AdmitHeads
 
     public function __construct(
         private HeadChecks $forge,
+        private OpenChanges $changes,
         private AdmissionDecision $decision,
         private ClockInterface $clock,
         private LoggerInterface $logger,
@@ -28,6 +31,7 @@ final readonly class AdmitHeads
 
     /**
      * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
      */
     public function __invoke(string $project, OpenChange $change): HeadDecision
     {
@@ -38,9 +42,25 @@ final readonly class AdmitHeads
         }
 
         $admission = $this->decision->admissionOf($ci);
+
+        // A push between the listing and the CI read cancels the listed head's run and starts its replacement on the new head, out of this read's sight, so the cancellation decides only a head that is still the pull request's.
+        if (HeadAdmission::CiCancelled === $admission && !$this->isStillTheHeadOf($project, $change)) {
+            $admission = HeadAdmission::Pending;
+            $this->logger->info('A cancelled head moved on since the listing, so it waits for the next listing.', ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash]);
+        }
+
         $this->logger->info('Decided a head from its CI.', ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash, 'admission' => $admission->value]);
 
         return new HeadDecision($change, $admission, HeadAdmission::Pending === $admission ? $this->readAgainAt() : null);
+    }
+
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    private function isStillTheHeadOf(string $project, OpenChange $change): bool
+    {
+        return array_any($this->changes->listOpen($project, null)->changes(), static fn (OpenChange $open): bool => $open->id->value === $change->id->value && $open->head->equals($change->head));
     }
 
     private function readAgainAt(): DateTimeImmutable

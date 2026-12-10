@@ -172,7 +172,7 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         $redactor->method('redact')->willReturnArgument(0);
         $installWide = new DoctrineInstallWideFailures($entities, $doctrine, new DoctrineHolds($entities, $clock), $clock, $logger);
         $backOff = new HeadBackOff(new FailedHeads($pending, $ledger, $clock, $redactor, $entities->getConnection(), $installWide, $logger, $doctrine), $pending, $doctrine, $logger, $connectivity);
-        $decisions = new HeadDecisions(new AdmitHeads($this->checks, new AdmissionDecision(), $clock, $logger), new AdmissionDecision(), $backOff);
+        $decisions = new HeadDecisions(new AdmitHeads($this->checks, $this->listing, new AdmissionDecision(), $clock, $logger), new AdmissionDecision(), $backOff);
         $labels = self::createStub(ChangeLabels::class);
         $labels->method('steeringOf')->willReturn(new Labels());
         $starts = new RoundStarts($this->watcherStarts, $rounds, $ledger, $labels, $this->fixture->guard());
