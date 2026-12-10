@@ -633,8 +633,7 @@
       "aad82ca03f376c60": 91,
       "d82cd4f6f3ac01d2": 90,
       "edbcce6fda62eb05": 494,
-      "f1efd75f6f70ca10": 88,
-      "f8cb2f85587dd9a1": 1464
+      "f1efd75f6f70ca10": 88
     },
     "docs/architecture/reviewer-agent.md": {
       "165fbd5574bca58f": 298,
@@ -648,7 +647,6 @@
     "docs/architecture/reviewer-repository-tools.md": {
       "0c337b83972adb06": 98,
       "696883398bd39536": 151,
-      "73d6433924bb595a": 131,
       "94d38111e00aa97f": 251
     },
     "docs/architecture/round-cost.md": {
