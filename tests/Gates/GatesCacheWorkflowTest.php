@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Intakt\Tests\Gates;
 
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Process\Process;
 use Symfony\Component\Yaml\Yaml;
 
 // A pull request's analyser caches must never reach main's scope: PHPStan's result cache is PHP that a later run includes.
@@ -53,9 +55,33 @@ final class GatesCacheWorkflowTest extends TestCase
     {
         $save = $this->step('Save the gates cache');
 
-        self::assertSame("\${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true' }}", $save['if'] ?? null);
+        self::assertSame("\${{ !cancelled() && (steps.gates.outcome == 'success' || steps.gates.outcome == 'failure') && steps.gates-stop.outcome != 'failure' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}", $save['if'] ?? null);
         self::assertStringStartsWith('actions/cache/save@', $save['uses'] ?? '');
-        self::assertSame('${{ steps.gates-cache-name.outputs.name }}', $save['with']['key'] ?? null);
+        self::assertSame('${{ steps.gates-cache-name.outputs.name }}-${{ github.run_id }}-${{ github.run_attempt }}', $save['with']['key'] ?? null);
+    }
+
+    public function testTheGatesStepTakesItsLimitFromTheJobsStart(): void
+    {
+        $job = $this->checkJob();
+        $gates = array_column($job['steps'], null, 'name')['Run the gates'] ?? [];
+
+        self::assertSame([20, "Note the job's start"], [$job['timeout-minutes'] ?? null, $job['steps'][0]['name'] ?? null]);
+        self::assertSame(['MAIN' => '${{ needs.ref.outputs.main }}', 'STARTED' => '${{ steps.job-start.outputs.at }}'], $this->step('Time the gates')['env'] ?? null);
+        self::assertSame(['gates', '${{ fromJSON(steps.gates-time.outputs.minutes) }}'], [$gates['id'] ?? null, $gates['timeout-minutes'] ?? null]);
+    }
+
+    #[TestWith(['true', 0, 'minutes=15'])]
+    #[TestWith(['true', 330, 'minutes=10'])]
+    #[TestWith(['true', 900, 'minutes=1'])]
+    #[TestWith(['true', 901, ''])]
+    #[TestWith(['true', 1150, ''])]
+    #[TestWith(['false', 1150, 'minutes=20'])]
+    public function testMainsGatesEndWithTimeLeftToSave(string $main, int $elapsed, string $output): void
+    {
+        $process = new Process(['bash', '-e', '-c', 'date() { echo '.(1000 + $elapsed).'; }; '.($this->step('Time the gates')['run'] ?? '')], null, ['GITHUB_OUTPUT' => '/dev/stdout', 'MAIN' => $main, 'STARTED' => '1000']);
+        $exitCode = $process->run();
+
+        self::assertSame([$output, '' === $output ? 1 : 0], [trim($process->getOutput()), $exitCode]);
     }
 
     public function testTheGatesContainerGetsTheRestoredDirectoryAsItsCache(): void
@@ -66,11 +92,44 @@ final class GatesCacheWorkflowTest extends TestCase
         self::assertStringContainsString('gates_cache="$RUNNER_TEMP/gates-cache"', $run);
     }
 
+    public function testTheGatesContainerStopsBeforeTheSave(): void
+    {
+        $order = ['Run the gates', 'Stop the gates container', 'Save the gates cache'];
+        $steps = $this->checkJob()['steps'];
+
+        self::assertStringContainsString('docker run --rm --cidfile "$RUNNER_TEMP/gates.cid" ', $this->step('Run the gates')['run'] ?? '');
+        self::assertSame(['gates-stop', "\${{ !cancelled() && steps.gates.outcome == 'failure' }}"], [array_column($steps, 'id', 'name')[$order[1]] ?? null, $this->step($order[1])['if'] ?? null]);
+        self::assertSame($order, array_values(array_intersect(array_column($steps, 'name'), $order)));
+    }
+
+    #[TestWith(['removed', 0])]
+    #[TestWith(['gone', 0])]
+    #[TestWith(['unstarted', 0])]
+    #[TestWith(['stuck', 1])]
+    #[TestWith(['unreachable', 1])]
+    public function testStoppingTheGatesContainerFailsUnlessItIsGone(string $state, int $exitCode): void
+    {
+        $fakes = 'cat() { [ "$S" != unstarted ] && echo c1; }; docker() { [ "$1:$S" = rm:removed ] || [ "$1:$S" = container:stuck ] || ! echo "${S/gone/No such container}" >&2; }; ';
+
+        self::assertSame($exitCode, new Process(['bash', '-e', '-c', $fakes.($this->step('Stop the gates container')['run'] ?? '')], null, ['S' => $state])->run());
+    }
+
     public function testNoSecretIsReadInTheGatesCacheSteps(): void
     {
         foreach (['Name the gates cache', 'Restore the gates cache', 'Save the gates cache'] as $name) {
             self::assertStringNotContainsString('secrets.', json_encode($this->step($name), JSON_THROW_ON_ERROR));
         }
+    }
+
+    /**
+     * @return array{timeout-minutes?: int, steps: list<array{name?: string, id?: string, timeout-minutes?: string}>}
+     */
+    private function checkJob(): array
+    {
+        /** @var array{jobs: array{check: array{timeout-minutes?: int, steps: list<array{name?: string, id?: string, timeout-minutes?: string}>}}} $workflow */
+        $workflow = Yaml::parseFile(self::WORKFLOW);
+
+        return $workflow['jobs']['check'];
     }
 
     /**

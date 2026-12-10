@@ -2,8 +2,7 @@
   "cleanup": "#4053",
   "paragraphs": {
     "README.md": {
-      "14b2a816f801eb36": 98,
-      "9645701a79ecf1c1": 81
+      "14b2a816f801eb36": 98
     },
     "docs/architecture/ai-providers.md": {
       "04adec915e7b1f98": 1438,
@@ -74,7 +73,6 @@
       "a26e8d34f060b4c4": 195,
       "a8119f49eb8f4098": 537,
       "e4e4aee543ce04b4": 437,
-      "e69d841600f1e266": 386,
       "f03494e2f5a4467c": 92,
       "fe38cabcf23186b0": 878
     },
@@ -282,7 +280,6 @@
     "docs/architecture/differences-from-the-earlier-loop.md": {
       "1853c04664427499": 96,
       "27afcd2444deffed": 106,
-      "883d850862af852c": 86,
       "f3df73a54e0e7ebe": 111
     },
     "docs/architecture/disk-floors.md": {
@@ -418,7 +415,6 @@
       "aa79ba12de3beab7": 103,
       "b3594cd8f5dd11ef": 81,
       "b6b329ef004e5492": 271,
-      "ddfc00ebb26b8d21": 133,
       "e508b9f4849efb16": 189
     },
     "docs/architecture/journey-check.md": {
@@ -483,7 +479,6 @@
       "b11d4bac9b77a59f": 164,
       "bc1574fbd6e92ee3": 1235,
       "c23c3f10bf2dd5bc": 668,
-      "c5456478398ac260": 298,
       "e91046955af3f633": 302,
       "f6f49ac8df924173": 863
     },
@@ -598,8 +593,6 @@
       "f2e13c9e8e806f00": 231
     },
     "docs/architecture/review-flow.md": {
-      "0581ad99dfd46d3f": 1021,
-      "0b6c9a24f91ebd2a": 399,
       "17609cfa4bfbdc10": 163,
       "1e9cd2bd330f322f": 609,
       "42bc389f63085106": 203,
@@ -612,10 +605,7 @@
       "d09d3d0c0abeeda8": 219,
       "d75a6b9ec872e272": 277,
       "e402ea9aed1542c3": 727,
-      "ec02f68c7f10daab": 1757,
-      "f214049bc3c68490": 251,
-      "f43cca3550c7ad13": 401,
-      "fb1283cfb43e6e32": 948
+      "f43cca3550c7ad13": 401
     },
     "docs/architecture/review-job.md": {
       "1bd115b07630bc4a": 111,
@@ -709,8 +699,7 @@
     },
     "docs/architecture/technical-writer.md": {
       "3085fa36c7d302ab": 155,
-      "95162fcf0227d21e": 130,
-      "d7b0d27e9a6ae485": 158
+      "95162fcf0227d21e": 130
     },
     "docs/architecture/upstream-reproductions.md": {
       "0ba6eb955fd3ac58": 265,
@@ -1342,8 +1331,7 @@
     "docs/guide/containers-and-services.md": {
       "3205ec80580f3a4d": 107,
       "382879aa8e70feca": 113,
-      "4f99ed009080f06e": 98,
-      "e4990b0018fdd2f6": 94
+      "4f99ed009080f06e": 98
     },
     "docs/guide/demo-walkthrough.md": {
       "0b2e38a15d59f619": 205,
@@ -1638,7 +1626,6 @@
       "3f063c32e95693d7": 93,
       "5758ce8add6897cd": 81,
       "76201e564df901f8": 89,
-      "a06658bc6404ab66": 87,
       "d77de3a71bfb92f0": 86,
       "def74f7f19df3f67": 192
     },
@@ -1659,10 +1646,8 @@
       "0cc8ce0045973b43": 195,
       "0e179e5191a2cea8": 104,
       "119d02472ea29916": 90,
-      "1297a10611218a8b": 933,
       "13a41c169ef09884": 198,
       "13e6c1f2f1ca1aaf": 117,
-      "1473f10de0b60762": 419,
       "15276c4c80f0cdf0": 103,
       "15bf8059d0047f7c": 148,
       "16283b7be3ec1919": 285,
@@ -1839,7 +1824,6 @@
       "c293656e127a8ccf": 172,
       "c4658486d5ac63c0": 124,
       "c585fc199f7a5ab4": 83,
-      "c5cea14a21abfb49": 267,
       "c69d5feb2be59840": 192,
       "c8c863b69070fc5b": 97,
       "c93c68a720c027ee": 409,
@@ -1949,14 +1933,14 @@
     "docs/guide/how-intakt-works.md": 4438,
     "docs/guide/steering-intakt.md": 2369,
     "docs/guide/symfony-in-intakt.md": 2648,
-    "docs/guide/the-engine-room.md": 6127,
+    "docs/guide/the-engine-room.md": 6125,
     "docs/guide/the-journey-of-a-task.md": 5347,
     "docs/guide/why-isnt-anything-happening.md": 2940,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4953,
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1513,
-    "docs/user/06-trends-and-status.md": 1663,
-    "docs/user/08-when-something-goes-wrong.md": 2667,
-    "docs/user/README.md": 2455
+    "docs/user/06-trends-and-status.md": 1655,
+    "docs/user/08-when-something-goes-wrong.md": 2659,
+    "docs/user/README.md": 2454
   }
 }

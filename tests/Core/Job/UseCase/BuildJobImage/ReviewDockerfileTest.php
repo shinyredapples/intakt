@@ -25,7 +25,19 @@ final class ReviewDockerfileTest extends TestCase
         $dockerfile = ReviewDockerfile::after("FROM php:8.5-cli AS base\nFROM base\nUSER app\n");
 
         self::assertStringStartsWith("FROM php:8.5-cli AS base\nFROM base\nUSER app\n\n# Added by Intakt for a review job.\nUSER root\n", $dockerfile);
-        self::assertStringEndsWith(implode("\n", JobTools::steps())."\n", $dockerfile);
+        // Last, so no step after it brings back a file capability a job container could not exec (#4714).
+        self::assertStringEndsWith(implode("\n", [...JobTools::steps(), ...JobTools::withoutFileCapabilities()])."\n", $dockerfile);
+    }
+
+    public function testTheCapabilityStepRunsUnderShEvenWhenTheProjectSetsAnotherShell(): void
+    {
+        $project = "FROM php:8.5-cli\nSHELL [\"/bin/bash\", \"-O\", \"failglob\", \"-c\"]\n";
+
+        $dockerfile = ReviewDockerfile::after($project);
+
+        self::assertStringStartsWith($project, $dockerfile);
+        self::assertStringContainsString("\nSHELL [\"/bin/sh\", \"-c\"]\nRUN set -eu; left=\"\";", substr($dockerfile, strlen($project)));
+        self::assertSame(1, substr_count($dockerfile, 'SHELL ["/bin/sh", "-c"]'));
     }
 
     public function testComposerIsCopiedIntoTheLastStageEvenWhenTheProjectCopiesItOnlyIntoABuildStage(): void

@@ -310,6 +310,7 @@ final class FillBuildSlotOnHoldTest extends KernelTestCase
             $this->clock,
             new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger()),
             HeadsInFlightChecks::off($source, $shares),
+            new QueuedBuilds($this->connection()),
             new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
             new BuildHolds(new DoctrineHolds($this->manager(), $this->clock), $this->log),
         )(new FillBuildSlot('demo', $slot));

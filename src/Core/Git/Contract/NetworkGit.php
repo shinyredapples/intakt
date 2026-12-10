@@ -38,6 +38,17 @@ final readonly class NetworkGit
         return $this->runEachAttempt(static fn (): GitCall => $call);
     }
 
+    // One attempt within its own limit, for a caller that tries again by itself later, so a remote that hangs holds it only that long and never for the retries' minutes.
+    /**
+     * @throws NetworkGitFailed
+     */
+    public function runOnce(GitCall $call, float $timeoutSeconds): string
+    {
+        $result = $this->attempt($call, $timeoutSeconds);
+
+        return $result instanceof Process ? $result->getOutput() : throw NetworkGitFailed::after(1, $result);
+    }
+
     /**
      * @param Closure(): GitCall $call
      *
@@ -53,7 +64,7 @@ final readonly class NetworkGit
                 $this->clock->sleep($delay);
             }
 
-            $result = $this->attempt($call());
+            $result = $this->attempt($call(), $this->timeoutSeconds);
 
             if ($result instanceof Process) {
                 return $result->getOutput();
@@ -65,25 +76,25 @@ final readonly class NetworkGit
         throw NetworkGitFailed::after(count(self::RETRY_DELAYS) + 1, $failure);
     }
 
-    private function attempt(GitCall $call): Process|string
+    private function attempt(GitCall $call, float $timeoutSeconds): Process|string
     {
-        $process = new Process([...$call->command], $call->directory, [...$call->environment, ...self::NETWORK], timeout: $this->timeoutSeconds);
+        $process = new Process([...$call->command], $call->directory, [...$call->environment, ...self::NETWORK], timeout: $timeoutSeconds);
 
         try {
             $process->run();
         } catch (RuntimeException $stopped) {
             // Because a call that hangs until the timeout or is killed by a signal is the most common transient failure, it gets the same retries as one that exits.
-            return trim(($process->isStarted() ? $process->getErrorOutput() : '')."\n".$this->reason($stopped));
+            return trim(($process->isStarted() ? $process->getErrorOutput() : '')."\n".$this->reason($stopped, $timeoutSeconds));
         }
 
         return $process->isSuccessful() ? $process : $process->getErrorOutput();
     }
 
     // Never the exception's own message, because it holds the whole command line and with it any credential in the remote's URL.
-    private function reason(RuntimeException $stopped): string
+    private function reason(RuntimeException $stopped, float $timeoutSeconds): string
     {
         return match (true) {
-            $stopped instanceof ProcessTimedOutException => sprintf('git timed out after %s seconds', $this->timeoutSeconds),
+            $stopped instanceof ProcessTimedOutException => sprintf('git timed out after %s seconds', $timeoutSeconds),
             $stopped instanceof ProcessSignaledException => sprintf('git was killed by signal %d', $stopped->getSignal()),
             default => 'git could not start',
         };

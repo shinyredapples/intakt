@@ -27,6 +27,7 @@ use Intakt\Plugin\LocalGitForge\Contract\RepositoryNotFound;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalChangeDescription;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
+use Intakt\Plugin\LocalGitForge\Infrastructure\PullRequestHeadFetch;
 use Throwable;
 
 // Lives in the forge plugin because it reads the change from a local repository, which the core review module may not reach; the command and the MCP tool share it.
@@ -37,6 +38,8 @@ final readonly class LocalChangeReview
         private ChangeReviews $reviews,
         private CleanupOnStop $onStop = new CleanupOnStop(),
         private LocalChangeDescription $description = new LocalChangeDescription(),
+        // Optional, because only the pull request of a GitHub watch is fetched; a local branch is read as it is.
+        private ?PullRequestHeadFetch $fetch = null,
     ) {
     }
 
@@ -82,7 +85,7 @@ final readonly class LocalChangeReview
 
     private function forgeFor(ReviewChangeInput $input): LocalGitForge
     {
-        return new LocalGitForge(LocalRepository::existingAt($input->repository, $input->base), new NameStatusParser());
+        return new LocalGitForge(LocalRepository::existingAt($input->repository, $input->base), new NameStatusParser(), fetch: $this->fetch);
     }
 
     // Queues the next round without waiting, so the snapshot outlives this call: RemoveKeptSnapshot removes it once the round is judged, DiscardQueuedRoundHandler when the caller's transaction rolls the round back, and this call when the round cannot be queued.

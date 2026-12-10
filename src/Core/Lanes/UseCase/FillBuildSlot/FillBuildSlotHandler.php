@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Lanes\Contract\LanesServices;
+use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
@@ -24,6 +27,7 @@ use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Workflow\WorkflowInterface;
 use Throwable;
@@ -33,7 +37,12 @@ final readonly class FillBuildSlotHandler
 {
     private const int CLAIMS_REFUSED_AT_MOST = 3;
 
+    // The reason a parked task shows, so the Maintainer reads why its slot was given back before any build ran.
+    public const string NOT_QUEUED = 'the build could not be queued';
+
     private UrgentWork $urgentWork;
+
+    private ClaimedBuildQueue $builds;
 
     /**
      * @param array<int|string, int> $shares
@@ -53,10 +62,12 @@ final readonly class FillBuildSlotHandler
         private ClockInterface $clock,
         private ReviewCapAdmission $reviewCap,
         private HeadsInFlightCheck $headsInFlight,
+        MessageBusInterface $bus,
         private RolledBackClaim $rolledBack,
         private BuildHolds $holds,
     ) {
         $this->urgentWork = new UrgentWork($workSource, $holds);
+        $this->builds = new ClaimedBuildQueue($bus);
     }
 
     // Each pick comes from nextWork(), so the work source's checks before a pick (write access, a changed item, a failure) hold for every task a slot takes. The message's project does not choose the work: every project with a share is asked, urgent work goes first and the week's standing orders the rest.
@@ -240,12 +251,13 @@ final readonly class FillBuildSlotHandler
     {
         $this->tasks->record($fill->project, $task->number);
         $claim = Claim::Lost;
+        $slotClaim = new SlotClaim($fill->project, $task->number, $fill->slot, $this->clock->now());
 
         try {
-            $this->slots->inOneTransaction(function () use ($fill, $task, $walk, &$claim): bool {
-                $claim = $this->startHoldingTheSlot($fill, $task, $walk);
+            $this->slots->inOneTransaction(function () use ($slotClaim, $task, $walk, &$claim): bool {
+                $claim = $this->startHoldingTheSlot($slotClaim, $task, $walk);
 
-                return Claim::Taken === $claim || Claim::TakenOnExpiringRoom === $claim;
+                return $claim->isTaken();
             });
         } catch (UniqueConstraintViolationException) {
             $this->rolledBack->forgetWhatItFlushed();
@@ -259,18 +271,22 @@ final readonly class FillBuildSlotHandler
             throw $failure;
         }
 
-        if (Claim::TakenOnExpiringRoom === $claim) {
-            $this->headsInFlight->logStartOnExpiringRoom($fill, $task->number);
+        if (!$claim->isTaken()) {
+            return $claim;
         }
+
+        $this->headsInFlight->logStartOnExpiringRoom($claim, $fill, $task->number);
+        $this->builds->queue($slotClaim, $task);
 
         return $claim;
     }
 
     // The admission lock comes first, so a claim never holds a branch's unique index entry while it waits for the admission row: otherwise slot 1, whose own row is the admission row, could wait on that entry while its holder waits on slot 1, a deadlock. On SQLite the lock writes nothing, so the claim is still the first statement and takes the write lock that keeps another slot's commit from landing between the read of the task and the claim. Both come before any plain read, so the standing is read after the claim before it committed, and so are the install's holds, so a pause or a drain committed after the walk's check rolls the claim back, and the review lane, whose head may have finished its CI since the walk. The lift by expiring room is recorded after the last check that can roll the claim back, so the ledger and the slot commit it together or not at all. Anything but a take rolls the slot's claim back.
-    private function startHoldingTheSlot(FillBuildSlot $fill, Task $task, Walk $walk): Claim
+    private function startHoldingTheSlot(SlotClaim $slotClaim, Task $task, Walk $walk): Claim
     {
+        $fill = new FillBuildSlot($slotClaim->project, $slotClaim->slot);
         $this->slots->lockAdmission();
-        if (!$this->slots->claim($fill->slot, Branch::of($fill->project, $task->number, $task->reworkBranch), $task->number)) {
+        if (!$this->slots->claim(Branch::of($fill->project, $task->number, $task->reworkBranch ?? BuildClaimedTask::freshBranchOf($task->number)), $slotClaim)) {
             return Claim::Lost;
         }
 
@@ -290,7 +306,7 @@ final readonly class FillBuildSlotHandler
             return Claim::Held;
         }
 
-        $start = $this->confirmStillFurthestBehind($fill, $walk->admitting($task));
+        $start = $this->confirmStillFurthestBehind($fill, $walk->admitting($task), $slotClaim->claimedAt);
         if (!$start instanceof Uuid) {
             return Claim::Outranked;
         }
@@ -318,14 +334,12 @@ final readonly class FillBuildSlotHandler
         return [];
     }
 
-    // The clock is read once, so the start is charged to the week whose standing admitted it, also when the clock crosses into the next week between the check and the record. The row's id is what a mark past the cap names.
+    // One reading of the clock, the claim's, so the start is charged to the week whose standing admitted it, also when the clock crosses into the next week between the check and the record. The row's id is what a mark past the cap names.
     /**
      * @param list<string> $contenders
      */
-    private function confirmStillFurthestBehind(FillBuildSlot $fill, array $contenders): ?Uuid
+    private function confirmStillFurthestBehind(FillBuildSlot $fill, array $contenders, DateTimeImmutable $at): ?Uuid
     {
-        $at = $this->clock->now();
-
         if (0 !== ShareStanding::of($this->shares, $this->starts->thisWeek($at), $contenders)->positionOf($fill->project)) {
             return null;
         }

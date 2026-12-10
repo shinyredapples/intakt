@@ -140,6 +140,40 @@ final class NetworkGitTest extends TestCase
         }
     }
 
+    public function testACallRunOnceThatFailsIsNeverRetriedAndNeverSleeps(): void
+    {
+        $clock = new RecordingClock();
+
+        try {
+            new NetworkGit($clock, new NullLogger())->runOnce($this->listRemote($this->directory.'/missing'), 5);
+            self::fail('A call that fails must fail.');
+        } catch (NetworkGitFailed $failed) {
+            self::assertSame([], $clock->sleeps);
+            self::assertMatchesRegularExpression('/^git failed after 1 attempt: .*missing/s', $failed->getMessage());
+        }
+    }
+
+    public function testACallRunOnceStopsAtItsOwnLimitAndNotAtTheConstructorsLimit(): void
+    {
+        $clock = new RecordingClock();
+        $hanging = new GitCall(new GitCommand(PHP_BINARY, '-r', 'sleep(30);'), $this->directory, GitEnvironment::of());
+
+        try {
+            new NetworkGit($clock, new NullLogger(), timeoutSeconds: 600)->runOnce($hanging, 0.2);
+            self::fail('A call that hangs must fail.');
+        } catch (NetworkGitFailed $failed) {
+            self::assertSame([], $clock->sleeps);
+            self::assertStringContainsString('timed out after 0.2 seconds', $failed->getMessage());
+        }
+    }
+
+    public function testACallRunOnceThatSucceedsReturnsItsOutput(): void
+    {
+        $this->initBare($this->directory.'/present');
+
+        self::assertSame('', new NetworkGit(new RecordingClock(), new NullLogger())->runOnce($this->listRemote($this->directory.'/present'), 5));
+    }
+
     public function testEachAttemptRunsTheCallBuiltForIt(): void
     {
         $remote = $this->directory.'/late';

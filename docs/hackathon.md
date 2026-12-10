@@ -1,5 +1,7 @@
 # Intakt at the Symfony AI & MCP Hackathon
 
+This page is history: it describes how Intakt started, from 2026-10-26 to 2026-11-22. Where Intakt is today is in the [README](../README.md#status).
+
 Intakt was built for the Symfony AI & MCP Hackathon, from 2026-10-26 to 2026-11-22. This page says what was planned,
 what was achieved inside that window, and what comes next. Development continues after the hackathon.
 

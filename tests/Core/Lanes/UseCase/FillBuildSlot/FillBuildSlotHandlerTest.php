@@ -11,6 +11,9 @@ use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Build\Contract\BuildClaimedTask;
+use Intakt\Core\Lanes\Contract\ClaimStanding;
+use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\BuildStart;
@@ -26,13 +29,17 @@ use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\Infrastructure\SlotHeldClaims;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\ClaimedBuildQueue;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\RolledBackClaim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\SlotStillOutranked;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Walk;
+use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlot;
+use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlotHandler;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
@@ -49,9 +56,11 @@ use Psr\Log\NullLogger;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Messenger\Exception\RecoverableExceptionInterface;
+use Symfony\Component\Messenger\Exception\TransportException;
 
 #[Group('persistence')]
 #[CoversClass(FillBuildSlotHandler::class)]
+#[UsesClass(ClaimedBuildQueue::class)]
 #[CoversClass(Claim::class)]
 #[CoversClass(SlotStillOutranked::class)]
 #[CoversClass(Walk::class)]
@@ -72,6 +81,10 @@ use Symfony\Component\Messenger\Exception\RecoverableExceptionInterface;
 #[UsesClass(LaneTaskTransition::class)]
 #[UsesClass(LaneTaskStateMachine::class)]
 #[UsesClass(LaneTaskMarkingStore::class)]
+#[UsesClass(BuildClaimedTask::class)]
+#[UsesClass(SlotHeldClaims::class)]
+#[UsesClass(ReleaseBuildSlot::class)]
+#[UsesClass(ReleaseBuildSlotHandler::class)]
 #[UsesClass(ReviewCapAdmission::class)]
 #[UsesClass(ReviewLaneHeads::class)]
 final class FillBuildSlotHandlerTest extends KernelTestCase
@@ -79,6 +92,8 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     private const string WEDNESDAY = '2026-12-02 10:00:00';
 
     private int $slotCount = 2;
+
+    private QueuedBuilds $builds;
 
     public function testEachOfTwoSlotsTakesOneTaskInTheGivenOrder(): void
     {
@@ -272,6 +287,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             new MockClock($this->utc(self::WEDNESDAY)),
             $this->reviewCap(),
             HeadsInFlightChecks::off($source, ['demo' => 100]),
+            $this->builds,
             new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
             NoHolds::forBuilds(),
         );
@@ -563,10 +579,203 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertSame(['waiting', 'waiting'], $this->placesOf(7, 8));
     }
 
+    public function testATakenClaimQueuesExactlyOneBuildOfThatTaskInThatSlotAfterTheClaimCommitted(): void
+    {
+        $this->fill(2, [7, 3]);
+
+        self::assertSame([['demo', 7, 2]], $this->builds->claims());
+        self::assertSame([false], $this->builds->sentInATransaction);
+        // The fill's clock, so a copy of the message tells this claim from a later one of the same task.
+        self::assertEquals($this->utc(self::WEDNESDAY), $this->builds->messages[0]->claimedAt ?? null);
+    }
+
+    // The check a queued build makes before it starts (BuildClaimedTaskHandler): the slot holds the claim the fill took, and no longer once it was released, so the build of a released claim builds nothing.
+    public function testTheClaimAFillTookIsHeldUntilItsSlotIsReleased(): void
+    {
+        $this->fill(2, [7]);
+        $claimedAt = $this->builds->messages[0]->claimedAt;
+        $claims = $this->heldClaims(true);
+
+        self::assertEquals($this->vouched(), $claims->standingOf(new SlotClaim('demo', 7, 2, $claimedAt)));
+        self::assertSame(ClaimStanding::Released, $claims->standingOf(new SlotClaim('demo', 7, 1, $claimedAt)));
+        self::assertSame(ClaimStanding::Released, $claims->standingOf(new SlotClaim('other', 7, 2, $claimedAt)));
+
+        self::assertTrue($this->slots()->release(2, 'demo', 7));
+
+        self::assertSame(ClaimStanding::Released, $claims->standingOf(new SlotClaim('demo', 7, 2, $claimedAt)));
+    }
+
+    // Microseconds apart, because an old copy of the message names its own claim's moment exactly, and the same task claimed again in the same slot is another claim.
+    public function testAnOldBuildMessageDoesNotHoldTheSameTaskClaimedAgainInItsSlot(): void
+    {
+        $this->tasks()->record('demo', 7);
+        $this->slots()->open(2);
+        $first = $this->utc(self::WEDNESDAY);
+        $again = $first->modify('+250 microseconds');
+        self::assertTrue($this->slots()->claim(Branch::of('demo', 7, null), new SlotClaim('demo', 7, 2, $first)));
+        self::assertTrue($this->slots()->release(2, 'demo', 7));
+        self::assertTrue($this->slots()->claim(Branch::of('demo', 7, null), new SlotClaim('demo', 7, 2, $again)));
+        $claims = $this->heldClaims(true);
+
+        self::assertSame(ClaimStanding::Released, $claims->standingOf(new SlotClaim('demo', 7, 2, $first)));
+        self::assertEquals($this->vouched(), $claims->standingOf(new SlotClaim('demo', 7, 2, $again)));
+    }
+
+    // No release is queued, because giving the slot of an ineligible task back is #4689; the slot stays held like the slot of a build that ended.
+    public function testAClaimOfATaskTheWorkSourceNoLongerListsIsNotHeldAndQueuesNoRelease(): void
+    {
+        $this->fill(2, [7]);
+
+        self::assertSame(ClaimStanding::NoLongerEligible, $this->heldClaims(false)->standingOf(new SlotClaim('demo', 7, 2, $this->builds->messages[0]->claimedAt)));
+        self::assertSame([], $this->builds->releases);
+    }
+
+    // Forced order: the slot is released while the work source reads the task, so the slot read before that read alone would still answer Held.
+    public function testAClaimReleasedDuringTheEligibilityReadIsNotHeld(): void
+    {
+        $this->fill(2, [7]);
+        $source = self::createStub(WorkSource::class);
+        $source->method('stillLists')->willReturnCallback(function (): DateTimeImmutable {
+            self::assertTrue($this->slots()->release(2, 'demo', 7));
+
+            return $this->vouched();
+        });
+
+        self::assertSame(ClaimStanding::Released, new SlotHeldClaims($this->slots(), $source)->standingOf(new SlotClaim('demo', 7, 2, $this->builds->messages[0]->claimedAt)));
+    }
+
+    public function testAClaimCheckedAgainstAShortListingIsUnreadAndKeepsItsSlot(): void
+    {
+        $this->fill(2, [7]);
+
+        self::assertSame(ClaimStanding::Unread, $this->heldClaims(null)->standingOf(new SlotClaim('demo', 7, 2, $this->builds->messages[0]->claimedAt)));
+        self::assertSame([], $this->builds->releases);
+    }
+
+    // No build, because building a claimed rework is #4688; its slot stays held as before the lane queued builds.
+    public function testATakenReworkQueuesNoBuildYet(): void
+    {
+        $this->fillFrom(1, $this->source([new Task(7, 'First issue', 42, 'feat/7-first-issue')]));
+
+        self::assertSame([], $this->builds->messages);
+        self::assertEquals([7], $this->heldBySlots());
+    }
+
+    public function testABuildWhoseSendFailsAfterTheClaimGivesItsSlotBackAndTheNextFillQueuesOneBuildOfTheNextTask(): void
+    {
+        $this->builds->failingSends = 1;
+
+        try {
+            $this->fill(1, [7, 8]);
+            self::fail('The failed send did not reach Messenger.');
+        } catch (TransportException) {
+        }
+
+        $release = new ReleaseBuildSlot('demo', 1, 7, FillBuildSlotHandler::NOT_QUEUED);
+        self::assertEquals([$release], $this->builds->releases);
+        new ReleaseBuildSlotHandler($this->slots(), $this->tasks(), $this->manager(), self::getContainer()->get('state_machine.lane_task'), $this->builds, ['demo' => 100])($release);
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame(['parked'], $this->placesOf(7));
+        self::assertSame(FillBuildSlotHandler::NOT_QUEUED, $this->manager()->getRepository(LaneTask::class)->findOneBy(['task' => 7])?->whyItWaits());
+
+        $this->fill(1, [7, 8]);
+
+        self::assertEquals([8], $this->heldBySlots());
+        self::assertSame([['demo', 8, 1]], $this->builds->claims());
+    }
+
+    // Forced order: slot 1 holds task 7 and a stale reader still offers only 7 to slot 2, so every claim of slot 2 is lost.
+    public function testALostClaimQueuesNoBuild(): void
+    {
+        $this->fill(1, [7]);
+        $offeredEvenIfHeld = self::createStub(WorkSource::class);
+        $offeredEvenIfHeld->method('nextWork')->willReturn(WorkPick::picked(new Task(7, 'Task', null, null)));
+
+        $this->fillFrom(2, $offeredEvenIfHeld);
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame([['demo', 7, 1]], $this->builds->claims());
+    }
+
+    public function testAClaimLostOnABranchAnotherSlotHoldsQueuesOnlyTheBuildOfTheTaskTakenInstead(): void
+    {
+        $tasks = [new Task(7, 'First issue', 42, 'feat/7-first-issue'), new Task(8, 'Second issue', 42, 'feat/7-first-issue'), new Task(9, 'Independent issue', null, null)];
+
+        $this->fillFrom(1, $this->source($tasks));
+        $this->fillFrom(2, $this->source($tasks));
+
+        self::assertEquals([7, 9], $this->heldBySlots());
+        self::assertSame([['demo', 9, 2]], $this->builds->claims());
+    }
+
+    // Task 7 has no pull request yet, so its build pushes intakt/issue-7; task 8 reworks a pull request whose head is that same git branch, so the two claims collide on one branch and slot 2 takes task 9 instead.
+    public function testAFreshBuildAndAReworkOfItsBranchCannotHoldTwoSlots(): void
+    {
+        $tasks = [new Task(7, 'First issue', null, null), new Task(8, 'Second issue', 42, BuildClaimedTask::freshBranchOf(7)), new Task(9, 'Independent issue', null, null)];
+
+        $this->fillFrom(1, $this->source($tasks));
+        $this->fillFrom(2, $this->source($tasks));
+
+        self::assertSame([['demo', 7, 1], ['demo', 9, 2]], $this->builds->claims());
+    }
+
+    // Forced order as in the outranked claim above: slot 1's claim of alpha's task 7 is outranked by slot 2's start, so only slot 2's start of 7 and slot 1's start of beta's 8 queue a build.
+    public function testAnOutrankedClaimQueuesNoBuild(): void
+    {
+        $shares = ['alpha' => 50, 'beta' => 50];
+        $slotTwoFirst = function () use ($shares): void {
+            $this->fillAmong(2, $this->sourceByProject(['alpha' => $this->tasksNumbered(7), 'beta' => $this->tasksNumbered(8)]), $shares);
+        };
+
+        $this->fillAmong(1, $this->sourceByProject(['alpha' => $this->tasksNumbered(7, 9), 'beta' => $this->tasksNumbered(8)], $slotTwoFirst), $shares);
+
+        self::assertSame([['alpha', 7, 2], ['beta', 8, 1]], $this->builds->claims());
+    }
+
+    public function testAFillOutrankedInEveryWalkQueuesNoBuild(): void
+    {
+        $byProject = ['alpha' => $this->tasksNumbered(7), 'beta' => $this->tasksNumbered(8)];
+        $askedFirst = '';
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(function (string $project) use ($byProject, &$askedFirst): WorkPick {
+            if ('' === $askedFirst) {
+                $askedFirst = $project;
+
+                return WorkPick::picked($byProject[$project][0]);
+            }
+
+            $this->recordStarts($askedFirst, $askedFirst);
+            $askedFirst = '';
+
+            return WorkPick::picked($byProject[$project][0]);
+        });
+        $thrown = null;
+
+        try {
+            $this->fillAmong(1, $source, ['alpha' => 50, 'beta' => 50]);
+        } catch (SlotStillOutranked $outranked) {
+            $thrown = $outranked;
+        }
+
+        self::assertInstanceOf(SlotStillOutranked::class, $thrown);
+        self::assertSame([], $this->builds->messages);
+    }
+
+    public function testAFillOfASlotAnotherWorkerTookQueuesNoSecondBuild(): void
+    {
+        $this->fill(1, [7]);
+
+        $this->fill(1, [3]);
+
+        self::assertSame([['demo', 7, 1]], $this->builds->claims());
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
         new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+        $this->builds = new QueuedBuilds($this->connection());
     }
 
     /**
@@ -609,6 +818,19 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         });
 
         return $source;
+    }
+
+    private function heldClaims(?bool $listed): SlotHeldClaims
+    {
+        $source = self::createStub(WorkSource::class);
+        $source->method('stillLists')->willReturn(true === $listed ? $this->vouched() : $listed);
+
+        return new SlotHeldClaims($this->slots(), $source);
+    }
+
+    private function vouched(): DateTimeImmutable
+    {
+        return new DateTimeImmutable('2026-11-10T10:00:00Z');
     }
 
     private function fillFrom(int $slot, WorkSource $source): void
@@ -730,6 +952,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             $clock,
             $this->reviewCap(),
             HeadsInFlightChecks::off($source, $shares),
+            $this->builds,
             new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
             NoHolds::forBuilds(),
         );

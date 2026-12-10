@@ -17,10 +17,14 @@ use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Review\Contract\BootAt;
 use Intakt\Core\Review\Contract\BootOutcome;
 use Intakt\Core\Review\Contract\ChangeSource;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
+use Intakt\Plugin\LocalGitForge\Infrastructure\PullRequestHeadFetch;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Filesystem;
 use Throwable;
@@ -54,16 +58,26 @@ final readonly class InstanceBoot
         private string $inputs,
         private int $installSeconds = 600,
         private int $bootSeconds = 180,
+        // Optional, because only the pull request of a GitHub watch is fetched; main and a local branch are read as they are.
+        private ?PullRequestHeadFetch $fetch = null,
     ) {
     }
 
-    // Every failure of the step itself is a crash outcome, because a boot step that throws would stop the review it only gates.
+    // Every failure of the step itself is a crash outcome, because a boot step that throws would stop the review it only gates; only a head the clone cannot fetch yet is thrown, as the wait for it.
+    /**
+     * @throws ForgeReadFailed
+     */
     public function of(BootAt $target, CommitId $harness): BootOutcome
     {
         try {
             $image = $target->image;
             $forge = $this->forgeFor($target->source);
             $instance = $forge->fileAt($harness, self::HARNESS);
+
+            // Before the snapshot, so a trusted head the clone does not hold yet boots after the fetch.
+            if ($target->change instanceof ChangeId) {
+                $forge->bringHeadIn($target->change, $target->commit);
+            }
 
             // Because a binary file is read by its size only, so placing it would write that name instead of the harness.
             if (null !== $instance->binaryBytes) {
@@ -74,15 +88,19 @@ final readonly class InstanceBoot
                 $target->commit,
                 fn (string $snapshot): BootOutcome => $this->bootIn($image, $snapshot, $instance->content),
             );
-            // Boundary: turns any crash of the boot into a crashed outcome, so the caller records it instead of failing with it.
+            // Boundary: turns any crash of the boot into a crashed outcome, so the caller records it instead of failing with it; a head still missing goes up as the wait for it, because a crash lets the gate start the round, and a later fetch would then review a trusted head unbooted.
         } catch (Throwable $crash) {
+            if ($crash instanceof ForgeReadFailed && $crash->getPrevious() instanceof HeadNotFetched) {
+                throw $crash;
+            }
+
             return BootOutcome::crashed($crash->getMessage());
         }
     }
 
     private function forgeFor(ChangeSource $source): LocalGitForge
     {
-        return new LocalGitForge(LocalRepository::existingAt($source->repository, $source->base), new NameStatusParser());
+        return new LocalGitForge(LocalRepository::existingAt($source->repository, $source->base), new NameStatusParser(), fetch: $this->fetch);
     }
 
     // The forge's snapshot lives in the temporary directory, so it is copied with the harness into a folder of its own under the project folder, removed after the job whatever its outcome.

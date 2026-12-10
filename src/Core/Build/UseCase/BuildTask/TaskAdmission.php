@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
+use DateTimeImmutable;
 use Intakt\Core\Build\Contract\SplitUmbrellas;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
@@ -44,6 +45,11 @@ final readonly class TaskAdmission
 
         if (!$issue instanceof ListedIssue) {
             return sprintf('project "%s" has no open issue %d', $request->project, $request->issue);
+        }
+
+        // Thrown, not returned, because no step is recorded yet and the claim check reads the new revision on the retry; to the second, as the forge gives it.
+        if ($request->revision instanceof DateTimeImmutable && $issue->updatedAt->getTimestamp() !== $request->revision->getTimestamp()) {
+            throw IssueRevisionChanged::of($request);
         }
 
         return $this->unsplit($request, $issue);

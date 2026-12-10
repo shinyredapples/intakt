@@ -16,6 +16,7 @@ use Intakt\Core\Review\Contract\BootOutcome;
 use Intakt\Core\Review\Contract\InterruptedStep;
 use Intakt\Core\Watcher\Contract\FailingMain;
 use Intakt\Core\Watcher\Contract\FailingMains;
+use Intakt\Core\Watcher\Contract\HeadPendingCause;
 use Intakt\Core\Watcher\Contract\WatcherLineRecorded;
 use Intakt\Core\Watcher\Domain\BootKey;
 use Intakt\Core\Watcher\Domain\FailedBoot;
@@ -51,6 +52,12 @@ final readonly class WatcherLedger
         if (null !== $kind) {
             $this->append($kind, $this->headOf($project, $decision) + ['read_again_at' => $decision->readAgainAt?->format(DATE_ATOM)] + $this->bootFailureOf($decision));
         }
+    }
+
+    // A pending line, so it settles an earlier failure as a pending head does; its cause tells the views it waits for its head, not for CI.
+    public function headAwaited(string $project, OpenChange $head, DateTimeImmutable $readAgainAt): void
+    {
+        $this->append(LedgerEventKind::HeadPending, ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash, 'read_again_at' => $readAgainAt->format(DATE_ATOM), 'cause' => HeadPendingCause::HeadNotFetched->value]);
     }
 
     public function roundQueued(StartedRound $round): void

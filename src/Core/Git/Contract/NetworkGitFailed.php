@@ -11,6 +11,6 @@ final class NetworkGitFailed extends RuntimeException implements ReportableFailu
 {
     public static function after(int $attempts, string $gitMessage): self
     {
-        return new self(sprintf('git failed after %d attempts: %s', $attempts, trim($gitMessage)));
+        return new self(sprintf('git failed after %d %s: %s', $attempts, 1 === $attempts ? 'attempt' : 'attempts', trim($gitMessage)));
     }
 }
