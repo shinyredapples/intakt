@@ -7,6 +7,7 @@ namespace Intakt\Core\Review\UseCase\RunReviewRound;
 use Closure;
 use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\LockMode;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query;
 use Intakt\Core\Review\Contract\ChangeAddress;
@@ -351,6 +352,7 @@ final readonly class ReviewRounds
         // The connection's transaction rather than wrapInTransaction, because that closes the entity manager when the work fails, and a worker handles its next message with the same one.
         try {
             return $this->entities->getConnection()->transactional(function () use ($work): mixed {
+                $this->takeTheWriteLockFirstOnSqlite();
                 $result = $work();
                 $this->entities->flush();
 
@@ -361,6 +363,16 @@ final readonly class ReviewRounds
             $this->entities->clear();
 
             throw $failure;
+        }
+    }
+
+    // An empty write as the transaction's first statement, because SQLite lets a transaction wait out another writer through its busy timeout only before it has read: one that read first and then writes while another connection writes is refused at once with "database is locked" (in rollback journal mode the retries then run out within a second). A no-op inside a savepoint whose transaction already holds the lock.
+    private function takeTheWriteLockFirstOnSqlite(): void
+    {
+        $connection = $this->entities->getConnection();
+
+        if ($connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            $connection->executeStatement('UPDATE change_findings SET rounds = rounds WHERE 1 = 0');
         }
     }
 

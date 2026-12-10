@@ -9,9 +9,13 @@ final readonly class FencedText
 {
     public const string BOUNDARY_PREFIX = 'fence-';
 
-    private const string CUT_NOTE = "\n\nIntakt cut this text: %d of %d bytes are shown and the rest is left out. Read what you need with your tools; an approval of a review with a cut text is refused.";
-
     private const string OMITTED_NOTE = "\n\nIntakt cut this text: %d of %d bytes are shown and the rest is left out.";
+
+    private const string REFUSED_TAIL = 'an approval of a review with a cut text is refused.';
+
+    private const string CUT_NOTE = self::OMITTED_NOTE.' Read what you need with your tools; '.self::REFUSED_TAIL;
+
+    private const string COPIED_NOTE = self::OMITTED_NOTE.' The whole text is in the file %s at the root of the checkout, inside the same fence; read what you need of it with your tools; '.self::REFUSED_TAIL;
 
     private string $fence;
 
@@ -28,6 +32,12 @@ final readonly class FencedText
     public function cut(int $shownBytes, int $allBytes): self
     {
         return clone ($this, ['note' => sprintf(self::CUT_NOTE, $shownBytes, $allBytes)]);
+    }
+
+    // For a review job whose checkout holds the whole text in a file Intakt named, so the note says where the rest is.
+    public function cutWithCopyIn(int $shownBytes, int $allBytes, string $file): self
+    {
+        return clone ($this, ['note' => sprintf(self::COPIED_NOTE, $shownBytes, $allBytes, $file)]);
     }
 
     // For a reader with no tools, which cannot be told to read the rest itself.

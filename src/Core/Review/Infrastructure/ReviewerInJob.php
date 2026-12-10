@@ -60,12 +60,13 @@ final readonly class ReviewerInJob implements JobReviewer
             Provider::Codex => $this->logins->codex(),
             default => null,
         };
-        $prompt = $this->jobPrompt->textOf($this->prompt->messagesFor($request->conversation, $request->brief, $request->checkout), $this->formOf($model));
         $clone = $this->clones->cloneAt($request->checkout->root(), $job->head);
 
         // Removed also when the job throws, because a head must not stay on the host.
         try {
-            $run = new ReviewJobRequest($request->brief->change->project, $clone, $job->head->hash, $job->reviewer, $model, $prompt, $login, $job->seconds);
+            $diffFile = $this->diffFileIn($clone, $request, $model);
+            $prompt = $this->jobPrompt->textOf($this->promptNaming($diffFile)->messagesFor($request->conversation, $request->brief, $request->checkout), $this->formOf($model));
+            $run = new ReviewJobRequest($request->brief->change->project, $clone, $job->head->hash, $job->reviewer, $model, $prompt, $login, $job->seconds, $diffFile);
             $answer = $this->jobs->run($run);
             $read = $this->confirmedRead($clone, $job, $answer);
         } catch (UnreadableJobAnswer $unreadable) {
@@ -81,6 +82,24 @@ final readonly class ReviewerInJob implements JobReviewer
         $parsed = $this->answerOrRefusal($run, $answer);
 
         return new JobVerdict($this->verdictOrRefusal($request, $parsed), $read, $answer->usage, $login?->account, $this->citesTheChange($request, $parsed));
+    }
+
+    // Claude Code alone, because Codex has no tool that reads a file in its job; the whole diff of the lane, because the prompt cut that one.
+    /**
+     * @throws IOException
+     */
+    private function diffFileIn(string $clone, ReviewRequest $request, ResolvedModel $model): ?string
+    {
+        if (Provider::ClaudeCode !== $model->provider || !$this->prompt->cutsTheDiffOf($request->brief)) {
+            return null;
+        }
+
+        return $this->clones->placeTheDiffIn($clone, $this->prompt->fencedWholeDiffOf($request->brief));
+    }
+
+    private function promptNaming(?string $diffFile): ReviewerPrompt
+    {
+        return null === $diffFile ? $this->prompt : $this->prompt->withTheDiffIn($diffFile);
     }
 
     // Codex has no tool that reads a file in its job, so it answers in the form that cites the lines it read; Claude Code keeps the plain form, whose proof is its confirmed read.
