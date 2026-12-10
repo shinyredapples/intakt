@@ -1,0 +1,8 @@
+﻿2026-12-01T11:00:00.3141590Z Current runner version: '2.330.0'
+2026-12-01T11:00:02.1000000Z ##[group]Run bin/test-sum
+2026-12-01T11:00:02.1010000Z bin/test-sum
+2026-12-01T11:00:02.1020000Z ##[endgroup]
+2026-12-01T11:00:03.0000000Z Checking sums
+2026-12-01T11:00:07.2000000Z Expected 2, got 1
+2026-12-01T11:00:07.8000000Z ##[error]Cleanup failed
+2026-12-01T11:00:08.0000000Z Cleaning up orphan processes
