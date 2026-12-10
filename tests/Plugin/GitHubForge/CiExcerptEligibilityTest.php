@@ -6,6 +6,8 @@ namespace Intakt\Tests\Plugin\GitHubForge;
 
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\CommitIdMalformed;
 use Intakt\Plugin\GitHubForge\Domain\CiDefinition;
 use Intakt\Plugin\GitHubForge\Domain\CiFinding;
 use Intakt\Plugin\GitHubForge\Domain\CiScan;
@@ -31,8 +33,6 @@ use Intakt\Plugin\GitHubForge\Domain\WorkflowScalar;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowSequence;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowSide;
 use Intakt\Plugin\GitHubForge\Infrastructure\CiExcerptEligibility;
-use Intakt\Plugin\Forge\Contract\CommitId;
-use Intakt\Plugin\Forge\Contract\CommitIdMalformed;
 use Intakt\Plugin\GitHubForge\Infrastructure\MainWorkflowHistory;
 use Intakt\Plugin\GitHubForge\Infrastructure\MirrorCommits;
 use Intakt\Plugin\GitHubForge\Infrastructure\MirrorWorkflows;
