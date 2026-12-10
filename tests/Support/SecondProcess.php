@@ -8,7 +8,7 @@ use Closure;
 use RuntimeException;
 use Throwable;
 
-// A forked process with marks in a folder of its own, because SQLite makes a writer wait only for another process: one process cannot wait for itself. Fork it before either side takes a lock, because a forked child shares its parent's view of the locks SQLite holds.
+// A forked process with marks in a folder of its own: the lock holder must be able to commit independently while the other connection is blocked, which one process running both sides in turn cannot do. Fork it before either side takes a lock, because a forked child shares its parent's view of the locks SQLite holds.
 final class SecondProcess
 {
     private const float LONGEST_WAIT = 10.0;
@@ -120,6 +120,18 @@ final class SecondProcess
         return $this->ended;
     }
 
+    // For a test's finally block: a parent operation that threw never reaches outcome(), and the child must still be reaped and its folder removed.
+    public function abandon(): void
+    {
+        if (!$this->hasEnded()) {
+            $this->stop();
+
+            return;
+        }
+
+        $this->removeFolder();
+    }
+
     private function stop(): void
     {
         posix_kill($this->id, SIGKILL);
@@ -131,6 +143,10 @@ final class SecondProcess
 
     private function removeFolder(): void
     {
+        if (!is_dir($this->folder)) {
+            return;
+        }
+
         $marks = glob($this->folder.'/*');
         array_map(unlink(...), false === $marks ? [] : $marks);
         rmdir($this->folder);

@@ -22,8 +22,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Uid\Uuid;
+use Throwable;
 
-// Two processes on one database file, as two workers of an install, because SQLite makes a writer wait only for another process; the recorder holds the write lock from before the opener starts until the opener has had time to fail.
+// Two processes on one database file, as two workers of an install, because the lock holder must commit independently while the opener is blocked; the recorder holds the write lock from before the opener starts until the opener has had time to fail.
 #[CoversClass(ReviewRounds::class)]
 #[UsesClass(RoundOpening::class)]
 #[UsesClass(StoredFindings::class)]
@@ -68,7 +69,14 @@ final class RoundOpeningOnSqliteTest extends KernelTestCase
             $opener->waitForItsEndAtMost(0.5);
         };
 
-        $this->fixture->worker($this->entitiesOfAnotherWorker(new AfterTheChangeIsLocked($holdTheLock)), new VerdictPerRole(), new InMemoryLedger())($message);
+        try {
+            $this->fixture->worker($this->entitiesOfAnotherWorker(new AfterTheChangeIsLocked($holdTheLock)), new VerdictPerRole(), new InMemoryLedger())($message);
+        } catch (Throwable $failure) {
+            $opener->abandon();
+
+            throw $failure;
+        }
+
         [$opened, $firstStatement] = [...explode('|', $opener->outcome(), 2), ''];
 
         self::assertTrue(Uuid::isValid($opened), $opened.' '.$firstStatement);
