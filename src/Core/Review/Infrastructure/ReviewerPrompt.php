@@ -89,6 +89,8 @@ final readonly class ReviewerPrompt
 
     public const string NAME_FINDINGS_OR_APPROVE = 'An earlier answer to this review gave no approval but its "findings" list was empty. A changes verdict must put every problem that must change into "findings", one object per problem with its file, line and rule, for example: '.self::EXAMPLE_FINDING.'. If nothing must change, answer approve.';
 
+    public const string READ_BEFORE_APPROVING = 'An earlier answer to this review approved without reading the change through the review tools, so Intakt refused that approval. Read the files of the head the change touches with the review tools before you answer, or the files that used what it deletes: an approval counts only after such a read.';
+
     public const string ESCALATIONS_INTRO = 'An escalation review on the strong tier judged these open findings after they came back on another head: each entry names the finding id, the outcome (confirmed or rejected) and its indented reasons. The code may have changed since, so check the reasons against it. Weigh them before you hold or resolve the finding; hold a rejected finding again only when the reasons are wrong for the code you read.';
 
     public const string CHECK_RESULT_INTRO = 'Intakt recorded this result of the gating check on the exact head under review: its verdict and duration and, when the check\'s output named them, the gates that passed and the number of tests. It says what the check already ran; a failed check is no finding by itself, so judge the code.';
@@ -133,12 +135,7 @@ final readonly class ReviewerPrompt
 
         array_push($messages, ...$this->checkResultOf($brief->check));
 
-        // Last and unfenced, because it is Intakt's own text about the answer it refused, never input from the change.
-        if ($conversation->askedToNameFindings) {
-            $messages[] = $this->assembly->notice(self::NAME_FINDINGS_OR_APPROVE);
-        }
-
-        return MessageBag::forId($conversation->id, ...$messages);
+        return MessageBag::forId($conversation->id, ...$messages, ...$this->retryNoticesOf($conversation));
     }
 
     public function cutsInputOf(ReviewBrief $brief): bool
@@ -243,6 +240,18 @@ final readonly class ReviewerPrompt
         $parts = array_filter([implode(', ', $shown), 0 === $left ? '' : sprintf('(%d more not shown)', $left)], static fn (string $part): bool => '' !== $part);
 
         return 'passed gates: '.implode(' ', $parts);
+    }
+
+    // Last and unfenced, because each is Intakt's own text about the answer it refused, never input from the change.
+    /**
+     * @return list<UserMessage>
+     */
+    private function retryNoticesOf(ReviewerConversation $conversation): array
+    {
+        return array_values(array_filter([
+            $conversation->askedToNameFindings ? $this->assembly->notice(self::NAME_FINDINGS_OR_APPROVE) : null,
+            $conversation->askedToReadFirst ? $this->assembly->notice(self::READ_BEFORE_APPROVING) : null,
+        ]));
     }
 
     // Looked up among the parts, because a multi-part result's own content is the list of its parts, never the verdict one of them holds.

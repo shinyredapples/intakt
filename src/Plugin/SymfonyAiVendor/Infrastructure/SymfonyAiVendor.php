@@ -89,7 +89,7 @@ final readonly class SymfonyAiVendor implements Vendor
         $unstreamed = fn (ReviewRequest $asked): Verdict => $this->unstreamedVerdictOn($answering, $reserved($answering, $asked), $asked);
         $first = fn (): Verdict => $attempt($answering, $this->inTimeLeft($answering, $request, $this->jobSecondsLeft($started)));
         // Checked before the reservation, so none is made when only the margin is left, and read again after it, because the reservation takes time too: that reading is the job's limit, and at 0 or less the unused reservation is settled with no usage and the first failure stands.
-        $retry = function (MaxOutputTokensException|VerdictUnreadable|ChangesWithoutFindings|ProviderUnreachable|IncompleteStreamException $failure) use ($answering, $tier, $request, $started, $reserved, $unstreamed): Verdict {
+        $retry = function (MaxOutputTokensException|VerdictUnreadable|ChangesWithoutFindings|ApprovalWithoutRead|ProviderUnreachable|IncompleteStreamException $failure) use ($answering, $tier, $request, $started, $reserved, $unstreamed): Verdict {
             $this->jobTimeLeft($answering, $request, $started) ?? throw $failure;
             $timed = function (ResolvedModel $model, ReviewRequest $asked) use ($answering, $started, $reserved, $failure): Verdict {
                 $reservation = $reserved($model, $asked);
@@ -99,7 +99,8 @@ final readonly class SymfonyAiVendor implements Vendor
 
             return match (true) {
                 $failure instanceof MaxOutputTokensException, $failure instanceof VerdictUnreadable => $timed($this->withMoreRoom($answering, $tier), $this->inNewConversation($request)),
-                $failure instanceof ChangesWithoutFindings => $timed($answering, $this->askedToNameFindings($request)),
+                $failure instanceof ChangesWithoutFindings => $timed($answering, $this->inConversation($request, $this->askedAgain($request)->toldToNameFindings())),
+                $failure instanceof ApprovalWithoutRead => $timed($answering, $this->inConversation($request, $this->askedAgain($request)->toldToReadFirst())),
                 $failure instanceof ProviderUnreachable => $timed($answering, $this->inNewConversation($request)),
                 $answering->provider->streams() && !$failure->getPrevious() instanceof RetryableExceptionInterface => $this->unstreamedAfter($failure, fn (): Verdict => $unstreamed($this->inNewConversation($request))),
                 default => throw $failure,
@@ -144,6 +145,12 @@ final readonly class SymfonyAiVendor implements Vendor
     }
 
     private function verdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
+    {
+        // Checked after the usage is settled, so retriedOnce() asks once more and the call's tokens still count.
+        return ApprovalWithoutRead::askedAgainIfFirst($answering->provider, $request->conversation, $this->answerOn($answering, $reservation, $request));
+    }
+
+    private function answerOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
         $job = $request->job;
         if ($job instanceof JobReview && $this->runsInAJob($answering, $request)) {
@@ -212,36 +219,19 @@ final readonly class SymfonyAiVendor implements Vendor
         return $answering->withMaxOutput(self::RETRY_ROOM * ($answering->maxOutput ?? $tier->defaultMaxOutput()));
     }
 
-    // A new conversation, because the stopped one is stored under its id and the store refuses a second start under it.
     private function inNewConversation(ReviewRequest $request): ReviewRequest
     {
-        $stopped = $request->conversation;
-        $conversation = new ReviewerConversation(
-            $stopped->rolePrompt,
-            new UuidV7(UuidV7::generate($this->clock->now())),
-            $stopped->round,
-            $stopped->reviewerId,
-            askedAgain: true,
-            lane: $stopped->lane,
-        );
-
-        return new ReviewRequest($request->checkout, $request->brief, $conversation, $request->agentSession?->anew(), $request->job);
+        return $this->inConversation($request, $this->askedAgain($request));
     }
 
-    // Told what its answer lacked, so the same reviewer names its findings or approves instead of repeating an empty changes answer.
-    private function askedToNameFindings(ReviewRequest $request): ReviewRequest
+    // A new conversation, because the stopped one is stored under its id and the store refuses a second start under it.
+    private function askedAgain(ReviewRequest $request): ReviewerConversation
     {
-        $refused = $request->conversation;
-        $conversation = new ReviewerConversation(
-            $refused->rolePrompt,
-            new UuidV7(UuidV7::generate($this->clock->now())),
-            $refused->round,
-            $refused->reviewerId,
-            askedAgain: true,
-            askedToNameFindings: true,
-            lane: $refused->lane,
-        );
+        return $request->conversation->askedAgainAs(new UuidV7(UuidV7::generate($this->clock->now())));
+    }
 
+    private function inConversation(ReviewRequest $request, ReviewerConversation $conversation): ReviewRequest
+    {
         return new ReviewRequest($request->checkout, $request->brief, $conversation, $request->agentSession?->anew(), $request->job);
     }
 
@@ -258,16 +248,16 @@ final readonly class SymfonyAiVendor implements Vendor
         }
     }
 
-    // Retried once, because a call stopped by the output limit or an answer that is no verdict leaves nothing to judge and the same room could stop it again, a changes verdict without findings is no verdict either, an endpoint that could not be reached is often reached on the next call, and a stream cut before its answer completed may be a streaming fault the provider does not have unstreamed; a second failure fails the reviewer. A stream that a subscription CLI cut is not retried, because its call never streamed, and neither is a cut caused by a provider outage, because the outage has already cooled the account down and retrying would turn a blocked reviewer into a waiting one.
+    // Retried once, because a call stopped by the output limit or an answer that is no verdict leaves nothing to judge and the same room could stop it again, a changes verdict without findings is no verdict either, a Claude Code approval refused as unread may only have skipped a read its CLI can make, an endpoint that could not be reached is often reached on the next call, and a stream cut before its answer completed may be a streaming fault the provider does not have unstreamed; a second failure fails the reviewer. A stream that a subscription CLI cut is not retried, because its call never streamed, and neither is a cut caused by a provider outage, because the outage has already cooled the account down and retrying would turn a blocked reviewer into a waiting one.
     /**
-     * @param Closure(): Verdict                                                                                                                $first
-     * @param Closure(MaxOutputTokensException|VerdictUnreadable|ChangesWithoutFindings|ProviderUnreachable|IncompleteStreamException): Verdict $retry
+     * @param Closure(): Verdict                                                                                                                                    $first
+     * @param Closure(MaxOutputTokensException|VerdictUnreadable|ChangesWithoutFindings|ApprovalWithoutRead|ProviderUnreachable|IncompleteStreamException): Verdict $retry
      */
     private function retriedOnce(Closure $first, Closure $retry): Verdict
     {
         try {
             return $first();
-        } catch (MaxOutputTokensException|VerdictUnreadable|ChangesWithoutFindings|ProviderUnreachable|IncompleteStreamException $failure) {
+        } catch (MaxOutputTokensException|VerdictUnreadable|ChangesWithoutFindings|ApprovalWithoutRead|ProviderUnreachable|IncompleteStreamException $failure) {
             return $retry($failure);
         }
     }
@@ -284,6 +274,9 @@ final readonly class SymfonyAiVendor implements Vendor
             $verdict = $review();
         } catch (IncompleteStreamException $incomplete) {
             return new VendorReview(Verdict::incompleteStream($incomplete->getMessage(), $this->evidenceOfCut($answering, $incomplete)), $substitute?->provider, $substitute?->model);
+        } catch (ApprovalWithoutRead $unread) {
+            // Given as the verdict when no retry had time left, because a refused approval is Intakt's answer, never a failure of the reviewer.
+            $verdict = $unread->refusal;
         }
 
         $fallback = $answering->isPinnedFallbackOf($configured);
