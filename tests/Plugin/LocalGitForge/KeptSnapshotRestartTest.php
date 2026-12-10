@@ -97,7 +97,7 @@ final class KeptSnapshotRestartTest extends TestCase
         new Filesystem()->remove([$this->kept, $this->firstTemp, $this->secondTemp]);
     }
 
-    // A restart: the first temporary folder is gone and a new PHP process starts with another one.
+    // PHP caches its temporary folder per process, so only a new process with a new TMPDIR shows what a restart does.
     private function restart(): void
     {
         new Filesystem()->remove($this->firstTemp);
