@@ -1639,18 +1639,12 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger)->queue('alpha', new ChangeId('1'), new CommitId(str_repeat(self::PENDING, 40)));
         $failing = self::createStub(ClosedChangeCleanup::class);
-        $failing->method('forgetClosed')->willThrowException(new Error('the lane cannot delete'));
+        $failing->method('forgetClosed')->willThrowException(WatcherEventNotRecorded::for('closed', 'the lane cannot delete'));
         $this->closedHeads = $failing;
         $this->handler = $this->handler();
         $this->listing->opens('alpha', RecordedForge::change('2', self::PENDING, '2026-11-02T09:00:00Z'));
 
-        try {
-            $this->tick();
-            self::fail('The failed removal must reach the caller.');
-        } catch (Error) {
-            // Expected: the listing's record rolls back with it.
-        }
-
+        $this->tickExpectingFailure();
         $afterFailure = [$this->entities->getRepository(PendingHead::class)->count([]), $this->reviewLaneHeads()->queued('alpha', new ChangeId('1')) instanceof ReviewLaneHead];
         $this->closedHeads = null;
         $this->handler = $this->handler();
