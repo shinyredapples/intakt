@@ -792,12 +792,17 @@ final class ProbeRunTest extends TestCase
     {
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
 
+        $started = hrtime(true);
         $outcome = new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Hangs.php', "<?php\nsleep(30);\n"), new ProbeBudget(5, 1)));
+        $took = (hrtime(true) - $started) / 1e9;
 
         self::assertSame(ProbeState::TimedOut, $outcome->state);
         self::assertSame('bin/probe passed its time limit of 1 seconds.', $outcome->output);
-        self::assertGreaterThanOrEqual(1.0, $outcome->seconds);
-        self::assertLessThan(30.0, $outcome->seconds);
+        // The limit counts from the step's launch, so the call outlasts it; the charge counts from the sandbox's ready line, which comes after the launch, so it lies inside the call and below the probe's own 30 seconds.
+        self::assertGreaterThanOrEqual(1.0, $took);
+        self::assertGreaterThan(0.0, $outcome->seconds);
+        self::assertLessThanOrEqual($took, $outcome->seconds);
+        self::assertLessThan(30.0, $took);
     }
 
     public function testAProbeThatRanIsChargedItsOwnRunTime(): void
