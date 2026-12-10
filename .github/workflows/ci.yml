@@ -260,6 +260,16 @@ jobs:
           docker rm --force "$cid" > /dev/null 2>&1 && exit 0
           err="$(docker container inspect "$cid" 2>&1)" && exit 1
           [[ "$err" == *'No such container'* ]]
+      # The analysers (uid 1000) leave owner-only files, which the runner's user cannot archive, so uid 1000 opens them first.
+      # Only its own: the runner's user owns the folder and every restored file, where a recursive chmod by uid 1000 fails.
+      # Those are readable already (the gates step made them a+rwX), so uid 1000 walks the whole tree; symbolic links are
+      # skipped, because chmod would follow one to a file it does not own.
+      - name: Make the gates cache readable
+        if: ${{ !cancelled() && (steps.gates.outcome == 'success' || steps.gates.outcome == 'failure') && steps.gates-stop.outcome != 'failure' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}
+        run: |
+          gates_cache="$RUNNER_TEMP/gates-cache"
+          [ -d "$gates_cache" ] || exit 0
+          docker run --rm --user 1000:1000 --volume "$gates_cache:/gates-cache" "$CI_IMAGE" find /gates-cache -user 1000 ! -type l -exec chmod a+rX {} +
       - name: Save the gates cache
         if: ${{ !cancelled() && (steps.gates.outcome == 'success' || steps.gates.outcome == 'failure') && steps.gates-stop.outcome != 'failure' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
