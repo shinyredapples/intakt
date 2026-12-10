@@ -129,7 +129,9 @@ When the newest run of a group is `cancelled`, `Plugin/GitHubForge/Domain/Decidi
 
 For each deciding run that is `completed` with a conclusion other than `success`, `neutral` or `skipped` (a `cancelled` run included, because an unreplaced one makes the head red), it reads `GET .../actions/runs/<id>/jobs?filter=latest&per_page=100` (the latest attempt only).
 
-In a cancelled run it counts the jobs with such a conclusion, and at least 1: a run cancelled before any job started lists no jobs (`{"total_count":0,"jobs":[]}`), which is final rather than a read failure, and is counted as the one job that did not pass (decision 2 of the second round of #4792). The lane would send a count of 0 back too; the floor only keeps a head the watcher made red from reading as zero failed jobs. In any other run it counts those and not the jobs `cancelled`, which a failing sibling stopped.
+In a cancelled run it counts the jobs with such a conclusion, and at least 1: a run cancelled before any job started lists no jobs (`{"total_count":0,"jobs":[]}`), which is final rather than a read failure, and is counted as the one job that did not pass (decision 2 of the second round of #4792).
+
+The lane would send a count of 0 back too; the floor only keeps a head the watcher made red from reading as zero failed jobs. In any other run it counts those and not the jobs `cancelled`, which a failing sibling stopped.
 
 An unfinished run is not read. A newer unfinished run of the same workflow and event replaces an older failure, so a count of 0 does not mean the head never failed.
 
@@ -240,7 +242,9 @@ There is no grace period. For a same-origin cancel-in-progress the replacing run
 
 `order()` puts heads with finished CI (green or red) before pending ones with a stable sort, so a running head keeps its place among the running ones.
 
-`UseCase/AdmitHeads/AdmitHeads` takes a project and one changed `OpenChange`, reads the state of its head, refuses an answer for another head (`ForgeReadFailed`), turns a `CiCancelled` admission into `Pending` when a fresh `OpenChanges::listOpen(project, null)`, read after the CI, no longer names that head for the pull request (a push between the tick's listing and the CI read cancels the run and starts its replacement on the new head; only a cancelled head pays this read), logs one info line (`project`, `change`, `head`, `admission`; this is where red CI is recorded) and returns its `HeadDecision` (the caller orders the decisions of a tick with `order()`).
+`UseCase/AdmitHeads/AdmitHeads` takes a project and one changed `OpenChange`, reads the state of its head, refuses an answer for another head (`ForgeReadFailed`), logs one info line (`project`, `change`, `head`, `admission`; this is where red CI is recorded) and returns its `HeadDecision` (the caller orders the decisions of a tick with `order()`).
+
+It turns a `CiCancelled` admission into `Pending` when a fresh `OpenChanges::listOpen(project, null)`, read after the CI, no longer names that head for the pull request: a push between the tick's listing and the CI read cancels the run and starts its replacement on the new head. Only a cancelled head pays this read.
 
 A pending one carries `readAgainAt`, 60 seconds after the clock's now, and holds no lock, lane or row; only a green one `startsRound()`. The Scheduler tick calls it (see below). Tests: `CiStateTest`, `AdmissionDecisionTest` and `AdmitHeadsTest` (a cancelled head a push moved on, or whose pull request closed, after the listing waits; a failed head reads no listing).
 
