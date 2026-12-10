@@ -41,7 +41,7 @@ final readonly class ReviewerPrompt
     public const string READ_WHAT_WAS_CUT = 'read what you need with your tools';
 
     // Public, because a Claude Code review job can have its approval of a cut diff counted and replaces this sentence.
-    public const string CUT_APPROVAL_REFUSED ='Intakt refuses an approval of a review in which a text was cut, so report every finding you have.';
+    public const string CUT_APPROVAL_REFUSED = 'Intakt refuses an approval of a review in which a text was cut, so report every finding you have.';
 
     // The rule names are the headings of docs/design/02-principles.md#how-code-reads, so a finding can cite them as its requirement.
     public const string INSTRUCTIONS = <<<'TEXT'

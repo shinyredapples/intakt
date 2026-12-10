@@ -136,7 +136,7 @@ final class ReviewerInJobTest extends TestCase
 
     private const string REST_OPTION = '--rest-of-diff';
 
-    private const string CODEX_LOGIN ='{"OPENAI_API_KEY":null,"tokens":{"id_token":"PLANT-codex-id","access_token":"PLANT-codex-access","refresh_token":"PLANT-codex-refresh","account_id":"acc-1"},"last_refresh":"2026-12-01T00:00:00Z"}';
+    private const string CODEX_LOGIN = '{"OPENAI_API_KEY":null,"tokens":{"id_token":"PLANT-codex-id","access_token":"PLANT-codex-access","refresh_token":"PLANT-codex-refresh","account_id":"acc-1"},"last_refresh":"2026-12-01T00:00:00Z"}';
 
     private string $folder = '';
 
@@ -396,7 +396,7 @@ final class ReviewerInJobTest extends TestCase
 
         self::assertSame('0', $this->seen['exit'], $this->seen['log']);
         self::assertMatchesRegularExpression('/\Aintakt-rest-of-diff-[0-9a-f]{16}\.txt\z/', $this->seen['rest']);
-        self::assertSame(substr(self::largeDiff(), PromptCut::CEILING_BYTES), $this->seen['restBytes']);
+        self::assertSame(substr($this->largeDiff(), PromptCut::CEILING_BYTES), $this->seen['restBytes']);
         self::assertStringContainsString('The rest of this text is in the file '.ReviewJob::CHECKOUT.'/'.$this->seen['rest'].', outside the change', $this->seen['prompt']);
     }
 
@@ -935,7 +935,7 @@ final class ReviewerInJobTest extends TestCase
     }
 
     // A second file whose added lines take the diff past the prompt's ceiling, after the small change to src/Cart.php.
-    private static function largeDiff(): string
+    private function largeDiff(): string
     {
         $lines = 8_000;
 
@@ -944,7 +944,7 @@ final class ReviewerInJobTest extends TestCase
 
     private function requestOfALargeDiff(string $task = 'Add a cart.'): ReviewRequest
     {
-        return $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', $task, self::largeDiff()), [], 1));
+        return $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', $task, $this->largeDiff()), [], 1));
     }
 
     /**
