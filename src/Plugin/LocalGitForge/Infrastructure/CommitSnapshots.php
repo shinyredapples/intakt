@@ -8,9 +8,8 @@ use Closure;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
+use RuntimeException;
 use Symfony\Component\Filesystem\Filesystem;
-use Symfony\Component\Process\Exception\ProcessTimedOutException;
-use Symfony\Component\Process\Process;
 
 // The steps of a probe run: a throwaway export of a commit with a scratch home, its composer install in the sandbox and its processes, so what runs there never writes into the repository or the install's home.
 final readonly class CommitSnapshots
@@ -19,8 +18,16 @@ final readonly class CommitSnapshots
     private const array INSTALL = ['composer', 'install', '--no-interaction', '--no-progress', '--no-scripts'];
     // The shell's codes for a command it cannot execute (126) or cannot find (127), because a missing or broken composer is the step's fault, never the commit's.
     private const array COULD_NOT_RUN = [126, 127];
-    // Standard output goes to /dev/null before it reaches this process, because Process reads a pipe that keeps delivering full chunks into one string before it calls the listener, so a verbose install would still grow the worker's memory by megabytes; exec keeps the sandbox's first process the one a limit kills.
-    private const array WITHOUT_OUTPUT = ['sh', '-c', 'exec "$@" >/dev/null', 'sh'];
+    // The most a step's pipe is read at once, because Process reads a pipe that keeps delivering full chunks into one string before it calls a listener, so a step that writes fast would grow the worker's memory by everything it writes; finished() reads each pipe one chunk at a time instead.
+    private const int CHUNK_BYTES = 8192;
+
+    // A step's own exit code when the kernel ended it with a signal, as a shell reports it.
+    private const int SIGNALLED = 128;
+
+    private const int KILL = 9;
+
+    // How long finished() waits between looks at a step that closed its pipes but has not ended.
+    private const int EXIT_POLL_MICROSECONDS = 10_000;
 
     // An allowlist, so neither the install nor the commit's code gets a token of the booting install from its environment (COMPOSER_AUTH); HOME and COMPOSER_HOME are left out too, because Composer loads the install's auth.json from COMPOSER_HOME or from under HOME and a plugin of the commit reads those tokens through Composer's config, so both processes get a scratch home instead; COMPOSER_CACHE_DIR stays, so the package cache is shared when the install sets one (read-only in the probe sandbox).
     private const array INHERITED_VARIABLES = [
@@ -49,13 +56,13 @@ final readonly class CommitSnapshots
     public function withExportOf(LocalGitForge $forge, CommitId $commit, Closure $work): mixed
     {
         return $forge->withExportOf($commit, function (string $export) use ($work): mixed {
-            $filesystem = new Filesystem();
-            $filesystem->mkdir($this->homeOf($export), 0o700);
+            $home = $this->homeOf($export);
+            $this->createdEmpty($home);
 
             try {
                 return $work($export);
             } finally {
-                $filesystem->remove($this->homeOf($export));
+                new Filesystem()->remove($home);
             }
         });
     }
@@ -68,14 +75,14 @@ final readonly class CommitSnapshots
         return new ProbeSandbox($snapshot, $this->homeOf($snapshot), $hidden);
     }
 
-    // A sandbox that could not start, or did not become ready within the limit, is a composer that could not run, because that is the step's fault and never the commit's. Its standard error is kept as a tail of $keptBytes while it arrives and its standard output never reaches this process, because an install's log can run to megabytes.
+    // A sandbox that could not start, or did not become ready within the limit, is a composer that could not run, because that is the step's fault and never the commit's. Its standard error is kept as a tail of $keptBytes while it arrives and its standard output is dropped chunk by chunk, because an install's log can run to megabytes.
     public function installIn(ProbeSandbox $sandbox, int $seconds, int $keptBytes): ComposerInstall
     {
         $errors = new SandboxErrors($keptBytes);
-        $install = $this->finished($this->processOf([...self::WITHOUT_OUTPUT, ...$sandbox->around(self::INSTALL)], $sandbox->snapshot, $seconds), $errors);
+        $install = $this->finished($this->stepIn($sandbox, self::INSTALL, $seconds), $errors);
 
         if (!$errors->started()) {
-            return new ComposerInstall(InstallEnd::CouldNotRun, $install instanceof Process
+            return new ComposerInstall(InstallEnd::CouldNotRun, null !== $install
                 ? 'the probe sandbox could not start: '.$errors->output()
                 : sprintf('the probe sandbox did not become ready within %d seconds.', $seconds));
         }
@@ -83,38 +90,66 @@ final readonly class CommitSnapshots
         return $this->installEnd($install, $errors);
     }
 
-    // With the network, because the install fetches the commit's packages; not started yet, so the caller can hand finished() the errors that read its ready line.
+    // The install's step, with the network, because the install fetches the commit's packages; not started yet, so the caller can hand finished() the errors that read its ready line.
     /**
      * @param list<string> $command
      */
-    public function stepIn(ProbeSandbox $sandbox, array $command, int $seconds): Process
+    public function stepIn(ProbeSandbox $sandbox, array $command, int $seconds): SandboxStep
     {
-        return $this->processOf($sandbox->around($command), $sandbox->snapshot, $seconds);
+        return $this->stepOf($sandbox->around($command), $sandbox->snapshot, $seconds);
     }
 
     // Not started yet, so the caller can hand finished() a listener for the step's output and the errors that read its ready line. On a limit the sandbox's first process is killed at once, which takes its PID namespace and so every process the step started down with it.
     /**
      * @param list<string> $command
      */
-    public function offlineStepIn(ProbeSandbox $sandbox, array $command, int $seconds): Process
+    public function offlineStepIn(ProbeSandbox $sandbox, array $command, int $seconds): SandboxStep
     {
-        return $this->processOf($sandbox->offlineAround($command), $sandbox->snapshot, $seconds);
+        return $this->stepOf($sandbox->offlineAround($command), $sandbox->snapshot, $seconds);
     }
 
-    // Standard output is never kept: it goes to the listener chunk by chunk, or is dropped without one, so a step that writes a lot cannot fill the worker's temp folder; standard error goes to the sandbox's errors chunk by chunk and is not kept either.
+    // The step's exit code, or null when it passed its limit: a commit's own process that does is the commit's failure, so a commit that hangs cannot switch a check off with a crash; on the limit the sandbox's first process is killed at once. Each pipe is read at most one chunk at a time, so neither stream is ever held whole: standard output goes to the listener chunk by chunk, or is dropped without one, and standard error goes to the sandbox's errors chunk by chunk.
     /**
      * @param (Closure(string): void)|null $onOutput
      */
-    public function finished(Process $process, SandboxErrors $errors, ?Closure $onOutput = null): ?Process
+    public function finished(SandboxStep $step, SandboxErrors $errors, ?Closure $onOutput = null): ?int
     {
-        // A commit's own process that passes its limit is the commit's failure (null), so a commit that hangs cannot switch a check off with a crash.
-        try {
-            $process->run($this->listenerFor($process, $errors, $onOutput));
-        } catch (ProcessTimedOutException) {
-            return null;
+        $deadline = hrtime(true) + $step->seconds * 1_000_000_000;
+        $process = proc_open($step->command, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $step->directory, $step->environment);
+
+        if (!is_resource($process)) {
+            throw new RuntimeException(sprintf('The probe step %s could not be started.', $step->command[0]));
         }
 
-        return $process;
+        $open = [1 => $pipes[1], 2 => $pipes[2]];
+
+        foreach ($open as $pipe) {
+            stream_set_blocking($pipe, false);
+        }
+
+        while ([] !== $open) {
+            $read = array_values($open);
+
+            if (!$this->readable($read, $deadline)) {
+                return $this->killed($process, $open);
+            }
+
+            foreach ($read as $pipe) {
+                $chunk = (string) fread($pipe, self::CHUNK_BYTES);
+                $stream = array_search($pipe, $open, true);
+
+                if ('' === $chunk && feof($pipe)) {
+                    fclose($pipe);
+                    unset($open[$stream]);
+                } elseif (1 === $stream && $onOutput instanceof Closure) {
+                    $onOutput($chunk);
+                } elseif (2 === $stream && '' !== $chunk) {
+                    $errors->add($chunk);
+                }
+            }
+        }
+
+        return $this->exitCodeOf($process, $deadline);
     }
 
     // Every part of the folder's path is checked, because a link at any of them (a tests that is a link, not only a tests/Probe) would make writing a file there change a file outside the snapshot.
@@ -141,39 +176,77 @@ final readonly class CommitSnapshots
         $filesystem->dumpFile($snapshot.'/'.$path, $content);
     }
 
-    /**
-     * @param (Closure(string): void)|null $onOutput
-     */
-    private function listenerFor(Process $process, SandboxErrors $errors, ?Closure $onOutput): Closure
+    // With mkdir() itself, which refuses a name that exists, a link among them, because a folder or link planted at the home's name beside the export would otherwise become the home and take Composer's writes; checked after, so only a plain folder this process made is used.
+    private function createdEmpty(string $home): void
     {
-        return static function (string $type, string $chunk) use ($process, $errors, $onOutput): void {
-            if (Process::OUT === $type) {
-                if ($onOutput instanceof Closure) {
-                    $onOutput($chunk);
-                }
+        if (!@mkdir($home, 0o700) || is_link($home) || !is_dir($home)) {
+            throw new RuntimeException(sprintf('The probe step\'s scratch home %s could not be created as a new folder.', $home));
+        }
+    }
 
-                $process->clearOutput();
-            } else {
-                $errors->add($chunk);
-                $process->clearErrorOutput();
+    /**
+     * @param list<resource> $read
+     */
+    private function readable(array &$read, int $deadline): bool
+    {
+        $left = intdiv(max(0, $deadline - hrtime(true)), 1000);
+
+        if (0 === $left) {
+            return false;
+        }
+
+        $write = null;
+        $except = null;
+
+        return false !== @stream_select($read, $write, $except, intdiv($left, 1_000_000), $left % 1_000_000) || $deadline > hrtime(true);
+    }
+
+    // After the pipes closed, because a step can close them and go on running; its limit still holds.
+    /**
+     * @param resource $process
+     */
+    private function exitCodeOf($process, int $deadline): ?int
+    {
+        while (($status = proc_get_status($process))['running']) {
+            if (hrtime(true) >= $deadline) {
+                return $this->killed($process, []);
             }
-        };
+
+            usleep(self::EXIT_POLL_MICROSECONDS);
+        }
+
+        proc_close($process);
+
+        return $status['signaled'] ? self::SIGNALLED + $status['termsig'] : $status['exitcode'];
+    }
+
+    /**
+     * @param resource            $process
+     * @param array<int, resource> $open
+     */
+    private function killed($process, array $open): null
+    {
+        proc_terminate($process, self::KILL);
+        array_map(fclose(...), $open);
+        proc_close($process);
+
+        return null;
     }
 
     /**
      * @param list<string> $command
      */
-    private function processOf(array $command, string $snapshot, int $seconds): Process
+    private function stepOf(array $command, string $snapshot, int $seconds): SandboxStep
     {
-        return new Process([$this->resolved($command[0]), ...array_slice($command, 1)], $snapshot, $this->environment($this->homeOf($snapshot)), timeout: $seconds);
+        return new SandboxStep([$this->resolved($command[0]), ...array_slice($command, 1)], $snapshot, $this->environment($this->homeOf($snapshot)), $seconds);
     }
 
-    private function installEnd(?Process $install, SandboxErrors $errors): ComposerInstall
+    private function installEnd(?int $exitCode, SandboxErrors $errors): ComposerInstall
     {
         return match (true) {
-            !$install instanceof Process => new ComposerInstall(InstallEnd::TimedOut, ''),
-            in_array($install->getExitCode(), self::COULD_NOT_RUN, true) => new ComposerInstall(InstallEnd::CouldNotRun, $errors->output()),
-            !$install->isSuccessful() => new ComposerInstall(InstallEnd::Failed, $errors->output()),
+            null === $exitCode => new ComposerInstall(InstallEnd::TimedOut, ''),
+            in_array($exitCode, self::COULD_NOT_RUN, true) => new ComposerInstall(InstallEnd::CouldNotRun, $errors->output()),
+            0 !== $exitCode => new ComposerInstall(InstallEnd::Failed, $errors->output()),
             default => new ComposerInstall(InstallEnd::Installed, ''),
         };
     }
@@ -200,13 +273,13 @@ final readonly class CommitSnapshots
         return $snapshot.self::SCRATCH_HOME_SUFFIX;
     }
 
+    // The whole environment of the step: proc_open() passes nothing else, so no variable of this process reaches the step unless it is named here.
     /**
-     * @return array<string, string|false>
+     * @return array<string, string>
      */
     private function environment(string $home): array
     {
-        // Process adds every variable of getenv() and $_ENV that is not named here, so each of them is named as unset.
-        $environment = array_fill_keys(array_map(strval(...), array_keys(getenv() + $_ENV)), false);
+        $environment = [];
 
         foreach (self::INHERITED_VARIABLES as $name) {
             $value = getenv($name);

@@ -7,7 +7,7 @@ namespace Intakt\Plugin\LocalGitForge\Infrastructure;
 // Runs one step of a probe in new user, mount and PID namespaces: the folders it hides (the live repository, its Git metadata, the homes and the folder of the booting install) are covered with empty ones there, so neither the commit's Composer plugins nor its probe read a credential from them or write into the repository, and ending the step ends every process it started.
 final readonly class ProbeSandbox
 {
-    // On standard error before the step starts, so a sandbox that could not start is told apart from a step that failed (read by SandboxErrors).
+    // On standard error before the step starts, so a sandbox that could not start is told apart from a step that failed (read by SandboxErrors); handed to the setup as an operand, so the line has one spelling.
     public const string READY = 'intakt probe sandbox ready';
 
     // --mount-proc, because the host's /proc would hand over the folders of every process of the same user through their cwd and root links.
@@ -26,8 +26,8 @@ final readonly class ProbeSandbox
     private const string SETUP = <<<'SH'
         set -e
         export COMPOSER_ALLOW_SUPERUSER=1 LIBMOUNT_FORCE_MOUNT2=always
-        snapshot=$1 home=$2 cache=$3
-        shift 3
+        snapshot=$1 home=$2 cache=$3 ready=$4
+        shift 4
         exec 3<"$snapshot" 4<"$home"
         export HOME="$home" COMPOSER_HOME="$home"
         if [ -n "$cache" ] && [ -d "$cache" ]; then exec 5<"$cache"; export COMPOSER_CACHE_DIR="$cache"; else cache=; unset COMPOSER_CACHE_DIR; fi
@@ -48,7 +48,7 @@ final readonly class ProbeSandbox
         exec 3<&- 4<&- 5<&-
         cd "$snapshot"
         unset LIBMOUNT_FORCE_MOUNT2
-        exec setpriv --bounding-set=-all --inh-caps=-all --no-new-privs -- sh -c 'echo "intakt probe sandbox ready" >&2; exec "$@"' sh "$@"
+        exec setpriv --bounding-set=-all --inh-caps=-all --no-new-privs -- sh -c 'printf "%s\n" "$1" >&2; shift; exec "$@"' sh "$ready" "$@"
         SH;
 
     /**
@@ -125,7 +125,7 @@ final readonly class ProbeSandbox
      */
     private function setUpThen(array $command, string $cache, array $hidden): array
     {
-        return ['sh', '-c', self::SETUP, 'sh', $this->resolvedOr($this->snapshot), $this->resolvedOr($this->home), $cache, ...$hidden, '--', ...$command];
+        return ['sh', '-c', self::SETUP, 'sh', $this->resolvedOr($this->snapshot), $this->resolvedOr($this->home), $cache, self::READY, ...$hidden, '--', ...$command];
     }
 
     // As given when it does not exist, because resolving would turn it into an empty path, which the setup would bind nothing to.

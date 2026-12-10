@@ -14,7 +14,6 @@ use Intakt\Plugin\LocalGitForge\Infrastructure\InstallEnd;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\ProbeSandbox;
 use Intakt\Plugin\LocalGitForge\Infrastructure\SandboxErrors;
-use Symfony\Component\Process\Process;
 use Throwable;
 
 // Runs one probe through the project's bin/probe in a throwaway export of the commit with no .git, with its install and its run in a sandbox that hides the live repository and the booting install's credentials, and the run cut off the network; the export is removed after the run, so nothing the probe writes reaches the branch or the repository.
@@ -199,17 +198,17 @@ final readonly class ProbeRun
         $tail = '';
         $errors = new SandboxErrors(self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST);
         $step = $this->snapshots->offlineStepIn($sandbox, [...self::OUTPUT_AND_ERRORS, PHP_BINARY, self::HARNESS[1], $run->probe->path()], $limit);
-        $process = $this->snapshots->finished($step, $errors, static function (string $chunk) use (&$tail): void {
+        $exitCode = $this->snapshots->finished($step, $errors, static function (string $chunk) use (&$tail): void {
             $tail = substr($tail.$chunk, -(self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST));
         });
         $seconds = (hrtime(true) - $started) / 1e9;
 
         // A sandbox that never printed its ready line never started the probe, so the step is broken and the review is charged nothing.
-        if (!$process instanceof Process && !$errors->started()) {
+        if (null === $exitCode && !$errors->started()) {
             return ProbeOutcome::pathBroken(sprintf('The probe sandbox did not become ready within %d seconds.', $limit));
         }
 
-        if (!$process instanceof Process) {
+        if (null === $exitCode) {
             return ProbeOutcome::timedOut(sprintf('%s passed its time limit of %d seconds.', self::HARNESS[1], $limit), $seconds);
         }
 
@@ -217,7 +216,7 @@ final readonly class ProbeRun
             return ProbeOutcome::pathBroken('The probe sandbox could not start: '.$errors->output());
         }
 
-        return ProbeOutcome::ran((int) $process->getExitCode(), $this->tailOf($tail), $seconds);
+        return ProbeOutcome::ran($exitCode, $this->tailOf($tail), $seconds);
     }
 
     // Of the last bytes kept (for a run, a few more than are shown, so a cut is told apart), starting at a whole UTF-8 character, because a cut through one would leave bytes that the review's prompt cannot encode. Scrubbed, because a probe that prints binary data writes bytes that are no UTF-8 at all.
