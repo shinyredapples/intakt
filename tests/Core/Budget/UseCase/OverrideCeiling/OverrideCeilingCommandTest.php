@@ -168,6 +168,21 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         self::assertSame(StartDecision::BudgetBackedOff, $this->startGuard()->decide($this->main(), 0));
     }
 
+    public function testTwoOverridesOfTheSameAccountRunOneAfterTheOtherEndTheBudgetBackOffWhenTheSecondFreesTheAccount(): void
+    {
+        $this->readMainAt(92.0);
+        $measured = self::getContainer()->get(MeasuredUse::class);
+        self::assertInstanceOf(MeasuredUse::class, $measured);
+        $measured->record(new WindowReading($this->main(), UsageWindow::Weekly, new Usage(94.0, new DateTimeImmutable('2026-12-08T14:00:00Z'))));
+        $this->hold(SharedHold::BudgetBackOff, new DateTimeImmutable('2026-12-08T11:00:00Z'));
+
+        $this->override('claude_code.main', 'five-hour', '95', '2026-12-08T10:20:00Z')->assertCommandIsSuccessful();
+        $afterFirst = $this->startGuard()->decide($this->main(), 0);
+        $this->override('claude_code.main', 'weekly', '99', '2026-12-08T10:20:00Z')->assertCommandIsSuccessful();
+
+        self::assertSame([StartDecision::BudgetBackedOff, StartDecision::Start], [$afterFirst, $this->startGuard()->decide($this->main(), 0)]);
+    }
+
     #[TestWith(['main'], 'no provider')]
     #[TestWith(['nobody.main'], 'an unknown provider')]
     #[TestWith(['claude_code.Main'], 'a name outside the pattern')]

@@ -18,6 +18,7 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\MapInput;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
+use Symfony\Component\Lock\LockFactory;
 
 #[AsCommand(name: 'intakt:budget:override', description: 'Record a ceiling of one window of an account that holds until a UTC time')]
 final readonly class OverrideCeilingCommand
@@ -30,6 +31,7 @@ final readonly class OverrideCeilingCommand
         private DoctrineCeilingOverrides $overrides,
         private CeilingStartGuard $guard,
         private ClockInterface $clock,
+        private LockFactory $locks,
     ) {
     }
 
@@ -45,13 +47,7 @@ final readonly class OverrideCeilingCommand
             return Command::FAILURE;
         }
 
-        $heldUpTo = $this->overrides->latestHoldPosition();
-        $ended = 0;
-        if ($this->guard->relievedBy($override)) {
-            $ended = $this->overrides->recordEndingBudgetBackOff($override, $heldUpTo);
-        } else {
-            $this->overrides->record($override);
-        }
+        $ended = $this->recordRelievingBudgetBackOff($override);
 
         $io->success(sprintf(
             'Recorded a %s ceiling of %s%% for %s until %s UTC. Start decisions and the account ranking use it until then, and from then on an older override still in force or else the configured ceiling.',
@@ -65,6 +61,25 @@ final readonly class OverrideCeilingCommand
         }
 
         return Command::SUCCESS;
+    }
+
+    // One lock per account, because two overrides of its windows judge the relief against the overrides in force: read side by side, each would see the other window still blocked and neither would end the back-off the pair frees.
+    private function recordRelievingBudgetBackOff(CeilingOverrideRecord $override): int
+    {
+        $lock = $this->locks->createLock(sprintf('intakt-budget-override-%s.%s', $override->provider->value, $override->account));
+        $lock->acquire(true);
+        try {
+            $heldUpTo = $this->overrides->latestHoldPosition();
+            if ($this->guard->relievedBy($override)) {
+                return $this->overrides->recordEndingBudgetBackOff($override, $heldUpTo);
+            }
+
+            $this->overrides->record($override);
+
+            return 0;
+        } finally {
+            $lock->release();
+        }
     }
 
     private function account(string $key): Account
