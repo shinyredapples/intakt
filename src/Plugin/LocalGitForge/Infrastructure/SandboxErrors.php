@@ -20,6 +20,9 @@ final class SandboxErrors
 
     private string $tail = '';
 
+    // hrtime() when the ready line arrived, so the time a step is charged starts with the step and not with the sandbox's setup.
+    private ?int $readyAt = null;
+
     // At least one byte, because substr() with a length of -0 would keep the whole stream with no bound.
     public function __construct(private readonly int $keptBytes)
     {
@@ -47,6 +50,7 @@ final class SandboxErrors
         }
 
         $this->started = true;
+        $this->readyAt = hrtime(true);
         $this->tail = '';
         $this->keep(substr($read, $at + strlen(self::READY_LINE)));
     }
@@ -54,6 +58,12 @@ final class SandboxErrors
     public function started(): bool
     {
         return $this->started;
+    }
+
+    // Zero before the ready line, because no step ran before it.
+    public function secondsSinceReady(): float
+    {
+        return null === $this->readyAt ? 0.0 : (hrtime(true) - $this->readyAt) / 1e9;
     }
 
     // Once started, only what the step itself wrote, so a failed step reports neither the ready line nor the setup's lines before it.

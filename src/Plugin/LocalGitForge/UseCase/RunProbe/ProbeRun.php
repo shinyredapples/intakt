@@ -40,9 +40,10 @@ final readonly class ProbeRun
 
     private const int INSTALL_SECONDS = 600;
 
+    // Above the 60 seconds bin/instance gives the probe, so its own kill with 124 comes first, and below the boot limit plus that, so a hanging boot ends too.
+    private const int PROBE_SECONDS = 240;
+
     public function __construct(
-        // Above the 60 seconds bin/instance gives the probe, so its own kill with 124 comes first, and below the boot limit plus that, so a hanging boot ends too.
-        private int $probeSeconds = 240,
         private CommitSnapshots $snapshots = new CommitSnapshots(),
     ) {
     }
@@ -190,18 +191,17 @@ final readonly class ProbeRun
         return $this->ranIn($sandbox, $run);
     }
 
-    // A probe stopped at its limit is the probe's outcome, not a crash, so its review learns it ran out of time and is charged the time it took; only once the sandbox is ready, because before that no probe ran.
+    // A probe stopped at its limit is the probe's outcome, not a crash, so its review learns it ran out of time and is charged the time it took; only from the sandbox's ready line, because before that no probe ran, and the setup's mounts are not the probe's to pay.
     private function ranIn(ProbeSandbox $sandbox, RunProbe $run): ProbeOutcome
     {
-        $limit = $run->budget->limitFor($this->probeSeconds);
-        $started = hrtime(true);
+        $limit = $run->budget->limitFor(self::PROBE_SECONDS);
         $tail = '';
         $errors = new SandboxErrors(self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST);
         $step = $this->snapshots->offlineStepIn($sandbox, [...self::OUTPUT_AND_ERRORS, PHP_BINARY, self::HARNESS[1], $run->probe->path()], $limit);
         $exitCode = $this->snapshots->finished($step, $errors, static function (string $chunk) use (&$tail): void {
             $tail = substr($tail.$chunk, -(self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST));
         });
-        $seconds = (hrtime(true) - $started) / 1e9;
+        $seconds = $errors->secondsSinceReady();
 
         // A sandbox that never printed its ready line never started the probe, so the step is broken and the review is charged nothing.
         if (null === $exitCode && !$errors->started()) {

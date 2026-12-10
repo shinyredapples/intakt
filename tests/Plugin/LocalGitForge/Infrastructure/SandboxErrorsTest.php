@@ -13,6 +13,22 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(SandboxErrors::class)]
 final class SandboxErrorsTest extends TestCase
 {
+    // From the ready line, because the sandbox's setup before it is no step time to charge.
+    public function testTheSecondsSinceReadyStartWithTheReadyLine(): void
+    {
+        $errors = new SandboxErrors(100);
+        $errors->add("mount: warning\n");
+        usleep(200_000);
+
+        self::assertSame(0.0, $errors->secondsSinceReady());
+
+        $errors->add("intakt probe sandbox ready\n");
+        $seconds = $errors->secondsSinceReady();
+
+        self::assertGreaterThanOrEqual(0.0, $seconds);
+        self::assertLessThan(0.1, $seconds);
+    }
+
     // Because the chunks a pipe hands over can cut the ready line anywhere, also right after the setup's lines.
     /**
      * @param list<string> $chunks

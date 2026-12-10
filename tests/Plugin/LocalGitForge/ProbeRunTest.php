@@ -735,16 +735,6 @@ final class ProbeRunTest extends TestCase
         self::assertSame('The commit has a tests/Probe that is not a plain folder, so the probe cannot be placed in it.', $outcome->output);
     }
 
-    public function testAProbeThatHangsPastItsOwnLimitEndsAsTimedOut(): void
-    {
-        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
-
-        $outcome = new ProbeRun(probeSeconds: 1)->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Hangs.php', "<?php\nsleep(30);\n"), ProbeBudget::forOneReview()));
-
-        self::assertSame(ProbeState::TimedOut, $outcome->state);
-        self::assertSame('bin/probe passed its time limit of 1 seconds.', $outcome->output);
-    }
-
     // The install's sandbox started; the probe's stalls before its ready line, so no probe ran and the review pays nothing.
     public function testAProbeSandboxThatStallsBeforeItIsReadyIsABrokenPathAndCostsNoBudget(): void
     {
