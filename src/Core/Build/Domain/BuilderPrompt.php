@@ -184,6 +184,10 @@ final readonly class BuilderPrompt
             return [];
         }
 
+        if ($rework->ciCancelled) {
+            return [new PromptPart('The review lane sent this head back before any review because its CI run was cancelled and no newer run replaced it (a job ran out of time, or someone stopped the run), not because a test failed; the number of CI jobs that were cancelled or failed:', $this->cut->fenced(UntrustedSource::CheckResult, (string) $rework->failedJobs))];
+        }
+
         return [new PromptPart('The review lane sent this head back for red CI before any review; the number of CI jobs that failed:', $this->cut->fenced(UntrustedSource::CheckResult, (string) $rework->failedJobs))];
     }
 

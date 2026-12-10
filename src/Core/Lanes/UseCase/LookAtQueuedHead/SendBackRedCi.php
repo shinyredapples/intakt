@@ -40,14 +40,15 @@ final readonly class SendBackRedCi
     }
 
     // The head leaves the queue and its record is appended in one transaction, so a send-back is never half done; a head whose count could not be read, or whose record the ledger refused, stays queued and due, and the next turn sends it back.
-    public function __invoke(ReviewLaneHead $red, int $look): void
+    // $ciCancelled says that a cancelled run nothing replaced made the head red, so the ledger and the builder tell a timeout or a stopped run from a failed test.
+    public function __invoke(ReviewLaneHead $red, int $look, bool $ciCancelled = false): void
     {
         $failedJobs = $this->failedJobsOf($red);
         if (null === $failedJobs) {
             return;
         }
 
-        $this->withPublicationsHeld($red, fn (): bool => $this->heads->atomically(fn (): bool => $this->heads->sendBack($red, $look) && $this->recorded($red, $failedJobs, $this->requests->publishedRequests($red->project, $red->change))));
+        $this->withPublicationsHeld($red, fn (): bool => $this->heads->atomically(fn (): bool => $this->heads->sendBack($red, $look) && $this->recorded(new RedCiSentBack($red->project, $red->change, $red->head, $failedJobs, $this->requests->publishedRequests($red->project, $red->change), $ciCancelled))));
     }
 
     private function failedJobsOf(ReviewLaneHead $red): ?int
@@ -62,12 +63,12 @@ final readonly class SendBackRedCi
     }
 
     // With the requests for changes published so far, read in the transaction that writes the row, so the cycle count places the send-back after exactly those.
-    private function recorded(ReviewLaneHead $red, int $failedJobs, int $requestsBefore): bool
+    private function recorded(RedCiSentBack $sentBack): bool
     {
-        $payload = $this->serializer->serialize(new RedCiSentBack($red->project, $red->change, $red->head, $failedJobs, $requestsBefore), JsonEncoder::FORMAT);
-        $recorded = $this->ledger->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, $payload, $red->project));
+        $payload = $this->serializer->serialize($sentBack, JsonEncoder::FORMAT);
+        $recorded = $this->ledger->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, $payload, $sentBack->project));
         if (!$recorded->succeeded()) {
-            $this->logger->warning('The send-back of a red head was not recorded, so the head stays queued and the next turn sends it back.', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head, 'reason' => $recorded->failure]);
+            $this->logger->warning('The send-back of a red head was not recorded, so the head stays queued and the next turn sends it back.', ['project' => $sentBack->project, 'change' => $sentBack->change, 'head' => $sentBack->head, 'reason' => $recorded->failure]);
         }
 
         return $recorded->succeeded();

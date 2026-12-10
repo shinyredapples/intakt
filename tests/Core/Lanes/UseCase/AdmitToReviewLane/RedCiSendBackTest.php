@@ -74,6 +74,7 @@ final class RedCiSendBackTest extends KernelTestCase
 {
     private const string RED = 'runs_failed.json';
     private const string GREEN = 'runs_green.json';
+    private const string CANCELLED = 'runs_cancelled.json';
     private const string CHANGE = 'https://github.com/acme/widgets/pull/7';
     private const int FAILED_JOBS = 3;
 
@@ -87,7 +88,15 @@ final class RedCiSendBackTest extends KernelTestCase
         $this->push('1');
 
         self::assertSame([[], null], [$this->admit(self::RED, 1), $this->queued()]);
-        self::assertSame([['project' => 'widgets', 'change' => self::CHANGE, 'head' => $this->head('1'), 'failed_jobs' => self::FAILED_JOBS, 'requests_before' => 0]], $this->sendBacks());
+        self::assertSame([['project' => 'widgets', 'change' => self::CHANGE, 'head' => $this->head('1'), 'failed_jobs' => self::FAILED_JOBS, 'requests_before' => 0, 'ci_cancelled' => false]], $this->sendBacks());
+    }
+
+    public function testAHeadWhoseOnlyRunWasCancelledAndNeverReplacedIsSentBackWithTheCancelledCause(): void
+    {
+        $this->push('1');
+
+        self::assertSame([[], null], [$this->admit(self::CANCELLED, 1), $this->queued()]);
+        self::assertSame([[self::FAILED_JOBS, true]], array_map(static fn (array $sentBack): array => [$sentBack['failed_jobs'] ?? null, $sentBack['ci_cancelled'] ?? null], $this->sendBacks()));
     }
 
     public function testTwoRedCiSendBacksInARowUseNoCycleAndTheThirdCountsAgainstTheCap(): void

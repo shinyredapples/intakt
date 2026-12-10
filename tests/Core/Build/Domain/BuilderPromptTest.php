@@ -119,6 +119,13 @@ final class BuilderPromptTest extends TestCase
         self::assertSame(1, preg_match_all("/The review lane sent this head back for red CI before any review; the number of CI jobs that failed:\n\n<<<UNTRUSTED check result fence-\\S+\n3\n/", $prompt));
     }
 
+    public function testAHeadSentBackForACancelledRunGetsTheCancelledLineInsteadOfTheFailedTestLine(): void
+    {
+        $prompt = $this->promptFor(new BuildBrief($this->plant(1), new Decisions(), new Rework([], null, $this->plant(31), failedJobs: 1, ciCancelled: true)));
+
+        self::assertSame([1, false], [preg_match_all("/because its CI run was cancelled and no newer run replaced it \\(a job ran out of time, or someone stopped the run\\), not because a test failed; the number of CI jobs that were cancelled or failed:\n\n<<<UNTRUSTED check result fence-\\S+\n1\n/", $prompt), str_contains($prompt, 'sent this head back for red CI')]);
+    }
+
     public function testAReworkTheLaneDidNotSendBackForRedCiGetsNoFailedJobCount(): void
     {
         $prompt = $this->promptFor(new BuildBrief($this->plant(1), new Decisions(), new Rework([], null, $this->plant(31))));

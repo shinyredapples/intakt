@@ -9,6 +9,7 @@ use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\NoRunsLook;
+use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
@@ -37,7 +38,7 @@ final readonly class LookAtQueuedHead
 
         // A look without a number found its entry replaced or taken, so it has nothing to write.
         if (null !== $number) {
-            $this->record($queued, $look, $number);
+            $this->record($queued, $look, $number, $ci instanceof CiState && CiRunState::Cancelled === $ci->decidingState());
         }
 
         return $look;
@@ -69,7 +70,7 @@ final readonly class LookAtQueuedHead
     }
 
     // The clock is read once, after the forge read, so every time the look writes is no earlier than what it saw.
-    private function record(ReviewLaneHead $queued, HeadLook $look, int $number): void
+    private function record(ReviewLaneHead $queued, HeadLook $look, int $number, bool $ciCancelled): void
     {
         $now = $this->clock->now();
 
@@ -77,16 +78,16 @@ final readonly class LookAtQueuedHead
             HeadLook::Pending => $this->heads->recordPending($queued, $now, $number),
             HeadLook::Finished => $this->heads->recordFinished($queued, $now, $number),
             // Only red clears the mark, because a failed read or a running rerun is no proof that a head an earlier look found green turned red.
-            HeadLook::Failed => $this->sendBackRed($queued, $number),
+            HeadLook::Failed => $this->sendBackRed($queued, $number, $ciCancelled),
             HeadLook::NoRuns => ($this->missedStart)(new NoRunsLook($queued, $number, $now)),
             HeadLook::Unread => null,
         };
     }
 
     // Marked first, so a send-back that cannot happen now still leaves the head out of the review cap.
-    private function sendBackRed(ReviewLaneHead $queued, int $number): void
+    private function sendBackRed(ReviewLaneHead $queued, int $number, bool $ciCancelled): void
     {
         $this->heads->recordFailed($queued, $number);
-        ($this->sendBack)($queued, $number);
+        ($this->sendBack)($queued, $number, $ciCancelled);
     }
 }

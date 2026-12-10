@@ -396,6 +396,17 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame(1, preg_match_all("/the number of CI jobs that failed:\n\n<<<UNTRUSTED check result fence-\\S+\n2\n/", $prompt));
     }
 
+    public function testTheBuildJobOfAHeadSentBackForACancelledRunIsToldTheRunWasCancelledAndNotThatATestFailed(): void
+    {
+        $this->openedHere();
+        $this->sentBackForRedCi(self::HEAD, 1, true);
+
+        $this->rework();
+
+        $prompt = new Filesystem()->readFile($this->folder.'/received/prompt.md');
+        self::assertSame([1, false], [preg_match_all("/its CI run was cancelled and no newer run replaced it .*the number of CI jobs that were cancelled or failed:\n\n<<<UNTRUSTED check result fence-\\S+\n1\n/", $prompt), str_contains($prompt, 'sent this head back for red CI')]);
+    }
+
     public function testTheBuildJobGetsNoFailedJobCountTheLaneRecordedForAnOlderHead(): void
     {
         $this->openedHere();
@@ -1186,9 +1197,9 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     }
 
     // Shaped as the review lane's SendBackRedCi records it, because the rework input reads only those rows.
-    private function sentBackForRedCi(string $head, int $failedJobs): void
+    private function sentBackForRedCi(string $head, int $failedJobs, bool $ciCancelled = false): void
     {
-        $payload = StoredSerializerFactory::create()->serialize(new RedCiSentBack('acme', self::PULL, $head, $failedJobs, 0), JsonEncoder::FORMAT);
+        $payload = StoredSerializerFactory::create()->serialize(new RedCiSentBack('acme', self::PULL, $head, $failedJobs, 0, $ciCancelled), JsonEncoder::FORMAT);
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, $payload, 'acme'))->succeeded());
     }
 

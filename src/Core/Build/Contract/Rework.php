@@ -22,6 +22,8 @@ final readonly class Rework
         public array $otherReviews = [],
         // Null when the review lane did not send this head back for red CI, because only that send-back carries a failed-job count (docs/plan.md, T57).
         public ?int $failedJobs = null,
+        // True when that send-back was for a cancelled run nothing replaced, so the builder looks for a timeout or a stopped run instead of a failed test.
+        public bool $ciCancelled = false,
     ) {
     }
 }
