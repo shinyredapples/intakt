@@ -181,7 +181,7 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         $authors = self::createStub(AuthorTrust::class);
         $authors->method('isAuthorTrusted')->willReturn(true);
         $gate = new BootGate($queries, $authors, new BootResults($queries, $entities, $clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class));
-        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($queries, $this->watcherStarts, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending), $starts), $starts, $backOff);
+        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($queries, $this->watcherStarts, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, self::createStub(ReviewLaneQueue::class)), $starts), $starts, $backOff);
         $recognition = new ChangesHandedToIntakt(new InMemoryLedger(), new WatcherLedger(new InMemoryLedger()), self::createStub(ChangeAuthorship::class), $logger, $this->watcherStarts);
         $latest = self::createStub(LatestRoundStatus::class);
         $latest->method('of')->willReturn(ReviewStatus::InReview);

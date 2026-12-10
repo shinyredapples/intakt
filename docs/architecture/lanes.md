@@ -416,7 +416,12 @@ A refused acknowledgement is logged as an error and the tick goes on with the ne
 
 After every listing `ChangedHeads` queues each seen head that differs from it, so a head whose write failed, or whose worker stopped first, is queued by a later tick; the open listing and the status pass stay as they were.
 
-Nothing removes a queued head whose pull request closed yet, and with no look running its CI is never marked, so queued heads stay `ForCi` and leave the review cap as before.
+A queued head whose CI a look marked finished keeps holding the review cap, so one marked finished keeps holding it until a review takes it, a push replaces it or the watcher releases it. The watcher releases it through two more methods of `ReviewLaneQueue`, both plain statements on the lane's table:
+
+- `clearFinishedMark(project, change, head)` empties `ci_finished_at` of the entry with exactly that project, change and commit and leaves an entry with another commit alone. `HeadsWithoutRound::settled()` calls it when a head goes back (red CI or a failed boot), before it forgets the pending head, so a failed write leaves the head pending and the next tick settles it again. Without it a green head whose boot fails, or a marked head whose next read is red, is never offered again and its mark would hold the cap until another push. `ci_mark_look` stays, so an older look cannot write its result back.
+- `removeClosed(project, change)` deletes the entry of a pull request the listing no longer names. `ChangedHeads` compares the stored open set before and after the listing and calls it for each pull request that left it, in the listing's transaction beside `PendingHeads::forgetClosed()`, so a closed pull request holds no cap even when its pending row was gone already, and a failed delete brings the listing's record back.
+
+The tests are `WatchPullRequestsHandlerTest::testAGreenHeadThatFailsToBootLeavesNoFinishedMarkHoldingTheReviewCap`, `testAHeadMarkedFinishedWhileTheLaneLockWasHeldLosesTheMarkWhenItsNextReadIsRed`, `testClearingTheMarkOfAnotherCommitLeavesTheFinishedMarkOfTheQueuedHeadAlone` and `testAClosedPullRequestsHeadLeavesTheReviewLane`.
 
 **A look at a queued head.** `UseCase\LookAtQueuedHead\LookAtQueuedHead` reads the head's CI through the Forge contract `HeadChecks::ciStateOf()` and folds it with `Domain\HeadLook::of()`.
 

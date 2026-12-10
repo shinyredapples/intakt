@@ -32,8 +32,14 @@ final class RecordedChecks implements HeadChecks
     /**
      * @param array<string, string> $recordings
      */
-    public function __construct(private readonly array $recordings)
+    public function __construct(private array $recordings)
     {
+    }
+
+    // The same commit read again later, as a rerun of its CI finishes differently.
+    public function replay(string $head, string $recording): void
+    {
+        $this->recordings[$head] = $recording;
     }
 
     public function ciStateOf(string $project, CommitId $head): CiState

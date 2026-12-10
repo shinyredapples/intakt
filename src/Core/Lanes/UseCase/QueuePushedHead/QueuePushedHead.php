@@ -33,4 +33,14 @@ final readonly class QueuePushedHead implements ReviewLaneQueue
             throw $failure;
         }
     }
+
+    public function clearFinishedMark(string $project, ChangeId $change, CommitId $head): void
+    {
+        $this->heads->clearFinishedMark($project, $change, $head);
+    }
+
+    public function removeClosed(string $project, ChangeId $change): void
+    {
+        $this->heads->removeClosed($project, $change);
+    }
 }

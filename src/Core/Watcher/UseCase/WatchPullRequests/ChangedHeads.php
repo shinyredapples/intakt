@@ -44,11 +44,28 @@ final readonly class ChangedHeads
      */
     private function recordListing(string $project, Closure $listChanged): void
     {
+        $openBefore = $this->find->openOf($project);
         $changed = $listChanged();
         // Every open pull request, not only the changed ones, because one listed before its opening record was written may never change again.
         $this->handedToIntakt->recognizeAmong($project, $this->find->openOf($project));
         $this->pending->enqueue($project, $changed);
         $this->recordForgotten($project, $this->pending->forgetClosed($project));
+        $this->removeClosedFromTheReviewLane($project, $openBefore);
+    }
+
+    // Compared with the open set before the listing, because a closed pull request's pending row may be gone already while its lane entry still holds the review cap; inside the listing's transaction, so a failed delete brings the listing's record back and the next tick finds the closure again.
+    /**
+     * @param list<OpenChange> $openBefore
+     */
+    private function removeClosedFromTheReviewLane(string $project, array $openBefore): void
+    {
+        $stillOpen = array_map(static fn (OpenChange $open): string => $open->id->value, $this->find->openOf($project));
+
+        foreach ($openBefore as $before) {
+            if (!in_array($before->id->value, $stillOpen, true)) {
+                $this->reviewLane->removeClosed($project, $before->id);
+            }
+        }
     }
 
     // Recorded inside that transaction, so a line the ledger refuses brings the rows and the listing's record back, and the next tick forgets them again; without the line, the card of a failed head would promise a try that never comes.
