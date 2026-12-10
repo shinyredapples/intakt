@@ -185,7 +185,7 @@ jobs:
           path: ${{ runner.temp }}/gates-cache
           key: ${{ steps.gates-cache-name.outputs.name }}
           restore-keys: gates-${{ runner.os }}-main-${{ hashFiles('composer.lock', 'config/gates/**') }}-
-      # Setup counts against the job's 20 minutes, so main's gates end 16 minutes into the job, leaving time to save.
+      # Setup counts against the job's limit, so main's gates end 16 minutes into the job, leaving time to save.
       - name: Time the gates
         id: gates-time
         env:
@@ -193,7 +193,8 @@ jobs:
           STARTED: ${{ steps.job-start.outputs.at }}
         run: |
           minutes=20
-          if [ "$MAIN" = true ]; then minutes=$(( (STARTED + 960 - $(date +%s)) / 60 )); minutes=$(( minutes > 15 ? 15 : minutes < 1 ? 1 : minutes )); fi
+          if [ "$MAIN" = true ]; then minutes=$(( (STARTED + 960 - $(date +%s)) / 60 )); minutes=$(( minutes > 15 ? 15 : minutes )); fi
+          [ "$minutes" -ge 1 ] || { echo '::error::No time left for the gates.' >&2; exit 1; }
           echo "minutes=$minutes" >> "$GITHUB_OUTPUT"
       # The gate tests run processes in a new user namespace and mount a fresh /proc there. The seccomp profile is
       # Docker's default plus unshare (only together with a new user namespace) and mount. systempaths=unconfined is
@@ -250,13 +251,15 @@ jobs:
         with:
           path: ${{ runner.temp }}/composer-cache
           key: ${{ steps.composer-cache.outputs.cache-primary-key }}
-      # A timeout stops only the docker client, so the analysers go first; if they survive, nothing is saved (they could write).
+      # A timeout stops only the docker client, so the analysers go first; nothing is saved unless they are gone.
       - name: Stop the gates container
         id: gates-stop
         if: ${{ !cancelled() && steps.gates.outcome == 'failure' }}
         run: |
           cid="$(cat "$RUNNER_TEMP/gates.cid" 2> /dev/null)" || exit 0
-          docker rm --force "$cid" > /dev/null 2>&1 || ! docker container inspect "$cid" > /dev/null 2>&1
+          docker rm --force "$cid" > /dev/null 2>&1 && exit 0
+          err="$(docker container inspect "$cid" 2>&1)" && exit 1
+          [[ "$err" == *'No such container'* ]]
       - name: Save the gates cache
         if: ${{ !cancelled() && (steps.gates.outcome == 'success' || steps.gates.outcome == 'failure') && steps.gates-stop.outcome != 'failure' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

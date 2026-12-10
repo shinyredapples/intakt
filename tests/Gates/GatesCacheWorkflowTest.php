@@ -7,7 +7,6 @@ namespace Intakt\Tests\Gates;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Process\Process;
 use Symfony\Component\Yaml\Yaml;
 
@@ -64,7 +63,7 @@ final class GatesCacheWorkflowTest extends TestCase
     public function testTheGatesStepTakesItsLimitFromTheJobsStart(): void
     {
         $job = $this->checkJob();
-        $gates = array_find($job['steps'], static fn (array $step): bool => 'Run the gates' === ($step['name'] ?? null));
+        $gates = array_column($job['steps'], null, 'name')['Run the gates'] ?? [];
 
         self::assertSame([20, "Note the job's start"], [$job['timeout-minutes'] ?? null, $job['steps'][0]['name'] ?? null]);
         self::assertSame(['MAIN' => '${{ needs.ref.outputs.main }}', 'STARTED' => '${{ steps.job-start.outputs.at }}'], $this->step('Time the gates')['env'] ?? null);
@@ -73,13 +72,16 @@ final class GatesCacheWorkflowTest extends TestCase
 
     #[TestWith(['true', 0, 'minutes=15'])]
     #[TestWith(['true', 330, 'minutes=10'])]
-    #[TestWith(['true', 1200, 'minutes=1'])]
-    #[TestWith(['false', 330, 'minutes=20'])]
-    public function testTheGatesOnMainsNightlyAndManualRunsEndWithTimeLeftToSave(string $main, int $elapsed, string $output): void
+    #[TestWith(['true', 900, 'minutes=1'])]
+    #[TestWith(['true', 901, ''])]
+    #[TestWith(['true', 1150, ''])]
+    #[TestWith(['false', 1150, 'minutes=20'])]
+    public function testMainsGatesEndWithTimeLeftToSave(string $main, int $elapsed, string $output): void
     {
-        $process = new Process(['bash', '-c', $this->step('Time the gates')['run'] ?? ''], null, ['GITHUB_OUTPUT' => '/dev/stdout', 'MAIN' => $main, 'STARTED' => (string) (new NativeClock()->now()->getTimestamp() - $elapsed)]);
+        $process = new Process(['bash', '-e', '-c', 'date() { echo '.(1000 + $elapsed).'; }; '.($this->step('Time the gates')['run'] ?? '')], null, ['GITHUB_OUTPUT' => '/dev/stdout', 'MAIN' => $main, 'STARTED' => '1000']);
+        $exitCode = $process->run();
 
-        self::assertSame($output, trim($process->mustRun()->getOutput()));
+        self::assertSame([$output, '' === $output ? 1 : 0], [trim($process->getOutput()), $exitCode]);
     }
 
     public function testTheGatesContainerGetsTheRestoredDirectoryAsItsCache(): void
@@ -90,7 +92,7 @@ final class GatesCacheWorkflowTest extends TestCase
         self::assertStringContainsString('gates_cache="$RUNNER_TEMP/gates-cache"', $run);
     }
 
-    public function testAFailedGatesStepStopsItsContainerBeforeTheCacheIsSaved(): void
+    public function testTheGatesContainerStopsBeforeTheSave(): void
     {
         $order = ['Run the gates', 'Stop the gates container', 'Save the gates cache'];
         $steps = $this->checkJob()['steps'];
@@ -100,14 +102,14 @@ final class GatesCacheWorkflowTest extends TestCase
         self::assertSame($order, array_values(array_intersect(array_column($steps, 'name'), $order)));
     }
 
-    // Because a surviving container could write into the folder while it is archived.
     #[TestWith(['removed', 0])]
     #[TestWith(['gone', 0])]
     #[TestWith(['unstarted', 0])]
     #[TestWith(['stuck', 1])]
-    public function testStoppingTheGatesContainerFailsOnlyWhenItIsStillThere(string $state, int $exitCode): void
+    #[TestWith(['unreachable', 1])]
+    public function testStoppingTheGatesContainerFailsUnlessItIsGone(string $state, int $exitCode): void
     {
-        $fakes = 'cat() { [ "$S" != unstarted ] && echo c1; }; docker() { [ "$1:$S" = rm:removed ] || [ "$1:$S" = container:stuck ]; }; ';
+        $fakes = 'cat() { [ "$S" != unstarted ] && echo c1; }; docker() { [ "$1:$S" = rm:removed ] || [ "$1:$S" = container:stuck ] || ! echo "${S/gone/No such container}" >&2; }; ';
 
         self::assertSame($exitCode, new Process(['bash', '-e', '-c', $fakes.($this->step('Stop the gates container')['run'] ?? '')], null, ['S' => $state])->run());
     }
@@ -120,11 +122,11 @@ final class GatesCacheWorkflowTest extends TestCase
     }
 
     /**
-     * @return array{timeout-minutes?: int, steps: list<array{name?: string, id?: string, timeout-minutes?: string}>}
+     * @return array{timeout-minutes?: int, steps: list<array<string, mixed>>}
      */
     private function checkJob(): array
     {
-        /** @var array{jobs: array{check: array{timeout-minutes?: int, steps: list<array{name?: string, id?: string, timeout-minutes?: string}>}}} $workflow */
+        /** @var array{jobs: array{check: array{timeout-minutes?: int, steps: list<array<string, mixed>>}}} $workflow */
         $workflow = Yaml::parseFile(self::WORKFLOW);
 
         return $workflow['jobs']['check'];
