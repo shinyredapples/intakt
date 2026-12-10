@@ -9,6 +9,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Outage\Contract\OutageEnded;
 use Intakt\Core\Outage\Contract\StepResumed;
@@ -32,6 +33,15 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 final readonly class WatcherLedger
 {
     private const string STORE = 'store';
+    // The lines that set a pull request's watcher state, which is the state the dashboard shows from its latest one.
+    private const array STATE_LINES = [
+        LedgerEventKind::HeadPending,
+        LedgerEventKind::HeadRed,
+        LedgerEventKind::HeadFailed,
+        LedgerEventKind::HeadHandedOver,
+        LedgerEventKind::RoundQueued,
+        LedgerEventKind::HeadForgotten,
+    ];
 
     public function __construct(
         private Ledger $ledger,
@@ -49,7 +59,7 @@ final readonly class WatcherLedger
             HeadAdmission::Green => null,
         };
 
-        if (null !== $kind) {
+        if (null !== $kind && !$this->stillRed($project, $decision)) {
             $this->append($kind, $this->headOf($project, $decision) + ['read_again_at' => $decision->readAgainAt?->format(DATE_ATOM)] + $this->bootFailureOf($decision));
         }
     }
@@ -161,6 +171,29 @@ final readonly class WatcherLedger
         $payload = $newest instanceof RecordedEvent ? json_decode($newest->event->payload, true, 512, JSON_THROW_ON_ERROR) : null;
 
         return is_array($payload) && $step->interruption === ($payload['interruption'] ?? null);
+    }
+
+    // A red head is read again every interval (#4780), so a line is written only when the pull request's latest state line is not already red CI on this head; any other line in between, a failed read or a failed boot, makes the next red answer a new one.
+    private function stillRed(string $project, HeadDecision $decision): bool
+    {
+        if (HeadAdmission::Red !== $decision->admission) {
+            return false;
+        }
+
+        $latest = null;
+        foreach ($this->ledger->readOfKindsMentioning(new Mentions('"change":'.json_encode($decision->change->id->value, JSON_THROW_ON_ERROR)), ...self::STATE_LINES) as $recorded) {
+            $fields = PayloadFields::of($recorded);
+            $latest = $project === $fields->text('project') && $decision->change->id->value === $fields->text('change') ? $recorded : $latest;
+        }
+
+        return $latest instanceof RecordedEvent && $this->isRedCiOn($latest, $decision->change);
+    }
+
+    private function isRedCiOn(RecordedEvent $line, OpenChange $change): bool
+    {
+        $fields = PayloadFields::of($line);
+
+        return LedgerEventKind::HeadRed === $line->event->kind && $change->head->hash === $fields->text('head') && $fields->lacks('cause');
     }
 
     /**

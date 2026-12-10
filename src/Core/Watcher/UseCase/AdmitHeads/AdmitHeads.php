@@ -40,7 +40,13 @@ final readonly class AdmitHeads
         $admission = $this->decision->admissionOf($ci);
         $this->logger->info('Decided a head from its CI.', ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash, 'admission' => $admission->value]);
 
-        return new HeadDecision($change, $admission, HeadAdmission::Pending === $admission ? $this->readAgainAt() : null);
+        return new HeadDecision($change, $admission, $this->readAgainAtFor($admission));
+    }
+
+    // Red too, because a CI rerun can turn the same head green without a new head or a new listing (#4780).
+    private function readAgainAtFor(HeadAdmission $admission): ?DateTimeImmutable
+    {
+        return in_array($admission, [HeadAdmission::Pending, HeadAdmission::Red], true) ? $this->readAgainAt() : null;
     }
 
     private function readAgainAt(): DateTimeImmutable

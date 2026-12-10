@@ -72,7 +72,7 @@ final readonly class PendingHeads
 
     public function keep(string $project, HeadDecision $decision): void
     {
-        $this->waitUntil($project, $decision->change, $decision->readAgainAt ?? throw new LogicException('Only a pending head is kept.'));
+        $this->waitUntil($project, $decision->change, $decision->readAgainAt ?? throw new LogicException('Only a head read again is kept.'));
     }
 
     // Only while the row still holds this head, in one statement, because a newer head the listing queued meanwhile is due now and must not wait for this one's time; the failures stay, because a wait is no failure; true only when the row changed, because a wait for a head a listing closed meanwhile must write no line.
