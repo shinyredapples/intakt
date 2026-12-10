@@ -11,7 +11,7 @@ final readonly class ClaudeCodeWholeFileResults
 
     /**
      * @param list<array<mixed>>       $events
-     * @param list<list<array<mixed>>> $results the tool_result blocks of each event, decoded by ClaudeCodeJobEvents
+     * @param list<list<array<mixed>>> $results
      */
     public function __construct(
         private array $events,
