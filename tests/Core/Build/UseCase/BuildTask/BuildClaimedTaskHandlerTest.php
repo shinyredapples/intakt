@@ -55,10 +55,6 @@ use Intakt\Core\Build\UseCase\BuildTask\PushRemoteCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PushStep;
 use Intakt\Core\Build\UseCase\BuildTask\TaskAdmission;
 use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
-use Intakt\Core\Ledger\Contract\Ledger;
-use Intakt\Core\Ledger\Contract\LedgerEventKind;
-use Intakt\Core\Ledger\Contract\Mentions;
-use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
@@ -100,6 +96,10 @@ use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Contract\JobWatcher;
 use Intakt\Core\Lanes\Contract\ClaimStanding;
 use Intakt\Core\Lanes\Contract\HeldClaims;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -375,7 +375,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertDirectoryDoesNotExist($this->clonedInto[0][1]);
     }
 
-    // Forced order: the step after the clone is refused and the ledger read that classifies the failure throws too (GPT 1 on c4234a55b in PR 4578), so the run counts as started: marked, failed for good, clone removed.
+    // Forced order: the step after the clone and the next ledger read both fail (GPT 1 on c4234a55b).
     public function testABuildWhoseFailureCannotBeClassifiedIsMarkedAndItsCloneRemoved(): void
     {
         $ledger = new InMemoryLedger(3);

@@ -2686,7 +2686,7 @@ A queue worker that is killed loses no queued build: the slots and tasks are rea
 
 A build can run longer than that wait, so a copy of its message may be handed out while it runs. That copy finds the build's lock held and comes back ten minutes later, and a copy handed out after the build ended builds nothing.
 
-Only a build whose worker died runs again, once, and so does one that failed before it recorded its first step. A build that fails after it recorded a step, or when Intakt cannot read whether it did, fails for good and is not retried. A build whose end cannot be recorded goes to the failed queue and is not retried, though a copy handed out while it ran may build the task once more ([The build lane](../architecture/lanes.md)).
+Only a build whose worker died runs again, once, and so does one that failed before it recorded its first step. A build that fails after it recorded a step fails for good and is not retried. A build whose end cannot be recorded goes to the failed queue and is not retried, though a copy handed out while it ran may build the task once more ([The build lane](../architecture/lanes.md)).
 
 Before it starts, and again right before the build, the queue worker checks that the slot still holds this claim, that the task still carries its label, and that its author and last editor still have write access. If not, nothing is built, and the slot stays taken for now. The build then uses only the issue as that check read it: an issue edited since then is checked again later. GitHub gives edit times to the second, so an edit within that same second is not caught.
 

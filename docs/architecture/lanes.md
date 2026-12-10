@@ -227,7 +227,7 @@ A check that finds the claim held answers with the update time of the issue revi
 
 A run that ends, passed or stopped, is marked, before its clone is removed, in the `build_finished_claim` table (`FinishedClaims`, keyed by a digest of project, issue, slot and claim time) before its lock is freed, so a copy handed out after it builds nothing, also after a deploy or a cleared cache. A worker that died marks nothing and frees its lock, so the copy that comes back builds the task once.
 
-A failure before the build recorded its first step (`NewestBuildStep` unchanged), a refused first append included, leaves no mark and goes back to the queue, which retries it. A failure after a step, or one whose ledger read fails too (`BuildClaimedTaskHandlerTest::testABuildWhoseFailureCannotBeClassifiedIsMarkedAndItsCloneRemoved`), is marked, removes its clone and fails for good.
+A failure before the build recorded its first step (`NewestBuildStep` unchanged), a refused first append included, leaves no mark and goes back to the queue, which retries it. A failure after a step, or with an unreadable ledger, is marked and fails for good.
 
 A mark that cannot be written fails for good (`ClaimedTaskNotBuilt`), so the queue does not hand the message out again; only a copy handed out while that build ran can still build the task once more, which takes a failed database write as well.
 
