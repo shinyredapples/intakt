@@ -149,21 +149,6 @@ final class GitHubCiFailureExcerptsTest extends TestCase
 
     private int $downloadStatus = 200;
 
-    protected function setUp(): void
-    {
-        $this->repository = new TemporaryRepository();
-        $this->repository->commitFile(self::CI, self::CLEAN);
-        $this->repository->checkoutNewBranch('head');
-        $this->head = $this->repository->commitFile('src/Sum.php', "<?php\n");
-        $this->log = $this->fixture('ci_failed_job.log');
-        $this->jobs = [$this->failedJob(9001)];
-    }
-
-    protected function tearDown(): void
-    {
-        $this->repository->remove();
-    }
-
     public function testAHeadWhoseThreeWorkflowSidesScanCleanGetsItsFailedStepWithTheTokenItPrintedRedacted(): void
     {
         $this->log = str_replace('Failed asserting that 1 is identical to 2.', 'Failed asserting that 1 is identical to 2 with '.$this->token(), $this->log);
@@ -291,6 +276,21 @@ final class GitHubCiFailureExcerptsTest extends TestCase
         $this->log = $this->filler(GitHubJobLogs::MAX_BYTES - strlen($this->log) + 1).$this->log;
 
         self::assertNull($this->excerpt());
+    }
+
+    protected function setUp(): void
+    {
+        $this->repository = new TemporaryRepository();
+        $this->repository->commitFile(self::CI, self::CLEAN);
+        $this->repository->checkoutNewBranch('head');
+        $this->head = $this->repository->commitFile('src/Sum.php', "<?php\n");
+        $this->log = $this->fixture('ci_failed_job.log');
+        $this->jobs = [$this->failedJob(9001)];
+    }
+
+    protected function tearDown(): void
+    {
+        $this->repository->remove();
     }
 
     private function token(): string

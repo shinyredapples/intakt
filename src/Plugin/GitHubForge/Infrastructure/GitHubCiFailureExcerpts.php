@@ -74,7 +74,7 @@ final readonly class GitHubCiFailureExcerpts implements CiFailureExcerpts
         $shown = [];
         foreach (array_slice($this->failedJobs->failedJobsOf($project, $change, $head), 0, self::MAX_JOBS) as $job) {
             $excerpt = $this->excerpts->of($job, $this->logs->linesOf($project, $this->idOf($job)));
-            if (null !== $excerpt) {
+            if ($excerpt instanceof FailedStepExcerpt) {
                 $shown[] = $this->shown($excerpt);
             }
         }
