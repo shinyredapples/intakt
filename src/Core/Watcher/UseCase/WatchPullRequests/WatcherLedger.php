@@ -33,7 +33,7 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 final readonly class WatcherLedger
 {
     private const string STORE = 'store';
-    // The lines that set a pull request's watcher state, which is the state the dashboard shows from its latest one.
+    // Only the lines that set a pull request's watcher state, because the dashboard shows that state from the latest of them.
     private const array STATE_LINES = [
         LedgerEventKind::HeadPending,
         LedgerEventKind::HeadRed,
