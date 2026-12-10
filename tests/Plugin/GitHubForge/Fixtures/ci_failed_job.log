@@ -1,0 +1,25 @@
+﻿2026-12-01T10:00:00.3141590Z Current runner version: '2.330.0'
+2026-12-01T10:00:00.5000000Z ##[group]Operating System
+2026-12-01T10:00:00.5010000Z Ubuntu
+2026-12-01T10:00:00.5020000Z ##[endgroup]
+2026-12-01T10:00:02.1000000Z ##[group]Run actions/cache@v4
+2026-12-01T10:00:02.1010000Z with:
+2026-12-01T10:00:02.1020000Z   path: vendor
+2026-12-01T10:00:02.1030000Z ##[endgroup]
+2026-12-01T10:00:02.5000000Z Error: cache entry not found, the step goes on without it
+2026-12-01T10:00:04.1000000Z ##[group]Run vendor/bin/phpunit --fail-on-warning
+2026-12-01T10:00:04.1010000Z vendor/bin/phpunit --fail-on-warning
+2026-12-01T10:00:04.1020000Z shell: /usr/bin/bash -e {0}
+2026-12-01T10:00:04.1030000Z ##[endgroup]
+2026-12-01T10:00:05.0000000Z PHPUnit 12.4.0 by Sebastian Bergmann and contributors.
+2026-12-01T10:00:05.2000000Z .F.
+2026-12-01T10:00:06.0000000Z There was 1 failure:
+2026-12-01T10:00:06.0010000Z
+2026-12-01T10:00:06.0020000Z 1) Widget\Tests\SumTest::testAddsTwoNumbers
+2026-12-01T10:00:06.0030000Z Failed asserting that 1 is identical to 2.
+2026-12-01T10:00:06.0040000Z
+2026-12-01T10:00:06.0050000Z tests/SumTest.php:14
+2026-12-01T10:00:06.3000000Z ##[error]Process completed with exit code 1.
+2026-12-01T10:00:09.2000000Z Post job cleanup.
+2026-12-01T10:00:09.4000000Z ##[error]Cleanup failed
+2026-12-01T10:00:09.6000000Z Cleaning up orphan processes

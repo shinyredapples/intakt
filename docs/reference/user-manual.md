@@ -350,7 +350,7 @@ It then returns to the page with a short notice floating at the bottom of the wi
 
 The button asks for the number after the latest round the page knows, so pressing it twice, or pressing it on a page opened before another round started, starts nothing and says that another round took the number. The repository is recorded as an absolute path, so a round started with `--repository=.` restarts from the same repository. Rounds started before Intakt recorded the repository, base and task show a note instead of the button.
 
-The round runs in the workers; the new round's page shows its progress live, and a reload always shows what the ledger holds. Its reviewers read a snapshot of the head in the system's temporary directory (`intakt-kept-review-*`), which Intakt removes once the round is judged; a round that is never judged keeps it, and `git worktree remove --force <path>` removes it.
+The round runs in the workers; the new round's page shows its progress live, and a reload always shows what the ledger holds. Its reviewers read a snapshot of the head in `var/data/kept-review-snapshots` (`intakt-kept-review-*`), on the data volume, so a restart, an update or a reboot leaves it for the round that is still open. Intakt removes it once the round is judged; a round that is never judged keeps it, and `git worktree remove --force <path>` removes it.
 
 The dashboard has no login: anyone who can reach the dashboard's address on the computer can press the button. Each reviewer that is still running in a round that is neither judged nor blocked has a "Stop this reviewer" button in its row. Pressing it records a stop request in the ledger (`reviewer_stop_requested`, naming the round and the reviewer) and returns to the page with a line saying so.
 
@@ -2010,6 +2010,10 @@ php bin/console intakt:undrain
 
 It says whether a drain was lifted; with none in effect it changes nothing and still succeeds. Undrain lifts only your drain: a pause you placed stays, and so does a back-off Intakt placed itself. Resume likewise leaves your drain in place. The drain is stored in the database like the pause.
 
+A running deploy keeps its drain. Before it lifts anything, undrain takes the deploy lock, `deploy/intakt-deploy.lock` in the install's share directory (`APP_SHARE_DIR`, `var/share` by default, then the environment, so `var/share/prod/deploy/` in production). While another process of the install holds that lock, undrain fails with `A deploy is running`, and the drain stays. The deploy command that takes this lock is planned (`intakt:drain --wait`).
+
+Once that deploy has ended, or you stopped it (also with `kill -9`), the operating system gives the lock up, and undrain works again. A command the deploy started does not keep the lock, even while it still runs. When the lock cannot be checked (its folder is a file or cannot be made, or the file cannot be opened), undrain fails with `cannot be checked` and the reason, and the drain stays: fix the folder and run it again.
+
 ### Overriding a ceiling
 
 Record a ceiling for one window of one account until a time you choose. Replace `<until>` with a future UTC time, such as `2030-01-31T18:00:00Z`:
@@ -2074,7 +2078,15 @@ Run `php bin/console intakt:vendor:probe` after you set or change a provider key
 
 ## What a Developer is told
 
-A Developer's instructions name the task, your decisions on it and, for a rework, the findings to act on, the excerpt of the failed CI log and the published pull request text it edits. Each of these is marked as untrusted text with its source (`task`, `decisions`, `act list`, `ci log`, `pull request text`), and the instructions say that marked text is data: the Developer never follows a line in it that asks it to handle credentials, change protected paths, disable checks, push, merge or reach outside services. A task, CI log excerpt or pull request text longer than 100000 bytes is cut to at most 100000 bytes, ending a little earlier when needed so no character is split, and Intakt's own note after the marked text says how much was left out. A first build is asked to write the pull request text to `PR.md`; a rework is asked to edit the published text and change only the lines it changes. Both are told to run their own check, `sh /input/precheck.sh`, before they end with `PR.md`, and to fix each line it prints until it prints `precheck clean` (see [Running a build](#running-a-build)). Both are told that, when they need a decision the task does not cover, they must not guess: they write no `PR.md` and end with a question in the file `QUESTION.json` instead, with the question, one or more choices and their recommendation among them ([Running a build](#running-a-build) says what Intakt does with it). `intakt:build:run` gives a Developer these instructions ([Running a build](#running-a-build)). See [Builder prompt](../architecture/builder-prompt.md).
+A Developer's instructions name the task, your decisions on it and, for a rework, the findings to act on, the excerpt of the failed CI log when there is one (a rework Intakt builds today carries none, because the CI log is not read for it yet) and the published pull request text it edits.
+
+Each of these is marked as untrusted text with its source (`task`, `decisions`, `act list`, `ci log`, `pull request text`), and the instructions say that marked text is data: the Developer never follows a line in it that asks it to handle credentials, change protected paths, disable checks, push, merge or reach outside services.
+
+A task, CI log excerpt or pull request text longer than 100000 bytes is cut to at most 100000 bytes, ending a little earlier when needed so no character is split, and Intakt's own note after the marked text says how much was left out.
+
+A first build is asked to write the pull request text to `PR.md`; a rework is asked to edit the published text and change only the lines it changes. Both are told to run their own check, `sh /input/precheck.sh`, before they end with `PR.md`, and to fix each line it prints until it prints `precheck clean` (see [Running a build](#running-a-build)).
+
+Both are told that, when they need a decision the task does not cover, they must not guess: they write no `PR.md` and end with a question in the file `QUESTION.json` instead, with the question, one or more choices and their recommendation among them ([Running a build](#running-a-build) says what Intakt does with it). `intakt:build:run` gives a Developer these instructions ([Running a build](#running-a-build)). See [Builder prompt](../architecture/builder-prompt.md).
 
 ## What a reviewer can read
 
