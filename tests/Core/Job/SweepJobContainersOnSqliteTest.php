@@ -92,6 +92,12 @@ final class SweepJobContainersOnSqliteTest extends KernelTestCase
         parent::tearDown();
     }
 
+    // A flock store as the install's services use, over this test's folder, because an in-memory store would not show that a lock held through another open file stops the sweep.
+    private function locks(): JobLocks
+    {
+        return new JobLocks(new LockFactory(new FlockStore($this->root.'/locks')));
+    }
+
     private function whenTheSweepRunsOn(FakeDockerEngine $fake): CommandTester
     {
         $manager = $this->manager();
@@ -108,12 +114,6 @@ final class SweepJobContainersOnSqliteTest extends KernelTestCase
         $tester->execute([]);
 
         return $tester;
-    }
-
-    // The store the install's services use, over this test's folder.
-    private function locks(): JobLocks
-    {
-        return new JobLocks(new LockFactory(new FlockStore($this->root.'/locks')));
     }
 
     private function manager(): EntityManagerInterface
