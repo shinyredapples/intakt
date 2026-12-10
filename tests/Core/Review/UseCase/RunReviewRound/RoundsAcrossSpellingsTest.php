@@ -171,13 +171,14 @@ final class RoundsAcrossSpellingsTest extends KernelTestCase
         $fixture->transactions()->withLockedRoundAndChange(Uuid::fromString($round), static function (): void {
         });
         $ran = array_merge(...array_values($queries->getData()));
-        $bound = array_column($ran, 'params');
         $locked = [];
 
         // Only statements that name a change, because on SQLite the transaction first takes the write lock with an empty write that names none.
-        foreach (array_column($ran, 'sql') as $index => $sql) {
-            if (is_string($sql) && 1 === preg_match('/^(UPDATE|SELECT 1 FROM) change_findings/', $sql) && is_array($bound[$index]) && [] !== $bound[$index]) {
-                $locked[] = $bound[$index][1] ?? null;
+        foreach ($ran as $query) {
+            $sql = $query['sql'] ?? null;
+            $params = $query['params'] ?? null;
+            if (is_string($sql) && 1 === preg_match('/^(UPDATE|SELECT 1 FROM) change_findings/', $sql) && is_array($params) && [] !== $params) {
+                $locked[] = $params[1] ?? null;
             }
         }
 
