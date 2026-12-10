@@ -55,7 +55,7 @@ A watched head stays at `error` after a fix: push a new commit (`git commit --al
 ## A CI run was cancelled
 
 - **What you see:** no review; the ledger's `head_red` line has the cause `ci_cancelled`.
-- **Why:** a cancelled CI run that nothing replaced counts as red.
+- **Why:** an unreplaced cancelled CI run counts as red.
 - **What to do:** rerun CI or push again.
 
 ## The network is down
@@ -164,7 +164,7 @@ After **Play the demo run**, "The demo run is starting" shows above the title, t
 ## A page says "The form token is missing or wrong"
 
 - **What you see:** after pressing a button, a page with that sentence.
-- **Why:** the press did not match the page that showed the button (another browser session, say). Nothing happened.
+- **Why:** the press did not match the page that showed the button. Nothing happened.
 - **What to do:** go back, reload, press again.
 
 More cases, and the exact wording of every reason, are in the [complete reference](../reference/user-manual.md).
