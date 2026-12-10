@@ -313,7 +313,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertContains('warning', array_column($this->log->cleanLogs(), 0));
     }
 
-    // Forced order, because only a removal that starts after the last step shows the mark is written first.
+    // Forced order.
     public function testTheFinishedMarkIsWrittenBeforeTheCloneIsRemoved(): void
     {
         $this->files = new class($this->finishedClaims) extends Filesystem {
@@ -342,7 +342,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertEquals(1, $files->marksAtRemoval);
     }
 
-    // Forced order, because only an issue that changed after its claim check shows the build takes no other revision.
+    // Forced order.
     public function testAnIssueChangedAfterItsClaimCheckIsNotBuiltAndComesBack(): void
     {
         $this->standings = [new DateTimeImmutable('2026-11-09T10:00:00Z')];
@@ -375,7 +375,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertDirectoryDoesNotExist($this->clonedInto[0][1]);
     }
 
-    // Forced order, because only both failing shows the run is marked and its clone removed (GPT 1 on c4234a55b).
+    // Forced order.
     public function testABuildWhoseFailureCannotBeClassifiedIsMarkedAndItsCloneRemoved(): void
     {
         $ledger = new InMemoryLedger(3);
@@ -399,7 +399,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertTrue(new FinishedClaims($this->finishedClaims, new MockClock())->finished($claimed));
     }
 
-    // Forced order, because only a copy that arrives while the running build holds the task's lock shows it is not acknowledged.
+    // Forced order.
     public function testACopyHandedOutAgainWhileTheBuildStillRunsComesBackLaterWithoutAStep(): void
     {
         $claimed = new BuildClaimedTask('alpha', 7, 1, $this->claimedAt());
@@ -419,7 +419,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertSame([], $this->clonedInto);
     }
 
-    // Forced order, because only a copy handed out again after the build ran to its end shows that the claim is built once.
+    // Forced order.
     public function testACopyHandedOutAfterTheBuildRanBuildsNothing(): void
     {
         $claimed = new BuildClaimedTask('alpha', 7, 1, $this->claimedAt());
@@ -434,7 +434,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertSame(['info'], array_column($this->log->cleanLogs(), 0));
     }
 
-    // Forced order, because only a copy that found the build running and comes back after its worker died (lock freed, nothing marked) shows the task is still built once.
+    // Forced order.
     public function testATaskWhoseWorkerDiedIsBuiltOnceByTheCopyThatComesBack(): void
     {
         $claimed = new BuildClaimedTask('alpha', 7, 1, $this->claimedAt());
@@ -469,7 +469,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertSame(['Slot {slot} no longer holds this claim of issue {issue} of project "{project}", so its queued build is not started.'], array_column($this->log->cleanLogs(), 1));
     }
 
-    // Forced order, because only a release after the first check, while the request is set up, shows the check under the lock.
+    // Forced order.
     public function testAClaimReleasedWhileItsBuildIsSetUpBuildsNothing(): void
     {
         $this->standings = [null, ClaimStanding::Released];
@@ -536,7 +536,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertCount(1, $this->clonedInto);
     }
 
-    // Forced order, because only a first delivery that fails in admission before any step shows that the retry still builds.
+    // Forced order.
     public function testABuildThatFailedBeforeItsFirstStepIsBuiltByTheRetry(): void
     {
         $this->firstReadFails = true;

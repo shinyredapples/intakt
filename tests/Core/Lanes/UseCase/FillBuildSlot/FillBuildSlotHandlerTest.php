@@ -661,7 +661,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertEquals([7], $this->heldBySlots());
     }
 
-    // Forced order, because only a send that fails after the commit and a release delivered before the next fill show that the slot is given back and the parked task is not claimed again.
+    // Forced order.
     public function testABuildWhoseSendFailsAfterTheClaimGivesItsSlotBackAndTheNextFillQueuesOneBuildOfTheNextTask(): void
     {
         $this->builds->failingSends = 1;
