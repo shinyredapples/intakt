@@ -29,6 +29,27 @@ final class TeamPageTest extends TestCase
         }
     }
 
+    // docs/plan.md numbers two sections T102 and T103: the M7 ones are the build-path self-check and the canary, so a role's milestone is read from where the plan names it, never from a task number.
+    public function testEachStatusMatchesWhereThePlanNamesTheRole(): void
+    {
+        $sections = $this->planSections();
+        $planned = static fn (string $role): bool => [] !== array_filter(array_keys($sections), static fn (string $heading): bool => str_starts_with($heading, $role.' (#'));
+
+        foreach ($this->page('team.html')->querySelectorAll('ol.team > li.member') as $member) {
+            $role = trim((string) $this->element($member, 'h2')->textContent);
+            $status = trim((string) $this->element($member, '.status')->textContent);
+            $inM7 = str_contains($sections['M7 Builder half'], $role);
+            $inM8 = str_contains($sections['M8 Switch'], $role);
+
+            match ($status) {
+                'Joins with M7 Builder half' => self::assertTrue($inM7, $role.' is named in no M7 task'),
+                'Joins with M8 Switch' => self::assertTrue($inM8 && !$inM7, $role.' is not an M8-only role'),
+                'Later' => self::assertTrue(!$inM7 && !$inM8 && $planned($role), $role.' is in M7 or M8, or has no plan section of its own'),
+                default => self::assertFalse($planned($role), $role.' works today but the plan still lists it as a later role'),
+            };
+        }
+    }
+
     public function testTheReadmeNamesTheRolesInTheTeamPageOrder(): void
     {
         $readme = (string) file_get_contents(__DIR__.'/../../README.md');
@@ -79,6 +100,18 @@ final class TeamPageTest extends TestCase
             self::assertSame($script, $this->element($head, 'script, link[rel="stylesheet"]'), $name);
             self::assertCount(0, $page->querySelectorAll('body script'), $name);
         }
+    }
+
+    /** @return array<string, string> the body of each `## ` section of docs/plan.md by its heading */
+    private function planSections(): array
+    {
+        $sections = [];
+        foreach (preg_split('/^## /m', (string) file_get_contents(__DIR__.'/../../docs/plan.md')) ?: [] as $section) {
+            [$heading, $body] = explode("\n", $section, 2) + [1 => ''];
+            $sections[trim($heading)] = $body;
+        }
+
+        return $sections;
     }
 
     private function page(string $name): HTMLDocument
