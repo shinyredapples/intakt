@@ -49,7 +49,9 @@ For `claude_code`, `FinishedProcessResult` implements it from the CLI's own stre
 
 A read is a `tool_use` block of an `assistant` event named as one of the access's tools (`ReviewServerAccess::mcpToolNames()`, `mcp__<server>__<tool>`, the same names `ConfinedClaudeCodeClient` allows beside `--strict-mcp-config` and the built-in denials). Its `tool_result` in a `user` event must have that block's id and no `is_error: true`. A refused call, a call without a result and a call to another server are none (#1894).
 
-Without a read, the approval becomes `Verdict::unreadApproval()`, a `blocked` verdict whose finding `unread-approval` gives the reason, as for a `claude_code` call without a round. Its usage is settled as usual. The check runs inside each attempt, so a retry at the output limit is checked by its own options. A `claude_code` reviewer's first unread approval is asked once more, told to read the change first, and that retry is checked by its own events; a `codex` one is refused at once ([Vendor](vendor.md)).
+Without a read, the approval becomes `Verdict::unreadApproval()`, a `blocked` verdict whose finding `unread-approval` gives the reason, as for a `claude_code` call without a round. Its usage is settled as usual. The check runs inside each attempt, so a retry at the output limit is checked by its own options.
+
+A `claude_code` reviewer's first unread approval is asked once more, told to read the change first, and that retry is checked by its own events; a `codex` one is refused at once ([Vendor](vendor.md)).
 
 `FinishedProcessResult` turns a run without its final result event into `IncompleteStreamException`, whether the CLI exited, was killed or timed out (a run that wrote its final result and failed stays a failure). It also drops the `tool_calls` the bridge collects from the tools the CLI ran itself, so the agent never runs them again (both in `upstream/`).
 
