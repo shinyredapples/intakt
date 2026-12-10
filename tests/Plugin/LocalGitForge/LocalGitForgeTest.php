@@ -833,14 +833,7 @@ final class LocalGitForgeTest extends TestCase
             self::assertNotSame('', $exported);
             self::assertDirectoryDoesNotExist($exported);
         } finally {
-            if ('' !== $exported && is_dir($exported)) {
-                foreach ([['/bin/chmod', '-R', 'u+rwx', '--', $exported], ['/bin/rm', '-rf', '--', $exported]] as $command) {
-                    $cleanup = proc_open($command, [], $pipes);
-                    if (is_resource($cleanup)) {
-                        proc_close($cleanup);
-                    }
-                }
-            }
+            self::removeDeepTree($exported);
         }
     }
 
@@ -856,6 +849,22 @@ final class LocalGitForgeTest extends TestCase
     {
         $_ENV = $this->environment;
         $this->repository->remove();
+    }
+
+    // The fixture's own cleanup when the removal under test left the tree behind.
+    private static function removeDeepTree(string $directory): void
+    {
+        if ('' === $directory || !is_dir($directory)) {
+            return;
+        }
+
+        foreach ([['/bin/chmod', '-R', 'u+rwx', '--', $directory], ['/bin/rm', '-rf', '--', $directory]] as $command) {
+            $cleanup = proc_open($command, [], $pipes);
+
+            if (is_resource($cleanup)) {
+                proc_close($cleanup);
+            }
+        }
     }
 
     private function forge(string $baseBranch = 'main'): LocalGitForge

@@ -25,18 +25,6 @@ final readonly class ExportRemoval
         }
     }
 
-    // A tree deeper than the filesystem's path limit cannot be reached by PHP's absolute paths (ZTS builds expand relative ones too), but the system's chmod and rm walk it folder by folder. Links below are not followed by either.
-    private function removeWithTools(string $directory): void
-    {
-        foreach ([['/bin/chmod', '-R', 'u+rwx', '--', $directory], ['/bin/rm', '-rf', '--', $directory]] as $command) {
-            $process = @proc_open($command, [['file', '/dev/null', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']], $pipes);
-
-            if (is_resource($process)) {
-                proc_close($process);
-            }
-        }
-    }
-
     // Links are not followed, because chmod() would change the file a link points to, outside the export.
     private function openFoldersBelow(string $folder): void
     {
@@ -51,6 +39,18 @@ final readonly class ExportRemoval
         foreach (false === $entries ? [] : $entries as $entry) {
             if ('.' !== $entry && '..' !== $entry) {
                 $this->openFoldersBelow($folder.'/'.$entry);
+            }
+        }
+    }
+
+    // A tree deeper than the filesystem's path limit cannot be reached by PHP's absolute paths (ZTS builds expand relative ones too), but the system's chmod and rm walk it folder by folder. Links below are not followed by either.
+    private function removeWithTools(string $directory): void
+    {
+        foreach ([['/bin/chmod', '-R', 'u+rwx', '--', $directory], ['/bin/rm', '-rf', '--', $directory]] as $command) {
+            $process = @proc_open($command, [['file', '/dev/null', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']], $pipes);
+
+            if (is_resource($process)) {
+                proc_close($process);
             }
         }
     }
