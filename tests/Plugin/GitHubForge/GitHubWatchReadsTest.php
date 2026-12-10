@@ -404,6 +404,7 @@ final class GitHubWatchReadsTest extends TestCase
         $this->runs = 'runs_none.json';
         $this->suites = 'suites_empty_queue.json';
 
+        self::assertSame([CiRunState::Unfinished], $this->statesOfHead());
         self::assertSame(HeadAdmission::Pending, new AdmissionDecision()->admissionOf($this->state()));
     }
 

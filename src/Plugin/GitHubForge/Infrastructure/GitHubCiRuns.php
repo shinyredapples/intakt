@@ -38,15 +38,18 @@ final readonly class GitHubCiRuns
         $suites = $this->onHead($head, $this->entries($answers['check_suites'], 'check_suites'));
         // Every suite is built before any is left out, because a malformed suite must fail the read instead of vanishing.
         $built = array_map(fn (array $suite): CiRun => $this->suiteOf($repository, $suite, $runsBySuite), $suites);
-        $unstarted = array_map(fn (array $suite): bool => $this->neverStarted($suite, $runsBySuite), $suites);
+        $neverStarted = array_filter($suites, fn (array $suite): bool => $this->neverStarted($suite, $runsBySuite));
         $runs = array_map(fn (array $run): CiRun => $this->workflowRunOf($repository, $run), $workflowRuns);
-        // A suite that never starts is not CI, so it holds the head only while other CI still runs, and never past the ceiling (Actions' queued workflows stay covered by their runs).
-        $held = !$this->settled($head, [...$runs, ...array_values(array_filter($built, static fn (int $index): bool => !$unstarted[$index], ARRAY_FILTER_USE_KEY))]);
+        $startedSuites = array_values(array_diff_key($built, $neverStarted));
 
-        return [
-            ...$runs,
-            ...array_values(array_filter($built, fn (int $index): bool => !$unstarted[$index] || ($held && !$this->abandoned($suites[$index])), ARRAY_FILTER_USE_KEY)),
-        ];
+        // A suite that never starts is not CI, so it holds the head only while other CI still runs, and never past the ceiling (Actions' queued workflows stay covered by their runs).
+        if ($this->settled($head, [...$runs, ...$startedSuites])) {
+            return [...$runs, ...$startedSuites];
+        }
+
+        $abandoned = array_filter($neverStarted, $this->abandoned(...));
+
+        return [...$runs, ...array_values(array_diff_key($built, $abandoned))];
     }
 
     /**
