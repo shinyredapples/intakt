@@ -68,16 +68,16 @@ final class ClosedChangeHeadsTest extends KernelTestCase
         new ReviewLaneHeads($this->manager())->queue(new PushedHead($project, new ChangeId($change), new CommitId(self::HEAD)), new MockClock('2026-12-06 10:00:00 UTC')->now());
     }
 
+    private function manager(): EntityManagerInterface
+    {
+        return self::getContainer()->get(EntityManagerInterface::class);
+    }
+
     /**
      * @return list<list<mixed>>
      */
     private function entries(): array
     {
         return $this->manager()->getConnection()->fetchAllNumeric('SELECT project, change_id FROM review_lane_head ORDER BY project, change_id');
-    }
-
-    private function manager(): EntityManagerInterface
-    {
-        return self::getContainer()->get(EntityManagerInterface::class);
     }
 }
