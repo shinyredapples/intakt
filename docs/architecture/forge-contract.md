@@ -93,7 +93,7 @@ The nudge is `PATCH` with `state` `closed`, then `open`, each answer checked to 
 
 `Plugin/GitHubForge/Infrastructure/CiLogExcerpt::of(job, log)` (plan task T57, part 3 of #4428) picks the lines of a failed GitHub Actions job that name its failure. It takes the answer of `GET /repos/{owner}/{name}/actions/jobs/{job_id}` and the lines of that job's log, and returns a `Domain/FailedStepExcerpt` (the step's name and its lines, timestamps stripped) or null when no step has the conclusion `failure`.
 
-Nothing calls it yet: reading the log, the workflow gate, redaction, the cap on characters and delivery to the Developer are part 4, so a red-CI rework still carries no excerpt.
+Nothing calls it yet: reading the log, redaction, the cap on characters and delivery to the Developer are later parts, so a red-CI rework still carries no excerpt. The workflow gate that decides whether an excerpt may go back at all is `CiExcerptEligibility` ([Workflow risk scan](workflow-risk-scan.md#tying-the-scan-to-a-ci-run)).
 
 - **The step:** the failed step with the lowest `number`. A job without a list of steps, a step without an integer `number`, a conclusion that is not text, a failed step without `name`, `started_at` or `completed_at`, a moment GitHub would not send (`Y-m-d\TH:i:s`, an optional fraction of 1 to 9 digits, `Z` or an RFC 3339 offset from `-23:59` to `+23:59`), or a failed step that completed before it could have started is `ForgeReadFailed`.
 - **Offsets:** a moment with an offset such as `+00:00` or `+02:00` is read as the same instant as its `Z` form, fraction included.
