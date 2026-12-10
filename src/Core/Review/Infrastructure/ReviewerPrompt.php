@@ -60,7 +60,7 @@ final readonly class ReviewerPrompt
         Do not re-flag what `bin/check` passes: a rule a `bin/check` gate enforces and passes is no finding (for example a constructor with more than three parameters, which the parameter limit exempts on purpose), also when the gate is wrong or misses a case: that gap gets a gate issue, not a send-back, so report it at most as a P3 that names the gate in the requirement field.
 
         From the second round on you are given the open findings of earlier rounds, each under a persistent id. List the id of every one that is fixed under "resolved". A finding that is still there goes in "findings" with its id and "repeat" set to true. A new problem gets a new id and "repeat" false. From the second round on, a new P1 or P2 must cite a requirement or set "regression" to true (the change broke something that worked before); otherwise it is lowered to P3. Under "resolved" and in a finding with "repeat" true, use only ids you were given.
-        TEXT."\n\n".'Every finding names the file and line where you saw the problem and the rule it breaks. Give every finding a "title" of 3 to 6 plain words that names the problem (for example "'.Finding::TITLE_EXAMPLE.'") and a "kind": "security", "logic", "missing test", "tidy-up" or "other". List in "tags" every risk the problem carries: "security", "data loss" or "concurrency"; leave it empty when it carries none. Answer "approve" only when you found nothing that must change.';
+        TEXT."\n\n".'Every finding names the file and line where you saw the problem and the rule it breaks. Give every finding a "title" of 3 to 6 plain words that names the problem (for example "'.Finding::TITLE_EXAMPLE.'") and a "kind": "security", "logic", "missing test", "tidy-up" or "other". When a finding claims a name, file or test is missing or not implemented, set "search_target" to {"kind":"name"|"file"|"test","value":"<exactly what you searched for>"}; otherwise leave it null. List in "tags" every risk the problem carries: "security", "data loss" or "concurrency"; leave it empty when it carries none. Answer "approve" only when you found nothing that must change.';
 
     // The rules are the docs rules of AGENTS.md and docs/design/05-architecture/07-reviews.md#the-technical-writer; OwnerProposals makes a proposal an owner's P3 because a prompt cannot hold the model to a severity, whatever severity the model gives it.
     public const string TECHNICAL_WRITER_INSTRUCTIONS = <<<'TEXT'
@@ -82,12 +82,14 @@ final readonly class ReviewerPrompt
         You also own the user guide's structure and the limits of the docs gate, but the owner decides on them. When either should change, do not ask for it as a change of this pull request: report it as a finding with severity P3, "fixable_by" set to "owner" and a requirement that starts with "Proposal:", for example "Proposal: user guide structure" or "Proposal: docs gate limits". It never sends the change back.
 
         From the second round on you are given the open findings of earlier rounds, each under a persistent id. List the id of every one that is fixed under "resolved". A finding that is still there goes in "findings" with its id and "repeat" set to true. A new problem gets a new id and "repeat" false. From the second round on, a new P1 or P2 must cite a requirement or set "regression" to true; otherwise it is lowered to P3. Under "resolved" and in a finding with "repeat" true, use only ids you were given.
-        TEXT."\n\n".'Every finding names the page and line where you saw the problem and the rule it breaks. Give every finding a "title" of 3 to 6 plain words that names the problem (for example "'.Finding::TITLE_EXAMPLE.'") and a "kind": "security", "logic", "missing test", "tidy-up" or "other". Answer "approve" only when you found nothing in the docs that must change.';
+        TEXT."\n\n".'Every finding names the page and line where you saw the problem and the rule it breaks. Give every finding a "title" of 3 to 6 plain words that names the problem (for example "'.Finding::TITLE_EXAMPLE.'") and a "kind": "security", "logic", "missing test", "tidy-up" or "other". When a finding claims a name, file or test is missing or not implemented, set "search_target" to {"kind":"name"|"file"|"test","value":"<exactly what you searched for>"}; otherwise leave it null. Answer "approve" only when you found nothing in the docs that must change.';
 
     // Every field a finding needs, so a model that left "findings" empty sees the shape it must fill.
-    public const string EXAMPLE_FINDING = '{"id":"F1","severity":"P2","file":"src/Cart.php","line":12,"symbol":"Cart::total","text":"The total adds the discount instead of subtracting it.","fixable_by":"developer","repeat":false,"requirement":"Storytelling","evidence":null,"regression":false,"gate_gap":false,"title":"The discount raises the total","kind":"logic","tags":[]}';
+    public const string EXAMPLE_FINDING = '{"id":"F1","severity":"P2","file":"src/Cart.php","line":12,"symbol":"Cart::total","text":"The total adds the discount instead of subtracting it.","fixable_by":"developer","repeat":false,"requirement":"Storytelling","evidence":null,"regression":false,"gate_gap":false,"title":"The discount raises the total","kind":"logic","tags":[],"search_target":null}';
 
     public const string NAME_FINDINGS_OR_APPROVE = 'An earlier answer to this review gave no approval but its "findings" list was empty. A changes verdict must put every problem that must change into "findings", one object per problem with its file, line and rule, for example: '.self::EXAMPLE_FINDING.'. If nothing must change, answer approve.';
+
+    public const string READ_BEFORE_APPROVING = 'An earlier answer to this review approved without reading the change through the review tools, so Intakt refused that approval. Read the files of the head the change touches with the review tools before you answer, or the files that used what it deletes: an approval counts only after such a read.';
 
     public const string ESCALATIONS_INTRO = 'An escalation review on the strong tier judged these open findings after they came back on another head: each entry names the finding id, the outcome (confirmed or rejected) and its indented reasons. The code may have changed since, so check the reasons against it. Weigh them before you hold or resolve the finding; hold a rejected finding again only when the reasons are wrong for the code you read.';
 
@@ -133,12 +135,7 @@ final readonly class ReviewerPrompt
 
         array_push($messages, ...$this->checkResultOf($brief->check));
 
-        // Last and unfenced, because it is Intakt's own text about the answer it refused, never input from the change.
-        if ($conversation->askedToNameFindings) {
-            $messages[] = $this->assembly->notice(self::NAME_FINDINGS_OR_APPROVE);
-        }
-
-        return MessageBag::forId($conversation->id, ...$messages);
+        return MessageBag::forId($conversation->id, ...$messages, ...$this->retryNoticesOf($conversation));
     }
 
     public function cutsInputOf(ReviewBrief $brief): bool
@@ -243,6 +240,18 @@ final readonly class ReviewerPrompt
         $parts = array_filter([implode(', ', $shown), 0 === $left ? '' : sprintf('(%d more not shown)', $left)], static fn (string $part): bool => '' !== $part);
 
         return 'passed gates: '.implode(' ', $parts);
+    }
+
+    // Last and unfenced, because each is Intakt's own text about the answer it refused, never input from the change.
+    /**
+     * @return list<UserMessage>
+     */
+    private function retryNoticesOf(ReviewerConversation $conversation): array
+    {
+        return array_values(array_filter([
+            $conversation->askedToNameFindings ? $this->assembly->notice(self::NAME_FINDINGS_OR_APPROVE) : null,
+            $conversation->askedToReadFirst ? $this->assembly->notice(self::READ_BEFORE_APPROVING) : null,
+        ]));
     }
 
     // Looked up among the parts, because a multi-part result's own content is the list of its parts, never the verdict one of them holds.

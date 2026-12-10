@@ -1,0 +1,43 @@
+{
+  "id": 30433642207,
+  "run_id": 11009876601,
+  "workflow_name": "CI",
+  "head_branch": "feat/sum",
+  "head_sha": "7a9e1f3b5d7c9a0f5c3a1e9b2d4c6a8e0f1b3d5c",
+  "status": "completed",
+  "conclusion": "failure",
+  "created_at": "2026-12-01T10:59:58Z",
+  "started_at": "2026-12-01T11:00:00Z",
+  "completed_at": "2026-12-01T11:00:08Z",
+  "name": "tests",
+  "steps": [
+    {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 1,
+      "started_at": "2026-12-01T11:00:00Z",
+      "completed_at": "2026-12-01T11:00:01Z"
+    },
+    {
+      "name": "Run tests",
+      "status": "completed",
+      "conclusion": "failure",
+      "number": 2,
+      "started_at": "2026-12-01T11:00:02Z",
+      "completed_at": "2026-12-01T11:00:07Z"
+    },
+    {
+      "name": "Complete job",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 3,
+      "started_at": "2026-12-01T11:00:07Z",
+      "completed_at": "2026-12-01T11:00:08Z"
+    }
+  ],
+  "check_run_url": "https://api.github.com/repos/example/widget/check-runs/30433642207",
+  "labels": ["ubuntu-latest"],
+  "runner_name": "GitHub Actions 9",
+  "runner_group_name": "GitHub Actions"
+}

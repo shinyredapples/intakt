@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\SymfonyAiVendor;
 
+use Closure;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\Provider;
@@ -36,6 +37,7 @@ use Intakt\Plugin\SymfonyAiVendor\Contract\UsageSettled;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageStarted;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageUnsettled;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\AnsweringTier;
+use Intakt\Plugin\SymfonyAiVendor\Infrastructure\ApprovalWithoutRead;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\JobReportedNoUsage;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\SymfonyAiVendor;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\UsageLedger;
@@ -55,10 +57,12 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Semaphore\SemaphoreFactory;
 use Symfony\Component\Semaphore\Store\LockStore;
+use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Uid\UuidV7;
 
 // The job reviewer is a stand-in, because what is under test is how the vendor counts a job's approve and settles its usage, not the job itself.
 #[CoversClass(SymfonyAiVendor::class)]
+#[CoversClass(ApprovalWithoutRead::class)]
 #[CoversClass(UsageLedger::class)]
 #[CoversClass(JobReportedNoUsage::class)]
 #[UsesClass(ConfiguredTierResolver::class)]
@@ -80,6 +84,10 @@ final class JobReviewVendorTest extends TestCase
 {
     // Repeated here, because SymfonyAiVendor keeps its margin for the clone and the work around a job private.
     private const int SETUP_SECONDS = 300;
+
+    private const string ROUND = '01938a6e-0000-7000-8000-000000000001';
+
+    private const string REVIEWER = '01938a6e-0000-7000-8000-000000000002';
 
     private InMemoryLedger $ledger;
 
@@ -361,6 +369,52 @@ final class JobReviewVendorTest extends TestCase
         self::assertSame([], $this->ledger->payloads()[3]['usages']);
     }
 
+    // Asked of the same reviewer in the same round, because the retry must show in the ledger as a second call of that reviewer (#4790).
+    public function testAClaudeCodeJobThatApprovesUnreadIsAskedOnceMoreAndItsReadApprovalCounts(): void
+    {
+        $asked = $this->conversationsAsked([new JobVerdict($this->approve(), false, [$this->spent()], null), new JobVerdict($this->approve(), true, [$this->spent()], null)]);
+
+        $verdict = $this->reviewedInRound(Provider::ClaudeCode, $asked['jobs']);
+
+        self::assertSame([Decision::Approve, ApprovalProof::CheckoutRead], [$verdict->verdict, $verdict->proof()]);
+        self::assertSame([[false, false], [true, true]], array_map(static fn (ReviewerConversation $conversation): array => [$conversation->askedAgain, $conversation->askedToReadFirst], $asked['conversations']()));
+        self::assertSame(['started', 'settled', 'started', 'settled'], array_column($this->ledger->payloads(), 'phase'));
+        self::assertSame([[self::ROUND, self::REVIEWER], [self::ROUND, self::REVIEWER]], array_map(static fn (array $started): array => [$started['round'], $started['reviewer']], array_values(array_filter($this->ledger->payloads(), static fn (array $payload): bool => 'started' === $payload['phase']))));
+    }
+
+    public function testAClaudeCodeJobThatApprovesUnreadTwiceIsBlockedAsAnUnreadApprovalAfterTheRetry(): void
+    {
+        $asked = $this->conversationsAsked([new JobVerdict($this->approve(), false, [$this->spent()], null), new JobVerdict($this->approve(), false, [$this->spent()], null)]);
+
+        $verdict = $this->reviewedInRound(Provider::ClaudeCode, $asked['jobs']);
+
+        self::assertSame([Decision::Blocked, Verdict::UNREAD_APPROVAL], [$verdict->verdict, $verdict->findings[0]->id]);
+        self::assertStringContainsString('without reading the change through the review tools', (string) $verdict->blockedReason());
+        self::assertSame([false, true], array_map(static fn (ReviewerConversation $conversation): bool => $conversation->askedToReadFirst, $asked['conversations']()));
+    }
+
+    // Kept, because a job with no time of its own would only be discarded as late.
+    public function testAClaudeCodeJobThatApprovesUnreadWithOnlyTheSetupMarginLeftIsBlockedWithoutARetry(): void
+    {
+        $jobs = $this->createMock(JobReviewer::class);
+        $jobs->expects(self::once())->method('review')->willReturnCallback(function (): JobVerdict {
+            $this->clock->sleep(ReviewCeiling::SECONDS - self::SETUP_SECONDS);
+
+            return new JobVerdict($this->approve(), false, [$this->spent()], null);
+        });
+
+        self::assertEquals(Verdict::unreadApproval(), $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class)));
+    }
+
+    // Not retried here, because a Codex job's missing citation is another rule.
+    public function testACodexJobWithoutACitedChangedLineIsNotAskedAgain(): void
+    {
+        $jobs = $this->createMock(JobReviewer::class);
+        $jobs->expects(self::once())->method('review')->willReturn(new JobVerdict($this->approve(), false, [$this->spent()], null));
+
+        self::assertEquals(Verdict::uncitedApproval(), $this->reviewedOn(Provider::Codex, $jobs, self::createStub(Reviewer::class)));
+    }
+
     public function testAnApiKeyProviderReviewsInTheAppsOwnProcess(): void
     {
         $jobs = $this->createMock(JobReviewer::class);
@@ -431,6 +485,38 @@ final class JobReviewVendorTest extends TestCase
     private function reviewedOn(Provider $provider, JobReviewer $jobs, Reviewer $reviewer): Verdict
     {
         return $this->vendorFor($provider, $reviewer)->review('alpha', Tier::Strong, $this->request(new JobReview(new CommitId(str_repeat('a', 40)), 'correctness', $jobs)))->verdict;
+    }
+
+    /**
+     * @param list<JobVerdict> $answers
+     *
+     * @return array{jobs: JobReviewer, conversations: Closure(): list<ReviewerConversation>}
+     */
+    private function conversationsAsked(array $answers): array
+    {
+        $conversations = [];
+        $jobs = $this->createMock(JobReviewer::class);
+        $jobs->expects(self::exactly(count($answers)))->method('review')->willReturnCallback(static function (ReviewRequest $request) use ($answers, &$conversations): JobVerdict {
+            $conversations[] = $request->conversation;
+
+            return $answers[count($conversations) - 1];
+        });
+
+        return ['jobs' => $jobs, 'conversations' => static function () use (&$conversations): array {
+            return $conversations;
+        }];
+    }
+
+    private function reviewedInRound(Provider $provider, JobReviewer $jobs): Verdict
+    {
+        $request = new ReviewRequest(
+            new Checkout(sys_get_temp_dir()),
+            new ReviewBrief(new ChangeUnderReview('alpha', 'Task', 'Diff'), [], 1),
+            new ReviewerConversation('Review correctness', new UuidV7(), Uuid::fromString(self::ROUND), Uuid::fromString(self::REVIEWER)),
+            job: new JobReview(new CommitId(str_repeat('a', 40)), 'correctness', $jobs),
+        );
+
+        return $this->vendorFor($provider, self::createStub(Reviewer::class))->review('alpha', Tier::Strong, $request)->verdict;
     }
 
     // Without a job, because an install without a container engine sends its requests so.

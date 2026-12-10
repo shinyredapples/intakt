@@ -51,6 +51,8 @@ Reviewers sometimes report a problem in code that does not exist. Before the owl
 
 A dropped finding still shows on the page, apart from the others, marked **Quote not found in the code**. Open its **Quoted code** to see what it quoted and the changed lines that come closest. File names, numbers and suggested-fix blocks are not checked.
 
+When a finding says something is missing or not implemented, the reviewer also records what it searched for: a name, a file or a test, written exactly. Intakt keeps it with the finding. Nothing shows it or checks it yet.
+
 ## What the owl may drop, and what it may not
 
 The owl marks each finding to fix now, to defer to a follow-up, or to reject. Its power has a limit: a P1 or P2 finding stays on the list whatever the owl marks it. Only a P3 leaves the list when the owl defers or rejects it.
