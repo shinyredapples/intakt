@@ -117,6 +117,7 @@ use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
 use Intakt\Plugin\Forge\Contract\HeadNotFetched;
@@ -2148,7 +2149,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
      */
     private function admitToTheReviewLane(): array
     {
-        $look = new LookAtQueuedHead($this->checks, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->reviewLaneHeads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger));
+        $look = new LookAtQueuedHead($this->checks, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->reviewLaneHeads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger), self::createStub(OpenChanges::class));
 
         $cycles = new ReviewCycles(self::createStub(ChangeRequests::class), self::getContainer()->get(PublicationHolds::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger, 3);
 
