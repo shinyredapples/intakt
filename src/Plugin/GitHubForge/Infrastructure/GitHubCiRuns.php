@@ -9,6 +9,7 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CiRunState;
+use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Symfony\Component\Clock\ClockInterface;
@@ -34,13 +35,21 @@ final readonly class GitHubCiRuns
     {
         $workflowRuns = $this->onHead($head, $this->entries($answers['workflow_runs'], 'workflow_runs'));
         $runsBySuite = $this->runsBySuite($workflowRuns);
-        // An app that never starts its suite would keep every head pending, so only unlinked suites age out (Actions' queued workflows stay covered by their runs), and only once built, because a malformed suite must fail the read instead of vanishing.
-        $suites = array_map(fn (array $suite): ?CiRun => $this->unlessAbandoned($suite, $this->suiteOf($repository, $suite, $runsBySuite), $runsBySuite), $this->onHead($head, $this->entries($answers['check_suites'], 'check_suites')));
+        $suites = $this->onHead($head, $this->entries($answers['check_suites'], 'check_suites'));
+        // Every suite is built before any is left out, because a malformed suite must fail the read instead of vanishing.
+        $built = array_map(fn (array $suite): CiRun => $this->suiteOf($repository, $suite, $runsBySuite), $suites);
+        $runs = array_map(fn (array $run): CiRun => $this->workflowRunOf($repository, $run), $workflowRuns);
+        $neverStartedKeys = array_keys(array_filter($suites, fn (array $suite): bool => $this->neverStarted($suite, $runsBySuite)));
+        $suitesThatMayStillStart = $this->without($built, $neverStartedKeys);
 
-        return [
-            ...array_map(fn (array $run): CiRun => $this->workflowRunOf($repository, $run), $workflowRuns),
-            ...array_values(array_filter($suites)),
-        ];
+        // A suite that never starts is not CI, so it holds the head only while other CI still runs, and never past the ceiling (Actions' queued workflows stay covered by their runs).
+        if ($this->settled($head, [...$runs, ...$suitesThatMayStillStart])) {
+            return [...$runs, ...$suitesThatMayStillStart];
+        }
+
+        $abandonedKeys = array_keys(array_filter($suites, fn (array $suite): bool => $this->neverStarted($suite, $runsBySuite) && $this->abandoned($suite)));
+
+        return [...$runs, ...$this->without($built, $abandonedKeys)];
     }
 
     /**
@@ -116,25 +125,52 @@ final readonly class GitHubCiRuns
     }
 
     /**
-     * @param array<mixed>             $suite
-     * @param array<int, array<mixed>> $runsBySuite
-     */
-    private function unlessAbandoned(array $suite, CiRun $built, array $runsBySuite): ?CiRun
-    {
-        $abandoned = !isset($runsBySuite[$this->positive($suite, 'id')])
-            && 'queued' === $this->text($suite, 'status')
-            && 0 === ($suite['latest_check_runs_count'] ?? null)
-            && $this->createdAt($suite) < $this->clock->now()->modify('-'.self::ABANDONED_AFTER);
-
-        return $abandoned ? null : $built;
-    }
-
-    /**
      * @param array<mixed> $run
      */
     private function workflowRunOf(RepositoryAddress $repository, array $run): CiRun
     {
         return new CiRun($this->workflowOriginOf($repository, $run), $this->workflowRunStateOf($run), $this->createdAt($run), $this->runNumberOf($run));
+    }
+
+    /**
+     * @param array<mixed>             $suite
+     * @param array<int, array<mixed>> $runsBySuite
+     */
+    private function neverStarted(array $suite, array $runsBySuite): bool
+    {
+        return !isset($runsBySuite[$this->positive($suite, 'id')])
+            && 'queued' === $this->text($suite, 'status')
+            && 0 === ($suite['latest_check_runs_count'] ?? null);
+    }
+
+    /**
+     * @param list<CiRun> $suites
+     * @param list<int>   $keys
+     *
+     * @return list<CiRun>
+     */
+    private function without(array $suites, array $keys): array
+    {
+        return array_values(array_diff_key($suites, array_flip($keys)));
+    }
+
+    /**
+     * @param list<CiRun> $others
+     */
+    private function settled(CommitId $head, array $others): bool
+    {
+        // Without the runs a newer one replaced, because a superseded queued run is not CI still to come.
+        $current = new CiState($head, $others)->withoutReplacedRuns();
+
+        return !$current->isEmpty() && !$current->has(CiRunState::Queued) && !$current->has(CiRunState::Unfinished);
+    }
+
+    /**
+     * @param array<mixed> $suite
+     */
+    private function abandoned(array $suite): bool
+    {
+        return $this->createdAt($suite) < $this->clock->now()->modify('-'.self::ABANDONED_AFTER);
     }
 
     /**

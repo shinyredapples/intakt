@@ -12,7 +12,7 @@ final readonly class HeadDecision
     public function __construct(
         public OpenChange $change,
         public HeadAdmission $admission,
-        // Only a pending head has one, because nothing else is read again; it holds no lock and no lane.
+        // Only a pending or red head has one, because a failed boot is not read again; it holds no lock and no lane.
         public ?DateTimeImmutable $readAgainAt = null,
         // Only a head sent back by the boot gate has one, because it carries the reason shown for it.
         public ?FailedBoot $failedBoot = null,
@@ -29,9 +29,14 @@ final readonly class HeadDecision
         return HeadAdmission::Green === $this->admission;
     }
 
-    // Red CI and a failed boot alike, because only a new head or a new listing of the pull request can change either answer.
+    // Red CI and a failed boot alike, because both send the head back to its author; a CI rerun can still turn red CI green on the same head, so a red head is read again, while only a new head or a new listing can change a failed boot.
     public function goesBack(): bool
     {
         return HeadAdmission::Red === $this->admission || HeadAdmission::FailedBoot === $this->admission;
+    }
+
+    public function isReadAgain(): bool
+    {
+        return $this->readAgainAt instanceof DateTimeImmutable;
     }
 }

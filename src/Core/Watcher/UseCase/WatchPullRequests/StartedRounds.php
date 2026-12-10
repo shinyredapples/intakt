@@ -7,6 +7,7 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Review\Contract\QueuedRound;
 use Intakt\Core\Watcher\Domain\StartedRound;
@@ -45,6 +46,7 @@ final readonly class StartedRounds
         $queued = null;
 
         try {
+            $this->takeTheWriteLockFirstOnSqlite($connection);
             $stored = $this->roundAt($project, $change);
             $queued = $this->startUnlessStarted($stored, $start);
             $this->ensureStillInTransaction($connection, $queued);
@@ -177,6 +179,14 @@ final readonly class StartedRounds
     public function withdrawn(StartedRound $round): void
     {
         $this->update($round, ['withdrawalOwed' => false], []);
+    }
+
+    // An empty write before the read, because SQLite lets a transaction wait out another writer through its busy timeout only before it has read, and the start writes the round, its record and the end of the wait after this read; a savepoint of Review's cannot take the lock in its place once the read is done.
+    private function takeTheWriteLockFirstOnSqlite(Connection $connection): void
+    {
+        if ($connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            $connection->executeStatement('UPDATE watcher_started_round SET stale = stale WHERE 1 = 0');
+        }
     }
 
     /**

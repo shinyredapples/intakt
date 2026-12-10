@@ -1506,10 +1506,10 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
 
         self::assertTrue($this->storedStale(self::GREEN));
-        self::assertSame(0, $this->entities->getRepository(PendingHead::class)->count([]));
+        self::assertSame(1, $this->entities->getRepository(PendingHead::class)->count([]));
     }
 
-    public function testARedHeadWhoseStaleCheckSucceedsIsNoLongerWaitedOn(): void
+    public function testARedHeadWhoseStaleCheckSucceedsStaysScheduledForItsNextRead(): void
     {
         $this->startRoundOnGreenHead();
         $this->listing->opens('alpha', RecordedForge::change('7', self::RED, '2026-11-02T10:05:00Z'));
@@ -1518,7 +1518,50 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
 
         self::assertSame([LedgerEventKind::RoundQueued, LedgerEventKind::HeadRed, LedgerEventKind::VerdictsStale], $this->ledger->kinds());
-        self::assertSame(0, $this->entities->getRepository(PendingHead::class)->count([]));
+        self::assertSame(1, $this->entities->getRepository(PendingHead::class)->count([]));
+    }
+
+    public function testARedHeadWhoseCiIsRerunGreenOnTheSameCommitStartsARoundAtItsNextReadAgainTime(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::RED, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->checks->recordAgain(str_repeat(self::RED, 40), 'red-rerun-green');
+
+        $this->clock->modify('+59 seconds');
+        $this->tick();
+        $startedBeforeItsTime = count($this->commands->started);
+        $this->clock->modify('+1 second');
+        $this->tick();
+
+        self::assertSame(0, $startedBeforeItsTime);
+        self::assertCount(1, $this->commands->started);
+        self::assertSame([LedgerEventKind::HeadRed, LedgerEventKind::RoundQueued], $this->ledger->kinds());
+        self::assertSame([str_repeat(self::RED, 40), str_repeat(self::RED, 40)], $this->checks->asked);
+    }
+
+    public function testAHeadThatStaysRedIsReadEveryIntervalAndWritesOneRedLine(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::RED, '2026-11-02T09:00:00Z'));
+
+        $this->tickEvery('+60 seconds', 3);
+
+        self::assertSame([], $this->commands->started);
+        self::assertCount(3, $this->checks->asked);
+        self::assertSame([LedgerEventKind::HeadRed], $this->ledger->kinds());
+    }
+
+    public function testARedHeadWhoseSettlingFailedWritesItsRedLineAgainOnItsNextRead(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->queries->fetched = false;
+        $this->listing->opens('alpha', RecordedForge::change('7', self::RED, '2026-11-02T10:05:00Z'));
+        $this->tick();
+        $this->queries->fetched = true;
+
+        $this->clock->modify('+61 seconds');
+        $this->tick();
+
+        self::assertSame([LedgerEventKind::RoundQueued, LedgerEventKind::HeadRed, LedgerEventKind::HeadFailed, LedgerEventKind::HeadRed, LedgerEventKind::VerdictsStale], $this->ledger->kinds());
     }
 
     public function testAStaleLineTheLedgerCouldNotTakeIsRecordedByALaterTick(): void
@@ -1781,6 +1824,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
 
         self::assertCount(1, $this->queries->bootedHeads);
+        self::assertCount(1, $this->checks->asked);
     }
 
     public function testAFailedBootWithdrawsTheApprovalsOfTheRoundAlreadyStartedOnThatHead(): void
