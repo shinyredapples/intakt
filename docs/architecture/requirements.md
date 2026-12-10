@@ -2,7 +2,7 @@
 
 ## In short
 
-Intakt and its checks call programs outside PHP, such as `git`, `composer`, `gitleaks` and the `claude` and `codex` CLIs. This page lists each one, who calls it, what for, and whether you need it. To run Intakt you need only Docker or Podman, because the container image ships the rest. To work on Intakt and run `bin/check`, you need more tools on your machine, and `bin/check` names any that are missing before it runs a gate.
+Intakt and its checks call programs outside PHP, such as `git`, `composer`, `gitleaks` and the `claude` and `codex` CLIs. This page lists each one, who calls it, what for, and whether you need it. To run Intakt you need only Docker or Podman, because the container image ships the rest, except the `codex` CLI. To work on Intakt and run `bin/check`, you need more tools on your machine, and `bin/check` names any that are missing before it runs a gate.
 
 Worth knowing:
 
@@ -17,7 +17,7 @@ Every program outside PHP's own code that Intakt or its checks call, who calls i
 
 ## To run Intakt
 
-Only **Docker or Podman**. The container image (`Dockerfile`, plan task T22) ships everything below that Intakt needs at runtime; building it calls `docker build`, which needs the same Docker CLI and daemon as above. The demo (`compose.yaml`) runs with `docker compose up`, which needs Docker Compose v2.24 or later (an `env_file` entry with `path` and `required`).
+Only **Docker or Podman**. The container image (`Dockerfile`, plan task T22) ships everything below that Intakt needs at runtime, including the `claude` CLI, but not the `codex` CLI; building it calls `docker build`, which needs the same Docker CLI and daemon as above. The demo (`compose.yaml`) runs with `docker compose up`, which needs Docker Compose v2.24 or later (an `env_file` entry with `path` and `required`).
 
 ## To work on Intakt
 
@@ -113,7 +113,7 @@ Inside the image, `.github/ci/run-on-copy.sh` uses `php`, `cp`, `env` and `compo
 
 | Command | Called by | What for | Needed | Version | In the image |
 |---|---|---|---|---|---|
-| `claude` (Claude Code) | `symfony/ai-claude-code-platform` through `ConfinedClaudeCodeClient` | a reviewer or the judge on a subscription login (the judge's call without `--allowedTools`, `--disallowed-tools` and `--mcp-config`), called as `claude --output-format stream-json --verbose --include-partial-messages --tools "" --setting-sources "" --strict-mcp-config --no-session-persistence --allowedTools <tool>... --disallowed-tools <tool>... --append-system-prompt <instruction> --json-schema <schema> --mcp-config <file> --model <name> -p <prompt>`; a round's reviewer gets `--session-id <uuid>` instead of `--no-session-persistence`, and its resume `--resume <id>` with a short continue prompt ([Network outages](network-outages.md#session-ids-and-resume)) | only for that provider | a release with those flags (2.1.302 accepts them; 2.1.330 was tried with `--resume`) | no |
+| `claude` (Claude Code) | `symfony/ai-claude-code-platform` through `ConfinedClaudeCodeClient` | a reviewer or the judge on a subscription login (the judge's call without `--allowedTools`, `--disallowed-tools` and `--mcp-config`), called as `claude --output-format stream-json --verbose --include-partial-messages --tools "" --setting-sources "" --strict-mcp-config --no-session-persistence --allowedTools <tool>... --disallowed-tools <tool>... --append-system-prompt <instruction> --json-schema <schema> --mcp-config <file> --model <name> -p <prompt>`; a round's reviewer gets `--session-id <uuid>` instead of `--no-session-persistence`, and its resume `--resume <id>` with a short continue prompt ([Network outages](network-outages.md#session-ids-and-resume)) | only for that provider | a release with those flags (2.1.302 accepts them; 2.1.330 was tried with `--resume`) | yes: the release image ships it at `/usr/local/bin/claude` for callers in Intakt's own process, such as the judge (`IsolatedClaudeCodeCli`), pinned to the `@anthropic-ai/claude-code` version in `docker/job/cli/package.json` (#4713) |
 
 ## Called when a tier maps to `codex`, and by `intakt:codex:probe`
 
@@ -122,6 +122,8 @@ Inside the image, `.github/ci/run-on-copy.sh` uses `php`, `cp`, `env` and `compo
 | `codex` (Codex CLI) | `symfony/ai-codex-platform` through `IsolatedCodexCli` (a reviewer through `ConfinedCodexClient` too) | a reviewer, or the probe's one call, on an account's subscription login, called as `codex exec --json --sandbox read-only --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check --disable <feature>... --model <name> --config web_search="disabled" --config model_reasoning_effort="<effort>" <prompt>` (a reviewer's call in a round also gets `--config mcp_servers.intakt-review.url=...`, `.bearer_token_env_var="INTAKT_REVIEW_SERVER_BEARER"`, `.enabled_tools=[...]` and `.required=true`; it runs without `--ephemeral`, and its resume as `codex exec --json <the same options> resume <id> <continue prompt>`, see [Network outages](network-outages.md#session-ids-and-resume)), the features `shell_tool`, `unified_exec`, `apps`, `plugins`, `browser_use`, `in_app_browser`, `computer_use`, `multi_agent`, `image_generation`, `view_image` and `hooks` | only for that provider or command | a release that knows those flags, feature names and MCP server settings (0.160.0 accepts them; it refuses an unknown feature; 0.171.0 was tried with `exec resume`) | no |
 
 ## Called in a review job, on an install with a container engine
+
+The image build gets that binary with two checks ([Container image](container-image.md)): the `claude` stage downloads the native package `docker/job/cli/package-lock.json` resolves for the build machine with `curl` and fails unless `php` finds its sha512 equal to the lock's `integrity`, then unpacks it with `tar`; after `USER intakt`, it runs `claude --version` and fails unless that prints the pinned version.
 
 A `claude_code` reviewer runs in a review job when `INTAKT_CONTAINER_ENGINE` names an engine ([Review job](review-job.md)).
 

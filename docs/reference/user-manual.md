@@ -42,7 +42,8 @@ What the guide covers today, feature by feature; the parts marked planned arrive
   A picked head stays queued and is picked again next turn until a review start that is saved takes it out with the same save, so a start that is put off or fails leaves it queued, also when the database ended that save on its own. Nothing calls either step yet: reviews start once CI is green (see [The review lane's queue](../architecture/lanes.md#the-review-lanes-queue)).
 - The same queue's step for a missed CI start exists as code too, and nothing calls it yet either: a head with no CI run for 10 minutes has its pull request read once. A closed or merged one is handed over; an open one is closed and reopened once, and is handed over if still no run started 10 minutes later.
 - A pull request that step cannot read is read again on each look, and handed over once the head has had no run for 30 minutes. A head it hands over leaves the queue and the hand-over is written to the ledger.
-- The same step hands a head over, instead of picking it, once its change has used its review cycles: the reviews of the loop that asked for changes, counted as in [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request). The limit is 4, the `intakt.lanes.review_cycle_limit` parameter in `config/services.yaml` (at least 1). The ledger row `review_cycles_handed_over` names the cause `review_cycles`.
+- The same step sends a head with red CI back to the builder before any reviewer, with one line giving its number of failed jobs; the ledger row `red_ci_sent_back` records it. A head whose count cannot be read stays queued for the next look.
+- The same step hands a head over, instead of picking it, once its change has used its review cycles: the reviews of the loop that asked for changes and every third red-CI send-back in a row, counted as in [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request). The limit is 4, the `intakt.lanes.review_cycle_limit` parameter in `config/services.yaml` (at least 1). The ledger row `review_cycles_handed_over` names the cause `review_cycles`.
 - `php bin/console intakt:lanes:handed-over` lists such heads, whichever step handed them over; `php bin/console intakt:ledger:events` shows why; once you started CI by hand, `php bin/console intakt:lanes:handed-over <project> <change>` puts the head back in the queue, unless its change has used its review cycles: then it fails and the head stays handed over. No notice tells you yet (planned with the other hand-overs, T67) (see [A missed CI start](../architecture/lanes.md#a-missed-ci-start)).
 - Looking at projects, reviews, the page of one review and the steps of one task in the browser (see [below](#the-dashboard)); the button that starts the next round of a change is described [below](#the-dashboard)
 - Connecting an agent through MCP: the owner's server answers `list_projects`, `review_status`, `review_verdicts` and `review_act_list`, serves a round's findings, and starts a review of a branch with `start_review` when the owner's token is sent and writes are allowed (see [Connecting an agent through MCP](mcp.md)); starting a review of a pull request is planned
@@ -607,7 +608,9 @@ docker run -d --name intakt -p 127.0.0.1:7781:7781 -v intakt-data:/app/var/data 
 - Keep the project file on that volume and name it with `INTAKT_CONFIG` in `intakt.env` (for example `INTAKT_CONFIG=/app/var/data/intakt.yaml`). The image was built without your projects, so the container builds its cache again on every start, after the migrations and before the web server and the workers. A change to the project file, or its removal, therefore applies at the next start (`docker restart intakt`), with no `cache:clear`. A project file the cache cannot be built from stops the start with the reason in the log. A file at `/app/config/intakt.yaml` is read the same way when `INTAKT_CONFIG` is not set, but it is lost with the container unless you mount it.
 - Two worker pools serve requests: `app` for the dashboard, and `mcp` for `/mcp/*` with its own thread limits (`MCP_WORKERS`, `MCP_MAX_THREADS`), so a streamed MCP answer cannot take the dashboard's threads. `APP_WORKERS` sets the dashboard's pool, `MAX_WAIT_TIME` how long a request waits for a free thread.
 - FrankenPHP's admin API listens on `localhost:2019` inside the container and nothing publishes it; read it with `docker exec intakt php bin/console intakt:server:status`.
-- The image ships `git`, `ssh-keygen` and `gitleaks` (the version `bin/check` pins), so it can scan and publish a review on GitHub and check a hand-back without tools from the host. Check it with `docker run --rm --entrypoint gitleaks intakt version`.
+- The image ships `git`, `ssh-keygen`, `gitleaks` (the version `bin/check` pins) and the `claude` CLI (the Claude Code version a job image installs, from `docker/job/cli/package.json`). So it can scan and publish a review on GitHub, check a hand-back and judge a round on the `claude_code` provider without tools from the host. It has no `codex` CLI.
+
+  Check them with `docker run --rm --entrypoint gitleaks intakt version` and `docker run --rm --entrypoint claude intakt --version`.
 - A worker is replaced after `FRANKENPHP_LOOP_MAX` requests (default 500) and when it holds more than `WORKER_MEMORY_CEILING_MB` megabytes (default 256) after a request; it finishes sending the answer first, so no request fails. A crash is restarted by FrankenPHP itself.
 - The queue workers and the scheduler (see [Background work](#background-work)) run in the same container, beside the web server: `MESSENGER_CONSUMERS` workers (default 3, so the reviewers of a panel of three run at once), one scheduler and one resume worker, which resumes reviewers a network outage interrupted.
 
@@ -628,6 +631,57 @@ The proxy must forward every path to the container's port with the `Host` header
 Anyone who reaches that name can act, because the dashboard has no login, so keep it on a network you trust. A change sent from a page whose address is not the dashboard's (its `Origin`, scheme and port included) is refused with `403 Forbidden`. So a proxy that serves `https://` in front of the container's plain http is not supported yet: the dashboard sees http, and the buttons of a page opened over https are refused.
 
 The dashboard still answers `http://localhost:7781` on the machine itself, but with `MERCURE_PUBLIC_URL` on the proxy's name, pages opened there get no live updates and say "Live updates can't connect." with both addresses. The same words show on the proxy's name when `MERCURE_PUBLIC_URL` was left on `localhost`, or names the page's host with another port (`intakt.lan:7781` for a page on `intakt.lan`), with the address to set.
+
+### Running Intakt in Docker with job containers
+
+With `INTAKT_CONTAINER_ENGINE=docker` and the host's Docker socket mounted, the container starts [job containers](#job-containers) (reviews on `claude_code`, boots of a head, the check before a push) on the host's Docker Engine. Intakt hands each job folders of its own as bind mounts, and the engine looks for a bind mount's source on the host, not inside Intakt's container.
+
+So every folder below must sit at the same path on the host as in the container, `/app/var/<folder>`, or a job fails with `bind source path does not exist`:
+
+- `var/jobs`: every job's output folder
+- `var/prompts`: a review's or a build's prompt, and the copy of a Codex login a review job reads
+- `var/review-checkouts`: the checkout a review job reads
+- `var/boot-inputs`: the head snapshot and the harness of a boot job
+- `var/mirrors`: the project's mirror a check or regression job reads
+- `var/hand-backs`: the bundle a check or regression job reads
+- `var/dependency-snapshots`: the installed dependencies a check job reuses
+- `var/dependency-installs`: the lock file and the result folder of a dependency install
+
+Create the folders on the host, owned by user id 10001, and mount each one at the same path, beside the data volume:
+
+```yaml
+services:
+    intakt:
+        image: ghcr.io/shinyredapples/intakt:latest
+        ports:
+            - "127.0.0.1:7781:7781"
+        group_add:
+            - "999" # the group id of the docker group on the host (getent group docker)
+        environment:
+            INTAKT_CONTAINER_ENGINE: docker
+            INTAKT_CONFIG: /app/var/data/intakt.yaml
+            APP_SECRET:
+            MERCURE_JWT_SECRET:
+        volumes:
+            - intakt-data:/app/var/data
+            - /var/run/docker.sock:/var/run/docker.sock
+            - /app/var/jobs:/app/var/jobs
+            - /app/var/prompts:/app/var/prompts
+            - /app/var/review-checkouts:/app/var/review-checkouts
+            - /app/var/boot-inputs:/app/var/boot-inputs
+            - /app/var/mirrors:/app/var/mirrors
+            - /app/var/hand-backs:/app/var/hand-backs
+            - /app/var/dependency-snapshots:/app/var/dependency-snapshots
+            - /app/var/dependency-installs:/app/var/dependency-installs
+volumes:
+    intakt-data:
+```
+
+Set `APP_SECRET` and `MERCURE_JWT_SECRET` (at least 32 bytes each) in the shell that runs `docker compose`: the example passes them by name, without values. If one is left unset, the start makes it once and keeps it beside the project file that `INTAKT_CONFIG` names, on the data volume.
+
+`JobMountSourcesTest` keeps this list in step with the folders the job-building classes take from their settings, and fails when another class starts building job folders. It reads those settings, not the mounts a job gets at run time. A folder you pass yourself, such as the mirror and bundle arguments of the check commands, must sit at the same path on the host too.
+
+Keep `var/codex` (the Codex logins) and a project's own clone on a volume as well if they should survive a new container; jobs never mount them. The image ships the `claude` CLI, so the judge of a round on `claude_code` runs in Intakt's container without anything mounted from the host.
 
 ## Checking the server
 
@@ -795,6 +849,8 @@ The `journeys` job of `ci.yml` also runs in its nightly and on-demand full runs 
 
 `bin/pages <folder> [--recorded=<folder>]` builds the whole GitHub Pages site into a folder: it runs `bin/highlights` and `bin/journey` (passing `--recorded` on), then writes the highlights page as `highlights/index.md` with a link to the journey page, and the journey page as `journey/index.md` with its charts and the timeline drawing beside it, the timeline shown as that drawing because Pages does not show Mermaid diagrams. When `issue-states.json` in the `--recorded` folder supplies usable states (at least one issue number with the state `open` or `closed`), the highlights page shows a feature row written `in progress` or `done` as `done` when every issue and pull request its Where cell names is closed, as `in progress` when one is open, and says so in one sentence under the journey link; rows written `planned`, rows naming no issue, a row naming a number the file lacks (unless another is open) and the Found in the beta table keep their written status, and a missing, empty or invalid file keeps every status as written and omits that sentence. If either command fails, it exits 1 and writes nothing into the folder. It also copies the front page, `docs/pages/index.html`, and everything under `docs/pages/assets/` unchanged to the folder's root. It exits 1 and writes nothing when a source file cannot be read, naming the file. It also refuses a folder that holds an `index.md` at its root, left from the old layout: the front page replaces it, so remove it or build into a fresh folder. A rerun with the same inputs changes nothing and prints `site is current`. It never deletes a file: a drawing removed from `docs/journey/` stays in the folder's `journey/` when you build into the same folder again, so build into a fresh folder to leave it out. Apart from the folder, it changes only what the two commands regenerate under `docs/`.
 
+It copies every other page beside the front page the same way, such as the team page `docs/pages/team.html`.
+
 `bin/journey-record <folder>` saves the milestones, issues and pull requests of the repository named by `GITHUB_REPOSITORY` through `gh` as `milestones.json`, `issues.json` and `pulls.json` in the folder, ready for `--recorded`. It is meant for a machine that has `gh` and the token, such as the CI runner. It writes the three files only once all three answers arrived: a failing `gh` or an empty `GITHUB_REPOSITORY` exits 1 and leaves no new file. Then it writes `issue-states.json`, the number and state of every recorded issue and pull request, with `jq`, for the highlights statuses of `bin/pages`; if `jq` fails it warns, leaves no `issue-states.json` and still exits 0, if a folder named `issue-states.json` is in the way it warns, leaves it as it is and still exits 0; and if an earlier `issue-states.json` file cannot be removed it exits 1, saying stale states would be published (the three other files are already written). It never prints the token.
 
 ## The log
@@ -811,7 +867,7 @@ When the `tests` gate of `bin/check` runs, its line also lists the ten slowest t
 
 The time of every test file, not only the ten slowest, is kept in `tests/durations.json` in the gates cache: the folder `INTAKT_GATES_CACHE` names, or `intakt-gates` in the system temp folder when it is not set. Each run replaces the file. A test file outside the project folder is left out of both the file and the `slowest` list, so no path of your machine shows up in them. The times never change whether the gate passes; when the cache folder cannot be written, the file is simply not written. The gates cache also holds file selections: the `rector` gate's list of the files it checks, in `rector-paths/` (a relative `INTAKT_GATES_CACHE` is taken from the folder you run `bin/check` in); a run that cannot write that list fails the `rector` gate.
 
-In CI, the `check` job restores the analyser caches (PHPStan, PHP CS Fixer and Rector) from the latest matching full run on main, so the analysers check only what changed since then. Only full runs on main save them (a push that skips the full run saves none); a pull request run uses them but never saves its own. A change to `composer.lock` or to anything under `config/gates/` starts from empty caches.
+In CI, the `check` job restores the analyser caches (PHPStan, PHP CS Fixer and Rector) from the latest matching full run on main, so the analysers check only what changed since then. Only full runs on main save them: the nightly and manual runs and a push that runs in full. A pull request run uses them but never saves its own. A change to `composer.lock` or to anything under `config/gates/` starts from empty caches.
 
 Each analyser keeps its cache in a folder named after its own code (Rector's also after `composer.lock`), so a cache built by other gate code is never reused. The caches hold analysis results, test durations and the lists of files a Rector run checked, no secret and no token.
 
@@ -1430,6 +1486,9 @@ A `review:` section can also hold `technical_writer`, which turns on the Technic
 A project with `mode: reviewer-for-loop` is one whose pull requests a build loop builds and merges, where Intakt's panel takes the place of the loop's own Claude reviewer. With a `watch` section, Intakt reviews every new head of the project's open pull requests once its CI is green, with the whole panel and judge, as for a live project. Its verdicts are recorded in the ledger with `"mode":"reviewer-for-loop"` and count like a live project's; the dashboard shows them without a mark. Once a round is judged, or its judging has failed for good (after the worker's retries, for example because the judge's tier has no model), Intakt publishes its verdict on that exact head under its GitHub App, and this is the whole contract with the loop:
 
 - a commit status named `intakt/review` on the head: `success` when the panel approves, `failure` when it asks for changes with a finding to act on or when Intakt withdrew its review (see below), `error` when Intakt could not review the head (no quorum and no reviewer asking for changes with a finding on the act list, for example because reviewers failed, or the judging failed for good);
+
+  Intakt reviews each head once, so a head stays at `error` after you fixed the cause (a broken review job image, for example). Push a new commit to the pull request, an empty one does (`git commit --allow-empty`), to have it reviewed again.
+
 - for a review decision (`success`, or `failure` when the panel asks for changes), first one pull request comment; a withdrawal publishes its `failure` without a comment. The comment is in the shape of the loop's own reviewer comments: the heading `**Review by Intakt** (head <first 12 characters of the head>)`, one line `[P1] file:line: text` (or `[P2]`, `[P3]`) per finding on the act list, and a fenced `json` block `{"verdict":"approve"|"changes","head":"<the full head>","summary":"..."}`, followed only by an invisible marker `<!-- intakt-verdict: <round id> -->`, after the `json` block. An owner ask on a protected head of a pull request [handed to Intakt](#pull-requests-handed-to-intakt) is not part of this comment: each of its parts is a comment of its own. A finding without a line shows only its file, one without a file shows `(no file)`, and line breaks in a finding become spaces. A `<!--` in a finding is written as `&lt;!--`, so it opens no hidden HTML comment that would hide the rest of the comment.
 - for an approval on a split vote (see [Reading a verdict](#reading-a-verdict)), a section of the pull request text, before the status: the heading `**Open P2 findings** (head <first 12 characters>)`, one sentence, and one line `- [P2] file:line: text` per open P2, written like the comment's finding lines, between the hidden markers `<!-- intakt-open-findings -->` and `<!-- /intakt-open-findings -->`.
 
@@ -1668,6 +1727,8 @@ The image a project's jobs will run in comes from the project's last commit (fil
 3. Only `composer.json`: Intakt writes the Dockerfile itself, with the PHP from `config.platform.php` (a three-number version exactly; a two-number one such as `8.4` is a minor, and `require.php` then picks the patch by the rule below) or else the newest of PHP 8.5, 8.4, 8.3 and 8.2 that `require.php` allows (its latest patch only when `require.php` allows every patch from the newest one Intakt knows was released, such as 8.4.25, to the end of that version, otherwise the highest allowed patch up to that known release, or the lowest allowed one above it, so `8.4.1` gives 8.4.1 and `>=8.4.1 <8.4.20` gives 8.4.19; the same applies to a minor from `config.platform.php`, and for a minor with no known released patch it is the latest patch when the last allowed range runs to the end of that version, otherwise the highest allowed patch), Composer, every `ext-*` extension under `require` and `require-dev`, and fixed versions of the Claude Code and Codex command-line tools.
 
 A job never gets another PHP: when `composer.json` names no PHP version at all, no image is built, whatever else the project has. The build itself is not network-free: steps that come from the project (its Dockerfile, or the base image a devcontainer names) run on the engine's host with the engine's default network, without Intakt's egress controls (see the [threat model](../design/05-architecture/14-threat-model.md#job-image-build-inputs)). After the build, when the project has a PHP profile, Intakt starts the image once without network and asks its PHP for its version and extensions; an image whose PHP does not match `composer.json`, or that lacks an extension, is refused with the version or the extension's name. An extension that cannot be installed fails the build with `missing PHP extension: <name>`.
+
+An image whose check job failed its start check (for example `work`, when the job could not write its work area) is refused too, because that check job's answer cannot be trusted. The error names the failed checks, also when the check job then failed. When the check's lines in the job's log are missing or damaged (`log`), the error says the result could not be verified instead.
 
 ```
 php bin/console intakt:job:build-image path/to/checkout intakt-job/my-project:main
@@ -2540,6 +2601,8 @@ A CI run counts when it names this pull request, or when it names none and is no
 The review is the latest one the loop published for that head: a newer verdict still waiting to be published changes nothing yet.
 
 Separately from that exact-head test, Intakt can count a change's completed review cycles from its stored review history: every published review of the loop that asked for changes with a comment, on any pushed head of the change. A review still open or waiting to be published, an approval and a withdrawal count none.
+
+The review lane's red-CI send-backs of the change count too: two in a row are free, the third counts as one cycle, and after every counted cycle two are free again.
 
 The review lane's queue hands a change at its review cycle limit to the Maintainer with this count ([the review cycle limit](../architecture/lanes.md#the-review-cycle-limit)); whether a rework runs is still decided by the run limit above. `intakt:lanes:handed-over` refuses to put back the head of such a change, since its count stays and the queue would hand it over again.
 
