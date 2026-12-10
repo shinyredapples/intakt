@@ -70,7 +70,9 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   From round two it is also given the open findings of earlier rounds with their persistent ids (plan T10), each fenced, and it reads the checkout through its tools, each answer fenced; the other inputs arrive with their tasks.
 
-  Watched pull request title (#4762): for a round the watcher starts, the task text is the pull request's title as the forge shows it at the start, a blank line, then the project's configured `watch.task`. Anyone who can open or edit the pull request writes the title, so the whole task stays under the one task fence, the configured instruction included, and no code decides anything on the title. It also reaches the verdict step as part of the task. A steered title can at most mislead a reviewer as any task text can; the quorum, the verdict step's plain-code rules and green CI still hold. Its hash is part of the verdict identity, so an edited title can only make the earlier verdicts stale once the head moves, never keep one.
+  Watched pull request title (#4762): for a round the watcher starts, the task text is the pull request's title as the forge shows it at the start, a blank line, then the project's configured `watch.task`. Anyone who can open or edit the pull request writes the title, so the whole task stays under the one task fence, the configured instruction included, and no code decides anything on the title.
+
+  A steered title can at most mislead a reviewer as any task text can; the quorum, the verdict step's plain-code rules and green CI still hold. The task's hash is part of the verdict identity, so an edited title can only make the earlier verdicts stale once the head moves, never keep them.
 
   Check result (#4310): when the pre-push check job recorded a result for the exact head under review (copied by the push from the checked commit to the signed one, or recorded by a check of the signed commit itself, which a copy never replaces), the reviewer is also given it, fenced as `check result`: the verdict with Intakt's fixed reason, the duration, and, when the check's result line named them, the passed gates and the test count.
 
@@ -164,7 +166,9 @@ The Security engineer (#864; team names in #862) covers the security of the prod
 
 ### The Code reviewers' verdict step
 The model call of the Code reviewers' verdict step (formerly the judge), which marks the findings of a round.
-- **Reads:** the reviewers' findings, the task's acceptance criteria and non-goals, and the list of files the change touches (the paths of the round's diff, fenced as data, read by plain code from the diff headers, so the verdict step can tell a file the change touches from one outside it). The review inside the external block of a task filed from a catch-up review is never read as an acceptance criterion. For a round the watcher starts, the task opens with the pull request's title, fenced with the rest of the task ([Code reviewers](#code-reviewers-every-reviewer-of-the-panel-specialists-included)).
+- **Reads:** the reviewers' findings, the task's acceptance criteria and non-goals, and the list of files the change touches (the paths of the round's diff, fenced as data, read by plain code from the diff headers, so the verdict step can tell a file the change touches from one outside it). The review inside the external block of a task filed from a catch-up review is never read as an acceptance criterion.
+
+  For a round the watcher starts, the task opens with the pull request's title, fenced with the rest of the task ([Code reviewers](#code-reviewers-every-reviewer-of-the-panel-specialists-included)).
 - **Can:** mark each P3 finding act, defer or reject; no tools. A P3 finding that is a local edit in a file the change already touches and needs no new design is act, and defer is only for a finding that needs its own design or tests, or files outside the change.
 
   A steered verdict step can therefore widen the act list of a planned polish round with P3 edits, which stays harmless: the polish round works only on that list and in the files the approved change already changes, blocks on nothing but a P1, and when it fails the approved head merges without it.

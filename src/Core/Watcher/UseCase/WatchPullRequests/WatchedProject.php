@@ -17,7 +17,6 @@ final readonly class WatchedProject
     public function __construct(
         public string $name,
         public ChangeSource $source,
-        // The configured instruction, given after the pull request's own words.
         public string $task,
         private ChangeTexts $texts,
     ) {
