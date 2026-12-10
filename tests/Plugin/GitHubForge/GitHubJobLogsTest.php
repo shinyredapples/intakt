@@ -25,6 +25,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Exception\TransportException;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 
@@ -93,6 +94,31 @@ final class GitHubJobLogsTest extends TestCase
         }
 
         self::assertSame([1, true], [$this->downloads->chunksTaken, $this->downloads->responses[0]->getInfo('canceled')]);
+    }
+
+    public function testALogThatIsNeverIteratedStartsNoDownload(): void
+    {
+        $this->linesOfJob(42);
+
+        self::assertSame([], $this->downloadRequests);
+    }
+
+    public function testAFailureOfTheDownloadRequestLeavesTheSignedAddressOutOfTheTrace(): void
+    {
+        $previous = ini_set('zend.exception_ignore_args', '0');
+        $this->downloads = new RecordedDownloads(new MockHttpClient(static fn (): never => throw new TransportException('Could not resolve host for '.self::SIGNED)));
+
+        try {
+            iterator_to_array($this->linesOfJob(42));
+            self::fail('The download request failed.');
+        } catch (ForgeReadFailed $failed) {
+            self::assertStringNotContainsString('sig=', $failed->getTraceAsString());
+            $own = array_filter($failed->getTrace(), static fn (array $frame): bool => GitHubJobLogs::class === ($frame['class'] ?? null));
+            self::assertNotSame([], $own);
+            self::assertStringNotContainsString('sig=', print_r(array_column($own, 'args'), true));
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $previous);
+        }
     }
 
     public function testALogOfExactlyTheByteCapIsReadWhole(): void

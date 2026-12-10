@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Generator;
+use SensitiveParameter;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Contract\InstallationDoesNotMatchConfiguration;
 use Intakt\Plugin\GitHubForge\Contract\InstallationNotReadBack;
 use Intakt\Plugin\GitHubForge\Contract\InstallationTokenNotMinted;
+use Intakt\Plugin\GitHubForge\Domain\RefusedCredentials;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\HttpClient\ResponseInterface;
@@ -24,7 +26,6 @@ final readonly class GitHubJobLogs
     private const float MOST_SECONDS = 60.0;
     private const int REDIRECT = 302;
     private const int OK = 200;
-    private const int UNAUTHORIZED = 401;
 
     public function __construct(
         private GitHubCalls $calls,
@@ -43,7 +44,7 @@ final readonly class GitHubJobLogs
     {
         $address = $this->signedAddressOf($repository, $job);
 
-        return $this->lines($this->download($address));
+        return $this->lines($address);
     }
 
     /**
@@ -64,11 +65,11 @@ final readonly class GitHubJobLogs
             $status = $response->getStatusCode();
             $locations = $response->getHeaders(false)['location'] ?? [];
         } catch (ExceptionInterface $failure) {
-            throw $this->unreachable($job, $failure);
+            throw $this->unreachable($job, $failure::class);
         }
 
         if (self::REDIRECT !== $status) {
-            throw new ForgeReadFailed(sprintf('GitHub answered %d instead of a redirect to the log of job %d.', $status, $job), previous: self::UNAUTHORIZED === $status ? new ForgeCredentialsRefused() : null);
+            throw new ForgeReadFailed(sprintf('GitHub answered %d instead of a redirect to the log of job %d.', $status, $job), previous: RefusedCredentials::STATUS === $status ? new ForgeCredentialsRefused() : null);
         }
 
         return $this->safe($locations, $job);
@@ -87,9 +88,9 @@ final readonly class GitHubJobLogs
     }
 
     // Not chained to the client's exception, because its trace holds the request options with the bearer token.
-    private function unreachable(int $job, ExceptionInterface $failure): ForgeReadFailed
+    private function unreachable(int $job, string $failure): ForgeReadFailed
     {
-        return new ForgeReadFailed(sprintf('GitHub could not be reached for the log of job %d (%s).', $job, $failure::class));
+        return new ForgeReadFailed(sprintf('GitHub could not be reached for the log of job %d (%s).', $job, $failure));
     }
 
     // Only one absolute HTTPS address without user info, because the log must not travel in the clear and the download sends no credentials of any kind.
@@ -112,19 +113,19 @@ final readonly class GitHubJobLogs
     /**
      * @throws ForgeReadFailed
      */
-    private function download(string $address): ResponseInterface
+    private function download(#[SensitiveParameter] string $address): ResponseInterface
     {
         try {
             return $this->downloads->request('GET', $address, ['max_redirects' => 0, 'buffer' => false, 'timeout' => self::IDLE_SECONDS, 'max_duration' => self::MOST_SECONDS]);
         } catch (ExceptionInterface $failure) {
-            throw $this->broken($failure);
+            throw $this->broken($failure::class);
         }
     }
 
     // Not chained to the client's exception and without its message, because both name the signed address.
-    private function broken(ExceptionInterface $failure): ForgeReadFailed
+    private function broken(string $failure): ForgeReadFailed
     {
-        return new ForgeReadFailed(sprintf('The job log download broke off (%s).', $failure::class));
+        return new ForgeReadFailed(sprintf('The job log download broke off (%s).', $failure));
     }
 
     /**
@@ -132,8 +133,11 @@ final readonly class GitHubJobLogs
      *
      * @throws ForgeReadFailed
      */
-    private function lines(ResponseInterface $response): Generator
+    private function lines(#[SensitiveParameter] string $address): Generator
     {
+        // Started here, inside the cleanup scope, so a download exists only while this generator can still cancel it.
+        $response = $this->download($address);
+
         // Cancelled however the reading ends, so a reader that stops at its excerpt leaves no download running.
         try {
             $pending = '';
@@ -184,7 +188,7 @@ final readonly class GitHubJobLogs
                 yield $content;
             }
         } catch (ExceptionInterface $failure) {
-            throw $this->broken($failure);
+            throw $this->broken($failure::class);
         }
     }
 }
