@@ -213,22 +213,6 @@ final readonly class GitHubCiRuns
     /**
      * @param array<mixed> $entry
      */
-    private function changeOf(RepositoryAddress $repository, array $entry): ?ChangeId
-    {
-        $pulls = $entry['pull_requests'] ?? null;
-        $first = is_array($pulls) ? ($pulls[0] ?? null) : null;
-        if (!is_array($first)) {
-            return null;
-        }
-
-        $number = $first['number'] ?? null;
-
-        return is_int($number) && $number > 0 ? $repository->pullRequest($number) : throw new ForgeReadFailed('GitHub listed a pull request of a run without its number.');
-    }
-
-    /**
-     * @param array<mixed> $entry
-     */
     private function stateOf(array $entry): CiRunState
     {
         if ('completed' !== $this->text($entry, 'status')) {
@@ -282,5 +266,21 @@ final readonly class GitHubCiRuns
         }
 
         return is_string($value) && '' !== $value ? $value : throw new ForgeReadFailed(sprintf('GitHub answered without "%s".', implode('.', $keys)));
+    }
+
+    /**
+     * @param array<mixed> $entry
+     */
+    private function changeOf(RepositoryAddress $repository, array $entry): ?ChangeId
+    {
+        $pulls = $entry['pull_requests'] ?? null;
+        $first = is_array($pulls) ? ($pulls[0] ?? null) : null;
+        if (!is_array($first)) {
+            return null;
+        }
+
+        $number = $first['number'] ?? null;
+
+        return is_int($number) && $number > 0 ? $repository->pullRequest($number) : throw new ForgeReadFailed('GitHub listed a pull request of a run without its number.');
     }
 }
