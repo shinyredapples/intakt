@@ -1977,6 +1977,8 @@ From the second it is recorded until its expiry, the override replaces the confi
 
 From the expiry second an older override of that window still before its own expiry applies, or else the configured ceiling. A lowered override's expiry can free the account, and a raised one's expiry can hold it back again.
 
+An override that lifts the account from its ceiling also ends the budget back-off in effect, at the second it is recorded, and the command says so. It lifts the account when, on the readings of that second and with the weekly pace, the account is at its ceiling without the override and is not with it. An override that leaves the account at its ceiling ends nothing. A crash back-off keeps its own expiry, and a budget back-off placed after the override takes effect as usual. When the override expires and the account is at its ceiling again, starts are refused again.
+
 ## Summarizing a branch
 
 `php bin/console intakt:change:summarize <branch> [--repository=.] [--base=main]` prints the change summary of a branch of a local repository against its base branch: the short base and head commits, the number of changed files with the added and removed lines, and one line per file (`added`, `modified` or `deleted`). A control character in a file name is shown in a visible form such as `\x1b`, and a backslash as `\\`. A `--repository` that is not a directory, an empty branch or `--base`, a branch the repository does not have, a repository git cannot read, or a repository whose `.git/info/attributes` file exists, prints an error and exits with 1. The summary is what the branch has gained since it was cut from the base branch, not what the base branch gained afterwards.

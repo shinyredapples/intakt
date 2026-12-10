@@ -72,6 +72,8 @@ The `team` account reads `ANTHROPIC_API_KEY_TEAM`. Before each model call Intakt
 
 Open **Team** in the dashboard's menu (in the bottom bar on a phone) to see each account once with its state and the roles it serves, as Developer or reviewer. Each measured window shows as a bar; an API key shows its estimated cost today and this week, or "unknown".
 
+To let one account work past its usual ceiling for a while, run `php bin/console intakt:budget:override claude_code.main five-hour 95 2030-01-31T18:00:00Z`. If that frees the account, the pause Intakt placed because of the budget ends at once; a pause after a crash does not. At the given time the usual ceiling applies again.
+
 `php bin/console intakt:team` prints the accounts, states and roles. Below them, one line per provider shows which account the last call started on and why each other was left out, until when; when no account could start, it names the earliest reset. A last line shows the newest call that moved off one of its accounts, why, and which account took it.
 
 ## Who can open the dashboard
