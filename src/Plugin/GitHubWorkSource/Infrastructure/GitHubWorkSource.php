@@ -139,7 +139,7 @@ final readonly class GitHubWorkSource implements WorkSource
         return count(array_filter($open, static fn (BranchPullRequest $pull): bool => !$pull->draft));
     }
 
-    // The pick's own rule: listed, steered, no open pull request, not failed for good, in the pick's order. A check that could not answer is a short listing.
+    // Through the pick's own steps, so a queued build is refused whatever the pick now refuses: unlisted, unsteered, an open pull request, a failure for good. A read that could not answer is a short listing.
     public function stillLists(string $project, int $number): DateTimeImmutable|false|null
     {
         $plan = $this->listing->planOf($project);
@@ -166,21 +166,13 @@ final readonly class GitHubWorkSource implements WorkSource
             return null;
         }
 
-        if (false === $revision) {
-            return false;
-        }
-
-        $reworks = $this->reworksOrNone($project, $plan, [$issue]);
-        if ([] !== $reworks) {
-            return null === $reworks ? null : false;
-        }
-
-        $pick = $this->pickUnlessFailed($project, $this->taskOf($issue, []), $plan);
+        $pick = false === $revision ? null : $this->pickWithRework($project, $issue, $plan);
 
         return match (true) {
             !$pick instanceof WorkPick => false,
-            $pick->task instanceof Task => $revision,
-            default => null,
+            !$pick->task instanceof Task => null,
+            null !== $pick->task->reworkOf => false,
+            default => $revision,
         };
     }
 

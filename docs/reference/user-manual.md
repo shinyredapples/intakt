@@ -2694,7 +2694,7 @@ A build can run longer than that wait, so a copy of its message may be handed ou
 
 Only a build whose worker died runs again, once, and so does one that failed before it recorded its first step. A build that fails after it recorded a step fails for good and is not retried. A build whose end cannot be recorded goes to the failed queue and is not retried, though a copy handed out while it ran may build the task once more ([The build lane](../architecture/lanes.md)).
 
-Before it starts, and again right before the build, the queue worker checks that the slot still holds this claim, that the task still carries its label, has no open pull request, has not failed for good, and that its author and last editor still have write access. If not, nothing is built, and the slot stays taken for now. The build then uses only the issue as that check read it: an issue edited since then is checked again later.
+Before it starts, and again right before the build, the queue worker checks that the slot still holds this claim, that the task is still labeled, has no open pull request, has not failed for good, and that its author and last editor still have write access. If not, nothing is built, and the slot stays taken for now. The build then uses only the issue as that check read it: an issue edited since then is checked again later.
 
 GitHub gives edit times to the second, so an edit within that same second is not caught.
 

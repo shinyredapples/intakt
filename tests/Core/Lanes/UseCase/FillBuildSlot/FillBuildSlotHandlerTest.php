@@ -661,7 +661,6 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertEquals([7], $this->heldBySlots());
     }
 
-    // Forced order.
     public function testABuildWhoseSendFailsAfterTheClaimGivesItsSlotBackAndTheNextFillQueuesOneBuildOfTheNextTask(): void
     {
         $this->builds->failingSends = 1;

@@ -223,7 +223,9 @@ The handler holds a per-task lock for the whole run. A copy that finds it held t
 
 The claim check runs again under the lock, right before the build, so a release or a removed label during the setup builds nothing.
 
-A check that finds the claim held answers with the update time of the issue revision it vouched for, and the build's `BuildTaskRequest::$revision` carries it to `TaskAdmission`, which throws the recoverable `IssueRevisionChanged` for an issue read with another update time: no step, no mark, and the retry's check reads the new revision. The forge gives update times to the second, so an edit within the same second as the vouched one is not caught. The handler reads the ledger before its check under the lock, so a release after that check, while admission reads, counts as one during the build (#4502).
+A check that finds the claim held answers with the update time of the issue revision it vouched for, and the build's `BuildTaskRequest::$revision` carries it to `TaskAdmission`, which throws the recoverable `IssueRevisionChanged` for an issue read with another update time: no step, no mark, and the retry's check reads the new revision. The forge gives update times to the second, so an edit within the same second as the vouched one is not caught.
+
+The handler reads the ledger before its check under the lock, so a release after that check, while admission reads, counts as one during the build (#4502).
 
 A run that ends, passed or stopped, is marked, before its clone is removed, in the `build_finished_claim` table (`FinishedClaims`, keyed by a digest of project, issue, slot and claim time) before its lock is freed, so a copy handed out after it builds nothing, also after a deploy or a cleared cache. A worker that died marks nothing and frees its lock, so the copy that comes back builds the task once.
 

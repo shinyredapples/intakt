@@ -313,7 +313,6 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertContains('warning', array_column($this->log->cleanLogs(), 0));
     }
 
-    // Forced order.
     public function testTheFinishedMarkIsWrittenBeforeTheCloneIsRemoved(): void
     {
         $this->files = new class($this->finishedClaims) extends Filesystem {
@@ -342,7 +341,6 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertEquals(1, $files->marksAtRemoval);
     }
 
-    // Forced order.
     public function testAnIssueChangedAfterItsClaimCheckIsNotBuiltAndComesBack(): void
     {
         $this->standings = [new DateTimeImmutable('2026-11-09T10:00:00Z')];
@@ -375,7 +373,6 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertDirectoryDoesNotExist($this->clonedInto[0][1]);
     }
 
-    // Forced order.
     public function testABuildWhoseFailureCannotBeClassifiedIsMarkedAndItsCloneRemoved(): void
     {
         $ledger = new InMemoryLedger(3);
@@ -399,7 +396,6 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertTrue(new FinishedClaims($this->finishedClaims, new MockClock())->finished($claimed));
     }
 
-    // Forced order.
     public function testACopyHandedOutAgainWhileTheBuildStillRunsComesBackLaterWithoutAStep(): void
     {
         $claimed = new BuildClaimedTask('alpha', 7, 1, $this->claimedAt());
@@ -419,7 +415,6 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertSame([], $this->clonedInto);
     }
 
-    // Forced order.
     public function testACopyHandedOutAfterTheBuildRanBuildsNothing(): void
     {
         $claimed = new BuildClaimedTask('alpha', 7, 1, $this->claimedAt());
@@ -434,7 +429,6 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertSame(['info'], array_column($this->log->cleanLogs(), 0));
     }
 
-    // Forced order.
     public function testATaskWhoseWorkerDiedIsBuiltOnceByTheCopyThatComesBack(): void
     {
         $claimed = new BuildClaimedTask('alpha', 7, 1, $this->claimedAt());
@@ -469,7 +463,6 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertSame(['Slot {slot} no longer holds this claim of issue {issue} of project "{project}", so its queued build is not started.'], array_column($this->log->cleanLogs(), 1));
     }
 
-    // Forced order.
     public function testAClaimReleasedWhileItsBuildIsSetUpBuildsNothing(): void
     {
         $this->standings = [null, ClaimStanding::Released];
@@ -536,7 +529,6 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertCount(1, $this->clonedInto);
     }
 
-    // Forced order.
     public function testABuildThatFailedBeforeItsFirstStepIsBuiltByTheRetry(): void
     {
         $this->firstReadFails = true;
